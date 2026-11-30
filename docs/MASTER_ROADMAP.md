@@ -1,0 +1,494 @@
+# GROVA master development roadmap
+
+Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
+Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed
+`founder-dev.20261125.1` checkpoint and subsequent changes are tracked separately.
+This document is the feature matrix and the prioritized implementation backlog.
+
+## Product boundary
+
+GROVA Core is the product. The Cube demonstrates one environment. The same
+local controller should support growing, water and air management, terrariums,
+storage and monitoring across supported hardware. Application-specific behavior
+belongs in declarative profiles and explicit sensor and equipment bindings.
+Core control, configuration and history work locally. Optional MQTT, integrations
+and profile sharing extend local operation. Profile sharing never gates it.
+
+## Repository audit and evidence
+
+| Area | Verified baseline and decision |
+| --- | --- |
+| Build and boundaries | [PlatformIO](../platformio.ini) selects the integrated S3 app, isolated S3 bring-up and separate V1 reference. Review `src/controller/` first; shared fan, signal, Rest and WLAN sources also affect V1. Keep legacy-only MQTT, pump and grow-mode features out of S3 status claims. |
+| Hardware | [Board definition](../include/boards/grova_core_s3.h) and [schematic and pinout](hardware/core-s3/README.md) identify the N16R8, TCA9548A, RV-3032 and fixed output capabilities. Switches use GPIO4/5/6 (12 V / 5 V / 12 V), analog GPIO7/40 and PWM/tacho GPIO10–13. Verify the actual assembly and electrical limits before changing or energizing any interface. ADC, 1-Wire, RS485, UART and protection pins require feature-specific qualification. |
+| Sensor ownership | `devices.cpp` owns bounded physical probing and exact readings keyed by type, mux lane and I²C address. `signal_registry.cpp` holds six selected quantities. Rule source bindings and history series use exact instances. Build a common resolver around these paths before adding an evaluator or changing any persisted IDs. |
+| Actuator ownership | `equipment.cpp` owns assignment, modes and lifecycle; `outputs.cpp`, `timed_digital.cpp` and the shared fan driver own actuation. OLED service tests are a bounded exception while paused. Retain the independent timed digital cutoff and evaluate generic output, fan and service paths together. |
+| Rules and state | [Automation](automation.md), [scheduling](scheduling.md) and [command safety](command-safety.md) describe existing limits, hysteresis, priority, sensor fallback, local intent and timed journal. Board-specific safety OFF during boot/setup/OTA differs from a validated running fallback. Sensor regulation currently also depends on valid time in the coordinator. |
+| Persistence and history | [History and backup](history-backup.md) documents schema/revision, paused restore and a RAM ring. Equipment payload is capped at 12 KiB and backup handling at 16 KiB. Per-actuator rule cap is six, daily plan cap eight slots, event ring 64 records. Recent history has 120 captures at 30 s and 64 series. No persistent time-series storage is implied. |
+| Local interfaces | Embedded web status/control, history and configuration routes, device/WLAN wizards, responsive layout and [OLED/encoder controls](display-ui.md) are present. The versioned [API](api.md) distinguishes Founder routes from V1. OLED and HTTP share the application policies where possible. |
+| Network and trust | `wifi_ota.cpp`/`wifi_web.cpp` implement protected provisioning and retries. `controller/network.cpp` implements optional MQTT telemetry, status, acknowledgement and commands. Normal LAN writes rely on network trust. HTTP request checks and MQTT deadlines are different concerns from authentication, encryption and reboot-safe replay protection. |
+| Releases and evidence | [Changelog](../CHANGELOG.md), [validation](software-validation.md) and [hardware record](board-bringup.md) separate new features, simulated tests and real checkpoints. USB/OTA, I²C and some RTC/WLAN checks exist. Full loads, analog calibration, tachometer faults, recovery and soak tests remain open. |
+| Quality assurance | [Test guide](../tests/README.md) and [CI](../.github/workflows/platformio.yml) cover host, browser and builds of all environments. The embedded legacy pump job compiles only. CI passing is software evidence. |
+| Board blockers | The H2/U10-EN supply issue and GPIO46/R58 strap interaction remain board-specific acceptance items. A successful USB flash alone does not close manual recovery or supply-path validation. See [bring-up](board-bringup.md#1-power-and-boot). |
+
+## Architectural decisions to resolve first
+
+- **Authority and state.** Output ownership, manual requests, scheduled rules,
+  inherited fan priorities and paused test intents need one authority diagram.
+  Document which demands may coexist, when a fault can apply a validated
+  fallback and when actuation is always inhibited.
+- **Signal addressing.** Existing display aliases and exact rule bindings
+  serve different purposes. Preserve the persisted source strings while a
+  stable instance+quantity key and quality contract are introduced. Define
+  the change policy for physically replaced modules before assigning new IDs.
+- **Time and failure boundaries.** Keep safety cutoffs on monotonic time.
+  Split calendar eligibility from signal availability before attempting
+  offline sensor-only control. Measure cooperative loop blocking before adding
+  asynchronous services or more simultaneous clients.
+- **Configuration and trust.** A board backup, a portable profile and
+  diagnostic evidence have separate scopes. Design local authorization and
+  compatible migration before turning profile import or new remote actions
+  into actuation paths.
+
+## Matrix legend
+
+Status is the strongest demonstrated milestone for the stated scope.
+**Not started**, **Partially implemented**, **Implemented**, **Software tested**,
+**Hardware validation pending**, **Hardware validated** and **Blocked** distinguish
+implementation, tests and measured evidence. A row with **H** still needs the
+listed bench evidence even when its current subset has passed software tests.
+An implementation-only or compilation-only result does not count as a test.
+Published hardware claims need observations for the relevant build, board and load.
+
+Flags: **G** technical foundation available, **N** feature absent, **S** software
+test missing for the target scope, **H** hardware validation missing, **A**
+architecture decision needed. “Already fully available” is assessed per explicit
+subset, for example the current bounded RAM history and equipment backup.
+A broad row can remain partial even when those subsets are fully available.
+The tests column specifies what must pass to close the row. The hardware column
+uses — for work with no distinct bench gate beyond its dependencies.
+
+P0 = safety, stability, architecture; P1 = core customer value; P2 = maturity;
+P3 = long-term. Dependencies are sequencing prerequisites for the next slice,
+not a requirement to finish every long-term item in a parent feature first.
+
+## Delivery sequence
+
+1. **Founder stabilization (P0).** Keep the build baseline. Audit actuator
+   entry points and specify Rest, maintenance, fault and emergency precedence.
+   Define LAN/MQTT trust boundaries and command replay requirements. Instrument
+   loop, heap and stop latency. Record board-specific validation separately.
+2. **Signal foundation (P0/P1).** Unify freshness classification first. Next
+   define stable instance+quantity keys and resolve exact physical samples
+   without changing persisted rules. Add a bounded dependency graph with
+   age/skew checks. Ship reference-tested air VPD, dew point and absolute
+   humidity in small slices. Then connect the existing rule engine, histories
+   and clients to one computed value.
+3. **Dashboard (P1).** Improve compact sensor cards, coverage and keyboard/mobile
+   navigation first. Add configurable widgets and event markers when the
+   underlying metadata and history tiers exist.
+4. **Advanced automation (P1/P2).** Introduce typed comparisons and bounded
+   conditions, then dry run and multi-action arbitration. Curves precede PID.
+   Preserve simple mode and current timed protections.
+5. **Profiles (P1/P2).** Define roles, schema and validators first. Reuse the
+   preview/backup/paused import sequence. Add curated examples after acceptance.
+6. **Insights (P2).** Grow the existing ring with aggregates and coverage,
+   then add local trends, summaries and evidence-qualified suggestions.
+7. **Connect (P1/P2).** Harden existing Wi-Fi, clock and MQTT early. Add full
+   integration contracts, discovery and external sources once identity and
+   network budgets are stable.
+8. **Dynamic profiles and community (P2/P3).** Add restart-safe phases, zones
+   and journals before optional sharing services.
+9. **Adaptive systems (P3).** Validate read-only models and suggestions first.
+   Any predictive or distributed actuation stays opt-in and bounded by the
+   existing actuator and safety policies.
+
+## First P0 implementation slice
+
+`SENS-001` / `CORE-006`: use a shared pure signal-quality classifier for
+automation evaluation, rule diagnostics and event handling. A sample with no
+known age is missing. An aged sample is stale at the existing ten-second
+boundary. A recent sample rejected by its producer or non-finite is invalid.
+Existing supported IDs, the selected-signal registry, rule bindings, public
+diagnostic labels and actuation policy are preserved. The classifier is a
+reusable prerequisite for virtual inputs. The physical resolver was added in the
+following slice. Explicit offline and warm-up states, timestamp alignment and
+the derived graph remain open.
+
+### Evidence for this slice
+
+The audited GitHub commit passed [PlatformIO CI](https://github.com/grovahome/grova-cube-firmware/actions/runs/45568397350).
+This working change passed all three PlatformIO builds (Founder S3, S3 bring-up
+and legacy V1), both host runners, embedded JavaScript syntax and all ten mocked browser suites. The new
+classifier assertions cover unknown age, valid zero, the exact stale threshold,
+invalid producer values, NaN and infinity. Bench acceptance remains open.
+
+Next small implementation steps:
+
+1. Completed for the scheduled pump slice. Documented the current
+   [output authority](architecture.md#output-authority-on-the-esp32-s3).
+   Host regressions cover schedule versus manual start, setup, Pause, same-event
+   replay prevention and the OTA latch. The registered OTA callback is tested
+   separately through host adapters. Full hardware validation and future system
+   modes remain open under CORE-002 and CORE-005.
+2. Completed for physical inputs. The exact-instance resolver reads the existing
+   cache by persisted source and quantity. Tests cover distinct readings at the
+   same I²C address on two ports, loss/recovery and the stale boundary.
+3. The [status API](api.md#physical-signal-references) exposes per-measurement
+   quality, age and sample time with the existing source and quantity IDs.
+   The selected alias still feeds the existing overview and other consumers.
+4. Completed for the initial air calculations. The read-only
+   [virtual climate preview](virtual-sensors.md) uses one exact physical pair
+   and reports the oldest input timestamp. The formulas are tested with
+   reference vectors and dry, saturated, stale and misaligned input cases.
+5. Added independently selectable, persisted physical inputs for the
+   single climate preview. Host coverage includes validation, write failure,
+   reload and a missing configured source.
+6. Added the stable `climate.air_vpd_kpa` quantity for PWM fan rules. The
+   physical source is part of the binding. The device cache feeds the overview,
+   existing automation and event diagnostics. Host tests cover rule demand,
+   stale fallback, recovery and Pause. Electrical fan acceptance remains open.
+7. The same source and quantity are recorded in the bounded RAM history.
+   Existing output metrics retain their identities. Stale readings remain
+   gaps, and new VPD series are added after physical and output series.
+8. The OLED Climate screen shows the same preview in kPa. Host tests exercise
+   landscape, portrait and the unavailable placeholder.
+9. Named virtual climate sensors reuse exact physical references and the
+   existing evaluator, with a versioned eight-entry store and stable IDs.
+   Host tests cover failure to persist, reload, duplicate names, capacity,
+   deleted-ID non-reuse and stale values without implicit source switching.
+10. Named air VPD feeds PWM fan rules through a controller-qualified key.
+    In-use inputs cannot change or be removed. The bounded RAM history
+    records named VPD, dew point and absolute humidity under that key.
+    Exact physical VPD bindings retain their original semantics.
+11. Scoped named-sensor backup and paused restore preserve identities and exact
+    input pairs. New keys are independent of the numeric ID counter. Host
+    tests cover legacy migration, erase simulation, wrong board, a bound
+    input edit, corrupt storage and failed writes.
+12. Added the first typed virtual dependency for dew point margin. The
+    compiler rejects missing names, cycles and chains longer than three named
+    entries before commit. Storage versions 1 and 2 migrate without rekeying.
+13. Added leaf VPD with a measured leaf temperature or an explicit estimated
+    offset. Status, backup and history preserve the distinction. Tests cover
+    reference values, misaligned samples, expiry, migration and restore.
+14. Estimated wet-bulb temperature uses the existing selected air inputs and
+    history, with range checks and a saturation boundary test.
+15. Temperature and relative humidity differences compare two user-assigned
+    physical source pairs from named climate sensors. Each quantity applies its
+    own freshness and timing checks. Publish results and gaps in RAM history.
+16. CO₂ comparison uses two distinct physical CO₂ bindings, separate timing
+    checks, history and backups. Run hardware comparison with two real sensors
+    once available.
+17. Ventilation drying potential compares humidity mixing ratios using
+    explicit standard pressure or selected station-pressure sources.
+    Status and history preserve the distinction.
+18. Named virtual signals share quantity IDs, units and freshness across
+    status and history. The web sensor cards display each quantity's quality.
+    The existing named air VPD rule consumes the same sample.
+19. PWM fans can use named dew point or absolute humidity through the
+    shared signal and rule paths. Validate ranges and use the configured
+    fallback for an unavailable sample.
+20. Expose a bounded MQTT snapshot of named virtual readings, reusing
+    the HTTP signal IDs and units. Validate deletion and unhealthy storage
+    semantics before adding Home Assistant discovery.
+21. Qualify pressure-backed comparisons, multiple simultaneous dependents,
+    PWM ventilation control and broker interoperability on hardware.
+
+The physical signal slice passed the Founder S3 build and controller host suite.
+The host bus test used different temperatures at the same address on two mux
+channels and checked exact binding, the freshness boundary and recovery.
+Real sensor removal and MQTT payload size with a fully populated inventory
+remain to be measured.
+
+The virtual climate preview and fixed source selection passed the S3 build,
+controller host tests and all ten browser suites. The
+[29 November OTA checkpoint](software-validation.md#virtual-climate-preview-checkpoint--29-november-2026)
+records live same-source and cross-port readings on one controller. This covers
+the read-only preview and leaves general rule integration and instrumentation
+validation open.
+
+The PWM-fan VPD rule, per-source RAM history and OLED preview passed the S3
+build, controller host suite and all ten browser suites. The
+[live checkpoint](software-validation.md#vpd-rule-and-history-checkpoint--29-november-2026)
+confirms real VPD in the history API. Actual fan output under load and visual
+OLED acceptance on the panel remain open.
+
+The named virtual sensor store passed the S3 build, controller host suite
+and all ten browser suites. The [live named-sensor checkpoint](software-validation.md#named-virtual-sensor-checkpoint--29-november-2026)
+confirms distinct physical input pairs and stable IDs across rename.
+
+Named rule bindings and history passed the S3 build and both controller and
+browser checks. The [live history checkpoint](software-validation.md#named-history-and-rule-checkpoint--29-november-2026)
+confirms all three named readings on the paused board. Fan demand, fallback
+and configuration guards were checked in the host suite.
+
+Virtual-sensor backup and identity migration passed the S3 build, host suite
+and browser suites. The [live recovery checkpoint](software-validation.md#virtual-sensor-recovery-checkpoint--29-november-2026)
+confirms an export/restore round trip with the same source identity via the
+production API. Full erase is covered by host simulation.
+
+Typed dew point margin dependencies passed the S3 build, host and browser
+checks. The [live dew point margin checkpoint](software-validation.md#dew-point-margin-checkpoint--29-november-2026)
+confirms a named dependency, measured values in status and history, and the
+versioned backup. Surface instrumentation and load tests are still open.
+
+Leaf VPD passed the S3 build, controller host tests and browser suite.
+The [live leaf VPD checkpoint](software-validation.md#leaf-vpd-checkpoint--29-november-2026)
+confirms separate measured-input and estimated history streams and the
+version-3 backup. The test used an air sensor as input for both modes.
+
+Estimated wet-bulb temperature passed the S3 build, controller and browser
+checks. The [live estimate checkpoint](software-validation.md#wet-bulb-estimate-checkpoint--29-november-2026)
+confirms reported status and history from real input samples. Comparison
+with an independent wet-bulb instrument remains open.
+
+The temperature and relative humidity comparison passed the S3 build,
+controller host and browser suites. The
+[live comparison checkpoint](software-validation.md#climate-comparison-checkpoint--29-november-2026)
+confirms two real source pairs, separate history series and the version-4 export.
+
+The CO₂ comparison passed the S3 development build, controller host tests
+and all ten browser suites. The
+[software validation](software-validation.md#co₂-comparison-development-build--29-november-2026)
+covers pair selection, input expiry, recovery, backups and history. A
+second physical CO₂ source is needed for a live comparison.
+
+Ventilation drying potential passed the S3 build, controller host tests
+and all ten browser suites. The
+[live standard-pressure checkpoint](software-validation.md#ventilation-drying-potential-checkpoint--29-november-2026)
+confirms the result from two real input pairs, the estimated history series and
+the format-6 export. Validation with measured pressure remains open.
+
+Named virtual signal metadata and freshness passed the S3 development
+build, controller host suite and all ten browser suites. The
+[software validation](software-validation.md#named-climate-signal-development-build--29-november-2026)
+records API, history and browser coverage for that checkpoint.
+
+Named dew point and absolute humidity rule bindings passed the S3 build,
+controller host suite and all ten browser suites. The
+[software validation](software-validation.md#named-climate-pwm-rules-development-build--29-november-2026)
+covers validity, stale-input fallback and recovery. A live fan-load test
+remains open.
+
+The compact MQTT snapshot passed the S3 build, controller host suite and
+all ten browser suites. The
+[software validation](software-validation.md#named-climate-mqtt-development-build--29-november-2026)
+covers full sensor capacity, shared signal payloads, deletion, cadence and
+reconnect using a simulated transport. Live broker delivery remains open.
+
+The Climate menu's calculated and named sensor pages passed the S3 build
+and host OLED checks for portrait and landscape. The
+[OTA checkpoint](software-validation.md#oled-climate-navigation-checkpoint--29-november-2026)
+confirms display detection and preserved settings on the SH1107 board.
+Physical text and encoder acceptance remain open.
+
+The recent history summary passed the S3 build, controller host suite
+and browser tests. The
+[live history checkpoint](software-validation.md#history-summary-checkpoint--29-november-2026)
+confirms a short-window result against retained measurements and declining
+to report statistics during warmup. Long-term retention remains open.
+
+Time in a selected range passed the S3 build, controller host suite and
+browser tests. The [live range checkpoint](software-validation.md#history-target-range-checkpoint--29-november-2026)
+confirms inside, outside and unknown durations on the same physical series.
+Configured target binding and daily aggregation remain open.
+
+The median and population standard deviation passed the S3 build, host
+tests and browser suites. The
+[software validation](software-validation.md#history-distribution-development-build--29-november-2026)
+covers sample coverage, missing data and numerical stability. Rule bindings
+for historical statistics remain open.
+
+The extra windows and endpoint rate passed the S3 build, host and browser
+suites. The [live rate checkpoint](software-validation.md#history-rate-checkpoint--29-november-2026)
+confirmed a short-window rate using actual capture timestamps. The full
+hour and ring rollover were checked in software.
+
+The five-minute daily tier passed the S3 build, host tests and browser
+suite. The [live PSRAM checkpoint](software-validation.md#daily-history-checkpoint--29-november-2026)
+confirmed allocation and comparison against two raw captures. Long-running
+hardware load and a full 24-hour soak remain open.
+
+The weekly tier passed the S3 build, host and browser suites. The
+[live weekly checkpoint](software-validation.md#weekly-history-checkpoint--29-november-2026)
+confirms that both PSRAM tiers were allocated and the first weekly bucket
+matched the live capture values. A seven-day hardware run remains open.
+
+## Feature matrix
+
+### Core and signals
+
+| ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| CORE-001 | P0 | Partially implemented · A | Board, bus, equipment, outputs, evaluation and presentation are separate. Shared fan code, the cooperative main loop and the split signal view still need explicit boundaries. | — | architecture; keep S3 and V1 build boundaries, map all writers and owners | One documented owner and dependency direction per resource; no duplicate engine | build all variants; review call paths | Check service behavior on both S3 boards |
+| CORE-002 | P0 | Partially implemented · H, A | Generic outputs enforce ownership and Rest/setup/OTA; fan arbiter and supervised local diagnostics use their own driver paths. Fault states remain limited. | CORE-001 | outputs, timed_digital, fan arbiter, output_test; route all intents through shared arbitration and retain independent cutoff | Every writer passes equivalent interlocks; electrical OFF distinguished from configured fallback | scheduled pump interlocks and OTA callback host-tested; injected resets, override and test contention still needed | Scope MOSFET, analog and PWM states under reset and fault |
+| CORE-003 | P0 | Partially implemented · H, A | Timed cutoffs, pump startup lock, durable deduplication/journal, sensor fallback and tacho faults exist. Per-device cumulative limits and independent protection inputs remain open. | CORE-002, CORE-004 | equipment, timed_digital, fan; add capability-specific limits first; independent hardware protection for critical loads | No unsafe replay or unbounded pulse; minimum airflow only for explicitly qualified loads | cutoff, cooldown, journal corruption, power loss, time loss | Measure cutoff under load; qualify leak, level, current, temperature and flow feedback before use |
+| CORE-004 | P0 | Partially implemented · H, A | Sensor grace/reprobe, Wi-Fi and MQTT retries and paused backup recovery exist. The status API exposes the last ESP32 reset cause and minimum free heap. Brownout, panic and watchdog resets suppress automatic schedule resume and revoke a stored release using the existing Pause setting. A failed Pause write still revokes the separate operation record when available, while signaling a resume failure. Simultaneous storage failures leave the current session paused. After detecting a mux, root transactions require a successful channel deselect even if the mux stops responding. Boot-loop recovery and electrical bus-lock recovery remain open. | CORE-002 | main, i2c_bus, devices, network; record reset causes and bound retry and recovery work | One channel or broker fault leaves unaffected control available; recovery starts safe | injected bus lock, brownout/boot-loop simulation, retry and restore | Physical stuck channel, brownout and manual BOOT/RESET |
+| CORE-005 | P0 | Partially implemented · H, A | Rest, setup, device modes, confirmed resume, 15-minute RAM override and timed port tests exist. Formal Maintenance, Safe Mode and E-stop semantics remain. | CORE-002, CORE-003 | app, equipment, output_test; specify state/transition table and safety precedence | Pause/setup/fault cancel overrides or tests as specified; emergency stop semantics explicit | scheduled pump setup/Pause/OTA host-tested; broader transition matrix, clock loss, expiry and competing UI/MQTT remain | Verify local stop and restart with representative loads |
+| CORE-006 | P0 | Partially implemented · A | Typed JSON, size/range limits, exclusive port mapping, revisions and staged backup validation exist. Virtual-sensor and equipment backups reject unsupported physical inputs before pause or writes. Portable profile constraints need a common validator. | CORE-001 | app, equipment, automation, cfg; reuse parse-validate-commit and add graph bounds before import | Bad or oversized transactions leave stored/running state unchanged | fuzz, range, references, interruption, NVS failure/migration | Cut power during saved configuration updates |
+| SENS-001 | P0 | Partially implemented · A | The six selected quantities remain available. The physical resolver and device status expose the exact source and quantity, real sample time, age and quality. External and derived sources remain open. | CORE-001, CORE-006 | signal_registry, signal_quality, devices; converge source+quantity IDs, metadata, age and quality iteratively | All consumers can resolve one exact source with time/units/status; unknown stays unavailable | quality boundary, NaN, missing/invalid, timestamp wrap, adapter parity | Verify I²C source loss and timestamps |
+| SENS-002 | P1 | Partially implemented · H | The exact resolver distinguishes same-address sensors on different TCA ports. Host tests verify distinct values and a stale binding during removal even when the selected alias changes. IDs remain position based and capacity is bounded. | SENS-001, SENS-003 | devices, equipment, automation UI; document capacity and explicit remapping | Duplicate-address devices stay independent; no silent rule remap | per-port stubs, remove/replace/reorder tests | Multiple same-address sensors, including fault on one lane |
+| SENS-003 | P1 | Partially implemented · H, A | Root/mux addressing and known-driver probing exist. Module EEPROM and serial identity are absent. | SENS-001 | devices, i2c_bus; add descriptor readers, bounded and optional | Existing sensors work without metadata; bad descriptors fall back without ID collision | truncated descriptors, CRC, conflicting identity | Qualify EEPROM-equipped modules and hot replacement |
+| SENS-004 | P2 | Not started · N · A, S | Founder lacks per-instance calibration workflow and metadata. | SENS-001, SENS-003 | drivers, storage, API/UI; add sensor-specific methods and explicit applied calibration | Raw/corrected status visible; unsuitable calibration commands refused | offset boundaries, storage migration, unsupported operations | Reference instruments and sensor-specific CO₂ checks |
+| SENS-005 | P2 | Not started · N · A, S | Grace caching and validation exist; configurable filters are absent. | SENS-001, CORE-003 | signal processing; bounded raw/filtered paths and quality propagation | Missing data stays missing; safety path meets delay budget | step response, outliers, reset and invalid inputs | Measure latency on real drivers |
+| SENS-006 | P1 | Not started · G · A, S | Best-source display and actuator fallback already exist. Rules deliberately keep exact source binding. | SENS-001, SENS-002, VS-003 | signal resolver, automation, events; explicit redundancy policies on top of exact sources | Configured fallback only; transitions emitted and visible; minimum quorum enforced | failover, recovery, stale primary, conflicting values | Disconnect/reconnect mixed sensor sets |
+
+### Virtual sensors
+
+| ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| VS-001 | P1 | Partially implemented · A, H | Air VPD, dew point, absolute humidity, saturation and vapor pressure are calculated and previewed. Both vapor pressures are available as named status, history and MQTT signals. Dew point margin combines a physical temperature with a named dew point. Leaf VPD distinguishes measured and estimated leaf temperatures. The standard-pressure wet-bulb estimate is available in status and named history. Temperature and relative humidity differences are available in status and named history. CO₂ difference is available in status and history with two physical inputs. Ventilation drying potential compares moisture mixing ratios with either standard or measured pressure. Host integration tests cover two independent CO₂ sources, invalid and stale readings, removal and recovery, and history. A paused .53 board check produced valid temperature and humidity differences and estimated drying potential from SHT4x and SCD41. Two-sensor CO₂ comparison and measured-pressure drying potential still need hardware validation. | SENS-001, VS-002, VS-003 | pure math module; start with air VPD, dew point and absolute humidity, then leaf VPD, pressure, wet bulb, differences and drying potential | Document units, valid ranges and reference values; distinguish estimated leaf temperature | reference vectors, singularities, humidity/dry-air boundaries | Compare representative inputs to reference instrumentation |
+| VS-002 | P1 | Partially implemented · A, H | The preview can persist two independent exact physical assignments and retains missing selections. Eight named definitions can also be saved with separate exact physical pairs and stable IDs. Dew point margin can reference another named dew point. Temperature and relative humidity comparisons reuse a second named sensor’s physical inputs. Other virtual input types remain open. | SENS-001, CORE-006 | schema, resolver, web editor; reference exact signal keys and allow derived inputs through graph validator | Two VPD definitions can use separate ports and never follow implicit aliases | duplicate names, missing source, import round-trip | Two real measurement pairs |
+| VS-003 | P1 | Partially implemented · A, S | The preview and named entries propagate quality and check input timestamps. Named PWM rules use the existing fallback. Dew point margin uses a bounded topological order with cycle and depth validation on save and restore. General virtual input types remain open. | SENS-001, CORE-006 | signal quality, bounded DAG and scheduler; topological evaluation, timestamp skew and rate gates | Cycles/depth rejected; invalid/stale inputs invalidate output and activate existing fallback | cycles, depth, skew, burst, expiry/recovery | Measure dependency update latency |
+| VS-004 | P2 | Partially implemented · H · A, S | Recent history summarizes 1, 5, 15, 30 and 60 minutes with coverage, distribution statistics, endpoint change and change per minute. Target dwell is estimated between adjacent samples. Completed 6 h, 24 h and 7-day windows report weighted mean, min/max and sample coverage via the history API. Historical rule signals remain open. | VS-003, HIST-002, HIST-003 | history aggregations, signal resolver; coverage and minimum-sample checks | Min/max/mean/median/deviation/trends and dwell valid only with adequate coverage | gaps, window boundaries, known series, clock jumps | Verify sustained PSRAM budget |
+| VS-005 | P2 | Partially implemented · S, H | Short-window history reports lux-hours and observed duration above or below an explicit illuminance threshold, with separate gap coverage. Daily exposure and photon budgets remain open. | VS-003, HIST-003, SENS-004 | signal recipes; separate measured light, inferred periods, lux-hours, calibrated PPFD and DLI | No universal lux conversion; estimates labelled; measured and commanded state remain distinct | day boundary, no sensor, calibration, sparse integration | Calibrated light sensor comparison |
+| VS-006 | P2 | Not started · G · A, S | Pump journal, PWM setpoints and tacho RPM exist; generic runtime and resource signals absent. | SENS-001, HIST-003, CORE-003 | equipment events and virtual signals; monotonic duration, bounded counters | Runtime and cycles survive as specified; water/energy estimates labelled and usable in rules | boot interruption, short pulse, counter wrap, estimator units | Tacho, flow/energy meters where supported |
+| VS-007 | P3 | Not started · N · A, S | No user-defined expression format. | VS-003, HUB-004 | bounded typed expression tree; fixed operators, no executable code | Reject unit mismatch, divide by zero, cycles and complexity overflow | operator/unit matrix, malformed payloads, bounds | — |
+| VS-008 | P1 | Partially implemented · A, S, H | The dashboard reads the preview from status JSON. PWM and 0–10 V fan rules and diagnostics support exact physical and named air VPD, plus named dew point, absolute humidity, saturation and vapor pressure, estimated wet-bulb temperature, dew point margin, CO₂ difference, temperature difference, relative humidity difference and both drying potential modes. Host integration tests cover dew point margin fallback and protect the active rule binding during edits and backup restore. Hardware validation is pending. History tracks named VPD, dew point and absolute humidity. The OLED Climate menu shows the preview and a four-value summary plus leaf VPD, dew point margin and both vapor pressures for each named sensor. Host OLED tests cover the detail page and the estimate label. Display validation on hardware is pending. MQTT publishes named derived signals with the same IDs and units as status and history. Leaf VPD is exposed as a virtual signal in status, history and MQTT, with separate measured and estimated IDs. Both leaf VPD modes can drive PWM rules. Host and browser tests cover distinct IDs, stale fallback, rule binding and protection against changes to bound inputs. Physical PWM validation, configurable derived views and discovery remain open. | VS-001, VS-002, VS-003, MQTT-001 | route derived signals through same registry; thin adapters for UI/OLED/HA/history/profiles | One VPD calculation feeds rule, chart and MQTT under same stable identity | end-to-end virtual source with loss, recovery and export | Real sensor to fan on a safe test load |
+
+### Automation
+
+| ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| AUTO-001 | P1 | Partially implemented · A | Simple control with per-source rules, limits, hysteresis and schedules exists; no advanced mode. | CORE-002, VS-003 | automation/equipment; extend versioned semantics and keep current simple configuration intact | Old configuration behaves identically; both modes use same output ownership and safety path | golden decisions and migration, UI mode switching | Representative actuator regressions |
+| AUTO-002 | P2 | Not started · N · A, S | No AND/OR/NOT groups. | AUTO-001, CORE-006 | bounded condition AST, typed predicates, explicit unknown policy | Nested groups deterministic and bounded including unknown operands | truth tables, malformed AST, depth limits | — |
+| AUTO-003 | P2 | Partially implemented · A | Directional deviation and min/max tests exist; no generalized comparator set. | AUTO-002, SENS-001 | typed comparators with unit-aware epsilon and availability/trend operators | Finite comparisons and uncertain data behave explicitly | threshold equality, near zero, invalid input, trend coverage | — |
+| AUTO-004 | P2 | Not started · N · A, S | Targets are configured constants in current rule objects. | AUTO-003, VS-003, PROF-001 | typed left/right source resolver with units and offsets | Source-to-source and historical comparisons reject mismatched or stale inputs | units, skew, unavailable operands | Cross-port readings under skew |
+| AUTO-005 | P1 | Partially implemented · H, A | Daily windows and intervals, time sync, fixed Berlin TZ and monotonic safety cutoffs already exist. | NET-003, CORE-003 | schedule_policy/clock; add calendar/event/phase conditions before optional solar events | DST, RTC/NTP jumps and missing time do not repeat timed activation | midnight, forward/back clock, power loss, DST | RTC retention and synchronization correction |
+| AUTO-006 | P2 | Partially implemented · A | One device demand or timed pulse per evaluation, warnings and events exist. | CORE-002, AUTO-002, API-004 | typed action intents routed through existing coordinator, journal and protocol boundaries | Invalid targets or unauthorized actions rejected; compound actions deterministic | action/permission matrix, mixed targets, replay | Representative timed and PWM controls |
+| AUTO-007 | P2 | Partially implemented · H, A | Hysteresis, proportional demand, pulses, ramp/startup handling and schedules exist. Custom linear curves and PID remain open. | CORE-002, CORE-003, AUTO-008 | controller policies; introduce curves first, PID only for qualified actuators | Controller honors bounds, anti-windup, valid input and bumpless mode changes | step response, saturation, rate, invalid measurement | Plant identification and real actuator/load qualification |
+| AUTO-008 | P2 | Not started · N · A, S | No editable multi-point transfer function. | SENS-001, CORE-002 | pure interpolation utility with sorted knots, clipping, hysteresis and slew limit | Monotonic order checked, out-of-range clamps and rates bounded | ascending/descending, duplicate knots, edge cases | 0–10 V setpoint vs measured voltage and PWM |
+| AUTO-009 | P1 | Partially implemented · A | Current priority-based alarm actions and max normal demand are deterministic; broader strategies and shared groups are absent. | CORE-002, AUTO-001 | automation/equipment; keep deterministic tie-breaking, expose selected policy and separate safety veto | Decisions explain winner and hardware caps; safety always wins | simultaneous demands, ties, veto, manual/auto contention | Verify concurrent requests at same output |
+| AUTO-010 | P2 | Not started · N · A, S | Fan roles are metadata; no group actuation. | AUTO-006, AUTO-009 | equipment grouping; expand requests to protected individual intents | Groups cannot double-command or bypass a member's constraints | overlap, membership removal, partial rejection | Representative mixed load group |
+| AUTO-011 | P2 | Not started · G · A, S | Pure evaluator and host simulations exist; user-facing dry run absent. | AUTO-002, AUTO-009, CORE-002 | use evaluator with isolated state, mock samples and no actuator sink | Preview shows result/conflicts without output, journal or persistence writes | assert no hardware calls, missing input, historical replay | — |
+| AUTO-012 | P1 | Partially implemented · H | Rule diagnostics and next regular timer action already present; transitions and future advanced explanations incomplete. | AUTO-009, SENS-001 | automation diagnostics, history, UI; carry reason, winning rule, limits and commanded vs measured values | Modes, blockers, timestamps and next scheduled action consistent across consumers | diagnostic API/browser and multi-rule decisions | Correlate status and instrumented actuation |
+
+### Profiles, history and insights
+
+| ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| PROF-001 | P1 | Not started · G · A, S | Equipment backup is board-bound and versioned; no portable application profiles. | CORE-006, SENS-001, PROF-002 | profile format and validator; extend existing configuration parser with a declarative schema | Versioned descriptors cover roles, capabilities, rules, phases and views; no executable content | schema compatibility, limits, missing roles | Match profile requirements to board capabilities |
+| PROF-002 | P1 | Not started · G · A, S | Device profiles and fan roles exist; import still uses physical assignments. | SENS-002, CORE-002 | equipment and profile resolver; separate semantic roles from local bindings | Profile imports on two layouts with explicit bindings and no silent reassignment | required/optional role mapping and duplicate allocation | Two board layouts |
+| PROF-003 | P2 | Not started · G · A, S | Guided equipment setup and paused restore exist; profile wizard absent. | PROF-001, PROF-002, HUB-004 | reuse wizard, backup, preview and staged save pipeline | Missing required roles block activation; preview/backup precede paused import and explicit start | mobile, failed save, incompatible hardware, canceled import | Bench verify no actuation during import |
+| PROF-004 | P2 | Not started · N · H, S | No portable curated profile library. | PROF-003, HUB-001 | documented profile examples with tunable assumptions and constraints | All proposed use-case examples validate and describe their limitations; sensitive environments need qualified limits | schema fixtures and review for each example | Representative installations before endorsement |
+| PROF-005 | P2 | Not started · G · A, H, S | V1 grow modes are legacy; S3 has durable watering journal and schedules but no phases. | PROF-001, AUTO-005, CFG-001 | persist phase cursor and policy; explicit pause accounting and transition triggers | Restart preserves phase without repeating hazardous actions | pause, RTC jump, phase entry, activation and power loss | Multi-day bench activity |
+| PROF-006 | P3 | Not started · N · A, S | One configuration space per controller. | PROF-002, AUTO-009, PERF-001 | bounded zone namespace and resource ownership | Zones isolated; shared output arbitration deterministic | zone caps, name collisions, simultaneous demand | Multi-zone physical topology |
+| PROF-007 | P2 | Not started · G · A, S | Equipment export/restore exists, but portable lifecycle operations absent. | PROF-001, PROF-003, SEC-003 | profile store, revision diff, clone/export via allowlisted data | Preview, version comparison and rollback preserve secrets and avoid actuation | round-trip, clone, archive, version restore | — |
+| HIST-001 | P1 | Software tested · H | 120 RAM captures at 30 s, 64 series including seven outputs, null gaps and omitted-series count documented and host-tested. | — | history_policy, history, web; benchmark buffer and serialization at limits | Reproduce time window, unit isolation, pruning and peak-memory budget | history and browser regression plus high-series benchmark | Measure heap and loop latency on full setup |
+| HIST-002 | P2 | Partially implemented · A, S, H | Last-hour RAM history, a 24-hour PSRAM tier at five-minute resolution and a seven-day tier at half-hour resolution are available. A 30-day PSRAM tier adds hourly buckets. Persistent long-term storage remains open. | HIST-001, HIST-003, PERF-001 | reuse recorder, bounded aggregates for day/week/month and optional long term | Per-tier coverage and retention match configured bounds | rollover, retention, gaps, clock correction | PSRAM, sustained recording |
+| HIST-003 | P2 | Partially implemented · A, S | Short windows expose point counts, min/max/mean and in/out/unknown time for a selected target. Daily and weekly buckets expose min/max/mean and capture counts. Automatic target reports remain open. | HIST-001, SENS-001 | add count, min/max/mean and time-in-target over valid spans | Missing spans never count as zero or in-range | irregular samples, gaps, boundary/dwell semantics | — |
+| HIST-004 | P0 | Partially implemented · H, A | Bounded RAM ring, buffered serialization and flash-free history exist; bounded persistent storage and peak benchmarking open. | HIST-001, PERF-001, PERF-002 | measure actual heap, then choose PSRAM and batched writes for longer tiers | History cannot starve control or exceed documented memory/wear limits | resource stress, allocation failure, slow renderer | PSRAM fragmentation and latency over time |
+| HIST-005 | P2 | Partially implemented · A, S | JSON and browser-side CSV export for selected aggregates. Configurable retention and time-series integration remain open. | HIST-002, HIST-004, SEC-003 | opt-in retention and streaming export formats; optional MQTT/Influx adapters | Retention survives reboot as configured; exporting never bypasses privacy or delays control | export schema, disk/flash full, power interruption | Flash-wear and interrupted-write checks |
+| HIST-006 | P1 | Partially implemented · H | 64-entry RAM ring with rule and device events, deduplication and JSON export exists. | SENS-001, CORE-005 | event policy, status and UI; extensible categories, severity, context and recovery event | Unique records and bounded duplicates; time validity and severity visible | wrap, repeat fault, reboot, context rules | Sensor fault and operator action correlation |
+| INS-001 | P1 | Partially implemented · A, S | The overview shows coverage, endpoints and basic aggregates for the selected recent series. A manually selected target range reports inside, outside and unknown time. Anomaly detection and automatic target binding remain open. | HIST-003, SENS-001 | compute local trends over qualified windows and expose summaries | Numerical trend and coverage shown; unavailable when samples insufficient | known slopes, gaps, stale input and spike | — |
+| INS-002 | P2 | Not started · N · A, S | No automatic reports. | HIST-002, HIST-003, INS-001 | daily aggregation and comparisons with valid-data coverage | Daily/week/month summaries distinguish measurements and estimates | day boundaries, DST, partial days | Long run spanning day boundary |
+| INS-003 | P2 | Not started · N · A, S | No climate score. | INS-002, PROF-001 | configurable normalized weighted indicators | Explain each contribution; suppress score when coverage is inadequate | weights, missing signals, boundary and normalization | — |
+| INS-004 | P2 | Not started · N · A, S | Fixed rule warnings and tach fault exist; anomaly model absent. | INS-001, HIST-006 | robust baselines and configurable thresholds; separate suspicion from measured fault | Anomalies traceable with limited false positives and recovery semantics | synthetic baseline/spikes, drift, gaps | Real fault and normal variation comparisons |
+| INS-005 | P2 | Not started · N · A, S | No actuator-effect analysis. | VS-006, HIST-003, HIST-006 | compare pre/post windows and label concurrent actuations and uncertainty | No causal claim when multiple actuators or insufficient samples | controlled time series, overlap, confounding events | Controlled environmental bench runs |
+| INS-006 | P2 | Not started · G · A, S | Sensor lost/recovered and tach faults are direct observations. Inferred environmental events absent. | INS-004, VS-005, HIST-006 | annotated pattern matching with confidence and evidence | Separate observed and inferred events | known scenarios, false positives, missing input | Physical opening/light/watering examples |
+| INS-007 | P2 | Not started · N · A, S | No forecast engine. | INS-001, INS-004 | short-window trend models with disqualifiers for churn, gaps and volatility | Forecast suppressed without stable evidence and labelled as estimate | stability thresholds, known trend, regime changes | Compare predictions against measured trajectory |
+| INS-008 | P2 | Not started · N · A, S | Setpoints/journal are available; no measured or estimated consumption outputs. | VS-006, HIST-003 | optional device ratings, curves and rates; integrate duration with explicit units | Measured and estimated energy/water separate; no PWM-to-power shortcut | unit conversions, missing curves, pulse integration | Compare to power/flow measurements |
+| INS-009 | P2 | Not started · N · A, S | Warnings explain thresholds; no recommendations layer. | INS-004, INS-005, INS-008 | rule-based evidence summaries and user acknowledgement | Traceable suggestions never write configuration implicitly | recommendation evidence, conflicting signals and timeout | Review with supported sample installations |
+
+### Adaptive intelligence
+
+| ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| AI-001 | P3 | Not started · N · A, S | No learning models. | INS-005, HIST-002 | bounded local moving averages/regression with confidence score | Model updates only with sufficient representative data | replay, drift, bias and memory bounds | Controlled training datasets |
+| AI-002 | P3 | Not started · N · A, S | No adaptive suggestions. | AI-001, INS-009 | read-only parameter proposals with review history | Suggestions are explained and require explicit acceptance | low confidence, conflicting suggestions, state drift | Validate advice experimentally |
+| AI-003 | P3 | Not started · N · A, H, S | No predictive control. | AI-001, AI-002, CORE-002, CORE-003 | explicit opt-in, bounded demand using existing controller and rollback | Fallback under degraded model and immutable safety limits | stability, extreme extrapolation, disabled control | Supervised long-run on qualified hardware |
+
+### Web and OLED
+
+| ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| UI-001 | P1 | Partially implemented | The embedded dashboard shows two measurement cards at 360–520 px, displays reading age and physical sensor source, keeps cards for previously seen invalid signals, labels cached readings on disconnect, and links directly to the matching recorded series. The series links passed a live ESP32 browser check. Cards show an approximately five-minute change and compact line chart when recent history is continuous. Browser-local analysis ranges are retained per controller and source through reload and reboot. Shared controller-side dashboard settings remain open. | SENS-001, UI-012 | page.h responsive cards and shared trend metadata | Two cards per row when readable; status and age visible at phone width | phone/tablet/desktop, stale/offline | Real phone performance |
+| UI-002 | P2 | Partially implemented | Measurement cards can be shown, hidden and reordered with controller-specific browser preferences and mobile-friendly buttons. Cards can use the default width or span the full row. Controller-side layout persistence remains open. | UI-003, CFG-001 | bounded versioned layout store with accessible reorder controls | Persist layout; missing widget graceful; mobile reorder works without drag | reload, migration, mobile reorder | Controller memory/latency |
+| UI-003 | P2 | Not started · G · A, S | Fixed cards, chart, device status/control, warnings and events exist. | SENS-001, VS-008 | common widget descriptors for metrics, trends, schedule, profiles, alerts, resources and zones | Validated widgets consume shared data; no duplicate computation | renderer, unknown widget, profile preset | Performance at maximum widget count |
+| UI-004 | P1 | Partially implemented · H | Detected sensor, lane/address, type and measurements visible; calibration, impact preview and quality details incomplete. | SENS-001, SENS-004, VS-003 | sensor UI over instance resolver and reverse dependencies | Per-source age/status and affected rule references visible before deletion | same-address ports, missing sensor, impact preview | Real hot-plug/status check |
+| UI-005 | P1 | Partially implemented · H | Device wizard, port map, manual controls, modes, warnings and timetable previews exist. | CORE-002, AUTO-012, VS-006 | extend existing device cards with runtime, protection and active-state provenance | All staged/blocked requests explained; physical evidence separate from setpoints | owned port, pause, overlay, offline mutation | Switch and fan command/feedback |
+| UI-006 | P2 | Not started · N · A, S | Simple sensor-rule editor only. | AUTO-002, AUTO-003, AUTO-011 | accessible visual bounded editor with expression preview | Nested rules understandable and validated before activation | keyboard, touch, live truth, rejected unsafe input | — |
+| UI-007 | P2 | Partially implemented | Single series canvas, units, null gaps and mobile display exist. | HIST-002, HIST-003, UI-012 | reuse chart with labeled scales, touch and event overlay | No misleading shared units; multi-series and gaps render correctly | mixed units, gap, zoom, export, event markers | Low-end phone performance |
+| UI-008 | P1 | Partially implemented | Chronological recent events and JSON export already exist; chart linkage absent. | HIST-006, UI-007 | event IDs and time alignment in existing lists/charts | Event and measurement share a bounded timeline; unknown time handled | null date, repeated events, markers | Compare sensor disconnection to recorded timeline |
+| UI-009 | P1 | Partially implemented | Overview/Devices/Sensors/System and persistent operation/warning banner exist. | UI-012, UI-006, PROF-003 | add navigation sections as features ship and compact mobile status | Pause/warning state visible throughout and responsive | viewport navigation and focus | — |
+| UI-010 | P1 | Partially implemented · H | WLAN and device wizards exist separately; full onboarding flow absent. | NET-001, NET-003, PROF-003 | link existing screens; optional profile and explicit safety review | New board completes setup with or without profile | offline setup, bad credentials, skip/return/retry | Real phone and Dev board |
+| UI-011 | P2 | Not started · N · A, S | German web and English OLED strings are embedded separately. | UI-009, PERF-001 | bounded catalog with locale/number formats, shared stable IDs | English/German covered and fallback text clear | locale switch, missing keys, firmware size | OLED glyph/spacing check |
+| UI-012 | P1 | Partially implemented | ARIA labels, keyboard map, responsive layouts and mobile tests exist. A browser regression verifies keyboard focus stays on a history link during dashboard refresh. Formal accessibility audit remains open. | — | audit contrast/focus and fit; encode status as text | Keyboard, touch, screenreader and contrast acceptance | automated accessibility and manual interaction checks | Real phone navigation |
+| UI-013 | P1 | Partially implemented · H, A | Status polling and lazy history exist; no on-device response and control-loop budgets. | PERF-002, HIST-004 | profile polling, payload and UI redraw; transports only after measurement | Concurrent UI does not delay cutoff or exceed heap/latency budgets | slow-link/device load, DOM churn, reconnect | Measure controller loop under clients |
+| OLED-001 | P1 | Partially implemented · H | Fixed home, climate/network/devices/service pages. Climate includes calculated readings and one page per saved named sensor. Custom page selection remains open. | VS-008, DIAG-001 | extend current menu with bounded page presets and supported signal metadata | Selected pages persist and degrade cleanly on missing inputs | page config, large labels, unsupported signals | 128×64 landscape and portrait/readability |
+| OLED-002 | P2 | Not started · N, S | Current saver moves the wordmark, not rotate operational pages. | OLED-001, HIST-006 | add optional carousel plus prioritized warning overlay and return | Fixed/manual mode unaffected; return after warning or input | timing, alert precedence, sleep/wake | Encoder interaction and apparent flicker |
+| OLED-003 | P1 | Software tested · H | Encoder/menu, pause/resume review, time-limited override, device stops, setup and service tests exist. Mode contract still incomplete. | CORE-005, CORE-002 | display/inputs; reuse command policy and test confirmation surfaces | Critical actions confirmed with stable revision and valid mode | navigation, detent bounce, stale review, cancel and timeout | Physical encoder, device controls with safe loads |
+| OLED-004 | P1 | Software tested · H | Contrast presets, 60 s blank/saver/always-on, wake, multiple controller mappings and headless boot exist; warning wake absent. | OLED-003, HIST-006 | display driver and panel presets; controlled alert wake policy | Display absent does not block control; presets and timing work on supported panels | missing device, restart persistence, saver bounds and warning policy | SH1107 and SSD panels, onboarding orientation/readability |
+
+### Connectivity and external interfaces
+
+| ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| NET-001 | P1 | Partially implemented · H | Captive portal, scan/manual SSID, credential trial, rollback and reconnect exist. Long outage and recovery-AP lifetime/policy need qualification. | CORE-004, SEC-002 | wifi_ota/wifi_web; separate active provisioning from passive reconnect and preserve local rules | Router loss does not unexpectedly pause commissioned automation; recovery access bounded | bad DHCP, hidden SSID, long outage, credential failure | Real routers and mobile captive portals |
+| NET-002 | P1 | Partially implemented · H | MAC-derived identities, DHCP and IP display exist; scoped mDNS/custom name/static IP absent. | NET-001, CFG-001 | bounded optional network settings and unique mDNS service names | Two units never impersonate each other; collisions recover | duplicate names, DHCP change, bad static network | Two boards on LAN |
+| NET-003 | P0 | Partially implemented · H, A | RV-3032, NTP and Berlin TZ present; manual clock, user TZ and clock-independent sensor control need design. | CORE-003 | clock/equipment; split elapsed-time safety and wall-clock scheduling; only qualify sensor-only flow | Bad clock blocks timed actions; device safety never depends on wall-clock jumps | DST, invalid RTC, NTP correction, sensor-only behavior | Long RTC retention and battery switchover |
+| MQTT-001 | P1 | Partially implemented · H | Optional MAC-scoped telemetry/status, availability and ack exist; Named virtual signals also have a bounded, versioned snapshot topic. Structured profile and insight topics remain open. | SENS-001, MQTT-003 | controller/network; version topics and publish useful state with bounded payload | Existing clients remain compatible; new state carries stable ID and freshness | payload caps, unavailable signals and topic isolation | Broker/network and multiple boards |
+| MQTT-002 | P0 | Partially implemented · A | Commands share app validation, expiry and deduplication. S3 lacks definitive retained-message rejection across reboot for unrestricted command types. | SEC-001, CORE-002, MQTT-003 | command policy, broker ACL and session-safe authorization; keep durable pulse ledger | Retained/replayed commands cannot energize hardware after restart | reconnect, replay, duplicate IDs, deadline and existing journals | Broker restart with paused loads isolated |
+| MQTT-003 | P1 | Partially implemented · H, A | Username/password, retained availability and Will, reconnect and fixed timeouts exist; TLS/queue/QoS budgets incomplete. | PERF-002, SEC-002 | transport limits, optional trusted TLS and backoff; test DNS/connect stall | Unreachable broker cannot starve control; verify TLS and queue bound | timeout, backpressure, certificates, disconnect | Physical worst-case loop latency |
+| MQTT-004 | P2 | Not started · N · A, S | Legacy V1 discovery is excluded from Founder app. | MQTT-001, SENS-001, SEC-003 | S3 discovery adapter with stable unique IDs and removal messages | Verified entities appear, update and disappear without duplicates | topic snapshots, deletion, two controllers | Home Assistant and broker interoperability |
+| MQTT-005 | P2 | Not started · N · A, S | No external sensor ingestion in S3. | SENS-001, MQTT-003, CORE-006 | allowlisted decoders, units, timeout, identity and quality | External values are finite and bounded; offline invokes configured rule fallback | format, stale data, duplicates, malicious-size input | Broker outage with real local fallback |
+| API-001 | P1 | Partially implemented | Founder status, control, history and configuration have v1 routes. The read-only signals route serves the physical inventory and compact named virtual measurements. The read-only events route exposes the existing RAM event log and passed a live comparison to status. Host and live board checks passed for the signal snapshot. Two simultaneous clients completed a short [live read check](software-validation.md#local-signal-snapshot-checkpoint--30-november-2026). Further domains, larger client counts and resource exhaustion remain open. | SENS-001, SEC-001 | extend schema and endpoints additively; preserve status alias | Current clients work and new domains have explicit contracts | golden schema, legacy aliases, oversized data | Device latency under concurrent reads |
+| API-002 | P1 | Partially implemented | Common control ok/message and HTTP codes exist; structured codes/pagination uneven. | API-001, CORE-006 | add stable error code fields, units and timestamp metadata where needed | All error families parse consistently; existing fields unchanged | fixtures for validation, storage, unavailable and network states | — |
+| API-003 | P1 | Partially implemented | Existing API guide is primarily V1; current S3 contract is distributed across architecture/history/schedule docs. | API-001, SEC-001 | label legacy sections and maintain current endpoints in api.md; consider OpenAPI | Examples agree with production routes, auth and payloads | contract and request/response examples | Confirm samples on target board |
+| API-004 | P2 | Not started · G · A, S | Warnings, events and MQTT telemetry exist; notification rules and webhooks absent. | SEC-002, HIST-006, MQTT-003 | optional outbound adapters with rate/dedup/cooldown/ack | No notification flood and recovery reports remain bounded | failure loops, cooldown, replay, delivery retries | LAN outage and gateway tests |
+
+### Security, updates and configuration
+
+| ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SEC-001 | P0 | Partially implemented · A | Setup AP is gated. Normal LAN control depends on network trust; content type and command freshness do not authenticate an operator. | CORE-002, CORE-006 | web/app/MQTT boundary; document trust model and design local pairing, read/operator/admin permissions | Unauthenticated clients cannot mutate; USB recovery and legitimate sessions work | authorization matrix, privilege boundaries and regression for allowed requests | Phone pairing and offline recovery |
+| SEC-002 | P0 | Partially implemented · A | Setup throttling and bounded JSON exist; authenticated session, origin/CSRF policy and request budgets need explicit design. | SEC-001, PERF-002 | bound ingress/connection handling; protect authenticated browser operations; external access via qualified gateway/VPN | Slow/invalid clients cannot starve control; unsafe cross-origin mutation rejected | defensive request validation, session expiry, browser security checks | Network load and provisioning on real S3 |
+| SEC-003 | P0 | Partially implemented | Offline by default with optional MQTT. Equipment backups exclude credentials. The versioned diagnostics export allowlists health fields and aggregate sensor/rule counts and excludes controller identity, network details and raw payloads. Additional export scopes remain open. | CORE-006 | allowlist export fields and sensitivity policy for logs/telemetry | No credential or private identity leak through exports or error paths | secret injection, scrubbed export snapshots | — |
+| SEC-004 | P0 | Not started · G · A, H, S | Packaged SHA-256 manifest and upload verification exist. Signed provenance, production Secure Boot and flash encryption policy undefined. | CORE-004 | separate developer/production trust models and recovery; decide qualification before irreversible settings | Corrupt/incompatible image rejected; developers can still flash own firmware | image metadata, signature and recovery tests | Use designated boards for irreversible production qualification |
+| OTA-001 | P0 | Partially implemented · H, A | ArduinoOTA parks outputs and verified updates preserve config. Compatibility enforcement, progress/rollback and boot validation incomplete. | SEC-004, CORE-004, CFG-001 | versioned metadata, staged activation, migration and backup using existing OTA transport | Wrong/corrupt images rejected; abort or bad boot recovers safe state and config | interruption, bad image, migration and interlocks | Interrupted USB/OTA, rollback and reboot at bench |
+| OTA-002 | P2 | Not started · N · A, S | Development version labels and Git tags exist; no selectable update channels. | OTA-001, SEC-004 | versioned source/channel manifest; opt-in policy and manual recovery | Stable never receives beta without consent | channel matrix, downgrade and offline | — |
+| CFG-001 | P0 | Partially implemented · H | Equipment schema/revision and NVS/journal checks exist; complete system schema and coordinated recovery incomplete. | CORE-006 | extend existing stores incrementally with migrations, checksums and staged commit | Round-trip and upgrade preserve mappings; invalid NVS never resumes by accident | legacy migration, fault injection, factory defaults | Interrupted persistence and upgrade |
+| CFG-002 | P1 | Partially implemented · A | Equipment and named virtual sensor backups support separate paused restoration. A complete controller image and other scopes remain open. | CFG-001, SEC-003, PROF-001 | allowlisted formats per scope: full, profile, sensors, rules, layout and diagnostics | Scopes serialize only approved fields and import compatibly | schema round-trips, secret stripping and scope confusion | Backup/restore on two compatible boards |
+| CFG-003 | P1 | Not started · N · A, S | WLAN can be re-provisioned; no unified selective factory reset flow. | CFG-001, CORE-005 | explicit partitioned reset with confirmation and safe reinitialization | Each scope resets only requested data and leaves actuation safe | cancel, scope combinations, persistence fault | Real reset/re-provisioning |
+
+### Diagnostics, resource budgets and tests
+
+| ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| DIAG-001 | P0 | Partially implemented · H | Status exposes firmware, runtime, heap, total flash/PSRAM, sensors, RF/network state partially, RTC and output gates. | PERF-001 | collect reset reason, low-water marks, PSRAM use, RSSI, tasks/counts and faults in bounded status | Reported health identifies degraded subsystems; no credentials | status contract, forced failures, missing capabilities | Compare readings and reset reason on S3 |
+| DIAG-002 | P0 | Software tested · H | Serial I²C/LED and guarded timed port tests; board and application diagnostic targets exist. | CORE-002 | keep one-port diagnostics separate from everyday device controls; expand only supported tests | Explicit authorization, correct port, stop/timeout and no conflicting activation | test lockouts, timed cutoff, unsupported port behavior | All MOSFET/PWM/0–10 V ports, tach, RTC and I²C |
+| DIAG-003 | P1 | Partially implemented · S | The System view exports versioned firmware, health, memory and loop timing fields, plus aggregate sensor readiness and rule-reference counts. Browser tests check redaction and nonzero counts. Richer scrubbed subsystem context remains open. | DIAG-001, HIST-006, SEC-003 | local aggregate with per-field redaction policy and size cap | Export useful without credentials or private network data | redaction golden tests, malformed/missing sections | — |
+| DIAG-004 | P0 | Partially implemented · H | Boot validates NVS, sets Rest and reports device/setup readiness. Status reports storage readiness per subsystem. The System view also identifies unavailable or corrupt virtual-sensor settings using the existing virtual-sensor status flag. The System view counts ready and detected physical sensors and configured virtual sensors. System summarizes valid, unusable and unchecked inputs from existing rule evaluations. The equipment status also identifies missing named virtual bindings before the first rule evaluation. Unsupported physical bindings are counted against the sensor catalog without waiting for discovery. | CORE-004, CFG-001, DIAG-001 | report startup checks per subsystem and distinguish optional peripherals from blockers | Missing optional parts do not disable unrelated services; failed integrity blocks affected outputs | invalid NVS, bad registry/clock and partial boot | Missing sensor/OLED and physical reset cases |
+| PERF-001 | P0 | Partially implemented · H | Fixed bounds for slots, rules, events and history exist; no measured peak budgets for heap/PSRAM/stack/clients. | CORE-001 | baseline memory and allocation peaks; set limits before profiles and graphs | Maximum valid configuration fits budgets with guard margin | max payload/graphs/history, fragmentation and OOM | Real low-water/stack sampling under load |
+| PERF-002 | P0 | Partially implemented · H, A | Cooperative loop, I²C timeout/mux isolation and independent timed digital cutoff exist. Status exposes the latest and maximum completed loop duration. SCD41 setup defers its stop-command wait to the next sensor probe, releasing the bus in between. The root scan probes one sensor address per loop, commits only complete results and preserves the last full map on interruption. A host test injects contention midway through discovery. Synchronous work still lacks validated stall and cutoff budgets. | CORE-002, CORE-004 | instrument tick duration and stop latency, bound bus/network waits first | Slow drivers/clients cannot block safety deadlines; overload behavior documented | stalled bus, slow client/DNS/broker, concurrent test/write | Logic analyzer for cutoffs, loop jitter and bus recovery |
+| PERF-003 | P0 | Not started · N · H, S | No recorded 24 h/72 h/7 d/30 d soak results for this milestone. | PERF-001, PERF-002, TEST-004 | repeatable telemetry and pass/fail thresholds; comparable hardware configs | Record achieved duration, min heap, faults and restart counts, not projected results | timed load/soak and trend analysis | 24 h → 72 h → 7 d → 30 d on qualified setup |
+| TEST-001 | P0 | Partially implemented | Host tests cover several policies and failure boundaries; future formulas/graphs/schema/statistics absent. | SENS-001, CORE-006 | extend host tests incrementally with each feature and reference fixtures | Finite/invalid/boundary cases pinned, regressions run in CI | existing host suites plus feature-specific vectors | — |
+| TEST-002 | P0 | Partially implemented · H | Host app tests cover assignment, downtime, schedules, journaling, fallback and backups. Cross-layer future paths absent. | TEST-001, VS-008, OTA-001 | keep actual application entry points under test and inject driver/storage failures | Outputs, API/history and event consequences agree on full scenario | source loss, time jump, restart, bad OTA and broker/router loss | Selected end-to-end checks on real S3 |
+| TEST-003 | P0 | Partially implemented | Ten mocked browser suites cover responsive UI, wizards, automation, history, events, diagnostics and backup. Future workflows pending. | UI-012, UI-013 | add feature/slow-link/localization/accessibility coverage to existing suite | Assertions prove safe offline/error states and no unintended writes | mocked UI and network scenarios by feature | Real mobile smoke and accessibility checks |
+| TEST-004 | P0 | Partially implemented · H | Bring-up log, hardware docs and some USB/OTA/sensor checkpoints exist. Load, recovery and soak qualification open. | CORE-003, DIAG-002, PERF-002 | dated bench matrix with board ID, fitted components, instrumentation and limits | Real observations attached to version, separate from simulations | bench inspection, sensor/bus failures, reset, output and OTA under supervision | H2/U10, GPIO46, RTC retention, tacho, loads and long-run |
+| TEST-005 | P0 | Partially implemented | CI builds all three targets, compiles legacy pump bench tests, runs host/browser and JS checks. | TEST-001, CORE-006, HUB-001 | pin reproducibility where useful; add schema/profile/docs and defensive checks when artifacts exist | Changes verified automatically for supported variants; embedded compile labelled separately | CI workflow with success and failure fixtures | No board flashing by CI |
+
+### Community and distributed systems
+
+| ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| HUB-001 | P2 | Not started · N · A, S | No public versioned portable profile schema. | PROF-001, CORE-006 | publish schema and shared validator with migrations | Identical format/bounds across browser, CI and firmware | valid/invalid fixtures and migrations | — |
+| HUB-002 | P2 | Not started · N · A, S | No profiles library or catalog. | HUB-001, PROF-004, HUB-004 | GitHub versioned index, checksums and reviewed submissions | CI rejects invalid packages; stable categories/metadata | schema, invalid digest, missing license | — |
+| HUB-003 | P3 | Not started · N · A, S | No optional profile catalog client. | HUB-002, PROF-003, SEC-004 | validate download/metadata, then reuse offline import wizard | Offline installed profiles still work; failure cannot alter equipment | offline, incompatible/download integrity, cancel | — |
+| HUB-004 | P0 | Not started · G · A, S | Existing paused backup validation provides a pattern; portable packages absent. | CORE-006, PROF-001, SEC-003 | untrusted declarative import, hard resource/graph/compatibility gates | No activation or limit override without reviewed explicit consent | parser fuzz, size/depth/cycle, rollback and secrets | Bench proof import leaves outputs unenergized |
+| HUB-005 | P3 | Not started · N · A, S | No optional community web platform in firmware repository. | HUB-002, HUB-003, HUB-004 | optional service for discovery/review/versioning; keep controller independent | Controller remains local-first and offline-importable | search/version compatibility, publication consent | — |
+| HUB-006 | P3 | Not started · N · A, S | No journal workflow; existing events cover brief device activity only. | PROF-005, HIST-005, SEC-003 | cycle metadata and optional external attachments with explicit publication | Private by default; cycle summaries reproducible | export, privacy, incomplete cycles | Pilot user workflow |
+| MESH-001 | P3 | Not started · G · A, S | Unique MAC IDs and optional MQTT available; no controller collaboration. | MQTT-003, MQTT-005, SEC-001 | try broker-mediated sharing before any custom mesh | Offline controller remains autonomous; no identity collisions | duplicate IDs, network partition, reconnect | Multiple boards |
+| MESH-002 | P3 | Not started · N · A, S | No external node discovery or deployment target. | MESH-001, SENS-001, MQTT-005 | versioned sensor-node identity, capabilities, timeout and quality contract | Stable identities, local fallback and bounded traffic | identity replacement, payload/cadence, stale data | Physical modules for supported measurements |
+| MESH-003 | P3 | Not started · N · A, S | No cross-controller automation or distributed arbitration. | MESH-001, MESH-002, AUTO-009, SENS-006 | external readings feed existing rules; local authority and loop detection | Partitions/loops cannot create unsafe or conflicting commands | cycle, conflicting intent, broker outage and fallback | Partitioned multi-board bench |
+
+## Maintenance and definition of done
+
+In each change, reference the feature ID, review affected consumers and tests,
+update status based on executed evidence, and add the smallest compatible test
+coverage. Update the relevant existing contract and Unreleased changelog.
+Before claiming completion, verify configuration versioning and migration,
+input/failure handling, API/UI/OLED/MQTT/history effects where relevant, memory
+and timing limits, and real hardware results or explicitly open acceptance.
+Record unresolved questions with the owner or prerequisite, and distinguish
+compiled, simulated and physical evidence. Do not make channel, voltage or
+hardware capability changes from a roadmap assumption.

@@ -8,6 +8,7 @@
 
 #include "firmware_info.h"
 #include "controller/automation.h"
+#include "controller/virtual_sensors.h"
 #include "controller/device_profiles.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
@@ -42,7 +43,8 @@ static unsigned fanManual[2] = {};
 static founderAutomation::State deviceAutomationState[Count], fanAutomationState[2];
 static founderAutomation::Decision deviceDecision[Count], fanDecision[2];
 static bool parseAutomation(JsonObjectConst row, founderAutomation::Config& next, uint8_t& role,
-                            bool analog, bool pulse, unsigned maximum, String& error) {
+                            bool analog, bool pulse, unsigned maximum, String& error,
+                            bool allowClimateSignals = false) {
   if (!row["fan_role"].isNull()) {
     if (!row["fan_role"].is<const char*>()) {
       return false;
@@ -59,7 +61,7 @@ static bool parseAutomation(JsonObjectConst row, founderAutomation::Config& next
       return false;
     }
   }
-  return founderAutomation::parse(row["automation"], next, analog, pulse, maximum, error);
+  return founderAutomation::parse(row["automation"], next, analog, pulse, maximum, error, allowClimateSignals);
 }
 static const char* roleName(unsigned role) {
   return role == 1 ? "intake" : role == 2 ? "exhaust" : "circulation";
@@ -94,6 +96,24 @@ struct WorkingConfiguration {
   FanPort fans[2];
 };
 static FanPort fanPorts[2];
+
+static bool usesVirtualSource(const founderAutomation::Config& config, const char* source, int signal) {
+  for (unsigned n = 0; n < config.count; ++n) {
+    const auto& rule = config.rules[n];
+    if (founderAutomation::isVirtualQuantity(rule.signal) && !strcmp(rule.source, source) &&
+        (signal < 0 || rule.signal == signal)) return true;
+  }
+  return false;
+}
+bool usesVirtualSource(const char* source, int signal) {
+  for (const auto& fan : fanPorts) {
+    if (usesVirtualSource(fan.automation, source, signal)) return true;
+  }
+  for (const auto& device : devices) {
+    if (device.profile && usesVirtualSource(device.automation, source, signal)) return true;
+  }
+  return false;
+}
 static bool parseFans(JsonObjectConst root, FanPort (&next)[2], String& error) {
   if (root["fan_ports"].isNull()) {
     return true;
@@ -115,7 +135,7 @@ static bool parseFans(JsonObjectConst root, FanPort (&next)[2], String& error) {
     next[i].automation = founderAutomation::Config{};
     next[i].role = 0;
     if (!parseAutomation(row.as<JsonObjectConst>(), next[i].automation, next[i].role, true, false,
-                         0, error)) {
+                         0, error, true)) {
       return false;
     }
     Device temporary;
@@ -441,7 +461,7 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
     const bool fan = p->kind == Kind::SwitchedFan || p->kind == Kind::AnalogFan;
     if (!parseMode(row["mode"], device.automatic, error) || (!fan && !row["fan_role"].isNull()) ||
         !parseAutomation(row, device.automation, device.role, p->analog, p->timed,
-                         device.maxRuntime, error)) {
+                         device.maxRuntime, error, p->kind == Kind::AnalogFan)) {
       return false;
     }
     if (!parsePlan(row["plan"], device, error)) {
@@ -757,9 +777,22 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
     message = "Not enough memory for backup";
     return false;
   }
-  return configure(next.as<JsonObjectConst>(), message, validateOnly);
+  return configure(next.as<JsonObjectConst>(), message, validateOnly, true);
 }
-bool configure(JsonObjectConst request, String& message, bool validateOnly) {
+static unsigned countMissingNamedSignals(const founderAutomation::Config& config) {
+  unsigned missing = 0;
+  for (unsigned n = 0; n < config.count; ++n) {
+    const auto& rule = config.rules[n];
+    if (founderVirtualSensors::isNamedSource(rule.source) &&
+        !founderAutomation::knowsNamedSignal(rule.signal, rule.source)) {
+      ++missing;
+    }
+  }
+  return missing;
+}
+static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Config& config);
+
+bool configure(JsonObjectConst request, String& message, bool validateOnly, bool restoringBackup) {
   if (!storage || (!validateOnly && !restMode_isEnabled())) {
     message = "Device assignment requires Rest and available storage";
     return false;
@@ -785,6 +818,23 @@ bool configure(JsonObjectConst request, String& message, bool validateOnly) {
   nextFans[1] = fanPorts[1];
   if (!parseFans(request, nextFans, message) || !parse(request, next, message)) {
     return false;
+  }
+  const auto validateRuleReferences = [&](const founderAutomation::Config& config) {
+    if (countMissingNamedSignals(config)) {
+      message = "The selected virtual signal is not configured on this controller";
+      return false;
+    }
+    if (restoringBackup && countUnsupportedPhysicalReferences(config)) {
+      message = "Unsupported physical rule reference in device backup";
+      return false;
+    }
+    return true;
+  };
+  for (const auto& fan : nextFans) {
+    if (!validateRuleReferences(fan.automation)) return false;
+  }
+  for (const auto& device : next) {
+    if (device.profile && !validateRuleReferences(device.automation)) return false;
   }
   for (unsigned i = 0; i < Count; ++i) {
     if (!next[i].profile || !next[i].profile->timed) {
@@ -1320,9 +1370,37 @@ void recordEvents() {
                            allowed && !fan_getTachoFault(n + 1));
   }
 }
+static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Config& config) {
+  unsigned unsupported = 0;
+  for (unsigned n = 0; n < config.count; ++n) {
+    const auto& rule = config.rules[n];
+    if (founderVirtualSensors::isNamedSource(rule.source)) continue;
+    const bool supported = rule.signal == founderAutomation::AirVpdSignal
+        ? founderDevices::supportsReference({rule.source, SIGNAL_CLIMATE_TEMPERATURE_C}) &&
+          founderDevices::supportsReference({rule.source, SIGNAL_CLIMATE_HUMIDITY_PCT})
+        : rule.signal < founderAutomation::PhysicalSignalCount &&
+          founderDevices::supportsReference({rule.source, static_cast<SignalId>(rule.signal)});
+    if (!supported) ++unsupported;
+  }
+  return unsupported;
+}
+
 void appendJson(String& out) {
   JsonDocument root;
   root["equipment_settings_ok"] = settingsReady();
+  unsigned missingVirtualRuleReferences = 0, unsupportedPhysicalRuleReferences = 0;
+  const auto inspectReferences = [&](const founderAutomation::Config& config) {
+    missingVirtualRuleReferences += countMissingNamedSignals(config);
+    unsupportedPhysicalRuleReferences += countUnsupportedPhysicalReferences(config);
+  };
+  for (const auto& fan : fanPorts) {
+    if (fan.enabled && fan.automatic) inspectReferences(fan.automation);
+  }
+  for (const auto& device : devices) {
+    if (device.profile && device.automatic) inspectReferences(device.automation);
+  }
+  root["missing_virtual_rule_references"] = missingVirtualRuleReferences;
+  root["unsupported_physical_rule_references"] = unsupportedPhysicalRuleReferences;
   root["equipment_revision"] = revision;
   auto fans = root["fan_ports"].to<JsonArray>();
   for (const auto& fan : fanPorts) {

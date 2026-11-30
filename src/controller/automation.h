@@ -5,7 +5,10 @@
 namespace founderAutomation {
 constexpr unsigned ConfigMaxBytes = 12288;
 bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsigned maxRuntime,
-           String& error);
+           String& error, bool allowClimateSignals = false);
+const char* quantityName(unsigned signal);
+const char* quantityUnit(unsigned signal);
+bool knowsNamedSignal(unsigned signal, const char* source);
 void append(JsonObject row, const Config& config);
 void appendDecision(JsonObject row, const Decision& decision, const Config& config,
                     const char* block = nullptr);

@@ -1,0 +1,64 @@
+#include <PubSubClient.h>
+#include <cassert>
+#include <iostream>
+
+#include "controller/app.h"
+#include "controller/network.h"
+#include "controller/virtual_sensors.h"
+
+static uint32_t uptime = 0;
+static bool wifiConnected = true;
+static bool snapshotReady = true;
+unsigned long millis() { return uptime; }
+bool wifiOTA_isConnected() { return wifiConnected; }
+bool wifiOTA_requiresSetup() { return false; }
+bool wifiOTA_isTesting() { return false; }
+
+namespace founderApp {
+const char* deviceId() { return "grova-core-test"; }
+String status() { return R"({"status":"ok"})"; }
+bool command(const String&, String&, bool) { return false; }
+}
+
+namespace founderVirtualSensors {
+bool telemetry(String& output) {
+  output = R"({"version":1,"items":[]})";
+  return snapshotReady;
+}
+}
+
+int main() {
+  founderNetwork::begin();
+  founderNetwork::loop();
+  assert(testMqtt::published.empty());
+  JsonDocument config;
+  config["host"] = "broker";
+  config["port"] = 1883;
+  config["user"] = "";
+  config["password"] = "";
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  founderNetwork::loop();
+  const auto& packets = testMqtt::published;
+  assert(packets.size() == 3);
+  assert(packets[0].topic == "grova/v1/cubes/grova-core-test/availability" && packets[0].retained);
+  assert(packets[1].topic == "grova/v1/cubes/grova-core-test/telemetry" && !packets[1].retained);
+  assert(packets[2].topic == "grova/v1/cubes/grova-core-test/virtual-signals" && !packets[2].retained);
+  assert(packets[2].payload == R"({"version":1,"items":[]})");
+  uptime = 9999;
+  founderNetwork::loop();
+  assert(packets.size() == 3);
+  uptime = 10000;
+  snapshotReady = false;
+  founderNetwork::loop();
+  assert(packets.size() == 4 && packets.back().topic == packets[1].topic);
+  uptime = 20000;
+  snapshotReady = true;
+  wifiConnected = false;
+  founderNetwork::loop();
+  assert(!founderNetwork::connected() && packets.size() == 4);
+  wifiConnected = true;
+  uptime = 30000;
+  founderNetwork::loop();
+  assert(packets.size() == 7 && packets.back().topic == packets[2].topic);
+  std::cout << "Founder MQTT: controller topic, cadence, non-retained snapshot and reconnect passed\n";
+}

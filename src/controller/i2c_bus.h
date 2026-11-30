@@ -17,7 +17,7 @@ class Scope {
   Scope& operator=(const Scope&) = delete;
 
  private:
-  bool locked_ = false, ready_ = false;
+  bool locked_ = false, ready_ = false, selectedChannel_ = false;
 };
 bool probe(uint8_t address);
 }  // namespace founderBus

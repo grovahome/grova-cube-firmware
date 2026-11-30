@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <Wire.h>
+#include <cassert>
 struct sensors_event_t {
   float temperature = NAN, relative_humidity = NAN;
 };
@@ -38,12 +39,21 @@ struct Adafruit_BMP280 {
     return NAN;
   }
 };
+enum { VEML_LUX_NORMAL_NOWAIT };
 struct Adafruit_VEML7700 {
-  bool begin(FakeWire*) {
-    return false;
+  bool begin(FakeWire* bus) {
+    if (!bus->veml || bus->mask != 1) return false;
+    bus->vemlStartedAt = millis();
+    bus->shtReadsAtVemlStart = bus->shtReads;
+    return true;
   }
-  float readLux() {
-    return NAN;
+  float readLux(int method) {
+    assert(method == VEML_LUX_NORMAL_NOWAIT && Wire.mask == 1);
+    if (!Wire.vemlFirstReadAt) {
+      Wire.vemlFirstReadAt = millis();
+      Wire.shtReadsAtVemlFirstRead = Wire.shtReads;
+    }
+    return 12.5f;
   }
 };
 struct Adafruit_LTR390 {
@@ -61,20 +71,31 @@ struct Adafruit_LTR390 {
 };
 constexpr int LTR390_MODE_UVS = 1;
 struct SensirionI2cScd4x {
-  void begin(FakeWire&, int) {}
-  int stopPeriodicMeasurement() {
-    return 1;
+  unsigned long allocated = 0;
+  void begin(FakeWire& bus, int address) {
+    assert(bus.scd && bus.mask == 4 && address == 0x62);
+    allocated = millis();
   }
-  int getSerialNumber(uint64_t&) {
-    return 1;
+  int getSerialNumber(uint64_t& serial) {
+    assert(Wire.mask == 4 && Wire.scdStops > Wire.scdStarts);
+    assert(millis() - allocated >= 1000);
+    assert(Wire.shtReads > Wire.shtReadsAtScdStop);
+    serial = 123;
+    return 0;
   }
   int startPeriodicMeasurement() {
-    return 1;
+    assert(Wire.mask == 4);
+    ++Wire.scdStarts;
+    return 0;
   }
-  int getDataReadyStatus(bool&) {
-    return 1;
+  int getDataReadyStatus(bool& ready) {
+    ready = true;
+    return 0;
   }
-  int readMeasurement(uint16_t&, float&, float&) {
-    return 1;
+  int readMeasurement(uint16_t& co2, float& temperature, float& humidity) {
+    co2 = 525;
+    temperature = 24;
+    humidity = 50;
+    return 0;
   }
 };

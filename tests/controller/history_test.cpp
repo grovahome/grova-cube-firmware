@@ -3,6 +3,7 @@
 #include <iostream>
 
 #include "controller/history_policy.h"
+#include "controller/history_buckets.h"
 using namespace founderHistory;
 int main() {
   Recorder h;
@@ -31,6 +32,198 @@ int main() {
   assert(!h.put("extra", 0, 1) && h.omitted == 1);
   h.begin();
   assert(h.count == 0 && !h.sampled);
+  const uint32_t base = UINT32_MAX - 3 * IntervalMs;
+  for (unsigned n = 0; n <= 10; ++n) {
+    assert(h.start(base + n * IntervalMs, n == 4 ? 1 : 9000 - n));
+    h.put("window", 0, (n == 3 || n == 6) ? NAN : 20.0f + n);
+  }
+  const uint32_t fiveMinutes = 10 * IntervalMs;
+  auto stats = h.summarize(h.series[0], fiveMinutes);
+  assert(stats.completeWindow && stats.valid == 8 && stats.expected == 10);
+  assert(stats.minimum == 21 && stats.maximum == 30 && stats.change == 9);
+  assert(stats.changeSpanMs == 270000 && stats.ratePerMinute == 2);
+  assert(fabs(stats.mean - 206.0 / 8) < 0.00001);
+  assert(stats.median == 26 && fabs(stats.standardDeviation - sqrt(604.0 / 64)) < 0.00001);
+  stats = h.summarize(h.series[0], 3 * fiveMinutes);
+  assert(!stats.completeWindow && isnan(stats.mean) && isnan(stats.change));
+  assert(isnan(stats.median) && isnan(stats.standardDeviation) && isnan(stats.ratePerMinute));
+  assert(h.start(base + 11 * IntervalMs, 0));
+  stats = h.summarize(h.series[0], fiveMinutes);
+  assert(stats.valid == 7 && isnan(stats.mean) && isnan(stats.change));
+  h.put("window", 0, 31);
+  stats = h.summarize(h.series[0], fiveMinutes);
+  assert(stats.valid == 8 && stats.minimum == 22 && stats.change == 9);
+  h.series[0].values[h.position(1)] = NAN;
+  h.series[0].values[h.position(2)] = NAN;
+  h.series[0].values[h.position(3)] = 23;
+  h.series[0].values[h.position(6)] = 26;
+  stats = h.summarize(h.series[0], fiveMinutes);
+  assert(stats.valid == 9 && stats.minimum == 23 && isnan(stats.change) && isnan(stats.ratePerMinute));
+  h.begin();
+  for (unsigned n = 0; n < 125; ++n) {
+    assert(h.start(n * IntervalMs, 0));
+    h.put("longer-window", 0, float(n));
+  }
+  for (unsigned minutes : {1U, 15U, 30U, 60U}) {
+    stats = h.summarize(h.series[0], minutes * 60000U);
+    assert(stats.completeWindow && stats.valid == 2 * minutes && stats.expected == stats.valid);
+    assert(stats.maximum == 124 && stats.minimum == 125 - 2 * minutes);
+    assert(stats.mean == 124.5 - minutes && stats.change == 2 * minutes - 1);
+    assert(stats.ratePerMinute == 2);
+  }
+  h.begin();
+  assert(h.start(0, 0)); h.put("jitter", 0, 50);
+  assert(h.start(31000, 0)); h.put("jitter", 0, 48);
+  stats = h.summarize(h.series[0], 60000);
+  assert(stats.expected == 2 && stats.change == -2 && stats.changeSpanMs == 31000);
+  assert(fabs(stats.ratePerMinute - (-120000.0 / 31000)) < 0.00001);
+  h.begin();
+  assert(h.start(UINT32_MAX - 10000, 123)); h.put("range", 0, 10);
+  assert(h.start(19999, 0)); h.put("range", 0, 20);
+  assert(h.start(49999, 9000)); h.put("range", 0, 10);
+  auto dwell = h.dwell(h.series[0], 60000, 12, 18);
+  assert(dwell.observedMs == 60000 && fabs(dwell.insideMs - 36000) < 0.001);
+  assert(fabs(dwell.valueMs - 900000) < 0.001);
+  dwell = h.dwell(h.series[0], 15000, 12, 18);
+  assert(dwell.observedMs == 15000 && fabs(dwell.insideMs - 9000) < 0.001);
+  assert(fabs(dwell.valueMs - 187500) < 0.001);
+  assert(h.start(79999, 0));
+  assert(h.start(109999, 0)); h.put("range", 0, 15);
+  assert(h.start(169999, 0)); h.put("range", 0, 15);
+  assert(h.start(200999, 0)); h.put("range", 0, 15);
+  dwell = h.dwell(h.series[0], 300000, 15, 15);
+  assert(dwell.observedMs == 91000 && dwell.insideMs == 31000);
+  assert(fabs(dwell.valueMs - 1365000) < 0.001);
+
+  h.begin();
+  const uint32_t maxAdjacent = IntervalMs + IntervalMs / 2;
+  assert(h.start(0, 0)); h.put("light", 0, 0);
+  assert(h.start(maxAdjacent, 0)); h.put("light", 0, 120);
+  assert(h.start(maxAdjacent * 2 + 1, 0)); h.put("light", 0, 240);
+  const auto exposure = h.dwell(h.series[0], 90000, 0, 240);
+  // The older segment loses its first millisecond to the window boundary;
+  // the newer segment is one millisecond too long and is entirely unknown.
+  const double clippedStartLux = 120.0 / maxAdjacent;
+  const double expectedExposure = (clippedStartLux + 120.0) * (maxAdjacent - 1) / 2;
+  assert(exposure.observedMs == maxAdjacent - 1);
+  assert(fabs(exposure.valueMs - expectedExposure) < 0.001);
+  h.begin();
+  for (unsigned n = 0; n <= 10; ++n) {
+    assert(h.start(n * IntervalMs, 0));
+    h.put("spike", 0, n == 0 ? NAN : n == 8 ? 1000010.0f : 1000000.0f);
+  }
+  stats = h.summarize(h.series[0], fiveMinutes);
+  assert(stats.valid == 10 && stats.median == 1000000.0 && fabs(stats.mean - 1000001.0) < 0.00001);
+  assert(fabs(stats.standardDeviation - 3.0) < 0.00001);
+  for (unsigned n = 6; n <= 10; ++n) h.series[0].values[h.position(n)] = 1000002.0f;
+  stats = h.summarize(h.series[0], fiveMinutes);
+  assert(stats.median == 1000001.0 && fabs(stats.standardDeviation - 1.0) < 0.00001);
+  h.begin();
+  static DailyRecorder daily{};
+  const uint32_t dailyOrigin = UINT32_MAX - 60000;
+  for (unsigned n = 0; n <= 11; ++n) {
+    assert(h.start(dailyOrigin + n * IntervalMs, n ? 100000 + n * 30 : 0));
+    h.put("probe", 0, n == 2 ? NAN : float(n));
+    daily.capture(h);
+  }
+  assert(daily.count == 2 && daily.stamps[0].time.uptime == dailyOrigin);
+  assert(daily.stamps[0].time.epoch == 100000 && daily.stamps[0].captures == 10);
+  const auto& old = daily.series[0].buckets[0];
+  assert(old.valid == 9 && old.minimum == 0 && old.maximum == 9);
+  assert(fabs(old.mean - 43.0f / 9) < 0.00001);
+  const auto& current = daily.series[0].buckets[1];
+  assert(current.valid == 2 && current.mean == 10.5f);
+  assert(h.start(dailyOrigin + 3 * DailyIntervalMs, 999));
+  h.put("other", 0, 100);
+  daily.capture(h);
+  assert(daily.count == 4 && daily.stamps[2].captures == 0 &&
+         !daily.series[0].buckets[2].valid);
+  assert(daily.series[1].used && daily.series[1].buckets[3].mean == 100);
+  assert(h.start(dailyOrigin + (DailyCapacity + 4) * DailyIntervalMs, 0));
+  h.put("replacement", 1, 77);
+  daily.capture(h);
+  assert(daily.count == DailyCapacity && daily.position(DailyCapacity - 1) == 4);
+  assert(!strcmp(daily.series[0].source, "replacement") && !daily.series[1].used);
+  assert(daily.stamps[daily.position(0)].captures == 0 && !daily.series[0].buckets[0].valid);
+  assert(daily.series[0].buckets[4].valid == 1 && daily.series[0].buckets[4].mean == 77);
+  h.begin();
+  static WeeklyRecorder weekly{};
+  for (unsigned n = 0; n < 66; ++n) {
+    assert(h.start(n * IntervalMs, 0));
+    h.put("week-probe", 0, n < 10 ? 20.0f : n < 20 ? NAN : 30.0f);
+    weekly.capture(h);
+  }
+  assert(weekly.count == 2 && weekly.stamps[0].captures == 60);
+  const auto& firstWeekBucket = weekly.series[0].buckets[0];
+  assert(firstWeekBucket.valid == 50 && firstWeekBucket.minimum == 20 && firstWeekBucket.maximum == 30);
+  assert(fabs(firstWeekBucket.mean - 28) < 0.0001);
+  assert(weekly.series[0].buckets[1].valid == 6);
+  const auto closedWeek = weekly.summarizeCompleted(weekly.series[0], 12);
+  assert(closedWeek.buckets == 1 && closedWeek.captures == 60 && closedWeek.valid == 50);
+  assert(closedWeek.minimum == 20 && closedWeek.maximum == 30);
+  assert(fabs(closedWeek.mean - 28) < 0.0001);
+  assert(h.start(3 * WeeklyIntervalMs, 0));
+  h.put("week-probe", 0, 45);
+  weekly.capture(h);
+  const auto mixedWeek = weekly.summarizeCompleted(weekly.series[0], 3);
+  assert(mixedWeek.buckets == 3 && mixedWeek.captures == 66 && mixedWeek.valid == 56);
+  assert(mixedWeek.minimum == 20 && mixedWeek.maximum == 30);
+  assert(fabs(mixedWeek.mean - 1580.0 / 56) < 0.0001);
+  const auto missingWeek = weekly.summarizeCompleted(weekly.series[0], 1);
+  assert(missingWeek.buckets == 1 && missingWeek.valid == 0 && isnan(missingWeek.mean));
+  assert(h.start((WeeklyCapacity + 3) * WeeklyIntervalMs, 0));
+  h.put("after-week", 0, 42);
+  weekly.capture(h);
+  assert(weekly.count == WeeklyCapacity && !strcmp(weekly.series[0].source, "after-week"));
+  assert(weekly.series[0].buckets[weekly.position(0)].valid == 0);
+  assert(weekly.series[0].buckets[weekly.position(WeeklyCapacity - 1)].mean == 42);
+  h.begin();
+  static MonthlyRecorder monthly{};
+  assert(h.start(0, 0)); h.put("probe", 0, 18); monthly.capture(h);
+  assert(h.start(IntervalMs, 0)); monthly.capture(h);
+  assert(h.start(2 * IntervalMs, 0)); h.put("probe", 0, 24); monthly.capture(h);
+  assert(monthly.stamps[0].captures == 3 && monthly.series[0].buckets[0].valid == 2);
+  assert(monthly.series[0].buckets[0].mean == 21);
+  assert(h.start(MonthlyCapacity * MonthlyIntervalMs, 0));
+  h.put("probe", 0, 30); monthly.capture(h);
+  assert(monthly.count == 720 && monthly.stamps[monthly.position(0)].captures == 0);
+  assert(monthly.series[0].buckets[monthly.position(719)].mean == 30);
+  monthly.reset();
+  h.begin();
+  assert(h.start(0, 0));
+  for (unsigned metric = 0; metric < MaxSeries; ++metric) {
+    h.put("full", metric, float(metric));
+  }
+  monthly.capture(h);
+  assert(monthly.omitted == 0);
+  for (unsigned metric = 0; metric < MaxSeries; ++metric) {
+    assert(monthly.series[metric].used && monthly.series[metric].metric == metric);
+    assert(monthly.series[metric].buckets[0].mean == float(metric));
+  }
+
+  h.begin();
+  assert(h.start(MonthlyIntervalMs, 0));
+  h.put("full", 0, 100);
+  h.put("overflow", 0, 99);
+  monthly.capture(h);
+  assert(monthly.omitted == 1);
+  assert(monthly.series[0].buckets[0].mean == 0);
+  assert(monthly.series[0].buckets[1].mean == 100);
+  assert(monthly.series[MaxSeries - 1].buckets[0].mean == float(MaxSeries - 1));
+
+  assert(h.start(MonthlyCapacity * MonthlyIntervalMs, 0));
+  h.put("overflow", 0, 99);
+  monthly.capture(h);
+  assert(monthly.omitted == 1);
+  assert(!strcmp(monthly.series[0].source, "full"));
+  assert(monthly.series[0].buckets[monthly.position(0)].mean == 100);
+  assert(!strcmp(monthly.series[1].source, "overflow"));
+  assert(monthly.series[1].buckets[monthly.position(MonthlyCapacity - 1)].mean == 99);
+  std::cout << "Monthly history: gaps, rollover, capacity and expired series reuse passed\n";
+  std::cout << "Weekly history: raw sample weighting, missing measurements and bounded retention passed\n";
+  std::cout << "Daily history: min/max/mean and counts, gaps, uptime wrap and series rollover passed\n";
+  std::cout << "History time in range: interpolation, bounds, gaps and uptime wrap passed\n";
+  std::cout << "RAM history summary: bounded windows, gaps, invalid trend endpoints and RTC/uptime wrap passed\n";
   std::cout << "RAM history: sample interval, source isolation, gaps, bounded overwrite, prune, "
                "series limit, clock wrap and reboot passed\n";
 }

@@ -44,9 +44,26 @@ const {chromium}=require(args['--playwright']||'playwright');
   await manage('FAN1');await page.locator('#port_FAN1_mode').selectOption('automatic');await page.locator('#port_FAN1_sensor_add').click();assert.equal(await page.locator('#port_FAN1_plan_enabled').isVisible(),false);await save();await overview();assert.equal(await page.locator('#fanvalue1').count(),0);assert((await page.locator('#fanCard1').innerText()).includes('Ziel 24'));
   // Either physical PWM connector can take either role.
   await manage('FAN2');await page.locator('#port_FAN2_active').check();await page.locator('#port_FAN2_mode').selectOption('scheduled');await page.locator('#port_FAN2_plan_slots .plan-percent').fill('55');await save();assert.equal(d.fan_ports[1].plan.slots[0].percent,55);assert.equal(d.fan_ports[0].mode,'automatic');
+  const virtualSource='virtual/000000000000/1';
+  d.virtual_sensors.items.push({id:1,source:virtualSource,name:'Inside',signals:[
+   {id:'climate.air_vpd_kpa',unit:'kPa',value:1.35,quality:'OK'}
+  ]});
+  await page.evaluate(()=>refresh());
   // 0–10 V gets the same mode choice and a real slider; DC switches stay on/off.
   await manage('0_10V_OUT_1');await page.locator('#port_0_10V_OUT_1_active').check();await page.locator('#port_0_10V_OUT_1_profile').selectOption('fan_0_10v');await save();await overview();assert.equal(await page.locator('#dev1_percent').getAttribute('type'),'range');
-  await manage('0_10V_OUT_1');await page.locator('#port_0_10V_OUT_1_mode').selectOption('automatic');await page.locator('#port_0_10V_OUT_1_sensor_add').click();await save();await overview();assert.equal(await page.locator('#dev1_percent').count(),0);assert((await page.locator('#equipment').innerText()).includes('Ziel 24'));
+  await manage('0_10V_OUT_1');await page.locator('#port_0_10V_OUT_1_mode').selectOption('automatic');await page.locator('#port_0_10V_OUT_1_sensor_add').click();
+  const analogRule=page.locator('#port_0_10V_OUT_1_sensor_rules');
+  const key=virtualSource+'|climate.air_vpd_kpa';
+  await analogRule.locator('.rule-source').selectOption(key);
+  await analogRule.locator('.rule-target').fill('1.2');
+  await save();
+  assert.equal(d.equipment[0].automation.rules[0].source,virtualSource);
+  assert.equal(d.equipment[0].automation.rules[0].signal,'climate.air_vpd_kpa');
+  await overview();
+  assert.equal(await page.locator('#dev1_percent').count(),0);
+  assert((await page.locator('#equipment').innerText()).includes('Ziel 1.2'));
+  await manage('0_10V_OUT_1');
+  assert.equal(await analogRule.locator('.rule-source').inputValue(),key);
   await manage('OUT12_1');await page.locator('#port_OUT12_1_active').check();await page.locator('#port_OUT12_1_profile').selectOption('fan_switch');await page.locator('#port_OUT12_1_mode').selectOption('scheduled');assert.equal(await page.locator('#port_OUT12_1_plan_slots .plan-percent').count(),0);await save();
   await manage('FAN1');await page.locator('#port_FAN1_active').uncheck();await save();await overview();assert.equal(await page.locator('#fanCard1').count(),0);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}

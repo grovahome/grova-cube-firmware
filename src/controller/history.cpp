@@ -1,18 +1,54 @@
 #include "controller/history.h"
 
 #include <ArduinoJson.h>
+#include <new>
+#ifdef ARDUINO_ARCH_ESP32
+#include <esp_heap_caps.h>
+#endif
+#include <stdlib.h>
 
+#include "controller/automation.h"
 #include "controller/device_profiles.h"
 #include "controller/devices.h"
 #include "controller/history_policy.h"
+#include "controller/history_buckets.h"
 #include "controller/outputs.h"
+#include "controller/virtual_climate.h"
+#include "controller/virtual_sensors.h"
 #include "modules/fan.h"
 #include "modules/signal_registry.h"
 #include "modules/time_sync.h"
 namespace founderHistory {
 static Recorder history;
+static DailyRecorder* daily = nullptr;
+static WeeklyRecorder* weekly = nullptr;
+static MonthlyRecorder* monthly = nullptr;
+// Keep the seven existing output and fan metrics in their established slots.
+static constexpr unsigned FirstVirtualMetric = SIGNAL_COUNT + 7;
+using founderVirtualSensors::Quantity;
+static_assert(FirstVirtualMetric + unsigned(Quantity::Count) <= 256, "History metric must fit in a byte");
+template<class Tier>
+static void initTier(Tier*& tier) {
+  if (tier) {
+    tier->reset();
+    return;
+  }
+#ifdef ARDUINO_ARCH_ESP32
+  void* storage = heap_caps_malloc(sizeof(Tier), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (storage) {
+    tier = new (storage) Tier;
+    tier->reset();
+  }
+#else
+  tier = new (std::nothrow) Tier{};
+#endif
+}
+
 void begin() {
   history.begin();
+  initTier(daily);
+  initTier(weekly);
+  initTier(monthly);
 }
 static void collect(const char* source, SignalId signal, float value, bool valid) {
   history.put(source, unsigned(signal), valid ? value : NAN);
@@ -28,7 +64,266 @@ void loop() {
   history.put("FAN1", SIGNAL_COUNT + 5, getFanPercent());
   history.put("FAN2", SIGNAL_COUNT + 6, getFan2Percent());
   founderDevices::forEachSignal(collect);
+  founderDevices::forEachAirVpd([](const char* source, float value) {
+    history.put(source, FirstVirtualMetric + unsigned(Quantity::AirVpd), value);
+  });
+  founderVirtualSensors::forEachSignal([](const char* source, Quantity quantity,
+                                          const founderDevices::SignalSample& sample) {
+    if (sample.quality == grovaSignal::Quality::Valid) {
+      history.put(source, FirstVirtualMetric + unsigned(quantity), sample.value);
+    }
+  });
+  if (daily) daily->capture(history);
+  if (weekly) weekly->capture(history);
+  if (monthly) monthly->capture(history);
 }
+static const char* metricName(unsigned metric) {
+  if (metric >= FirstVirtualMetric) {
+    return founderVirtualSensors::quantityInfo(static_cast<Quantity>(metric - FirstVirtualMetric)).id;
+  }
+  return metric < SIGNAL_COUNT ? founderAutomation::quantityName(metric) : "actuation.percent";
+}
+
+static const char* metricUnit(unsigned metric) {
+  if (metric >= FirstVirtualMetric) {
+    return founderVirtualSensors::quantityInfo(static_cast<Quantity>(metric - FirstVirtualMetric)).unit;
+  }
+  return metric < SIGNAL_COUNT ? founderAutomation::quantityUnit(metric) : "%";
+}
+
+template<unsigned Count, uint32_t Interval>
+static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
+                             const String& source, const String& signal, String& output,
+                             const char* unavailableError) {
+  const bool catalog = !source.length() && !signal.length();
+  if (!catalog && (!source.length() || source.length() >= sizeof(Series::source) ||
+                   !signal.length() || signal.length() > 64)) {
+    output = R"({"error":"INVALID_HISTORY_SELECTION"})";
+    return 400;
+  }
+  JsonDocument meta;
+  meta["available"] = tier != nullptr;
+  meta["volatile"] = true;
+  meta["interval_s"] = Interval / 1000;
+  meta["capacity"] = Count;
+  meta["max_series"] = MaxSeries;
+  meta["omitted_samples"] = tier ? tier->omitted : 0;
+  const BucketSeries<Count>* selected = nullptr;
+  if (catalog) {
+    auto items = meta["series"].to<JsonArray>();
+    if (tier) {
+      for (const auto& entry : tier->series) {
+        if (!entry.used) continue;
+        auto row = items.add<JsonObject>();
+        row["source"] = entry.source;
+        row["signal"] = metricName(entry.metric);
+        row["unit"] = metricUnit(entry.metric);
+        row["kind"] = entry.metric >= SIGNAL_COUNT && entry.metric < FirstVirtualMetric ? "output" : "sensor";
+      }
+    }
+  } else if (tier) {
+    for (const auto& entry : tier->series) {
+      if (entry.used && source == entry.source && signal == metricName(entry.metric)) {
+        selected = &entry;
+        break;
+      }
+    }
+    if (!selected) {
+      output = R"({"error":"HISTORY_SERIES_NOT_FOUND"})";
+      return 404;
+    }
+    meta["source"] = selected->source;
+    meta["signal"] = metricName(selected->metric);
+    meta["unit"] = metricUnit(selected->metric);
+    constexpr unsigned SummaryHours = Interval == DailyIntervalMs ? 6 : Interval == WeeklyIntervalMs ? 24 : 168;
+    constexpr unsigned SummaryBuckets = SummaryHours * 3600000U / Interval;
+    const auto stats = tier->summarizeCompleted(*selected, SummaryBuckets);
+    auto summary = meta["summary"].to<JsonObject>();
+    summary["window_hours"] = SummaryHours;
+    summary["buckets_available"] = stats.buckets;
+    summary["buckets_expected"] = SummaryBuckets;
+    summary["captures"] = stats.captures;
+    summary["valid"] = stats.valid;
+    summary["complete_window"] = stats.buckets == SummaryBuckets;
+    constexpr unsigned ExpectedSamples = SummaryHours * 3600000U / IntervalMs;
+    constexpr unsigned MinimumValidSamples = ExpectedSamples / 2;
+    summary["samples_expected"] = ExpectedSamples;
+    summary["samples_required"] = MinimumValidSamples;
+    if (stats.buckets == SummaryBuckets && stats.valid >= MinimumValidSamples) {
+      summary["minimum"] = stats.minimum;
+      summary["maximum"] = stats.maximum;
+      summary["mean"] = stats.mean;
+    } else {
+      summary["minimum"] = nullptr;
+      summary["maximum"] = nullptr;
+      summary["mean"] = nullptr;
+    }
+  } else {
+    output = unavailableError;
+    return 503;
+  }
+  output = "";
+  const size_t headerSize = measureJson(meta);
+  if (meta.overflowed() ||
+      !output.reserve(headerSize + (selected ? 16 + tier->count * 176 : 0)) ||
+      serializeJson(meta, output) != headerSize) {
+    output = R"({"error":"HISTORY_MEMORY"})";
+    return 503;
+  }
+  if (selected) {
+    output.remove(output.length() - 1);
+    output += ",\"buckets\":[";
+    for (unsigned n = 0; n < tier->count; ++n) {
+      if (n) output += ',';
+      const unsigned position = tier->position(n);
+      const auto& stamp = tier->stamps[position];
+      const auto& values = selected->buckets[position];
+      output += "{\"uptime_ms\":";
+      output += stamp.time.uptime;
+      output += ",\"epoch_s\":";
+      if (stamp.time.epoch) {
+        output += stamp.time.epoch;
+      } else {
+        output += "null";
+      }
+      output += ",\"captures\":";
+      output += unsigned(stamp.captures);
+      output += ",\"valid\":";
+      output += unsigned(values.valid);
+      output += ",\"minimum\":";
+      output += values.valid ? String(values.minimum, 3) : String("null");
+      output += ",\"maximum\":";
+      output += values.valid ? String(values.maximum, 3) : String("null");
+      output += ",\"mean\":";
+      output += values.valid ? String(values.mean, 3) : String("null");
+      output += '}';
+    }
+    output += "]}";
+  }
+  return 200;
+}
+
+int dailyJson(const String& source, const String& signal, String& output) {
+  return bucketHistoryJson(daily, source, signal, output, R"({"error":"DAILY_HISTORY_UNAVAILABLE"})");
+}
+
+int weeklyJson(const String& source, const String& signal, String& output) {
+  return bucketHistoryJson(weekly, source, signal, output, R"({"error":"WEEKLY_HISTORY_UNAVAILABLE"})");
+}
+
+int monthlyJson(const String& source, const String& signal, String& output) {
+  return bucketHistoryJson(monthly, source, signal, output, R"({"error":"MONTHLY_HISTORY_UNAVAILABLE"})");
+}
+
+static bool parseBound(const String& text, double& bound) {
+  if (!text.length() || text.length() > 24) return false;
+  const char* start = text.c_str();
+  for (unsigned n = 0; n < text.length(); ++n) {
+    const char c = start[n];
+    if (!(c >= '0' && c <= '9') && c != '+' && c != '-' && c != '.' && c != 'e' && c != 'E') {
+      return false;
+    }
+  }
+  char* end = nullptr;
+  bound = strtod(start, &end);
+  return end != start && !*end && isfinite(bound);
+}
+
+int summaryJson(const String& source, const String& signal, const String& minutes, const String& lower,
+                const String& upper, String& output, const String& lightThreshold) {
+  const bool withTarget = lower.length() || upper.length();
+  double low = 0, high = 0;
+  double threshold = 0;
+  const bool withLightThreshold = lightThreshold.length() != 0;
+  const bool validLightThreshold = !withLightThreshold ||
+      (signal == "light.lux" && parseBound(lightThreshold, threshold) && threshold >= 0);
+  const bool validTarget = !withTarget || (parseBound(lower, low) && parseBound(upper, high) && low <= high);
+  const unsigned window = minutes == "1" ? 1 : minutes == "5" ? 5 : minutes == "15" ? 15
+                        : minutes == "30" ? 30 : minutes == "60" ? 60 : 0;
+  if (!window || !validTarget || !validLightThreshold || !source.length() || source.length() >= sizeof(Series::source) ||
+      !signal.length() || signal.length() > 64) {
+    output = "{\"error\":\"INVALID_HISTORY_SELECTION\"}";
+    return 400;
+  }
+  const Series* selected = nullptr;
+  for (const auto& candidate : history.series) {
+    if (candidate.used && source == candidate.source && signal == metricName(candidate.metric)) {
+      selected = &candidate;
+      break;
+    }
+  }
+  if (!selected) {
+    output = "{\"error\":\"HISTORY_SERIES_NOT_FOUND\"}";
+    return 404;
+  }
+  const uint32_t windowMs = window * 60000U;
+  const auto stats = history.summarize(*selected, windowMs);
+  JsonDocument report;
+  report["source"] = selected->source;
+  report["signal"] = metricName(selected->metric);
+  report["unit"] = metricUnit(selected->metric);
+  report["window_min"] = window;
+  report["samples_valid"] = stats.valid;
+  report["samples_expected"] = stats.expected;
+  report["complete_window"] = stats.completeWindow;
+  report["latest_uptime_ms"] = history.last;
+  const bool current = uint32_t(millis() - history.last) < 2 * IntervalMs;
+  report["current"] = current;
+  const auto add = [&](const char* field, double value) {
+    if (current && isfinite(value)) {
+      report[field] = value;
+    } else {
+      report[field] = nullptr;
+    }
+  };
+  add("minimum", stats.minimum);
+  add("maximum", stats.maximum);
+  add("mean", stats.mean);
+  add("median", stats.median);
+  add("standard_deviation", stats.standardDeviation);
+  add("change", stats.change);
+  add("rate_per_minute", stats.ratePerMinute);
+  add("change_span_s", stats.changeSpanMs ? stats.changeSpanMs / 1000.0 : NAN);
+  const bool light = selected->metric == SIGNAL_LIGHT_LUX;
+  const double dwellLow = withTarget ? low : threshold;
+  const double dwellHigh = withTarget ? high : INFINITY;
+  const auto dwell = current && (withTarget || light)
+      ? history.dwell(*selected, windowMs, dwellLow, dwellHigh) : RangeDwell{};
+  if (light) {
+    auto exposure = report["light_exposure"].to<JsonObject>();
+    exposure["observed_s"] = dwell.observedMs / 1000.0;
+    exposure["unknown_s"] = (windowMs - dwell.observedMs) / 1000.0;
+    if (withLightThreshold) {
+      const auto lightDwell = current && withTarget
+          ? history.dwell(*selected, windowMs, threshold, INFINITY) : dwell;
+      const double above = fmin(lightDwell.insideMs, lightDwell.observedMs);
+      exposure["threshold_lux"] = threshold;
+      exposure["at_or_above_s"] = above / 1000.0;
+      exposure["below_s"] = (lightDwell.observedMs - above) / 1000.0;
+    }
+    if (dwell.observedMs >= windowMs / 2) {
+      exposure["lux_hours"] = dwell.valueMs / 3600000.0;
+    } else {
+      exposure["lux_hours"] = nullptr;
+    }
+  }
+  if (withTarget) {
+    const double inside = fmin(dwell.insideMs, dwell.observedMs);
+    auto target = report["target"].to<JsonObject>();
+    target["lower"] = low;
+    target["upper"] = high;
+    target["inside_s"] = inside / 1000.0;
+    target["outside_s"] = (dwell.observedMs - inside) / 1000.0;
+    target["unknown_s"] = (windowMs - dwell.observedMs) / 1000.0;
+  }
+  output = "";
+  if (report.overflowed() || serializeJson(report, output) != measureJson(report)) {
+    output = "{\"error\":\"HISTORY_MEMORY\"}";
+    return 503;
+  }
+  return 200;
+}
+
 String json() {
   unsigned used = 0;
   for (const auto& s : history.series) {
@@ -74,11 +369,11 @@ String json() {
     comma = true;
     JsonDocument meta;
     meta["source"] = s.source;
-    meta["kind"] = s.metric < SIGNAL_COUNT ? "sensor" : "output";
-    meta["signal"] = s.metric < SIGNAL_COUNT ? signalRegistry_name(static_cast<SignalId>(s.metric))
-                                             : "actuation.percent";
-    meta["unit"] =
-        s.metric < SIGNAL_COUNT ? signalRegistry_unit(static_cast<SignalId>(s.metric)) : "%";
+    const bool physical = s.metric < SIGNAL_COUNT;
+    const bool derived = s.metric >= FirstVirtualMetric;
+    meta["kind"] = physical || derived ? "sensor" : "output";
+    meta["signal"] = metricName(s.metric);
+    meta["unit"] = metricUnit(s.metric);
     String header;
     serializeJson(meta, header);
     header.remove(header.length() - 1);

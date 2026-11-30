@@ -1,6 +1,7 @@
 #include "controller/app.h"
 
 #include <Preferences.h>
+#include <esp_timer.h>
 
 #include "boards/grova_core_s3.h"
 #include "device_identity.h"
@@ -15,6 +16,8 @@
 #include "controller/network.h"
 #include "controller/outputs.h"
 #include "controller/rtc.h"
+#include "controller/virtual_climate.h"
+#include "controller/virtual_sensors.h"
 #include "modules/command_deadline.h"
 #include "modules/fan.h"
 #include "modules/fan_control.h"
@@ -30,6 +33,23 @@ struct Targets {
   float temperature = 23, humidity = 65;
 };
 static Targets targets;
+struct ClimateInputs {
+  uint32_t version = 1;
+  char temperature[40] = {};
+  char humidity[40] = {};
+};
+static ClimateInputs climateInputs;
+
+static bool climateInputsValid(const ClimateInputs& stored) {
+  if (stored.version != 1) {
+    return false;
+  }
+  const size_t temperatureLength = strnlen(stored.temperature, sizeof(stored.temperature));
+  const size_t humidityLength = strnlen(stored.humidity, sizeof(stored.humidity));
+  return (!temperatureLength && !humidityLength) ||
+         (founderDevices::validSourceId(stored.temperature, temperatureLength) &&
+          founderDevices::validSourceId(stored.humidity, humidityLength));
+}
 static char identity[32];
 float getTargetTemp() {
   return targets.temperature;
@@ -39,17 +59,48 @@ float getTargetHum() {
 }
 namespace founderApp {
 static RecentCommandIds recent;
+static uint32_t lastLoopUs = 0, maxLoopUs = 0, maxLoopStageUs = 0;
+static LoopStage maxLoopStage = LoopStage::Count;
+static constexpr const char* LoopStageNames[] = {
+    "wifi_ota", "sensors", "clock", "display_input", "web", "serial", "mqtt", "control"
+};
+static_assert(sizeof(LoopStageNames) / sizeof(*LoopStageNames) == unsigned(LoopStage::Count),
+              "Each measured loop stage needs a name");
+static uint32_t maxStageDurations[unsigned(LoopStage::Count)] = {};
+
+void recordLoopStage(LoopStage stage, uint32_t durationUs) {
+  auto& peak = maxStageDurations[unsigned(stage)];
+  if (durationUs > peak) peak = durationUs;
+}
+
+void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t stageUs) {
+  lastLoopUs = durationUs;
+  if (durationUs > maxLoopUs) {
+    maxLoopUs = durationUs;
+    maxLoopStage = slowestStage;
+    maxLoopStageUs = stageUs;
+  }
+}
 static bool resumePlans = false, resumeFailed = false, intentActive = false, bootReleased = false;
 static constexpr uint32_t IntentRun = 0x47525631, IntentPause = 0x50415553;
-void bootSafetyBegin() {
+static bool saveOperationIntent(bool paused) {
+  const uint32_t marker = paused ? IntentPause : IntentRun;
+  const uint32_t record[2] = {marker, ~marker};
+  return settingsReady && prefs.putBytes("operation", record, sizeof(record)) == sizeof(record);
+}
+void bootSafetyBegin(const char* resetReason) {
   founderOutputs::preinit();
   fan_preinit();
   restMode_begin();
   resumeFailed = false;
   Preferences bootState;
-  bootReleased = bootState.begin("vgrow-rest", true) && !bootState.getBool("enabled", true);
+  const bool previouslyReleased =
+      bootState.begin("vgrow-rest", true) && !bootState.getBool("enabled", true);
+  const bool faultReset = !founderEvents::resetAllowsScheduleResume(resetReason);
+  bootReleased = previouslyReleased && !faultReset;
   resumePlans = intentActive = false;
-  restMode_setEnabled(true, false);
+  // Persist a fault pause only if it revokes a previously recorded release.
+  resumeFailed = !restMode_setEnabled(true, previouslyReleased && faultReset);
 }
 static bool allSettingsReady() {
   return settingsReady && founderEquipment::settingsReady() && restMode_settingsReady() &&
@@ -65,7 +116,16 @@ void settingsBegin() {
   grovaMacSuffix(ESP.getEfuseMac(), suffix);
   snprintf(identity, sizeof(identity), "grova-core-%s", suffix);
   settingsReady = prefs.begin("founder-app", false);
+  founderVirtualSensors::begin(prefs, settingsReady, suffix);
   intentActive = resumePlans = false;
+  climateInputs = ClimateInputs{};
+  if (settingsReady && prefs.getBytesLength("climate-inputs") == sizeof(ClimateInputs)) {
+    ClimateInputs stored;
+    if (prefs.getBytes("climate-inputs", &stored, sizeof(stored)) == sizeof(stored) &&
+        climateInputsValid(stored)) {
+      climateInputs = stored;
+    }
+  }
   if (settingsReady && prefs.isKey("operation")) {
     uint32_t record[2] = {};
     if (prefs.getBytesLength("operation") != sizeof(record) ||
@@ -74,6 +134,10 @@ void settingsBegin() {
       settingsReady = false;
     } else {
       intentActive = resumePlans = bootReleased && record[0] == IntentRun;
+      if (resumeFailed && record[0] == IntentRun) {
+        // Rest storage failed. Revoke the other half of the persisted release.
+        saveOperationIntent(true);
+      }
     }
   }
   if (settingsReady && prefs.getBytesLength("targets") == sizeof(targets)) {
@@ -101,10 +165,7 @@ bool setRest(bool enabled) {
     founderEquipment::stopAll();
     fan_forceOff();
   }
-  const uint32_t marker = enabled ? IntentPause : IntentRun;
-  const uint32_t record[2] = {marker, ~marker};
-  const bool savedIntent =
-      settingsReady && prefs.putBytes("operation", record, sizeof(record)) == sizeof(record);
+  const bool savedIntent = saveOperationIntent(enabled);
   // Desired operation and Rest must BOTH acknowledge release. A torn save stays paused.
   const bool first = fan_setManual(1, 0, true);
   const bool second = fan_setManual(2, 0, true);
@@ -130,6 +191,7 @@ void loop() {
       !wifiOTA_isTesting()) {
     resumeFailed = !setRest(false);
   }
+  founderVirtualSensors::loop();
   founderEquipment::loop();
   founderEquipment::recordEvents();
   founderHistory::loop();
@@ -137,6 +199,42 @@ void loop() {
 bool hasFault() {
   return resumeFailed || !allSettingsReady() || !founderOutputs::ready() || fan_hasTachoFault();
 }
+struct ClimatePreview {
+  const char* temperatureSource = nullptr;
+  const char* humiditySource = nullptr;
+  const char* commonSource = nullptr;
+  founderVirtualClimate::Reading reading;
+};
+
+static ClimatePreview climatePreview() {
+  ClimatePreview preview;
+  if (*climateInputs.temperature) {
+    preview.temperatureSource = climateInputs.temperature;
+    preview.humiditySource = climateInputs.humidity;
+  } else {
+    const auto temperature = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
+    const auto humidity = signalRegistry_read(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    if (!temperature.valid || !humidity.valid || strcmp(temperature.source, humidity.source)) {
+      return preview;
+    }
+    preview.temperatureSource = temperature.source;
+    preview.humiditySource = humidity.source;
+  }
+  if (!strcmp(preview.temperatureSource, preview.humiditySource)) {
+    preview.commonSource = preview.temperatureSource;
+    preview.reading = founderDevices::readClimate(preview.commonSource);
+  } else {
+    preview.reading = founderVirtualClimate::evaluate(
+        founderDevices::readInstance({preview.temperatureSource, SIGNAL_CLIMATE_TEMPERATURE_C}),
+        founderDevices::readInstance({preview.humiditySource, SIGNAL_CLIMATE_HUMIDITY_PCT}));
+  }
+  return preview;
+}
+
+grovaClimate::AirValues climatePreviewValues() {
+  return climatePreview().reading.values;
+}
+
 String status() {
   JsonDocument j;
   j["cube_id"] = identity;
@@ -146,8 +244,22 @@ String status() {
   j["firmware_build_date"] = GROVA_BUILD_DATE;
   j["firmware_build_time"] = GROVA_BUILD_TIME;
   j["hardware_profile"] = GROVA_BOARD_PROFILE_ID;
-  j["uptime_s"] = millis() / 1000;
+  j["uptime_s"] = uint64_t(esp_timer_get_time()) / 1000000;
   j["free_heap"] = ESP.getFreeHeap();
+  j["loop_timing"]["last_us"] = lastLoopUs;
+  j["loop_timing"]["max_us"] = maxLoopUs;
+  j["loop_timing"]["max_loop_stage"] =
+      maxLoopStage == LoopStage::Count ? nullptr : LoopStageNames[unsigned(maxLoopStage)];
+  auto stagePeaks = j["loop_timing"]["max_stage_us"].to<JsonObject>();
+  for (unsigned i = 0; i < unsigned(LoopStage::Count); ++i) {
+    stagePeaks[LoopStageNames[i]] = maxStageDurations[i];
+  }
+  j["loop_timing"]["max_loop_stage_us"] = maxLoopStageUs;
+  j["reset_reason"] = founderEvents::resetReasonName();
+#ifdef ARDUINO_ARCH_ESP32
+  j["minimum_free_heap"] = ESP.getMinFreeHeap();
+  j["largest_free_heap_block"] = ESP.getMaxAllocHeap();
+#endif
   j["flash_bytes"] = ESP.getFlashChipSize();
   j["psram_bytes"] = ESP.getPsramSize();
   bool settingsOk = allSettingsReady();
@@ -157,6 +269,13 @@ String status() {
                  : fan_hasTachoFault()      ? "FAN_FAULT"
                                             : "OK";
   j["settings_ok"] = settingsOk;
+  auto checks = j["settings_checks"].to<JsonObject>();
+  checks["application"] = settingsReady;
+  checks["equipment"] = founderEquipment::settingsReady();
+  checks["pause"] = restMode_settingsReady();
+  checks["clock"] = time_settingsReady();
+  checks["fan"] = fanPolicy_settingsReady();
+  checks["wifi"] = wifiOTA_storageReady();
   j["outputs_ready"] = founderOutputs::ready();
   j["oled_present"] = founderDisplay::present();
   j["display"]["controller"] = founderDisplay::controller();
@@ -222,6 +341,35 @@ String status() {
       j["environment"][keys[n]] = nullptr;
     }
   }
+  auto climate = j["virtual_climate"].to<JsonObject>();
+  const auto preview = climatePreview();
+  climate["input_mode"] = *climateInputs.temperature ? "fixed" : "auto";
+  climate["temperature_source"] = preview.temperatureSource;
+  climate["humidity_source"] = preview.humiditySource;
+  climate["source"] = preview.commonSource;
+  const auto& derived = preview.reading;
+  climate["quality"] = grovaSignal::label(derived.quality);
+  if (derived.quality == grovaSignal::Quality::Missing) {
+    climate["age_ms"] = nullptr;
+    climate["sampled_at_ms"] = nullptr;
+  } else {
+    climate["age_ms"] = derived.ageMs;
+    climate["sampled_at_ms"] = derived.sampledAtMs;
+  }
+  auto addClimateValue = [&](const char* name, float value) {
+    if (isfinite(value)) {
+      climate[name] = value;
+    } else {
+      climate[name] = nullptr;
+    }
+  };
+  addClimateValue("air_vpd_kpa", derived.values.vpdKpa);
+  addClimateValue("dew_point_c", derived.values.dewPointC);
+  addClimateValue("absolute_humidity_g_m3", derived.values.absoluteHumidityGm3);
+  addClimateValue("wet_bulb_estimated_c", derived.values.wetBulbEstimatedC);
+  addClimateValue("saturation_vapor_pressure_kpa", derived.values.saturationKpa);
+  addClimateValue("vapor_pressure_kpa", derived.values.vaporKpa);
+  founderVirtualSensors::appendStatus(j.as<JsonObject>());
   j["temp_c"] = j["environment"]["temperature_c"];
   j["hum_pct"] = j["environment"]["humidity_pct"];
   j["environment"]["temperature_source"] = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).source;
@@ -259,6 +407,20 @@ String status() {
   out += '}';
   return out;
 }
+bool signalsStatus(String& output) {
+  String virtualSnapshot;
+  if (!founderVirtualSensors::telemetry(virtualSnapshot)) return false;
+  output = "{";
+  founderDevices::appendJson(output);
+  constexpr char VirtualField[] = ",\"virtual_sensors\":";
+  const size_t size = output.length() + sizeof(VirtualField) - 1 + virtualSnapshot.length() + 1;
+  if (!output.reserve(size)) return false;
+  output += VirtualField;
+  output += virtualSnapshot;
+  output += '}';
+  return output.length() == size;
+}
+
 static bool result(String& r, bool ok, const char* message) {
   JsonDocument j;
   j["ok"] = ok;
@@ -304,6 +466,17 @@ bool command(const String& body, String& response, bool remote) {
     if (!ok) {
       setRest(true);
     }
+  } else if (!strcmp(cmd, "restore_virtual_sensors") && !remote) {
+    String message;
+    if (!founderVirtualSensors::restoreBackup(j.as<JsonObjectConst>(), message, true)) {
+      return result(response, false, message.c_str());
+    }
+    if (!setRest(true)) {
+      return result(response, false, "Could not persist Pause; virtual sensors unchanged");
+    }
+    const bool restored = founderVirtualSensors::restoreBackup(j.as<JsonObjectConst>(), message, false);
+    return result(response, restored,
+                  restored ? "Virtual sensors restored; operation remains paused" : message.c_str());
   } else if (!strcmp(cmd, "restore_equipment") && !remote) {
     String message;
     if (!founderEquipment::restoreBackup(j.as<JsonObjectConst>(), message, true)) {
@@ -364,6 +537,42 @@ bool command(const String& body, String& response, bool remote) {
     return result(
         response, false,
         "Use per-device automation in hardware settings; legacy fan policies are disabled");
+  } else if ((!strcmp(cmd, "save_virtual_sensor") || !strcmp(cmd, "delete_virtual_sensor")) &&
+             !remote) {
+    String message;
+    const bool saved = founderVirtualSensors::change(j.as<JsonObjectConst>(),
+                                                      !strcmp(cmd, "delete_virtual_sensor"), message);
+    return result(response, saved, message.c_str());
+  } else if (!strcmp(cmd, "set_climate_inputs") && !remote) {
+    ClimateInputs next;
+    if (j["mode"] == "fixed") {
+      const auto temperature = j["temperature_source"].as<JsonString>();
+      const auto humidity = j["humidity_source"].as<JsonString>();
+      if (!temperature || !humidity || !founderDevices::validSourceId(temperature.c_str(), temperature.size()) ||
+          !founderDevices::validSourceId(humidity.c_str(), humidity.size())) {
+        return result(response, false, "Select a temperature and a humidity source");
+      }
+      if ((strcmp(climateInputs.temperature, temperature.c_str()) &&
+           !founderDevices::knowsInstance({temperature.c_str(), SIGNAL_CLIMATE_TEMPERATURE_C})) ||
+          (strcmp(climateInputs.humidity, humidity.c_str()) &&
+           !founderDevices::knowsInstance({humidity.c_str(), SIGNAL_CLIMATE_HUMIDITY_PCT}))) {
+        return result(response, false, "Unknown climate source or incompatible measurement");
+      }
+      strcpy(next.temperature, temperature.c_str());
+      strcpy(next.humidity, humidity.c_str());
+    } else if (!(j["mode"] == "auto")) {
+      return result(response, false, "Invalid climate input mode");
+    }
+    if (!strcmp(next.temperature, climateInputs.temperature) &&
+        !strcmp(next.humidity, climateInputs.humidity)) {
+      return result(response, true, "Climate inputs unchanged");
+    }
+    if (!settingsReady ||
+        prefs.putBytes("climate-inputs", &next, sizeof(next)) != sizeof(next)) {
+      return result(response, false, "Could not save climate inputs");
+    }
+    climateInputs = next;
+    return result(response, true, "Climate inputs saved");
   } else if (!strcmp(cmd, "set_targets") && j["temperature_c"].is<float>() &&
              j["humidity_pct"].is<float>()) {
     Targets next;

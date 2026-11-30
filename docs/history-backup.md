@@ -22,6 +22,61 @@ the frequent status response. Serialization is bounded and writes directly into
 a reserved response String, avoiding a full 64x120 ArduinoJson DOM. The history
 contains no Preferences, filesystem or flash writes and resets on reboot/OTA.
 
+In the overview, use **Auswertungszeitraum** for a 1-, 5-, 15-, 30- or 60-minute
+summary of the selected series. The chart still shows the retained history.
+GROVA displays the mean, minimum, maximum, median, standard deviation,
+signed change, change per minute and the number of valid samples. Missing samples stay out of the calculation. Incomplete or
+stale windows show a message instead of a result. See the
+[history summary API](api.md#history-window-summary) for the validity rules.
+
+Enter both bounds under **Zeit im Zielbereich** and select **Zielbereich
+auswerten**. The results show the estimated time inside and outside the range
+in the selected window. Time without adjacent measurements is shown separately
+as **unbekannt**. The bounds apply to the selected series and are cleared if
+you switch to another one. Clearing both fields and applying removes the
+target range from the summary.
+
+For a light series, the short-window summary also displays illuminance
+exposure in lx·h, alongside observed and unknown time. It requires adjacent
+valid measurements for at least half the selected window. Missing intervals
+are excluded from the total.
+
+In **Zeit nach Helligkeit**, enter a lux threshold and select **Lichtschwelle
+auswerten**. The result lists the durations at or above the threshold, below
+it, and without usable data. Clear the field and submit to remove it. Changing
+the selected series clears the threshold.
+
+## Daily and weekly history
+
+Open **Verlauf nach Zeitraum**, choose **Bis zu 24 Stunden** or **Bis zu 7 Tage**
+and select a series. The daily view uses 288 five-minute intervals and the
+weekly view uses 336 thirty-minute intervals. Both show mean, minimum, maximum
+and valid values per capture. The current interval is labelled **Läuft**.
+
+Choose **Bis zu 30 Tage** for 720 hourly intervals.
+
+Above the table, the selected series shows coverage, mean, minimum and maximum
+for the latest completed sliding window. The daily, weekly and monthly views
+use 6 hours, 24 hours and 7 days respectively. While the window fills, a counter
+shows the completed intervals. Once the window is full, the summary shows how
+many captures contributed valid readings. Statistics require at least half
+of the expected 30-second readings.
+
+Each tier stores up to 64 series and reads the same 30-second captures.
+The three fixed PSRAM allocations total at most 1384 KiB. The web interface
+fetches one series at a time and only while the section is open. All tiers
+reset at reboot and require no flash writes. See the
+[history API](api.md#daily-and-weekly-history).
+
+## CSV export
+
+Choose a period and series, then select **Messreihe als CSV herunterladen**.
+The browser exports the loaded buckets in chronological order, including the
+current partial bucket. The columns are uptime in milliseconds, Unix time in
+seconds, total captures, valid captures, minimum, maximum and mean. Values use
+the selected series unit and a decimal point. Unknown timestamps and missing
+measurements are empty fields. The filename identifies the selected period.
+
 ## Equipment backup
 
 GET /api/v1/configuration exports JSON format grova-core-equipment, version 1,
@@ -50,6 +105,28 @@ to persist Pause prevents the restore. Stale revision or malformed/unsafe input 
 rejected before pausing. Lost acknowledgements are reconciled by revision/status,
 never automatic command replay. An explicit restore necessarily writes NVS; normal
 plotting, downloads and event recording do not. Durable watering protection remains.
+
+## Virtual climate sensor backup
+
+In **System → Virtuelle Klimasensoren sichern** download the definitions for
+this controller. Save that file alongside the existing device and rule backup.
+For recovery, restore virtual sensors first and devices and rules second.
+The sensor file preserves names, exact physical inputs and stable source keys.
+It excludes measurements, output configuration and credentials.
+
+The sensor restore validates the file, controller identifier and current
+revision before durably pausing. It replaces the named sensor definitions
+as one settings record. A definition used by an existing fan rule must keep
+its key and input assignments. A failed write leaves the prior definitions
+in place and operation paused. A valid backup can also replace an unreadable
+sensor settings record.
+
+New definitions have independent random source identities, so reusing a
+numeric display ID after a full erase does not bind an older fan rule to the
+new sensor. Existing installations retain their earlier keys during migration.
+Both backup files are needed to restore a fan rule with a named VPD source
+after a full erase. These backups have separate restore steps. Firmware older
+than the identity migration cannot read the new sensor record after it is saved.
 
 ## Verification
 

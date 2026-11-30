@@ -112,12 +112,26 @@ int main(int argc, char**) {
     founderBus::Scope broken(0);
     assert(!broken);
   }
+  assert(!founderBus::hasMux());
+  Wire.failMask = false;
+  {
+    founderBus::Scope beforeRefresh(3);
+    assert(!beforeRefresh && Wire.mask == 0);
+  }
+  founderBus::refresh();
+  {
+    founderBus::Scope channel(3);
+    assert(channel && Wire.mask == 8);
+    Wire.failMask = true;
+  }
+  assert(!founderBus::hasMux() && Wire.mask == 8);
   Wire.failMask = false;
   Wire.mux = false;
   founderBus::refresh();
+  assert(!founderBus::hasMux());
   {
     founderBus::Scope direct;
-    assert(direct);
+    assert(!direct && Wire.mask == 8);
   }
   {
     founderBus::Scope downstream(0);
@@ -125,6 +139,18 @@ int main(int argc, char**) {
   }
   Wire.mux = true;
   founderBus::refresh();
+  assert(founderBus::hasMux() && Wire.mask == 0);
+  const unsigned muxWritesBeforeRoot = Wire.muxWrites;
+  {
+    founderBus::Scope direct;
+    assert(direct && Wire.mask == 0);
+  }
+  assert(Wire.muxWrites == muxWritesBeforeRoot + 1);
+  {
+    founderBus::Scope channel(2);
+    assert(channel && Wire.mask == 4);
+  }
+  assert(Wire.muxWrites == muxWritesBeforeRoot + 3 && Wire.mask == 0);
   // Actual production RTC driver configures backup with charging disabled.
   Wire.memory[0xC0] = 0x0F;
   assert(founderRtc::begin());
@@ -207,6 +233,7 @@ int main(int argc, char**) {
   assert(oled.begin(0x3C, 80));
   assert(Wire.oledBytes == 1024);
   assert(!oled.begin(0x3C, 96));
+  oled.drawPixel(0, 0, 1);
   Wire.failOledData = true;
   assert(!oled.display());
   Wire.failOledData = false;

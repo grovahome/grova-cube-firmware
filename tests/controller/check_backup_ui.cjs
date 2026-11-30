@@ -7,14 +7,25 @@ const {chromium}=require(args['--playwright']||'playwright');
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
  let writeMode='';const backup={format:'grova-core-equipment',version:1,hardware_profile:d.hardware_profile,firmware_version:'test',configuration:{schema:1,revision:17,equipment:[{id:'dev1',profile:'light_switch',name:'Regallicht',output:'OUT12_1',voltage:12,mode:'scheduled',plan:{enabled:true,slots:[{start_minute:480,end_minute:1200,percent:100}]}}],fan_ports:d.fan_ports}};
+ d.virtual_sensors={settings_ok:true,backup_restore_available:true,revision:2,capacity:8,items:[]};
+ const virtualBackup={format:'grova-virtual-climate',version:1,controller:d.cube_id.slice('grova-core-'.length),
+  next_id:2,items:[{id:1,name:'Nord',temperature_source:'SHT4x@ch0/0x44',humidity_source:'SHT4x@ch1/0x44'}]};
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
   await page.route('http://grova.test/**',async route=>{
-   const req=route.request();if(req.url().endsWith('/api/v1/configuration'))return route.fulfill({json:backup});if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
+   const req=route.request();
+   if(req.url().endsWith('/api/v1/virtual-sensors/configuration'))return route.fulfill({json:virtualBackup});
+   if(req.url().endsWith('/api/v1/configuration'))return route.fulfill({json:backup});if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);if(p.cmd==='restore_equipment'){assert.equal(p.expected_revision,d.equipment_revision);d.rest_mode.enabled=true;if(writeMode==='reject')return route.fulfill({json:{ok:false,message:'Speichern fehlgeschlagen'}});d.equipment=p.backup.configuration.equipment.map(e=>({...e,applied_percent:0,requested_percent:0,startup_remaining_ms:0,remaining_ms:0,max_runtime_ms:0,reason:'REST'}));d.fan_ports=p.backup.configuration.fan_ports;d.equipment_revision++;if(writeMode==='drop-ack')return route.abort();return route.fulfill({json:{ok:true,message:'Restored and paused'}});}
+    if(p.cmd==='restore_virtual_sensors'){
+     assert.equal(p.expected_revision,d.virtual_sensors.revision);
+     d.virtual_sensors.items=p.backup.items;
+     d.virtual_sensors.revision++;
+     d.rest_mode.enabled=true;
+    }
     if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;
     if(p.cmd==='configure_equipment'){
      assert.equal(p.expected_revision,d.equipment_revision);
@@ -37,6 +48,29 @@ const {chromium}=require(args['--playwright']||'playwright');
   await choose(backup);d.equipment_revision++;await page.evaluate(()=>refresh());assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);await page.evaluate(()=>restoreConfiguration());assert.equal(packets.length,1);
   await choose(backup);writeMode='reject';const name=d.equipment[0].name;await page.locator('#restoreConfiguration').click();await idle();assert.equal(d.equipment[0].name,name);assert((await page.locator('#message').innerText()).includes('fehlgeschlagen'));assert.equal(await page.locator('#restoreConfiguration').isDisabled(),false);
   writeMode='drop-ack';await page.locator('#restoreConfiguration').click();await page.waitForFunction(()=>!busy);writeMode='';await page.evaluate(()=>refresh());assert.equal(packets.filter(p=>p.cmd==='restore_equipment').length,3);assert.equal(d.rest_mode.enabled,true);assert.equal(await page.evaluate(()=>pendingEquipment),null);
+  await page.locator('#virtualBackupPanel summary').click();
+  const getVirtualFile=page.waitForEvent('download');
+  await page.locator('#downloadVirtualBackup').click();
+  const virtualFile=await getVirtualFile;
+  assert.equal(JSON.parse(fs.readFileSync(await virtualFile.path(),'utf8')).format,'grova-virtual-climate');
+  const chooseVirtual=value=>page.locator('#virtualBackupFile').setInputFiles({name:'klima.json',
+    mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+  await chooseVirtual({...virtualBackup,controller:'wrong'});
+  await page.waitForFunction(()=>el('virtualBackupStatus').textContent.includes('Nicht geladen'));
+  assert(await page.locator('#restoreVirtualBackup').isDisabled());
+  await chooseVirtual(virtualBackup);
+  await page.waitForFunction(()=>!el('restoreVirtualBackup').disabled);
+  d.virtual_sensors.revision++;
+  await page.evaluate(()=>refresh());
+  assert(await page.locator('#restoreVirtualBackup').isDisabled());
+  await chooseVirtual(virtualBackup);
+  await page.waitForFunction(()=>!el('restoreVirtualBackup').disabled);
+  await page.locator('#restoreVirtualBackup').click();
+  await idle();
+  assert.equal(packets.at(-1).cmd,'restore_virtual_sensors');
+  assert.equal(d.virtual_sensors.items[0].name,'Nord');
+  assert.equal(d.rest_mode.enabled,true);
+  assert((await page.locator('#virtualBackupStatus').innerText()).includes('pausiert'));
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('Backup UI passed: secret-free JSON download, validated preview, explicit paused restore, live revision guard, failed write, lost ACK without replay and mobile');
  }finally{await browser.close();}

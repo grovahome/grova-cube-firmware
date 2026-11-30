@@ -71,8 +71,7 @@ class Recorder {
                     ? config->minimum
                     : config->maximum;
     }
-    if (input && input->valid && isfinite(input->value) &&
-        input->ageMs < founderAutomation::InputMaxAgeMs) {
+    if (input && founderAutomation::quality(*input) == grovaSignal::Quality::Valid) {
       e.value = input->value;
       e.hasValue = true;
     }
@@ -122,15 +121,14 @@ class Recorder {
       const auto& r = c.rules[n];
       auto& s = t.rules[n];
       const auto input = read(r.signal, r.source);
-      const bool available =
-          input.valid && isfinite(input.value) && input.ageMs < founderAutomation::InputMaxAgeMs;
+      const auto quality = founderAutomation::quality(input);
+      const bool available = quality == grovaSignal::Quality::Valid;
       if (!available) {
         missing = true;
         if (!s.known || s.available) {
           add(Type::InputLost, now, epoch, device, name, n, &r, nullptr, 0,
-              input.ageMs == UINT32_MAX                         ? 1
-              : input.ageMs >= founderAutomation::InputMaxAgeMs ? 2
-                                                                : 3);
+              quality == grovaSignal::Quality::Missing ? 1
+              : quality == grovaSignal::Quality::Stale ? 2 : 3);
         }
         s.known = true;
         s.available = false;

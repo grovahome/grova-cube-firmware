@@ -5,7 +5,7 @@ const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
  const blank=JSON.parse(fs.readFileSync(args['--blank'],'utf8'));
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
- const d=structuredClone(blank),packets=[],errors=[];let mode='',offline=false;
+ const d=structuredClone(blank),packets=[],errors=[];let mode='',offline=false,historyGap=false,historyRestart=false;
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1180,height:1000}});page.on('pageerror',e=>errors.push(e.message));
@@ -29,6 +29,11 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(mode==='ack-offline')offline=true;
     return route.fulfill({json:{ok:true,message:'Applied'}});
    }
+   if(req.url().endsWith('/api/v1/history'))return route.fulfill({json:{capacity:120,interval_s:30,samples:Array.from({length:historyRestart?0:11},(_,i)=>({uptime_ms:i*30000+(i>=5?6000:0)})),series:[
+    {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.humidity_pct',unit:'%',values:Array.from({length:11},(_,i)=>48-i/5)},
+    {kind:'sensor',source:'SHT4x@ch3/0x44',signal:'climate.temperature_c',values:[]},
+    {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.temperature_c',unit:'C',values:Array.from({length:11},(_,i)=>historyGap&&i===5?null:22+i/10)}
+   ]}});
    return route.fulfill({contentType:'text/html',body:html});
   });
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy);
@@ -71,7 +76,151 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#nav-manage').click();await page.locator('#connectorSelect').selectOption('all');await page.locator('#port_OUT5_1_active').uncheck();await page.locator('#saveEquipment').click();await idle();assert.equal(d.equipment.length,0);
   await page.locator('#nav-overview').click();assert.equal(await page.locator('#emptyEquipment').isVisible(),true);
   await page.reload();await page.waitForSelector('#port_OUT5_1_active',{state:'attached'});assert.equal(await page.locator('#equipment article').count(),0);
+  d.devices=[{source:'SHT4x@root0/0x44',type:'SHT4x',channel:-1,address:68,valid:true}];
+  d.uptime_s=600;
+  d.signals=[
+   {id:'climate.temperature_c',unit:'C',valid:true,value:23.4,age_ms:1200,source:'SHT4x@root0/0x44'},
+   {id:'climate.humidity_pct',unit:'%',valid:true,value:48.5,age_ms:1200,source:'SHT4x@root0/0x44'},
+   {id:'climate.co2_ppm',unit:'ppm',valid:true,value:1234,age_ms:4500}
+  ];
+  await page.evaluate(()=>refresh());
+  const metrics=page.locator('#signals > article');
+  await metrics.nth(2).waitFor({state:'attached'});
+  for(const [width,columns] of [[320,1],[390,2],[1180,3]]){
+   await page.setViewportSize({width,height:844});
+   await page.evaluate(()=>showView('overview'));
+   const boxes=await metrics.evaluateAll(cards=>cards.map(card=>({top:card.offsetTop,left:card.offsetLeft})));
+   assert.equal(boxes.filter(box=>box.top===boxes[0].top).length,columns);
+   assert((await metrics.nth(0).innerText()).includes('Vor 1,2 s'));
+   assert((await metrics.nth(0).innerText()).includes('SHT4x · Systembus'));
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await page.locator('#trendSeries').selectOption('SHT4x@ch3/0x44|climate.temperature_c');
+  const temperatureLink=metrics.nth(0).getByRole('link',{name:'Verlauf: Temperatur'});
+  assert((await metrics.nth(0).innerText()).includes('Ca. 5 min · +1'));
+  assert((await metrics.nth(1).innerText()).includes('Ca. 5 min · -2 Prozentpunkte'));
+  const temperatureCurve=metrics.nth(0).locator('[data-trend] canvas');
+  assert(await temperatureCurve.isVisible());
+  assert(await temperatureCurve.evaluate(canvas=>
+   canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data.some((v,i)=>i%4===3&&v>0)));
+  historyGap=true;
+  await page.evaluate(()=>refreshHistory());
+  assert(!(await metrics.nth(0).locator('[data-trend]').isVisible()));
+  assert((await metrics.nth(0).innerText()).includes('23,4'));
+  historyGap=false;
+  await page.evaluate(()=>refreshHistory());
+  assert(await metrics.nth(0).locator('[data-trend]').isVisible());
+  await temperatureLink.focus();
+  await page.evaluate(()=>refresh());
+  assert(await temperatureLink.evaluate(link=>document.activeElement===link));
+  await temperatureLink.press('Enter');
+  assert.equal(await page.locator('#trendSeries').inputValue(),'SHT4x@root0/0x44|climate.temperature_c');
+  assert(await page.locator('#trendSeries').evaluate(select=>document.activeElement===select));
+  assert.equal(await metrics.nth(2).getByRole('link').count(),0);
+  await page.evaluate(()=>localStorage.setItem(historyTargetsStorageKey(state.cube_id),'{broken json'));
+  await page.reload();
+  await temperatureLink.click();
+  assert.equal(await page.locator('#trendTargetLower').inputValue(),'');
+  const commandsBeforeAnalysis=packets.length;
+  await page.locator('#trendTargetLower').fill('20');
+  await page.locator('#trendTargetUpper').fill('24');
+  await page.getByRole('button',{name:'Zielbereich auswerten'}).click();
+  assert((await metrics.nth(0).innerText()).includes('Im Bereich · Analysebereich 20–24 °C'));
+  assert(!(await metrics.nth(1).locator('[data-target]').isVisible()));
+  await page.locator('#trendSeries').selectOption('SHT4x@ch3/0x44|climate.temperature_c');
+  assert((await metrics.nth(0).innerText()).includes('Im Bereich · Analysebereich'));
+  assert.equal(await page.locator('#trendTargetLower').inputValue(),'');
+  await page.locator('#trendSeries').selectOption('SHT4x@root0/0x44|climate.temperature_c');
+  assert.equal(await page.locator('#trendTargetLower').inputValue(),'20');
+  for(const [value,position] of [[19.9,'Unterhalb'],[20,'Im Bereich'],[24,'Im Bereich'],[24.1,'Oberhalb']]){
+   d.signals[0].value=value;
+   await page.evaluate(()=>refresh());
+   assert((await metrics.nth(0).locator('[data-target]').innerText()).startsWith(position+' ·'));
+  }
+  await page.reload();
+  await temperatureLink.waitFor({timeout:10000});
+  assert((await metrics.nth(0).locator('[data-target]').innerText()).startsWith('Oberhalb ·'));
+  await temperatureLink.click();
+  assert.equal(await page.locator('#trendTargetLower').inputValue(),'20');
+  const originalController=d.cube_id;
+  d.cube_id='grova-test-replacement';
+  await page.evaluate(()=>refresh());
+  assert(!(await metrics.nth(0).locator('[data-target]').isVisible()));
+  d.cube_id=originalController;
+  await page.evaluate(()=>refresh());
+  assert((await metrics.nth(0).locator('[data-target]').innerText()).startsWith('Oberhalb ·'));
+  await temperatureLink.click();
+  const clearTarget=page.getByRole('button',{name:'Analysebereich entfernen'});
+  await clearTarget.click();
+  assert(!(await metrics.nth(0).locator('[data-target]').isVisible()));
+  assert.equal(await page.locator('#trendTargetLower').inputValue(),'');
+  assert(await clearTarget.isDisabled());
+  assert.equal(packets.length,commandsBeforeAnalysis);
+  d.signals[1]={...d.signals[1],value:null,valid:false,age_ms:null};
+  await page.evaluate(()=>refresh());
+  assert.equal(await metrics.count(),3);
+  assert((await metrics.nth(1).innerText()).includes('Kein aktueller Messwert'));
+  assert(!(await metrics.nth(1).innerText()).includes('48,5'));
+  assert.equal(await metrics.nth(1).locator('[data-trend]').count(),0);
+  d.signals[1]={...d.signals[1],value:49.1,valid:true,age_ms:300};
+  await page.evaluate(()=>refresh());
+  assert((await metrics.nth(1).innerText()).includes('49,1 %'));
+  await page.evaluate(()=>showOffline());
+  assert(await page.locator('#signalConnectionNotice').isVisible());
+  assert(!(await metrics.nth(0).locator('[data-trend]').isVisible()));
+  assert((await metrics.nth(1).innerText()).includes('49,1 %'));
+  await page.evaluate(()=>refresh());
+  assert(!(await page.locator('#signalConnectionNotice').isVisible()));
   await page.setViewportSize({width:390,height:844});for(const tab of ['overview','manage','settings']){await page.evaluate(t=>showView(t),tab);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}
+  await page.evaluate(()=>showView('overview'));
+  await page.waitForFunction(()=>!historyBusy);
+  historyRestart=true;
+  d.uptime_s=1;
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>!historyBusy);
+  assert(!(await metrics.nth(0).locator('[data-trend]').isVisible()));
+  await page.locator('#dashboardSettings summary').click();
+  const temperatureChoice=page.locator('#dashboardCardChoices').getByRole('checkbox',{name:'Temperatur',exact:true});
+  await temperatureChoice.uncheck();
+  assert.equal(await metrics.getByRole('heading',{name:'Temperatur',exact:true}).count(),0);
+  await page.reload();
+  await metrics.first().waitFor();
+  assert.equal(await metrics.getByRole('heading',{name:'Temperatur',exact:true}).count(),0);
+  await page.locator('#dashboardSettings summary').click();
+  assert(!(await temperatureChoice.isChecked()));
+  await temperatureChoice.focus();
+  await temperatureChoice.press('Space');
+  assert(await temperatureChoice.evaluate(input=>input===document.activeElement));
+  assert.equal(await metrics.getByRole('heading',{name:'Temperatur',exact:true}).count(),1);
+  const choices=page.locator('#dashboardCardChoices input[type=checkbox]:not([data-width])');
+  for(const choice of await choices.all())await choice.uncheck();
+  assert.equal(await metrics.count(),0);
+  assert.match(await page.locator('#signals').innerText(),/Keine Messwertkarte sichtbar/);
+  assert(await page.locator('#dashboardSettings').isVisible());
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await temperatureChoice.check();
+  assert.equal(await metrics.count(),1);
+  await page.locator('#dashboardCardChoices').getByRole('checkbox',{name:'Luftfeuchtigkeit',exact:true}).check();
+  await page.getByRole('button',{name:'Nach oben: Luftfeuchtigkeit'}).click();
+  assert.match(await metrics.first().innerText(),/Luftfeuchtigkeit/);
+  await page.getByRole('checkbox',{name:'Breit: Luftfeuchtigkeit'}).check();
+  await page.reload();
+  await metrics.first().waitFor();
+  assert.match(await metrics.first().innerText(),/Luftfeuchtigkeit/);
+  const firstCard=await metrics.first().boundingBox(),grid=await page.locator('#signals').boundingBox();
+  assert(Math.abs(firstCard.width-grid.width)<1);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator('#dashboardSettings summary').click();
+  const resetCards=page.getByRole('button',{name:'Standardansicht wiederherstellen'});
+  await resetCards.click();
+  assert.equal(await metrics.count(),3);
+  assert.match(await metrics.first().innerText(),/Temperatur/);
+  assert.equal(await page.locator('#signals .card-wide').count(),0);
+  assert(await resetCards.isDisabled());
+  await page.reload();
+  await metrics.nth(2).waitFor();
+  assert.match(await metrics.first().innerText(),/Temperatur/);
+  assert.equal(await page.locator('#signals .card-wide').count(),0);
   if(args['--preview']){const preview=await browser.newPage();preview.on('pageerror',e=>errors.push(e.message));await preview.setContent(fs.readFileSync(args['--preview'],'utf8'));await preview.waitForSelector('#emptyEquipment');assert((await preview.locator('body').innerText()).includes('KEINE HARDWARE'));await preview.locator('select[onchange="previewPreset(this.value)"]').selectOption('example');await preview.waitForFunction(()=>state?.equipment.length===2);await preview.locator('select[onchange="previewPreset(this.value)"]').selectOption('blank');await preview.waitForFunction(()=>state?.equipment.length===0);await preview.close();}
   assert.deepEqual(errors,[]);console.log('Browser acceptance passed: empty boot, fixed ports, profile limits, draft retention, version conflict, lost ACK, write failure, stale status, timeout, removal/reload, map and mobile layout');
  }finally{await browser.close();}

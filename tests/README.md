@@ -54,6 +54,16 @@ verification. Executing this suite uploads test firmware and exercises a pump ou
 It requires explicit hardware-test authorization, the correct legacy board and a
 disconnected pump/load. It is not the S3 pump acceptance procedure.
 
+## Output authority regressions
+
+The S3 application host suite exercises a scheduled pump with the production app,
+equipment and driver code. It checks setup blocking, manual ownership rejection,
+immediate Pause cutoff, same-occurrence replay prevention, immediate OTA inhibit
+and rejection of the next due pulse while OTA is latched. The Wi-Fi host suite
+invokes the registered OTA start callback and checks driver inhibit, fan force-off
+and entry into Rest through test adapters. The existing timer test checks cutoff
+independently of the application loop.
+
 ## Why retain these tests?
 
 They guard against regressions such as repeated watering after restart, losing a

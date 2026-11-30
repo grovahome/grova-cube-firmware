@@ -3,8 +3,34 @@
 #include <stdint.h>
 
 #include <initializer_list>
+
+#include "modules/signal_quality.h"
 namespace founderAutomation {
 constexpr unsigned MaxRules = 6;
+constexpr uint8_t PhysicalSignalCount = 6;
+constexpr uint8_t AirVpdSignal = PhysicalSignalCount;
+constexpr uint8_t DewPointSignal = AirVpdSignal + 1;
+constexpr uint8_t AbsoluteHumiditySignal = DewPointSignal + 1;
+constexpr uint8_t SaturationVaporPressureSignal = AbsoluteHumiditySignal + 1;
+constexpr uint8_t VaporPressureSignal = SaturationVaporPressureSignal + 1;
+constexpr uint8_t EstimatedWetBulbSignal = VaporPressureSignal + 1;
+constexpr uint8_t DewPointMarginSignal = EstimatedWetBulbSignal + 1;
+constexpr uint8_t LeafVpdSignal = DewPointMarginSignal + 1;
+constexpr uint8_t EstimatedLeafVpdSignal = LeafVpdSignal + 1;
+constexpr bool isLeafVpdQuantity(unsigned id) {
+  return id == LeafVpdSignal || id == EstimatedLeafVpdSignal;
+}
+constexpr uint8_t Co2DifferenceSignal = EstimatedLeafVpdSignal + 1;
+constexpr uint8_t TemperatureDifferenceSignal = Co2DifferenceSignal + 1;
+constexpr uint8_t HumidityDifferenceSignal = TemperatureDifferenceSignal + 1;
+constexpr uint8_t DryingPotentialSignal = HumidityDifferenceSignal + 1;
+constexpr uint8_t EstimatedDryingPotentialSignal = DryingPotentialSignal + 1;
+constexpr bool isDryingQuantity(unsigned id) {
+  return id == DryingPotentialSignal || id == EstimatedDryingPotentialSignal;
+}
+constexpr bool isVirtualQuantity(unsigned id) {
+  return id >= AirVpdSignal && id <= EstimatedDryingPotentialSignal;
+}
 constexpr uint32_t InputMaxAgeMs = 10000;
 struct Rule {
   char source[40] = {};
@@ -27,6 +53,9 @@ struct Reading {
   bool valid = false;
   uint32_t ageMs = UINT32_MAX;
 };
+inline grovaSignal::Quality quality(const Reading& input) {
+  return grovaSignal::classify(input.value, input.valid, input.ageMs, InputMaxAgeMs);
+}
 struct RuleState {
   int8_t zone = 0, pending = 0;
   uint32_t since = 0;
@@ -51,6 +80,12 @@ struct Decision {
   uint16_t warnings = 0;
   const char* reason = "NOT_CONFIGURED";
 };
+inline bool validClimateLimits(const Rule& rule, float low, float high) {
+  const auto inRange = [=](float value) { return value >= low && value <= high; };
+  return inRange(rule.target) && (!rule.hasMinimum || inRange(rule.minimum)) &&
+         (!rule.hasMaximum || inRange(rule.maximum)) && rule.band <= high - low;
+}
+
 inline bool valid(const Config& c, bool analog, bool pulse, unsigned maxRuntime) {
   if (c.count > MaxRules || c.fallbackPercent > 100 ||
       (!analog && c.fallbackPercent != 0 && c.fallbackPercent != 100) ||
@@ -60,11 +95,24 @@ inline bool valid(const Config& c, bool analog, bool pulse, unsigned maxRuntime)
   }
   for (unsigned n = 0; n < c.count; ++n) {
     const auto& r = c.rules[n];
-    if (!*r.source || r.signal >= 6 || !isfinite(r.target) || !isfinite(r.band) || r.band <= 0 ||
+    if (!*r.source || r.signal > EstimatedDryingPotentialSignal || !isfinite(r.target) || !isfinite(r.band) || r.band <= 0 ||
         !isfinite(r.hysteresis) || r.hysteresis < 0 || r.hysteresis > r.band ||
         r.delaySeconds > 300 || (r.hasMinimum && (!isfinite(r.minimum) || r.minimum >= r.target)) ||
         (r.hasMaximum && (!isfinite(r.maximum) || r.maximum <= r.target)) ||
         (r.hasMinimum && r.hasMaximum && r.hysteresis >= r.maximum - r.minimum)) {
+      return false;
+    }
+    if (((r.signal == DewPointSignal || r.signal == EstimatedWetBulbSignal) &&
+         !validClimateLimits(r, -40, 60)) ||
+        (r.signal == DewPointMarginSignal && !validClimateLimits(r, -100, 100)) ||
+        ((r.signal == TemperatureDifferenceSignal || r.signal == HumidityDifferenceSignal) &&
+         !validClimateLimits(r, -100, 100)) ||
+        (isDryingQuantity(r.signal) && !validClimateLimits(r, -2000, 2000)) ||
+        (r.signal == Co2DifferenceSignal && !validClimateLimits(r, -40000, 40000)) ||
+        (isLeafVpdQuantity(r.signal) && !validClimateLimits(r, -21, 21)) ||
+        (r.signal == AbsoluteHumiditySignal && !validClimateLimits(r, 0, 131)) ||
+        ((r.signal == SaturationVaporPressureSignal || r.signal == VaporPressureSignal) &&
+         !validClimateLimits(r, 0, 21))) {
       return false;
     }
     for (int action : {int(r.belowPercent), int(r.abovePercent)}) {
@@ -89,7 +137,7 @@ Decision evaluate(const Config& c, State& state, uint32_t now, bool analog, Read
   for (unsigned n = 0; n < c.count; ++n) {
     values[n] = read(c.rules[n].signal, c.rules[n].source);
     result.rules[n].input = values[n];
-    if (!values[n].valid || !isfinite(values[n].value) || values[n].ageMs >= InputMaxAgeMs) {
+    if (quality(values[n]) != grovaSignal::Quality::Valid) {
       result.missingMask |= uint8_t(1U << n);
       if (result.winner < 0) {
         result.winner = n;

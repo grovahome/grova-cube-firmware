@@ -6,6 +6,146 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Warn in Overview about missing virtual or unsupported physical rule bindings and link to System diagnostics.
+
+- Reject unsupported physical automation inputs when restoring a device backup.
+
+- Reject unsupported physical input bindings when validating a virtual sensor backup.
+
+- Report unsupported physical rule bindings independently of sensor discovery.
+
+- Report missing named virtual signal bindings in the system status before rule evaluation.
+
+- Summarize valid, unusable and unchecked automation inputs in System.
+
+- Show ready and detected physical sensor counts and the configured virtual sensor count in System and the diagnosis download.
+
+- List unavailable virtual-sensor configuration among the checks in the System view and include its readiness flag in the diagnostics download.
+
+- Allow users to show, hide, resize and reorder measurement cards and retain the layout in their browser. A reset restores the default layout.
+
+- Show history analysis ranges on the matching measurement cards and retain them per controller in browser storage.
+
+- Show the approximately five-minute change and a compact line chart on measurement cards with recent, continuous history.
+
+- Show the sensor type and port on dashboard cards with a current physical measurement.
+- Preserve keyboard focus on a dashboard history link when readings refresh.
+
+- Open the matching history series directly from a dashboard measurement card.
+
+- Show two measurement cards side by side on supported phone widths and display the age of the latest reading.
+- Keep previously seen measurement cards visible when signals become invalid and label cached readings when the controller disconnects.
+
+- Add a volatile 30-day PSRAM history tier with hourly aggregates.
+- Add coverage and weighted statistics for completed 6-hour, 24-hour and 7-day history windows.
+- Export a selected aggregate history series as CSV from the web interface.
+- Report the ESP32 reset cause and minimum free heap in controller status.
+- Keep controller status uptime monotonic across the 32-bit millisecond rollover.
+- Keep I²C root transactions isolated if a previously detected mux stops responding.
+- Avoid a redundant mux write after RTC and OLED root-bus transactions.
+- Expose the most recent and maximum main-loop duration in controller status.
+- Report web and USB serial as separate loop stages and retain the peak of each stage.
+- Keep the main loop running while the SHT4x prepares serial-number and measurement responses.
+- Split SCD41 initialization across two sensor polls to keep the command wait outside the main loop.
+- Scan one I²C root sensor address per main loop instead of all eight at once.
+  Apply discovered addresses only after a complete scan.
+- Configure the VEML7700 without the library's synchronous integration delay, and wait for the first reading across polls.
+- Report measured lux-hours, coverage and optional threshold durations in recent light-history summaries.
+- Publish named saturation and water vapor partial pressure in status, history and MQTT.
+  Both are available to PWM fan rules with the usual stale-signal fallback.
+- Allow the named estimated wet-bulb temperature in PWM fan rules.
+- Allow measured-pressure and estimated drying potential in PWM fan rules.
+- Allow virtual climate signals in automatic 0–10 V fan rules.
+- Add a local read-only signals endpoint for physical and named virtual measurements.
+- Add a local read-only endpoint for the volatile event log.
+- Allow temperature and relative humidity differences in PWM fan rules and protect the comparison reference.
+- Allow named CO₂ differences in PWM fan rules and protect bound comparison inputs.
+- Allow measured and estimated leaf VPD in PWM fan rules and protect bound inputs.
+- Allow configured dew point margin in PWM fan rules and protect its inputs during edits and restore.
+- Show leaf VPD, dew point margin and both vapor pressures on the OLED for each named virtual sensor.
+- Send only changed OLED pages and resend the full frame after a transfer failure.
+- Use 64-byte OLED data payloads on targets with a large enough Wire buffer.
+- Send only the changed column range within each cached OLED page.
+- Keep the control loop running during the OLED power-on settling interval after hot-plug or reconfiguration.
+- Revoke automatic schedule release after brownout, panic or watchdog resets and persist Pause across later boots.
+  If the Pause write fails, attempt to revoke the separate operation record.
+- Download a compact controller health and memory report from the System view.
+- Identify failed configuration checks by subsystem in System and include their readiness in diagnostics.
+
+- Add a weekly PSRAM history tier with up to 336 half-hour buckets per
+  series. The overview switches between daily and weekly summaries.
+
+- Add a five-minute daily history tier in PSRAM with per-series API and
+  a selectable daily table in the overview.
+
+- Add one-minute and one-hour history summaries and a signed rate per
+  minute. Count expected samples at one point per 30 seconds.
+
+- Include the median and population standard deviation in recent history
+  summaries and the overview, with the same coverage requirements as the mean.
+
+- Estimate time inside and outside a selected history target range. Periods
+  without enough measurements are reported as unknown.
+
+- Summarize a selected history series over 5, 15 or 30 minutes. Results show
+  sample coverage, average, range and signed change when supported by the data.
+
+- Turn the encoder in **Climate** to see calculated readings and saved
+  named climate sensors in either orientation. Wet-bulb estimates are marked.
+
+- Publish named virtual climate signals in a bounded, non-retained MQTT
+  snapshot on the controller's `virtual-signals` topic.
+
+- Use a named dew point or absolute humidity signal in PWM fan rules.
+  The controller checks the target and limits and applies the saved
+  fallback when the selected sample is unavailable.
+
+- Use a shared named climate signal record for status, history and existing
+  air VPD rule input. The web view shows invalid, missing and stale readings
+  per quantity. The status API keeps its established fields.
+
+- Compare water vapor mixing ratios to assess ventilation drying potential
+  in g/kg of dry air. Measured pressure and explicit standard-pressure
+  estimates use separate history series. Backups with this setting use version 6.
+
+- Compare two distinct CO₂ sources in the web UI, status API and RAM history.
+  CO₂ source bindings are optional on named climate sensors. Backups that
+  include a CO₂ pair use format version 5.
+
+- Compare two named climate sensors in the embedded web UI. Temperature and
+  relative humidity differences have independent validity, status and RAM
+  history. Virtual sensor backups with a comparison use format version 4.
+
+- Add the Founder S3 repository audit and master roadmap with all 116 feature IDs.
+- Share missing, stale and invalid input classification across S3 automation,
+  diagnostics and event logging. Keep existing status labels and freshness
+  thresholds.
+- Document S3 output authority and add host regressions for scheduled pump
+  interlocks, interrupted pulse replay prevention and the OTA start callback.
+- Resolve physical readings by existing source and quantity IDs. Add sample
+  time, age and quality to device signals in the S3 status API.
+- Show calculated air VPD, dew point and absolute humidity in the local
+  overview. Allow an automatic common source or separately saved
+  temperature and humidity assignments.
+- Accept an exact sensor's air VPD in PWM fan rules and report its quality
+  and stale-input fallback through the existing diagnostics and event log.
+- Record per-sensor air VPD in the existing bounded RAM history with gaps
+  when the underlying measurements are unavailable.
+- Show the configured air VPD preview on the OLED Climate page.
+- Save up to eight named virtual climate sensors with exact input pairs
+  and stable IDs. Expose their readings in Sensors and the status API.
+- Use named air VPD in PWM fan rules and record all three named readings in
+  RAM history. Protect rule bindings from source changes and deletion.
+- Export and restore named climate sensor definitions in a separate backup.
+  Keep earlier source keys and protect new bindings against ID reuse after erase.
+- Add dew point margin with a physical temperature and a named dew point.
+  Check input types, cycles and dependency depth on save and restore.
+- Add leaf VPD with measured or estimated leaf temperature and distinct
+  history series for the two input modes.
+- Show estimated wet-bulb temperature in the overview, named sensors and
+  history. Suppress the estimate outside its supported input range.
+
+
 ### Local controller interface
 
 - Add a guided device setup and edit flow, a measurement history on the overview,

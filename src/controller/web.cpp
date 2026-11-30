@@ -4,8 +4,10 @@
 
 #include "controller/app.h"
 #include "controller/equipment.h"
+#include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/page.h"
+#include "controller/virtual_sensors.h"
 #include "modules/wifi_web.h"
 namespace founderWeb {
 static WebServer server(80);
@@ -26,6 +28,32 @@ void begin() {
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "application/json", founderHistory::json());
   });
+  server.on("/api/v1/history/daily", HTTP_GET, []() {
+    String output;
+    const int statusCode = founderHistory::dailyJson(server.arg("source"), server.arg("signal"), output);
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(statusCode, "application/json", output);
+  });
+  server.on("/api/v1/history/weekly", HTTP_GET, []() {
+    String output;
+    const int statusCode = founderHistory::weeklyJson(server.arg("source"), server.arg("signal"), output);
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(statusCode, "application/json", output);
+  });
+  server.on("/api/v1/history/monthly", HTTP_GET, []() {
+    String output;
+    const int statusCode = founderHistory::monthlyJson(server.arg("source"), server.arg("signal"), output);
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(statusCode, "application/json", output);
+  });
+  server.on("/api/v1/history/summary", HTTP_GET, []() {
+    String output;
+    const int statusCode = founderHistory::summaryJson(server.arg("source"), server.arg("signal"),
+                                                        server.arg("minutes"), server.arg("lower"),
+                                                        server.arg("upper"), output, server.arg("light_threshold_lux"));
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(statusCode, "application/json", output);
+  });
   server.on("/api/v1/configuration", HTTP_GET, []() {
     String output;
     server.sendHeader("Cache-Control", "no-store");
@@ -34,6 +62,39 @@ void begin() {
     } else {
       server.send(503, "application/json",
                   "{\"ok\":false,\"message\":\"Configuration unavailable\"}");
+    }
+  });
+  server.on("/api/v1/virtual-sensors/configuration", HTTP_GET, []() {
+    server.sendHeader("Cache-Control", "no-store");
+    if (wifiWeb_setupRequest(server)) {
+      server.send(403, "application/json", "{\"ok\":false,\"message\":\"Setup network\"}");
+      return;
+    }
+    String output;
+    if (founderVirtualSensors::backup(output)) {
+      server.send(200, "application/json", output);
+    } else {
+      server.send(503, "application/json", "{\"ok\":false,\"message\":\"Configuration unavailable\"}");
+    }
+  });
+  server.on("/api/v1/events", HTTP_GET, []() {
+    String output;
+    const bool ok = founderEvents::snapshot(output);
+    server.sendHeader("Cache-Control", "no-store");
+    if (ok) {
+      server.send(200, "application/json", output);
+    } else {
+      server.send(503, "application/json", "{\"message\":\"Event log unavailable\"}");
+    }
+  });
+  server.on("/api/v1/signals", HTTP_GET, []() {
+    String output;
+    const bool ok = founderApp::signalsStatus(output);
+    server.sendHeader("Cache-Control", "no-store");
+    if (ok) {
+      server.send(200, "application/json", output);
+    } else {
+      server.send(503, "application/json", "{\"message\":\"Signal snapshot unavailable\"}");
     }
   });
   server.on("/api/v1/status", HTTP_GET, status);

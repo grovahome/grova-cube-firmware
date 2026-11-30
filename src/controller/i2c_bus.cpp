@@ -7,11 +7,13 @@
 #include "boards/grova_core_s3.h"
 namespace founderBus {
 static SemaphoreHandle_t mutex = nullptr;
-static bool mux = false;
+static bool mux = false, muxSeen = false;
 static bool mask(uint8_t value) {
   Wire.beginTransmission(founder::MUX_ADDRESS);
   Wire.write(value);
-  return Wire.endTransmission() == 0;
+  const bool succeeded = Wire.endTransmission() == 0;
+  if (!succeeded) mux = false;
+  return succeeded;
 }
 bool probe(uint8_t address) {
   Wire.beginTransmission(address);
@@ -32,7 +34,8 @@ void refresh() {
   }
   mux = probe(founder::MUX_ADDRESS);
   if (mux) {
-    mask(0);
+    muxSeen = true;
+    mux = mask(0);
   }
   xSemaphoreGive(mutex);
 }
@@ -47,15 +50,17 @@ Scope::Scope(int channel) {
   if (!locked_) {
     return;
   }
-  if (mux) {
-    ready_ = mask(channel < 0 ? 0 : uint8_t(1U << channel));
+  // An unresponsive multiplexer can still have a channel selected.
+  if (muxSeen) {
+    ready_ = channel < 0 ? mask(0) : mux && mask(uint8_t(1U << channel));
+    selectedChannel_ = channel >= 0 && ready_;
   } else {
     ready_ = channel == -1;
   }
 }
 Scope::~Scope() {
   if (locked_) {
-    if (mux) {
+    if (selectedChannel_) {
       mask(0);
     }
     xSemaphoreGive(mutex);

@@ -8,6 +8,7 @@
 
 #include "modules/rest_mode.h"
 #include "modules/wifi_ota.h"
+extern bool otaOutputsInhibited, otaFansStopped;
 char testLegacySsid[33] = "", testLegacyPassword[65] = "";
 static unsigned long now = 0;
 unsigned long millis() { return now; }
@@ -36,6 +37,10 @@ int main() {
   assert(wifiOTA_setupActive());
   now += 4999; wifiOTA_loop(); assert(wifiOTA_setupActive());
   now += 1; wifiOTA_loop(); assert(!wifiOTA_setupActive());
+  assert(restMode_setEnabled(false, false));
+  assert(ArduinoOTA.start && !otaOutputsInhibited && !otaFansStopped);
+  ArduinoOTA.start();
+  assert(otaOutputsInhibited && otaFansStopped && restMode_isEnabled());
   now += 3000;
   assert(wifiOTA_requestSetup());
   assert(wifiOTA_setupCloseDelayMs() == 60000);

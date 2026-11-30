@@ -1,13 +1,53 @@
 #include "controller/automation.h"
 
 #include "controller/devices.h"
+#include "controller/virtual_climate.h"
+#include "controller/virtual_sensors.h"
 #include "modules/signal_registry.h"
 namespace founderAutomation {
+static_assert(SIGNAL_COUNT == PhysicalSignalCount, "Physical sensor IDs must match");
+
+
+using founderVirtualSensors::Quantity;
+static Quantity virtualQuantity(unsigned signal) {
+  switch (signal) {
+    case AirVpdSignal: return Quantity::AirVpd;
+    case DewPointSignal: return Quantity::DewPoint;
+    case AbsoluteHumiditySignal: return Quantity::AbsoluteHumidity;
+    case SaturationVaporPressureSignal: return Quantity::SaturationVaporPressure;
+    case VaporPressureSignal: return Quantity::VaporPressure;
+    case EstimatedWetBulbSignal: return Quantity::WetBulb;
+    case DewPointMarginSignal: return Quantity::DewPointMargin;
+    case LeafVpdSignal: return Quantity::LeafVpd;
+    case EstimatedLeafVpdSignal: return Quantity::EstimatedLeafVpd;
+    case Co2DifferenceSignal: return Quantity::Co2Difference;
+    case TemperatureDifferenceSignal: return Quantity::TemperatureDifference;
+    case HumidityDifferenceSignal: return Quantity::HumidityDifference;
+    case DryingPotentialSignal: return Quantity::DryingPotential;
+    case EstimatedDryingPotentialSignal: return Quantity::EstimatedDryingPotential;
+    default: return Quantity::Count;
+  }
+}
+
+const char* quantityName(unsigned signal) {
+  return isVirtualQuantity(signal)
+             ? founderVirtualSensors::quantityInfo(virtualQuantity(signal)).id
+             : signalRegistry_name(static_cast<SignalId>(signal));
+}
+
+const char* quantityUnit(unsigned signal) {
+  return isVirtualQuantity(signal)
+             ? founderVirtualSensors::quantityInfo(virtualQuantity(signal)).unit
+             : signalRegistry_unit(static_cast<SignalId>(signal));
+}
+bool knowsNamedSignal(unsigned signal, const char* source) {
+  return isVirtualQuantity(signal) && founderVirtualSensors::knowsSignal(source, virtualQuantity(signal));
+}
 static bool number(JsonVariantConst v) {
   return v.is<float>() && isfinite(v.as<float>());
 }
 bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsigned maxRuntime,
-           String& error) {
+           String& error, bool allowClimateSignals) {
   if (value.isNull()) {
     return true;
   }
@@ -46,23 +86,37 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
   }
   for (JsonObjectConst item : value["rules"].as<JsonArrayConst>()) {
     auto& r = next.rules[next.count++];
-    SignalId id;
-    if (!item["source"].is<const char*>() || !item["signal"].is<const char*>() ||
-        !signalRegistry_idFromName(item["signal"], id)) {
+    const char* quantity = item["signal"];
+    if (!item["source"].is<const char*>() || !quantity) {
       return fail();
     }
-    const char* source = item["source"];
-    size_t len = strlen(source);
-    if (!len || len >= sizeof(r.source)) {
+    const auto sourceText = item["source"].as<JsonString>();
+    const char* source = sourceText.c_str();
+    const size_t len = sourceText.size();
+    const bool named = founderVirtualSensors::isNamedSource(source);
+    SignalId physical;
+    if (signalRegistry_idFromName(quantity, physical)) {
+      if (named) return fail();
+      r.signal = physical;
+    } else {
+      unsigned signal = AirVpdSignal;
+      while (isVirtualQuantity(signal) && strcmp(quantity, quantityName(signal))) {
+        ++signal;
+      }
+      if (!allowClimateSignals || !isVirtualQuantity(signal) || (!named && signal != AirVpdSignal)) {
+        return fail();
+      }
+      r.signal = signal;
+    }
+    if (!len || len >= sizeof(r.source) || strlen(source) != len) {
       return fail();
     }
-    for (const char* p = source; *p; ++p) {
-      if (uint8_t(*p) < 32) {
+    for (size_t i = 0; i < len; ++i) {
+      if (uint8_t(source[i]) < 32) {
         return fail();
       }
     }
     strcpy(r.source, source);
-    r.signal = id;
     if (!number(item["target"]) || !item["direction"].is<const char*>()) {
       return fail();
     }
@@ -125,7 +179,7 @@ void append(JsonObject row, const Config& c) {
     const auto& r = c.rules[n];
     auto v = rules.add<JsonObject>();
     v["source"] = r.source;
-    v["signal"] = signalRegistry_name(static_cast<SignalId>(r.signal));
+    v["signal"] = quantityName(r.signal);
     v["direction"] = r.raise ? "raise" : "lower";
     v["target"] = r.target;
     v["band"] = r.band;
@@ -168,17 +222,14 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
       input.ageMs =
           uint64_t(input.ageMs) + elapsed >= UINT32_MAX ? UINT32_MAX - 1 : input.ageMs + elapsed;
     }
-    const bool valid =
-        input.valid && isfinite(input.value) && input.ageMs < founderAutomation::InputMaxAgeMs;
-    const char* inputState = valid                                             ? "OK"
-                             : input.ageMs == UINT32_MAX                       ? "MISSING"
-                             : input.ageMs >= founderAutomation::InputMaxAgeMs ? "STALE"
-                                                                               : "INVALID";
+    const auto quality = founderAutomation::quality(input);
+    const bool valid = quality == grovaSignal::Quality::Valid;
+    const char* inputState = grovaSignal::label(quality);
     auto item = rules.add<JsonObject>();
     item["priority"] = n + 1;
     item["source"] = rule.source;
-    item["signal"] = signalRegistry_name(static_cast<SignalId>(rule.signal));
-    item["unit"] = signalRegistry_unit(static_cast<SignalId>(rule.signal));
+    item["signal"] = quantityName(rule.signal);
+    item["unit"] = quantityUnit(rule.signal);
     item["input_state"] = inputState;
     item["valid"] = valid;
     if (input.ageMs == UINT32_MAX) {
@@ -230,6 +281,13 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
   }
 }
 Reading read(unsigned id, const char* source) {
-  return founderDevices::readSignal(static_cast<SignalId>(id), source);
+  if (isVirtualQuantity(id) && founderVirtualSensors::isNamedSource(source)) {
+    return founderVirtualSensors::readSignal(source, virtualQuantity(id));
+  }
+  if (id == AirVpdSignal) {
+    const auto climate = founderDevices::readClimate(source);
+    return {climate.values.vpdKpa, climate.quality == grovaSignal::Quality::Valid, climate.ageMs};
+  }
+  return id < PhysicalSignalCount ? founderDevices::readSignal(static_cast<SignalId>(id), source) : Reading{};
 }
 }  // namespace founderAutomation

@@ -1,9 +1,11 @@
 #pragma once
+#include <functional>
 struct FakeOTA {
   int begins = 0;
   std::string hostname;
   void setHostname(const char* name) { hostname=name; }
-  template<class T> void onStart(T) {}
+  std::function<void()> start;
+  void onStart(std::function<void()> callback) { start = callback; }
   void begin() { ++begins; }
   void handle() {}
 };

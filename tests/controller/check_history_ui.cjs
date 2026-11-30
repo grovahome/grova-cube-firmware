@@ -5,14 +5,53 @@ const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[];
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
+ const namedSource='virtual/000000000000/1';
+ d.virtual_sensors={settings_ok:true,capacity:8,revision:1,items:[{
+  id:1,source:namedSource,name:'Nordfenster',temperature_source:'SHT4x@ch0/0x44',
+  humidity_source:'SHT4x@ch1/0x44',air_vpd_kpa:1.3,dew_point_c:9.2,absolute_humidity_g_m3:9.1
+ }]};
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
- let historyRequests=0,historyError=false;let history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples:[{uptime_ms:0,epoch_s:null},{uptime_ms:30000,epoch_s:null},{uptime_ms:60000,epoch_s:d.epoch_s}],series:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[24,null,26]},{source:'SHT4x@ch1/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[30,31,32]},{source:'FAN1',signal:'actuation.percent',kind:'output',unit:'%',values:[0,40,70]}]};
+ let historyRequests=0,historyError=false,windowReady=false;let history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples:[{uptime_ms:0,epoch_s:null},{uptime_ms:30000,epoch_s:null},{uptime_ms:60000,epoch_s:d.epoch_s}],series:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[24,null,26]},{source:'SHT4x@ch1/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[30,31,32]},{source:'SHT4x@ch0/0x44',signal:'climate.air_vpd_kpa',kind:'sensor',unit:'kPa',values:[1.15,null,1.25]},{source:'FAN1',signal:'actuation.percent',kind:'output',unit:'%',values:[0,40,70]}]};
+ history.series.push({source:namedSource,signal:'climate.dew_point_c',kind:'sensor',unit:'C',values:[9,null,9.2]},
+  {source:namedSource,signal:'climate.wet_bulb_estimated_c',kind:'sensor',unit:'C',values:[13.7,null,14.5]});
+ history.series.push({source:'VEML7700@ch2/0x10',signal:'light.lux',kind:'sensor',unit:'lx',values:[120,240,null]});
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
   await page.route('http://grova.test/**',async route=>{
-   const req=route.request();if(req.url().endsWith('/api/v1/history')){historyRequests++;return route.fulfill({status:historyError?503:200,json:historyError?{error:'unavailable'}:history});}if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
+   const req=route.request(),url=new URL(req.url());
+   if(['/api/v1/history/daily','/api/v1/history/weekly','/api/v1/history/monthly'].includes(url.pathname)){
+    const weekly=url.pathname.endsWith('/weekly');
+    const monthly=url.pathname.endsWith('/monthly');
+    const sensor={source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',kind:'sensor'};
+    if(!url.search)return route.fulfill({json:{available:true,series:[sensor]}});
+    const summary=monthly
+      ?{window_hours:168,complete_window:true,valid:108,captures:120,samples_required:10080}
+      :weekly
+      ?{window_hours:24,complete_window:true,valid:54,captures:60,minimum:21,maximum:23,mean:22}
+      :{window_hours:6,complete_window:false,buckets_available:1,buckets_expected:72};
+    return route.fulfill({json:{...sensor,summary,buckets:[
+     {uptime_ms:0,epoch_s:null,captures:monthly?120:weekly?60:10,valid:monthly?108:weekly?54:9,minimum:21,maximum:23,mean:22},
+     {uptime_ms:monthly?3600000:weekly?1800000:300000,epoch_s:null,captures:2,valid:0,minimum:null,maximum:null,mean:null}
+    ]}});
+   }
+   if(url.pathname==='/api/v1/history/summary'){
+    const params=url.searchParams;
+    return route.fulfill({json:{source:params.get('source'),signal:params.get('signal'),
+     window_min:Number(params.get('minutes')),unit:'C',
+     samples_valid:windowReady?2*Number(params.get('minutes')):2,samples_expected:2*Number(params.get('minutes')),
+     minimum:windowReady?24:null,maximum:windowReady?26:null,mean:windowReady?25:null,
+     change:windowReady?2:null,rate_per_minute:windowReady?.5:null,change_span_s:windowReady?240:null,current:true,median:windowReady?24.5:null,standard_deviation:windowReady?.7:null,
+     ...(params.get('signal')==='light.lux'?{light_exposure:{
+      lux_hours:params.get('minutes')==='1'?1.5:null,observed_s:30,
+      unknown_s:Number(params.get('minutes'))*60-30,
+      ...(params.has('light_threshold_lux')?{threshold_lux:Number(params.get('light_threshold_lux')),
+       at_or_above_s:15,below_s:15}:{})}}:{}),
+     ...(params.has('lower')?{target:{lower:Number(params.get('lower')),upper:Number(params.get('upper')),
+      inside_s:120,outside_s:60,unknown_s:120}}:{})}});
+   }
+   if(req.url().endsWith('/api/v1/history')){historyRequests++;return route.fulfill({status:historyError?503:200,json:historyError?{error:'unavailable'}:history});}if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
     if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;
@@ -33,12 +72,107 @@ const {chromium}=require(args['--playwright']||'playwright');
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   await page.waitForFunction(()=>!!historyData&&!historyBusy);assert.equal(historyRequests,1);assert.equal(await page.locator('#trendHistory').evaluate(node=>node.open),true);
-  assert.equal(await page.locator('#trendSeries option').count(),3);assert((await page.locator('#trendSummary').innerText()).includes('26 °C'));
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('fehlen noch Messpunkte'));
+  windowReady=true;
+  await page.getByLabel('Auswertungszeitraum').selectOption('5');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel 25 °C'));
+  const windowSummary=await page.locator('#trendWindowSummary').innerText();
+  assert(windowSummary.includes('Änderung +2 °C')&&windowSummary.includes('Median 24,5 °C'));
+  assert(windowSummary.includes('Standardabweichung 0,7 °C'));
+  assert(windowSummary.includes('+0,5 °C/min über 4 min'));
+  await page.getByLabel('Auswertungszeitraum').selectOption('60');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('120 von 120'));
+  await page.getByLabel('Auswertungszeitraum').selectOption('1');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('2 von 2'));
+  await page.locator('#trendSeries').selectOption('VEML7700@ch2/0x10|light.lux');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('1,5 lx·h'));
+  await page.getByLabel('Lichtschwelle (lx)').fill('180');
+  await page.getByRole('button',{name:'Lichtschwelle auswerten'}).click();
+  await page.waitForFunction(()=>el('lightThresholdResult').textContent.includes('Ab 180 lx 15 s'));
+  assert((await page.locator('#lightThresholdResult').innerText()).includes('darunter 15 s · unbekannt 30 s'));
+  assert((await page.locator('#trendWindowSummary').innerText()).includes('beobachtet 30 s · unbekannt 30 s'));
+  await page.getByLabel('Auswertungszeitraum').selectOption('5');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Zu wenig Lichtmessungen'));
+  await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.temperature_c');
+  await page.waitForFunction(()=>!el('trendWindowSummary').textContent.includes('Luxstunden'));
+  assert(await page.locator('#lightThresholdForm').isHidden());
+  await page.getByLabel('Auswertungszeitraum').selectOption('5');
+  await page.getByLabel('Untergrenze').fill('26');
+  await page.getByLabel('Obergrenze').fill('24');
+  await page.getByRole('button',{name:'Zielbereich auswerten'}).click();
+  assert((await page.locator('#trendTargetError').innerText()).includes('Obergrenze'));
+  await page.getByLabel('Untergrenze').fill('23');
+  await page.getByRole('button',{name:'Zielbereich auswerten'}).click();
+  await page.waitForFunction(()=>el('trendTargetSummary').textContent.includes('Im Zielbereich 2 min'));
+  assert((await page.locator('#trendTargetSummary').innerText()).includes('unbekannt 2 min'));
+  assert.equal(await page.locator('#trendSeries option').count(),7);assert((await page.locator('#trendSummary').innerText()).includes('26 °C'));
   const lines=await page.evaluate(()=>{const c=el('trendCanvas').getContext('2d'),original=c.lineTo.bind(c);let calls=0;c.lineTo=(...p)=>{calls++;return original(...p);};drawHistory();c.lineTo=original;return calls;});assert.equal(lines,5,'Only grid lines: null gap must not be bridged');
+  await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.air_vpd_kpa');
+  assert.equal(await page.getByLabel('Untergrenze').inputValue(),'');
+  assert.equal(await page.locator('#trendTargetSummary').innerText(),'');
+  assert((await page.locator('#trendSeries option:checked').innerText()).includes('Luft-VPD'));
+  assert((await page.locator('#trendSummary').innerText()).includes('1,25 kPa'));
+  await page.locator('#trendSeries').selectOption(namedSource+'|climate.wet_bulb_estimated_c');
+  assert((await page.locator('#trendSeries option:checked').innerText()).includes('Feuchtkugeltemperatur (geschätzt)'));
+  assert((await page.locator('#trendSummary').innerText()).includes('14,5 °C'));
+  await page.locator('#trendSeries').selectOption(namedSource+'|climate.dew_point_c');
+  assert((await page.locator('#trendSeries option:checked').innerText()).includes('Taupunkt · Nordfenster'));
+  assert((await page.locator('#trendSummary').innerText()).includes('9,2 °C'));
+  d.virtual_sensors.items[0].name='Nord';
+  await page.evaluate(()=>refresh());
+  await page.evaluate(()=>refreshHistory());
+  assert.equal(await page.locator('#trendSeries').inputValue(),namedSource+'|climate.dew_point_c');
+  assert((await page.locator('#trendSeries option:checked').innerText()).includes('Taupunkt · Nord'));
   await page.locator('#trendSeries').selectOption('SHT4x@ch1/0x44|climate.temperature_c');assert((await page.locator('#trendSummary').innerText()).includes('32 °C'));
   history.samples.push({uptime_ms:90000,epoch_s:d.epoch_s+30});for(const series of history.series)series.values.push(null);await page.evaluate(()=>refreshHistory());assert.equal(await page.locator('#trendSeries').inputValue(),'SHT4x@ch1/0x44|climate.temperature_c');assert((await page.locator('#trendSummary').innerText()).includes('Kein gültiger Messwert'));
   historyError=true;await page.evaluate(()=>refreshHistory());assert((await page.locator('#trendStatus').innerText()).includes('zuletzt geladen'));assert.equal(await page.evaluate(()=>historyData.samples.length),4);
   historyError=false;history.samples=[{uptime_ms:0,epoch_s:null}];history.series=[{...history.series[0],values:[null]}];history.omitted=2;await page.evaluate(()=>refreshHistory());assert((await page.locator('#trendSummary').innerText()).includes('Noch keine gültigen'));assert((await page.locator('#trendStatus').innerText()).includes('2 Messreihen'));assert.equal(await page.evaluate(()=>historyData.samples.length),1);
+  d.settings_checks={application:false,equipment:true,pause:true,clock:false,fan:true,wifi:true,secret:'PRIVATE_CHECK'};
+  d.loop_timing={last_us:2500,max_us:28340,secret:'PRIVATE_TIMING',max_stage_us:{web:22800,serial:160,PRIVATE_STAGE:90000}};
+  d.reset_reason='BROWNOUT';d.free_heap=196608;d.minimum_free_heap=131072;d.largest_free_heap_block=98304;d.uptime_s=4323600;
+  await page.evaluate(()=>refresh());
+  const system=await page.locator('#system').textContent();
+  assert(system.includes('2,5 ms / 28,34 ms'));
+  assert(system.includes('Webserver · 22,8 ms'));
+  assert(system.includes('Konfiguration prüfen')&&system.includes('Anwendung, Uhrzeit'));
+  assert(system.includes('Versorgungsspannung zu niedrig')&&system.includes('192 KiB')&&system.includes('128 KiB')&&system.includes('96 KiB')&&system.includes('50 d 1 h'));
+  d.devices=[{type:'SHT4x',channel:0,address:68,valid:true,name:'PRIVATE_SENSOR'}];
+  d.virtual_sensors={...d.virtual_sensors,settings_ok:false,privateValue:'PRIVATE_VIRTUAL'};
+  d.ip='PRIVATE_IP';d.mqtt={password:'PRIVATE_PASSWORD'};d.cube_id='PRIVATE_ID';
+  await page.evaluate(()=>refresh());
+  const [diagnosticDownload]=await Promise.all([
+    page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const diagnosticText=fs.readFileSync(await diagnosticDownload.path(),'utf8');
+  const diagnostic=JSON.parse(diagnosticText);
+  assert.equal(diagnosticDownload.suggestedFilename(),'grova-diagnose.json');
+  assert.equal(diagnostic.format,'grova-diagnostics');assert.equal(diagnostic.version,1);
+  assert.deepEqual(diagnostic.loop_timing,{last_us:2500,max_us:28340,max_stage_us:{web:22800,serial:160}});
+  assert.deepEqual(diagnostic.settings_checks,{application:false,equipment:true,pause:true,clock:false,fan:true,wifi:true});
+  assert.equal(diagnostic.virtual_sensor_settings_ok,false);
+  assert.deepEqual(diagnostic.sensors,{physical_detected:1,physical_ready:1,virtual_configured:null});
+  assert.deepEqual(diagnostic.rule_inputs,{valid:0,unavailable:0,pending:0});
+  assert(!('virtual_sensors' in diagnostic));
+  assert.equal(diagnostic.reset_reason,'BROWNOUT');assert.equal(diagnostic.minimum_free_heap,131072);
+  assert(!diagnosticText.includes('PRIVATE_')&&!('devices' in diagnostic)&&!('event_log' in diagnostic));
+  await page.locator('#dailyHistory summary').click();
+  await page.locator('#dailyHistoryTable').waitFor({state:'visible'});
+  assert.equal(await page.locator('#dailyBuckets tr').count(),2);
+  const daily=await page.locator('#dailyBuckets').innerText();
+  assert(daily.includes('9 / 10')&&daily.includes('22 °C')&&daily.includes('Kein gültiger Messwert'));
+  assert((await page.locator('#bucketSummary').innerText()).includes('1 / 72'));
+  await page.locator('#historyTier').selectOption('weekly');
+  await page.waitForFunction(()=>el('dailyBuckets').innerText.includes('54 / 60')&&!el('dailyHistoryTable').hidden);
+  assert((await page.locator('#bucketSummary').innerText()).includes('Mittel 22 °C'));
+  await page.locator('#historyTier').selectOption('monthly');
+  await page.waitForFunction(()=>el('dailyBuckets').innerText.includes('108 / 120')&&!el('dailyHistoryTable').hidden);
+  assert((await page.locator('#bucketSummary').innerText()).includes('108 / 10080 benötigt'));
+  const downloadReady=page.waitForEvent('download');
+  await page.locator('#historyCsv').click();
+  const download=await downloadReady;
+  assert.equal(download.suggestedFilename(),'grova-verlauf-monthly.csv');
+  const csv=fs.readFileSync(await download.path(),'utf8');
+  assert.equal(csv,'uptime_ms,epoch_s,captures,valid,minimum,maximum,mean\r\n0,,120,108,21,23,22\r\n3600000,,2,0,,,\r\n');
   await page.evaluate(()=>showOffline());assert((await page.locator('#trendStatus').innerText()).includes('zuletzt geladen'));assert.equal(packets.length,0);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('History UI passed: overview read-only load, concrete sources, unit/range, null gaps, selected-source retention, stale failure, reboot reset, limits and mobile');

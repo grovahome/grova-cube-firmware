@@ -2,13 +2,27 @@
 #include <array>
 #include <cstdint>
 #include <vector>
+#define I2C_BUFFER_LENGTH 128
+unsigned long millis();
 struct FakeWire {
-  bool sht[8] = {}, badCrc = false;
+  bool sht[8] = {}, badCrc = false, shtRoot = false;
+  int16_t shtTemperatureOffset[8] = {};
   bool oled=true,failOledData=false;
   size_t oledBytes=0;
+  unsigned oledDataWrites=0;
+  std::array<uint8_t, 3> oledPosition{};
   bool oledPowered = true;
   uint8_t oledContrast = 0;
   bool mux = true, rtc = true, failMask = false;
+  unsigned muxWrites = 0, rootProbes = 0;
+  bool veml = false, scd = false;
+  bool wrongVemlConfig = false;
+  unsigned shtReads = 0, shtCommands = 0;
+  std::array<unsigned long, 8> shtCommandAt{};
+  std::array<bool, 8> shtResponsePending{};
+  unsigned long vemlStartedAt = 0, vemlFirstReadAt = 0;
+  unsigned shtReadsAtVemlStart = 0, shtReadsAtVemlFirstRead = 0;
+  unsigned scdStops = 0, scdStarts = 0, shtReadsAtScdStop = 0;
   int failRegister = -1;
   uint8_t mask = 0, address = 0, pointer = 0;
   std::array<uint8_t, 256> memory{};
@@ -24,9 +38,17 @@ struct FakeWire {
     tx.push_back(b);
   }
   int endTransmission(bool = true) {
+    if (!mask && tx.empty() && address != 0x70) ++rootProbes;
     if(address==0x3C){
       if(!oled || (failOledData&&!tx.empty()&&tx[0]==0x40))return 4;
-      if(!tx.empty()&&tx[0]==0x40)oledBytes+=tx.size()-1;
+      if (tx.size() == 4 && tx[0] == 0x00 && (tx[1] & 0xF0) == 0xB0) {
+        oledPosition = {tx[1], tx[2], tx[3]};
+      }
+      if (!tx.empty() && tx[0] == 0x40) {
+        if (tx.size() > I2C_BUFFER_LENGTH) return 1;
+        oledBytes += tx.size() - 1;
+        ++oledDataWrites;
+      }
       if (tx.size() == 2 && tx[0] == 0x00 && (tx[1] == 0xAE || tx[1] == 0xAF)) {
         oledPowered = tx[1] == 0xAF;
       }
@@ -36,6 +58,7 @@ struct FakeWire {
       return 0;
     }
     if (address == 0x70) {
+      if (!tx.empty()) ++muxWrites;
       if (!mux || failMask) {
         return 4;
       }
@@ -44,9 +67,31 @@ struct FakeWire {
       }
       return 0;
     }
+    if (address == 0x62) {
+      if (!scd || mask != 4) return 2;
+      if (tx == std::vector<uint8_t>{0x3f, 0x86}) {
+        ++scdStops;
+        shtReadsAtScdStop = shtReads;
+      }
+      return 0;
+    }
+    if (address == 0x10) {
+      if (!veml || mask != 1) return 2;
+      if (tx.size() == 3 && tx[0] == 0 && tx[1] == 0 && tx[2] == 0x10) {
+        vemlStartedAt = millis();
+        shtReadsAtVemlStart = shtReads;
+      }
+      return 0;
+    }
     if (address == 0x44) {
+      if (!mask && shtRoot) return 0;
       for (int i = 0; i < 8; ++i) {
         if ((mask & (1 << i)) && sht[i]) {
+          if (tx.size() == 1 && (tx[0] == 0x89 || tx[0] == 0xFD)) {
+            shtCommandAt[i] = millis();
+            shtResponsePending[i] = true;
+            ++shtCommands;
+          }
           return 0;
         }
       }
@@ -69,14 +114,33 @@ struct FakeWire {
     return 0;
   }
   int requestFrom(uint8_t a, uint8_t count) {
-    if (a == 0x44) {
-      bool found = false;
-      for (int i = 0; i < 8; ++i) {
-        found = found || ((mask & (1 << i)) && sht[i]);
+    if (a == 0x10) {
+      if (!veml || mask != 1 || count != 2 || tx.size() != 1 || !vemlStartedAt) return 0;
+      if (tx[0] == 0x00) {
+        rx = {uint8_t(wrongVemlConfig ? 1 : 0), 0x10};
+        cursor = 0;
+        return 2;
       }
-      if (!found) {
+      if (tx[0] != 0x04 || millis() - vemlStartedAt < 200) return 0;
+      if (!vemlFirstReadAt) {
+        vemlFirstReadAt = millis();
+        shtReadsAtVemlFirstRead = shtReads;
+      }
+      rx = {27, 0};
+      cursor = 0;
+      return 2;
+    }
+    if (a == 0x44) {
+      int lane = 0;
+      while (lane < 8 && (!(mask & (1 << lane)) || !sht[lane])) {
+        ++lane;
+      }
+      if (lane == 8) {
         return 0;
       }
+      if (!shtResponsePending[lane] || millis() - shtCommandAt[lane] < 10) return 0;
+      shtResponsePending[lane] = false;
+      ++shtReads;
       auto crc = [](uint8_t a, uint8_t b) {
         uint8_t c = 0xff;
         for (uint8_t x : {a, b}) {
@@ -87,7 +151,9 @@ struct FakeWire {
         }
         return c;
       };
-      rx = {0x66, 0x66, crc(0x66, 0x66), 0x80, 0x00, crc(0x80, 0x00)};
+      const auto raw = uint16_t(0x6666 + shtTemperatureOffset[lane]);
+      const auto high = uint8_t(raw >> 8), low = uint8_t(raw);
+      rx = {high, low, crc(high, low), 0x80, 0x00, crc(0x80, 0x00)};
       if (badCrc) {
         rx[2] ^= 1;
       }

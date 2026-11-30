@@ -13,6 +13,7 @@
 #include "controller/i2c_bus.h"
 #include "controller/output_test.h"
 #include "controller/outputs.h"
+#include "controller/virtual_sensors.h"
 #include "modules/fan.h"
 #include "modules/rest_mode.h"
 #include "modules/signal_registry.h"
@@ -56,6 +57,8 @@ static const Panel* findPanel(const char* name) {
   return nullptr;
 }
 static bool ready = false;
+static bool powerOnPending = false;
+static uint32_t preparedAt = 0;
 static uint8_t activeAddress = 0;
 static founderBoot::Sequence welcome;
 static bool lastFrameWelcome = false;
@@ -80,6 +83,11 @@ static uint8_t brightness = 2;
 static bool brightnessPending = false;
 static Screen detailBack = Screen::Menu;
 static Detail detailPage = Detail::Climate;
+static int climatePage = 0;
+static constexpr int BuiltinClimatePages = 2;
+static int climatePageCount() {
+  return BuiltinClimatePages + 2 * founderVirtualSensors::namedCount();
+}
 static uint32_t reviewRevision = 0;
 static bool reviewPause = false, draftPending = false, timedStopPending = false, deviceRejected = false;
 static unsigned deviceIndex = 0, draftPercent = 0;
@@ -133,6 +141,7 @@ static bool apply(unsigned rotation, unsigned offset, const Panel* selected) {
   rotate = rotation;
   rowOffset = offset;
   oled.setRotation(rotate);
+  powerOnPending = false;
   ready = false;
   lastInputAt = millis();
   probeAt = lastInputAt - 10000;
@@ -147,6 +156,7 @@ bool selectController(const char* name) {
   return selected && apply(rotate, selected->defaultOffset, selected);
 }
 void begin() {
+  powerOnPending = false;
   ready = false;
   activeAddress = 0;
   founderOutputTest::stop();
@@ -232,6 +242,7 @@ static void navigateTest(int turn, bool pressed) {
 
 static void showDetail(Detail page, Screen back) {
   detailPage = page;
+  climatePage = 0;
   detailBack = back;
   screen = Screen::Detail;
 }
@@ -338,7 +349,12 @@ void navigate(int turn, bool pressed, bool held) {
       }
       break;
     case Screen::Detail:
-      if (pressed) screen = detailBack;
+      if (pressed) {
+        screen = detailBack;
+      } else if (detailPage == Detail::Climate && turn) {
+        const int count = climatePageCount();
+        climatePage = cycle(climatePage < count ? climatePage : 0, turn, count);
+      }
       break;
     case Screen::Operation:
       if (turn) deviceRejected = false;
@@ -505,7 +521,7 @@ static void climateInfo(bool wide) {
       text(0, 26, status);
     }
   }
-  text(0, 16, source);
+  text(0, wide ? 14 : 16, source);
   const auto seconds = uint32_t(millis() - climate.sampledAt) / 1000;
   const char* label = !climate.valid ? "Offline" : seconds >= 4 ? "Last" : "Age";
   snprintf(status, sizeof(status), "%s %lus", label, static_cast<unsigned long>(seconds));
@@ -732,31 +748,109 @@ static void testLevel() {
   }
 }
 
+static void calculatedClimate(bool wide) {
+  grovaClimate::AirValues values;
+  founderVirtualSensors::LeafAndCondensation measurements;
+  const int namedPage = climatePage - BuiltinClimatePages;
+  const auto namedCount = static_cast<int>(founderVirtualSensors::namedCount());
+  const bool extraPage = namedPage >= namedCount && namedCount > 0;
+  const char* name = namedPage >= 0
+                         ? founderVirtualSensors::readClimatePage(
+                               extraPage ? namedPage - namedCount : namedPage, values,
+                               extraPage ? &measurements : nullptr)
+                         : nullptr;
+  if (name && extraPage) {
+    text(0, 5, name);
+    divider(13);
+    text(0, 17, measurements.estimatedLeaf ? "Leaf VPD*" : "Leaf VPD");
+    text(0, wide ? 32 : 52, "Dew margin");
+    char value[16];
+    snprintf(value, sizeof(value), isfinite(measurements.leafVpd) ? "%.2f kPa" : "-- kPa",
+             measurements.leafVpd);
+    text(wide ? 65 : 0, wide ? 17 : 30, value);
+    snprintf(value, sizeof(value), isfinite(measurements.dewPointMargin) ? "%.1f K" : "-- K",
+             measurements.dewPointMargin);
+    text(wide ? 65 : 0, wide ? 32 : 62, value);
+    if (measurements.estimatedLeaf) text(0, wide ? 24 : 41, "*Estimate");
+    snprintf(value, sizeof(value), isfinite(values.vaporKpa) ? "%.2f kPa" : "-- kPa",
+             values.vaporKpa);
+    text(0, wide ? 40 : 73, "Vapor");
+    text(wide ? 65 : 0, wide ? 40 : 83, value);
+    snprintf(value, sizeof(value), isfinite(values.saturationKpa) ? "%.2f kPa" : "-- kPa",
+             values.saturationKpa);
+    text(0, wide ? 48 : 94, "Sat vapor");
+    text(wide ? 65 : 0, wide ? 48 : 104, value);
+    footer(wide ? "Turn: Page Press:Back" : "Turn/Back");
+    return;
+  }
+  if (!name) {
+    name = wide ? "Calculated climate" : "Calculated";
+    values = founderApp::climatePreviewValues();
+  }
+  text(0, 5, name);
+  divider(13);
+  const char* labels[] = {"Air VPD", "Dew point", "Abs humid.", wide ? "Wet bulb" : "Wet bulb*"};
+  const char* units[] = {"kPa", "C", "g/m3", "C"};
+  const float samples[] = {values.vpdKpa, values.dewPointC, values.absoluteHumidityGm3,
+                           values.wetBulbEstimatedC};
+  for (unsigned i = 0; i < 4; ++i) {
+    char value[16];
+    const char* suffix = wide && i == 3 ? " est" : "";
+    if (isfinite(samples[i])) {
+      snprintf(value, sizeof(value), i == 0 ? "%.2f %s%s" : "%.1f %s%s", samples[i], units[i], suffix);
+    } else {
+      snprintf(value, sizeof(value), "-- %s%s", units[i], suffix);
+    }
+    const int y = 17 + int(i) * (wide ? 9 : 20);
+    text(0, y, labels[i]);
+    text(wide ? 65 : 0, wide ? y : y + 9, value);
+  }
+  if (!wide) text(0, 103, "*Estimate");
+  footer(wide ? "Turn: Page Press:Back" : "Turn/Back");
+}
+
 static void detail() {
+  const bool wide = oled.width() >= 128;
+  if (detailPage == Detail::Climate) {
+    if (climatePage >= climatePageCount()) climatePage = 0;
+    if (climatePage > 0) {
+      calculatedClimate(wide);
+      return;
+    }
+  }
   static constexpr const char* titles[] = {"Climate", "Outputs", "Fans", "Network"};
   text(0, 5, titles[static_cast<unsigned>(detailPage)]);
   divider(13);
   char value[24];
-  const bool wide = oled.width() >= 128;
   switch (detailPage) {
-    case Detail::Climate:
+    case Detail::Climate: {
       climateInfo(wide);
+      const float vpd = founderApp::climatePreviewValues().vpdKpa;
+      char vpdText[16];
+      if (isfinite(vpd)) {
+        snprintf(vpdText, sizeof(vpdText), "%.2f kPa", vpd);
+      } else {
+        snprintf(vpdText, sizeof(vpdText), "-- kPa");
+      }
       if (!wide) {
         reading(value, sizeof(value), SIGNAL_CLIMATE_TEMPERATURE_C, " C");
-        text(0, 48, "Temp"); text(0, 57, value);
+        text(0, 45, "Temp"); text(0, 53, value);
         reading(value, sizeof(value), SIGNAL_CLIMATE_HUMIDITY_PCT, " %");
-        text(0, 69, "Humidity"); text(0, 78, value);
+        text(0, 64, "Humidity"); text(0, 72, value);
         reading(value, sizeof(value), SIGNAL_CLIMATE_PRESSURE_HPA, " hPa");
-        text(0, 90, "Pressure"); text(0, 99, value);
+        text(0, 83, "Pressure"); text(0, 91, value);
+        text(0, 102, "Air VPD"); text(0, 110, vpdText);
       } else {
         reading(value, sizeof(value), SIGNAL_CLIMATE_TEMPERATURE_C, " C");
-        text(0, 25, "Temperature"); text(76, 25, value);
+        text(0, 22, "Temperature"); text(72, 22, value);
         reading(value, sizeof(value), SIGNAL_CLIMATE_HUMIDITY_PCT, " %");
-        text(0, 34, "Humidity"); text(76, 34, value);
+        text(0, 30, "Humidity"); text(72, 30, value);
         reading(value, sizeof(value), SIGNAL_CLIMATE_PRESSURE_HPA, " hPa");
-        text(0, 43, "Pressure"); text(76, 43, value);
+        text(0, 38, "Pressure"); text(72, 38, value);
+        text(0, 46, "Air VPD"); text(72, 46, vpdText);
       }
       break;
+    }
     case Detail::Outputs: {
       text(wide ? 48 : 0, wide ? 5 : 106, "Setpoints");
       for (unsigned i = 0; i < sizeof(portLabels) / sizeof(portLabels[0]); ++i) {
@@ -808,7 +902,11 @@ static void detail() {
       }
       break;
   }
-  footer(wide ? "Press: Back Hold:Home" : "Press Back");
+  if (detailPage == Detail::Climate) {
+    footer(wide ? "Turn: Page Press:Back" : "Turn/Back");
+  } else {
+    footer(wide ? "Press: Back Hold:Home" : "Press Back");
+  }
 }
 
 static void setupScreen() {
@@ -842,28 +940,39 @@ static void saver(uint32_t idleMs) {
   }
 }
 
-void loop() {
+void loop(bool synchronousBoot) {
+  const bool displayWasReady = ready;
   founderOutputTest::loop();
   updateClimate();
   const bool setup = wifiOTA_setupActive();
   if (setup) {
     lastInputAt = millis();
   }
-  if (!ready && millis() - probeAt >= 10000) {
+  if (powerOnPending && millis() - preparedAt >= GrovaSSD1317::PowerOnDelayMs) {
+    founderBus::Scope bus;
+    if (bus) {
+      powerOnPending = false;
+      ready = oled.setPower(true);
+    }
+  } else if (!ready && !powerOnPending && millis() - probeAt >= 10000) {
     probeAt = millis();
     founderBus::Scope bus;
     if (bus) {
-      uint8_t address = founderBus::probe(0x3C) ? 0x3C : founderBus::probe(0x3D) ? 0x3D : 0;
-      activeAddress = address;
-      if (address) {
-        ready = oled.begin(address, rowOffset, panel->profile);
-        if (ready) {
-          panelOff = false;
-          brightnessPending = brightness != 2;
-          welcome.found(millis());
+      activeAddress = founderBus::probe(0x3C) ? 0x3C : founderBus::probe(0x3D) ? 0x3D : 0;
+      if (activeAddress) {
+        if (synchronousBoot) {
+          ready = oled.begin(activeAddress, rowOffset, panel->profile);
+        } else {
+          powerOnPending = oled.prepare(activeAddress, rowOffset, panel->profile);
+          preparedAt = millis();
         }
       }
     }
+  }
+  if (ready && !displayWasReady) {
+    panelOff = false;
+    brightnessPending = brightness != 2;
+    welcome.found(millis());
   }
   const uint32_t now = millis();
   const bool idle = !setup && idleDue(now);

@@ -1,0 +1,157 @@
+"""Record a paused GROVA bench controller without changing its configuration."""
+
+import argparse
+import json
+import math
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.error import URLError
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+
+
+def summarize(path):
+    with path.open(encoding="utf-8") as source:
+        rows = [json.loads(line) for line in source if line.endswith("\n")]
+    if not rows or rows[0].get("type") != "start":
+        raise ValueError("Missing start record")
+    start, last = rows[0], rows[-1]
+    samples = [row for row in rows if row["type"] == "sample"]
+
+    def numeric_values(key):
+        return [row[key] for row in samples if isinstance(row.get(key), (int, float))]
+
+    heaps = numeric_values("free_heap")
+    blocks = numeric_values("largest_free_heap_block")
+    sensors = numeric_values("valid_sensor_count")
+    loop_peak = max(
+        (row["loop_timing"] for row in samples if row.get("loop_timing")),
+        key=lambda item: item.get("max_us", 0), default=None,
+    )
+    stage_peaks = {}
+    for row in samples:
+        for stage, duration in (row.get("loop_timing") or {}).get("max_stage_us", {}).items():
+            stage_peaks[stage] = max(stage_peaks.get(stage, 0), duration)
+    max_sample_gap = max(
+        (new["elapsed_s"] - old["elapsed_s"] for old, new in zip(samples, samples[1:])),
+        default=None,
+    )
+    complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
+    errors = sum(row["type"] == "error" for row in rows)
+    unhealthy_samples = sum(row["healthy"] is not True for row in samples)
+    discontinuities = sum(row["type"] == "uptime_discontinuity" for row in rows)
+    return {
+        "firmware": start["firmware"],
+        "requested_duration_s": start["duration_s"],
+        "interval_s": start["interval_s"],
+        "recorded_duration_s": last.get("elapsed_s", 0),
+        "complete": complete,
+        "status_checks_passed": complete and bool(samples) and not (errors or unhealthy_samples or discontinuities),
+        "terminal_record": last["type"] if last["type"] in ("finished", "aborted") else None,
+        "samples": len(samples),
+        "errors": errors,
+        "unhealthy_samples": unhealthy_samples,
+        "uptime_discontinuities": discontinuities,
+        "max_sample_gap_s": round(max_sample_gap, 2) if max_sample_gap is not None else None,
+        "free_heap_first_bytes": heaps[0] if heaps else None,
+        "free_heap_last_bytes": heaps[-1] if heaps else None,
+        "free_heap_min_bytes": min(heaps, default=None),
+        "largest_free_block_min_bytes": min(blocks, default=None),
+        "valid_sensors_min": min(sensors, default=None),
+        "loop_peak": loop_peak,
+        "max_stage_us": stage_peaks,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("origin", nargs="?", help="Controller origin, such as http://192.168.1.115")
+    parser.add_argument("--version", help="Expected installed firmware version")
+    parser.add_argument("--output", type=Path, help="New JSON Lines file")
+    parser.add_argument("--duration", type=int, default=86400, help="Seconds to observe")
+    parser.add_argument("--interval", type=int, default=60, help="Seconds between reads")
+    parser.add_argument("--report", type=Path, help="Summarize a JSON Lines file without contacting the board")
+    args = parser.parse_args()
+    if args.report:
+        if args.origin or args.version or args.output:
+            parser.error("--report does not take controller options")
+        try:
+            print(json.dumps(summarize(args.report), indent=2))
+        except (OSError, ValueError, KeyError) as error:
+            parser.error(str(error))
+        return 0
+    if not args.origin or not args.version or not args.output:
+        parser.error("Recording requires origin, --version and --output")
+    origin = urlsplit(args.origin)
+    if (origin.scheme not in ("http", "https") or not origin.hostname or
+            origin.username or origin.password or origin.path not in ("", "/") or
+            origin.query or origin.fragment or not 1 <= args.interval <= args.duration):
+        parser.error("Provide an HTTP origin and a positive interval no longer than the duration")
+
+    url = args.origin.rstrip("/") + "/api/v1/status"
+    started = time.monotonic()
+    expected_identity = None
+    baseline_uptime = None
+    restarts_or_stalls = 0
+    failures = 0
+    samples = 0
+
+    with args.output.open("x", encoding="utf-8", buffering=1) as output:
+        def record(**fields):
+            output.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), **fields}) + "\n")
+
+        record(type="start", firmware=args.version, duration_s=args.duration, interval_s=args.interval)
+        while True:
+            elapsed = time.monotonic() - started
+            try:
+                with urlopen(url, timeout=5) as response:
+                    status = json.load(response)
+                identity = status["cube_id"]
+                if expected_identity is None:
+                    expected_identity = identity
+                if (identity != expected_identity or status["firmware_version"] != args.version or
+                        status["rest_mode"]["enabled"] is not True or
+                        len(status["outputs"]) != 5 or any(port["percent"] != 0 for port in status["outputs"])):
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="controller_state_changed")
+                    return 2
+                uptime = status["uptime_s"]
+                if not isinstance(uptime, int) or uptime < 0:
+                    raise ValueError("invalid uptime")
+                if baseline_uptime is None:
+                    baseline_uptime = uptime - elapsed
+                elif uptime < baseline_uptime + elapsed - 5:
+                    restarts_or_stalls += 1
+                    baseline_uptime = uptime - elapsed
+                    record(type="uptime_discontinuity", elapsed_s=round(elapsed, 2), uptime_s=uptime)
+                if status["healthy"] is not True:
+                    failures += 1
+                samples += 1
+                record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime,
+                       healthy=status["healthy"], warning=status["warning"],
+                       reset_reason=status.get("reset_reason"), free_heap=status.get("free_heap"),
+                       minimum_free_heap=status.get("minimum_free_heap"),
+                       largest_free_heap_block=status.get("largest_free_heap_block"),
+                       loop_timing=status.get("loop_timing"),
+                       valid_sensor_count=sum(any(signal["valid"] for signal in device["signals"])
+                                              for device in status["devices"]))
+            except (URLError, TimeoutError, ValueError, KeyError, TypeError) as error:
+                failures += 1
+                record(type="error", elapsed_s=round(elapsed, 2), reason=type(error).__name__)
+                if samples == 0:
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="initial_status_unavailable")
+                    return 2
+
+            elapsed_now = time.monotonic() - started
+            if elapsed >= args.duration:
+                break
+            next_tick = min(args.duration, (math.floor(elapsed_now / args.interval) + 1) * args.interval)
+            time.sleep(max(0, started + next_tick - time.monotonic()))
+
+        record(type="finished", elapsed_s=round(time.monotonic() - started, 2), samples=samples,
+               failures=failures, uptime_discontinuities=restarts_or_stalls)
+    return int(bool(failures or restarts_or_stalls))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

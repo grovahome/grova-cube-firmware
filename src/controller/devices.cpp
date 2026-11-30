@@ -4,7 +4,6 @@
 #include <Adafruit_BME280.h>
 #include <Adafruit_BMP280.h>
 #include <Adafruit_LTR390.h>
-#include <Adafruit_VEML7700.h>
 #include <SensirionI2cScd4x.h>
 #include <Wire.h>
 #include <math.h>
@@ -12,6 +11,7 @@
 #include <new>
 
 #include "controller/i2c_bus.h"
+#include "controller/virtual_climate.h"
 #include "modules/sensors.h"
 #include "modules/signal_registry.h"
 namespace founderDevices {
@@ -27,14 +27,16 @@ struct Device {
   Type type;
   uint8_t address;
   bool present = false, ready = false, valid = false;
-  uint32_t sampled = 0, probeAt = 0;
-  bool probed = false;
+  uint32_t sampled = 0, probeAt = 0, vemlStarted = 0;
+  bool probed = false, isBmp = false;
+  bool shtPending = false;
+  uint32_t shtStarted = 0;
   float temperature = NAN, humidity = NAN, extra = NAN;
+  grovaClimate::AirValues climate;
   char source[40] = {};
   Adafruit_AHTX0* aht = nullptr;
   Adafruit_BME280* bme = nullptr;
   Adafruit_BMP280* bmp = nullptr;
-  Adafruit_VEML7700* veml = nullptr;
   SensirionI2cScd4x* scd = nullptr;
   Adafruit_LTR390* ltr = nullptr;
 };
@@ -42,6 +44,9 @@ static Device devices[72];
 static bool root[128] = {};
 static uint32_t refreshed = 0;
 static unsigned cursor = 0;
+static constexpr unsigned CandidateCount = sizeof(candidates) / sizeof(candidates[0]);
+static unsigned rootProbe = CandidateCount;
+static bool rootScan[CandidateCount] = {};
 static const char* name(const Device& d) {
   switch (d.type) {
     case SHT:
@@ -49,7 +54,7 @@ static const char* name(const Device& d) {
     case AHT:
       return "AHT20";
     case BOSCH:
-      return d.bmp ? "BMP280" : "BME280";
+      return d.isBmp ? "BMP280" : "BME280";
     case VEML:
       return "VEML7700";
     case SCD:
@@ -58,6 +63,10 @@ static const char* name(const Device& d) {
       return "LTR390";
   }
   return "unknown";
+}
+static void formatSource(const Device& d, char (&source)[SourceIdBytes]) {
+  snprintf(source, sizeof(source), "%s@%s%d/0x%02X", name(d),
+           d.lane < 0 ? "root" : "ch", d.lane < 0 ? 0 : d.lane, d.address);
 }
 static uint8_t crc(const uint8_t* b) {
   uint8_t c = 0xff;
@@ -69,13 +78,15 @@ static uint8_t crc(const uint8_t* b) {
   }
   return c;
 }
-static bool shtCommand(Device& d, uint8_t cmd, uint8_t* data) {
+static bool startShtCommand(Device& d) {
   Wire.beginTransmission(d.address);
-  Wire.write(cmd);
-  if (Wire.endTransmission() != 0) {
-    return false;
-  }
-  delay(10);
+  Wire.write(uint8_t(d.ready ? 0xFD : 0x89));
+  if (Wire.endTransmission() != 0) return false;
+  d.shtStarted = millis();
+  d.shtPending = true;
+  return true;
+}
+static bool readShtResponse(Device& d, uint8_t* data) {
   if (Wire.requestFrom(d.address, uint8_t(6)) != 6) {
     return false;
   }
@@ -84,30 +95,51 @@ static bool shtCommand(Device& d, uint8_t cmd, uint8_t* data) {
   }
   return crc(data) == data[2] && crc(data + 3) == data[5];
 }
+static constexpr uint8_t VemlConfig = 0x00, VemlPowerSave = 0x03, VemlAls = 0x04;
+static constexpr uint16_t VemlGainEighth100ms = 0x1000;
+static constexpr float VemlLuxPerCount = 0.4608f;
+
+static bool writeVeml(const Device& d, uint8_t reg, uint16_t value) {
+  Wire.beginTransmission(d.address);
+  Wire.write(reg);
+  Wire.write(uint8_t(value));
+  Wire.write(uint8_t(value >> 8));
+  return Wire.endTransmission() == 0;
+}
+static bool readVeml(const Device& d, uint8_t reg, uint16_t& value) {
+  Wire.beginTransmission(d.address);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(d.address, uint8_t(2)) != 2) {
+    return false;
+  }
+  const auto low = uint8_t(Wire.read());
+  const auto high = uint8_t(Wire.read());
+  value = uint16_t(low | (uint16_t(high) << 8));
+  return true;
+}
 static void release(Device& d) {
   delete d.aht;
   delete d.bme;
   delete d.bmp;
-  delete d.veml;
   delete d.scd;
   delete d.ltr;
   d.aht = nullptr;
   d.bme = nullptr;
   d.bmp = nullptr;
-  d.veml = nullptr;
   d.scd = nullptr;
   d.ltr = nullptr;
   // Keep the last successful sample through transient failures/reinitialization.
   // Its original timestamp bounds reuse; neither failure nor probe refreshes it.
   d.ready = false;
+  d.shtPending = false;
 }
 static bool init(Device& d) {
-  release(d);
+  if (!d.scd) release(d);
   uint8_t bytes[6];
   bool ok = false;
   switch (d.type) {
     case SHT:
-      ok = shtCommand(d, 0x89, bytes);
+      ok = readShtResponse(d, bytes);
       break;  // Serial number + CRC identifies supported protocol.
     case AHT:
       d.aht = new (std::nothrow) Adafruit_AHTX0();
@@ -123,21 +155,34 @@ static bool init(Device& d) {
         ok = d.bmp && d.bmp->begin(d.address);
       }
       break;
-    case VEML:
-      d.veml = new (std::nothrow) Adafruit_VEML7700();
-      ok = d.veml && d.veml->begin(&Wire);
+    case VEML: {
+      // Verify the gain, integration time and shutdown bit before trusting lux.
+      constexpr uint16_t ConfigMask = 0x1BC1;
+      uint16_t config = 0;
+      ok = writeVeml(d, VemlConfig, VemlGainEighth100ms | 1U) &&
+           writeVeml(d, VemlPowerSave, 0) &&
+           writeVeml(d, VemlConfig, VemlGainEighth100ms) &&
+           readVeml(d, VemlConfig, config) && (config & ConfigMask) == VemlGainEighth100ms;
+      if (ok) d.vemlStarted = millis();
       break;
+    }
     case SCD:
-      d.scd = new (std::nothrow) SensirionI2cScd4x();
-      if (d.scd) {
+      if (!d.scd) {
+        d.scd = new (std::nothrow) SensirionI2cScd4x();
+        if (!d.scd) break;
         d.scd->begin(Wire, d.address);
-        d.scd->stopPeriodicMeasurement();
-        delay(500);
+        // Sensirion stop_periodic_measurement (0x3f86). The next probe of
+        // an unready device is at least 1 s away, exceeding its 500 ms wait.
+        Wire.beginTransmission(d.address);
+        Wire.write(uint8_t(0x3f));
+        Wire.write(uint8_t(0x86));
+        Wire.endTransmission();
+        return false;
+      }
+      {
         uint64_t serial = 0;
-        ok = d.scd->getSerialNumber(serial) == 0;
-        if (ok) {
-          ok = d.scd->startPeriodicMeasurement() == 0;
-        }
+        ok = d.scd->getSerialNumber(serial) == 0 &&
+             d.scd->startPeriodicMeasurement() == 0;
       }
       break;
     case LTR:
@@ -151,17 +196,18 @@ static bool init(Device& d) {
   }
   if (!ok) {
     release(d);
+    return false;
   }
-  d.ready = ok;
+  d.ready = true;
+  d.isBmp = d.bmp != nullptr;
   char previousSource[sizeof(d.source)];
   strcpy(previousSource, d.source);
-  snprintf(d.source, sizeof(d.source), "%s@%s%d/0x%02X", name(d), d.lane < 0 ? "root" : "ch",
-           d.lane < 0 ? 0 : d.lane, d.address);
+  formatSource(d, d.source);
   if (strcmp(previousSource, d.source)) {
     d.valid = false;
     d.temperature = d.humidity = d.extra = NAN;
   }
-  return ok;
+  return true;
 }
 static bool sample(Device& d) {
   float t = NAN, h = NAN, x = NAN;
@@ -169,7 +215,7 @@ static bool sample(Device& d) {
   switch (d.type) {
     case SHT: {
       uint8_t b[6];
-      ok = shtCommand(d, 0xFD, b);
+      ok = readShtResponse(d, b);
       if (ok) {
         t = -45.0f + 175.0f * uint16_t((b[0] << 8) | b[1]) / 65535.0f;
         h = constrain(-6.0f + 125.0f * uint16_t((b[3] << 8) | b[4]) / 65535.0f, 0.0f, 100.0f);
@@ -194,10 +240,14 @@ static bool sample(Device& d) {
       }
       ok = isfinite(t) && isfinite(x) && x > 0;
       break;
-    case VEML:
-      x = d.veml->readLux();
-      ok = isfinite(x) && x >= 0;
+    case VEML: {
+      // Allow two integration cycles before publishing the first reading.
+      if (uint32_t(millis() - d.vemlStarted) < 200) return d.valid;
+      uint16_t raw = 0;
+      ok = readVeml(d, VemlAls, raw);
+      if (ok) x = raw * VemlLuxPerCount;
       break;
+    }
     case SCD: {
       uint16_t co2 = 0;
       bool ready = false;
@@ -229,6 +279,7 @@ static bool sample(Device& d) {
     d.temperature = t;
     d.humidity = h;
     d.extra = x;
+    d.climate = grovaClimate::airValues(t, h);
     d.sampled = millis();
     d.valid = true;
   } else {
@@ -300,19 +351,32 @@ void begin() {
     }
   }
   refreshed = millis() - 10000;
+  rootProbe = CandidateCount;
 }
 void loop() {
+  if (rootProbe < CandidateCount) {
+    founderBus::Scope bus;
+    if (bus) {
+      rootScan[rootProbe] = founderBus::probe(candidates[rootProbe].address);
+      if (++rootProbe == CandidateCount) {
+        for (unsigned n = 0; n < CandidateCount; ++n) {
+          root[candidates[n].address] = rootScan[n];
+        }
+      }
+    } else {
+      rootProbe = CandidateCount;
+    }
+    return;
+  }
   if (millis() - refreshed >= 10000) {
     refreshed = millis();
     founderBus::refresh();
-    founderBus::Scope bus;
-    for (const Candidate& c : candidates) {
-      root[c.address] = bool(bus) && founderBus::probe(c.address);
-    }
+    rootProbe = 0;
+    return;
   }
   Device& d = devices[cursor++ % 72];
   if (d.lane >= 0 && (!founderBus::hasMux() || root[d.address])) {
-    if (d.ready || d.valid) {
+    if (d.ready || d.valid || d.scd || d.shtPending) {
       release(d);
     }
     d.present = false;
@@ -320,7 +384,9 @@ void loop() {
     return;
   }
   bool probeDue = !d.probed || millis() - d.probeAt >= (d.ready ? 10000U : 1000U);
-  if (probeDue || (d.ready && millis() - d.sampled >= 2000)) {
+  const bool sampleDue = d.ready && millis() - d.sampled >= 2000;
+  const bool shtReadDue = d.shtPending && millis() - d.shtStarted >= 10;
+  if (probeDue || sampleDue || shtReadDue) {
     founderBus::Scope bus(d.lane);
     if (probeDue) {
       d.probed = true;
@@ -328,10 +394,18 @@ void loop() {
       d.present = bool(bus) && founderBus::probe(d.address);
     }
     if (!bus || !d.present) {
-      if (d.ready || d.valid) {
+      if (d.ready || d.valid || d.scd || d.shtPending) {
         release(d);
       }
       d.present = false;
+    } else if (d.type == SHT) {
+      if (shtReadDue) {
+        d.shtPending = false;
+        if (d.ready) sample(d);
+        else init(d);
+      } else if (!d.shtPending && ((!d.ready && probeDue) || sampleDue)) {
+        if (!startShtCommand(d)) release(d);
+      }
     } else {
       if (!d.ready && probeDue) {
         init(d);
@@ -362,12 +436,49 @@ static bool supported(const Device& d, SignalId id) {
   return (id == SIGNAL_CLIMATE_TEMPERATURE_C &&
           (d.type == SHT || d.type == AHT || d.type == BOSCH || d.type == SCD)) ||
          (id == SIGNAL_CLIMATE_HUMIDITY_PCT &&
-          (d.type == SHT || d.type == AHT || (d.type == BOSCH && !d.bmp) || d.type == SCD)) ||
+          (d.type == SHT || d.type == AHT || (d.type == BOSCH && !d.isBmp) || d.type == SCD)) ||
          (id == SIGNAL_CLIMATE_PRESSURE_HPA && d.type == BOSCH) ||
          (id == SIGNAL_CLIMATE_CO2_PPM && d.type == SCD) ||
          (id == SIGNAL_LIGHT_LUX && d.type == VEML) ||
          (id == SIGNAL_LIGHT_UV_INDEX && d.type == LTR);
 }
+bool supportsReference(SignalRef ref) {
+  if (!ref.source) return false;
+  const char* lane = strchr(ref.source, '@');
+  if (!lane) return false;
+
+  Device candidate{};
+  if (!strncmp(lane, "@root0/", 7)) {
+    candidate.lane = -1;
+  } else if (!strncmp(lane, "@ch", 3) && lane[3] >= '0' && lane[3] <= '7' && lane[4] == '/') {
+    candidate.lane = lane[3] - '0';
+  } else {
+    return false;
+  }
+  char source[SourceIdBytes];
+  for (const auto& model : candidates) {
+    candidate.type = model.type;
+    candidate.address = model.address;
+    candidate.isBmp = model.type == BOSCH && !strncmp(ref.source, "BMP280@", 7);
+    if (!supported(candidate, ref.quantity)) continue;
+    formatSource(candidate, source);
+    if (!strcmp(ref.source, source)) return true;
+  }
+  return false;
+}
+static SignalSample readMeasurement(const Device& device, SignalId quantity) {
+  if (!device.valid) {
+    return {};
+  }
+  SignalSample sample;
+  sample.value = measurement(device, quantity);
+  sample.sampledAtMs = device.sampled;
+  sample.ageMs = uint32_t(millis()) - device.sampled;
+  sample.quality = grovaSignal::classify(sample.value, device.valid, sample.ageMs,
+                                         founderAutomation::InputMaxAgeMs);
+  return sample;
+}
+
 void forEachSignal(MeasurementVisitor visitor) {
   for (const auto& d : devices) {
     if (!d.present || !*d.source) {
@@ -378,19 +489,66 @@ void forEachSignal(MeasurementVisitor visitor) {
       if (!supported(d, id)) {
         continue;
       }
-      const float value = measurement(d, id);
-      visitor(d.source, id, value, usable(d) && isfinite(value));
+      const auto sample = readMeasurement(d, id);
+      visitor(d.source, id, sample.value, sample.quality == grovaSignal::Quality::Valid);
     }
   }
 }
-founderAutomation::Reading readSignal(SignalId id, const char* source) {
-  for (const auto& d : devices) {
-    if (*d.source && !strcmp(d.source, source)) {
-      const float v = measurement(d, id);
-      return {v, usable(d) && isfinite(v), uint32_t(millis() - d.sampled)};
+static const Device* findSignal(SignalRef ref) {
+  if (ref.source && *ref.source) {
+    for (const auto& device : devices) {
+      if (*device.source && !strcmp(device.source, ref.source) && supported(device, ref.quantity)) {
+        return &device;
+      }
     }
   }
-  return {};
+  return nullptr;
+}
+
+bool knowsInstance(SignalRef ref) {
+  return findSignal(ref) != nullptr;
+}
+
+SignalSample readInstance(SignalRef ref) {
+  const auto* device = findSignal(ref);
+  return device ? readMeasurement(*device, ref.quantity) : SignalSample{};
+}
+
+static founderVirtualClimate::Reading cachedClimate(const Device& device) {
+  founderVirtualClimate::Reading reading;
+  if (!device.valid) {
+    return reading;
+  }
+  reading.sampledAtMs = device.sampled;
+  reading.ageMs = uint32_t(millis()) - device.sampled;
+  reading.quality = grovaSignal::classify(device.climate.vpdKpa, true, reading.ageMs,
+                                         founderAutomation::InputMaxAgeMs);
+  if (reading.quality == grovaSignal::Quality::Valid) {
+    reading.values = device.climate;
+  }
+  return reading;
+}
+
+founderVirtualClimate::Reading readClimate(const char* source) {
+  const auto* device = findSignal({source, SIGNAL_CLIMATE_HUMIDITY_PCT});
+  return device ? cachedClimate(*device) : founderVirtualClimate::Reading{};
+}
+
+void forEachAirVpd(AirVpdVisitor visitor) {
+  for (const auto& device : devices) {
+    if (!*device.source || !supported(device, SIGNAL_CLIMATE_HUMIDITY_PCT)) {
+      continue;
+    }
+    const auto climate = cachedClimate(device);
+    if (climate.quality == grovaSignal::Quality::Valid) {
+      visitor(device.source, climate.values.vpdKpa);
+    }
+  }
+}
+
+founderAutomation::Reading readSignal(SignalId id, const char* source) {
+  const auto sample = readInstance({source, id});
+  return {sample.value, sample.quality == grovaSignal::Quality::Valid, sample.ageMs};
 }
 void appendJson(String& j) {
   j += "\"devices\":[";
@@ -421,13 +579,18 @@ void appendJson(String& j) {
       j += usable(d) && isfinite(d.temperature) ? String(d.temperature, 2) : String("null");
       j += " ,\"humidity_pct\":";
       j += usable(d) && isfinite(d.humidity) ? String(d.humidity, 2) : String("null");
+      if (*d.source && supported(d, SIGNAL_CLIMATE_HUMIDITY_PCT)) {
+        const auto climate = cachedClimate(d);
+        j += ",\"air_vpd_kpa\":";
+        j += climate.quality == grovaSignal::Quality::Valid ? String(climate.values.vpdKpa, 3)
+                                                          : String("null");
+      }
       j += ",\"source\":\"";
       j += d.source;
       j += "\",\"signals\":[";
       bool signalComma = false;
       for (int id = 0; id < SIGNAL_COUNT; ++id) {
         const auto signal = static_cast<SignalId>(id);
-        const float value = measurement(d, signal);
         if (!supported(d, signal)) {
           continue;
         }
@@ -435,14 +598,26 @@ void appendJson(String& j) {
           j += ',';
         }
         signalComma = true;
+        const auto sample = readMeasurement(d, signal);
+        const bool valid = sample.quality == grovaSignal::Quality::Valid;
         j += "{\"id\":\"";
         j += signalRegistry_name(signal);
         j += "\",\"unit\":\"";
         j += signalRegistry_unit(signal);
         j += "\",\"valid\":";
-        j += usable(d) && isfinite(value) ? "true" : "false";
+        j += valid ? "true" : "false";
         j += ",\"value\":";
-        j += usable(d) && isfinite(value) ? String(value, 3) : String("null");
+        j += valid ? String(sample.value, 3) : String("null");
+        j += ",\"quality\":\"";
+        j += grovaSignal::label(sample.quality);
+        j += "\",\"age_ms\":";
+        if (sample.ageMs == UINT32_MAX) {
+          j += "null,\"sampled_at_ms\":null";
+        } else {
+          j += sample.ageMs;
+          j += ",\"sampled_at_ms\":";
+          j += sample.sampledAtMs;
+        }
         j += '}';
       }
       j += "]}";

@@ -1,5 +1,9 @@
 # Firmware architecture
 
+See the [master roadmap](MASTER_ROADMAP.md) for the current audit, safety
+and hardware gaps, feature matrix and implementation sequence.
+
+
 ## Current checkpoint — 16 November 2026
 
 Current platform: GROVA Core ESP32-S3. Active development branch:
@@ -51,8 +55,30 @@ MQTT settings are entered through the local webapp instead of compiled secrets.
 The current source selection is deterministic: SHT4x, AHT20, SCD41, then BME/BMP;
 within each family root precedes mux channels 0..7. Temperature and humidity
 may fall back independently. All detected instances are visible in the device
-list. User-defined signal routing and the future automation editor remain work
-for a later step; no microgreens phases are imposed on the new application.
+list. Automation binds to an exact source and quantity. The device service
+resolves that pair directly, with sample time and quality, independently of
+the selected alias. History and device status read the same measurement cache.
+
+A physical source ID uses the confirmed driver model, bus position and address
+(for example `SHT4x@ch0/0x44`). An unplugged source retains its original
+timestamp during the freshness window. The exact reference becomes stale even
+if the selected alias switches to another port. Moving a sensor changes its
+source ID and requires explicit remapping. A same-model replacement at the
+same address and port inherits the position-based ID. Serial-backed module
+identity is tracked separately in the roadmap.
+
+## Output authority on the ESP32-S3
+
+| Condition | Authority over the output | What happens on release |
+| --- | --- | --- |
+| OTA started | The OTA callback latches the generic driver inhibit, forces fans off and enters runtime Rest. A normal interlock update or a Resume command cannot clear the latch. | The latch ends at reboot. Boot starts with outputs off and applies the existing [schedule recovery checks](scheduling.md#save-and-restart-behavior). |
+| WLAN setup required or connection trial active | The main loop forces runtime Rest and applies the setup interlock. The command handler and equipment service also reject starts. | Boot or runtime recovery still requires ready settings, ready outputs, valid time and saved run intent. An explicit Pause remains in effect until Resume. |
+| Explicit Pause or Stop all | The application disables normal output requests, immediately stops active outputs, clears overrides and persists Pause. The separately supervised OLED output test can run only when its own conditions are met. | Resume reevaluates the current schedule. A pump occurrence already reserved or started stays consumed. The configured catch-up policy applies to eligible missed occurrences. |
+| Released and ready | The equipment service accepts the assigned mode's request. A direct manual start cannot take over a scheduled pump. Only its owner can request a timed pulse through the generic driver. | The independent digital timer cuts off a pulse even while the application loop is stalled. |
+
+These are the current arbitration paths. The dedicated fan driver still applies
+its own tachometer and output limits. A latched emergency stop, configurable safe
+outputs and hardware reset/load measurements are tracked in the roadmap.
 
 ## Initial setup and controls
 
@@ -167,7 +193,9 @@ host disables MQTT. Broker password and WLAN setup key are absent from status.
 The device ID, setup SSID and OTA hostname use all six factory MAC bytes.
 The older low-24-bit suffix could select only shared manufacturer bytes; the
 S3 path now avoids that collision and does not impersonate Cube 001 or 002.
-Topics remain `grova/v1/cubes/<id>/{telemetry,command,ack,availability}`.
+The controller uses `grova/v1/cubes/<id>/{telemetry,command,ack,availability}`.
+Named virtual signals also have a compact snapshot topic documented in the
+[Founder API reference](api.md#founder-mqtt-virtual-climate-signals).
 Remote commands require `cmd_id` (max 47 chars), nonzero `expires_at_s` and a
 usable clock; expired or repeated IDs are rejected. Deduplication is bounded to
 16 RAM entries and does not promise durable exactly-once execution.
@@ -314,3 +342,19 @@ frame cadence, Wi-Fi handoff, user skip, disconnect/recovery and rotation change
 `tests/controller/run_tests.py --boot-frames path.json` exports the actual renderer
 frames for a browser/GIF preview; it does not read or control a connected board.
 The welcome is not yet optically verified on the physical SSD1317 module.
+
+## Sensor binding checks at startup
+
+Named virtual references can be checked against the loaded virtual sensor
+configuration before the first automation evaluation. The equipment status
+reports missing bindings separately from input quality. A configured virtual
+sensor may still be warming up or waiting for its physical inputs.
+
+Physical sensors are discovered asynchronously. The device cache assigns a
+source ID after discovery. Before that point, a lookup miss can mean that
+discovery is still in progress, the physical sensor is disconnected, or the
+source and quantity do not match. Preserve stored physical bindings through
+discovery and transient failures. The automation evaluator continues to apply
+its existing missing-input behavior. The equipment status checks for impossible physical
+bindings against the supported source and quantity catalog independently of
+the discovery cache.

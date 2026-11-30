@@ -5,6 +5,7 @@
 #include <WiFi.h>
 
 #include "controller/app.h"
+#include "controller/virtual_sensors.h"
 #include "modules/wifi_ota.h"
 namespace founderNetwork {
 struct Config {
@@ -115,8 +116,14 @@ void loop() {
   mqtt.loop();
   if (mqtt.connected() && millis() - lastTelemetry >= 10000) {
     lastTelemetry = millis();
-    String payload = founderApp::status();
-    mqtt.publish((base + "/telemetry").c_str(), payload.c_str(), false);
+    {
+      const String payload = founderApp::status();
+      mqtt.publish((base + "/telemetry").c_str(), payload.c_str(), false);
+    }
+    String virtualSignals;
+    if (mqtt.connected() && founderVirtualSensors::telemetry(virtualSignals)) {
+      mqtt.publish((base + "/virtual-signals").c_str(), virtualSignals.c_str(), false);
+    }
   }
 }
 bool connected() {

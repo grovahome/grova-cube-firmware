@@ -13,6 +13,12 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     auto_binary=Path(temp)/'automation_tests.exe'
     subprocess.run([a.compiler]+(['c++'] if a.zig else [])+['-std=c++17','-Wall','-Wextra','-Isrc','tests/controller/automation_test.cpp','-o',str(auto_binary)],cwd=root,check=True)
     subprocess.run([str(auto_binary)],cwd=root,check=True)
+    climate_binary = Path(temp) / 'virtual_climate_tests.exe'
+    climate_command = [a.compiler] + (['c++'] if a.zig else [])
+    subprocess.run(climate_command + ['-std=c++17', '-Wall', '-Wextra',
+                   '-Itests/controller/include', '-Isrc', 'tests/controller/virtual_climate_test.cpp',
+                   '-o', str(climate_binary)], cwd=root, check=True)
+    subprocess.run([str(climate_binary)], cwd=root, check=True)
     schedule_binary=Path(temp)/'schedule_tests.exe'
     subprocess.run([a.compiler]+(['c++'] if a.zig else [])+['-std=c++17','-Wall','-Wextra','-Isrc','tests/controller/schedule_test.cpp','-o',str(schedule_binary)],cwd=root,check=True)
     subprocess.run([str(schedule_binary)],cwd=root,check=True)
@@ -43,7 +49,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
 
     api_binary=Path(temp)/'founder_app_tests.exe'
     api_command=[a.compiler]+(['c++'] if a.zig else [])
-    api_command+=['-std=c++17','-Wall','-Wextra','-DARDUINOJSON_ENABLE_ARDUINO_STRING=1','-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0','-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0','-DARDUINOJSON_ENABLE_PROGMEM=0','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','tests/controller/app_test.cpp','src/controller/app.cpp','src/controller/equipment.cpp','src/controller/automation.cpp','src/controller/event_log.cpp','src/controller/history.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/rest_mode.cpp','src/modules/signal_registry.cpp','-o',str(api_binary)]
+    api_command+=['-std=c++17','-Wall','-Wextra','-DARDUINOJSON_ENABLE_ARDUINO_STRING=1','-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0','-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0','-DARDUINOJSON_ENABLE_PROGMEM=0','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','tests/controller/app_test.cpp','-Itests/host/wifi_include','src/controller/app.cpp','src/controller/virtual_sensors.cpp','src/controller/equipment.cpp','src/controller/automation.cpp','src/controller/event_log.cpp','src/controller/history.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/rest_mode.cpp','src/modules/signal_registry.cpp','-o',str(api_binary)]
     subprocess.run(api_command,cwd=root,check=True)
     result=subprocess.run([str(api_binary)]+(['status'] if a.status_output else []),cwd=root,check=True,text=True,capture_output=bool(a.status_output))
     if a.status_output:
@@ -52,10 +58,10 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     blank=subprocess.run([str(api_binary),'--blank'],cwd=root,check=True,text=True,capture_output=True)
     if a.blank_output:a.blank_output.write_text(blank.stdout.strip(),encoding='utf-8')
     snapshot=Path(temp)/'nvs-snapshot.bin'
-    for args in [('--driver-failure',),('--app-storage-failure',),('--storage-failure',),('--empty-config',),('--empty-ledger',),('--profile-matrix',),('--small-pulse',),('--reboot-save',str(snapshot)),('--reboot-load',str(snapshot))]:
+    for args in [('--virtual-climate',),('--named-virtual',),('--named-vpd-fan',),('--virtual-recovery',),('--dew-graph',),('--leaf-vpd',),('--climate-comparison',),('--co2-comparison',),('--drying-potential',),('--vpd-fan',),('--driver-failure',),('--app-storage-failure',),('--storage-failure',),('--empty-config',),('--empty-ledger',),('--profile-matrix',),('--small-pulse',),('--reboot-save',str(snapshot)),('--reboot-load',str(snapshot))]:
         subprocess.run([str(api_binary),*args],cwd=root,check=True)
     plan_snapshot=Path(temp)/'plan-nvs.bin'
-    for mode in ['--plan-integration','--plan-local','--plan-save','--plan-load','--plan-no-intent-load','--plan-corrupt-intent-load','--plan-paused-save','--plan-paused-load','--plan-release-fail-save','--plan-release-fail-load','--plan-corrupt','--plan-history-save','--plan-history-load','--plan-reserved-save','--plan-reserved-load','--plan-journal-faults','--plan-history-stop','--plan-journal-migration']:
+    for mode in ['--plan-integration','--plan-local','--plan-interlocks','--plan-save','--plan-load','--plan-no-intent-load','--plan-corrupt-intent-load','--plan-paused-save','--plan-paused-load','--plan-release-fail-save','--plan-release-fail-load','--plan-corrupt','--plan-history-save','--plan-history-load','--plan-reserved-save','--plan-reserved-load','--plan-journal-faults','--plan-history-stop','--plan-journal-migration']:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)
     for mode in ['--fan-integration','--fan-save','--fan-load','--auto-integration','--auto-save','--auto-load','--backup-integration','--backup-save','--backup-load']:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)
@@ -78,3 +84,14 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     web_command+=['-std=c++17','-DGROVA_FOUNDER_APP=1','-Itests/host/wifi_include','-Itests/host/include','-Isrc','-Iinclude','tests/host/wifi_web_test.cpp','tests/controller/wifi_glue.cpp','src/modules/wifi_web.cpp','src/modules/wifi_ota.cpp','src/modules/rest_mode.cpp','-o',str(web_binary)]
     subprocess.run(web_command,cwd=root,check=True)
     subprocess.run([str(web_binary)],cwd=root,check=True)
+
+    network_binary = Path(temp) / 'founder_network_tests.exe'
+    network_command = [a.compiler] + (['c++'] if a.zig else [])
+    subprocess.run(network_command + ['-std=c++17', '-Wall', '-Wextra',
+                   '-DARDUINOJSON_ENABLE_ARDUINO_STRING=1', '-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0',
+                   '-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0', '-DARDUINOJSON_ENABLE_PROGMEM=0',
+                   '-Itests/host/include', '-Itests/controller/include', '-Itests/host/wifi_include',
+                   '-Isrc', '-Iinclude', '-I.pio/libdeps/grova_founder_s3/ArduinoJson/src',
+                   'tests/controller/network_test.cpp', 'src/controller/network.cpp', '-o', str(network_binary)],
+                   cwd=root, check=True)
+    subprocess.run([str(network_binary)], cwd=root, check=True)

@@ -1,0 +1,45 @@
+#pragma once
+
+#include <ArduinoJson.h>
+
+#include "controller/devices.h"
+#include "modules/climate_math.h"
+
+class Preferences;
+
+namespace founderVirtualSensors {
+void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix);
+bool isNamedSource(const char* source);
+enum class Quantity : uint8_t {
+  AirVpd, DewPoint, AbsoluteHumidity, WetBulb, TemperatureDifference, HumidityDifference, Co2Difference,
+  DryingPotential, EstimatedDryingPotential, DewPointMargin, LeafVpd, EstimatedLeafVpd,
+  SaturationVaporPressure, VaporPressure, Count,
+};
+
+struct QuantityInfo {
+  const char* id;
+  const char* unit;
+  const char* statusField;
+  const char* qualityField;
+};
+
+const QuantityInfo& quantityInfo(Quantity quantity);
+bool knowsSignal(const char* source, Quantity quantity);
+founderAutomation::Reading readSignal(const char* source, Quantity quantity);
+using SignalVisitor = void (*)(const char*, Quantity, const founderDevices::SignalSample&);
+void forEachSignal(SignalVisitor visitor);
+unsigned namedCount();
+struct LeafAndCondensation {
+  float leafVpd = NAN;
+  float dewPointMargin = NAN;
+  bool estimatedLeaf = false;
+};
+const char* readClimatePage(unsigned index, grovaClimate::AirValues& values,
+                            LeafAndCondensation* detail = nullptr);
+void loop();
+bool change(JsonObjectConst request, bool remove, String& message);
+void appendStatus(JsonObject status);
+bool telemetry(String& output);
+bool backup(String& output);
+bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly);
+}  // namespace founderVirtualSensors

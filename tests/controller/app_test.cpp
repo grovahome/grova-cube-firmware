@@ -2,19 +2,24 @@
 
 #include <Preferences.h>
 #include <driver/timer.h>
+#include <esp_timer.h>
 
 #include <cassert>
 #include <cstring>
 #include <fstream>
 #include <iostream>
 
+#include "boards/grova_core_s3.h"
 #include "controller/automation.h"
 #include "controller/device_profiles.h"
 #include "controller/devices.h"
 #include "controller/equipment.h"
+#include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/network.h"
 #include "controller/outputs.h"
+#include "controller/virtual_climate.h"
+#include "controller/virtual_sensors.h"
 #include "modules/fan.h"
 #include "modules/fan_policy.h"
 #include "modules/rest_mode.h"
@@ -241,6 +246,69 @@ static void loadNvs(const char* path) {
 static const char* rebootConfig =
     R"({"cmd":"configure_equipment","expected_revision":0,"equipment":[{"id":"dev1","name":"Pumpe neu","profile":"pump","output":"OUT5_1","voltage":5,"max_runtime_ms":1000},{"id":"dev2","name":"Licht neu","profile":"light_0_10v","output":"0_10V_OUT_1","power_output":"OUT12_1","power_voltage":12}],"fan_ports":[{"enabled":true,"name":"Zuluft"},{"enabled":false,"name":"Abluft"}]})";
 namespace founderDevices {
+static uint32_t secondClimateSample = UINT32_MAX;
+static uint32_t secondCo2Sample = UINT32_MAX;
+static bool isSecondCo2(SignalRef ref) {
+  return secondCo2Sample != UINT32_MAX && ref.source && !strcmp(ref.source, "SCD41@ch2/0x62") &&
+         ref.quantity == SIGNAL_CLIMATE_CO2_PPM;
+}
+static bool isSecondClimate(SignalRef ref) {
+  return secondClimateSample != UINT32_MAX && ref.source && !strcmp(ref.source, "SHT4x@ch1/0x44") &&
+         (ref.quantity == SIGNAL_CLIMATE_TEMPERATURE_C || ref.quantity == SIGNAL_CLIMATE_HUMIDITY_PCT);
+}
+bool supportsReference(SignalRef ref) {
+  if (!ref.source) return false;
+  if (ref.quantity == SIGNAL_CLIMATE_TEMPERATURE_C || ref.quantity == SIGNAL_CLIMATE_HUMIDITY_PCT) {
+    return !strcmp(ref.source, "SHT4x@ch0/0x44") || !strcmp(ref.source, "SHT4x@ch1/0x44") ||
+           !strcmp(ref.source, "SHT4x@ch2/0x44");
+  }
+  if (ref.quantity == SIGNAL_CLIMATE_CO2_PPM) {
+    return !strcmp(ref.source, "SCD41@ch1/0x62") || !strcmp(ref.source, "SCD41@ch2/0x62") ||
+           !strcmp(ref.source, "SCD41@ch7/0x62");
+  }
+  return ref.quantity == SIGNAL_CLIMATE_PRESSURE_HPA && !strcmp(ref.source, "BME280@ch2/0x76");
+}
+bool knowsInstance(SignalRef ref) {
+  if (isSecondClimate(ref) || isSecondCo2(ref)) {
+    return true;
+  }
+  const auto value = signalRegistry_read(ref.quantity);
+  return ref.source && value.valid && !strcmp(value.source, ref.source);
+}
+SignalSample readInstance(SignalRef ref) {
+  if (isSecondClimate(ref) || isSecondCo2(ref)) {
+    SignalSample sample;
+    const bool co2 = ref.quantity == SIGNAL_CLIMATE_CO2_PPM;
+    sample.value = co2 ? 720 : ref.quantity == SIGNAL_CLIMATE_TEMPERATURE_C ? 30 : 75;
+    sample.sampledAtMs = co2 ? secondCo2Sample : secondClimateSample;
+    sample.ageMs = uint32_t(nowMs) - sample.sampledAtMs;
+    sample.quality = grovaSignal::classify(sample.value, true, sample.ageMs,
+                                          founderAutomation::InputMaxAgeMs);
+    return sample;
+  }
+  const auto value = signalRegistry_read(ref.quantity);
+  if (!knowsInstance(ref)) {
+    return {};
+  }
+  SignalSample sample;
+  sample.value = value.value;
+  sample.sampledAtMs = value.updatedAtMs;
+  sample.ageMs = uint32_t(nowMs) - sample.sampledAtMs;
+  sample.quality = grovaSignal::classify(sample.value, true, sample.ageMs,
+                                         founderAutomation::InputMaxAgeMs);
+  return sample;
+}
+founderVirtualClimate::Reading readClimate(const char* source) {
+  return founderVirtualClimate::evaluate(readInstance({source, SIGNAL_CLIMATE_TEMPERATURE_C}),
+                                        readInstance({source, SIGNAL_CLIMATE_HUMIDITY_PCT}));
+}
+void forEachAirVpd(AirVpdVisitor visitor) {
+  const auto temperature = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
+  const auto climate = readClimate(temperature.source);
+  if (climate.quality == grovaSignal::Quality::Valid) {
+    visitor(temperature.source, climate.values.vpdKpa);
+  }
+}
 founderAutomation::Reading readSignal(SignalId id, const char* source) {
   auto v = signalRegistry_read(id);
   if (strcmp(v.source, source)) {
@@ -280,11 +348,1248 @@ int main(int argc, char** argv) {
   if (argc > 1 && !strcmp(argv[1], "--app-storage-failure")) {
     testNvs::failBegin = "founder-app";
   }
-  founderApp::bootSafetyBegin();
+  for (const char* reason : {"PANIC", "BROWNOUT", "INTERRUPT_WATCHDOG", "TASK_WATCHDOG", "WATCHDOG"}) {
+    assert(!founderEvents::resetAllowsScheduleResume(reason));
+  }
+  assert(founderEvents::resetAllowsScheduleResume("POWER_ON"));
+  assert(founderEvents::resetAllowsScheduleResume("SOFTWARE"));
+  founderApp::bootSafetyBegin("POWER_ON");
   founderApp::settingsBegin();
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (argc > 1 && !strcmp(argv[1], "--co2-comparison")) {
+    constexpr auto climate = "SHT4x@ch0/0x44";
+    constexpr auto local = "SCD41@ch1/0x62";
+    constexpr auto reference = "SCD41@ch2/0x62";
+    auto publishCo2 = [&]() { signalRegistry_publish(SIGNAL_CLIMATE_CO2_PPM, 535, local); };
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, climate);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, climate);
+    publishCo2();
+    founderDevices::secondCo2Sample = nowMs;
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Zone","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+
+    auto& old = testNvs::data.at("founder-app/virtual-sensors");
+    old.resize(old.size() - 8 * (sizeof(uint32_t) + 4 * founderDevices::SourceIdBytes));
+    old[0] = 5;
+    founderApp::settingsBegin();
+    const auto state = []() { return statusJson(); };
+    assert(state()["virtual_sensors"]["items"][0]["name"] == "Zone");
+    auto save = [&](const char* source, const char* ref, unsigned revision) {
+      JsonDocument request;
+      request["cmd"] = "save_virtual_sensor";
+      request["expected_revision"] = revision;
+      request["id"] = 1;
+      request["name"] = "Zone";
+      request["temperature_source"] = climate;
+      request["humidity_source"] = climate;
+      if (source) {
+        request["co2_comparison"]["source"] = source;
+        request["co2_comparison"]["reference_source"] = ref;
+      } else {
+        request["co2_comparison"] = nullptr;
+      }
+      String body;
+      serializeJson(request, body);
+      return run(body.c_str());
+    };
+    assert(!save(local, local, 1));
+    assert(!save(climate, reference, 1));
+    assert(!save(local, "SCD41@ch7/0x62", 1));
+    assert(save(local, reference, 1));
+    const auto initialState = state();
+    const auto item = initialState["virtual_sensors"]["items"][0];
+    assert(item["co2_difference_ppm"] == -185);
+    bool signalFound = false;
+    for (JsonObjectConst signal : item["signals"].as<JsonArrayConst>()) {
+      if (signal["id"] != "climate.co2_difference_ppm") continue;
+      assert(signal["unit"] == "ppm" && signal["value"] == -185);
+      signalFound = true;
+    }
+    assert(signalFound);
+    String mqttPayload;
+    JsonDocument mqttSnapshot;
+    assert(founderVirtualSensors::telemetry(mqttPayload));
+    assert(!deserializeJson(mqttSnapshot, mqttPayload));
+    String signalsResponse;
+    JsonDocument signalsSnapshot;
+    assert(founderApp::signalsStatus(signalsResponse));
+    assert(!deserializeJson(signalsSnapshot, signalsResponse));
+    assert(signalsSnapshot["devices"].is<JsonArrayConst>());
+    assert(signalsSnapshot["virtual_sensors"]["items"][0]["signals"].as<JsonArrayConst>() ==
+           item["signals"].as<JsonArrayConst>());
+    assert(signalsSnapshot["equipment"].isUnbound() && signalsSnapshot["event_log"].isUnbound());
+    const auto publishedSignals = mqttSnapshot["items"][0]["signals"].as<JsonArrayConst>();
+    assert(publishedSignals == item["signals"].as<JsonArrayConst>());
+
+    String exported, body;
+    JsonDocument backup, restore;
+    assert(founderVirtualSensors::backup(exported));
+    assert(!deserializeJson(backup, exported) && backup["version"] == 5);
+    assert(backup["items"][0]["co2_comparison"]["reference_source"] == reference);
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 2;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["version"] = 4;
+    serializeJson(restore, body);
+    assert(!run(body.c_str()));
+    restore["backup"]["version"] = 5;
+    body = "";
+    serializeJson(restore, body);
+    assert(run(body.c_str()));
+    founderApp::settingsBegin();
+    assert(state()["virtual_sensors"]["items"][0]["co2_comparison"]["source"] == local);
+    founderApp::loop();
+    nowMs += 3000;
+    publishCo2();
+    assert(state()["virtual_sensors"]["items"][0]["co2_difference_quality"] == "INVALID");
+    nowMs += 27000;
+    publishCo2();
+    founderApp::loop();
+    assert(state()["virtual_sensors"]["items"][0]["co2_difference_quality"] == "STALE");
+    assert(state()["virtual_sensors"]["items"][0]["co2_difference_ppm"].isNull());
+    assert(founderApp::signalsStatus(signalsResponse));
+    assert(!deserializeJson(signalsSnapshot, signalsResponse));
+    bool staleSignalFound = false;
+    for (JsonObjectConst signal :
+         signalsSnapshot["virtual_sensors"]["items"][0]["signals"].as<JsonArrayConst>()) {
+      if (signal["id"] != "climate.co2_difference_ppm") continue;
+      assert(signal["quality"] == "STALE" && signal["value"].isNull());
+      staleSignalFound = true;
+    }
+    assert(staleSignalFound);
+    JsonDocument history;
+    assert(!deserializeJson(history, founderHistory::json()));
+    bool matched = false;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["signal"] == "climate.co2_difference_ppm") {
+        assert(series["unit"] == "ppm" && series["values"][0] == -185 && series["values"][1].isNull());
+        matched = true;
+      }
+    }
+    assert(matched);
+    founderDevices::secondCo2Sample = UINT32_MAX;
+    nowMs += 250;
+    assert(state()["virtual_sensors"]["items"][0]["co2_difference_quality"] == "MISSING");
+    assert(save(local, reference, 3));  // Re-saving a disconnected source keeps its identity.
+    founderDevices::secondCo2Sample = nowMs;
+    nowMs += 250;
+    assert(state()["virtual_sensors"]["items"][0]["co2_difference_ppm"] == -185);
+    JsonDocument fan;
+    assert(!deserializeJson(fan, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"CO2 difference","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"signal":"climate.co2_difference_ppm","direction":"lower","target":-250,"band":400,"hysteresis":0,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+    const auto snapshot = state();
+    fan["fan_ports"][0]["automation"]["rules"][0]["source"] =
+        snapshot["virtual_sensors"]["items"][0]["source"].as<std::string>();
+    body = "";
+    serializeJson(fan, body);
+    assert(run(body.c_str()));
+    founderApp::loop();
+    assert(manualFans[0] == 17);
+    nowMs += 10250;
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    founderApp::settingsBegin();
+    const auto rebooted = state();
+    const auto persistedRule = rebooted["fan_ports"][0]["automation"]["rules"][0];
+    assert(persistedRule["signal"] == "climate.co2_difference_ppm");
+    assert(persistedRule["target"] == -250);
+    assert(persistedRule["source"].as<std::string>() ==
+           snapshot["virtual_sensors"]["items"][0]["source"].as<std::string>());
+    assert(founderVirtualSensors::backup(exported));
+    assert(!deserializeJson(backup, exported));
+    restore["expected_revision"] = 4;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["items"][0]["co2_comparison"]["source"] = reference;
+    restore["backup"]["items"][0]["co2_comparison"]["reference_source"] = local;
+    body = "";
+    serializeJson(restore, body);
+    String restoreResponse;
+    assert(!founderApp::command(body.c_str(), restoreResponse, false));
+    assert(strstr(restoreResponse.c_str(), "Backup changes a virtual sensor used by a saved fan rule"));
+    assert(state()["virtual_sensors"]["revision"] == 4);
+    assert(!save(reference, local, 4));
+    assert(!save(nullptr, nullptr, 4));
+    assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"CO2 difference"},{"enabled":false,"name":"Unused"}]})"));
+    assert(save(nullptr, nullptr, 4));
+    assert(state()["virtual_sensors"]["items"][0]["co2_comparison"].isUnbound());
+    std::cout << "CO2 comparison: exact sources, storage, backup, availability and history passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--drying-potential")) {
+    constexpr auto climate = "SHT4x@ch0/0x44";
+    constexpr auto pressure = "BME280@ch2/0x76";
+    auto publishAir = [&](bool updatePressure) {
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, climate);
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, climate);
+      founderDevices::secondClimateSample = nowMs;
+      if (updatePressure) {
+        signalRegistry_publish(SIGNAL_CLIMATE_PRESSURE_HPA, 900, pressure);
+      }
+    };
+    publishAir(true);
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Outside","temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
+    auto& prior = testNvs::data.at("founder-app/virtual-sensors");
+    prior.resize(prior.size() - 8 * (sizeof(uint32_t) + 2 * founderDevices::SourceIdBytes));
+    prior[0] = 6;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["name"] == "Outside");
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"No reference","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","drying_potential":{"pressure_mode":"standard"}})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Bad pressure","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":1,"drying_potential":{"pressure_mode":"measured","pressure_source":"SHT4x@ch0/0x44","reference_pressure_source":"BME280@ch2/0x76"}})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Inside","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":1,"drying_potential":{"pressure_mode":"standard"}})"));
+    auto initial = statusJson();
+    auto estimated = initial["virtual_sensors"]["items"][1].as<JsonObjectConst>();
+    assert(fabsf(estimated["drying_potential_g_kg"].as<float>() + 12.890855f) < 0.001f);
+    bool estimatedFound = false;
+    for (JsonObjectConst signal : estimated["signals"].as<JsonArrayConst>()) {
+      if (signal["id"] == "climate.drying_potential_estimated_g_kg") {
+        assert(signal["unit"] == "g/kg" && signal["quality"] == "OK");
+        assert(signal["value"].as<float>() == estimated["drying_potential_g_kg"].as<float>());
+        assert(signal["sampled_at_ms"] == nowMs && signal["age_ms"] == 0);
+        estimatedFound = true;
+      }
+    }
+    assert(estimatedFound);
+    const auto configureDrying = [&](const char* signal, int target) {
+      JsonDocument config;
+      assert(!deserializeJson(config, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Drying","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"direction":"lower","band":4,"hysteresis":0,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+      auto rule = config["fan_ports"][0]["automation"]["rules"][0];
+      rule["source"] = estimated["source"].as<std::string>();
+      rule["signal"] = signal;
+      rule["target"] = target;
+      String request;
+      serializeJson(config, request);
+      return run(request.c_str());
+    };
+    const auto clearDryingRule = [&] {
+      assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+      assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"Drying"},{"enabled":false,"name":"Unused"}]})"));
+    };
+    assert(!configureDrying("climate.drying_potential_g_kg", -14));
+    assert(configureDrying("climate.drying_potential_estimated_g_kg", -14));
+    const auto bound = statusJson();
+    const auto locks = bound["virtual_sensors"]["items"][1]["rule_input_locks"];
+    assert(locks["comparison"] == true && locks["drying"] == true);
+    assert(locks["margin"] == false && locks["leaf_vpd"] == false && locks["co2"] == false);
+    assert(bound["virtual_sensors"]["items"][0]["in_use"] == true);
+    assert(bound["virtual_sensors"]["items"][0]["rule_input_locks"].isUnbound());
+    founderApp::loop();
+    assert(manualFans[0] == 28);
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"id":2,"name":"Inside","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","drying_potential":null})"));
+    clearDryingRule();
+    assert(statusJson()["virtual_sensors"]["items"][1]["rule_input_locks"].isUnbound());
+    founderApp::loop();
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"id":2,"name":"Inside","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","drying_potential":{"pressure_mode":"measured","pressure_source":"BME280@ch2/0x76","reference_pressure_source":"BME280@ch2/0x76"}})"));
+    String saved, body;
+    JsonDocument backup, restore;
+    assert(founderVirtualSensors::backup(saved));
+    assert(!deserializeJson(backup, saved) && backup["version"] == 6);
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 3;
+    restore["backup"].set(backup.as<JsonObject>());
+    serializeJson(restore, body);
+    assert(run(body.c_str()));
+    founderApp::settingsBegin();
+    nowMs += 30000;
+    publishAir(true);
+    founderApp::loop();
+    assert(fabsf(statusJson()["virtual_sensors"]["items"][1]["drying_potential_g_kg"].as<float>() + 14.593711f) < 0.001f);
+
+    nowMs += 30000;
+    publishAir(false);
+    founderApp::loop();
+    auto status = statusJson();
+    auto item = status["virtual_sensors"]["items"][1].as<JsonObjectConst>();
+    assert(item["drying_potential_quality"] == "STALE" && item["drying_potential_g_kg"].isNull());
+    assert(item["temperature_difference_quality"] == "OK");
+    bool stalePressureFound = false;
+    for (JsonObjectConst signal : item["signals"].as<JsonArrayConst>()) {
+      assert(signal["id"] != "climate.drying_potential_estimated_g_kg");
+      if (signal["id"] == "climate.drying_potential_g_kg") {
+        assert(signal["quality"] == "STALE" && signal["value"].isNull() && signal["age_ms"] == 30000);
+        stalePressureFound = true;
+      }
+    }
+    assert(stalePressureFound);
+    JsonDocument history;
+    assert(!deserializeJson(history, founderHistory::json()));
+    unsigned matched = 0;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["signal"] == "climate.drying_potential_estimated_g_kg") {
+        assert(series["unit"] == "g/kg" && !series["values"][0].isNull() && series["values"][1].isNull());
+        ++matched;
+      } else if (series["signal"] == "climate.drying_potential_g_kg") {
+        assert(series["unit"] == "g/kg" && series["values"][0].isNull() &&
+               !series["values"][1].isNull() && series["values"][2].isNull());
+        ++matched;
+      }
+    }
+    assert(matched == 2);
+    assert(configureDrying("climate.drying_potential_g_kg", -16));
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    publishAir(true);
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 36);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    assert(founderVirtualSensors::backup(saved) && !deserializeJson(backup, saved));
+    restore["expected_revision"] = 4;
+    restore["backup"].set(backup.as<JsonObject>());
+    auto drying = restore["backup"]["items"][1]["drying_potential"];
+    drying.clear();
+    drying["pressure_mode"] = "standard";
+    body = "";
+    serializeJson(restore, body);
+    String rejected;
+    assert(!founderApp::command(body.c_str(), rejected, false));
+    assert(strstr(rejected.c_str(), "Backup changes a virtual sensor used by a saved fan rule"));
+    clearDryingRule();
+    JsonDocument analog;
+    assert(!deserializeJson(analog, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"fan_0_10v","name":"Analog drying","output":"0_10V_OUT_1","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"signal":"climate.drying_potential_g_kg","direction":"lower","target":-16,"band":4,"hysteresis":0,"delay_s":0}]}}]})"));
+    auto analogRule = analog["equipment"][0]["automation"]["rules"][0];
+    auto saveAnalog = [&](const char* selectedSource) {
+      analogRule["source"] = selectedSource;
+      body = "";
+      serializeJson(analog, body);
+      return run(body.c_str());
+    };
+    assert(!saveAnalog("virtual/000000000000/999"));
+    const std::string dryingKey = estimated["source"].as<std::string>();
+    assert(saveAnalog(dryingKey.c_str()));
+    nowMs += 250;
+    founderApp::loop();
+    const auto expectedSetpoint = [](float percent, float volts) {
+      const auto report = statusJson();
+      for (JsonObjectConst output : report["outputs"].as<JsonArrayConst>()) {
+        if (output["id"] != "0_10V_OUT_1") continue;
+        assert(output["percent"] == percent);
+        assert(fabsf(output["voltage_setpoint"].as<float>() - volts) < 0.001f);
+        return;
+      }
+      assert(false);
+    };
+    expectedSetpoint(36, 3.6f);
+    assert(statusJson()["virtual_sensors"]["items"][1]["rule_input_locks"]["drying"] == true);
+    assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":4,"id":2})"));
+    nowMs += 10250;
+    founderApp::loop();
+    expectedSetpoint(25, 2.5f);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    expectedSetpoint(0, 0);
+    String analogBackup;
+    assert(founderEquipment::backup(analogBackup));
+    JsonDocument exportedAnalog, analogRestore;
+    assert(!deserializeJson(exportedAnalog, analogBackup));
+    const auto equipmentRevision = statusJson()["equipment_revision"].as<unsigned>();
+    analogRestore["cmd"] = "restore_equipment";
+    analogRestore["expected_revision"] = equipmentRevision;
+    analogRestore["backup"].set(exportedAnalog.as<JsonObject>());
+    analogRestore["backup"]["configuration"]["equipment"][0]["automation"]["rules"][0]["source"] =
+        "virtual/000000000000/999";
+    body = "";
+    serializeJson(analogRestore, body);
+    assert(!run(body.c_str()));
+    assert(statusJson()["equipment_revision"] == equipmentRevision);
+    analogRestore["backup"].set(exportedAnalog.as<JsonObject>());
+    body = "";
+    serializeJson(analogRestore, body);
+    assert(run(body.c_str()));
+    expectedSetpoint(0, 0);
+    founderApp::settingsBegin();
+    const auto analogRestart = statusJson();
+    const auto restartedRule = analogRestart["equipment"][0]["automation"]["rules"][0];
+    assert(restartedRule["source"].as<std::string>() == dryingKey);
+    assert(restartedRule["signal"] == "climate.drying_potential_g_kg");
+    assert(restMode_isEnabled());
+    expectedSetpoint(0, 0);
+    assert(run(R"({"cmd":"configure_equipment","equipment":[]})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":4,"id":2,"name":"Inside","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":null})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":4,"id":2,"name":"Inside","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":null,"drying_potential":null})"));
+    std::cout << "Drying potential: pressure modes, migration, backup, stale pressure and separate history passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--climate-comparison")) {
+    constexpr auto local = "SHT4x@ch0/0x44";
+    auto publish = [&]() {
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, local);
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, local);
+    };
+    publish();
+    founderDevices::secondClimateSample = nowMs;
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Reference","temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
+
+    // Convert the current blob to the previous layout and load it as on an OTA boot.
+    auto& saved = testNvs::data.at("founder-app/virtual-sensors");
+    saved.resize(saved.size() - 8 * (2 * sizeof(uint32_t) + 4 * founderDevices::SourceIdBytes));
+    uint32_t oldVersion = 4;
+    memcpy(saved.data(), &oldVersion, sizeof(oldVersion));
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["name"] == "Reference");
+
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Self","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":2})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Missing","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":99})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Text","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":"1"})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Zone","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":1,"leaf_vpd":{"mode":"estimated","offset_k":-2}})"));
+    assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":2,"id":1})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"id":1,"name":"Reference","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
+
+    String exported, command;
+    JsonDocument backup, restore;
+    assert(founderVirtualSensors::backup(exported));
+    assert(!deserializeJson(backup, exported) && backup["version"] == 4);
+    assert(backup["items"][1]["comparison_reference_id"] == 1);
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 2;
+    restore["backup"].set(backup.as<JsonObject>());
+    serializeJson(restore, command);
+    assert(run(command.c_str()));
+    founderApp::settingsBegin();
+    auto status = statusJson();
+    auto zone = status["virtual_sensors"]["items"][1].as<JsonObjectConst>();
+    assert(zone["comparison_reference_id"] == 1 && zone["leaf_vpd"]["mode"] == "estimated");
+    assert(zone["temperature_difference_quality"] == "OK" && zone["temperature_difference_k"] == -10);
+    assert(zone["humidity_difference_quality"] == "OK" && zone["humidity_difference_pp"] == -25);
+    founderApp::loop();
+    nowMs += 3000;
+    publish();
+    status = statusJson();
+    assert(status["virtual_sensors"]["items"][1]["temperature_difference_quality"] == "INVALID");
+    nowMs += 27000;
+    publish();
+    founderApp::loop();
+    status = statusJson();
+    zone = status["virtual_sensors"]["items"][1].as<JsonObjectConst>();
+    assert(zone["temperature_difference_quality"] == "STALE" && zone["temperature_difference_k"].isNull());
+    assert(zone["humidity_difference_quality"] == "STALE" && zone["humidity_difference_pp"].isNull());
+    JsonDocument history;
+    assert(!deserializeJson(history, founderHistory::json()));
+    unsigned matched = 0;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["signal"] == "climate.temperature_difference_k") {
+        assert(series["unit"] == "K" && series["values"][0] == -10 && series["values"][1].isNull());
+        ++matched;
+      } else if (series["signal"] == "climate.humidity_difference_pp") {
+        assert(series["unit"] == "pp" && series["values"][0] == -25 && series["values"][1].isNull());
+        ++matched;
+      }
+    }
+    assert(matched == 2);
+    founderDevices::secondClimateSample = nowMs;
+    nowMs += 250;
+    assert(statusJson()["virtual_sensors"]["items"][1]["humidity_difference_pp"] == -25);
+    JsonDocument fan;
+    assert(!deserializeJson(fan, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Climate difference","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"direction":"lower","hysteresis":0,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+    const auto current = statusJson();
+    auto rule = fan["fan_ports"][0]["automation"]["rules"][0];
+    rule["source"] = current["virtual_sensors"]["items"][1]["source"].as<std::string>();
+    const auto selectRule = [&](const char* signal, int target, int band) {
+      rule["signal"] = signal;
+      rule["target"] = target;
+      rule["band"] = band;
+      command = "";
+      serializeJson(fan, command);
+      assert(run(command.c_str()));
+      nowMs += 250;
+      founderApp::loop();
+      assert(manualFans[0] == 50);
+    };
+    selectRule("climate.temperature_difference_k", -12, 4);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    selectRule("climate.humidity_difference_pp", -30, 10);
+    nowMs += 10250;
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":3,"id":2,"name":"Zone","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":null})"));
+    assert(founderVirtualSensors::backup(exported) && !deserializeJson(backup, exported));
+    restore["expected_revision"] = 3;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["items"][0]["humidity_source"] = "SHT4x@ch0/0x44";
+    command = "";
+    serializeJson(restore, command);
+    String rejected;
+    assert(!founderApp::command(command.c_str(), rejected, false));
+    assert(strstr(rejected.c_str(), "Backup changes a virtual sensor used by a saved fan rule"));
+    assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"Climate difference"},{"enabled":false,"name":"Unused"}]})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":3,"id":2,"name":"Zone","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":null})"));
+    assert(run(R"({"cmd":"delete_virtual_sensor","expected_revision":4,"id":1})"));
+    std::cout << "Climate comparison: exact references, migration, backup, freshness and history passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--leaf-vpd")) {
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    founderDevices::secondClimateSample = nowMs;
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Bad offset","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","leaf_vpd":{"mode":"estimated","offset_k":101}})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Wrong quantity","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","leaf_vpd":{"mode":"measured","temperature_source":"SHT4x@ch1/0x44","temperature_signal":"climate.humidity_pct"}})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Measured","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","leaf_vpd":{"mode":"measured","temperature_source":"SHT4x@ch1/0x44","temperature_signal":"climate.temperature_c"}})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Estimate","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","leaf_vpd":{"mode":"estimated","offset_k":-2},"margin":{"surface_temperature_source":"SHT4x@ch0/0x44","surface_signal":"climate.temperature_c","dew_point_source_id":1,"dew_point_signal":"climate.dew_point_c"}})"));
+    auto status = statusJson();
+    auto items = status["virtual_sensors"]["items"].as<JsonArrayConst>();
+    assert(items[0]["leaf_vpd"]["mode"] == "measured" && items[1]["leaf_vpd"]["mode"] == "estimated");
+    assert(items[0]["leaf_vpd_quality"] == "OK" && items[1]["leaf_vpd_quality"] == "OK");
+    assert(fabsf(items[0]["leaf_vpd_kpa"].as<float>() - 3.06993f) < 0.0001f);
+    assert(fabsf(items[1]["leaf_vpd_kpa"].as<float>() - 0.89301f) < 0.0001f);
+    founderApp::loop();
+    String exportFile;
+    assert(founderVirtualSensors::backup(exportFile));
+    JsonDocument backup, restore;
+    assert(!deserializeJson(backup, exportFile) && backup["version"] == 3);
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 2;
+    restore["backup"].set(backup.as<JsonObject>());
+    String command;
+    serializeJson(restore, command);
+    assert(run(command.c_str()));
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][1]["leaf_vpd"]["offset_k"] == -2);
+    assert(statusJson()["virtual_sensors"]["items"][1]["margin"]["dew_point_source_id"] == 1);
+    nowMs += 30000;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    founderApp::loop();
+    status = statusJson();
+    assert(status["virtual_sensors"]["items"][0]["leaf_vpd_quality"] == "STALE");
+    assert(status["virtual_sensors"]["items"][0]["leaf_vpd_kpa"].isNull());
+    assert(status["virtual_sensors"]["items"][1]["leaf_vpd_quality"] == "OK");
+    grovaClimate::AirValues oledSummary;
+    founderVirtualSensors::LeafAndCondensation oledDetail;
+    assert(!strcmp(founderVirtualSensors::readClimatePage(1, oledSummary, &oledDetail), "Estimate"));
+    assert(oledDetail.estimatedLeaf);
+    const auto estimate = status["virtual_sensors"]["items"][1];
+    assert(fabsf(oledSummary.vaporKpa - estimate["vapor_pressure_kpa"].as<float>()) < 0.0001f);
+    assert(fabsf(oledSummary.saturationKpa -
+                 estimate["saturation_vapor_pressure_kpa"].as<float>()) < 0.0001f);
+    assert(fabsf(oledDetail.leafVpd - estimate["leaf_vpd_kpa"].as<float>()) < 0.0001f);
+    assert(fabsf(oledDetail.dewPointMargin - estimate["dew_point_margin_k"].as<float>()) < 0.0001f);
+    assert(!strcmp(founderVirtualSensors::readClimatePage(0, oledSummary, &oledDetail), "Measured"));
+    assert(!oledDetail.estimatedLeaf && isnan(oledDetail.leafVpd) && isnan(oledDetail.dewPointMargin));
+    JsonDocument history;
+    assert(!deserializeJson(history, founderHistory::json()));
+    bool measured = false, estimated = false;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["signal"] == "climate.leaf_vpd_kpa") {
+        assert(series["values"][1].isNull());
+        measured = true;
+      } else if (series["signal"] == "climate.leaf_vpd_estimated_kpa") {
+        assert(!series["values"][1].isNull());
+        estimated = true;
+      }
+    }
+    assert(measured && estimated);
+    auto configureLeafRule = [&](const char* signal, unsigned sourceSlot) {
+      JsonDocument fan;
+      assert(!deserializeJson(fan, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Leaf","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"direction":"lower","target":0.5,"band":4,"hysteresis":0.01,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+      auto rule = fan["fan_ports"][0]["automation"]["rules"][0];
+      rule["signal"] = signal;
+      rule["source"] = status["virtual_sensors"]["items"][sourceSlot]["source"].as<std::string>();
+      String body;
+      serializeJson(fan, body);
+      String response;
+      const bool ok = founderApp::command(body.c_str(), response, false);
+      if (!ok) std::cerr << response.c_str() << std::endl;
+      return ok;
+    };
+    assert(!configureLeafRule("climate.leaf_vpd_estimated_kpa", 0));
+    assert(configureLeafRule("climate.leaf_vpd_kpa", 0));
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    founderDevices::secondClimateSample = nowMs;
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 65);
+    const auto measuredRuleStatus = statusJson();
+    assert(measuredRuleStatus["fan_ports"][0]["automation_status"]["rules"][0]["signal"] ==
+           "climate.leaf_vpd_kpa");
+
+    const auto revision = status["virtual_sensors"]["revision"].as<unsigned>();
+    JsonDocument edit;
+    assert(!deserializeJson(edit, R"({"cmd":"save_virtual_sensor","id":1,"name":"Measured","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","leaf_vpd":null})"));
+    edit["expected_revision"] = revision;
+    command = "";
+    serializeJson(edit, command);
+    assert(!run(command.c_str()));
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    assert(configureLeafRule("climate.leaf_vpd_estimated_kpa", 1));
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 10);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    assert(founderVirtualSensors::backup(exportFile) && !deserializeJson(backup, exportFile));
+    restore["expected_revision"] = revision;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["items"][1]["leaf_vpd"]["offset_k"] = -3;
+    command = "";
+    serializeJson(restore, command);
+    assert(!run(command.c_str()));
+    std::cout << "Leaf VPD: measured and estimated results, persistence, history and stale input passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--dew-graph")) {
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    founderDevices::secondClimateSample = nowMs;
+    auto save = [](unsigned revision, unsigned id, const char* name, unsigned dependency,
+                   const char* surfaceQuantity) {
+      JsonDocument req;
+      req["cmd"] = "save_virtual_sensor";
+      req["expected_revision"] = revision;
+      req["name"] = name;
+      req["temperature_source"] = "SHT4x@ch0/0x44";
+      req["humidity_source"] = "SHT4x@ch0/0x44";
+      if (id) req["id"] = id;
+      if (dependency) {
+        req["margin"]["surface_temperature_source"] = "SHT4x@ch1/0x44";
+        req["margin"]["surface_signal"] = surfaceQuantity;
+        req["margin"]["dew_point_source_id"] = dependency;
+        req["margin"]["dew_point_signal"] = "climate.dew_point_c";
+      }
+      String json;
+      serializeJson(req, json);
+      return run(json.c_str());
+    };
+    const char* temperature = "climate.temperature_c";
+    assert(save(0, 0, "Air", 0, temperature));
+    assert(!save(1, 0, "Wrong unit", 1, "climate.humidity_pct"));
+    assert(!save(1, 0, "Missing source", 9, temperature));
+    assert(save(1, 0, "Glass", 1, temperature));
+    assert(save(2, 0, "Frame", 2, temperature));
+    assert(!save(3, 0, "Too deep", 3, temperature));
+    assert(!save(3, 1, "Indirect cycle", 3, temperature));
+    assert(!save(3, 1, "Self cycle", 1, temperature));
+    assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":3,"id":1})"));
+    auto state = statusJson();
+    assert(state["virtual_sensors"]["items"][0]["in_use"] == true);
+    assert(state["virtual_sensors"]["items"][1]["dew_point_margin_quality"] == "OK");
+    assert(fabsf(state["virtual_sensors"]["items"][1]["dew_point_margin_k"].as<float>() -
+                 20.73889f) < 0.001f);
+    assert(state["virtual_sensors"]["revision"] == 3);
+    const auto key = state["virtual_sensors"]["items"][1]["source"].as<std::string>();
+    founderApp::loop();
+
+    String exported;
+    assert(founderVirtualSensors::backup(exported));
+    JsonDocument backup, restore;
+    assert(!deserializeJson(backup, exported));
+    assert(backup["version"] == 2);
+    assert(backup["items"][1]["margin"]["dew_point_source_id"] == 1);
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 3;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["items"][1]["margin"]["dew_point_source_id"] = 3;
+    String request;
+    serializeJson(restore, request);
+    assert(!run(request.c_str()));  // Imported edges must pass the same graph validator.
+    restore["backup"].set(backup.as<JsonObject>());
+    request = "";
+    serializeJson(restore, request);
+    assert(run(request.c_str()));
+    auto& version3 = testNvs::data["founder-app/virtual-sensors"];
+    version3.resize(version3.size() - 8 * (2 * sizeof(uint32_t) + 4 * founderDevices::SourceIdBytes));
+    version3.resize(version3.size() - 8 * (40 + sizeof(uint32_t) + sizeof(float)));
+    version3[0] = 3;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][1]["dew_point_margin_quality"] == "OK");
+
+    nowMs += 3000;
+    founderDevices::secondClimateSample = nowMs;
+    state = statusJson();
+    assert(state["virtual_sensors"]["items"][1]["dew_point_margin_quality"] == "INVALID");
+    assert(state["virtual_sensors"]["items"][1]["dew_point_margin_k"].isNull());
+    nowMs += 7000;
+    state = statusJson();
+    assert(state["virtual_sensors"]["items"][1]["dew_point_margin_quality"] == "STALE");
+    signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    nowMs += 250;
+    state = statusJson();
+    assert(state["virtual_sensors"]["items"][1]["dew_point_margin_quality"] == "MISSING");
+    nowMs += 30000;
+    founderApp::loop();
+    JsonDocument history;
+    assert(!deserializeJson(history, founderHistory::json()));
+    bool found = false;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["source"].as<std::string>() == key && series["signal"] == "climate.dew_point_margin_k") {
+        assert(series["unit"] == "K" && series["values"][0].as<float>() > 20 &&
+               series["values"][1].isNull());
+        found = true;
+      }
+    }
+    assert(found);
+    JsonDocument fanRequest;
+    assert(!deserializeJson(fanRequest,
+        R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Drying","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"signal":"climate.dew_point_margin_k","direction":"lower","target":19,"band":4,"hysteresis":0.1,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+    auto rule = fanRequest["fan_ports"][0]["automation"]["rules"][0];
+    rule["source"] = state["virtual_sensors"]["items"][0]["source"].as<std::string>();
+    request = "";
+    serializeJson(fanRequest, request);
+    assert(!run(request.c_str()));  // Named source has no margin configured.
+    rule["source"] = key;
+    request = "";
+    serializeJson(fanRequest, request);
+    assert(run(request.c_str()));
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    founderDevices::secondClimateSample = nowMs;
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 44);
+    const auto current = statusJson();
+    assert(current["fan_ports"][0]["automation_status"]["rules"][0]["unit"] == "K");
+    const auto currentRevision = current["virtual_sensors"]["revision"].as<unsigned>();
+    JsonDocument marginEdit;
+    assert(!deserializeJson(marginEdit,
+        R"({"cmd":"save_virtual_sensor","id":2,"name":"Glass","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","margin":{"surface_temperature_source":"SHT4x@ch0/0x44","surface_signal":"climate.temperature_c","dew_point_source_id":1,"dew_point_signal":"climate.dew_point_c"}})"));
+    marginEdit["expected_revision"] = currentRevision;
+    request = "";
+    serializeJson(marginEdit, request);
+    assert(!run(request.c_str()));
+    assert(founderVirtualSensors::backup(exported) && !deserializeJson(backup, exported));
+    restore["expected_revision"] = currentRevision;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["items"][0]["temperature_source"] = "SHT4x@ch1/0x44";
+    request = "";
+    serializeJson(restore, request);
+    assert(!run(request.c_str()));  // A bound margin's dew point cannot be silently rebound.
+    std::cout << "Virtual dew point graph: typed inputs, cycles, depth, backup and freshness passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--virtual-recovery")) {
+    const char* physical = "SHT4x@ch0/0x44";
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, physical);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, physical);
+    const auto create =
+        R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Vent","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})";
+    assert(run(create));
+    String backup;
+    assert(founderVirtualSensors::backup(backup));
+    JsonDocument definition;
+    assert(!deserializeJson(definition, backup));
+    const std::string original = definition["items"][0]["source"].as<std::string>();
+    assert(original.size() == 26 && definition["wifi"].isUnbound() && definition["rules"].isUnbound());
+    const auto store = testNvs::data["founder-app/virtual-sensors"];
+    auto version3 = store;
+    version3.resize(version3.size() - 8 * (2 * sizeof(uint32_t) + 4 * founderDevices::SourceIdBytes));
+    version3.resize(version3.size() - 8 * (40 + sizeof(uint32_t) + sizeof(float)));
+    version3[0] = 3;
+    testNvs::data["founder-app/virtual-sensors"] = version3;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>() == original);
+    auto version2 = version3;
+    version2.resize(version2.size() - 8 * (40 + sizeof(uint32_t)));
+    version2[0] = 2;
+    testNvs::data["founder-app/virtual-sensors"] = version2;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>() == original);
+    auto legacy = version2;
+    legacy.resize(legacy.size() - 8 * 2 * sizeof(uint32_t));
+    legacy[0] = 1;
+    testNvs::data["founder-app/virtual-sensors"] = legacy;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>().size() == 22);
+    assert(run(R"({"cmd":"save_virtual_sensor","id":1,"expected_revision":1,"name":"Legacy rename","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>().size() == 22);
+    testNvs::data["founder-app/virtual-sensors"] = store;
+    founderApp::settingsBegin();
+    JsonDocument fans;
+    assert(!deserializeJson(fans, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Vent","mode":"automatic","automation":{"fallback_percent":20,"rules":[{"source":"placeholder","signal":"climate.air_vpd_kpa","direction":"lower","target":0.5,"band":1,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+    fans["fan_ports"][0]["automation"]["rules"][0]["source"] = original.c_str();
+    auto submit = [](const JsonDocument& req) {
+      String body;
+      serializeJson(req, body);
+      return run(body.c_str());
+    };
+    assert(submit(fans));
+    founderApp::loop();
+    assert(manualFans[0] > 60);
+    JsonDocument restore;
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 1;
+    restore["backup"].set(definition.as<JsonObject>());
+    restore["backup"]["items"][0]["temperature_source"] = "SHT4x@ch2/0x44";
+    assert(!submit(restore) && !restMode_isEnabled());
+    restore["backup"].set(definition.as<JsonObject>());
+    restore["backup"]["items"][0]["humidity_source"] = "SHT4x@ch8/0x44";
+    assert(!submit(restore) && !restMode_isEnabled());
+    restore["backup"].set(definition.as<JsonObject>());
+    restore["backup"]["controller"] = "BAD";
+    assert(!submit(restore) && !restMode_isEnabled());
+    restore["backup"].set(definition.as<JsonObject>());
+    assert(founderApp::setRest(true));
+    testNvs::data.erase("founder-app/virtual-sensors");
+    founderApp::settingsBegin();
+    assert(run(create));  // Same numeric ID after erase, different source identity.
+    const auto newSource = statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>();
+    assert(newSource != original);
+    assert(!submit(fans));  // Old binding cannot attach to the new entry.
+    testNvs::failKey = "founder-app/virtual-sensors";
+    assert(!submit(restore) && restMode_isEnabled());
+    assert(statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>() == newSource);
+    testNvs::failKey = "";
+    testNvs::data["founder-app/virtual-sensors"] = {1, 2, 3};
+    founderApp::settingsBegin();
+    assert(!statusJson()["virtual_sensors"]["settings_ok"].as<bool>());
+    restore["expected_revision"] = 0;
+    signalRegistry_invalidate(SIGNAL_CLIMATE_TEMPERATURE_C);
+    signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    assert(submit(restore) && restMode_isEnabled());
+    founderApp::settingsBegin();
+    const auto restoredStatus = statusJson();
+    assert(restoredStatus["virtual_sensors"]["items"][0]["source"].as<std::string>() == original);
+    assert(restoredStatus["virtual_sensors"]["items"][0]["signals"][0]["quality"] == "MISSING");
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, physical);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, physical);
+    assert(submit(fans));
+    nowMs += 250;  // Let the virtual sensor cache refresh after the physical signal returns.
+    founderApp::loop();
+    assert(manualFans[0] > 60);
+    std::cout << "Virtual sensor recovery: migration, erase-safe keys, guarded restore and rollback passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--named-vpd-fan")) {
+    const char* first = "SHT4x@ch0/0x44";
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, first);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, first);
+    founderDevices::secondClimateSample = nowMs;
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Cross port","temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+    auto status = statusJson();
+    const std::string source = status["virtual_sensors"]["items"][0]["source"].as<std::string>();
+    assert(source.find("virtual/") == 0 && source.size() == 26);
+    JsonDocument request;
+    assert(!deserializeJson(request,
+        R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Vent","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"source":"virtual/000000000000/777","signal":"climate.air_vpd_kpa","direction":"lower","target":1.5,"band":1,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+    auto saveFan = [&] {
+      String body;
+      serializeJson(request, body);
+      return run(body.c_str());
+    };
+    assert(!saveFan());  // A foreign or unknown named sensor cannot be assigned.
+    request["fan_ports"][0]["automation"]["rules"][0]["source"] = source.c_str();
+    assert(saveFan());
+    founderApp::loop();
+    assert(manualFans[0] >= 60 && manualFans[0] <= 64);
+    assert(statusJson()["virtual_sensors"]["items"][0]["in_use"] == true);
+    assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":1,"id":1})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"id":1,"name":"Change","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"id":1,"name":"Renamed","temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+    status = statusJson();
+    assert(status["virtual_sensors"]["items"][0]["source"].as<std::string>() == source);
+    assert(status["fan_ports"][0]["automation"]["rules"][0]["source"].as<std::string>() == source);
+
+    nowMs += 30000;
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, first);
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    status = statusJson();
+    assert(status["virtual_sensors"]["items"][0]["quality"] == "STALE");
+    assert(status["fan_ports"][0]["automation_status"]["rules"][0]["input_state"] == "STALE");
+    JsonDocument history;
+    assert(!deserializeJson(history, founderHistory::json()));
+    unsigned foundHistory = 0;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["source"].as<std::string>() != source) {
+        continue;
+      }
+      assert(series["values"][1].isNull());
+      if (series["signal"] == "climate.air_vpd_kpa") {
+        assert(series["unit"] == "kPa" && series["values"][0].as<float>() > 2.1f);
+        foundHistory |= 1;
+      } else if (series["signal"] == "climate.dew_point_c") {
+        assert(series["unit"] == "C" && !series["values"][0].isNull());
+        foundHistory |= 2;
+      } else if (series["signal"] == "climate.absolute_humidity_g_m3") {
+        assert(series["unit"] == "g/m³" && !series["values"][0].isNull());
+        foundHistory |= 4;
+      } else if (series["signal"] == "climate.wet_bulb_estimated_c") {
+        assert(series["unit"] == "C" && fabsf(series["values"][0].as<float>() - 22.297f) < 0.002f);
+        foundHistory |= 8;
+      }
+    }
+    assert(foundHistory == 15);
+    String dailyJson;
+    JsonDocument dailyReport;
+    assert(founderHistory::dailyJson("", "", dailyJson) == 200);
+    assert(!deserializeJson(dailyReport, dailyJson));
+    assert(dailyReport["available"] == true && dailyReport["series"].size() > 0);
+    assert(founderHistory::dailyJson(source.c_str(), "climate.dew_point_c", dailyJson) == 200);
+    assert(!deserializeJson(dailyReport, dailyJson));
+    assert(dailyReport["buckets"].size() == 1 && dailyReport["buckets"][0]["valid"] == 1);
+    assert(dailyReport["buckets"][0]["captures"] == 2);
+    assert(founderHistory::dailyJson(source.c_str(), "", dailyJson) == 400);
+    assert(founderHistory::dailyJson("absent", "climate.dew_point_c", dailyJson) == 404);
+    assert(founderHistory::weeklyJson(source.c_str(), "climate.dew_point_c", dailyJson) == 200);
+    assert(!deserializeJson(dailyReport, dailyJson));
+    assert(dailyReport["capacity"] == 336 && dailyReport["interval_s"] == 1800);
+    assert(dailyReport["buckets"].size() == 1 && dailyReport["buckets"][0]["valid"] == 1);
+    assert(dailyReport["buckets"][0]["captures"] == 2);
+    String monthlyResult;
+    JsonDocument monthlyReport;
+    assert(founderHistory::monthlyJson("", "", monthlyResult) == 200);
+    assert(!deserializeJson(monthlyReport, monthlyResult));
+    assert(monthlyReport["available"] == true && monthlyReport["series"].size() > 0);
+    assert(founderHistory::monthlyJson(source.c_str(), "climate.dew_point_c", monthlyResult) == 200);
+    assert(!deserializeJson(monthlyReport, monthlyResult));
+    assert(monthlyReport["capacity"] == 720 && monthlyReport["interval_s"] == 3600);
+    assert(monthlyReport["buckets"].size() == 1 && monthlyReport["buckets"][0]["valid"] == 1);
+    assert(monthlyReport["buckets"][0]["captures"] == 2);
+    assert(founderHistory::monthlyJson(source.c_str(), "", monthlyResult) == 400);
+    assert(founderHistory::monthlyJson("absent", "climate.dew_point_c", monthlyResult) == 404);
+    String summaryResult;
+    assert(founderHistory::summaryJson(source.c_str(), "climate.dew_point_c", "5", "0", "20", summaryResult) == 200);
+    JsonDocument report;
+    assert(!deserializeJson(report, summaryResult));
+    assert(report["signal"] == "climate.dew_point_c" && report["unit"] == "C");
+    assert(report["samples_expected"] == 10 && report["samples_valid"] == 1);
+    assert(report["current"] == true && report["complete_window"] == false && report["mean"].isNull());
+    assert(report["median"].isNull() && report["standard_deviation"].isNull());
+    assert(report["target"]["inside_s"] == 0 && report["target"]["unknown_s"] == 300);
+    assert(report["rate_per_minute"].isNull() && report["change_span_s"].isNull());
+    assert(founderHistory::summaryJson(source.c_str(), "climate.dew_point_c", "2", "", "", summaryResult) == 400);
+    assert(founderHistory::summaryJson(source.c_str(), "climate.dew_point_c", "5", "20", "0", summaryResult) == 400);
+    assert(founderHistory::summaryJson(source.c_str(), "climate.dew_point_c", "5", "inf", "20", summaryResult) == 400);
+    assert(founderHistory::summaryJson(source.c_str(), "climate.dew_point_c", "5", "5", "", summaryResult) == 400);
+    assert(founderHistory::summaryJson("not-a-source", "climate.dew_point_c", "5", "", "", summaryResult) == 404);
+    nowMs += 250;
+    founderDevices::secondClimateSample = nowMs;
+    founderApp::loop();
+    assert(manualFans[0] >= 60 && manualFans[0] <= 64);
+    for (const auto& test : {std::make_pair("climate.dew_point_c", "dew_point_c"),
+                            std::make_pair("climate.absolute_humidity_g_m3", "absolute_humidity_g_m3"),
+                            std::make_pair("climate.saturation_vapor_pressure_kpa", "saturation_vapor_pressure_kpa"),
+                            std::make_pair("climate.vapor_pressure_kpa", "vapor_pressure_kpa"),
+                            std::make_pair("climate.wet_bulb_estimated_c", "wet_bulb_estimated_c")}) {
+      assert(founderApp::setRest(true));
+      const bool temperatureQuantity = !strcmp(test.second, "dew_point_c") ||
+                                       !strcmp(test.second, "wet_bulb_estimated_c");
+      const bool vaporPressure = strstr(test.first, "vapor_pressure") != nullptr;
+      auto rule = request["fan_ports"][0]["automation"]["rules"][0];
+      rule["signal"] = test.first;
+      rule["target"] = temperatureQuantity ? 61 : -1;
+      assert(!saveFan());
+      const float value = statusJson()["virtual_sensors"]["items"][0][test.second].as<float>();
+      rule["target"] = value - (vaporPressure ? 0.25f : 1.0f);
+      rule["band"] = vaporPressure ? 0.5f : 2.0f;
+      rule["hysteresis"] = vaporPressure ? 0.05f : 0.5f;
+      rule["source"] = first;
+      assert(!saveFan());
+      rule["source"] = source.c_str();
+      assert(saveFan());
+      founderApp::loop();
+      assert(manualFans[0] >= 50 && manualFans[0] <= 51);
+      auto report = statusJson();
+      const auto diagnostic = report["fan_ports"][0]["automation_status"]["rules"][0];
+      assert(diagnostic["signal"] == test.first && diagnostic["input_state"] == "OK");
+      assert(diagnostic["unit"] == (temperatureQuantity ? "C" : vaporPressure ? "kPa" : "g/m³"));
+      assert(fabsf(diagnostic["value"].as<float>() - value) < 0.001f);
+      assert(report["virtual_sensors"]["items"][0]["in_use"] == true);
+      assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":2,"id":1})"));
+      nowMs += 10000;
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, first);
+      founderApp::loop();
+      assert(manualFans[0] == 25);
+      assert(statusJson()["fan_ports"][0]["automation_status"]["rules"][0]["input_state"] == "STALE");
+      founderDevices::secondClimateSample = nowMs;
+      nowMs += 250;
+      founderApp::loop();
+      assert(manualFans[0] >= 50 && manualFans[0] <= 51);
+    }
+    assert(founderApp::setRest(true));
+    assert(statusJson()["missing_virtual_rule_references"] == 0);
+    auto storedVirtualSensors = testNvs::data["founder-app/virtual-sensors"];
+    testNvs::data["founder-app/virtual-sensors"] = {1, 2, 3};
+    founderApp::settingsBegin();
+    assert(statusJson()["missing_virtual_rule_references"] == 1);
+    testNvs::data["founder-app/virtual-sensors"] = storedVirtualSensors;
+    founderApp::settingsBegin();
+    assert(statusJson()["missing_virtual_rule_references"] == 0);
+    assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"Vent"},{"enabled":false,"name":"Unused"}]})"));
+    assert(run(R"({"cmd":"delete_virtual_sensor","expected_revision":2,"id":1})"));
+    assert(statusJson()["virtual_sensors"]["items"].size() == 0);
+    assert(!saveFan());  // Deleted keys cannot be reattached.
+    assert(restMode_isEnabled() && manualFans[0] == 0);
+    std::cout << "Named climate fan rules: VPD, dew point, absolute humidity, stable source, bounds, stale fallback and recovery passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--named-virtual")) {
+    auto save = [](unsigned revision, unsigned id, const char* name, const char* temperature,
+                   const char* humidity) {
+      JsonDocument request;
+      request["cmd"] = "save_virtual_sensor";
+      request["expected_revision"] = revision;
+      if (id) request["id"] = id;
+      request["name"] = name;
+      request["temperature_source"] = temperature;
+      request["humidity_source"] = humidity;
+      String body;
+      serializeJson(request, body);
+      return run(body.c_str());
+    };
+    const char* first = "SHT4x@ch0/0x44";
+    const char* second = "SHT4x@ch1/0x44";
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, first);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, first);
+    founderDevices::secondClimateSample = nowMs;
+    assert(save(0, 0, "Lower", first, first));
+    assert(!save(0, 0, "Revision conflict", first, first));
+    assert(!save(1, 0, "Lower", first, first));
+    assert(!save(1, 0, "Bad input", first, "virtual/1"));
+    assert(!save(1, 99, "Unknown ID", first, first));
+    assert(save(1, 0, "Upper", second, first));
+    auto snapshot = statusJson();
+    auto items = snapshot["virtual_sensors"]["items"].as<JsonArrayConst>();
+    assert(items.size() == 2 && items[0]["id"] == 1 && items[1]["id"] == 2);
+    assert(items[0]["quality"] == "OK" && items[1]["quality"] == "OK");
+    assert(fabsf(items[0]["air_vpd_kpa"].as<float>() - 1.16672f) < 0.0001f);
+    assert(items[1]["air_vpd_kpa"].as<float>() > 2.1f);
+    grovaClimate::AirValues oledClimate;
+    assert(founderVirtualSensors::namedCount() == 2);
+    assert(!strcmp(founderVirtualSensors::readClimatePage(1, oledClimate), "Upper"));
+    assert(fabsf(oledClimate.vpdKpa - items[1]["air_vpd_kpa"].as<float>()) < 0.0001f);
+    assert(!founderVirtualSensors::readClimatePage(2, oledClimate));
+
+    nowMs += 9999;
+    snapshot = statusJson();
+    assert(snapshot["virtual_sensors"]["items"][0]["quality"] == "OK");
+    ++nowMs;
+    snapshot = statusJson();
+    assert(snapshot["virtual_sensors"]["items"][0]["quality"] == "STALE");
+    assert(snapshot["virtual_sensors"]["items"][0]["air_vpd_kpa"].isNull());
+    assert(!strcmp(founderVirtualSensors::readClimatePage(0, oledClimate), "Lower"));
+    assert(isnan(oledClimate.vpdKpa) && isnan(oledClimate.dewPointC));
+    founderDevices::secondClimateSample = UINT32_MAX;
+    testNvs::failKey = "founder-app/virtual-sensors";
+    assert(!save(2, 2, "Failed write", second, first));
+    testNvs::failKey = "";
+    founderApp::settingsBegin();
+    snapshot = statusJson();
+    assert(snapshot["virtual_sensors"]["revision"] == 2);
+    assert(snapshot["virtual_sensors"]["items"][1]["quality"] == "MISSING");
+    assert(save(2, 2, "Upper renamed", second, first));  // Keep the missing input assigned.
+    assert(run(R"({"cmd":"delete_virtual_sensor","expected_revision":3,"id":1})"));
+    assert(save(4, 0, "Lower recreated", first, first));
+    founderApp::settingsBegin();
+    snapshot = statusJson();
+    items = snapshot["virtual_sensors"]["items"].as<JsonArrayConst>();
+    assert(items.size() == 2 && items[0]["id"] == 3 && items[1]["id"] == 2);
+    assert(items[1]["name"] == "Upper renamed" && items[1]["temperature_source"] == second);
+    for (unsigned revision = 5; revision < 11; ++revision) {
+      const auto name = std::string("Slot ") + std::to_string(revision);
+      assert(save(revision, 0, name.c_str(), first, first));
+    }
+    assert(!save(11, 0, "Ninth", first, first));
+    String exported, payload;
+    JsonDocument backup, restore, telemetry;
+    assert(founderVirtualSensors::backup(exported));
+    assert(!deserializeJson(backup, exported));
+    backup["version"] = 6;
+    const auto reference = backup["items"][0]["id"].as<uint32_t>();
+    for (JsonObject row : backup["items"].as<JsonArray>()) {
+      row["leaf_vpd"]["mode"] = "estimated";
+      row["leaf_vpd"]["offset_k"] = -2;
+      row["co2_comparison"]["source"] = "SCD41@ch1/0x62";
+      row["co2_comparison"]["reference_source"] = "SCD41@ch2/0x62";
+      if (row["id"] != reference) {
+        row["comparison_reference_id"] = reference;
+        row["drying_potential"]["pressure_mode"] = "standard";
+        row["margin"]["surface_temperature_source"] = first;
+        row["margin"]["surface_signal"] = "climate.temperature_c";
+        row["margin"]["dew_point_source_id"] = reference;
+        row["margin"]["dew_point_signal"] = "climate.dew_point_c";
+      }
+    }
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 11;
+    restore["backup"].set(backup.as<JsonObject>());
+    String request;
+    serializeJson(restore, request);
+    assert(run(request.c_str()));
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, first);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, first);
+    assert(founderVirtualSensors::telemetry(payload));
+    assert(payload.length() < 16 * 1024 && !deserializeJson(telemetry, payload));
+    assert(telemetry["version"] == 1 && telemetry["settings_ok"] == true && telemetry["revision"] == 12);
+    assert(telemetry["items"].size() == 8);
+    auto completeStatus = statusJson();
+    for (unsigned slot = 0; slot < 8; ++slot) {
+      const auto published = telemetry["items"][slot];
+      const auto http = completeStatus["virtual_sensors"]["items"][slot];
+      assert(published["source"].as<std::string>() == http["source"].as<std::string>());
+      assert(published["signals"].as<JsonArrayConst>() == http["signals"].as<JsonArrayConst>());
+      assert(published["signals"].size() == (slot == 0 ? 8 : 12));
+      assert(published["air_vpd_kpa"].isUnbound() && published["temperature_source"].isUnbound());
+    }
+    assert(telemetry["items"][0]["signals"][0]["quality"] == "OK");
+    const auto pressureSource = completeStatus["virtual_sensors"]["items"][0]["source"].as<const char*>();
+    using Quantity = founderVirtualSensors::Quantity;
+    const auto saturation = founderVirtualSensors::readSignal(pressureSource, Quantity::SaturationVaporPressure);
+    const auto vapor = founderVirtualSensors::readSignal(pressureSource, Quantity::VaporPressure);
+    const auto pressureStatus = completeStatus["virtual_sensors"]["items"][0];
+    assert(saturation.valid && vapor.valid && vapor.value > 0 && vapor.value < saturation.value);
+    assert(founderVirtualSensors::knowsSignal(pressureSource, Quantity::VaporPressure));
+    assert(!founderVirtualSensors::knowsSignal(pressureSource, Quantity::DewPointMargin));
+    const auto unavailable = completeStatus["virtual_sensors"]["items"][1]["source"].as<const char*>();
+    assert(founderVirtualSensors::knowsSignal(unavailable, Quantity::VaporPressure));
+    assert(!founderVirtualSensors::readSignal(unavailable, Quantity::VaporPressure).valid);
+    assert(fabs(saturation.value - pressureStatus["saturation_vapor_pressure_kpa"].as<float>()) < 1e-5);
+    assert(fabs(vapor.value - pressureStatus["vapor_pressure_kpa"].as<float>()) < 1e-5);
+    assert(telemetry["items"][1]["signals"][0]["quality"] == "MISSING");
+    const std::string removed = telemetry["items"][1]["source"].as<std::string>();
+    assert(run(R"({"cmd":"delete_virtual_sensor","expected_revision":12,"id":2})"));
+    assert(founderVirtualSensors::telemetry(payload) && !deserializeJson(telemetry, payload));
+    assert(telemetry["items"].size() == 7 && telemetry["revision"] == 13);
+    for (JsonObjectConst row : telemetry["items"].as<JsonArrayConst>()) {
+      assert(row["source"].as<std::string>() != removed);
+    }
+    testNvs::data["founder-app/virtual-sensors"] = {1, 2, 3};
+    founderApp::settingsBegin();
+    snapshot = statusJson();
+    assert(!snapshot["virtual_sensors"]["settings_ok"].as<bool>());
+    assert(snapshot["virtual_sensors"]["items"].size() == 0 && !save(0, 0, "Corrupt", first, first));
+    assert(founderVirtualSensors::telemetry(payload) && !deserializeJson(telemetry, payload));
+    assert(telemetry["settings_ok"] == false && telemetry["items"].size() == 0);
+    assert(restMode_isEnabled());
+    std::cout << "Named virtual sensors: exact pairs, limits, freshness, persistence and stable IDs passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--vpd-fan")) {
+    const char* rule =
+        R"({"source":"SHT4x@ch0/0x44","signal":"climate.air_vpd_kpa","direction":"lower","target":0.5,"band":1,"hysteresis":0.05,"delay_s":0})";
+    JsonDocument request;
+    assert(!deserializeJson(request,
+        R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Ventilation","mode":"automatic","automation":{"fallback_percent":20,"rules":[]}},{"enabled":false,"name":"Unused"}]})"));
+    JsonDocument input;
+    assert(!deserializeJson(input, rule));
+    request["fan_ports"][0]["automation"]["rules"].as<JsonArray>().add(input.as<JsonObjectConst>());
+    String body;
+    serializeJson(request, body);
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    assert(run(body.c_str()));
+    founderApp::loop();
+    assert(manualFans[0] >= 65 && manualFans[0] <= 68 && manualFans[1] == 0);
+    auto state = statusJson();
+    auto decision = state["fan_ports"][0]["automation_status"]["rules"][0];
+    assert(decision["signal"].as<std::string>() == "climate.air_vpd_kpa" &&
+           decision["unit"].as<std::string>() == "kPa" &&
+           fabsf(decision["value"].as<float>() - 1.16672f) < 0.00005f);
+    nowMs += 30000;
+    founderApp::loop();
+    assert(manualFans[0] == 20);
+    JsonDocument history;
+    assert(!deserializeJson(history, founderHistory::json()));
+    bool foundVpd = false, foundFan = false;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["source"] == "SHT4x@ch0/0x44" && series["signal"] == "climate.air_vpd_kpa") {
+        const auto values = series["values"].as<JsonArrayConst>();
+        assert(series["kind"] == "sensor" && series["unit"] == "kPa" && values.size() == 2);
+        assert(fabsf(values[0].as<float>() - 1.167f) < 0.001f && values[1].isNull());
+        foundVpd = true;
+      }
+      if (series["source"] == "FAN1") {
+        assert(series["kind"] == "output" && series["signal"] == "actuation.percent" &&
+               series["unit"] == "%");
+        foundFan = true;
+      }
+    }
+    assert(foundVpd && foundFan);
+    state = statusJson();
+    assert(state["fan_ports"][0]["automation_status"]["rules"][0]["input_state"].as<std::string>() ==
+           "STALE");
+    bool recorded = false;
+    for (JsonObjectConst event : state["event_log"]["events"].as<JsonArrayConst>()) {
+      if (event["type"] == "INPUT_LOST" && event["signal"] == "climate.air_vpd_kpa" &&
+          event["unit"] == "kPa") {
+        recorded = true;
+      }
+    }
+    assert(recorded);
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch1/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch1/0x44");
+    founderApp::loop();
+    assert(manualFans[0] == 20);
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    founderEquipment::begin();  // Load the saved configuration through the production parser.
+    founderApp::loop();
+    assert(manualFans[0] >= 65 && manualFans[0] <= 68);
+    assert(founderApp::setRest(true));
+    founderApp::loop();
+    assert(manualFans[0] == 0);
+    assert(!run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"mode":"automatic","automation":{"rules":[{"source":"SHT4x@ch0/0x44","signal":"climate.air_vpd_kpa","direction":"lower","target":1}]}}]})"));
+    assert(statusJson()["unsupported_physical_rule_references"] == 0);
+    request["fan_ports"][0]["automation"]["rules"][0]["source"] = "SHT4x@ch8/0x44";
+    body = "";
+    serializeJson(request, body);
+    assert(run(body.c_str()));
+    founderEquipment::begin();
+    assert(statusJson()["unsupported_physical_rule_references"] == 1);
+    std::cout << "Exact air VPD fan rule, stale fallback, event metadata, recovery and Pause passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--virtual-climate")) {
+    auto state = statusJson();
+    assert(state["virtual_climate"]["air_vpd_kpa"].isNull());
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch1/0x44");
+    state = statusJson();
+    assert(state["virtual_climate"]["quality"].as<std::string>() == "MISSING");
+    assert(state["virtual_climate"]["source"].isNull());
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    state = statusJson();
+    auto climate = state["virtual_climate"];
+    assert(climate["source"].as<std::string>() == "SHT4x@ch0/0x44");
+    assert(climate["quality"].as<std::string>() == "OK");
+    assert(fabsf(climate["air_vpd_kpa"].as<float>() - 1.16672f) < 0.00005f);
+    assert(fabsf(climate["wet_bulb_estimated_c"].as<float>() - 13.699342f) < 0.0001f);
+    assert(fabsf(founderApp::climatePreviewValues().vpdKpa - 1.16672f) < 0.00005f);
+    assert(climate["sampled_at_ms"].as<unsigned>() == nowMs);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 0, "SHT4x@ch0/0x44");
+    state = statusJson();
+    assert(state["virtual_climate"]["absolute_humidity_g_m3"].is<float>() &&
+           state["virtual_climate"]["absolute_humidity_g_m3"].as<float>() == 0);
+    assert(state["virtual_climate"]["dew_point_c"].isNull());
+    assert(state["virtual_climate"]["wet_bulb_estimated_c"].isNull());
+    nowMs += 10000;
+    state = statusJson();
+    assert(state["virtual_climate"]["quality"].as<std::string>() == "STALE");
+    assert(state["virtual_climate"]["air_vpd_kpa"].isNull());
+
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch1/0x44");
+    const char* fixed =
+        R"({"cmd":"set_climate_inputs","mode":"fixed","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44"})";
+    const char* autoInputs = R"({"cmd":"set_climate_inputs","mode":"auto"})";
+    assert(!run(R"({"cmd":"set_climate_inputs","mode":"fixed","temperature_source":"SHT4x@ch0/0x44","humidity_source":"unknown"})"));
+    assert(!run(R"({"cmd":"set_climate_inputs","mode":"fixed","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44\u0000other"})"));
+    assert(run(fixed));
+    state = statusJson();
+    assert(state["virtual_climate"]["input_mode"].as<std::string>() == "fixed");
+    assert(state["virtual_climate"]["quality"].as<std::string>() == "OK");
+    assert(state["virtual_climate"]["source"].isNull());
+    testNvs::failKey = "founder-app/climate-inputs";
+    assert(!run(autoInputs));
+    assert(run(fixed));  // An unchanged pair needs no write.
+    testNvs::failKey = "";
+    signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 40, "SHT4x@ch0/0x44");
+    founderApp::settingsBegin();
+    state = statusJson();
+    assert(state["virtual_climate"]["input_mode"].as<std::string>() == "fixed");
+    assert(state["virtual_climate"]["humidity_source"].as<std::string>() == "SHT4x@ch1/0x44");
+    assert(state["virtual_climate"]["quality"].as<std::string>() == "MISSING");
+    assert(state["virtual_climate"]["air_vpd_kpa"].isNull());
+    assert(run(autoInputs));
+    state = statusJson();
+    assert(state["virtual_climate"]["input_mode"].as<std::string>() == "auto");
+    assert(state["virtual_climate"]["quality"].as<std::string>() == "OK");
+    std::cout << "Virtual climate status: exact pair, finite and missing values, dry air and expiry passed\n";
+    return 0;
+  }
   if (argc > 1 && !strncmp(argv[1], "--backup-", 9)) {
     if (!strcmp(argv[1], "--backup-load")) {
       founderApp::loop();
@@ -319,6 +1624,21 @@ int main(int argc, char** argv) {
     req["backup"]["hardware_profile"] = "wrong-board";
     assert(!send());
     assert(before == testNvs::data && !restMode_isEnabled());
+    req["backup"].set(b.as<JsonObject>());
+    auto backupFan = req["backup"]["configuration"]["fan_ports"][0];
+    backupFan["mode"] = "automatic";
+    auto backupRule = backupFan["automation"]["rules"].to<JsonArray>().add<JsonObject>();
+    backupRule["source"] = "SHT4x@ch8/0x44";
+    backupRule["signal"] = "climate.temperature_c";
+    backupRule["direction"] = "lower";
+    backupRule["target"] = 24;
+    String invalidRequest, invalidResponse;
+    serializeJson(req, invalidRequest);
+    assert(!founderApp::command(invalidRequest, invalidResponse, false));
+    JsonDocument rejection;
+    assert(!deserializeJson(rejection, invalidResponse));
+    assert(rejection["message"] == "Unsupported physical rule reference in device backup");
+    assert(before == testNvs::data && !restMode_isEnabled() && founderOutputs::applied(3) == 60);
     req["backup"].set(b.as<JsonObject>());
     req["backup"]["configuration"]["equipment"][0]["voltage"] = 12;
     assert(!send());
@@ -593,6 +1913,70 @@ int main(int argc, char** argv) {
     }
     const char* config =
         R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Licht","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100},{"start_minute":600,"end_minute":660,"percent":100}]}},{"id":"dev2","profile":"pump","name":"Wasser","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"plan":{"enabled":true,"slots":[{"start_minute":480,"runtime_ms":500},{"start_minute":481,"runtime_ms":500},{"start_minute":482,"runtime_ms":500}]}}]})";
+    if (!strcmp(argv[1], "--plan-interlocks")) {
+      constexpr unsigned pumpChannel = 1;
+      const auto pumpPin = founder::OUTPUTS[pumpChannel].pin;
+      const char* runPump =
+          R"({"cmd":"run_device","id":"dev2","runtime_ms":500,"event_id":"manual-pump"})";
+      auto pumpOff = [&] {
+        return founderOutputs::applied(pumpChannel) == 0 && gpio[pumpPin] == LOW;
+      };
+      auto pumpOn = [&] {
+        return founderOutputs::applied(pumpChannel) == 100 && gpio[pumpPin] == HIGH;
+      };
+      auto runState = [] {
+        return statusJson()["equipment"][1]["last_run"]["state"].as<std::string>();
+      };
+
+      minuteOfDay = 450;
+      assert(run(config));
+      nowMs = 600000;
+      minuteOfDay = 480;
+      setup = true;
+      founderOutputs::interlock(restMode_isEnabled(), setup);
+      founderApp::loop();
+      assert(pumpOff() && runState() == "NONE");
+      assert(!founderApp::setRest(false) && !run(runPump));
+
+      setup = false;
+      assert(founderApp::setRest(false));
+      assert(!run(runPump));  // A manual command cannot take ownership of a planned pump.
+      founderApp::loop();
+      assert(pumpOn() && runState() == "STARTED");
+      nowMs += 100;
+      assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+      assert(restMode_isEnabled() && pumpOff() && runState() == "INTERRUPTED");
+      assert(!run(runPump));
+      founderApp::loop();
+      assert(pumpOff());
+      assert(founderApp::setRest(false));
+      founderApp::loop();
+      assert(pumpOff() && runState() == "INTERRUPTED");  // No replay in the same minute.
+
+      nowMs += 60000;
+      minuteOfDay = 481;
+      founderApp::loop();
+      assert(pumpOn() && runState() == "STARTED");
+      nowMs += 100;
+      // Model the safety actions of the OTA start callback on the real output driver.
+      founderOutputs::inhibit();
+      fan_forceOff();
+      restMode_setEnabled(true, false);
+      assert(founderOutputs::inhibited() && pumpOff());  // Before the next app loop.
+      assert(!founderApp::setRest(false) && !run(runPump));
+      founderApp::loop();
+      assert(pumpOff() && runState() == "INTERRUPTED");
+
+      nowMs += 60000;
+      minuteOfDay = 482;
+      founderOutputs::interlock(false, false);
+      assert(!founderOutputs::pulseDevice(1, pumpChannel, 500));  // OTA latch overrides release.
+      founderApp::loop();
+      assert(restMode_isEnabled() && pumpOff() && runState() == "INTERRUPTED");
+      assert(statusJson()["equipment"][1]["last_run"]["scheduled_minute"].as<unsigned>() == 481);
+      std::cout << "Scheduled pump: ownership, setup, Pause, no replay and OTA latch passed\n";
+      return 0;
+    }
     if (!strcmp(argv[1], "--plan-reserved-load")) {
       auto status = statusJson();
       auto r = status["equipment"][1]["last_run"];
@@ -855,6 +2239,13 @@ int main(int argc, char** argv) {
   }
   if (argc > 1 &&
       (!strcmp(argv[1], "--driver-failure") || !strcmp(argv[1], "--app-storage-failure"))) {
+    const bool driverFailure = !strcmp(argv[1], "--driver-failure");
+    const auto diagnostics = statusJson();
+    assert(diagnostics["settings_ok"] == driverFailure);
+    assert(diagnostics["settings_checks"]["application"] == driverFailure);
+    assert(diagnostics["settings_checks"]["equipment"] == true);
+    assert(diagnostics["outputs_ready"] == !driverFailure);
+    assert(diagnostics["healthy"] == false);
     assert(restMode_isEnabled());
     assert(!founderApp::setRest(false));
     for (unsigned i = 0; i < 5; ++i) {
@@ -1040,7 +2431,29 @@ int main(int argc, char** argv) {
   // Assignment is atomic, local-only, persisted and electrically validated.
   const char* assignment =
       R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pumpe","output":"OUT5_1","voltage":5,"max_runtime_ms":2000},{"id":"dev2","profile":"light_0_10v","name":"Licht","output":"0_10V_OUT_1","power_output":"OUT12_1","power_voltage":12}]})";
+  const auto originalEvents = status["event_log"]["events"].as<JsonArrayConst>();
+  const auto originalBoot = originalEvents[originalEvents.size() - 1];
+  assert(originalBoot["sequence"] == 1 && originalBoot["type"] == "BOOT");
+  assert(originalBoot["reset_reason"] == status["reset_reason"].as<const char*>());
   assert(run(assignment));
+  const auto changed = statusJson();
+  const auto changedEvents = changed["event_log"]["events"].as<JsonArrayConst>();
+  String eventResponse;
+  JsonDocument eventSnapshot;
+  assert(founderEvents::snapshot(eventResponse));
+  assert(!deserializeJson(eventSnapshot, eventResponse));
+  assert(eventSnapshot["event_log"].as<JsonObjectConst>() == changed["event_log"].as<JsonObjectConst>());
+  assert(eventSnapshot.as<JsonObjectConst>().size() == 1);
+  assert(changedEvents[0]["type"] == "CONFIGURATION_SAVED" && changedEvents[0]["revision"] == 1);
+  unsigned bootCount = 0;
+  for (const auto event : changedEvents) {
+    if (event["type"] != "BOOT") continue;
+    ++bootCount;
+    assert(event["sequence"] == 1 &&
+           event["uptime_ms"] == originalBoot["uptime_ms"].as<uint32_t>() &&
+           event["reset_reason"] == originalBoot["reset_reason"].as<const char*>());
+  }
+  assert(bootCount == 1);
   assert(!run(R"({"cmd":"configure_equipment","expected_revision":0,"equipment":[]})"));
   assert(!run(R"({"cmd":"configure_equipment","expected_revision":"1","equipment":[]})"));
   assert(!run(
@@ -1163,6 +2576,159 @@ int main(int argc, char** argv) {
 
   founderOutputs::inhibit();
   assert(!run(R"({"cmd":"set_rest_mode","enabled":false})"));
+  // Advance the host clock across an entire monthly ring, then parse the
+  // production response for a series that is sampled throughout the run.
+  founderHistory::begin();
+  const uint32_t firstMonthlySample = nowMs;
+  constexpr uint32_t HourMs = 3600000;
+  constexpr unsigned MonthlyHours = 720;
+  for (unsigned hour = 0; hour <= MonthlyHours; ++hour) {
+    nowMs = firstMonthlySample + hour * HourMs;
+    founderHistory::loop();
+  }
+  String fullMonth;
+  assert(founderHistory::monthlyJson("FAN1", "actuation.percent", fullMonth) == 200);
+  JsonDocument fullMonthReport;
+  assert(!deserializeJson(fullMonthReport, fullMonth));
+  const auto fullMonthBuckets = fullMonthReport["buckets"].as<JsonArrayConst>();
+  assert(fullMonthBuckets.size() == MonthlyHours);
+  const auto monthlySummary = fullMonthReport["summary"];
+  assert(monthlySummary["window_hours"] == 168 && monthlySummary["complete_window"] == true);
+  assert(monthlySummary["buckets_available"] == 168 && monthlySummary["buckets_expected"] == 168);
+  assert(monthlySummary["captures"] == 168 && monthlySummary["valid"] == 168);
+  assert(monthlySummary["samples_expected"] == 20160 && monthlySummary["samples_required"] == 10080);
+  assert(monthlySummary["minimum"].isNull() && monthlySummary["maximum"].isNull() && monthlySummary["mean"].isNull());
+
+  founderHistory::begin();
+  constexpr uint32_t SampleMs = 30000;
+  for (unsigned n = 0; n <= 6 * HourMs / SampleMs; ++n) {
+    nowMs = firstMonthlySample + n * SampleMs;
+    founderHistory::loop();
+  }
+  String fullDaySummary;
+  assert(founderHistory::dailyJson("FAN1", "actuation.percent", fullDaySummary) == 200);
+  JsonDocument fullDayReport;
+  assert(!deserializeJson(fullDayReport, fullDaySummary));
+  const auto sixHours = fullDayReport["summary"];
+  assert(sixHours["complete_window"] == true && sixHours["valid"] == 720);
+  assert(sixHours["samples_expected"] == 720 && sixHours["samples_required"] == 360);
+  assert(sixHours["minimum"] == 0 && sixHours["maximum"] == 0 && sixHours["mean"] == 0);
+  for (unsigned hour = 0; hour < MonthlyHours; ++hour) {
+    const auto bucket = fullMonthBuckets[hour];
+    assert(bucket["uptime_ms"] == uint32_t(firstMonthlySample + (hour + 1) * HourMs));
+    assert(bucket["captures"] == 1 && bucket["valid"] == 1 && bucket["mean"] == 0);
+  }
+  std::cout << "Full monthly history response and rollover passed\n";
+  founderHistory::begin();
+  signalRegistry_publish(SIGNAL_LIGHT_LUX, 120, "light-probe");
+  founderHistory::loop();
+  String exposure;
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure) == 200);
+  JsonDocument lightReport;
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["light_exposure"]["lux_hours"].isNull());
+  nowMs += 30000;
+  signalRegistry_publish(SIGNAL_LIGHT_LUX, 240, "light-probe");
+  founderHistory::loop();
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure) == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["light_exposure"]["observed_s"] == 30);
+  assert(lightReport["light_exposure"]["unknown_s"] == 30);
+  assert(lightReport["light_exposure"]["lux_hours"] == 1.5);
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "100", "200", exposure, "180") == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["light_exposure"]["threshold_lux"] == 180);
+  assert(lightReport["light_exposure"]["at_or_above_s"] == 15);
+  assert(lightReport["light_exposure"]["below_s"] == 15);
+  assert(lightReport["light_exposure"]["unknown_s"] == 30);
+  assert(lightReport["target"]["inside_s"] == 20);
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure, "-1") == 400);
+  assert(founderHistory::summaryJson("light-probe", "climate.temperature_c", "1", "", "", exposure, "180") == 400);
+  nowMs += 60000;  // A stopped recorder cannot report current exposure.
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure) == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["current"] == false && lightReport["light_exposure"]["lux_hours"].isNull());
+  assert(lightReport["light_exposure"]["observed_s"] == 0);
+  assert(lightReport["light_exposure"]["unknown_s"] == 60);
+  nowMs = 12345;
+  simulatedTimerOffsetUs = (int64_t(UINT32_MAX) + 1) * 1000;
+  JsonDocument uptimeReport;
+  assert(!deserializeJson(uptimeReport, founderApp::status()));
+  assert(uptimeReport["uptime_s"] == 4294979);
+  simulatedTimerOffsetUs = 0;
+  using founderApp::LoopStage;
+  founderApp::recordLoopStage(LoopStage::Web, 250);
+  founderApp::recordLoopDuration(300, LoopStage::Web, 250);
+  founderApp::recordLoopStage(LoopStage::Web, 50);
+  founderApp::recordLoopStage(LoopStage::Mqtt, 60);
+  founderApp::recordLoopDuration(120, LoopStage::Mqtt, 60);
+  const auto loopReport = statusJson();
+  assert(loopReport["loop_timing"]["last_us"] == 120);
+  assert(loopReport["loop_timing"]["max_us"] == 300);
+  assert(loopReport["loop_timing"]["max_loop_stage"] == "web");
+  assert(loopReport["loop_timing"]["max_stage_us"]["web"] == 250);
+  assert(loopReport["loop_timing"]["max_stage_us"]["mqtt"] == 60);
+  assert(loopReport["loop_timing"]["max_loop_stage_us"] == 250);
+  assert(restMode_setEnabled(false, true));
+  founderApp::bootSafetyBegin("BROWNOUT");
+  assert(restMode_isEnabled());
+  Preferences storedPause;
+  assert(storedPause.begin("vgrow-rest", true) && storedPause.getBool("enabled", false));
+  founderApp::bootSafetyBegin("POWER_ON");
+  founderApp::settingsBegin();
+  assert(restMode_isEnabled() && statusJson()["schedule_resume_pending"] == false);
+
+  assert(restMode_setEnabled(false, true));
+  const uint32_t releaseRecord[] = {0x47525631U, ~0x47525631U};
+  const auto* releaseBytes = reinterpret_cast<const uint8_t*>(releaseRecord);
+  testNvs::data["founder-app/operation"].assign(releaseBytes, releaseBytes + sizeof(releaseRecord));
+  testNvs::failKey = "vgrow-rest/enabled";
+  founderApp::bootSafetyBegin("TASK_WATCHDOG");
+  founderApp::settingsBegin();
+  founderApp::loop();
+  const auto failedFaultPause = statusJson();
+  const auto& faultIntent = testNvs::data.at("founder-app/operation");
+  uint32_t persistedMarker = 0;
+  memcpy(&persistedMarker, faultIntent.data(), sizeof(persistedMarker));
+  assert(persistedMarker == 0x50415553U);
+  assert(restMode_isEnabled() && failedFaultPause["schedule_resume_pending"] == false);
+  assert(failedFaultPause["schedule_resume_error"] == true && failedFaultPause["warning"] == "RESUME_FAILED");
+  founderApp::bootSafetyBegin("POWER_ON");
+  founderApp::settingsBegin();
+  assert(restMode_isEnabled() && statusJson()["schedule_resume_pending"] == false);
+  for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+  testNvs::failKey = "";
+
+  assert(restMode_setEnabled(false, true));
+  testNvs::data["founder-app/operation"].assign(releaseBytes, releaseBytes + sizeof(releaseRecord));
+  const auto persistedBeforeFault = testNvs::data;
+  testNvs::failWrites = true;
+  founderApp::bootSafetyBegin("PANIC");
+  founderApp::settingsBegin();
+  founderApp::loop();
+  const auto doubleFailure = statusJson();
+  assert(restMode_isEnabled() && doubleFailure["schedule_resume_pending"] == false);
+  assert(doubleFailure["schedule_resume_error"] == true && doubleFailure["warning"] == "RESUME_FAILED");
+  for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+  assert(testNvs::data == persistedBeforeFault);
+  testNvs::failWrites = false;
+  founderEvents::begin();
+  for (unsigned revision = 1; revision <= 80; ++revision) {
+    founderEvents::configuration(revision);
+  }
+  String fullEventResponse;
+  assert(founderEvents::snapshot(fullEventResponse));
+  JsonDocument fullEventSnapshot;
+  assert(!deserializeJson(fullEventSnapshot, fullEventResponse));
+  const auto eventLog = fullEventSnapshot["event_log"].as<JsonObjectConst>();
+  const auto eventRows = eventLog["events"].as<JsonArrayConst>();
+  assert(eventLog["capacity"] == 64 && eventLog["count"] == 64 && eventRows.size() == 64);
+  assert(eventLog["total"] == 81 && eventLog["overwritten"] == 17);
+  assert(eventRows[0]["revision"] == 80 && eventRows[63]["revision"] == 17);
+  assert(eventRows[0]["sequence"] == 81 && eventRows[63]["sequence"] == 18);
+  const auto fullEventStatus = statusJson();
+  assert(fullEventStatus["event_log"].as<JsonObjectConst>() == eventLog);
+
   std::cout << "Founder production command parsing, deadlines, duplicate suppression, storage "
                "rollback and status JSON passed\n";
 }

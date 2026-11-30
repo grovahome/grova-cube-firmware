@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -14,6 +15,19 @@ struct Series {
   bool used = false;
   float values[Capacity];
 };
+struct Summary {
+  unsigned valid = 0, expected = 0;
+  bool completeWindow = false;
+  double minimum = NAN, maximum = NAN, mean = NAN, median = NAN, standardDeviation = NAN, change = NAN;
+  double ratePerMinute = NAN;
+  uint32_t changeSpanMs = 0;
+};
+
+struct RangeDwell {
+  double insideMs = 0, valueMs = 0;
+  uint32_t observedMs = 0;
+};
+
 class Recorder {
  public:
   Stamp stamps[Capacity];
@@ -90,6 +104,90 @@ class Recorder {
     target->values[current] = isfinite(value) ? value : NAN;
     return true;
   }
+  Summary summarize(const Series& selected, uint32_t window) const {
+    Summary result;
+    result.expected = window / IntervalMs;
+    if (!count || !selected.used || window < IntervalMs) {
+      return result;
+    }
+    const auto latest = stamps[position(count - 1)].uptime;
+    result.completeWindow = uint32_t(latest - stamps[position(0)].uptime) >= window - IntervalMs;
+    float ordered[Capacity];
+    double mean = 0, squaredDeviation = 0;
+    float oldestValid = NAN;
+    uint32_t oldestValidAge = 0;
+    for (unsigned n = 0; n < count; ++n) {
+      const auto index = position(n);
+      const uint32_t age = latest - stamps[index].uptime;
+      const float value = selected.values[index];
+      if (age >= window || !isfinite(value)) {
+        continue;
+      }
+      if (!result.valid) {
+        oldestValid = value;
+        oldestValidAge = age;
+      }
+      ordered[result.valid++] = value;
+      // Online variance avoids cancellation when values are close together.
+      const double delta = double(value) - mean;
+      mean += delta / result.valid;
+      squaredDeviation += delta * (double(value) - mean);
+    }
+    if (result.completeWindow && result.valid * 5 >= result.expected * 4) {
+      std::sort(ordered, ordered + result.valid);
+      result.minimum = ordered[0];
+      result.maximum = ordered[result.valid - 1];
+      result.mean = mean;
+      const unsigned middle = result.valid / 2;
+      result.median = result.valid % 2 ? ordered[middle]
+                                       : (double(ordered[middle - 1]) + ordered[middle]) / 2;
+      result.standardDeviation = sqrt(fmax(0.0, squaredDeviation / result.valid));
+      const float newest = selected.values[position(count - 1)];
+      if (isfinite(newest) && oldestValidAge && oldestValidAge >= window - IntervalMs) {
+        result.change = double(newest) - oldestValid;
+        result.changeSpanMs = oldestValidAge;
+        result.ratePerMinute = result.change * 60000.0 / oldestValidAge;
+      }
+    }
+    return result;
+  }
+
+  RangeDwell dwell(const Series& selected, uint32_t window, double lower, double upper) const {
+    RangeDwell result;
+    if (count < 2 || !selected.used) {
+      return result;
+    }
+    const auto latest = stamps[position(count - 1)].uptime;
+    for (unsigned n = 1; n < count; ++n) {
+      const auto first = position(n - 1), second = position(n);
+      const uint32_t olderAge = latest - stamps[first].uptime;
+      const uint32_t newerAge = latest - stamps[second].uptime;
+      const uint32_t span = olderAge - newerAge;
+      const double a = selected.values[first], b = selected.values[second];
+      // A missed capture leaves a gap. Small scheduler jitter is tolerated.
+      if (newerAge >= window || !span || span > IntervalMs + IntervalMs / 2 ||
+          !isfinite(a) || !isfinite(b)) {
+        continue;
+      }
+      const uint32_t clipped = olderAge > window ? window - newerAge : span;
+      result.observedMs += clipped;
+      const double slope = b - a;
+      const double clippedStart = b - slope * clipped / span;
+      result.valueMs += (clippedStart + b) * 0.5 * clipped;
+      if (slope == 0) {
+        if (a >= lower && a <= upper) {
+          result.insideMs += clipped;
+        }
+        continue;
+      }
+      const double lowerCross = (lower - a) / slope, upperCross = (upper - a) / slope;
+      const double start = fmax(double(span - clipped) / span, fmin(lowerCross, upperCross));
+      const double end = fmin(1.0, fmax(lowerCross, upperCross));
+      result.insideMs += fmax(0.0, end - start) * span;
+    }
+    return result;
+  }
+
   unsigned position(unsigned chronological) const {
     return (next + Capacity - count + chronological) % Capacity;
   }

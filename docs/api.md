@@ -1,5 +1,354 @@
 # GROVA Cube API
 
+## Current Founder ESP32-S3 API
+
+This section covers `grova_founder_s3`. The later operation examples describe
+the legacy V1 firmware.
+
+| Method and route | Purpose |
+| --- | --- |
+| `GET /api/v1/status` | System health, time, signals and sources, devices, outputs, automation and recent events. `GET /api/status` is an alias. |
+| `GET /api/v1/history` | Bounded RAM history with null gaps for missing readings. |
+| `GET /api/v1/configuration` | Credential-free, board-specific equipment backup. |
+| `POST /api/v1/control` | JSON application commands for operation, assignments and settings. |
+
+Control accepts JSON, returns `ok` and `message`, and uses HTTP 200 for accepted
+commands and 400 for rejected application requests. The controller rejects
+control on the setup interface with 403 and non-JSON content with 415.
+Normal LAN operation assumes a trusted network. The setup portal has separate
+provisioning protection. Do not expose the controller API directly to the internet.
+
+For example, `{"cmd":"set_rest_mode","enabled":true}` requests Pause. Accepted
+commands still follow equipment ownership, mode, time and safety requirements.
+See [architecture](architecture.md#api-and-mqtt), [command freshness](command-safety.md),
+[automation](automation.md) and [history and backup](history-backup.md) for the
+current command and data contracts.
+
+### Event snapshot
+
+`GET /api/v1/events` returns `event_log` with the same fields and
+newest-first ordering as the full status response. It includes the volatile
+buffer's capacity, retained count, total and overwritten count. Sequence
+numbers are local to the current boot. The response uses
+`Cache-Control: no-store`; if serialization cannot complete, the server
+returns HTTP 503. Reading the endpoint never clears or acknowledges events.
+
+## Signal snapshot
+
+`GET /api/v1/signals` returns a local read-only snapshot as JSON with
+`Cache-Control: no-store`. The `devices` array contains the same physical
+device and measurement records as `GET /api/v1/status`. The `virtual_sensors`
+object contains the compact versioned snapshot used by MQTT, including its
+configuration revision and named signal records. Each measurement retains
+its existing source, signal ID, unit and quality. Use `/api/v1/status` for
+controller state or detailed virtual sensor settings.
+
+A successful snapshot returns HTTP 200. If the compact snapshot cannot
+be created, the endpoint returns HTTP 503 with a JSON message.
+
+
+## Physical signal references
+
+In `GET /api/v1/status`, use the parent `devices[].source` and the child
+`devices[].signals[].id` together. For example, source `SHT4x@ch0/0x44` and
+quantity `climate.temperature_c` identify one exact reading. A device whose
+driver has never identified it can have an empty source. Root and mux lanes
+use separate source IDs. The top-level `signals` array still reports the
+selected reading per quantity and may change source independently of a rule.
+
+Each device signal reports `quality` (`OK`, `MISSING`, `STALE` or `INVALID`),
+`age_ms` and `sampled_at_ms`. The sample time is a 32-bit millisecond counter
+since boot, useful for comparing readings from the same boot. A reading with no
+sample has null age and sample time. Readings outside the freshness window
+keep their original age and sample time but report a null `value` and
+`valid: false`. The inventory lists currently detected devices. An absent
+source may leave the inventory while existing rule bindings still reference it.
+
+### Virtual climate preview
+
+`GET /api/v1/status` includes `virtual_climate` with the exact `source`,
+`quality`, `age_ms` and `sampled_at_ms`. Its numeric fields are
+`air_vpd_kpa`, `dew_point_c`, `absolute_humidity_g_m3`,
+`saturation_vapor_pressure_kpa`, `vapor_pressure_kpa` and
+`wet_bulb_estimated_c`. Each field is null
+when its value is unavailable. `OK` describes the input pair and does not
+guarantee a finite dew point. `input_mode` is either `auto` or `fixed`.
+Read the two exact assignments from `temperature_source` and `humidity_source`.
+The legacy preview field `source` is populated when both use the same sensor.
+
+Local clients can submit a fixed pair or return to automatic mode through
+`POST /api/v1/control`.
+
+```json
+{"cmd":"set_climate_inputs","mode":"fixed","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44"}
+```
+
+```json
+{"cmd":"set_climate_inputs","mode":"auto"}
+```
+
+New assignments must identify recognized sources that support the respective
+quantity. The pair is saved together and does not enter the equipment backup.
+The optional `devices[].air_vpd_kpa` field identifies a device that supports
+both measurements and is null when its derived measurement is unavailable.
+In a PWM fan rule, use that device's `source` and
+`"signal":"climate.air_vpd_kpa"`. The rule, diagnostics and events retain
+the physical source and express the value in kPa. Other output profiles
+reject this quantity. `GET /api/v1/history` exposes the same source and
+quantity as a `sensor` series in kPa with null gaps. See
+[equations and limits](virtual-sensors.md).
+
+### Named virtual climate sensors
+
+`GET /api/v1/status` includes `virtual_sensors` with `settings_ok`, `revision`,
+`capacity` and an `items` array. Every item carries a stable numeric `id`,
+`name`, `source`, `in_use`, `temperature_source`, `humidity_source`,
+`quality`, `age_ms`,
+`sampled_at_ms`, `air_vpd_kpa`, `dew_point_c` and
+`absolute_humidity_g_m3` and `wet_bulb_estimated_c`. Unavailable values
+are null. The named wet-bulb history uses `climate.wet_bulb_estimated_c` in °C.
+
+Local clients can create, edit or remove entries with `POST /api/v1/control`.
+Use the current `virtual_sensors.revision` as `expected_revision`. Omit `id`
+when creating. Supply the existing ID when renaming, editing or deleting.
+
+```json
+{"cmd":"save_virtual_sensor","expected_revision":0,"name":"Zone A","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44"}
+```
+
+```json
+{"cmd":"delete_virtual_sensor","expected_revision":1,"id":1}
+```
+
+Names must be unique and fit within 39 UTF-8 bytes. New references must
+identify recognized physical sources that provide the respective quantity.
+An existing reference can be retained during an outage. Revisions and
+assigned IDs survive restart. Treat `source` as an opaque key returned by the
+controller. New entries use a random identity in the key. Earlier entries
+retain their previous keys during migration. Use it with `climate.air_vpd_kpa` in
+a PWM fan rule. Changes to the assigned air inputs and deletion are rejected
+while `in_use` is true. A sensor directly used by a saved rule also reports
+`rule_input_locks` with the boolean fields `margin`, `leaf_vpd`, `co2`,
+`comparison` and `drying`. Each true field locks the corresponding input
+group. A drying-potential rule locks both comparison and drying inputs.
+A rename preserves the key. Missing or stale readings use the saved rule
+fallback.
+
+Named history uses the same key and exposes `climate.air_vpd_kpa`,
+`climate.dew_point_c` and `climate.absolute_humidity_g_m3`. The equipment
+backup records rule bindings but excludes these definitions. Restore the
+definitions on the original controller before restoring equipment rules that
+reference them.
+
+`GET /api/v1/virtual-sensors/configuration` exports the scoped
+`grova-virtual-climate` backup. Restore it using `POST /api/v1/control` with
+`cmd: "restore_virtual_sensors"`, the current virtual settings revision as
+`expected_revision`, and the exported file as `backup`. Validation precedes
+durable Pause. A definition referenced by a rule must retain its source and
+physical inputs. See [backup and recovery](history-backup.md#virtual-climate-sensor-backup).
+
+An optional `margin` object on `save_virtual_sensor` adds the first typed
+dependency. Use a physical temperature measurement and the dew point from
+another named entry.
+
+```json
+{"margin":{"surface_temperature_source":"SHT4x@ch0/0x44","surface_signal":"climate.temperature_c","dew_point_source_id":2,"dew_point_signal":"climate.dew_point_c"}}
+```
+
+Omitting `margin` preserves the assignment. Use `margin: null` to remove it.
+Status reports `dew_point_margin_k` and `dew_point_margin_quality`.
+The history signal is `climate.dew_point_margin_k` in K. Backups with a margin
+export version 2 if no leaf VPD is configured.
+
+An optional `leaf_vpd` object on `save_virtual_sensor` accepts one of these
+two forms.
+
+```json
+{"leaf_vpd":{"mode":"measured","temperature_source":"SHT4x@ch1/0x44","temperature_signal":"climate.temperature_c"}}
+```
+
+```json
+{"leaf_vpd":{"mode":"estimated","offset_k":-2}}
+```
+
+Omit the object to preserve it or send null to disable it. Status includes
+the selected input configuration, `leaf_vpd_kpa` and `leaf_vpd_quality`.
+History distinguishes `climate.leaf_vpd_kpa` and
+`climate.leaf_vpd_estimated_kpa`. Leaf VPD requires backup version 3 or later.
+An optional `comparison_reference_id` on `save_virtual_sensor` selects
+another named climate sensor by numeric ID. Omit the field to retain a
+comparison or set it to null to remove the comparison. The server rejects
+missing references and self-references. A referenced sensor's input bindings
+and deletion are blocked until the comparison is removed.
+
+Status includes `comparison_reference_id`, `temperature_difference_k`,
+`temperature_difference_quality`, `humidity_difference_pp` and
+`humidity_difference_quality` when configured. Values subtract reference from
+local input and are independently null when the corresponding pair is invalid
+or misaligned. History uses `climate.temperature_difference_k` in K and
+`climate.humidity_difference_pp` in percentage points (`pp`). A backup
+containing this comparison requires backup version 4 or later.
+
+Use the optional `co2_comparison` object on `save_virtual_sensor` for a
+separate physical CO₂ pair, for example:
+
+```json
+{"co2_comparison":{"source":"SCD41@ch1/0x62","reference_source":"SCD41@ch2/0x62"}}
+```
+
+Omit the object to retain the pair or send null to remove it. New bindings
+must refer to known, distinct physical sources that supply CO₂. Previously
+saved bindings can remain in place while their source is disconnected.
+Status publishes the pair, `co2_difference_ppm` and
+`co2_difference_quality`. The signed result is null when the input pair
+cannot be used. History identifies the result as `climate.co2_difference_ppm`
+in ppm. CO₂ comparisons require backup version 5 or later.
+
+A named temperature and humidity comparison can also publish ventilation
+drying potential. Include `drying_potential` on `save_virtual_sensor`
+with one of these pressure modes:
+
+```json
+{"drying_potential":{"pressure_mode":"standard"}}
+```
+
+```json
+{"drying_potential":{"pressure_mode":"measured","pressure_source":"BME280@ch5/0x76","reference_pressure_source":"BME280@ch5/0x76"}}
+```
+
+The named `comparison_reference_id` must already exist or be set in the
+same request. Set `drying_potential` to null to disable it, including
+when clearing that reference. The measured mode accepts two exact pressure
+bindings, which may refer to the same local station-pressure source. Status
+publishes the pressure configuration, `drying_potential_g_kg` and
+`drying_potential_quality`. The signed result is null when any required
+input is unreliable or the total sample spread exceeds two seconds.
+History separates `climate.drying_potential_g_kg` (measured pressure) and
+`climate.drying_potential_estimated_g_kg` (standard pressure), both in g/kg.
+Backups with drying potential use version 6. The current firmware restores
+versions 1 through 6.
+
+Each named climate sensor's status includes a `signals` array. Every
+configured quantity has an `id`, `unit`, `quality`, `value`,
+`sampled_at_ms` and `age_ms`. IDs and units match history. Measured and
+estimated variants use distinct IDs when the calculation depends on an
+explicit estimate. Use the named sensor's stable `source` plus the quantity
+`id` to identify a reading. Only `OK` has a numeric value. Missing
+samples have null timestamps. Stale samples retain the timestamp of the
+oldest contributing reading. Units and validity come from the same firmware
+path as history. Existing flat status fields remain supported.
+
+PWM fan automation accepts the named source key with
+`climate.air_vpd_kpa`, `climate.dew_point_c` or
+`climate.absolute_humidity_g_m3`. Named dew point targets and limits must
+be within −40 to 60 °C. Named absolute humidity targets and limits must be
+within 0 to 131 g/m³. The proportional band is bounded by the selected
+quantity's range. If the named sample is unavailable, the existing rule
+engine uses its configured fallback. Physical air VPD bindings can still
+use supported raw sensor sources.
+
+### Daily and weekly history
+
+Per-series responses include a `summary` for the most recent completed 6 hours
+(daily), 24 hours (weekly), or 168 hours (monthly). The active bucket is
+excluded. The summary reports `window_hours`, `buckets_available`,
+`buckets_expected`, `captures`, `valid`, and `complete_window`.
+The response includes `samples_expected` and `samples_required`. Minimum,
+maximum and sample-weighted mean require a full elapsed window and valid
+readings for at least half of the expected 30-second samples.
+Gaps never count as zero.
+
+`GET /api/v1/history/monthly` uses the same catalog and per-series contract,
+with up to 720 hourly buckets.
+
+`GET /api/v1/history/daily` and `GET /api/v1/history/weekly` list the
+series retained in the respective tiers. Each entry contains `source`,
+`signal`, `unit` and `kind`. An unallocated tier reports `available:false`.
+The other tiers remain independently usable.
+
+Add `?source=<source>&signal=<signal>` to either endpoint to request
+one series. The daily response has up to 288 five-minute buckets and
+the weekly response up to 336 half-hour buckets. Each bucket has `uptime_ms`,
+`epoch_s`, `captures`, `valid`, `minimum`, `maximum` and `mean`.
+`captures` counts raw history capture opportunities in the bucket.
+Use `captures - valid` for observations without a usable value. A missing
+bucket has null statistics. The newest bucket is still accumulating samples.
+UTC labels are optional, and uptime defines the bucket boundaries independently
+of RTC changes. All tiers reset on reboot. The two aggregate tiers each
+limit stored series to 64, with cumulative dropped observations in
+`omitted_samples`. Means weight each valid raw capture equally.
+Invalid selection parameters return 400, a missing series 404 and an
+unavailable recorder 503 on a series query.
+
+### History window summary
+
+For `light.lux`, the summary adds `light_exposure` with `observed_s`,
+`unknown_s`, and `lux_hours`. The value integrates adjacent valid captures
+using linear interpolation and excludes gaps without extrapolation.
+It is null when less than half the requested window is covered or the
+recorder is stale. This measures illuminance exposure in lx·h.
+With the optional `light_threshold_lux` parameter, the same object also
+reports `threshold_lux`, `at_or_above_s`, and `below_s`. Equality counts
+toward the upper category. The threshold must be finite and nonnegative and
+is only valid for `light.lux`. The two durations sum to observed time.
+
+
+`GET /api/v1/history/summary?source=<source>&signal=<signal>&minutes=15`
+returns a summary for one retained series. Use the exact source and signal
+from the history response. Valid windows are 1, 5, 15, 30 or 60 minutes. The
+response includes `source`, `signal`, `unit`, `window_min`,
+`samples_valid`, `samples_expected`, `complete_window`, `current`,
+`latest_uptime_ms`, `minimum`, `maximum`, `mean`, `median`,
+`standard_deviation`, `change`, `change_span_s` and `rate_per_minute`. The median is the middle valid sample
+or the average of the middle two. Standard deviation uses the population
+definition (divisor equals the number of valid points) and the series unit.
+
+The window ends at the newest capture and uses monotonic uptime. The
+expected point count is one per 30 seconds. A point exactly at the start
+boundary belongs to the previous window. A one-hour window expects at most
+120 points, matching the RAM ring. Statistics require at least 80% valid points and coverage of
+the window within one recording interval. A newest capture at least 60
+seconds old makes all statistics unavailable. Signed `change` additionally
+requires a valid newest point and a valid point within one interval of the
+window start. The change span is the elapsed time between those two points.
+The rate expresses that same signed change per minute using the measured
+elapsed time. Unavailable results are null. Invalid selections return 400,
+and series absent from the retained history return 404.
+
+Optional query parameters `lower` and `upper` select a target range in
+the series unit. Pass both as finite decimal numbers with `lower <= upper`.
+The response adds a `target` object with the bounds and `inside_s`,
+`outside_s` and `unknown_s`. Between consecutive valid captures no
+more than 45 seconds apart, GROVA estimates the crossing times by linear
+interpolation and clips the result to the requested window. Missing
+captures, longer intervals and time before the oldest retained sample
+remain unknown. A stale recorder reports the full window as unknown.
+These durations form a partition of the requested window even when the
+basic statistics have not reached their sample threshold.
+
+### Founder MQTT virtual climate signals
+
+When MQTT is configured, the controller publishes a complete snapshot on
+`grova/v1/cubes/<id>/virtual-signals` approximately every 10 seconds at
+QoS 0 without retention. The payload is capped at 16 KiB. Each entry
+contains its stable `source`, display `name` and the same `signals`
+array as HTTP status. For example:
+
+```json
+{"version":1,"settings_ok":true,"revision":3,"items":[{"source":"virtual/12AB34CD56EF7890/1","name":"Inside","signals":[{"id":"climate.air_vpd_kpa","unit":"kPa","quality":"OK","value":1.17,"sampled_at_ms":6500,"age_ms":100}]}]}
+```
+
+The `items` list is authoritative when `settings_ok` is true. After a
+deletion, the next snapshot omits that sensor. An empty healthy list means
+no named sensors; `settings_ok:false` means the definitions cannot be
+read. Timestamps are relative to the controller's current boot. Subscribe
+to the controller's existing `availability` topic for connectivity and
+treat old snapshots as stale. Existing `telemetry`, `command` and `ack`
+subscriptions continue to work.
+
+## Legacy V1 API reference
+
+
 The cube is designed to work locally first. HTTP APIs are available on the ESP web server when Wi-Fi is connected. MQTT is optional and can be used by a local server, app, automation layer, or future cloud bridge.
 
 ## HTTP Endpoints
@@ -245,3 +594,79 @@ Example ACK:
   }
 }
 ```
+
+## Reset and memory diagnostics
+
+The `uptime_s` field uses the monotonic 64-bit timer and continues past the
+32-bit millisecond rollover. It resets after reboot.
+
+`GET /api/v1/status` includes `reset_reason` for the last boot. Values include
+`POWER_ON`, `EXTERNAL`, `SOFTWARE`, `PANIC`, `INTERRUPT_WATCHDOG`,
+`TASK_WATCHDOG`, `WATCHDOG`, `DEEP_SLEEP`, `BROWNOUT`, `SDIO`, and
+`UNKNOWN`. On ESP32, `minimum_free_heap` reports the lowest free internal
+heap since boot, in bytes. `free_heap` reports the current measurement. The System view displays the reset reason and both heap values.
+The volatile event log includes the same code on the `BOOT` entry.
+`largest_free_heap_block` reports the largest contiguous free internal heap block
+in bytes. The System view also displays this value and the controller uptime.
+
+The System view can download `grova-diagnose.json` from the current status
+snapshot. The file uses the `grova-diagnostics` format (version 1) and contains
+selected firmware and hardware metadata, health indicators, memory counters
+and connection booleans. It omits controller identity, IP, configuration,
+sensor values and event payloads.
+
+`GET /api/v1/status` also reports `settings_checks` booleans for application,
+equipment, pause, clock, fan and Wi-Fi configuration. These are the existing
+checks used by `settings_ok`. Clock and Wi-Fi storage readiness are independent
+of the current clock synchronization and Wi-Fi connection.
+The System view lists failed checks. The diagnostics download includes only
+the six documented boolean fields inside `settings_checks`. The separate
+`virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
+when available. The export includes aggregate counts under `sensors`, with
+`virtual_configured` set to null when configuration is unavailable. Sensor
+identifiers, definitions and readings are excluded. The `rule_inputs` object
+counts valid, unusable and unchecked inputs of enabled automatic rules. It
+contains only counts.
+
+The status field `missing_virtual_rule_references` counts bindings from enabled
+automatic devices and fan ports to named virtual signals that are absent from
+the loaded configuration. This check is independent of measurement freshness
+and the first rule evaluation. The browser diagnostics download includes this
+count when the controller reports it. Virtual-sensor backup restore also validates
+physical input references against this catalog before pause or storage writes.
+Supported inputs can be restored while the corresponding sensor is disconnected.
+
+The status field `unsupported_physical_rule_references` counts enabled
+automatic bindings whose model, connector, address or quantity is unsupported.
+This is independent of discovery and also appears in the browser diagnostics
+download. A supported sensor that is disconnected is represented by its
+runtime input quality. Device backup restore rejects unsupported physical
+rule references before pausing or writing the configuration.
+
+### Schedule recovery after a fault reset
+
+A brownout, panic or watchdog reset starts the Founder controller paused and
+revokes any earlier automatic release. The firmware saves Pause using its
+existing configuration. If that write fails, it reports `schedule_resume_error`
+and tries to revoke the separate operation record. If neither write succeeds,
+Pause is enforced for the current boot. A successful explicit release is
+required to restore an automatically resumable schedule after a persisted
+fault pause.
+
+`loop_timing.last_us` reports the most recently completed main-loop body in
+microseconds. `loop_timing.max_us` reports its maximum since boot. Both exclude
+the intentional end-of-loop delay and include wall time spent in synchronous
+I/O or task preemption. They measure completed main loops, not independent
+hardware cutoff latency. The System view displays both values in milliseconds.
+The diagnostic download preserves the API values in microseconds.
+The status also reports `max_loop_stage` and `max_loop_stage_us`. These identify
+the longest section within the loop that set the overall maximum. Sections are
+`wifi_ota`, `sensors`, `clock`, `display_input`, `web`, `serial`, `mqtt`, and `control`.
+Older firmware reports the combined stage as `web_serial`.
+Earlier builds reported the combined stage as `sensors_clock`.
+The measurement includes waiting and preemption during each section.
+
+`loop_timing.max_stage_us` reports each individual section peak since boot,
+including peaks outside the overall longest loop.
+The System view shows the section with the highest recorded peak. The
+diagnostic download preserves all recognized section peaks in microseconds.

@@ -5,6 +5,16 @@
 #include "controller/automation_policy.h"
 using namespace founderAutomation;
 int main() {
+  using grovaSignal::Quality;
+  assert(quality(Reading{}) == Quality::Missing);
+  assert(quality(Reading{0, true, 0}) == Quality::Valid);
+  assert(quality(Reading{0, true, InputMaxAgeMs - 1}) == Quality::Valid);
+  assert(quality(Reading{0, true, InputMaxAgeMs}) == Quality::Stale);
+  assert(quality(Reading{0, false, InputMaxAgeMs}) == Quality::Stale);
+  assert(quality(Reading{0, false, 0}) == Quality::Invalid);
+  assert(quality(Reading{NAN, true, 0}) == Quality::Invalid);
+  assert(quality(Reading{INFINITY, true, 0}) == Quality::Invalid);
+  assert(!strcmp(grovaSignal::label(Quality::Stale), "STALE"));
   Config c;
   c.count = 2;
   strcpy(c.rules[0].source, "temp@ch0");

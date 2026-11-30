@@ -39,10 +39,66 @@ const {chromium}=require(args['--playwright']||'playwright');
   status.reason='SENSOR_MISSING';status.demand_percent=35;status.rules[0]={...status.rules[0],input_state:'MISSING',value:null,age_ms:null,observed_limit:'NONE',active_limit:'NONE',normal_demand_percent:null,requested_percent:null,decision:'MISSING'};status.rules[1]={...status.rules[1],input_state:'STALE',value:null,age_ms:14000,observed_limit:'NONE',active_limit:'NONE',normal_demand_percent:null,requested_percent:null,decision:'STALE'};await page.evaluate(()=>refresh());text=await panel.innerText();assert(text.includes('Kein gültiger Messwert')&&text.includes('14 s'));assert((await page.locator('#warningList').innerText()).includes('Ersatzverhalten: 35 %'));assert.equal(await page.locator('#warningList>div').count(),2);
   // Paused diagnostics use fresh readings while controller requests are explicitly unavailable.
   d.rest_mode.enabled=true;status.execution_block='REST';status.rules[0]={...status.rules[0],input_state:'OK',value:32,age_ms:100,observed_limit:'ABOVE_MAXIMUM',decision:'REST'};await page.evaluate(()=>refresh());assert((await panel.innerText()).includes('Betrieb pausiert'));assert((await panel.innerText()).includes('Nicht ausgewertet'));
+  const marginSignal='climate.dew_point_margin_k';
+  d.equipment_revision++;
+  const marginSource='virtual/000000000000/2';
+  d.fan_ports[0].automation.rules[0]={source:marginSource,signal:marginSignal,direction:'lower',target:-1};
+  status.rules[0]={...status.rules[0],source:marginSource,signal:marginSignal,unit:'K',value:-2.5,observed_limit:'NONE'};
+  await page.evaluate(()=>refresh());
+  await panel.getByText('Priorität 1 · Taupunktabstand',{exact:true}).waitFor({state:'attached',timeout:5000});
+  text=await panel.textContent();
+  assert(text.includes('Taupunktabstand')&&text.includes('-2,5 K')&&text.includes('-1 K'),text);
+  status.rules[0].input_state='STALE';
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#system').textContent(),/Regelquellen0 gültig · 2 nicht nutzbar/);
+  status.rules[0].input_state='OK';
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#system').textContent(),/Regelquellen1 gültig · 1 nicht nutzbar/);
+  d.missing_virtual_rule_references=1;
+  d.unsupported_physical_rule_references=2;
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#system').textContent(),/Fehlende virtuelle Regelquellen1/);
+  assert.match(await page.locator('#warningList').textContent(),/Regelquellen prüfen · 1 fehlende virtuelle, 2 nicht unterstützte physische/);
+  const systemLink=page.getByRole('button',{name:'Zur Systemdiagnose'});
+  await systemLink.focus();
+  await page.evaluate(()=>refresh());
+  assert(await systemLink.evaluate(node=>node===document.activeElement));
+  await systemLink.press('Enter');
+  assert(await page.locator('#system').isVisible());
+  assert(await page.locator('#system').evaluate(node=>node===document.activeElement));
+  const [ruleDiagnostics]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const ruleExport=JSON.parse(fs.readFileSync(await ruleDiagnostics.path(),'utf8'));
+  assert.deepEqual(ruleExport.rule_inputs,{valid:1,unavailable:1,pending:0});
+  assert.equal(ruleExport.missing_virtual_rule_references,1);
+  assert.equal(ruleExport.unsupported_physical_rule_references,2);
+  assert.match(await page.locator('#system').textContent(),/Ungültige physische Regelquellen2/);
+  d.missing_virtual_rule_references=0;
+  d.unsupported_physical_rule_references=0;
+  await page.evaluate(()=>refresh());
+  assert(!(await page.locator('#system').textContent()).includes('Fehlende virtuelle Regelquellen'));
+  assert(!(await page.locator('#warningList').textContent()).includes('Regelquellen prüfen'));
+  assert(!('equipment' in ruleExport)&&!('fan_ports' in ruleExport));
   // Recovery clears central warnings; manual/disabled ports never show old sensor warnings.
   status.rules=[];await page.evaluate(()=>refresh());assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  assert.match(await page.locator('#system').textContent(),/Regelquellen0 gültig · 0 nicht nutzbar · 2 ohne Prüfergebnis/);
   d.warning='SETTINGS';await page.evaluate(()=>refresh());assert((await page.locator('#warningList').innerText()).includes('Einstellungen oder Speicher'));d.warning='OK';
   d.fan_ports[0].mode='manual';await page.evaluate(()=>refresh());assert.equal(await page.locator('#diagnosis_FAN1').count(),0);assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  d.devices=[
+   {type:'SHT4x',channel:0,address:68,valid:true},
+   {type:'SCD41',channel:1,address:98,valid:false}
+  ];
+  d.virtual_sensors={...d.virtual_sensors,settings_ok:false};
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#system').textContent(),/Konfiguration prüfenVirtuelle Sensoren/);
+  assert.match(await page.locator('#system').textContent(),/Physische Sensoren1 \/ 2 messbereit/);
+  assert.match(await page.locator('#system').textContent(),/Virtuelle SensorenKonfiguration nicht verfügbar/);
+  d.virtual_sensors.settings_ok=true;
+  d.virtual_sensors.items=[];
+  await page.evaluate(()=>refresh());
+  assert(!(await page.locator('#system').textContent()).includes('Konfiguration prüfen'));
+  assert.match(await page.locator('#system').textContent(),/Virtuelle Sensoren0 konfiguriert/);
   // Offline data is labelled unknown; this page must not issue any control POST.
   await page.evaluate(()=>showOffline());assert((await page.locator('#warningStatus').innerText()).includes('unbekannt'));assert((await page.locator('#warningCount').innerText()).includes('unbekannt'));assert.equal(packets.length,0);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}

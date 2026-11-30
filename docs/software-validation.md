@@ -1,6 +1,1115 @@
 # Software validation
 
-## Current checkpoint — 25 November 2026
+## 24-hour soak procedure
+
+Run `python tools/record_soak.py http://<controller> --version <firmware> --output <new.jsonl>`
+against a paused bench controller. Defaults are 24 hours and one status
+request per minute. The JSON Lines log records completed duration, API
+failures, uptime discontinuities, heap, loop timing and valid sensor count.
+A controller identity/version change, a released Pause or a nonzero output
+setpoint aborts the run. The recorder uses status GETs and saves reports
+locally. Run `python tools/record_soak.py --report <run.jsonl>` to summarize a
+running or completed file without contacting the board. A pass requires the
+terminal record and a review of sensor and
+memory trends. The paused run does not measure cutoff latency under load.
+
+## Device backup input validation
+
+Built and installed `founder-dev.20261130.68` via ArduinoOTA.
+Application SHA-256:
+`8c4146909220d191f176bef5a0c285c492120f7132132bf430e5d22d9543e4cd`.
+The bench core restarted healthy and paused at equipment revision 14.
+It rejected an equipment backup with an unsupported physical input for an
+automatic fan rule with HTTP 400 and the expected validation message.
+The re-exported equipment configuration and revision were unchanged.
+The host regression also verified rejection while an output was running.
+
+## Virtual backup input validation
+
+Built and installed `founder-dev.20261130.67` via ArduinoOTA.
+Application SHA-256:
+`a2b0c68df8f131372e4e50dd7acfe36df1b1f16c748aa3a9c69aadfd0e5a31dc6`.
+The testboard restarted healthy and paused at equipment revision 14.
+Controller host tests verified that unsupported physical bindings are
+rejected before pause or writes, and that a supported binding can be
+restored with no current sample. Once physical signals returned, the
+virtual signal recovered through its usual refresh path. A live restore
+request with an unsupported channel was rejected with HTTP 400 and the
+expected validation message. The backup export and both configuration
+revisions (virtual 44, equipment 14) were identical afterward. The bench
+controller remained healthy and paused.
+
+## Physical and virtual rule reference checks
+
+Built and installed `founder-dev.20261130.66` via ArduinoOTA.
+Application SHA-256:
+`c6291e67182040793ee80b3fcf821d914b8153148c1f1cf513562d64fdb913ea`.
+The bench controller restarted healthy and paused at equipment revision 14.
+The status endpoint reported zero missing virtual and zero unsupported
+physical references with no configured outputs. Host tests covered a stored
+unsupported physical binding and virtual configuration corruption and recovery.
+The browser regression covered nonzero counts in System and the export.
+A live browser check confirmed both zero counts matched the status API and
+that the export issued no controller writes.
+
+## Aggregate diagnostics
+
+Built and installed `founder-dev.20261130.65` via ArduinoOTA.
+Application SHA-256:
+`327c26dfe58875383f4834638c1989ea802463217a83f303e0029e8c83b2797d`.
+Playwright verified the diagnosis download against the live, healthy, paused
+bench core at equipment revision 14. It exported three detected and ready
+physical sensors, zero configured virtual sensors and zero automation inputs.
+Sensor definitions, device configuration and controller identity were excluded.
+No non-GET requests or page errors were observed. Nonzero rule-input counts
+and virtual configuration failures were tested against simulated data.
+
+## Configurable measurement cards
+
+Built and installed `founder-dev.20261130.64` via ArduinoOTA.
+Application SHA-256:
+`3dfd54e24c89fa0639786df2e30d34546670ffe749c0739cf57b30e40684f02a`.
+All ten browser regression suites passed before deployment. Playwright on
+the healthy, paused bench controller at 390 px verified reordering, width,
+visibility, persistence across page reload and restoration of the default
+layout. No non-GET requests, JavaScript errors or horizontal overflow were
+observed. Preferences are browser-local.
+
+## Browser-local dashboard analysis ranges
+
+Built and installed `founder-dev.20261130.63` via ArduinoOTA.
+Application SHA-256:
+`75eba6565646fc05f8c2ffdc397c42cc9bb3a229b9b892ecc8793d9aba50a089`.
+On the healthy, paused bench core, Playwright at 390 px confirmed that
+applying and removing a temperature range persisted across page reloads.
+The browser issued only GET requests and reported no page errors.
+Controller switching and invalid browser storage were covered by the
+simulated dashboard regression.
+
+## Dashboard analysis ranges
+
+Built and installed `founder-dev.20261130.62` via ArduinoOTA.
+Application SHA-256:
+`bca5139afc165df72e34642c047e9fae677339e6413921bce9ddb5f139944673`.
+The bench core booted healthy and paused at equipment revision 14.
+Playwright at 390 px verified that a 0–60 °C range applied only to the
+temperature card and was immediately removed by the clear button. No
+non-GET requests, page errors or horizontal overflow were observed.
+
+## Dashboard mini charts
+
+Built and installed `founder-dev.20261130.61` via ArduinoOTA.
+Application SHA-256:
+`5397debe182f941f9b9e86539dbb489e4302571c8c7fbebed6806bb63f83bfa7`.
+The bench controller reported healthy and paused after reboot.
+All ten Playwright browser suites passed against the simulated controller.
+The dashboard regression verified that the compact canvas draws a curve
+from slightly uneven sample intervals and hides it when a point is missing.
+The live Playwright test at 390 px confirmed that the temperature chart stayed
+hidden during warm-up and drew a curve after a complete measurement window.
+No JavaScript errors or horizontal overflow were observed.
+
+## Dashboard five-minute change
+
+Built and installed `founder-dev.20261130.60` via ArduinoOTA.
+Application SHA-256:
+`6c04fc94a244c4920ead559fbb49dfd6af016997a7906967c691a0b077193f5b`.
+The controller reported healthy and paused at equipment revision 14 with
+no assigned outputs and one history sample nine seconds after boot.
+Browser regression tests covered a five-minute change, a missing sample,
+recovery, disconnect and restart. The live Playwright check at 390 px
+verified that the temperature trend was hidden during warm-up and appeared
+after a full window of SHT4x measurements (0 °C change in this run). The
+page had no JavaScript errors or horizontal overflow.
+
+## Dashboard history links
+
+Built and installed `founder-dev.20261130.58` via ArduinoOTA on the bench core.
+Application SHA-256:
+`fa1fcf358790a122ff7d4cd4895a8370bbc76a57a612c2ef9e921c2a6c757f21`.
+The controller booted healthy and paused at equipment revision 14 with no
+assigned outputs. Its embedded page contained the new link handler, and four
+valid readings matched history by source and quantity. Playwright on the live
+ESP32 at 390 px found four history links. Selecting Temperature focused the
+series selector and selected SHT4x channel 3. No horizontal overflow or page
+errors were observed. Physical phone performance remains open.
+
+The subsequent local dashboard changes (sensor source label and keyboard
+focus retention during polling) passed the controller host suite with Zig and
+all ten browser suites with Edge using simulated controller data. These
+changes were installed as `founder-dev.20261130.59` via ArduinoOTA.
+Application SHA-256:
+`5683948d8d646901c0876b25a9457230028b498563eecc5d556f03e1c5c213c7`.
+On the healthy paused bench core at revision 14, Playwright at 390 px
+verified the SHT4x channel 3 label, focus through refresh, and opening the
+correct temperature series with Enter. Physical phone testing remains open.
+
+## Local event snapshot checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.57` via ArduinoOTA.
+Application SHA-256:
+`47dd21563b044ce57a2f132648ebc3a8ecc710cd6481440f9f58a81c66af6221`.
+The controller booted healthy and paused at equipment revision 14 with
+all output setpoints at zero. `GET /api/v1/events` returned HTTP 200
+with `Cache-Control: no-store`. Its two events and the buffer metadata
+matched `event_log` in the full status response. The response used 278
+bytes. Host tests also compare both response forms after configuration
+changes. A full event buffer and allocation failure were outside the
+live check.
+
+
+## Local signal snapshot checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.56` via ArduinoOTA.
+Application SHA-256:
+`e5a3bc960396dae36287fa6a39a3e7f3abab0503cc1f715e2022d6536d25f06c`.
+The controller booted healthy and paused at equipment revision 14 with
+all output setpoints at zero. The signal endpoint returned HTTP 200 and
+`Cache-Control: no-store`. Three physical sources and an empty virtual
+inventory used 1,335 response bytes.
+
+A temporary named sensor on the SHT4x produced six virtual signals,
+including 1.466612 kPa air VPD. The signal endpoint matched the full
+status response's source, signal IDs and virtual configuration revision.
+The response used 2,143 bytes. The temporary sensor was removed and
+Pause and equipment revision 14 were preserved.
+
+A separate paused-board check sent ten pairs of concurrent status and
+signal requests at 500 ms intervals after each pair completed. All 20
+requests returned HTTP 200. Both routes had a median round-trip time of
+101.5 ms and a maximum of 125.0 ms at the reported precision. The
+since-boot web stage maximum was 58,776 µs. All auxiliary output setpoints
+remained zero. Higher client counts and allocation failures remain open.
+
+
+## Analog fan virtual climate rule checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.55` via ArduinoOTA.
+Application SHA-256:
+`40908cb0208b7aa724503d7499003719192a97aff3cfa3179dfcc23360100b39`.
+After reboot the controller was healthy and paused with valid SCD41,
+VEML7700 and SHT4x readings. Equipment revision remained 12.
+
+A temporary 0–10 V fan rule on the paused board accepted named air VPD
+from the SHT4x on channel 3 at 1.466787 kPa. The API marked the source as
+in use and reported 0% applied. The temporary rule and sensor were removed
+and the original assignments restored. Equipment revision advanced to 14.
+Both PWM setpoints and all five auxiliary setpoints were zero throughout.
+
+The host test separately checks 3.6 V and 2.5 V reported setpoints for a
+drying-potential rule with valid and stale input respectively, followed by
+0 V in Pause. The browser test covers saving and reopening a named VPD
+rule. Actual output voltage and fan behavior under load remain open.
+
+
+## Virtual sensor input locks checkpoint — 30 November 2026
+
+Installed `founder-dev.20261130.54` via ArduinoOTA. Application SHA-256:
+`23f5c8ec0a1929fcd2e4786f918c614346fa160388e1dbb17b9b55383cfa28b3`.
+The controller booted healthy and paused with three valid sensor sources
+and the OLED detected.
+
+On the paused board a temporary standard-pressure drying-potential rule
+locked the comparison reference and drying-pressure settings in the API.
+The margin, leaf VPD and CO₂ settings stayed editable. Both fan setpoints
+and all five auxiliary setpoints stayed at zero. The original fan
+configuration was restored and the two temporary sensor definitions were
+removed. Equipment revision advanced from 10 to 12. A browser test with
+mocked API responses covers the matching editor controls.
+
+
+## Differential climate PWM rules checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.53` via ArduinoOTA.
+Application SHA-256:
+`ba26496cf1533e5d88cd1ef21727f60789c3c3f30bbd5a1a315f8b01f172d169`.
+After reboot the controller reported healthy and paused at equipment
+revision 10 with all five auxiliary output setpoints at zero. The SCD41,
+VEML7700 and SHT4x were valid. Host and browser tests cover temperature
+and humidity differences and both drying-potential pressure modes,
+signed targets, stale fallback and input protection. Physical validation
+under PWM load remains open.
+
+A paused live check compared SHT4x temperature and humidity on channel 3
+with an SCD41 reference on channel 1. The status API reported valid values
+of -1.375219 K, +7.869305 percentage points and +0.775720 g/kg of estimated
+drying potential at standard pressure. Both temporary definitions were
+removed. Equipment revision 10 and Pause were preserved, and the check
+left all five auxiliary setpoints at zero. Measured-pressure operation
+and PWM output under load remain open.
+
+
+The .52 soak was interrupted by the OTA before its 24-hour target.
+The interim log contained nine samples and one request error at the
+nine-minute mark. It contained no unhealthy samples or uptime
+discontinuities, with at least three valid sensors per successful sample.
+
+
+## VEML7700 configuration readback checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.52` via ArduinoOTA.
+Application SHA-256:
+`959eb7bb0194282181a09660574ccbaf5bef4d793c181f833bb0794c26690041`.
+At eight seconds uptime, the controller was healthy and paused at equipment
+revision 10 with all five auxiliary output setpoints at zero. All three
+sensors reported valid measurements. The VEML7700 configuration readback
+succeeded and the sensor reported 46.541 lx on channel 2. The peak sensor
+stage took 5,706 µs. Lux accuracy against a reference meter remains open.
+
+
+## VEML7700 startup timing checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.51` for `grova_founder_s3` via
+ArduinoOTA. Application SHA-256:
+`034da3f1632467a29792540513f200383a2320d7034ba0c760a6d9f8b95387c5`.
+After reboot, the controller remained paused at equipment revision 10, with
+all five auxiliary output setpoints at zero and three valid physical sensors.
+
+At eight seconds uptime, the sensor stage peak was 5,712 µs. The .50 boot
+check had reported 114,537 µs. The VEML7700 on channel 2 returned fresh
+0 lx readings, consistent with the lighting confirmed at the test bench.
+A measured response under nonzero illumination remains open.
+
+Subsequent host tests verify startup configuration readback, rejection
+when the shutdown bit remains set, and recovery after a correct readback.
+This additional check has not yet been exercised on the installed binary.
+
+
+## Deferred SHT4x responses checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.50` via ArduinoOTA.
+Application SHA-256:
+`4c3c8a6197158d554d844b92de826f3db2fcd9c5ec334e208a096be0a920c4e8`.
+The board remained paused at equipment revision 10 with five zero auxiliary
+output setpoints. The SCD41, VEML7700 and SHT4x all reported valid values.
+
+Six subsequent status reads over about ten seconds found four distinct
+SHT4x temperature sample timestamps on channel 3. The observed successive
+sample intervals were 3,015, 3,078 and 3,015 ms. The sensor stage peaked
+at 114,537 µs, so the approximately 115 ms peak persists after this change.
+Host tests verify that SHT4x commands release the mux channel and responses
+are read on the same channel after the minimum wait. Multi-sensor validation
+on physical hardware remains open.
+
+
+## OLED changed-column updates checkpoint — 30 November 2026
+
+Installed `founder-dev.20261130.49` via ArduinoOTA. Application SHA-256:
+`139ee7429eaade687aaf65f88663060490e8d22a33bd6aecc2deb1ee110aca53`.
+The board remained paused at equipment revision 10, and all five auxiliary
+output setpoints remained zero through the reboot.
+
+The status captured at 17 seconds uptime reported healthy and OLED ready
+with SH1107 rotation 2 and offset 96. The display and input peak was
+89,828 µs and the longest loop was 131,353 µs. These are short since-boot
+observations. The host transport test checks one-byte updates at nonzero
+column addresses, unchanged-frame suppression and full replay after a
+transfer failure. A visual check on the physical panel remains open.
+
+
+## Deferred OLED power-on checkpoint — 30 November 2026
+
+Installed `founder-dev.20261130.48` via ArduinoOTA. Application SHA-256:
+`05e7e47362b7e1ffddbef6f2bdf98738eb9079eded29c63176191dc19f67e765`.
+After reboot the paused controller reported a healthy status and a ready
+OLED. Equipment revision was 10 and all five auxiliary output setpoints
+were zero.
+
+At about 55 seconds uptime, a local HTTP request reapplied the existing
+OLED rotation and offset. The SH1107 was ready again on the status read
+after a 350 ms wait. Rotation 2, offset 96, Pause and equipment revision
+were preserved, with no observed reboot. The since-boot display and input
+peak was 107,499 µs before the request and 108,271 µs afterwards. The
+stage includes both input and display work. This check confirms availability
+after reconfiguration. Isolated reconfiguration latency, physical hot-plug
+and visual verification remain open.
+
+
+## OLED transfer batching checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.47` via ArduinoOTA.
+Application SHA-256:
+`e962a8ba7915b546a007d5151848eab2bd2142c0bb357714e97144ff3d58b215`.
+After reboot the API reported healthy with the OLED detected, Pause active,
+equipment revision 10 and zero setpoints on all five auxiliary outputs.
+
+The 30-second status recording completed with seven samples, three valid
+physical sensors and no errors or uptime discontinuities. Since-boot peaks
+were 157,247 µs for the whole loop and 107,765 µs for display and input,
+versus 162,245 µs and 119,711 µs respectively on .45. These are observed
+maxima from separate boots. The display stage includes initialization,
+which still contains a synchronous 100 ms wait before turning the OLED on.
+The host transfer test checks that a full SH1107 frame uses 16 data
+transactions and a changed page uses one. Visual verification remains open.
+
+
+## System timing diagnostics checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.46` via ArduinoOTA.
+Application SHA-256:
+`e91a31e49ec3e6d0953f1164833a02bf2206bd7d9414e99e9247479671ed50d2`.
+After reboot the controller reported healthy and paused at equipment
+revision 10, with all five auxiliary output setpoints at zero. All ten
+browser suites passed against the production HTML and mocked responses.
+A subsequent live, GET-only browser check found the highest-stage row in
+System and downloaded a diagnostic report with all eight stage peaks.
+The live check recorded no JavaScript errors or write requests.
+
+On the preceding .45 build, a 30-second read-only recording at five-second
+intervals finished with seven samples, no request errors, no unhealthy
+samples and no uptime discontinuities. Three physical sensors remained
+valid. The diagnostic report preserved all eight per-stage maxima seen in
+the sampled API responses. The 24-hour run remains open.
+
+
+## Per-stage loop timing checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.45` via ArduinoOTA.
+Application SHA-256:
+`a445331bf9790749a43c6bda8cc27da317c1bd4e5837a031ceb3be5bda068d21`.
+The board remained paused at equipment revision 10, with all five auxiliary
+output setpoints at zero.
+
+At 42 seconds uptime, the longest completed loop was 162,245 µs. The
+independent stage peaks were 119,711 µs for display and input, 114,414 µs
+for sensors, 67,832 µs for the web server and 276 µs for USB serial.
+The 239,737 µs combined web and serial peak recorded on .39 did not recur
+within this brief observation. A longer comparison under matched conditions
+and hardware cutoff latency under load remain open.
+
+
+## CO₂ difference PWM rule checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.44` for `grova_founder_s3` via
+ArduinoOTA. Application SHA-256:
+`b73b926389dfe4cce957004d124482c46e2ece6f3dd8347e4799016e39471869`.
+PlatformIO reported 119,776 bytes of static RAM and 1,257,513 application bytes.
+
+After reboot the API confirmed healthy, OTA ready and OLED present. Pause
+persisted, equipment revision remained 10 and the five auxiliary output
+setpoints remained zero. Host and browser tests cover the signed CO₂ target,
+persisted source, stale fallback and protection against rebinding through
+edits or backup restore. Validation with two physical CO₂ sensors and
+a suitable PWM load is pending.
+
+
+## OLED vapor pressure checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.43` for `grova_founder_s3` via
+ArduinoOTA. Application SHA-256:
+`9457b85aecd55ede9017474e266333a3f7115f0fb0b8ec2c5e6857b04aff67cb`.
+The application uses 1,257,117 bytes and static RAM remains at 119,776 bytes.
+
+The status API confirmed the new version, healthy status, OLED detection
+and OTA readiness. Pause persisted, all five auxiliary outputs reported
+zero setpoints and equipment revision remained 10. The host integration
+test matches both OLED vapor pressure values to the status API for the
+same virtual sensor. The physical display still needs a visual check.
+
+
+## OLED leaf VPD and dew point margin checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.42` for `grova_founder_s3` via
+ArduinoOTA. Application SHA-256:
+`dd4440871789acb58044643174e63d1b78f594f53a255ca12a05165c938d2f1f`.
+PlatformIO reported 119,776 bytes of static RAM and 1,256,829 application
+bytes (19.2% of the app partition).
+
+After reboot, the status API reported healthy, OLED present and OTA ready.
+Pause persisted. Equipment revision remained 10 and all five auxiliary
+output setpoints were zero. Host OLED tests cover navigating to the named
+sensor detail page, its estimated leaf VPD marker and a negative dew point
+margin. Visual verification on the physical panel remains pending.
+
+
+## Leaf VPD PWM rules build and OTA checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.41` for `grova_founder_s3` via
+ArduinoOTA from the local worktree. Application SHA-256:
+`c1850e89ad04573a9ebdeec7512f9abe1b136e5d8b6328a1e059d6e9f6b78937`.
+PlatformIO reported 119,776 bytes of static RAM and 1,256,213 application
+bytes (19.2% of the app partition).
+
+After reboot the status API confirmed the new version, healthy status,
+OTA readiness, persistent Pause, equipment revision 10 and zero setpoints
+on all five auxiliary outputs. Host tests confirmed stale measured leaf VPD
+fallback, estimated leaf VPD demand and protection of configured inputs.
+The automation browser test confirmed the separate signal choices and saved
+targets. No PWM load was exercised during OTA acceptance.
+
+
+## Virtual climate build and OTA checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.40` for `grova_founder_s3` over
+ArduinoOTA from the local worktree based on `4fa7c7a`.
+Application SHA-256: `bcb99249f38868f8a9f5cb9c8072b135caad5ad807c37d4aa6c02b14d06f671b`.
+PlatformIO reported 119,776 bytes of static RAM and a 1,255,705-byte
+application (19.2% of the app partition).
+
+After reboot, the status API confirmed the new version, healthy status,
+OTA readiness, three valid physical sensors, persistent Pause, equipment
+revision 10 and zero setpoints for all five outputs. No named virtual
+sensor was configured on the board. Virtual PWM behavior remains covered by
+host tests and requires a separate board test under a suitable load.
+
+A read-only live check of the automatic preview on .40 selected temperature
+and humidity from the same SHT4x on multiplexer channel 3. With Pause active,
+the API reported OK quality. The reported VPD matched saturation pressure
+minus vapor pressure within 0.001 kPa. The pressure ratio reproduced the
+physical relative humidity within 0.001 percentage points.
+
+The preceding .39 run was interrupted for this OTA. The interim report
+captured 310 samples over 5 h 9 min with zero request errors, unhealthy
+samples or uptime discontinuities. Minimum sampled free heap was 196,716
+bytes. The 24-hour run remains open.
+
+
+## OLED page caching checkpoint — 30 November 2026
+
+Installed `founder-dev.20261130.39` via ArduinoOTA. At 18 seconds uptime,
+the status API detected the SH1107 at rotation 2 and offset 96, and the three
+previously detected sensors had valid signals. Pause and equipment revision
+were preserved and all five output setpoints reported zero. The longest
+recorded loop was 162237 µs, of which 114414 µs occurred in the sensor stage.
+The previous build reported 310291 µs after 249 seconds uptime. The observation
+windows differ. The host test confirmed unchanged-page suppression, a 64-byte
+single-page transfer, and a full 1024-byte repaint after a bus error.
+Physical pixel inspection and logic-analyzer measurements remain open.
+
+At 63 seconds uptime, a four-client LAN probe completed 48 read requests
+covering status, raw history, a daily series and a monthly series. Response
+medians were 93–94 ms and the longest response was 145 ms. The recorded
+main-loop maximum stayed at 162237 µs, and free internal heap moved from
+196744 to 196804 bytes. The board stayed healthy and paused with zero
+output setpoints. This brief run used partially populated buffers.
+
+Installed application SHA-256
+`2e97925fedd8744c75579d01a98a595574b0c995d0b319582bad70296ad212e4`.
+
+## Deferred VEML7700 integration checkpoint — 30 November 2026
+
+Installed `founder-dev.20261130.38` via ArduinoOTA on the paused test board.
+VEML7700 on channel 2 returned a valid 0.0 lx at the 18-second check.
+The longest completed loop was 157952 µs, with 119598 µs in
+`display_input`. Before updating, .37 reported a 437422 µs maximum,
+including 316125 µs in the sensor stage, after 11878 seconds uptime.
+Observation windows differed. Illuminated lux accuracy, repeated starts and
+soak measurements remain open. The controller was healthy and paused,
+with equipment revision unchanged and five zero output setpoints.
+
+Installed application SHA-256
+`a237fae9c61c98ffcff26aec8d672f6a8db9039da3394e30a608157020acbc06`.
+
+## Separate sensor and clock timing checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.37` via ArduinoOTA. At 15 seconds uptime,
+the longest completed loop was 437422 µs. The standalone `sensors` stage
+accounted for 316125 µs. The controller stayed healthy and paused with
+revision 10, the mux detected and all five output setpoints at zero.
+The trace identifies the sensor stage. Per-driver attribution remains open.
+
+Installed application SHA-256
+`31ff34425f443f958c26f42df25b542f78aef11abb62c0d2f0bfdd171d5cfb2a`.
+
+## Staggered I²C root discovery checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.36` via ArduinoOTA. At 13 seconds uptime,
+the SCD41, VEML7700 and SHT4x all reported valid signals. Equipment revision
+was preserved and the controller remained healthy and paused with five
+zero output setpoints. The observed peak was 439300 µs, including 316886 µs
+in `sensors_clock`. Before the update, .35 reported 437419 and 316139 µs
+respectively. This run did not demonstrate a reduction in the overall peak.
+Host tests confirmed that each loop probes at most one root sensor address
+during discovery.
+
+Installed application SHA-256
+`09a684a0ef3f463acf9ec1042d50fc412d5cffbbc2305eaa92e3a95b28cf549f`.
+
+## Deferred SCD41 startup checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.35` via ArduinoOTA on the paused controller.
+The SCD41 at `ch1/0x62` provided a valid 525 ppm CO₂ reading at the 11-second
+check. The recorded main-loop maximum was 437419 µs, of which the
+`sensors_clock` section accounted for 316139 µs. The earlier .34 maximum
+was 1127418 µs, including 1005685 µs in that section. These are observed
+maxima from separate boots and observation windows. Soak and worst-case
+stress measurements remain open. The controller stayed healthy and paused,
+with equipment revision preserved and all five output setpoints at zero.
+
+Installed application SHA-256
+`dd1c5bc56ce6c9daa688af2d2f404b8951e6755b90447a5b8716795226363995`.
+
+## Main-loop section timing checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.34` via ArduinoOTA. On the paused controller
+at equipment revision 10, the longest completed loop recorded before the
+30-request LAN probe was 1127418 µs; `sensors_clock` accounted for 1005685 µs
+of that loop. The maximum was unchanged by these requests. The probe
+confirmed consistent attribution and healthy paused operation. It did not
+reproduce the 2.17 s peak from the previous firmware or distinguish sensor
+work from clock work within the measured section.
+
+Installed application SHA-256
+`a074be6408134424f3389ddc16a5c63100cbeae2d0306dcfdbf8f4fa9c745138`.
+
+## Main-loop timing checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.33` via ArduinoOTA. The controller was
+healthy and paused with equipment revision 10 and zero output setpoints
+after update. In 30 sequential LAN status requests, reported last-loop
+times ranged from 3346 to 165085 microseconds. The recorded maximum
+increased from 1172851 to 2169857 microseconds during the probe. This
+measures total completed loop time. The responsible subsystem and the
+independent output cutoff latency were not measured in this run.
+
+Installed application SHA-256
+`67f9b9264b0b6936fd96990569528e975b74d0d78773252ad17a9d5f8ed05184`.
+
+## I²C root-bus checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.32` via ArduinoOTA. The controller reported
+the OLED and multiplexer present. VEML7700 on channel 2 and SHT4x on channel 3
+returned valid signals. At the post-update check the clock source was NTP.
+The controller remained healthy and paused at revision 10, with five zero
+output setpoints. The host suite verifies transaction counts. Electrical
+bus-lock recovery and logic-analyzer measurements remain open.
+
+Installed application SHA-256
+`46e43da3eace3006d27626d22b261d53074daea09f4cb91ba5129ce356af1beb`.
+
+## I²C multiplexer isolation checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.31` via ArduinoOTA on the paused controller.
+The mux reported available and the clock synchronized from the RTC.
+The VEML7700 on channel 2 and SHT4x on channel 3 delivered valid signals.
+The controller remained healthy and paused at equipment revision 10, with
+zero on all five output setpoints.
+
+The ESP32-S3 build and host suite passed. The host tests injected failed
+mux selection and deselection, verified refusal to use a potentially
+connected root bus, and restored service after a successful refresh.
+An electrical bus lock and recovery are still open on the physical board.
+
+A subsequent host test counted one mux write for a root-bus scope and two
+for a downstream scope, confirming that the redundant root-bus deselect
+was removed while downstream isolation still clears the channel.
+
+Installed application SHA-256
+`cf2168cf4df8e5238b7f750e797d20b24fe3464dc5fe8d117eed8196d378278a`.
+
+## Schedule fault recovery checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.30` via ArduinoOTA on the paused controller.
+The regular software restart preserved Pause and equipment revision 10.
+The controller reported healthy operation, five zero output setpoints and
+neither a pending schedule resume nor a resume error.
+
+The ESP32-S3 build and full host suite passed. Host cases covered brownout
+with durable Pause, a watchdog reset with a failed Pause write and successful
+operation-record revocation, and a subsequent ordinary reboot. The board
+check covered an ordinary restart. Actual fault resets and simultaneous
+storage failures still require controlled hardware validation.
+
+Installed application SHA-256
+`9d0897fd6dafbd61cb169ac3700715410ad1d81b466beac394624015e6684bc7`.
+
+## Configuration readiness checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.29` via ArduinoOTA. The paused controller
+reported healthy operation, equipment revision 10 and zero on all five
+output setpoints. Application, equipment, pause, clock, fan and Wi-Fi
+configuration all reported ready. The live Edge download matched the six
+status booleans exactly, omitted controller ID and IP, and the System view
+displayed no configuration warning. Only same-origin read requests were
+allowed during the browser probe.
+
+Host tests exercised distinct application storage and output driver failures.
+The browser test exercised failed subsystem labels and discarded an extra
+private field. Fault injection on the physical controller remains open.
+
+Installed application SHA-256
+`4294fac97a1350d4c5ee089f41e9bb93e9b2e59f5104391686b8de73047f5857`.
+
+## Diagnostic export checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.28` via ArduinoOTA. A live Edge session opened
+System, expanded the diagnostics panel and downloaded the version 1 report.
+Its 26 fields included 17 s uptime, 198976 bytes free internal heap and a
+largest free block of 188404 bytes. The report omitted the controller ID, IP,
+MQTT configuration, equipment, sensor data and event payloads. The browser
+allowed only same-origin GET requests. The controller remained healthy and
+paused at revision 10, with all five output setpoints at zero.
+
+Installed application SHA-256
+`dbb10db68a2174b837172bfab82c9e9277d91939b6f29d9223b5877aa47561a3`.
+
+## Boot event checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.27` via ArduinoOTA on the paused test controller.
+The status API and the first event (`BOOT`, sequence 1) both reported
+`SOFTWARE`. The event was recorded 739 ms after boot. The controller remained
+healthy and paused, equipment revision stayed at 10 and all five output
+setpoints reported zero.
+
+The S3 build passed. The event and history browser checks verified the
+localized label and JSON export with test data. Hardware classification of
+brownout, watchdog and panic resets remains open.
+
+Installed application SHA-256
+`77b95e7d60be5f593e03808ddc8ebc6fc438b0d6fa1c71f1296d75c08e10bfcc`.
+
+## Reset and heap diagnostics checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.26` via ArduinoOTA on the paused test controller.
+The status API reported `SOFTWARE` after restart, 199964 bytes of free internal
+heap and a low-water mark of 188176 bytes. The running controller served the
+new System entries. It reported healthy operation, Pause enabled, equipment
+revision 10 and zero on all five output setpoints.
+
+The ESP32-S3 build, host and browser suites passed. The browser regression
+covered heap formatting and the Brownout label with mocked status data.
+Physical brownout, panic and watchdog reset classification remain open.
+
+Installed application SHA-256
+`bcf6b9841540b2ee4ffe8fc90032a85619cb1f56e2933ea7cc519bae981cf916`.
+
+## CSV and history coverage checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.25` via ArduinoOTA on the paused test controller.
+The live page served the CSV control. Live daily, weekly and monthly API
+responses included the expected and required sample counts (720/360,
+2880/1440 and 20160/10080 respectively) and returned null statistics during
+startup. The controller reported healthy operation, equipment revision 10
+and Pause enabled, with all five output setpoints at zero.
+
+The S3 build, host suite and ten browser suites passed. The browser test
+verified the generated CSV contents using a mocked controller response.
+A live Edge session downloaded the daily CSV for `SCD41@ch1/0x62` temperature.
+The header and the one data row with two valid readings matched all seven
+fields from the exact API response used by the page. The browser probe
+allowed only same-origin GET requests. Completed-window coverage remains
+open for hardware validation.
+
+Installed application SHA-256
+`a55d3a5b3ad1baf2b1a8601e89047a2f0ad5100e7f1bdcbc1731d1796f1fb0fc`.
+
+## History window summary checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.24` via ArduinoOTA on the paused test controller.
+The running firmware served the updated history page and returned the expected
+6 h, 24 h and 168 h windows with 72, 48 and 168 required buckets respectively.
+Immediately after reboot, each window reported zero completed buckets and null
+minimum, maximum and mean. The five output setpoints remained zero. The
+controller reported healthy operation, Pause enabled and equipment revision 10.
+
+The ESP32-S3 build, full host suite and ten browser suites passed. Completed
+windows and weighting were verified in the host tests. The hardware check
+covered startup responses and delivery of the UI. Completed windows on the
+physical board remain open.
+
+Installed application SHA-256
+`14ce426fc749f8741850758acc50ae8e6f51e1322a6b21fd27c3665e77fc656a`.
+
+## Monthly history checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.23` via ArduinoOTA on the paused test controller.
+The daily, weekly and monthly endpoints all reported availability. The monthly
+endpoint reported 720 one-hour intervals and up to 64 series. Its first bucket
+for `SCD41@ch1/0x62` had one valid reading out of two captures. The raw history
+contained one missing reading and 24.65 °C, matching the bucket minimum,
+maximum and mean of 24.65 °C.
+
+The controller was healthy after restart. Pause remained enabled, equipment
+revision stayed at 10, and all five output setpoints reported zero. PlatformIO,
+the host suite and all ten browser suites passed. The host tests cover the
+monthly API contract and missing readings. A simulated 721-hour run exercises
+rollover and parses the production JSON response, verifying all 720 retained
+buckets in chronological order. The recorder test fills all 64 series slots,
+checks the omission count and retained values when a new series arrives, and
+verifies that an expired slot can be reused.
+A LAN probe issued 40 sequential requests for one series with one hourly
+bucket and 15 catalog entries. Response times were 15–142 ms with a 23 ms lower
+median. Free heap was 198044 bytes before and 198036 after. Uptime advanced and
+the controller stayed healthy and paused with zero on all five output
+setpoints.
+
+A separate four-client LAN probe mixed 60 monthly-series requests with 20
+status requests while the monthly series contained one hourly bucket.
+All completed: monthly 66–212 ms (lower median 90 ms), status 84–209 ms
+(lower median 91 ms). Status checks reported healthy, paused operation
+and all five output setpoints at zero. Uptime advanced from 164 to 166 s
+and free heap moved from 198044 to 198084 bytes.
+Thirty-day hardware retention and concurrent requests against full monthly
+buffers remain open.
+
+Installed application SHA-256
+`540c05ef4e74462ddc6bf5896e1670a4ee655e0b213164d9558336b2bc2cb5e1`.
+
+## Weekly history checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.22` via ArduinoOTA on the paused test controller.
+Both aggregate tiers answered from PSRAM after restart. The initial half-hour
+bucket for `SHT4x@ch3/0x44` contained 2 valid readings
+from 3 captures. Its mean was 22.753 °C,
+with minimum 22.704 °C and maximum 22.802 °C.
+The retained 30-second readings independently confirmed these values.
+
+Equipment, display and virtual sensor configuration were preserved. The S3
+build, complete host suite and all ten browser suites passed. The weekly
+retention and missing-data paths passed simulated rollover. Seven-day
+hardware retention and max-series performance remain open.
+
+Installed application SHA-256
+`d778a28a4c599ee9fb18e04822b1a02f0ce5328cc189085fb738f17be7fad759`.
+
+## Daily history checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.21` via ArduinoOTA on the paused test controller.
+The daily tier was available on the device with 8385815 bytes
+of PSRAM. The first five-minute bucket for `SHT4x@ch3/0x44` contained
+2 valid readings from 3 captures, with a mean of
+22.523 °C, minimum 22.517 °C and maximum 22.530 °C.
+The existing raw history independently confirmed the bucket values.
+
+Equipment, display and named-sensor configuration were preserved. The S3
+build, complete host suite and ten browser suites passed. Ring rollover,
+missing buckets and uptime wrap were tested in software. The real board test
+covered initial allocation and capture. A full 24-hour soak and maximum
+traffic/series benchmark remain open.
+
+Installed application SHA-256
+`27292ed9bb54046d6fbaf1bc2bf49a4085edd346ee883ce7cda2eef6f3a96dae`.
+
+## History rate checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.20` via ArduinoOTA on the paused controller.
+The one-minute window for `SHT4x@ch3/0x44` had two valid captures
+30.001 seconds apart. It returned a signed change of
+-0.0294 °C and a rate of -0.0587 °C/min.
+Both the rate and the distribution statistics were checked against the
+retained raw history. The one-hour request expected 120 points and was
+still warming up. A full one-hour window passed the host test.
+
+Equipment, display and named-sensor settings were preserved and all output
+commands stayed at zero. The S3 build, controller host tests and all ten
+browser suites passed.
+
+Installed application SHA-256
+`14e02df00099704b54c72d32e4323668e8d99295b05df5c5aef6d99d61144c2e`.
+
+## History distribution development build — 29 November 2026
+
+`founder-dev.20261129.19` passed the ESP32-S3 build, controller host suite
+and all ten browser suites. Host cases covered odd and even sample counts,
+a large baseline with a single outlier, missing points, and null statistics
+when the window was incomplete. The browser displays the median and
+population standard deviation in the series unit. This development build was
+tested locally.
+
+## History target range checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.18` via ArduinoOTA on the paused controller.
+The five-minute target-window summary used real measurements from
+`SHT4x@ch3/0x44`. It reported 30.003 seconds inside 0–60 °C
+and zero outside. Evaluating the same samples against 100–101 °C reported
+zero inside and 30.003 seconds outside. Both results reported
+269.997 seconds as unobserved after the restart. The observed
+duration matched the timestamps of the adjacent valid raw captures.
+
+The controller remained paused with all output commands at zero. Equipment,
+display and named-sensor settings were preserved. The S3 build, controller
+host tests and all ten browser suites passed. Crossings, long gaps and
+clock wrap were exercised with controlled host samples.
+
+Installed application SHA-256
+`bd0012da40b23b482f3f92521dce0deb6e617ce93313a312ed83ed7b58156c9e`.
+
+## History summary checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.17` via ArduinoOTA on the paused test controller.
+The history summary for `SHT4x@ch3/0x44` was unavailable during warmup
+(1 of 11 expected readings). The five-minute window
+then reported 10 of 11 expected readings.
+
+| Statistic | Temperature |
+| --- | --- |
+| Mean | 22.282 °C |
+| Minimum | 22.255 °C |
+| Maximum | 22.306 °C |
+| Change | +0.027 °C |
+
+A separate calculation from the same retained HTTP history confirmed each
+statistic within 0.003 °C. The 15-minute window was still warming up.
+The controller remained paused with zero output commands and preserved
+equipment, display and virtual-sensor settings.
+
+The S3 build, controller host suite and all ten browser suites passed.
+The shorter live verification did not cover a mature 15- or 30-minute
+window or time-in-range reporting.
+
+Installed application SHA-256
+`a79607aec57ad12d66b5d3b5a9da2026fda7dcc5d1ce320954ac88e549100a74`.
+
+## OLED climate navigation checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.16` via ArduinoOTA on the paused test controller.
+The controller detected the SH1107 OLED after restart and kept
+rotation 2 along with its existing display and equipment settings.
+The four climate quantities were valid for a temporary named sensor using
+`SHT4x@ch3/0x44`. The temporary definition was removed. The controller
+remained paused with output commands at zero.
+
+The S3 build, controller host suite and all ten browser suites passed.
+Host OLED checks covered 64×128 and 128×64 rendering, turning through
+the Climate pages, labels and units, missing values and removal of a named
+source. Readability on the physical OLED and encoder operation were outside
+the remote check.
+
+Installed application SHA-256
+`12de9cd716c3e952d345723a5fd64cb8ff6e0cda1dccdf978a55d479abed31d9`.
+
+## Named climate MQTT development build — 29 November 2026
+
+`founder-dev.20261129.15` passed the S3 build, controller host suite and
+all ten browser suites. The host test generated the compact snapshot with
+eight named sensors and optional signals, checked it against the HTTP
+signal arrays and verified the 16 KiB cap, deletion and unhealthy settings.
+A simulated transport test checked the topic, non-retained publish,
+ten-second cadence and reconnect. The test controller had no configured
+MQTT broker when this transport test was recorded. Live broker
+delivery and interoperability remain open.
+
+## Named climate PWM rules development build — 29 November 2026
+
+`founder-dev.20261129.14` passed the S3 build, controller host suite and all
+ten browser suites. The host integration path saved a PWM rule for each new
+quantity and verified the measured value, unit, proportional demand, blocked
+deletion, target bounds and rejection of a physical binding for a named-only
+quantity. When the physical temperature sample reached ten seconds of age,
+the simulated fan request returned to the configured 25% fallback. A fresh
+sample restored proportional control. Browser checks covered selecting both
+quantities and clearing an old target when the quantity changed.
+
+This build was tested locally. A PWM fan and tachometer
+under real load were outside this software test.
+
+## Named climate signal development build — 29 November 2026
+
+`founder-dev.20261129.13` passed the local S3 build, controller host suite
+and all ten browser suites. The status API and history share quantity IDs
+and units. The host suite checked the estimated and measured-pressure
+variants, equality with the established flat status value, the sample
+timestamp and age, a stale pressure value with usable temperature, and
+existing named air VPD rule behavior. The browser suite verified that the
+new signal records drive the displayed value and stale indication.
+
+This development build was tested locally.
+
+## Ventilation drying potential checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.12` via ArduinoOTA on the paused controller.
+The standard-pressure ventilation estimate used two real temperature and
+humidity pairs. The sensors were compared as test inputs without designating
+them as indoor and outdoor installations.
+
+| Role | Source | Temperature | Relative humidity |
+| --- | --- | --- | --- |
+| Local | `SHT4x@ch3/0x44` | 23.099 °C | 41.042% |
+| Reference | `SCD41@ch1/0x62` | 24.578 °C | 32.274% |
+
+The firmware returned +1.020 g/kg with 1013.25 hPa assumed. A separate
+calculation from the reported inputs gave +1.020 g/kg. The history
+API recorded the estimated series and the backup used version 6.
+The temporary definitions were removed. Equipment and display settings
+were preserved and the controller remained paused with all output commands
+zero. The existing virtual-sensor configuration revision survived OTA.
+
+The S3 build, all controller host tests and all ten browser suites passed.
+The measured-pressure mode and missing pressure behavior were verified in
+software. No pressure sensor was detected on this test board, so a live
+measured-pressure comparison remains open.
+
+Installed application SHA-256
+`f77d9cbd31a671c025893d423184c950197b807021afcaca6ab6760e1b452908`.
+
+## CO₂ comparison development build — 29 November 2026
+
+`founder-dev.20261129.11` passed the local S3 build, controller host tests and
+all ten browser suites. The host scenario supplied 535 and 720 ppm from two
+simulated sources at the same address on different multiplexer channels.
+It verified −185 ppm, time alignment, stale and disconnected input handling,
+post-recovery values, RAM history gaps, format-5 backup restore and migration
+of the previous stored layout. Browser checks covered source availability,
+distinct CO₂ selections, display in ppm and removing the pair.
+
+The paused test controller reports one physical CO₂ source, SCD41 on mux
+channel 1 during this checkpoint. The live comparison with two physical
+CO₂ sensors remains open.
+
+## Climate comparison checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.10` via ArduinoOTA on the paused test controller.
+Compared `SHT4x@ch3/0x44` against `SCD41@ch1/0x62` using two
+named climate sensors. Checked the subtraction against both physical
+input values and confirmed both history series:
+
+| Quantity | Local | Reference | Difference |
+| --- | --- | --- | --- |
+| Temperature | 22.922 °C | 24.538 °C | -1.616 K |
+| Relative humidity | 41.217% | 32.290% | +8.922 percentage points |
+
+The virtual sensor export reported version 4. The test
+definitions were removed and equipment and display settings were preserved.
+The controller stayed paused with output commands at zero. The S3 build,
+Controller host tests and all ten browser suites passed. The live comparison
+checks the data path using two real sensors and uses their reported values
+as inputs.
+
+Installed application SHA-256
+`ce58867004acac82c07c6d1278472c0241edbabb51d0c275d81267e767a93b70`.
+
+## Wet-bulb estimate checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.9` via ArduinoOTA on the paused ESP32-S3 test
+controller. The live input from `SHT4x@ch3/0x44` supplied
+22.82 °C and 41.31% RH.
+The firmware reported an estimated wet-bulb temperature of
+14.82 °C. The result matched an independent
+calculation within 0.15 °C, and the named sensor history contained the
+expected estimated-temperature series. An independent wet-bulb instrument
+was not used.
+
+The test entry was removed. The equipment and display configuration survived
+the update. The controller stayed paused with output commands at zero. The
+versioned S3 build, controller host tests and all ten browser suites passed.
+
+Installed application SHA-256
+`5bce4fbb749af3ebbe7a04d990464422c40c2b9e3c5b488f646d1cd9073284ce`.
+
+## Leaf VPD checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.8` via ArduinoOTA on the paused ESP32-S3 test
+controller. Using the same live temperature source for the measured-input
+mode and the air reference produced 1.612 kPa
+in the measured-input path. Using a −2 K offset produced
+1.296 kPa in the estimated path. The history
+API contained two distinct source quantities, and the scoped backup used
+version 3. This exercise verified the two data paths using the existing air
+sensor. Independent leaf temperature instrumentation remains open.
+
+Both test entries were removed. The prior display and equipment configuration
+survived the update, and output commands remained zero. The S3 build, controller
+host suite and all ten browser suites passed.
+
+Installed application SHA-256
+`294f89a59e3ce629e896a895b5d699da0128e739dea94083ceaadb5fb98e20e3`.
+
+## Dew point margin checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.7` via ArduinoOTA on the paused ESP32-S3 test
+controller. A temporary named sensor consumed the calculated dew point of
+another named entry. The real temperature input from `SHT4x@ch3/0x44`
+produced 13.89 K in status and a Kelvin series in
+the history API. The scoped backup reported version 2 and included the dependency.
+Both temporary entries were removed. Virtual settings revision, display and
+equipment configuration survived the update, and output commands remained zero.
+
+The S3 build, controller host tests and all ten browser suites passed.
+Host tests covered cycles, depth, input quantity, stale or misaligned samples,
+older storage records and backup restore. The board check used the existing
+air sensor as the physical temperature input. An independently instrumented
+surface and dependency load testing remain open.
+
+Installed application SHA-256
+`ab30ba9caf310110db65852f5420994c9f21ce08b8b53fc27c698b05d411502c`.
+
+## Virtual sensor recovery checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.6` via ArduinoOTA on the paused ESP32-S3 test
+controller. The prior virtual settings revision 8
+survived the update. A temporary named sensor was exported, removed, restored
+with the same identity and inputs, then removed again. Equipment configuration
+matched the pre-update snapshot, and all output and fan demands stayed at zero.
+
+The versioned S3 build, controller host suite and all ten browser suites
+passed. Host checks cover migration with existing definitions, simulated erase
+without rebinding, guarded restore and failed writes. Full flash erase and
+physical fan actuation were not performed on the board.
+
+Installed application SHA-256
+`f47ce64701f91e848e6c5243729121c8d0ef1b6248d6b7c5a35ad074a7e38060`.
+
+## Named history and rule checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.5` via ArduinoOTA on the paused ESP32-S3 test
+controller. A temporary named virtual sensor based on `SHT4x@ch3/0x44`
+produced air VPD, dew point and absolute humidity in the RAM history API.
+Renaming preserved the source key. The test entry was removed and equipment
+configuration matched the pre-update snapshot. Output and fan demands stayed
+at zero throughout the board check.
+
+The S3 build, controller host suite and all ten browser suites passed.
+Host checks cover the fan rule, foreign-key rejection, stale-input fallback,
+recovery, data gaps and protection of referenced definitions. Physical fan
+operation remains open. No fan rule was changed during this OTA check.
+
+Installed application SHA-256
+`3d833cc57c035d9726f2c7d3773d7675ed2e63e3c748923551ee499894698696`.
+
+## Named virtual sensor checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.4` via ArduinoOTA on the paused ESP32-S3 test
+controller. Two temporary named virtual climate sensors reported valid air
+VPD using the physical SCD41 and SHT4x inputs on separate ports. Renaming
+retained the assigned ID. Both entries were removed after verification.
+The equipment configuration matched the pre-update snapshot, and the
+controller reported no output or fan commands during verification.
+
+The S3 build, controller host suite and all ten browser suites passed.
+Host coverage also exercises missing and stale inputs, failed storage
+commit, reboot reload, concurrent edits and non-reuse of deleted IDs.
+On-board persistence through another power cycle has not been measured.
+
+Installed application SHA-256
+`7f04e778a5a89eb0dcf1a11feced967ddcb7d931c30e74d968c320e1b4fda91a`.
+
+## VPD rule and history checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.3` via ArduinoOTA on the paused ESP32-S3 test
+controller. The controller reported air VPD from `SHT4x@ch3/0x44` in
+both live status and the RAM history. Equipment configuration and display
+settings matched the pre-update state. The controller detected the OLED
+and reported zero output and fan commands throughout verification.
+
+The S3 build, controller host suite and all ten browser suites passed.
+The host suite covers PWM fan demand, stale-input fallback, recovery, Pause,
+history gaps and OLED rendering in portrait and landscape. The OTA check
+used read-only requests. Electrical fan output and visual OLED acceptance
+on the panel remain open.
+
+Installed application SHA-256
+`f1d85935feb3e0d8a3d754735653985187c7dce16cfc9c06d33142b39ce16567`.
+
+## Virtual climate preview checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.2` via ArduinoOTA on the paused GROVA Core
+ESP32-S3 test controller. The S3 build, controller host suite and all ten
+browser suites passed. A live SHT4x pair supplied air VPD, dew point and
+absolute humidity. The reported VPD matched an independent calculation
+from the measured inputs within 0.01 kPa.
+
+The controller also accepted separate SCD41 temperature and SHT4x humidity
+assignments and produced a valid cross-port reading. Automatic source
+selection was restored after verification. The controller reported zero
+output and fan commands before and after the update. The normalized
+equipment configuration matched the pre-update snapshot. This checkpoint
+does not validate electrical outputs, actuator behavior or sensor accuracy
+against reference instrumentation.
+
+Installed application SHA-256
+`de64001ca1758db0c2c8df1c36c91aaf3834b19faefb104d99c85c241d63617f`.
+
+## OLED operation checkpoint — 25 November 2026
 
 Installed `founder-dev.20261125.1` via ArduinoOTA on the GROVA Core ESP32-S3
 (`grova_founder_s3`). The build, controller and browser tests passed.

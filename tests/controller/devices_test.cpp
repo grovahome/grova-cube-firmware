@@ -6,6 +6,7 @@
 #include <iostream>
 
 #include "controller/i2c_bus.h"
+#include "controller/virtual_climate.h"
 #include "modules/signal_registry.h"
 static unsigned long nowMs = 100;
 unsigned long millis() {
@@ -17,16 +18,57 @@ void delay(unsigned long ms) {
 static void advance(unsigned ms) {
   unsigned long end = nowMs + ms;
   while (nowMs < end) {
+    const auto before = nowMs;
+    const auto commands = Wire.shtCommands;
+    const auto reads = Wire.shtReads;
+    const auto vemlStart = Wire.vemlStartedAt;
     founderDevices::loop();
+    if (Wire.shtCommands != commands) {
+      assert(nowMs == before && Wire.shtReads == reads && Wire.mask == 0);
+    }
+    if (Wire.vemlStartedAt != vemlStart) assert(nowMs == before && Wire.mask == 0);
     nowMs += 5;
   }
 }
 int main() {
+  using founderDevices::supportsReference;
+  assert(supportsReference({"SHT4x@ch7/0x44", SIGNAL_CLIMATE_HUMIDITY_PCT}));
+  assert(supportsReference({"BME280@root0/0x76", SIGNAL_CLIMATE_HUMIDITY_PCT}));
+  assert(supportsReference({"BMP280@root0/0x77", SIGNAL_CLIMATE_PRESSURE_HPA}));
+  assert(!supportsReference({"BMP280@root0/0x77", SIGNAL_CLIMATE_HUMIDITY_PCT}));
+  assert(!supportsReference({"SHT4x@ch8/0x44", SIGNAL_CLIMATE_TEMPERATURE_C}));
+  assert(!supportsReference({"SHT4x@ch7/0x46", SIGNAL_CLIMATE_TEMPERATURE_C}));
+  assert(!supportsReference({"SHT4x@ch7/0x44", SIGNAL_CLIMATE_CO2_PPM}));
+  assert(!supportsReference({nullptr, SIGNAL_CLIMATE_TEMPERATURE_C}));
   founderBus::begin();
   signalRegistry_begin();
-  Wire.sht[0] = Wire.sht[1] = true;
+  Wire.sht[0] = Wire.sht[1] = Wire.sht[3] = true;
+  Wire.veml = Wire.scd = true;
+  Wire.wrongVemlConfig = true;
+  Wire.shtTemperatureOffset[1] = 2048;
   founderDevices::begin();
+  const unsigned initialRootProbes = Wire.rootProbes;
+  founderDevices::loop();
+  assert(Wire.rootProbes == initialRootProbes);
+  for (unsigned i = 1; i <= 8; ++i) {
+    founderDevices::loop();
+    assert(Wire.rootProbes == initialRootProbes + i);
+    assert(Wire.mask == 0);
+  }
   advance(4000);
+  assert(Wire.shtCommands >= 6 && Wire.shtReads >= 6);
+  const auto rejectedLux = founderDevices::readInstance({"VEML7700@ch0/0x10", SIGNAL_LIGHT_LUX});
+  assert(rejectedLux.quality != grovaSignal::Quality::Valid);
+  Wire.wrongVemlConfig = false;
+  advance(4000);
+  const auto lux = founderDevices::readInstance({"VEML7700@ch0/0x10", SIGNAL_LIGHT_LUX});
+  assert(lux.quality == grovaSignal::Quality::Valid && fabsf(lux.value - 12.4416f) < 0.0001f);
+  assert(Wire.vemlStartedAt && Wire.vemlFirstReadAt - Wire.vemlStartedAt >= 200);
+  assert(Wire.shtReadsAtVemlFirstRead >= Wire.shtReadsAtVemlStart);
+  const auto co2 = founderDevices::readInstance({"SCD41@ch2/0x62", SIGNAL_CLIMATE_CO2_PPM});
+  assert(co2.quality == grovaSignal::Quality::Valid && co2.value == 525);
+  assert(Wire.scdStops == 1 && Wire.scdStarts == 1);
+  Wire.scd = false;  // Isolate the existing SHT4x-only fault tests below.
   String inventory;
   founderDevices::appendJson(inventory);
   std::string text = inventory.c_str();
@@ -36,7 +78,31 @@ int main() {
   assert(first.valid && std::string(first.source).find("ch0") != std::string::npos);
   assert(first.value > 24 && first.value < 26);
   assert(founderDevices::readSignal(SIGNAL_CLIMATE_TEMPERATURE_C, first.source).valid);
+  using founderDevices::readInstance;
+  using grovaSignal::Quality;
   const std::string source = first.source;
+  const founderDevices::SignalRef firstTemp{source.c_str(), SIGNAL_CLIMATE_TEMPERATURE_C};
+  const founderDevices::SignalRef secondTemp{"SHT4x@ch1/0x44", SIGNAL_CLIMATE_TEMPERATURE_C};
+  const auto left = readInstance(firstTemp);
+  const auto right = readInstance(secondTemp);
+  assert(left.quality == Quality::Valid && right.quality == Quality::Valid);
+  assert(left.value == first.value && right.value > 30 && right.value < 31);
+  assert(left.sampledAtMs == first.updatedAtMs && left.ageMs == nowMs - left.sampledAtMs);
+  assert(right.ageMs == nowMs - right.sampledAtMs);
+  const auto firstClimate = founderDevices::readClimate(firstTemp.source);
+  const auto secondClimate = founderDevices::readClimate(secondTemp.source);
+  assert(firstClimate.quality == Quality::Valid && secondClimate.quality == Quality::Valid);
+  assert(firstClimate.values.vpdKpa < secondClimate.values.vpdKpa);
+  assert(firstClimate.sampledAtMs == left.sampledAtMs);
+  assert(text.find("\"air_vpd_kpa\":") != std::string::npos);
+  assert(readInstance({secondTemp.source, SIGNAL_CLIMATE_HUMIDITY_PCT}).quality == Quality::Valid);
+  const auto unsupported = readInstance({secondTemp.source, SIGNAL_CLIMATE_CO2_PPM});
+  assert(unsupported.quality == Quality::Missing && unsupported.ageMs == UINT32_MAX &&
+         isnan(unsupported.value));
+  assert(readInstance({"SHT4x@ch2/0x44", firstTemp.quantity}).quality == Quality::Missing);
+  assert(readInstance({nullptr, firstTemp.quantity}).quality == Quality::Missing);
+  assert(text.find("\"quality\":\"OK\"") != std::string::npos &&
+         text.find("\"sampled_at_ms\":") != std::string::npos);
   assert(text.find("\"signals\":") != std::string::npos);
   // Brief CRC failures retain the exact source and original sample timestamp.
   Wire.badCrc = true;
@@ -54,12 +120,21 @@ int main() {
   // Boundary is measured from last success, not from detecting the failure.
   nowMs += 9999 - held.ageMs;
   assert(founderDevices::readSignal(SIGNAL_CLIMATE_TEMPERATURE_C, source.c_str()).valid);
+  const auto heldSample = readInstance(firstTemp);
+  assert(heldSample.quality == Quality::Valid && heldSample.ageMs == 9999);
   ++nowMs;
+  const auto stale = readInstance(firstTemp);
+  assert(stale.quality == Quality::Stale && stale.ageMs == 10000 &&
+         stale.sampledAtMs == heldSample.sampledAtMs);
   assert(!founderDevices::readSignal(SIGNAL_CLIMATE_TEMPERATURE_C, source.c_str()).valid);
   advance(1000);
   assert(!founderDevices::readSignal(SIGNAL_CLIMATE_TEMPERATURE_C, source.c_str()).valid);
   auto fallback = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
   assert(fallback.valid && std::string(fallback.source).find("ch1") != std::string::npos);
+  assert(readInstance(secondTemp).value == fallback.value);
+  assert(readInstance(firstTemp).quality == Quality::Stale);
+  assert(founderDevices::readClimate(firstTemp.source).quality == Quality::Stale);
+  assert(founderDevices::readClimate(secondTemp.source).quality == Quality::Valid);
   Wire.badCrc = true;
   advance(14000);
   assert(!signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).valid);
@@ -68,7 +143,23 @@ int main() {
   advance(14000);
   auto recovered = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
   assert(recovered.valid && std::string(recovered.source).find("ch0") != std::string::npos);
+  const auto fresh = readInstance(firstTemp);
+  assert(fresh.quality == Quality::Valid && fresh.value == left.value &&
+         fresh.sampledAtMs > stale.sampledAtMs);
   assert(Wire.mask == 0);
+  nowMs += 10000;
+  founderDevices::loop();  // Start a new scan.
+  Wire.shtRoot = true;
+  founderDevices::loop();  // Stage a root ACK at the first address.
+  {
+    founderBus::Scope busyBus;
+    assert(busyBus);
+    founderDevices::loop();  // The second address cannot be isolated.
+  }
+  Wire.shtRoot = false;
+  advance(1000);
+  assert(readInstance(firstTemp).quality == Quality::Valid);
+  assert(readInstance(secondTemp).quality == Quality::Valid);
   std::cout << "Founder same-address sensors on separate channels, removal, CRC failure and "
                "recovery passed\n";
 }

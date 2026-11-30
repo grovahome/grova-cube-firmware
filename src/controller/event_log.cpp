@@ -1,13 +1,39 @@
 #include "controller/event_log.h"
 
 #include <ArduinoJson.h>
+#include <cstring>
+#ifdef ARDUINO_ARCH_ESP32
+#include <esp_system.h>
+#endif
 
 #include "controller/automation.h"
 #include "controller/event_log_policy.h"
-#include "modules/signal_registry.h"
 #include "modules/time_sync.h"
 namespace founderEvents {
 static Recorder recorder;
+const char* resetReasonName() {
+#ifdef ARDUINO_ARCH_ESP32
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "POWER_ON";
+    case ESP_RST_EXT: return "EXTERNAL";
+    case ESP_RST_SW: return "SOFTWARE";
+    case ESP_RST_PANIC: return "PANIC";
+    case ESP_RST_INT_WDT: return "INTERRUPT_WATCHDOG";
+    case ESP_RST_TASK_WDT: return "TASK_WATCHDOG";
+    case ESP_RST_WDT: return "WATCHDOG";
+    case ESP_RST_DEEPSLEEP: return "DEEP_SLEEP";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    case ESP_RST_SDIO: return "SDIO";
+    default: break;
+  }
+#endif
+  return "UNKNOWN";
+}
+bool resetAllowsScheduleResume(const char* reason) {
+  return strcmp(reason, "PANIC") != 0 && strcmp(reason, "BROWNOUT") != 0 &&
+         strcmp(reason, "INTERRUPT_WATCHDOG") != 0 && strcmp(reason, "TASK_WATCHDOG") != 0 &&
+         strcmp(reason, "WATCHDOG") != 0;
+}
 static uint32_t epoch() {
   return isTimeSynced() ? getEpochSeconds() : 0;
 }
@@ -25,7 +51,7 @@ void observe(unsigned device, const char* name, const founderAutomation::Config&
   recorder.observe(device, name, config, enabled, canRun, millis(), epoch(),
                    founderAutomation::read);
 }
-void appendJson(String& out) {
+bool snapshot(String& output) {
   static const char* types[] = {
       "BOOT",          "CONFIGURATION_SAVED", "PAUSED",          "RELEASED",
       "INPUT_LOST",    "INPUT_RECOVERED",     "BELOW_MINIMUM",   "ABOVE_MAXIMUM",
@@ -43,6 +69,7 @@ void appendJson(String& out) {
     auto row = rows.add<JsonObject>();
     row["sequence"] = e.sequence;
     row["type"] = types[unsigned(e.type)];
+    if (e.type == Type::Boot) row["reset_reason"] = resetReasonName();
     row["uptime_ms"] = e.uptimeMs;
     if (e.epoch) {
       row["epoch_s"] = e.epoch;
@@ -59,8 +86,8 @@ void appendJson(String& out) {
     if (e.rule >= 0) {
       row["priority"] = e.rule + 1;
       row["source"] = e.source;
-      row["signal"] = signalRegistry_name(static_cast<SignalId>(e.signal));
-      row["unit"] = signalRegistry_unit(static_cast<SignalId>(e.signal));
+      row["signal"] = founderAutomation::quantityName(e.signal);
+      row["unit"] = founderAutomation::quantityUnit(e.signal);
     }
     if (e.hasLimit) {
       row["limit"] = e.limit;
@@ -80,8 +107,18 @@ void appendJson(String& out) {
       row["revision"] = e.revision;
     }
   }
+  if (root.overflowed()) return false;
+  const size_t size = measureJson(root);
+  output = "";
+  return output.reserve(size) && serializeJson(root, output) == size;
+}
+
+void appendJson(String& out) {
   String json;
-  serializeJson(root, json);
+  if (!snapshot(json)) {
+    out += "\"event_log\":null";
+    return;
+  }
   json.remove(json.length() - 1);
   out += json.c_str() + 1;
 }
