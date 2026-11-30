@@ -51,6 +51,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>showView('overview'));
   assert.equal(await page.locator('#warningPanel').isVisible(),true);assert.equal(await page.locator('#warningList>div').count(),2);
   await page.locator('#warningList').getByRole('button',{name:'Zur Regeldiagnose',exact:true}).first().click();assert.equal(await page.locator('#diagnosis_FAN1').getAttribute('open'),'');
+  const unplugged=d.devices.pop();
+  await page.evaluate(()=>refresh());
+  assert.match(await sensors.nth(1).textContent(),/Nicht mehr erkannt/);
+  assert.match(await sensors.nth(1).textContent(),/Kein aktueller Messwert/);
+  assert(!(await sensors.nth(1).textContent()).includes('27 °C'));
+  assert.match(await sensors.nth(1).textContent(),/Verwendet in Automatikregeln · Klima/);
+  d.devices.push(unplugged);
+  await page.evaluate(()=>refresh());
+  assert.match(await sensors.nth(1).textContent(),/27 °C/);
   const panel=page.locator('#diagnosisContent_FAN1');let text=await panel.innerText();assert(text.includes('32 °C')&&text.includes('1,2 s')&&text.includes('60 %')&&text.includes('100 %'));assert(text.includes('höherer Priorität'));
   await page.evaluate(()=>refresh());assert.equal(await page.locator('#diagnosis_FAN1').getAttribute('open'),'');
   // Measured limit violation during debounce is visible without claiming the action is active.
@@ -106,8 +115,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.warning='SETTINGS';await page.evaluate(()=>refresh());assert((await page.locator('#warningList').innerText()).includes('Einstellungen oder Speicher'));d.warning='OK';
   d.fan_ports[0].mode='manual';await page.evaluate(()=>refresh());assert(!(await page.locator('#sensorList').textContent()).includes('Verwendet in Automatikregeln'));assert.equal(await page.locator('#diagnosis_FAN1').count(),0);assert.equal(await page.locator('#warningPanel').isVisible(),false);
   d.devices=[
-   {type:'SHT4x',channel:0,address:68,valid:true},
-   {type:'SCD41',channel:1,address:98,valid:false}
+   {type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,valid:true},
+   {type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,valid:false}
   ];
   d.virtual_sensors={...d.virtual_sensors,settings_ok:false};
   await page.evaluate(()=>refresh());
@@ -121,7 +130,32 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#system').textContent(),/Virtuelle Sensoren0 konfiguriert/);
   // Offline data is labelled unknown; this page must not issue any control POST.
   await page.evaluate(()=>showOffline());assert((await page.locator('#warningStatus').innerText()).includes('unbekannt'));assert((await page.locator('#warningCount').innerText()).includes('unbekannt'));assert.equal(packets.length,0);
+  await page.evaluate(()=>showView('sensors'));
+  assert.match(await page.locator('#sensorConnectionNotice').innerText(),/zuletzt empfangenen Stand/);
+  assert.equal(await sensors.count(),2);
+  await page.evaluate(()=>refresh());
+  assert(await page.locator('#sensorConnectionNotice').isHidden());
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
+  const replacementId='grova-test-second-controller';
+  d.cube_id=replacementId;
+  d.devices=[];
+  await page.evaluate(()=>refresh());
+  assert.equal(await sensors.count(),0);
+  assert.match(await page.locator('#sensorList').innerText(),/Keine unterstützten Sensoren erkannt/);
+  d.virtual_sensors.items=[{id:1,name:'VPD Regal',source:'virtual/000000000000/1',
+   temperature_source:'SHT4x@ch3/0x44',humidity_source:'SHT4x@ch3/0x44',signals:[]}];
+  await page.evaluate(()=>refresh());
+  assert.equal(await sensors.count(),1);
+  assert.match(await sensors.first().innerText(),/Konfiguriert · nicht erkannt/);
+  assert.match(await sensors.first().innerText(),/I²C-Port 3/);
+  assert.match(await sensors.first().innerText(),/Eingang für virtuelle Sensoren · VPD Regal/);
+  d.devices=[{type:'SHT4x',source:'SHT4x@ch3/0x44',channel:3,address:68,ready:true,valid:true,
+   signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:25.1,age_ms:200}]}];
+  await page.evaluate(()=>refresh());
+  assert.equal(await sensors.count(),1);
+  assert.match(await sensors.first().innerText(),/Messbereit/);
+  assert.match(await sensors.first().innerText(),/25,1 °C/);
+  assert.match(await sensors.first().innerText(),/Eingang für virtuelle Sensoren · VPD Regal/);
   assert.deepEqual(errors,[]);console.log('Diagnostics UI passed: values/units/ages, rule contributions, priority, pending limits, missing/stale/fallback, paused data, warning recovery/navigation, offline and mobile; no control requests');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

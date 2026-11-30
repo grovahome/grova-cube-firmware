@@ -173,7 +173,7 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <div id="wizardReview" hidden></div><p id="wizardError" role="alert"></p>
 <div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden>Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
 </section></section>
-<section id="view-sensors" aria-label="Sensoren" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><div class="stack" id="sensorList"></div></section>
+<section id="view-sensors" aria-label="Sensoren" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
 <section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
 <div class="heading"><h3 id="namedClimateHeading">Virtuelle Klimasensoren</h3>
 <button type="button" id="addNamedClimate" onclick="editNamedClimate()">Sensor hinzufügen</button></div>
@@ -275,7 +275,12 @@ async function apiRequest(url,options={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  try{const response=await fetch(url,{...options,signal:controller.signal});const data=await response.json();return {response,data};}finally{clearTimeout(timer);}
 }
-function showOffline(){connected=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;el('nextAction').textContent='Board nicht erreichbar.';el('connection').textContent='Board nicht erreichbar';el('boardHealth').textContent='Offline';el('lockState').textContent='Ausgangszustand unbekannt';delete el('operationState').dataset.paused;el('lockHelp').textContent='Angezeigte Werte sind zuletzt empfangen. Verbindung prüfen.';el('warningPanel').hidden=false;el('warningCount').textContent='(Stand unbekannt)';el('warningStatus').textContent='Warnungsstand unbekannt: Board nicht erreichbar. Angezeigte Diagnosen sind zuletzt empfangen.';el('eventMeta').textContent='Board nicht erreichbar. Letzter empfangener Protokollstand.';el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';gateControls();}
+function showOffline(){connected=false;
+ const sensorNotice=el('sensorConnectionNotice');
+ sensorNotice.textContent=el('sensorList').childElementCount?
+  'Verbindung unterbrochen. Messwerte, Alter und Zuordnungen zeigen den zuletzt empfangenen Stand.':
+  'Verbindung unterbrochen. Der aktuelle Sensorstatus ist unbekannt.';
+ sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;el('nextAction').textContent='Board nicht erreichbar.';el('connection').textContent='Board nicht erreichbar';el('boardHealth').textContent='Offline';el('lockState').textContent='Ausgangszustand unbekannt';delete el('operationState').dataset.paused;el('lockHelp').textContent='Angezeigte Werte sind zuletzt empfangen. Verbindung prüfen.';el('warningPanel').hidden=false;el('warningCount').textContent='(Stand unbekannt)';el('warningStatus').textContent='Warnungsstand unbekannt: Board nicht erreichbar. Angezeigte Diagnosen sind zuletzt empfangen.';el('eventMeta').textContent='Board nicht erreichbar. Letzter empfangener Protokollstand.';el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';gateControls();}
 function settleEquipment(d){if(!pendingEquipment||busy)return;
  if(d.equipment_revision>pendingEquipment.expected){
   const wasWizard=pendingEquipment.wizard;
@@ -339,6 +344,7 @@ function renderNextAction(d){
 }
 function overrideText(seconds){return 'Manuell übersteuert · noch '+Math.ceil(seconds/60)+' min';}
 const seenOverviewSignals=new Set(),hiddenOverviewSignals=new Set(),wideOverviewSignals=new Set();
+const rememberedPhysicalSensors=new Map();
 let dashboardCardOrder=[];
 function dashboardCardsStorageKey(cubeId){return 'grova.dashboard.hidden-signals.v1:'+cubeId;}
 function loadDashboardCards(cubeId){
@@ -523,19 +529,47 @@ function renderSensors(d){
  const focusedSensorSeries=list.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
  let sensorFocusTarget;
  list.replaceChildren();
- if(!d.devices.length)list.textContent='Keine unterstützten Sensoren erkannt.';
+ const presentSources=new Set();
  for(const sensor of d.devices){
+  if(!sensor.source)continue;
+  presentSources.add(sensor.source);
+  rememberedPhysicalSensors.delete(sensor.source);
+  const {source,type,channel,address}=sensor;
+  const signals=(sensor.signals||[]).map(({id,unit})=>({id,unit}));
+  rememberedPhysicalSensors.set(source,{source,type,channel,address,signals});
+ }
+ while(rememberedPhysicalSensors.size>96){
+  rememberedPhysicalSensors.delete(rememberedPhysicalSensors.keys().next().value);
+ }
+ const missing=new Map([...rememberedPhysicalSensors].filter(([source])=>!presentSources.has(source)));
+ for(const key of new Set([...directRules.keys(),...virtualInputs.keys()])){
+  const [source,id]=key.split('|');
+  if(presentSources.has(source))continue;
+  let sensor=missing.get(source);
+  if(!sensor){
+   const match=/^([A-Za-z0-9]+)@(root0|ch[0-7])\/0x([0-9A-F]{2})$/.exec(source);
+   if(!match)continue;
+   sensor={source,type:match[1],channel:match[2]==='root0'?-1:Number(match[2][2]),address:parseInt(match[3],16),signals:[]};
+   missing.set(source,sensor);
+  }
+  if(!sensor.signals.some(signal=>signal.id===id)){
+   missing.set(source,{...sensor,signals:[...sensor.signals,{id}]});
+  }
+ }
+ if(!d.devices.length&&!missing.size)list.textContent='Keine unterstützten Sensoren erkannt.';
+ for(const sensor of [...d.devices,...missing.values()]){
+  const absent=!!sensor.source&&!presentSources.has(sensor.source);
   const box=document.createElement('article');
   box.dataset.sensorSource=sensor.source||'';
-  row(box,sensor.type,sensor.valid?'Messbereit':sensor.ready?'Warte auf Messwert':'Nicht bereit');
+  row(box,sensor.type,absent?(rememberedPhysicalSensors.has(sensor.source)?'Nicht mehr erkannt':'Konfiguriert · nicht erkannt'):sensor.valid?'Messbereit':sensor.ready?'Warte auf Messwert':'Nicht bereit');
   const location=document.createElement('p');
   location.className='sub';
   location.textContent=(sensor.channel<0?'Systembus':'I²C-Port '+sensor.channel)+' · Adresse 0x'+sensor.address.toString(16).toUpperCase();
   box.append(location);
   for(const reading of sensor.signals||[]){
-   const valid=reading.valid&&Number.isFinite(reading.value);
+   const valid=!absent&&reading.valid&&Number.isFinite(reading.value);
    const age=valid&&Number.isFinite(reading.age_ms)?' · Vor '+measure(reading.age_ms/1000,'s'):'';
-   const value=valid?measure(reading.value,reading.unit)+age
+   const value=absent?'Kein aktueller Messwert':valid?measure(reading.value,reading.unit)+age
     :reading.quality==='MISSING'&&sensor.ready?'Warte auf Messwert'
     :diagnosticLabels[reading.quality]||'Kein gültiger Messwert';
    const title=signalNames[reading.id]||reading.id;
@@ -873,6 +907,7 @@ function gateControls(){el('downloadDiagnostics').disabled=!connected||!state;ga
 async function refresh(){if(statusBusy)return false;statusBusy=true;try{const wasConnected=connected;const {response:r,data:d}=await apiRequest('/api/v1/status',{cache:'no-store'});if(!r.ok)throw Error('Status nicht erreichbar');const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s);
  if(restarted){
   seenOverviewSignals.clear();
+  rememberedPhysicalSensors.clear();
   ++historySession;
   historyData=null;historyFetchedAt=null;
   el('trendSeries').replaceChildren();
@@ -883,7 +918,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;try{const wa
   loadHistoryTargets(d.cube_id);
   loadDashboardCards(d.cube_id);
  }
- state=d;connected=true;el('signalConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
+ state=d;connected=true;el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
  el('connection').textContent=d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Board bereit':'Board prüfen';el('rest').textContent=d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';el('lockState').textContent=d.rest_mode.enabled?'Ausgänge pausiert':'Ausgänge freigegeben';el('operationState').dataset.paused=String(d.rest_mode.enabled);el('lockHelp').textContent=d.rest_mode.enabled?'Betrieb pausiert. Einstellungen bleiben gespeichert; zum Fortsetzen freigeben.':d.equipment.some(e=>e.plan?.enabled||e.mode==='automatic')?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':d.fan_ports?.some(f=>f.enabled&&(f.plan?.enabled||f.mode==='automatic'))?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':'Manuelle Bedienung freigegeben.';
  renderNextAction(d);renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');

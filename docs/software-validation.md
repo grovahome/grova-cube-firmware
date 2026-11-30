@@ -13,6 +13,18 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Missing physical sensors and connection status
+
+Built and installed `founder-dev.20261130.70` via ArduinoOTA.
+Application SHA-256:
+`35f07ec2f9f8cee219d52eb4e91f2e21eac2c808e34eccdfeb7762d868d38645`.
+The bench core restarted healthy and paused at equipment revision 14.
+Playwright tested the live page at 390 px with three detected sensors.
+A simulated HTTP status failure preserved the displayed cards and labeled
+them cached. Reconnecting to the board cleared the notice. Sensor removal,
+first detection after page load and controller switching passed in mocked
+browser tests. A physical sensor disconnect remains open.
+
 ## Physical sensor readings and history links
 
 Built and installed `founder-dev.20261130.69` via ArduinoOTA.
