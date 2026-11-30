@@ -13,6 +13,17 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Fixed dashboard measurement source
+
+Built and installed `founder-dev.20261130.71` via ArduinoOTA.
+Application SHA-256:
+`2f95a42f91c4a2c654f361af46c6ca28d17560f78b2fff5bc355f6e64233b61d`.
+On the healthy, paused bench core at revision 14, Playwright at 390 px
+confirmed that selecting SHT4x channel 3 persisted across reload and that
+restoring the default layout returned the card to automatic selection.
+No controller writes or browser errors were observed. Source loss,
+recovery and selection between equal sensor types were simulated.
+
 ## Missing physical sensors and connection status
 
 Built and installed `founder-dev.20261130.70` via ArduinoOTA.

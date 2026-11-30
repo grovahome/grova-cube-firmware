@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Pin a measurement card to a particular physical sensor without changing automation inputs.
+
 - Keep previously detected sensors in the Sensors view when they disconnect, with current values cleared and assignments visible. List configured sensor sources that have not been detected since opening the page.
 
 - Label cached per-sensor readings and assignments when the controller connection is lost.

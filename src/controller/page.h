@@ -346,10 +346,11 @@ function overrideText(seconds){return 'Manuell übersteuert · noch '+Math.ceil(
 const seenOverviewSignals=new Set(),hiddenOverviewSignals=new Set(),wideOverviewSignals=new Set();
 const rememberedPhysicalSensors=new Map();
 let dashboardCardOrder=[];
+const dashboardCardSources=new Map();
 function dashboardCardsStorageKey(cubeId){return 'grova.dashboard.hidden-signals.v1:'+cubeId;}
 function loadDashboardCards(cubeId){
  hiddenOverviewSignals.clear();wideOverviewSignals.clear();
- dashboardCardOrder=[];
+ dashboardCardOrder=[];dashboardCardSources.clear();
  if(!cubeId)return;
  try{
   const saved=JSON.parse(localStorage.getItem(dashboardCardsStorageKey(cubeId))||'[]');
@@ -360,6 +361,11 @@ function loadDashboardCards(cubeId){
   if(Array.isArray(saved?.wide))for(const id of saved.wide.slice(0,64)){
    if(typeof id==='string'&&id.length<=80)wideOverviewSignals.add(id);
   }
+  if(Array.isArray(saved?.sources))for(const entry of saved.sources.slice(0,64)){
+   if(Array.isArray(entry)&&entry.length===2&&entry.every(value=>typeof value==='string'&&value.length<=80)){
+    dashboardCardSources.set(...entry);
+   }
+  }
   if(Array.isArray(saved?.order)){
    dashboardCardOrder=[...new Set(saved.order.slice(0,64).filter(id=>typeof id==='string'&&id.length<=80))];
   }
@@ -369,28 +375,37 @@ function saveDashboardCards(){
  if(!state?.cube_id)return;
  try{
   localStorage.setItem(dashboardCardsStorageKey(state.cube_id),JSON.stringify({
-   hidden:[...hiddenOverviewSignals],order:dashboardCardOrder,wide:[...wideOverviewSignals]
+   hidden:[...hiddenOverviewSignals],order:dashboardCardOrder,wide:[...wideOverviewSignals],sources:[...dashboardCardSources]
   }));
  }catch(e){/* Keep the selection for this page when browser storage is unavailable. */}
 }
 function resetDashboardCards(){
  hiddenOverviewSignals.clear();
  wideOverviewSignals.clear();
- dashboardCardOrder=[];
+ dashboardCardOrder=[];dashboardCardSources.clear();
  saveDashboardCards();
  renderSensors(state);
  el('dashboardSettings').querySelector('summary').focus();
 }
-function renderDashboardChoices(signals){
+function renderDashboardChoices(signals,devices){
  const choices=el('dashboardCardChoices');
- const ids=signals.filter(signal=>seenOverviewSignals.has(signal.id)||hiddenOverviewSignals.has(signal.id)).map(signal=>signal.id);
+ const ids=signals.filter(signal=>seenOverviewSignals.has(signal.id)||hiddenOverviewSignals.has(signal.id)||dashboardCardSources.has(signal.id)).map(signal=>signal.id);
  el('dashboardSettings').hidden=!ids.length;
- el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length);
- const signature=JSON.stringify(ids);
+ el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length||dashboardCardSources.size);
+ const sourceOptions=ids.map(id=>{
+  const options=devices.filter(device=>device.source&&device.signals?.some(signal=>signal.id===id))
+   .map(device=>[device.source,device.type+' · '+(device.channel<0?'Systembus':'I²C-Port '+device.channel)+
+    ' · 0x'+device.address.toString(16).toUpperCase()]);
+  const pinned=dashboardCardSources.get(id);
+  if(pinned&&!options.some(([source])=>source===pinned))options.push([pinned,pinned+' · nicht erkannt']);
+  return options;
+ });
+ const signature=JSON.stringify([ids,sourceOptions]);
  if(choices.dataset.signature===signature){
   for(const input of choices.querySelectorAll('input')){
    input.checked=input.dataset.width?wideOverviewSignals.has(input.value):!hiddenOverviewSignals.has(input.value);
   }
+  for(const select of choices.querySelectorAll('select'))select.value=dashboardCardSources.get(select.dataset.signal)||'';
   return;
  }
  choices.dataset.signature=signature;
@@ -431,6 +446,23 @@ function renderDashboardChoices(signals){
   widthInput.setAttribute('aria-label','Breit: '+(signalNames[id]||id));
   widthLabel.append(widthInput,' Breit');
   item.append(widthLabel);
+  if(sourceOptions[index].length){
+   const sourceLabel=document.createElement('label'),select=document.createElement('select');
+   sourceLabel.textContent='Messquelle';
+   select.dataset.signal=id;
+   select.setAttribute('aria-label','Messquelle: '+(signalNames[id]||id));
+   select.add(new Option('Automatisch',''));
+   for(const [source,text] of sourceOptions[index])select.add(new Option(text,source));
+   select.value=dashboardCardSources.get(id)||'';
+   select.onchange=()=>{
+    if(select.value)dashboardCardSources.set(id,select.value);
+    else dashboardCardSources.delete(id);
+    saveDashboardCards();
+    renderSensors(state);
+   };
+   sourceLabel.append(select);
+   item.append(sourceLabel);
+  }
   choices.append(item);
  }
 }
@@ -441,19 +473,23 @@ function renderSensors(d){
  cards.replaceChildren();
  const positions=new Map(dashboardCardOrder.map((id,index)=>[id,index]));
  const signals=[...d.signals].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
- for(const signal of signals){
+ for(const alias of signals){
+  const pinned=dashboardCardSources.get(alias.id);
+  const device=pinned&&d.devices.find(candidate=>candidate.source===pinned);
+  const sample=device?.signals?.find(reading=>reading.id===alias.id);
+  const signal=pinned?{...alias,...sample,source:pinned,valid:sample?.valid===true}:alias;
   const valid=signal.valid&&Number.isFinite(signal.value);
-  if(valid)seenOverviewSignals.add(signal.id);
+  if(valid||pinned)seenOverviewSignals.add(signal.id);
   if(!seenOverviewSignals.has(signal.id)||hiddenOverviewSignals.has(signal.id))continue;
   const box=document.createElement('article'),title=document.createElement('h3'),value=document.createElement('p');
   box.className=wideOverviewSignals.has(signal.id)?'card card-wide':'card';title.textContent=signalNames[signal.id]||'Messwert';value.className='metric';
   value.textContent=valid?signal.value.toLocaleString('de-DE',{maximumFractionDigits:1})+' '+unitLabel(signal.unit):'—';
   box.append(title,value);
   const sensor=d.devices.find(device=>device.source===signal.source);
-  if(valid&&sensor){
+  if((valid&&sensor)||pinned){
    const source=document.createElement('small');
    source.className='metric-age';
-   source.textContent=sensor.type+' · '+(sensor.channel<0?'Systembus':'I²C-Port '+sensor.channel);
+   source.textContent=sensor?sensor.type+' · '+(sensor.channel<0?'Systembus':'I²C-Port '+sensor.channel):pinned+' · nicht erkannt';
    box.append(source);
   }
   if(!valid||Number.isFinite(signal.age_ms)&&signal.age_ms>=0){
@@ -491,7 +527,7 @@ function renderSensors(d){
  updateCardTrends();
  updateCardTargets();
  focusTarget?.focus({preventScroll:true});
- renderDashboardChoices(signals);
+ renderDashboardChoices(signals,d.devices);
  if(!cards.childElementCount)cards.textContent=seenOverviewSignals.size?
   'Keine Messwertkarte sichtbar. Wähle oben die gewünschten Karten.':
   'Noch keine aktuellen Messwerte. Sensoren anschließen und Erkennung prüfen.';
