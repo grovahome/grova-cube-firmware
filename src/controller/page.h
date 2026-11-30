@@ -49,6 +49,10 @@ dialog{max-width:min(480px,calc(100% - 24px));color:var(--text);background:var(-
 dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 @media(max-width:740px){.app-layout{display:block}nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}nav button{text-align:center;padding:7px 2px;font-size:13px}}
 @media(max-width:520px){main{padding:12px}.controller-layout{grid-template-columns:minmax(0,1fr)}.map-ports{grid-template-columns:repeat(2,minmax(0,1fr))}.map-ports button{padding:6px}.card{padding:12px}}
+#sensorList .sensor-reading{align-items:baseline;flex-wrap:wrap;gap:4px 12px}
+#sensorList .sensor-reading > :last-child{text-align:end;margin-inline-start:auto}
+#sensorList .sensor-reading a{margin-inline-start:10px}
+#sensorList .sensor-uses{margin:4px 0 10px}
 #signals .card-wide{grid-column:1/-1}
 #signals .metric{line-height:1.2;overflow-wrap:anywhere}
 .metric-age{display:block;margin-top:5px}
@@ -169,7 +173,7 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <div id="wizardReview" hidden></div><p id="wizardError" role="alert"></p>
 <div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden>Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
 </section></section>
-<section id="view-sensors" aria-label="Sensoren" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><div id="sensorList"></div></section>
+<section id="view-sensors" aria-label="Sensoren" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><div class="stack" id="sensorList"></div></section>
 <section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
 <div class="heading"><h3 id="namedClimateHeading">Virtuelle Klimasensoren</h3>
 <button type="button" id="addNamedClimate" onclick="editNamedClimate()">Sensor hinzufügen</button></div>
@@ -263,7 +267,7 @@ function showView(view){
  }
  if(view==='overview'&&connected)refreshHistory();
 }
-const row=(parent,name,value)=>{const d=document.createElement('div');d.className='row';const a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=value;d.append(a,b);parent.append(d);};
+const row=(parent,name,value)=>{const d=document.createElement('div');d.className='row';const a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=value;d.append(a,b);parent.append(d);return d;};
 function button(parent,text,handler,energize=false){const b=document.createElement('button');b.textContent=text;b.onclick=handler;if(energize)b.dataset.energize='1';parent.append(b);return b;}
 function operatingPanel(box,label='Bedienen'){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=label;details.append(summary);box.append(details);return details;}
 function numberField(parent,id,label,value,min,max,step=1){const l=document.createElement('label');l.textContent=label;const input=document.createElement('input');Object.assign(input,{id,type:'number',value,min,max,step});l.append(input);parent.append(l);return input;}
@@ -458,14 +462,7 @@ function renderSensors(d){
    link.setAttribute('aria-label','Verlauf: '+title.textContent);
    link.dataset.series=key;
    link.hidden=!historyData?.series.some(s=>seriesKey(s)===key);
-   link.onclick=event=>{
-    event.preventDefault();
-    const select=el('trendSeries');
-    select.value=key;
-    el('trendHistory').open=true;
-    drawHistory();refreshHistorySummary();
-    select.focus();
-   };
+   link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
    box.append(link);
    const trend=document.createElement('small');
    trend.className='metric-age metric-trend';trend.dataset.trend=key;trend.hidden=true;
@@ -492,7 +489,86 @@ function renderSensors(d){
  if(!cards.childElementCount)cards.textContent=seenOverviewSignals.size?
   'Keine Messwertkarte sichtbar. Wähle oben die gewünschten Karten.':
   'Noch keine aktuellen Messwerte. Sensoren anschließen und Erkennung prüfen.';
- el('sensorList').replaceChildren();if(!d.devices.length)el('sensorList').textContent='Keine unterstützten Sensoren erkannt.';for(const sensor of d.devices){const box=document.createElement('div');row(box,sensor.type,sensor.valid?'Messbereit':sensor.ready?'Warte auf Messwert':'Nicht bereit');const p=document.createElement('p');p.className='sub';p.textContent=(sensor.channel<0?'Systembus':'I²C-Port '+sensor.channel)+' · Adresse 0x'+sensor.address.toString(16).toUpperCase();box.append(p);el('sensorList').append(box);}}
+ const directRules=new Map(),virtualInputs=new Map();
+ const addUse=(map,source,signal,name)=>{
+  if(!source)return;
+  const key=seriesKey({source,signal});
+  if(!map.has(key))map.set(key,new Set());
+  map.get(key).add(name);
+ };
+ for(const device of [...d.equipment,...(d.fan_ports||[])]){
+  if(!device.enabled||device.mode!=='automatic')continue;
+  for(const rule of device.automation?.rules||[]){
+   const quantities=rule.signal===airVpdQuantity?
+    ['climate.temperature_c','climate.humidity_pct']:[rule.signal];
+   for(const quantity of quantities){
+    addUse(directRules,rule.source,quantity,device.name);
+   }
+  }
+ }
+ for(const item of d.virtual_sensors?.items||[]){
+  const inputs=[
+   [item.temperature_source,'climate.temperature_c'],
+   [item.humidity_source,'climate.humidity_pct'],
+   [item.margin?.surface_temperature_source,'climate.temperature_c'],
+   [item.leaf_vpd?.temperature_source,'climate.temperature_c'],
+   [item.co2_comparison?.source,'climate.co2_ppm'],
+   [item.co2_comparison?.reference_source,'climate.co2_ppm'],
+   [item.drying_potential?.pressure_source,'climate.pressure_hpa'],
+   [item.drying_potential?.reference_pressure_source,'climate.pressure_hpa']
+  ];
+  for(const [source,quantity] of inputs)addUse(virtualInputs,source,quantity,item.name);
+ }
+ const list=el('sensorList');
+ const focusedSensorSeries=list.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
+ let sensorFocusTarget;
+ list.replaceChildren();
+ if(!d.devices.length)list.textContent='Keine unterstützten Sensoren erkannt.';
+ for(const sensor of d.devices){
+  const box=document.createElement('article');
+  box.dataset.sensorSource=sensor.source||'';
+  row(box,sensor.type,sensor.valid?'Messbereit':sensor.ready?'Warte auf Messwert':'Nicht bereit');
+  const location=document.createElement('p');
+  location.className='sub';
+  location.textContent=(sensor.channel<0?'Systembus':'I²C-Port '+sensor.channel)+' · Adresse 0x'+sensor.address.toString(16).toUpperCase();
+  box.append(location);
+  for(const reading of sensor.signals||[]){
+   const valid=reading.valid&&Number.isFinite(reading.value);
+   const age=valid&&Number.isFinite(reading.age_ms)?' · Vor '+measure(reading.age_ms/1000,'s'):'';
+   const value=valid?measure(reading.value,reading.unit)+age
+    :reading.quality==='MISSING'&&sensor.ready?'Warte auf Messwert'
+    :diagnosticLabels[reading.quality]||'Kein gültiger Messwert';
+   const title=signalNames[reading.id]||reading.id;
+   const group=document.createElement('div');
+   group.className='sensor-measurement';
+   const measurement=row(group,title,value);
+   measurement.classList.add('sensor-reading');
+   box.append(group);
+   if(sensor.source){
+    const key=seriesKey({source:sensor.source,signal:reading.id});
+    for(const [label,uses] of [['Verwendet in Automatikregeln',directRules],['Eingang für virtuelle Sensoren',virtualInputs]]){
+     const names=uses.get(key);
+     if(!names)continue;
+     const note=document.createElement('p');
+     note.className='sub sensor-uses';
+     note.textContent=label+' · '+[...names].join(', ');
+     group.append(note);
+    }
+    const link=document.createElement('a');
+    link.href='#trendSeries';
+    link.textContent='Verlauf';
+    link.setAttribute('aria-label','Verlauf: '+title);
+    link.dataset.series=key;
+    link.hidden=!historyData?.series.some(series=>seriesKey(series)===key);
+    link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
+    measurement.lastElementChild.append(link);
+    if(!link.hidden&&key===focusedSensorSeries)sensorFocusTarget=link;
+   }
+  }
+  list.append(box);
+ }
+ sensorFocusTarget?.focus({preventScroll:true});
+}
 let climateSourcesEdited=false;
 function climateSourceEdited(){climateSourcesEdited=true;gateClimateInputs();}
 function gateClimateInputs(){
@@ -1491,6 +1567,15 @@ async function previewConfiguration(file){const generation=++backupLoadSerial;el
 async function restoreConfiguration(){if(!backupDraft||!connected||busy||pendingEquipment)return;if(backupRevision!==state.equipment_revision){el('message').textContent='Belegung wurde geändert. Sicherung erneut auswählen.';return;}pendingEquipment={expected:backupRevision,uncertain:false};const saved=await send({cmd:'restore_equipment',expected_revision:backupRevision,backup:backupDraft});if(saved){backupDraft=null;el('backupFile').value='';el('backupPreview').textContent='Wiederhergestellt. Betrieb bleibt pausiert; Zuordnungen prüfen und bei Bedarf fortsetzen.';}else if(lastCommandUncertain){pendingEquipment.uncertain=true;}else{pendingEquipment=null;await refresh();}gateControls();}
 function seriesLabel(s){if(s.kind==='sensor')return (signalNames[s.signal]||s.signal)+' · '+displaySignalSource(s.source);const port=state?.output_capabilities?.find(c=>c.id===s.source);return (port?portLabel(port):s.source==='FAN1'?'PWM-Lüfter 1':s.source==='FAN2'?'PWM-Lüfter 2':s.source)+' · Ansteuerung';}
 function seriesKey(s){return s.source+'|'+s.signal;}
+function openHistorySeries(key){
+ const select=el('trendSeries');
+ select.value=key;
+ el('trendHistory').open=true;
+ if(currentView!=='overview')showView('overview');
+ drawHistory();
+ refreshHistorySummary();
+ select.focus();
+}
 function updateCardTrends(){
  const samples=historyData?.samples.slice(-11);
  const span=samples?.length===11?(samples[10].uptime_ms-samples[0].uptime_ms)>>>0:0;
@@ -1523,7 +1608,7 @@ function updateCardTrends(){
   ctx.stroke();
  }
 }
-async function refreshHistory(){if(historyBusy||currentView!=='overview'||!el('trendHistory').open)return;if(!connected){el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';return;}historyBusy=true;const session=historySession;try{const {response:r,data:h}=await apiRequest('/api/v1/history',{cache:'no-store'});if(session!==historySession)return;if(!r.ok||!Array.isArray(h.samples)||!Array.isArray(h.series))throw Error('Verlauf momentan nicht verfügbar.');historyData=h;historyFetchedAt=performance.now();updateCardTrends();const select=el('trendSeries'),selected=select.value;select.replaceChildren();for(const s of [...h.series].sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1))){const option=document.createElement('option');option.value=seriesKey(s);option.textContent=seriesLabel(s);select.append(option);}if([...select.options].some(o=>o.value===selected))select.value=selected;const keys=new Set([...select.options].map(o=>o.value));for(const link of el('signals').querySelectorAll('[data-series]'))link.hidden=!keys.has(link.dataset.series);el('trendStatus').textContent=h.samples.length+' / '+h.capacity+' Messpunkte · alle '+h.interval_s+' s · zuletzt geladen '+new Date().toLocaleTimeString('de-DE')+(h.omitted?' · '+h.omitted+' Messreihen wegen Speichergrenze nicht aufgezeichnet':'');drawHistory();refreshHistorySummary();}catch(e){if(session!==historySession)return;historyFetchedAt=null;updateCardTrends();el('trendStatus').textContent=historyData?'Verlauf konnte nicht aktualisiert werden. Angezeigt wird der zuletzt geladene Stand.':'Verlauf momentan nicht verfügbar.';}finally{historyBusy=false;if(session!==historySession)refreshHistory();}}
+async function refreshHistory(){if(historyBusy||currentView!=='overview'||!el('trendHistory').open)return;if(!connected){el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';return;}historyBusy=true;const session=historySession;try{const {response:r,data:h}=await apiRequest('/api/v1/history',{cache:'no-store'});if(session!==historySession)return;if(!r.ok||!Array.isArray(h.samples)||!Array.isArray(h.series))throw Error('Verlauf momentan nicht verfügbar.');historyData=h;historyFetchedAt=performance.now();updateCardTrends();const select=el('trendSeries'),selected=select.value;select.replaceChildren();for(const s of [...h.series].sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1))){const option=document.createElement('option');option.value=seriesKey(s);option.textContent=seriesLabel(s);select.append(option);}if([...select.options].some(o=>o.value===selected))select.value=selected;const keys=new Set([...select.options].map(o=>o.value));for(const link of document.querySelectorAll('#signals [data-series],#sensorList [data-series]'))link.hidden=!keys.has(link.dataset.series);el('trendStatus').textContent=h.samples.length+' / '+h.capacity+' Messpunkte · alle '+h.interval_s+' s · zuletzt geladen '+new Date().toLocaleTimeString('de-DE')+(h.omitted?' · '+h.omitted+' Messreihen wegen Speichergrenze nicht aufgezeichnet':'');drawHistory();refreshHistorySummary();}catch(e){if(session!==historySession)return;historyFetchedAt=null;updateCardTrends();el('trendStatus').textContent=historyData?'Verlauf konnte nicht aktualisiert werden. Angezeigt wird der zuletzt geladene Stand.':'Verlauf momentan nicht verfügbar.';}finally{historyBusy=false;if(session!==historySession)refreshHistory();}}
 let historySummaryRequest=0, historyTargetKey='', historyTarget=null;
 const historyTargets=new Map(),maxHistoryTargets=64;
 function historyTargetsStorageKey(cubeId){return 'grova.history.analysis-ranges.v1:'+cubeId;}

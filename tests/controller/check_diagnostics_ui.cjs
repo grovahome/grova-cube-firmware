@@ -25,10 +25,30 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    return route.fulfill({contentType:'text/html',body:html});
   });
+  d.devices[0].signals[0].age_ms=1200;
+  d.devices[1].signals[1]={...d.devices[1].signals[1],valid:false,value:null,quality:'STALE'};
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
+  const sensors=page.locator('#sensorList article');
+  assert.match(await sensors.nth(0).textContent(),/I²C-Port 0.*26 °C · Vor 1,2 s/);
+  assert.match(await sensors.nth(1).textContent(),/I²C-Port 1.*27 °C.*Messwert veraltet/);
   d.fan_ports[0]={enabled:true,name:'Klima',mode:'automatic',fan_role:'exhaust',plan:{enabled:false,slots:[]},automation:{fallback_percent:35,rules:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',direction:'lower',target:24,minimum:18,maximum:30,above_percent:100},{source:'SHT4x@ch1/0x44',signal:'climate.humidity_pct',direction:'lower',target:65,maximum:75,above_percent:70}]},automation_status:{reason:'ABOVE_MAXIMUM',demand_percent:100,winning_rule:0,warning_mask:10,execution_block:'NONE',evaluated_age_ms:5,rules:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',input_state:'OK',value:32,age_ms:1200,observed_limit:'ABOVE_MAXIMUM',active_limit:'ABOVE_MAXIMUM',normal_demand_percent:100,requested_percent:100,selected:true,limit_action_percent:100,pending_ms:0,decision:'SELECTED'},{source:'SHT4x@ch1/0x44',signal:'climate.humidity_pct',unit:'%',input_state:'OK',value:80,age_ms:1500,observed_limit:'ABOVE_MAXIMUM',active_limit:'ABOVE_MAXIMUM',normal_demand_percent:100,requested_percent:70,selected:false,limit_action_percent:70,pending_ms:0,decision:'LOWER_PRIORITY'}]}};
+  d.virtual_sensors.items=[{
+   id:1,name:'VPD Regal',source:'virtual/000000000000/1',temperature_source:'SHT4x@ch0/0x44',
+   humidity_source:'SHT4x@ch1/0x44',signals:[]
+  }];
   d.fan1.current_pct=60;d.equipment_revision++;d.rest_mode.enabled=false;await page.evaluate(()=>refresh());
+  for(const sensor of await sensors.all()){
+   assert.match(await sensor.textContent(),/Verwendet in Automatikregeln · Klima/);
+   assert.match(await sensor.textContent(),/Eingang für virtuelle Sensoren · VPD Regal/);
+  }
+  await page.setViewportSize({width:390,height:900});
+  await page.evaluate(()=>showView('sensors'));
+  const measurements=sensors.nth(0).locator('.sensor-measurement');
+  assert.match(await measurements.filter({hasText:'Temperatur'}).innerText(),/VPD Regal/);
+  assert(!(await measurements.filter({hasText:'Luftfeuchtigkeit'}).innerText()).includes('VPD Regal'));
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.evaluate(()=>showView('overview'));
   assert.equal(await page.locator('#warningPanel').isVisible(),true);assert.equal(await page.locator('#warningList>div').count(),2);
   await page.locator('#warningList').getByRole('button',{name:'Zur Regeldiagnose',exact:true}).first().click();assert.equal(await page.locator('#diagnosis_FAN1').getAttribute('open'),'');
   const panel=page.locator('#diagnosisContent_FAN1');let text=await panel.innerText();assert(text.includes('32 °C')&&text.includes('1,2 s')&&text.includes('60 %')&&text.includes('100 %'));assert(text.includes('höherer Priorität'));
@@ -84,7 +104,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   status.rules=[];await page.evaluate(()=>refresh());assert.equal(await page.locator('#warningPanel').isVisible(),false);
   assert.match(await page.locator('#system').textContent(),/Regelquellen0 gültig · 0 nicht nutzbar · 2 ohne Prüfergebnis/);
   d.warning='SETTINGS';await page.evaluate(()=>refresh());assert((await page.locator('#warningList').innerText()).includes('Einstellungen oder Speicher'));d.warning='OK';
-  d.fan_ports[0].mode='manual';await page.evaluate(()=>refresh());assert.equal(await page.locator('#diagnosis_FAN1').count(),0);assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  d.fan_ports[0].mode='manual';await page.evaluate(()=>refresh());assert(!(await page.locator('#sensorList').textContent()).includes('Verwendet in Automatikregeln'));assert.equal(await page.locator('#diagnosis_FAN1').count(),0);assert.equal(await page.locator('#warningPanel').isVisible(),false);
   d.devices=[
    {type:'SHT4x',channel:0,address:68,valid:true},
    {type:'SCD41',channel:1,address:98,valid:false}

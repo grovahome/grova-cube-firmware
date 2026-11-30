@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show which enabled automatic devices use each physical sensor reading directly, and list named virtual sensors that depend on it.
+
+- Show per-sensor values, sample age, signal quality and history links on the Sensors page.
+
 - Warn in Overview about missing virtual or unsupported physical rule bindings and link to System diagnostics.
 
 - Reject unsupported physical automation inputs when restoring a device backup.

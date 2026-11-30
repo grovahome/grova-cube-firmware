@@ -13,6 +13,18 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Physical sensor readings and history links
+
+Built and installed `founder-dev.20261130.69` via ArduinoOTA.
+Application SHA-256:
+`577af66a032dc2ab895c3205d8390ccbf4dbef2c07bc0728f8aa19dfe213d1a0`.
+The bench core restarted healthy and paused at equipment revision 14.
+Playwright at 390 px confirmed three detected sensors and two readings on
+SHT4x channel 3. Its temperature link kept focus through a refresh and
+selected the exact source and quantity when pressed. The page generated
+no writes, JavaScript errors or horizontal overflow. Direct rule and
+virtual sensor dependencies were tested with simulated data.
+
 ## Device backup input validation
 
 Built and installed `founder-dev.20261130.68` via ArduinoOTA.
