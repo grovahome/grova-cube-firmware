@@ -2056,6 +2056,79 @@ int main(int argc, char** argv) {
     assert(simulated["configuration"]["start_plans"].as<bool>() == false);
     assert(restMode_isEnabled() && founderEquipment::localRevision() == importRevision);
     assert(statusJson()["fan_ports"][0]["mode"].as<std::string>() == "manual");
+
+    String beforeImport;
+    assert(founderEquipment::backup(beforeImport));
+    auto portable = import["profile"].as<JsonObject>();
+    auto optionalDevice = portable["device_roles"]["water"].to<JsonObject>();
+    optionalDevice["label"] = "Water";
+    optionalDevice["capability"] = "timed_pulse";
+    optionalDevice["required"] = false;
+    auto optionalSensor = portable["sensor_roles"]["moisture"].to<JsonObject>();
+    optionalSensor["label"] = "Moisture";
+    optionalSensor["quantity"] = "climate.humidity_pct";
+    optionalSensor["required"] = false;
+    auto optional = portable["automation"]["water"].to<JsonObject>();
+    optional.set(portable["automation"]["fan"].as<JsonObjectConst>());
+    auto rule = optional["rules"][0].as<JsonObject>();
+    rule["sensor_role"] = "moisture";
+    optional["pulse_ms"] = 1;
+    optional["cooldown_s"] = 60;
+    const auto previewProfile = [&] {
+      request = "";
+      serializeJson(import, request);
+      return founderProfile::previewImport(request, preview);
+    };
+    assert(previewProfile() == 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["changes"].size() == 1);
+    assert(simulated["changes"][0]["role"] == "fan");
+    optional["pulse_ms"] = 10000;
+    optional["cooldown_s"] = 86400;
+    assert(previewProfile() == 200);
+
+    const auto rejectFields = [&](JsonObject object,
+                                  std::initializer_list<std::pair<const char*, const char*>> fields) {
+      for (const auto& field : fields) {
+        JsonDocument saved, invalid;
+        saved.set(object[field.first].as<JsonVariantConst>());
+        assert(!deserializeJson(invalid, field.second));
+        object[field.first].set(invalid.as<JsonVariantConst>());
+        assert(previewProfile() == 400);
+        assert(!deserializeJson(simulated, preview.c_str()));
+        assert(simulated["configuration"].isUnbound());
+        if (saved.isNull()) object.remove(field.first);
+        else object[field.first].set(saved.as<JsonVariantConst>());
+      }
+    };
+    rejectFields(optional, {
+        {"fallback_percent", "101"}, {"fallback_percent", "100"},
+        {"demand_policy", "\"unexpected\""}, {"demand_policy", "null"},
+        {"pulse_ms", "0"}, {"pulse_ms", "10001"}, {"pulse_ms", "null"},
+        {"cooldown_s", "59"}, {"cooldown_s", "86401"}, {"cooldown_s", "null"},
+    });
+    rejectFields(rule, {
+        {"sensor_role", "\"unknown\""}, {"direction", "\"hold\""},
+        {"target", "1000001"}, {"target", "-1000001"}, {"target", "\"25\""},
+        {"band", "0"}, {"band", "1000001"}, {"hysteresis", "-1"}, {"hysteresis", "6"},
+        {"delay_s", "301"},
+    });
+    optionalDevice["capability"] = "variable";
+    assert(previewProfile() == 400);
+    optional.remove("pulse_ms");
+    optional.remove("cooldown_s");
+    assert(previewProfile() == 200);
+    rejectFields(optional, {{"pulse_ms", "null"}, {"cooldown_s", "60"}});
+    optionalDevice["capability"] = "switch";
+    rejectFields(optional, {{"fallback_percent", "50"}});
+    optional["fallback_percent"] = 100;
+    assert(previewProfile() == 200);
+    String afterImport;
+    assert(founderEquipment::backup(afterImport));
+    assert(afterImport == beforeImport.c_str());
+    assert(restMode_isEnabled() && founderEquipment::localRevision() == importRevision);
+    assert(statusJson()["fan_ports"][0]["mode"].as<std::string>() == "manual");
+
     import["expected_revision"] = importRevision + 1;
     request = "";
     serializeJson(import, request);

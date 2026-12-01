@@ -169,8 +169,11 @@ cannot invoke it. Validate the full package with the host profile validator.
 `POST /api/v1/profiles/import/preview` accepts a `profile` plus
 `expected_revision`, `sensor_bindings` (role to source ID), and
 `device_bindings` (role to equipment slot). It rechecks candidates,
-required roles and unique equipment assignments, resolves sensor roles,
-and runs the regular device configuration validator. A stale revision
+required roles and unique equipment assignments. It checks portable
+automation options, rule ranges and sensor role references even for
+unassigned optional devices. A valid unassigned entry is skipped.
+Invalid portable automation returns 400. Bound rules are resolved and
+checked by the regular device configuration validator. A stale revision
 returns 409. The request is limited to 14 KiB including mappings.
 
 The current preview can add sensor rules to assigned manual devices

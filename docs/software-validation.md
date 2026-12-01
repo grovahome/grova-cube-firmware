@@ -1,5 +1,26 @@
 # Software validation
 
+## Portable automation validation for unmapped roles
+
+HUB-004 adds import-preview checks for portable automation entries with or
+without a local device mapping. The production-controller host regression
+reproduced acceptance of an invalid entry before the fix. Afterward, invalid
+fallbacks, demand policies, pulse durations, cooldowns and sensor rules
+returned 400 without a configuration draft. A valid optional entry without
+a device or sensor assignment was skipped, including at the portable pulse
+and cooldown boundaries. The existing fan draft, the stored equipment
+backup, revision and Pause were checked for the expected state.
+
+The `grova_founder_s3` PlatformIO build passed (124,584 bytes of RAM and
+1,374,553 bytes of flash). The Founder and shared host suites, five profile
+format tests, the example profile validator, embedded JavaScript syntax and
+all ten mocked browser suites passed.
+
+A read-only status check found the bench core `grova-core-7C4FADB7F060`
+on `founder-dev.20261201.82`, paused at equipment revision 16. This test
+slice had no OTA deployment. The paused import and the electrical
+output state during it still need bench acceptance.
+
 ## 24-hour soak procedure
 
 Run `python tools/record_soak.py http://<controller> --version <firmware> --output <new.jsonl>`

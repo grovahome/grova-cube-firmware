@@ -54,6 +54,31 @@ const char* capability(const founderEquipment::LocalDevice& device) {
   return device.timed ? "timed_pulse" : device.variable ? "variable" : "switch";
 }
 
+bool numberInRange(JsonVariantConst value, double minimum, double maximum) {
+  if (!value.is<double>()) return false;
+  const double number = value.as<double>();
+  return number >= minimum && number <= maximum;
+}
+
+bool validPortableOptions(JsonObjectConst automation, JsonVariantConst capability) {
+  const auto fallback = automation["fallback_percent"];
+  const auto policy = automation["demand_policy"];
+  if (!fallback.is<unsigned>() || fallback.as<unsigned>() > 100 ||
+      (!policy.isUnbound() && policy != "highest" && policy != "lowest" && policy != "priority")) {
+    return false;
+  }
+
+  const auto pulse = automation["pulse_ms"];
+  const auto cooldown = automation["cooldown_s"];
+  if (capability == "timed_pulse") {
+    return fallback.as<unsigned>() == 0 &&
+           pulse.is<unsigned>() && pulse.as<unsigned>() >= 1 && pulse.as<unsigned>() <= 10000 &&
+           cooldown.is<unsigned>() && cooldown.as<unsigned>() >= 60 && cooldown.as<unsigned>() <= 86400;
+  }
+  return pulse.isUnbound() && cooldown.isUnbound() &&
+         (capability == "variable" || fallback.as<unsigned>() == 0 || fallback.as<unsigned>() == 100);
+}
+
 void appendCandidates(JsonArray target, JsonArrayConst devices, const char* quantity, bool physical) {
   for (const auto device : devices) {
     if (!device["source"].is<const char*>()) continue;
@@ -234,44 +259,48 @@ int previewImport(const String& body, String& output) {
   configuration["start_plans"] = false;
   JsonDocument result;
   auto changes = result["changes"].to<JsonArray>();
+  const auto sensorRoles = profile["sensor_roles"].as<JsonObjectConst>();
   for (const auto item : profile["automation"].as<JsonObjectConst>()) {
     const auto automation = item.value().as<JsonObjectConst>();
-    auto deviceRole = profile["device_roles"][item.key()];
+    const auto deviceRole = profile["device_roles"][item.key()];
     const auto binding = devices[item.key()];
+    const auto portableRules = automation["rules"].as<JsonArrayConst>();
     if (deviceRole.isNull() || automation.isNull() ||
         !allowedKeys(automation, {"rules", "fallback_percent", "demand_policy", "pulse_ms", "cooldown_s"}) ||
-        !automation["rules"].is<JsonArrayConst>() || !automation["rules"].size() ||
-        automation["rules"].size() > 6 || !automation["fallback_percent"].is<unsigned>()) {
+        !portableRules.size() || portableRules.size() > 6 ||
+        !validPortableOptions(automation, deviceRole["capability"])) {
       return failure(output, 400, "Invalid portable automation");
     }
-    const bool timed = deviceRole["capability"] == "timed_pulse";
-    if (timed && (automation["fallback_percent"].as<unsigned>() != 0 ||
-                  !automation["pulse_ms"].is<unsigned>() || !automation["cooldown_s"].is<unsigned>())) {
-      return failure(output, 400, "Timed automation needs explicit pulse protection");
+
+    for (JsonObjectConst rule : portableRules) {
+      const auto direction = rule["direction"];
+      const auto delay = rule["delay_s"];
+      if (rule.size() != 6 || !rule["sensor_role"].is<const char*>() ||
+          (direction != "raise" && direction != "lower") ||
+          !numberInRange(rule["target"], -1000000, 1000000) ||
+          !numberInRange(rule["band"], 0.000001, 1000000) ||
+          !numberInRange(rule["hysteresis"], 0, rule["band"].as<double>()) ||
+          !delay.is<unsigned>() || delay.as<unsigned>() > 300) {
+        return failure(output, 400, "Invalid portable sensor rule");
+      }
+      const auto sensor = rule["sensor_role"].as<JsonString>();
+      if (sensorRoles[sensor].isNull() || (!binding.isNull() && sensors[sensor].isNull())) {
+        return failure(output, 400, "A rule references an unknown or unassigned sensor role");
+      }
     }
+    if (binding.isNull()) continue;
 
     JsonDocument translated;
     auto config = translated.to<JsonObject>();
     config.set(automation);
     auto rules = config["rules"].as<JsonArray>();
     for (JsonObject rule : rules) {
-      if (rule.isNull() || rule.size() != 6 ||
-          !allowedKeys(rule, {"sensor_role", "direction", "target", "band", "hysteresis", "delay_s"}) ||
-          !rule["sensor_role"].is<const char*>() || !rule["direction"].is<const char*>() ||
-          !rule["target"].is<float>() || !rule["band"].is<float>() || !rule["hysteresis"].is<float>() ||
-          !rule["delay_s"].is<unsigned>()) {
-        return failure(output, 400, "Invalid portable sensor rule");
-      }
-      const char* sensor = rule["sensor_role"];
-      if (profile["sensor_roles"][sensor].isNull() || (!binding.isNull() && sensors[sensor].isNull())) {
-        return failure(output, 400, "A rule references an unknown or unassigned sensor role");
-      }
+      const auto sensor = rule["sensor_role"].as<JsonString>();
       rule["source"] = sensors[sensor];
-      rule["signal"] = profile["sensor_roles"][sensor]["quantity"];
+      rule["signal"] = sensorRoles[sensor]["quantity"];
       rule.remove("sensor_role");
     }
     if (translated.overflowed()) return failure(output, 503, "Translated rule unavailable");
-    if (binding.isNull()) continue;
 
     const unsigned slot = binding;
     JsonObject row;

@@ -52,7 +52,11 @@ allows **Anwendungsprofil prüfen** in Settings to show available choices
 and let users try role mappings. These selections remain in the browser.
 The [import preview API](api.md#profile-import-preview) can resolve submitted
 bindings to a device configuration and validate that candidate without
-applying it. In Settings, **Änderungen prüfen** shows affected devices,
+applying it. It checks the portable rules and capability-specific fallback
+and pulse settings for every automation entry. Valid entries for unassigned
+optional device roles are skipped. Bound entries also pass the local device
+validator, including the configured maximum runtime for timed outputs.
+In Settings, **Änderungen prüfen** shows affected devices,
 resolved rules, fallback values and profile notes. **Aktuelle Konfiguration
 sichern** downloads the current equipment backup. **Pausiert übernehmen**
 rechecks the reviewed draft, downloads an equipment backup for the current

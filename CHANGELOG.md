@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reject invalid portable automation rules and pulse settings even when the optional device role is unassigned.
+
 - Apply reviewed profile rules while paused after downloading the current equipment backup.
 
 - Review translated profile rules and download the current configuration before import.
