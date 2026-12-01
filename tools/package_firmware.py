@@ -14,6 +14,7 @@ COMPONENT_OFFSETS = {
 }
 FACTORY_NAME = "grova-core-s3-first-flash.bin"
 ESP32S3_IMAGE_CHIP_ID = 9
+FOUNDER_BOOTLOADER_FLASH_PARAMS = b"\x02\x4f"  # DIO, 16 MiB, 80 MHz
 FOUNDER_FLASH_BYTES = 16 * 1024 * 1024
 PARTITION_ENTRY = struct.Struct("<HBBII20x")
 PARTITION_CHECKSUM_MARKER = b"\xeb\xeb" + b"\xff" * 14
@@ -23,13 +24,13 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def verify_application_header(data):
+def verify_image_header(data, filename):
     # Espressif images have an eight-byte common header and a 16-byte extended header.
     if len(data) < 24 or data[0] != 0xe9:
-        raise ValueError("Invalid ESP32 image header in firmware.bin")
+        raise ValueError(f"Invalid ESP32 image header in {filename}")
     chip_id = int.from_bytes(data[12:14], "little")
     if chip_id != ESP32S3_IMAGE_CHIP_ID:
-        raise ValueError(f"Incompatible firmware.bin chip ID {chip_id}; expected ESP32-S3")
+        raise ValueError(f"Incompatible {filename} chip ID {chip_id}; expected ESP32-S3")
 
 
 def verify_artifact(directory, entry, filename, offset):
@@ -44,7 +45,7 @@ def verify_artifact(directory, entry, filename, offset):
     if entry.get("sha256") != hashlib.sha256(data).hexdigest():
         raise ValueError(f"SHA-256 mismatch for {filename}")
     if filename == "firmware.bin":
-        verify_application_header(data)
+        verify_image_header(data, filename)
     return data
 
 
@@ -94,6 +95,27 @@ def verify_application_partition(table, application_offset, application_size):
             raise ValueError("Partitions overlap outside ota_0")
 
 
+def verify_merged_bootloader(standalone, merged):
+    verify_image_header(standalone, "bootloader.bin")
+    # The unsigned PlatformIO bootloader has no padding after its optional digest.
+    if standalone[23] == 1:
+        digest_size = hashlib.sha256().digest_size
+        image, digest = standalone[:-digest_size], standalone[-digest_size:]
+        if len(image) < 24 or hashlib.sha256(image).digest() != digest:
+            raise ValueError("Invalid bootloader.bin embedded SHA-256")
+    elif standalone[23] == 0:
+        image = standalone
+    else:
+        raise ValueError("Invalid bootloader.bin digest flag")
+
+    # esptool merge_bin sets the ROM flash parameters and refreshes the digest.
+    expected = image[:2] + FOUNDER_BOOTLOADER_FLASH_PARAMS + image[4:]
+    if standalone[23] == 1:
+        expected += hashlib.sha256(expected).digest()
+    if merged[:len(expected)] != expected:
+        raise ValueError("Merged bootloader differs from the expected Founder image")
+
+
 def verify_package(directory):
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     if not isinstance(manifest, dict):
@@ -126,6 +148,7 @@ def verify_package(directory):
     boot_app_offset = COMPONENT_OFFSETS["boot_app0.bin"]
     if merged[boot_app_offset:boot_app_offset + len(boot_app)] != boot_app:
         raise ValueError("Merged boot_app0.bin differs from its standalone file")
+    verify_merged_bootloader(verified_components["bootloader.bin"], merged)
     verify_application_partition(table, offset, len(application))
 
 

@@ -28,6 +28,19 @@ def application_image(chip_id):
     return bytes(header)
 
 
+def bootloader_image(flash_settings, payload=b"boot", with_digest=True):
+    header = bytearray(application_image(9))
+    header[1] = 1
+    header[2:4] = flash_settings
+    header[23] = int(with_digest)
+    image = bytes(header) + struct.pack("<II", 0x40378000, len(payload)) + payload
+    checksum = 0xef
+    for byte in payload:
+        checksum ^= byte
+    image = image.ljust(len(image) | 15, b"\x00") + bytes([checksum])
+    return image + hashlib.sha256(image).digest() if with_digest else image
+
+
 def data_partition(offset, size):
     return struct.pack("<HBBII16sI", 0x50aa, 1, 2, offset, size, b"data", 0)
 
@@ -54,6 +67,8 @@ class PackageFirmwareTest(unittest.TestCase):
 
     def artifact(self, name, offset):
         data = name.encode("ascii")
+        if name == "bootloader.bin":
+            data = bootloader_image(b"\x02\x4f")
         if name == "firmware.bin":
             data = application_image(9)
         if name == "partitions.bin":
@@ -141,6 +156,45 @@ class PackageFirmwareTest(unittest.TestCase):
                 result = self.verify()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Merged application differs from firmware.bin", result.stderr)
+
+    def replace_bootloaders(self, standalone, merged):
+        (self.package / "bootloader.bin").write_bytes(standalone)
+        self.manifest["components"][0]["sha256"] = hashlib.sha256(standalone).hexdigest()
+        path = self.package / FACTORY_IMAGE
+        with path.open("r+b") as factory:
+            factory.write(merged)
+        self.manifest["factory_image"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def test_accepts_merged_bootloader_flash_header_update(self):
+        for with_digest in (True, False):
+            with self.subTest(with_digest=with_digest):
+                self.replace_bootloaders(
+                    bootloader_image(b"\x00\x20", with_digest=with_digest),
+                    bootloader_image(b"\x02\x4f", with_digest=with_digest),
+                )
+                result = self.verify()
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_different_merged_bootloader_with_matching_hash(self):
+        standalone = bootloader_image(b"\x02\x4f")
+        for merged in (
+            bootloader_image(b"\x00\x4f"),
+            bootloader_image(b"\x02\x4f", payload=b"diff"),
+            standalone[:-1] + bytes([standalone[-1] ^ 1]),
+        ):
+            with self.subTest(merged=merged):
+                self.replace_bootloaders(standalone, merged)
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Merged bootloader", result.stderr)
+
+    def test_rejects_bootloader_with_invalid_embedded_digest(self):
+        original = bootloader_image(b"\x02\x4f")
+        corrupted = original[:-1] + bytes([original[-1] ^ 1])
+        self.replace_bootloaders(corrupted, original)
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid bootloader.bin embedded SHA-256", result.stderr)
 
     def test_rejects_different_merged_boot_app0_with_matching_hash(self):
         path = self.package / FACTORY_IMAGE

@@ -1,5 +1,17 @@
 # Software validation
 
+## First-flash bootloader consistency
+
+The previous verifier accepted a changed bootloader payload, flash
+header or embedded SHA-256 when the manifest hash matched. The verifier
+now rejects those changes and checks a declared digest on the standalone
+image. It accepts `esptool merge_bin`'s DIO, 16 MiB and 80 MHz flash
+parameter update and the corresponding digest refresh.
+
+All 23 package tests passed under Python 3.11 and 3.14. A temporary
+package assembled from the existing Founder S3 build also passed.
+This host-tool change used no new firmware build, OTA or board test.
+
 ## First-flash boot_app0 consistency
 
 The previous verifier accepted a changed byte at `0xe000` when the
