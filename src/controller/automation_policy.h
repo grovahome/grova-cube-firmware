@@ -46,7 +46,7 @@ enum class ConditionOp : uint8_t {
 enum class ConditionResult : uint8_t { False, True, Unknown };
 struct ConditionNode {
   ConditionOp op{};
-  uint8_t rule = 0, rightRule = MaxRules, end = 0;
+  uint8_t rule = 0, rightRule = MaxRules, end = 0, weekdays = 127;
   float value = 0, upper = 0;
 };
 struct Condition {

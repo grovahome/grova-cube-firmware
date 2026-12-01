@@ -15,10 +15,15 @@ void appendDecision(JsonObject row, const Decision& decision, const Config& conf
 Reading read(unsigned signal, const char* source);
 bool parseCondition(JsonObjectConst expression, const Config& config, Condition& condition);
 void appendCondition(JsonObject expression, const Condition& condition);
+struct ConditionTime {
+  ConditionTime(int minute = -1, int weekday = -1) : minute(minute), weekday(weekday) {}
+  int minute;
+  int weekday;
+};
 ConditionResult evaluateCondition(const Condition& condition, const Config& config,
-                                  const Decision& decision, int localMinute = -1);
-int conditionMinuteAt(uint32_t epoch);
+                                  const Decision& decision, ConditionTime local = {});
+ConditionTime conditionTimeAt(uint32_t epoch);
 const char* conditionLabel(ConditionResult result);
-void applyConfiguredCondition(const Config& config, Decision& decision, int localMinute = -1);
+void applyConfiguredCondition(const Config& config, Decision& decision, ConditionTime local = {});
 const char* previewCondition(JsonObjectConst expression, const Config& config, const Decision& decision);
 }  // namespace founderAutomation

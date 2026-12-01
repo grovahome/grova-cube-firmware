@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Restrict daily automation windows to selected start weekdays, including overnight windows.
+
 - Add local daily time-window conditions to automatic rules and historical previews.
 
 - Save, edit and remove advanced conditions in the device wizard using the paused save workflow.

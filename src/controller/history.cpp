@@ -123,9 +123,9 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
       return {};
     };
     auto result = founderAutomation::evaluate(config, simulation, stamp.uptime, analog, read);
-    const int localMinute = (config.condition.count || condition.count)
-        ? founderAutomation::conditionMinuteAt(stamp.epoch) : -1;
-    founderAutomation::applyConfiguredCondition(config, result, localMinute);
+    const auto localTime = (config.condition.count || condition.count)
+        ? founderAutomation::conditionTimeAt(stamp.epoch) : founderAutomation::ConditionTime{};
+    founderAutomation::applyConfiguredCondition(config, result, localTime);
     auto frame = frames.add<JsonObject>();
     frame["uptime_ms"] = stamp.uptime;
     if (stamp.epoch) frame["epoch_s"] = stamp.epoch;
@@ -135,7 +135,7 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
     frame["missing_mask"] = result.missingMask;
     if (result.conditionEvaluated) frame["configured_condition_result"] = founderAutomation::conditionLabel(result.conditionResult);
     if (condition.count) {
-      const auto truth = founderAutomation::evaluateCondition(condition, config, result, localMinute);
+      const auto truth = founderAutomation::evaluateCondition(condition, config, result, localTime);
       frame["condition_result"] = founderAutomation::conditionLabel(truth);
       if (truth == founderAutomation::ConditionResult::Unknown) frame["gated_demand_percent"] = nullptr;
       else frame["gated_demand_percent"] = truth == founderAutomation::ConditionResult::True ? result.percent : 0;

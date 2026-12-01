@@ -317,7 +317,14 @@ bool parseConditionNode(JsonObjectConst expression, const Config& config, Condit
       if (!parseConditionNode(child.as<JsonObjectConst>(), config, condition, depth + 1)) return false;
     }
   } else if (node.op == Op::TimeWindow) {
-    if (expression.size() != 3 || !expression["start_minute"].is<unsigned>() ||
+    if (expression.size() == 4 && expression["weekdays"].is<unsigned>()) {
+      const unsigned days = expression["weekdays"];
+      if (!days || days > 127) return false;
+      node.weekdays = days;
+    } else if (expression.size() != 3) {
+      return false;
+    }
+    if (!expression["start_minute"].is<unsigned>() ||
         !expression["end_minute"].is<unsigned>()) return false;
     const unsigned start = expression["start_minute"], end = expression["end_minute"];
     if (start >= 1440 || end > 1440 || start == end) return false;
@@ -367,6 +374,7 @@ void appendConditionNode(JsonObject expression, const Condition& condition, unsi
   if (node.op == Op::TimeWindow) {
     expression["start_minute"] = unsigned(node.value);
     expression["end_minute"] = unsigned(node.upper);
+    if (node.weekdays != 127) expression["weekdays"] = node.weekdays;
     return;
   }
   expression["rule"] = node.rule;
@@ -390,17 +398,17 @@ double comparisonTolerance(double left, double right) {
 }
 
 Result evaluateNode(const Condition& condition, unsigned index, const Config& config,
-                    const Decision& decision, int localMinute) {
+                    const Decision& decision, ConditionTime local) {
   const auto& node = condition.nodes[index];
   if (node.op == Op::Not) {
-    const Result child = evaluateNode(condition, index + 1, config, decision, localMinute);
+    const Result child = evaluateNode(condition, index + 1, config, decision, local);
     return child == Result::Unknown ? child : truth(child == Result::False);
   }
   if (node.op == Op::And || node.op == Op::Or) {
     const bool all = node.op == Op::And;
     bool unknown = false;
     for (unsigned i = index + 1; i < node.end; i = condition.nodes[i].end) {
-      const Result child = evaluateNode(condition, i, config, decision, localMinute);
+      const Result child = evaluateNode(condition, i, config, decision, local);
       if (child == (all ? Result::False : Result::True)) return child;
       unknown |= child == Result::Unknown;
     }
@@ -408,9 +416,14 @@ Result evaluateNode(const Condition& condition, unsigned index, const Config& co
   }
 
   if (node.op == Op::TimeWindow) {
-    if (localMinute < 0 || localMinute >= 1440) return Result::Unknown;
-    const bool afterStart = localMinute >= node.value, beforeEnd = localMinute < node.upper;
-    return truth(node.value < node.upper ? afterStart && beforeEnd : afterStart || beforeEnd);
+    if (local.minute < 0 || local.minute >= 1440) return Result::Unknown;
+    const bool afterStart = local.minute >= node.value, beforeEnd = local.minute < node.upper;
+    const bool overnight = node.value > node.upper;
+    if (!(overnight ? afterStart || beforeEnd : afterStart && beforeEnd)) return Result::False;
+    if (node.weekdays == 127) return Result::True;
+    if (local.weekday < 0 || local.weekday > 6) return Result::Unknown;
+    const unsigned startDay = overnight && beforeEnd ? (local.weekday + 6) % 7 : local.weekday;
+    return truth(node.weekdays & (1U << startDay));
   }
   const auto input = decision.rules[node.rule].input;
   const bool valid = quality(input) == grovaSignal::Quality::Valid;
@@ -459,20 +472,20 @@ void appendCondition(JsonObject expression, const Condition& condition) {
 }
 
 ConditionResult evaluateCondition(const Condition& condition, const Config& config,
-                                  const Decision& decision, int localMinute) {
-  return condition.count ? evaluateNode(condition, 0, config, decision, localMinute) : ConditionResult::Unknown;
+                                  const Decision& decision, ConditionTime local) {
+  return condition.count ? evaluateNode(condition, 0, config, decision, local) : ConditionResult::Unknown;
 }
 
-int conditionMinuteAt(uint32_t epoch) {
-  if (!epoch) return -1;
+ConditionTime conditionTimeAt(uint32_t epoch) {
+  if (!epoch) return {};
   const time_t stamp = epoch;
   tm local{};
 #ifdef _WIN32
-  if (localtime_s(&local, &stamp)) return -1;
+  if (localtime_s(&local, &stamp)) return {};
 #else
-  if (!localtime_r(&stamp, &local)) return -1;
+  if (!localtime_r(&stamp, &local)) return {};
 #endif
-  return local.tm_hour * 60 + local.tm_min;
+  return {local.tm_hour * 60 + local.tm_min, (local.tm_wday + 6) % 7};
 }
 
 const char* conditionLabel(ConditionResult result) {
@@ -483,10 +496,10 @@ const char* conditionLabel(ConditionResult result) {
   }
 }
 
-void applyConfiguredCondition(const Config& config, Decision& decision, int localMinute) {
+void applyConfiguredCondition(const Config& config, Decision& decision, ConditionTime local) {
   if (!config.condition.count) return;
   decision.conditionEvaluated = true;
-  decision.conditionResult = evaluateCondition(config.condition, config, decision, localMinute);
+  decision.conditionResult = evaluateCondition(config.condition, config, decision, local);
   if (decision.conditionResult == ConditionResult::True || decision.missingMask ||
       (decision.winner >= 0 && decision.rules[decision.winner].action >= 0)) return;
   decision.percent = 0;

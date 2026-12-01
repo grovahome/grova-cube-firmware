@@ -1633,10 +1633,26 @@ function simulationConditionEditor(parent,rules,clear,initial){
    if(op==='time_window'){
     const start=inputField(args,'','Von',timeText(original.start_minute??480),'time');
     const end=inputField(args,'','Bis',timeText((original.end_minute??1200)%1440),'time');
+    const weekdays=document.createElement('fieldset'),dayLegend=document.createElement('legend');
+    dayLegend.textContent='Starttage';
+    weekdays.append(dayLegend);
+    args.append(weekdays);
+    const days=['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'].map((name,index)=>{
+     const label=document.createElement('label'),input=document.createElement('input');
+     input.type='checkbox';
+     input.checked=Boolean((original.weekdays??127)&(1<<index));
+     label.append(input,' '+name);
+     weekdays.append(label);
+     return input;
+    });
     read=()=>{
      const from=minuteValue(start.value),to=minuteValue(end.value,true);
      if(from===to)throw Error('Beginn und Ende des Zeitfensters müssen sich unterscheiden.');
-     return {op,start_minute:from,end_minute:to};
+     const mask=days.reduce((total,day,index)=>total|(day.checked?1<<index:0),0);
+     if(!mask)throw Error('Wähle mindestens einen Starttag.');
+     const condition={op,start_minute:from,end_minute:to};
+     if(mask!==127)condition.weekdays=mask;
+     return condition;
     };
     return;
    }

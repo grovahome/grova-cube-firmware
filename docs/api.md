@@ -100,7 +100,10 @@ An end of 1440 means the end of the day. Equal boundaries are rejected.
 Live evaluation uses the controller schedule clock and replay uses each
 capture's UTC time converted to the same timezone. Missing time is unknown.
 Existing monotonic runtime protections and pulse replay guards still apply.
-In the wizard choose **Tägliches Zeitfenster** and enter local start and end times.
+The optional `weekdays` mask uses bit 0 for Monday through bit 6 for Sunday.
+Omitting it selects all days. An overnight window uses the day on which
+it started, including after midnight. In the wizard choose **Tägliches
+Zeitfenster** and set start and end times and at least one start day.
 
 ### Saved automation conditions
 

@@ -824,8 +824,8 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
     return founderAutomation::read(signal, source);
   };
   auto decision = founderAutomation::evaluate(config, simulationState, millis(), analog, read);
-  const int localMinute = founderAutomation::conditionMinuteAt(getEpochSeconds());
-  founderAutomation::applyConfiguredCondition(config, decision, localMinute);
+  const auto localTime = founderAutomation::conditionTimeAt(getEpochSeconds());
+  founderAutomation::applyConfiguredCondition(config, decision, localTime);
   JsonDocument document;
   auto row = document.to<JsonObject>();
   document["slot"] = slot;
@@ -843,7 +843,7 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
       return 400;
     }
     auto condition = row["condition"].to<JsonObject>();
-    const auto truth = founderAutomation::evaluateCondition(compiled, config, decision, localMinute);
+    const auto truth = founderAutomation::evaluateCondition(compiled, config, decision, localTime);
     condition["result"] = founderAutomation::conditionLabel(truth);
     founderAutomation::appendCondition(condition["expression"].to<JsonObject>(), compiled);
     if (truth == founderAutomation::ConditionResult::Unknown) condition["gated_demand_percent"] = nullptr;
@@ -1315,6 +1315,8 @@ void loop() {
   }
   const unsigned minute = unsigned(getHour() * 60 + getMinute());
   const int date = getDateKey();
+  const auto localTime = allowed ? founderAutomation::conditionTimeAt(getEpochSeconds())
+                                 : founderAutomation::ConditionTime{};
   for (unsigned n = 0; n < 2; ++n) {
     const auto& fan = fanPorts[n];
     unsigned value = 0;
@@ -1323,7 +1325,7 @@ void loop() {
       if (fan.automatic) {
         fanDecision[n] = founderAutomation::evaluate(fan.automation, fanAutomationState[n],
                                                      millis(), true, founderAutomation::read);
-        founderAutomation::applyConfiguredCondition(fan.automation, fanDecision[n], allowed ? int(minute) : -1);
+        founderAutomation::applyConfiguredCondition(fan.automation, fanDecision[n], localTime);
         value = allowed ? fanDecision[n].percent : 0;
       } else {
         value = fan.plan.enabled
@@ -1385,7 +1387,7 @@ void loop() {
       deviceDecision[i] =
           founderAutomation::evaluate(d.automation, deviceAutomationState[i], millis(),
                                       d.profile->analog, founderAutomation::read);
-      founderAutomation::applyConfiguredCondition(d.automation, deviceDecision[i], allowed ? int(minute) : -1);
+      founderAutomation::applyConfiguredCondition(d.automation, deviceDecision[i], localTime);
       sensorDemand = deviceDecision[i].percent;
       if (d.profile->timed && !sensorDemand) {
         drive(i, 0);
