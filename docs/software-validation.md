@@ -1,5 +1,26 @@
 # Software validation
 
+## Founder OTA slot and boot state
+
+The Founder host suite checked both slot names, all SDK states, missing
+boot metadata, SDK failure and omission for a factory or unknown slot.
+The `grova_founder_s3` build passed (124,592 bytes of RAM and 1,383,561
+bytes of flash). The standalone application passed offline verification.
+
+The preflight confirmed `grova-core-7C4FADB7F060`, Founder S3,
+`founder-dev.20261201.84`, OTA ready, Pause, revision 16 and all seven
+reported duties at zero. ArduinoOTA installed `founder-dev.20261201.85`.
+After six seconds uptime, the healthy board reported `ota_1` and
+`valid`. The ELF fingerprint, Pause, equipment revision 16, equipment
+configuration export and zero reported duties all matched expectations.
+
+- Application SHA-256 `ecf3ea6cc67e521169bb0cf0aeaf4bbc795c53f9a2a0dda70f9b40da2f5a4f0c`
+- Matching image and running ELF SHA-256 `21e325d95864bb0066005b3335f998b5f55dee635442043838d17b5f95728afa`
+
+This was a normal OTA boot. The pinned Arduino core can mark the
+image valid before application initialization. Failure-triggered
+rollback remains a separate validation.
+
 ## Founder OTA application verification
 
 Eight OTA checks passed on Python 3.11 and 3.14. A multi-segment fixture

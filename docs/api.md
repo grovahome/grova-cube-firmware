@@ -796,6 +796,14 @@ is unavailable.
 The System view and diagnostics download include the full fingerprint when
 the status supplies a valid value.
 
+Status includes `firmware_ota.running_slot` when the running image is in
+`ota_0` or `ota_1`. `firmware_ota.state` reports the SDK's boot metadata as
+`new`, `pending_verify`, `valid`, `invalid`, `aborted` or `undefined`.
+`not_recorded` means the SDK found no metadata for that slot. `unavailable`
+means it returned a different error or an unknown state. Arduino can mark
+a pending image valid before the GROVA application starts. The reported
+`valid` state describes boot metadata.
+
 The `uptime_s` field uses the monotonic 64-bit timer and continues past the
 32-bit millisecond rollover. It resets after reboot.
 

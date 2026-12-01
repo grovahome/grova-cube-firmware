@@ -238,6 +238,22 @@ grovaClimate::AirValues climatePreviewValues() {
   return climatePreview().reading.values;
 }
 
+static const char* otaPartitionState(const esp_partition_t* partition) {
+  esp_ota_img_states_t state;
+  const auto result = esp_ota_get_state_partition(partition, &state);
+  if (result == ESP_ERR_NOT_FOUND) return "not_recorded";
+  if (result != ESP_OK) return "unavailable";
+  switch (state) {
+    case ESP_OTA_IMG_NEW: return "new";
+    case ESP_OTA_IMG_PENDING_VERIFY: return "pending_verify";
+    case ESP_OTA_IMG_VALID: return "valid";
+    case ESP_OTA_IMG_INVALID: return "invalid";
+    case ESP_OTA_IMG_ABORTED: return "aborted";
+    case ESP_OTA_IMG_UNDEFINED: return "undefined";
+    default: return "unavailable";
+  }
+}
+
 String status() {
   JsonDocument j;
   j["cube_id"] = identity;
@@ -256,6 +272,14 @@ String status() {
       elfSha256[2 * index + 1] = hex[digest[index] & 0x0f];
     }
     j["firmware_elf_sha256"] = elfSha256;
+  }
+  if (const auto* partition = esp_ota_get_running_partition()) {
+    if (partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ||
+        partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1) {
+      auto ota = j["firmware_ota"].to<JsonObject>();
+      ota["running_slot"] = partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ? "ota_0" : "ota_1";
+      ota["state"] = otaPartitionState(partition);
+    }
   }
   j["hardware_profile"] = GROVA_BOARD_PROFILE_ID;
   j["uptime_s"] = uint64_t(esp_timer_get_time()) / 1000000;

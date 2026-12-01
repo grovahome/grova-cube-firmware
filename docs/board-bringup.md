@@ -2,7 +2,7 @@
 
 ## Recorded checkpoints
 
-The bench Core runs `founder-dev.20261201.84`. The running ELF fingerprint and equipment configuration were confirmed after OTA. See [OTA fingerprint checkpoint](software-validation.md#founder-ota-fingerprint-checkpoint).
+The bench Core runs `founder-dev.20261201.85` in `ota_1`. The board reported SDK state `valid`, and the ELF fingerprint and equipment configuration matched after OTA. See [OTA slot checkpoint](software-validation.md#founder-ota-slot-and-boot-state).
 
 At the 25 November 2026 checkpoint, the GROVA Core ran `founder-dev.20261125.1`, verified after OTA. The GME64128-02
 OLED and rotary encoder are connected. The Core reports an active OLED I²C

@@ -3108,6 +3108,29 @@ int main(int argc, char** argv) {
       appDescription = nullptr;
       assert(statusJson()["firmware_elf_sha256"].isUnbound());
       appDescription = &fakeAppDescription;
+      assert(j["firmware_ota"]["running_slot"] == "ota_0");
+      assert(j["firmware_ota"]["state"] == "not_recorded");
+      runningPartition = &fakeOta1;
+      runningStateResult = ESP_OK;
+      const struct { esp_ota_img_states_t value; const char* name; } states[] = {
+          {ESP_OTA_IMG_NEW, "new"}, {ESP_OTA_IMG_PENDING_VERIFY, "pending_verify"},
+          {ESP_OTA_IMG_VALID, "valid"}, {ESP_OTA_IMG_INVALID, "invalid"},
+          {ESP_OTA_IMG_ABORTED, "aborted"}, {ESP_OTA_IMG_UNDEFINED, "undefined"},
+      };
+      for (const auto& state : states) {
+        runningState = state.value;
+        const auto current = statusJson();
+        assert(current["firmware_ota"]["running_slot"] == "ota_1");
+        assert(current["firmware_ota"]["state"] == state.name);
+      }
+      runningStateResult = ESP_ERR_NOT_SUPPORTED;
+      assert(statusJson()["firmware_ota"]["state"] == "unavailable");
+      runningPartition = &fakeFactoryApp;
+      assert(statusJson()["firmware_ota"].isUnbound());
+      runningPartition = nullptr;
+      assert(statusJson()["firmware_ota"].isUnbound());
+      runningPartition = &fakeOta0;
+      runningStateResult = ESP_ERR_NOT_FOUND;
       assert(j["minimum_free_loop_stack"] == 4096);
       fakeStackHighWaterMark = 0;
       assert(statusJson()["minimum_free_loop_stack"] == 0);
