@@ -284,18 +284,21 @@ namespace {
 using Op = ConditionOp;
 using Result = ConditionResult;
 
+constexpr const char* conditionOps[] = {
+    "gt", "ge", "lt", "le", "eq", "ne", "within", "outside", "is_valid", "is_invalid",
+    "above_target", "below_target", "and", "or", "not"};
+static_assert(sizeof(conditionOps) / sizeof(conditionOps[0]) == unsigned(Op::Not) + 1,
+              "Condition operator names must cover every operator");
+
 bool parseConditionNode(JsonObjectConst expression, const Config& config, Condition& condition,
                         unsigned depth) {
-  static constexpr const char* names[] = {
-      "gt", "ge", "lt", "le", "eq", "ne", "within", "outside", "is_valid", "is_invalid",
-      "above_target", "below_target", "and", "or", "not"};
   if (depth > 4 || condition.count >= Condition::MaxNodes || !expression["op"].is<const char*>()) {
     return false;
   }
   const char* name = expression["op"];
   unsigned index = 0;
-  while (index < sizeof(names) / sizeof(names[0]) && strcmp(name, names[index])) ++index;
-  if (index == sizeof(names) / sizeof(names[0])) return false;
+  while (index < sizeof(conditionOps) / sizeof(conditionOps[0]) && strcmp(name, conditionOps[index])) ++index;
+  if (index == sizeof(conditionOps) / sizeof(conditionOps[0])) return false;
   auto& node = condition.nodes[condition.count++];
   node.op = Op(index);
   if (node.op >= Op::And) {
@@ -333,6 +336,30 @@ bool parseConditionNode(JsonObjectConst expression, const Config& config, Condit
   }
   node.end = condition.count;
   return true;
+}
+
+void appendConditionNode(JsonObject expression, const Condition& condition, unsigned index) {
+  const auto& node = condition.nodes[index];
+  expression["op"] = conditionOps[unsigned(node.op)];
+  if (node.op >= Op::And) {
+    auto children = expression["args"].to<JsonArray>();
+    for (unsigned i = index + 1; i < node.end; i = condition.nodes[i].end) {
+      appendConditionNode(children.add<JsonObject>(), condition, i);
+    }
+    return;
+  }
+  expression["rule"] = node.rule;
+  if (node.op <= Op::Ne) {
+    if (node.rightRule < MaxRules) {
+      expression["right_rule"] = node.rightRule;
+      if (node.value != 0) expression["offset"] = node.value;
+    } else {
+      expression["value"] = node.value;
+    }
+  } else if (node.op == Op::Within || node.op == Op::Outside) {
+    expression["lower"] = node.value;
+    expression["upper"] = node.upper;
+  }
 }
 
 Result truth(bool value) { return value ? Result::True : Result::False; }
@@ -398,6 +425,10 @@ bool parseCondition(JsonObjectConst expression, const Config& config, Condition&
   if (parseConditionNode(expression, config, condition, 1)) return true;
   condition = {};
   return false;
+}
+
+void appendCondition(JsonObject expression, const Condition& condition) {
+  if (condition.count) appendConditionNode(expression, condition, 0);
 }
 
 ConditionResult evaluateCondition(const Condition& condition, const Config& config, const Decision& decision) {

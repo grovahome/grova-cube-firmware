@@ -1760,6 +1760,19 @@ int main(int argc, char** argv) {
     assert(truth(R"({"op":"gt","rule":0,"right_rule":1,"value":25})").empty());
     assert(truth(R"({"op":"eq","rule":0,"right_rule":1,"offset":1})") == "TRUE");
     assert(truth(R"({"op":"gt","rule":0,"right_rule":1,"offset":2})") == "FALSE");
+    JsonDocument comparisonTree;
+    assert(!deserializeJson(comparisonTree,
+           R"({"op":"or","args":[{"op":"gt","rule":0,"right_rule":1,"offset":2},{"op":"within","rule":1,"lower":25,"upper":27}]})"));
+    founderAutomation::Condition compiled, restored;
+    assert(founderAutomation::parseCondition(comparisonTree.as<JsonObjectConst>(), tieConfig, compiled));
+    JsonDocument roundtrip;
+    founderAutomation::appendCondition(roundtrip.to<JsonObject>(), compiled);
+    assert(founderAutomation::parseCondition(roundtrip.as<JsonObjectConst>(), tieConfig, restored));
+    assert(restored.count == 3 && restored.nodes[0].end == 3);
+    assert(restored.nodes[1].rightRule == 1 && restored.nodes[1].value == 2);
+    assert(restored.nodes[2].rule == 1 && restored.nodes[2].value == 25 && restored.nodes[2].upper == 27);
+    assert(founderAutomation::evaluateCondition(restored, tieConfig, tie) ==
+           founderAutomation::evaluateCondition(compiled, tieConfig, tie));
     tie.rules[1].input.ageMs = 2000;
     assert(truth(R"({"op":"gt","rule":0,"right_rule":1})") == "TRUE");
     tie.rules[1].input.ageMs++;
@@ -1818,6 +1831,10 @@ int main(int argc, char** argv) {
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["condition"]["result"].as<std::string>() == "TRUE");
     assert(simulated["condition"]["gated_demand_percent"].as<unsigned>() == 100);
+    const auto canonical = simulated["condition"]["expression"].as<JsonObjectConst>();
+    assert(canonical["op"].as<std::string>() == "and");
+    assert(canonical["args"][1]["args"][0]["op"].as<std::string>() == "below_target");
+    draft["condition"].set(canonical);
     readings[0] = 20;
     draftBody = "";
     serializeJson(draft, draftBody);

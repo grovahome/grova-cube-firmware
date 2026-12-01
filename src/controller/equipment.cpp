@@ -831,15 +831,17 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
     if (!value.isNull()) document["has_test_readings"] = true;
   }
   if (!expression.isNull()) {
-    const char* truth = founderAutomation::previewCondition(expression, config, decision);
-    if (!truth) {
+    founderAutomation::Condition compiled;
+    if (!founderAutomation::parseCondition(expression, config, compiled)) {
       output = "Invalid preview condition";
       return 400;
     }
     auto condition = row["condition"].to<JsonObject>();
-    condition["result"] = truth;
-    if (!strcmp(truth, "UNKNOWN")) condition["gated_demand_percent"] = nullptr;
-    else condition["gated_demand_percent"] = !strcmp(truth, "TRUE") ? decision.percent : 0;
+    const auto truth = founderAutomation::evaluateCondition(compiled, config, decision);
+    condition["result"] = founderAutomation::conditionLabel(truth);
+    founderAutomation::appendCondition(condition["expression"].to<JsonObject>(), compiled);
+    if (truth == founderAutomation::ConditionResult::Unknown) condition["gated_demand_percent"] = nullptr;
+    else condition["gated_demand_percent"] = truth == founderAutomation::ConditionResult::True ? decision.percent : 0;
   }
   founderAutomation::appendDecision(row, decision, config);
   // This is a demand preview. Operational interlocks are not evaluated.

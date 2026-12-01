@@ -28,6 +28,7 @@ struct Condition {
   uint8_t count = 0;
 };
 bool parseCondition(JsonObjectConst expression, const Config& config, Condition& condition);
+void appendCondition(JsonObject expression, const Condition& condition);
 ConditionResult evaluateCondition(const Condition& condition, const Config& config, const Decision& decision);
 const char* conditionLabel(ConditionResult result);
 const char* previewCondition(JsonObjectConst expression, const Config& config, const Decision& decision);
