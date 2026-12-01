@@ -1,31 +1,36 @@
 # Portable application profiles
 
-Status: design draft for the ESP32-S3. Portable profile import and activation
-are backlog items tracked in the [master roadmap](MASTER_ROADMAP.md).
+Schema version 1 has a host validator and a worked example. Controller import,
+role binding and activation are tracked in the [master roadmap](MASTER_ROADMAP.md).
 
 ## Existing exchange format
 
 The current [equipment backup](history-backup.md#equipment-backup) is
 `grova-core-equipment` version 1 and contains the hardware profile and a
-revisioned schema-1 equipment configuration. It preserves actual assignments on
+revisioned equipment configuration. It preserves actual assignments on
 compatible boards. The backup omits network credentials and run journals and
 restores with operation paused.
 
-## Proposed portable format
+## Portable profile schema 1
 
-Use a distinct, versioned JSON format discriminator and schema version. Keep
-profile identity/version, minimum firmware, descriptive metadata and license
-separate from schema compatibility. Declare required and optional
-capabilities, sensor roles, actuator roles, derived signal declarations and
-automation. A later schema may also describe phase transitions, target
-ranges, presentation defaults and insights. Store documented assumptions and
-safety constraints with the profile.
+The format discriminator is `grova-application-profile`. The [JSON
+schema](../profiles/schema.json) specifies identity, version and license,
+description, sensor and device roles, simple automatic rules and safety
+notes. `minimum_firmware_version` is an optional compatibility declaration
+for profiles targeting a known importer. The example omits it because
+controller import is still under development.
 
 Profiles use semantic roles such as `air_temperature` and `exhaust_fan`.
-The local controller owns mappings to existing sensor instances and assigned
-equipment. A profile carries neither pin numbers nor deployment-specific
-credentials, network identities or physical output assignments. Derived
-signals and conditions use a bounded set of typed operations.
+Sensor roles specify a GROVA signal quantity and device roles specify
+a switch, variable output or timed-pulse capability. Both kinds specify
+whether a mapping is required. Rules refer to these roles. The local
+controller owns deployment-specific bindings. Pin numbers, physical
+assignments, network identities and credentials have no fields in this format.
+
+The [temperature ventilation example](../profiles/examples/temperature-ventilation.json)
+shows a variable-speed rule with fallback. Schema 1 covers this simple
+rule model. Advanced expressions, phase transitions, virtual-sensor
+definitions and dashboard presets remain future extensions.
 
 ## Validation and activation contract
 
@@ -39,6 +44,17 @@ signals and conditions use a bounded set of typed operations.
 - Migrate older schema revisions deliberately. Preserve existing v1 equipment
   backup semantics and exclude credentials from portable exports.
 
-Publish a shared schema and fixtures after the identity and rule model are
-settled. Firmware, UI and CI must validate the same semantics before a
-community catalog is introduced.
+## Host validation
+
+```sh
+python -m pip install jsonschema==4.25.1
+python tools/validate_profiles.py
+python tools/validate_profiles.py path/to/profile.json
+python tests/controller/profile_format_test.py
+```
+
+The validator checks JSON Schema and role references, the fallback and pulse
+rules for each device capability, and the 12 KiB file limit. It rejects
+duplicate JSON keys and non-finite numbers. A passing result verifies the
+portable package. Board-specific compatibility and safe activation require
+the future importer and its local output checks.

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Define and validate the first portable application profile schema with a role-based ventilation example.
+
 - Optionally filter small curve input changes and limit the curve demand rate.
 
 - Edit and simulate custom curves in the device wizard.
