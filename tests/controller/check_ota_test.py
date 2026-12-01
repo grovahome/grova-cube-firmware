@@ -8,7 +8,7 @@ import struct
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import check_ota
@@ -57,7 +57,7 @@ class CheckOtaTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.image = Path(directory.name) / "firmware.bin"
 
-    def run_check(self, status, *options, http_status=200, expect_request=True):
+    def run_check(self, status, *options, http_status=200, expect_request=True, equipment=None):
         argv = ["check_ota.py", "http://controller.test:8080", "--board-id", BOARD,
                 "--revision", "0", *options]
         with (patch.object(sys, "argv", argv),
@@ -67,15 +67,23 @@ class CheckOtaTest(unittest.TestCase):
             response = io.StringIO(json.dumps(status))
             response.status = http_status
             client = connection.return_value
-            client.getresponse.return_value = response
+            paths = ["/api/v1/status"]
+            responses = [response]
+            if equipment is not None:
+                equipment_response = io.StringIO(json.dumps(equipment))
+                equipment_response.status = 200
+                responses.append(equipment_response)
+                paths.append("/api/v1/configuration")
+            client.getresponse.side_effect = responses
             try:
                 result = check_ota.main()
             except SystemExit as error:
                 result = error.code
             if expect_request:
-                connection.assert_called_once_with("controller.test", 8080, timeout=5)
-                client.request.assert_called_once_with("GET", "/api/v1/status")
-                client.close.assert_called_once_with()
+                self.assertEqual(connection.call_args_list,
+                                 [call("controller.test", 8080, timeout=5)] * len(paths))
+                self.assertEqual(client.request.call_args_list, [call("GET", path) for path in paths])
+                self.assertEqual(client.close.call_count, len(paths))
             else:
                 connection.assert_not_called()
             return result, stdout.getvalue(), stderr.getvalue()
@@ -167,6 +175,53 @@ class CheckOtaTest(unittest.TestCase):
             image.truncate(0x640001)
         with self.assertRaisesRegex(ValueError, "OTA slot capacity"):
             verify_ota_image(self.image)
+
+    def test_records_and_compares_equipment_content(self):
+        configuration = {
+            "revision": 0, "schema": 5,
+            "equipment": [{"name": "do-not-print"}], "fan_ports": [],
+        }
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": configuration, "created_at_s": 100}
+        result, stdout, stderr = self.run_check(STATUS, "--equipment", equipment=backup)
+        self.assertEqual(result, 0, stderr)
+        self.assertNotIn("do-not-print", stdout)
+        digest = json.loads(stdout)["equipment_sha256"]
+        after_status = {**STATUS, "firmware_version": "founder-dev.new"}
+        after_backup = {**backup, "firmware_version": "founder-dev.new", "created_at_s": 300,
+                        "configuration": dict(reversed(list(configuration.items())))}
+        result, stdout, stderr = self.run_check(
+            after_status, "--expect-equipment-sha256", digest.upper(), equipment=after_backup)
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["equipment_sha256"], digest)
+
+        changed = {**after_backup, "configuration": {**configuration, "equipment": []}}
+        result, stdout, stderr = self.run_check(
+            after_status, "--expect-equipment-sha256", digest, equipment=changed)
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Equipment configuration SHA-256 does not match", stderr)
+
+    def test_rejects_stale_or_invalid_equipment_export(self):
+        configuration = {"revision": 0, "schema": 5, "equipment": [], "fan_ports": []}
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": configuration}
+        for changed, error in (
+            ({"configuration": {**configuration, "revision": 1}}, "revision does not match"),
+            ({"configuration": {**configuration, "revision": False}}, "revision does not match"),
+            ({"firmware_version": "old"}, "reported Founder build"),
+            ({"version": True}, "reported Founder build"),
+            ({"configuration": {}}, "no valid configuration payload"),
+            ({"configuration": {**configuration, "equipment": ["x" * 16384]}}, "exceeds 16 KiB"),
+        ):
+            with self.subTest(error=error):
+                result, stdout, stderr = self.run_check(
+                    STATUS, "--equipment", equipment={**backup, **changed})
+                self.assertEqual(result, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn(error, stderr)
 
     def test_rejects_http_redirect(self):
         result, stdout, stderr = self.run_check(STATUS, http_status=302)

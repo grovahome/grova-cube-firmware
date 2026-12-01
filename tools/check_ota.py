@@ -1,6 +1,7 @@
-"""Check a paused Founder bench controller with one read-only status request."""
+"""Check a paused Founder bench controller around an OTA update."""
 
 import argparse
+import hashlib
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 from pathlib import Path
@@ -12,11 +13,13 @@ from record_soak import reports_all_outputs_off
 
 
 STATUS_PATH = "/api/v1/status"
+EQUIPMENT_PATH = "/api/v1/configuration"
+EQUIPMENT_BACKUP_MAX_BYTES = 16 * 1024
 FOUNDER_PROFILE = "grova_founder_s3"
-ELF_SHA256 = re.compile(r"[0-9a-fA-F]{64}")
+SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 
 
-def get_status(origin):
+def request_json(origin, path, max_bytes=None):
     url = urlsplit(origin)
     if (url.scheme not in ("http", "https") or not url.hostname or
             url.username is not None or url.password is not None or
@@ -26,13 +29,41 @@ def get_status(origin):
     connection_type = HTTPSConnection if url.scheme == "https" else HTTPConnection
     connection = connection_type(url.hostname, url.port, timeout=5)
     try:
-        connection.request("GET", STATUS_PATH)
+        connection.request("GET", path)
         with connection.getresponse() as response:
             if response.status != 200:
-                raise ValueError(f"Status returned HTTP {response.status}")
-            return json.load(response)
+                source = "Status" if path == STATUS_PATH else "Equipment export"
+                raise ValueError(f"{source} returned HTTP {response.status}")
+            if max_bytes is None:
+                return json.load(response)
+            body = response.read(max_bytes + 1)
+            if len(body) > max_bytes:
+                raise ValueError("Equipment export exceeds 16 KiB")
+            return json.loads(body)
     finally:
         connection.close()
+
+
+def get_status(origin):
+    return request_json(origin, STATUS_PATH)
+
+
+def equipment_digest(backup, revision, firmware_version):
+    if (not isinstance(backup, dict) or backup.get("format") != "grova-core-equipment" or
+            type(backup.get("version")) is not int or backup["version"] != 1 or
+            backup.get("hardware_profile") != FOUNDER_PROFILE or
+            backup.get("firmware_version") != firmware_version):
+        raise ValueError("Expected the equipment export for the reported Founder build")
+    configuration = backup.get("configuration")
+    if (not isinstance(configuration, dict) or
+            not isinstance(configuration.get("equipment"), list) or
+            not isinstance(configuration.get("fan_ports"), list)):
+        raise ValueError("Equipment export has no valid configuration payload")
+    reported_revision = configuration.get("revision")
+    if type(reported_revision) is not int or reported_revision != revision:
+        raise ValueError("Equipment export revision does not match status")
+    canonical = json.dumps(configuration, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def check_status(status, board_id, revision, expected_elf):
@@ -56,7 +87,7 @@ def check_status(status, board_id, revision, expected_elf):
         raise ValueError("Firmware version unavailable")
     fingerprint = status.get("firmware_elf_sha256")
     if "firmware_elf_sha256" in status:
-        if not isinstance(fingerprint, str) or not ELF_SHA256.fullmatch(fingerprint):
+        if not isinstance(fingerprint, str) or not SHA256_HEX.fullmatch(fingerprint):
             raise ValueError("Invalid firmware ELF SHA-256")
         fingerprint = fingerprint.lower()
     if expected_elf is not None and fingerprint != expected_elf:
@@ -81,6 +112,9 @@ def main():
     expected_build = parser.add_mutually_exclusive_group()
     expected_build.add_argument("--expect-elf-sha256", help="Expected running ELF fingerprint after OTA")
     expected_build.add_argument("--application", type=Path, help="Verify this image and match its ELF fingerprint after OTA")
+    equipment = parser.add_mutually_exclusive_group()
+    equipment.add_argument("--equipment", action="store_true", help="Read and hash the equipment export")
+    equipment.add_argument("--expect-equipment-sha256", help="Compare the equipment export to a prior check")
     args = parser.parse_args()
     if not args.board_id.strip():
         parser.error("--board-id must be nonempty")
@@ -88,9 +122,14 @@ def main():
         parser.error("--revision must be an unsigned 32-bit integer")
     expected_elf = args.expect_elf_sha256
     if expected_elf is not None:
-        if not ELF_SHA256.fullmatch(expected_elf):
+        if not SHA256_HEX.fullmatch(expected_elf):
             parser.error("--expect-elf-sha256 must be 64 hexadecimal digits")
         expected_elf = expected_elf.lower()
+    expected_equipment = args.expect_equipment_sha256
+    if expected_equipment is not None:
+        if not SHA256_HEX.fullmatch(expected_equipment):
+            parser.error("--expect-equipment-sha256 must be 64 hexadecimal digits")
+        expected_equipment = expected_equipment.lower()
     try:
         application = verify_ota_image(args.application) if args.application else None
         if application:
@@ -99,6 +138,12 @@ def main():
         report = check_status(status, args.board_id, args.revision, expected_elf)
         if application:
             report["application_sha256"] = application["application_sha256"]
+        if args.equipment or expected_equipment:
+            backup = request_json(args.origin, EQUIPMENT_PATH, EQUIPMENT_BACKUP_MAX_BYTES)
+            digest = equipment_digest(backup, args.revision, report["firmware_version"])
+            if expected_equipment and digest != expected_equipment:
+                raise ValueError("Equipment configuration SHA-256 does not match")
+            report["equipment_sha256"] = digest
     except (ValueError, OSError, HTTPException) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

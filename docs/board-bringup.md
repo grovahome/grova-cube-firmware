@@ -101,9 +101,12 @@ revision from the bench record. Substitute the board’s current HTTP origin.
 python tools/check_ota.py http://BOARD --board-id BOARD_ID --revision REVISION
 ```
 
-The command performs one status GET and requires the exact board, Founder S3
+The command performs a status GET and requires the exact board, Founder S3
 profile and build environment, OTA readiness, Pause and all seven outputs
 reporting zero. It returns a small JSON receipt or exits with an error.
+Add `--equipment` before the update to include `equipment_sha256` in the
+receipt. The command reads the equipment export, checks the export's revision
+against the status and hashes only the configuration payload.
 
 Before sending the standalone application, verify the file offline:
 
@@ -119,7 +122,8 @@ After reconnect, repeat the board check with the same revision and add
 `--application .pio/build/grova_founder_s3/firmware.bin`. It verifies the
 local image again and compares its ELF fingerprint with the running build.
 Use `--expect-elf-sha256 ELF_SHA256` if you already have the expected
-fingerprint. The update procedure requires a trusted image source and
+fingerprint. Add `--expect-equipment-sha256` with the prior receipt's digest
+to verify the configuration payload after restart. The update procedure requires a trusted image source and
 separate electrical output validation.
 
 ## 3. OLED and Wi-Fi

@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder OTA equipment payload comparison
+
+Ten OTA tests passed on Python 3.11 and 3.14. The equipment digest stayed
+stable when JSON key order, export time and firmware label changed. A
+payload change at the same revision was detected. Stale revisions, an
+incompatible export envelope, missing payload and oversized response
+were rejected, and the receipt contained no equipment details.
+
+On the paused `founder-dev.20261201.86` board, the checker read the
+status and equipment export at revision 16. A second run matched both
+the equipment digest and the verified application image. No new build
+or OTA was needed.
+
 ## Founder application OTA boot acceptance
 
 The Founder host suite confirmed a pending image after local startup
