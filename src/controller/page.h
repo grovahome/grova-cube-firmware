@@ -346,10 +346,10 @@ function overrideText(seconds){return 'Manuell übersteuert · noch '+Math.ceil(
 const seenOverviewSignals=new Set(),hiddenOverviewSignals=new Set(),wideOverviewSignals=new Set();
 const rememberedPhysicalSensors=new Map();
 let dashboardCardOrder=[];
-const dashboardCardSources=new Map(),visibleVirtualCards=new Set();
+const dashboardCardSources=new Map(),visibleSourceCards=new Set();
 function dashboardCardsStorageKey(cubeId){return 'grova.dashboard.hidden-signals.v1:'+cubeId;}
 function loadDashboardCards(cubeId){
- visibleVirtualCards.clear();
+ visibleSourceCards.clear();
  hiddenOverviewSignals.clear();wideOverviewSignals.clear();
  dashboardCardOrder=[];dashboardCardSources.clear();
  if(!cubeId)return;
@@ -359,11 +359,12 @@ function loadDashboardCards(cubeId){
   if(Array.isArray(hidden))for(const id of hidden.slice(0,64)){
    if(typeof id==='string'&&id.length<=80)hiddenOverviewSignals.add(id);
   }
-  if(Array.isArray(saved?.wide))for(const id of saved.wide.slice(0,128)){
+  if(Array.isArray(saved?.wide))for(const id of saved.wide.slice(0,512)){
    if(typeof id==='string'&&id.length<=80)wideOverviewSignals.add(id);
   }
-  if(Array.isArray(saved?.virtual))for(const id of saved.virtual.slice(0,128)){
-   if(typeof id==='string'&&id.length<=100)visibleVirtualCards.add(id);
+  const sourceCards=saved?.sourceCards??saved?.virtual;
+  if(Array.isArray(sourceCards))for(const id of sourceCards.slice(0,512)){
+   if(typeof id==='string'&&id.length<=100)visibleSourceCards.add(id);
   }
   if(Array.isArray(saved?.sources))for(const entry of saved.sources.slice(0,64)){
    if(Array.isArray(entry)&&entry.length===2&&entry.every(value=>typeof value==='string'&&value.length<=80)){
@@ -371,7 +372,7 @@ function loadDashboardCards(cubeId){
    }
   }
   if(Array.isArray(saved?.order)){
-   dashboardCardOrder=[...new Set(saved.order.slice(0,128).filter(id=>typeof id==='string'&&id.length<=80))];
+   dashboardCardOrder=[...new Set(saved.order.slice(0,512).filter(id=>typeof id==='string'&&id.length<=80))];
   }
  }catch(e){/* Show the default layout when browser storage is unavailable. */}
 }
@@ -379,12 +380,12 @@ function saveDashboardCards(){
  if(!state?.cube_id)return;
  try{
   localStorage.setItem(dashboardCardsStorageKey(state.cube_id),JSON.stringify({
-   hidden:[...hiddenOverviewSignals],order:dashboardCardOrder,wide:[...wideOverviewSignals],sources:[...dashboardCardSources],virtual:[...visibleVirtualCards]
+   hidden:[...hiddenOverviewSignals],order:dashboardCardOrder,wide:[...wideOverviewSignals],sources:[...dashboardCardSources],sourceCards:[...visibleSourceCards]
   }));
  }catch(e){/* Keep the selection for this page when browser storage is unavailable. */}
 }
 function resetDashboardCards(){
- visibleVirtualCards.clear();
+ visibleSourceCards.clear();
  hiddenOverviewSignals.clear();
  wideOverviewSignals.clear();
  dashboardCardOrder=[];dashboardCardSources.clear();
@@ -394,13 +395,13 @@ function resetDashboardCards(){
 }
 function renderDashboardChoices(signals,devices){
  const choices=el('dashboardCardChoices');
- const available=signals.filter(signal=>signal.virtual||seenOverviewSignals.has(signal.id)||
+ const available=signals.filter(signal=>signal.exact||seenOverviewSignals.has(signal.id)||
   hiddenOverviewSignals.has(signal.id)||dashboardCardSources.has(signal.id));
  const ids=available.map(signal=>signal.id);
  const labels=available.map(signal=>signal.label||signalNames[signal.id]||signal.id);
- const visible=id=>id.includes('|')?visibleVirtualCards.has(id):!hiddenOverviewSignals.has(id);
+ const visible=id=>id.includes('|')?visibleSourceCards.has(id):!hiddenOverviewSignals.has(id);
  el('dashboardSettings').hidden=!ids.length;
- el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length||dashboardCardSources.size||visibleVirtualCards.size);
+ el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length||dashboardCardSources.size||visibleSourceCards.size);
  const sourceOptions=ids.map(id=>{
   const options=devices.filter(device=>device.source&&device.signals?.some(signal=>signal.id===id))
    .map(device=>[device.source,device.type+' · '+(device.channel<0?'Systembus':'I²C-Port '+device.channel)+
@@ -424,9 +425,9 @@ function renderDashboardChoices(signals,devices){
   const label=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';input.value=id;input.checked=visible(id);
   input.onchange=()=>{
-   if(available[index].virtual){
-    if(input.checked)visibleVirtualCards.add(id);
-    else visibleVirtualCards.delete(id);
+   if(available[index].exact){
+    if(input.checked)visibleSourceCards.add(id);
+    else visibleSourceCards.delete(id);
    }else if(input.checked)hiddenOverviewSignals.delete(id);
    else hiddenOverviewSignals.add(id);
    saveDashboardCards();
@@ -478,6 +479,12 @@ function renderDashboardChoices(signals,devices){
   choices.append(item);
  }
 }
+function physicalCardLabel(quantity,source){
+ const match=/^([A-Za-z0-9]+)@(root0|ch[0-7])[/]0x([0-9A-F]{2})$/.exec(source);
+ const connection=match?(match[2]==='root0'?'Systembus':'I²C-Port '+match[2][2]):'';
+ const location=match?match[1]+' · '+connection+' · 0x'+match[3]:source;
+ return (signalNames[quantity]||quantity)+' · '+location;
+}
 function renderSensors(d){
  const cards=el('signals');
  const focusedSeries=cards.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
@@ -486,17 +493,28 @@ function renderSensors(d){
  const positions=new Map(dashboardCardOrder.map((id,index)=>[id,index]));
  const virtualSignals=(d.virtual_sensors?.items||[]).flatMap(item=>
   (item.signals||[]).map(reading=>({...reading,source:item.source,quantity:reading.id,
-   id:seriesKey({source:item.source,signal:reading.id}),virtual:true,valid:reading.quality==='OK',
+   id:seriesKey({source:item.source,signal:reading.id}),exact:true,valid:reading.quality==='OK',
    label:item.name+' · '+(signalNames[reading.id]||reading.id)})));
- const signals=[...d.signals,...virtualSignals].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
+ const physicalSignals=d.devices.flatMap(device=>(device.source?device.signals||[]:[]).map(reading=>({
+  ...reading,source:device.source,quantity:reading.id,id:seriesKey({source:device.source,signal:reading.id}),exact:true,
+  label:physicalCardLabel(reading.id,device.source)
+ })));
+ const detectedKeys=new Set(physicalSignals.map(signal=>signal.id));
+ for(const key of visibleSourceCards){
+  if(detectedKeys.has(key)||key.startsWith('virtual/'))continue;
+  const [source,quantity]=key.split('|');
+  if(!source||!quantity)continue;
+  physicalSignals.push({id:key,source,quantity,exact:true,valid:false,label:physicalCardLabel(quantity,source)});
+ }
+ const signals=[...d.signals,...physicalSignals,...virtualSignals].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
  for(const alias of signals){
-  if(alias.virtual&&!visibleVirtualCards.has(alias.id))continue;
+  if(alias.exact&&!visibleSourceCards.has(alias.id))continue;
   const pinned=dashboardCardSources.get(alias.id);
   const device=pinned&&d.devices.find(candidate=>candidate.source===pinned);
   const sample=device?.signals?.find(reading=>reading.id===alias.id);
   const signal=pinned?{...alias,...sample,source:pinned,valid:sample?.valid===true}:alias;
   const valid=signal.valid&&Number.isFinite(signal.value);
-  if(valid||pinned||alias.virtual)seenOverviewSignals.add(signal.id);
+  if(valid||pinned||alias.exact)seenOverviewSignals.add(signal.id);
   if(!seenOverviewSignals.has(signal.id)||hiddenOverviewSignals.has(signal.id))continue;
   const box=document.createElement('article'),title=document.createElement('h3'),value=document.createElement('p');
   box.className=wideOverviewSignals.has(signal.id)?'card card-wide':'card';title.textContent=signal.label||signalNames[signal.id]||'Messwert';value.className='metric';
@@ -545,7 +563,7 @@ function renderSensors(d){
  updateCardTargets();
  focusTarget?.focus({preventScroll:true});
  renderDashboardChoices(signals,d.devices);
- if(!cards.childElementCount)cards.textContent=(seenOverviewSignals.size||virtualSignals.length)?
+ if(!cards.childElementCount)cards.textContent=(seenOverviewSignals.size||physicalSignals.length||virtualSignals.length)?
   'Keine Messwertkarte sichtbar. Wähle oben die gewünschten Karten.':
   'Noch keine aktuellen Messwerte. Sensoren anschließen und Erkennung prüfen.';
  const directRules=new Map(),virtualInputs=new Map();

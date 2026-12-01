@@ -13,6 +13,18 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Additional physical-source cards
+
+Built and installed `founder-dev.20261201.73` via ArduinoOTA.
+Application SHA-256:
+`ff9f81977c22ee0b69c774b0efcfc25404512827357226e9e8c9f412f6ba146e`.
+All ten browser regression suites passed. On the healthy, paused bench
+core at revision 14, Playwright verified that exact-source SHT4x
+temperature and SCD41 CO2 cards persisted across reload at 390 px without
+controller writes or JavaScript errors. Two sources of the same quantity,
+source loss/recovery and migration from virtual-only preferences were
+verified with simulated data.
+
 ## Named virtual dashboard cards
 
 Built and installed `founder-dev.20261201.72` via ArduinoOTA.

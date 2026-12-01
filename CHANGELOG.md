@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Add independent dashboard cards for multiple physical sources of the same quantity.
+
 - Allow named virtual measurements to be added to the dashboard independently.
 
 - Pin a measurement card to a particular physical sensor without changing automation inputs.
