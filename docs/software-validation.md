@@ -13,6 +13,21 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Saved automation conditions checkpoint
+
+Built and installed `founder-dev.20261201.80` via ArduinoOTA.
+Application SHA-256:
+`7fe44a40c418dd2170d618816331e9f9734e782fe7d3ed0ab13b1721808d5b4b`.
+A touch-enabled 390 px session saved a temporary FAN1 assignment with
+a nested AND/NOT condition while paused. Status and the schema 2 backup
+retained the expression. A saved-rule preview using the live SHT4x
+reported FALSE and 0% demand, and the editor reopened at revision 15
+with the saved condition selected. The original configuration was
+restored and matched the pretest backup apart from revision 16.
+Pause, both disabled fan ports, no assignments and zero reported
+output setpoints were confirmed afterward. The test never released
+Pause and did not measure live actuator behavior.
+
 ## Historical automation preview checkpoint
 
 Built and installed `founder-dev.20261201.79` via ArduinoOTA.
