@@ -84,6 +84,55 @@ static const char* metricName(unsigned metric) {
   return metric < SIGNAL_COUNT ? founderAutomation::quantityName(metric) : "actuation.percent";
 }
 
+void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
+                            bool analog, unsigned minutes) {
+  output["minutes"] = minutes;
+  output["interval_s"] = IntervalMs / 1000;
+  auto frames = output["frames"].to<JsonArray>();
+  if (!history.count) return;
+
+  const Series* sources[founderAutomation::MaxRules] = {};
+  for (unsigned i = 0; i < config.count; ++i) {
+    const auto& rule = config.rules[i];
+    for (const auto& candidate : history.series) {
+      if (candidate.used && (candidate.metric < SIGNAL_COUNT || candidate.metric >= FirstVirtualMetric) &&
+          !strcmp(candidate.source, rule.source) &&
+          !strcmp(metricName(candidate.metric), founderAutomation::quantityName(rule.signal))) {
+        sources[i] = &candidate;
+        break;
+      }
+    }
+  }
+  founderAutomation::State simulation{};
+  const uint32_t latest = history.stamps[history.position(history.count - 1)].uptime;
+  uint32_t previous = 0;
+  for (unsigned n = 0; n < history.count; ++n) {
+    const unsigned index = history.position(n);
+    const auto stamp = history.stamps[index];
+    if (uint32_t(latest - stamp.uptime) > minutes * 60000U) continue;
+    if (frames.size() && uint32_t(stamp.uptime - previous) > 2 * IntervalMs) simulation = {};
+    previous = stamp.uptime;
+    const auto read = [&](unsigned signal, const char* source) -> founderAutomation::Reading {
+      for (unsigned i = 0; i < config.count; ++i) {
+        if (config.rules[i].signal != signal || strcmp(config.rules[i].source, source)) continue;
+        if (sources[i] && isfinite(sources[i]->values[index])) {
+          return {sources[i]->values[index], true, 0};
+        }
+        break;
+      }
+      return {};
+    };
+    const auto result = founderAutomation::evaluate(config, simulation, stamp.uptime, analog, read);
+    auto frame = frames.add<JsonObject>();
+    frame["uptime_ms"] = stamp.uptime;
+    if (stamp.epoch) frame["epoch_s"] = stamp.epoch;
+    else frame["epoch_s"] = nullptr;
+    frame["demand_percent"] = result.percent;
+    frame["winning_rule"] = result.winner;
+    frame["missing_mask"] = result.missingMask;
+  }
+}
+
 static const char* metricUnit(unsigned metric) {
   if (metric >= FirstVirtualMetric) {
     return founderVirtualSensors::quantityInfo(static_cast<Quantity>(metric - FirstVirtualMetric)).unit;

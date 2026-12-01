@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Replay retained raw measurements against a draft rule configuration through the preview API.
+
 - Enter optional simulated readings directly in the device wizard review.
 
 - Support synthetic readings in the automation draft preview API.

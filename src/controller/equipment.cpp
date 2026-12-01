@@ -843,7 +843,7 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
 }
 
 static bool processConfiguration(JsonObjectConst request, String& message, bool validateOnly,
-                                 bool restoringBackup, int previewSlot, JsonArrayConst inputs = {}) {
+                                 bool restoringBackup, int previewSlot, JsonArrayConst inputs = {}, unsigned replayMinutes = 0) {
   if (!storage || (!validateOnly && !restMode_isEnabled())) {
     message = "Device assignment requires Rest and available storage";
     return false;
@@ -916,6 +916,22 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
   if (previewSlot >= 0) {
     const unsigned slot = unsigned(previewSlot);
     const auto evaluateDraft = [&](const founderAutomation::Config& config, bool analog, bool timed) {
+      if (replayMinutes) {
+        JsonDocument replay;
+        replay["slot"] = slot;
+        replay["simulation"] = true;
+        replay["equipment_revision"] = revision;
+        replay["timed"] = timed;
+        founderHistory::appendAutomationReplay(replay["history_replay"].to<JsonObject>(), config,
+                                               analog, replayMinutes);
+        message = "";
+        const auto written = serializeJson(replay, message);
+        if (replay.overflowed() || !written || written != measureJson(replay)) {
+          message = "History replay unavailable";
+          return false;
+        }
+        return true;
+      }
       if (!inputs.isNull() && inputs.size() != config.count) {
         message = "Provide one test reading or null per rule";
         return false;
@@ -1035,9 +1051,13 @@ int previewAutomationDraft(const String& body, String& output) {
              !request["configuration"]["expected_revision"].is<uint32_t>() ||
              (!request["test_readings"].isNull() && !request["test_readings"].is<JsonArrayConst>())) {
     message = "Invalid preview draft";
+  } else if (!request["replay_minutes"].isNull() &&
+             (!request["replay_minutes"].is<unsigned>() || request["replay_minutes"].as<unsigned>() < 1 ||
+              request["replay_minutes"].as<unsigned>() > 60 || !request["test_readings"].isNull())) {
+    message = "Replay requires a 1 to 60 minute window without test readings";
   } else if (processConfiguration(request["configuration"].as<JsonObjectConst>(), message, true,
                                   false, request["slot"].as<unsigned>(),
-                                  request["test_readings"].as<JsonArrayConst>())) {
+                                  request["test_readings"].as<JsonArrayConst>(), request["replay_minutes"].as<unsigned>())) {
     output = message;
     return 200;
   }

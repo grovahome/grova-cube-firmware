@@ -56,6 +56,16 @@ when any substitution is applied. Values are limited to ±1e9.
 In the device wizard review, **Optionale Testmesswerte** provides one input
 per distinct rule signal. Leave a field empty to use the controller reading.
 
+Set `replay_minutes` to an integer from 1 to 60 instead of supplying
+`test_readings` to replay retained raw captures. `history_replay.frames`
+contains uptime, optional UTC time, demand, zero-based winning rule (-1
+for none) and a missing-rule bit mask. Simulation starts with fresh rule
+state, runs oldest to newest and resets state across capture gaps longer
+than twice the capture interval. A missing series or sample remains missing,
+with the normal rule fallback. Replay approximates the behavior at capture
+times. It does not resolve transitions between captures, enforce actuator
+interlocks, or simulate actual pump runs.
+
 ### Event snapshot
 
 `GET /api/v1/events` returns `event_log` with the same fields and
