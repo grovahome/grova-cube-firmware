@@ -16,6 +16,7 @@ PAUSED_STATUS = {
     "fan1": {"current_pct": 0}, "fan2": {"current_pct": 0},
     "healthy": True, "warning": "OK", "devices": [],
 }
+ELF_SHA256 = "12" * 32
 
 
 class RecordSoakTest(unittest.TestCase):
@@ -85,6 +86,32 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["heap_low_water_min_bytes"], 700)
         self.assertEqual(summary["loop_stack_low_water_min_bytes"], 0)
 
+    def test_detects_different_builds_with_the_same_version(self):
+        first = {**PAUSED_STATUS, "uptime_s": 100, "firmware_elf_sha256": ELF_SHA256}
+        second = {**first, "uptime_s": 101}
+        with tempfile.TemporaryDirectory() as directory:
+            for name, change, abort_reason in (
+                ("same", {}, None),
+                ("changed", {"firmware_elf_sha256": "34" * 32}, "firmware_build_changed"),
+                ("disappeared", {}, "firmware_build_changed"),
+                ("malformed", {"firmware_elf_sha256": "missing"}, "invalid_firmware_build"),
+            ):
+                with self.subTest(name=name):
+                    path = Path(directory) / f"{name}.jsonl"
+                    final = {**second, **change}
+                    if name == "disappeared":
+                        del final["firmware_elf_sha256"]
+                    result, requests, rows = self.record_statuses(path, [first, final])
+                    self.assertEqual(result, 2 if abort_reason else 0)
+                    self.assertEqual(requests, 2)
+                    self.assertEqual(rows[1]["firmware_elf_sha256"], ELF_SHA256)
+                    summary = record_soak.summarize(path)
+                    self.assertEqual(summary["firmware_elf_sha256"], ELF_SHA256)
+                    self.assertEqual(summary["status_checks_passed"], abort_reason is None)
+                    if abort_reason:
+                        self.assertEqual([row["type"] for row in rows], ["start", "sample", "aborted"])
+                        self.assertEqual(rows[-1]["reason"], abort_reason)
+
     def test_summarizes_existing_logs_without_psram_fields(self):
         rows = [
             {"type": "start", "firmware": "prior-build", "duration_s": 1, "interval_s": 1},
@@ -98,6 +125,7 @@ class RecordSoakTest(unittest.TestCase):
 
         self.assertTrue(summary["status_checks_passed"])
         self.assertIsNone(summary["equipment_revision"])
+        self.assertIsNone(summary["firmware_elf_sha256"])
         self.assertEqual(summary["free_heap_min_bytes"], 12345)
         self.assertIsNone(summary["heap_low_water_min_bytes"])
         self.assertIsNone(summary["loop_stack_low_water_min_bytes"])

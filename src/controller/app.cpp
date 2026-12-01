@@ -1,6 +1,7 @@
 #include "controller/app.h"
 
 #include <Preferences.h>
+#include <esp_ota_ops.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -245,6 +246,10 @@ String status() {
   j["firmware_build_env"] = GROVA_BUILD_ENV;
   j["firmware_build_date"] = GROVA_BUILD_DATE;
   j["firmware_build_time"] = GROVA_BUILD_TIME;
+  char elfSha256[65];
+  if (esp_ota_get_app_elf_sha256(elfSha256, sizeof(elfSha256)) == sizeof(elfSha256)) {
+    j["firmware_elf_sha256"] = elfSha256;
+  }
   j["hardware_profile"] = GROVA_BOARD_PROFILE_ID;
   j["uptime_s"] = uint64_t(esp_timer_get_time()) / 1000000;
   j["free_heap"] = ESP.getFreeHeap();

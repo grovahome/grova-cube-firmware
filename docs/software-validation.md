@@ -1,5 +1,19 @@
 # Software validation
 
+## Bench recorder firmware fingerprint
+
+The Founder host status fixture returned the simulated full ELF fingerprint.
+The SDK app image description in the compiled S3 binary contained the
+same SHA-256 as an independent hash of the local ELF file. In the offline
+recorder tests, a different or disappearing fingerprint aborted a run
+whose version label stayed the same. An invalid field also aborted. The
+report includes the fingerprint for stable runs and accepts older logs
+without it.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,380,613
+bytes of flash). Founder host tests and all seven offline recorder tests
+passed. The recorder suite ran on Python 3.11 and 3.14. No OTA or board tests.
+
 ## Heap and stack low-water marks in bench reports
 
 The offline recorder logged a loop stack low-water mark, a missing value
@@ -380,6 +394,9 @@ and `loop_stack_low_water_min_bytes`. The report includes the first, last and mi
 sampled free PSRAM and the minima for the PSRAM low-water mark and largest
 free block. A `null` aggregate means the log contains no value for it.
 A controller identity/version change or a released Pause aborts the run.
+When the status supplies `firmware_elf_sha256`, the recorder saves the
+fingerprint and requires it to remain stable. Firmware without the field
+can still be recorded using the required version label.
 The equipment revision must be a stable unsigned 32-bit integer throughout
 the run. The report includes the revision of the sampled configuration.
 All five auxiliary outputs and both PWM fans must report numeric zero for

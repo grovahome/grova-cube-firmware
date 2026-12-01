@@ -2,6 +2,7 @@
 
 #include <Preferences.h>
 #include <driver/timer.h>
+#include <esp_ota_ops.h>
 #include <esp_timer.h>
 #include <freertos/task.h>
 
@@ -3047,6 +3048,7 @@ int main(int argc, char** argv) {
       assert(!f["enabled"].as<bool>());
     }
     if (!strcmp(argv[1], "--blank")) {
+      assert(j["firmware_elf_sha256"] == fakeElfSha256);
       assert(j["minimum_free_loop_stack"] == 4096);
       fakeStackHighWaterMark = 0;
       assert(statusJson()["minimum_free_loop_stack"] == 0);
