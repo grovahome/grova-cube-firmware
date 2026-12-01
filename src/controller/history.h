@@ -7,7 +7,7 @@ void begin();
 void loop();
 String json();
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
-                            bool analog, unsigned minutes);
+                            bool analog, unsigned minutes, JsonObjectConst expression);
 int dailyJson(const String& source, const String& signal, String& output);
 int monthlyJson(const String& source, const String& signal, String& output);
 int weeklyJson(const String& source, const String& signal, String& output);

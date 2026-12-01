@@ -1835,6 +1835,7 @@ int main(int argc, char** argv) {
     assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 400);
     draft.remove("test_readings");
     draft["replay_minutes"] = 5;
+    draft["condition"].set(expression.as<JsonObjectConst>());
     draftBody = "";
     serializeJson(draft, draftBody);
     assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 200);
@@ -1843,6 +1844,7 @@ int main(int argc, char** argv) {
     assert(frames.size() > 0);
     assert(frames[frames.size() - 1]["missing_mask"].as<unsigned>() == 0);
     assert(frames[frames.size() - 1]["demand_percent"].as<unsigned>() == 0);
+    assert(frames[frames.size() - 1]["condition_result"].as<std::string>() == "FALSE");
     auto historicalRule = draft["configuration"]["fan_ports"][0]["automation"]["rules"][0];
     historicalRule["target"] = 20;
     draftBody = "";
@@ -1851,6 +1853,8 @@ int main(int argc, char** argv) {
     assert(!deserializeJson(simulated, preview.c_str()));
     const auto loadedFrames = simulated["history_replay"]["frames"].as<JsonArrayConst>();
     assert(loadedFrames[loadedFrames.size() - 1]["demand_percent"].as<unsigned>() == 100);
+    assert(loadedFrames[loadedFrames.size() - 1]["condition_result"].as<std::string>() == "TRUE");
+    assert(loadedFrames[loadedFrames.size() - 1]["gated_demand_percent"].as<unsigned>() == 100);
     historicalRule["source"] = "missing-sensor";
     draftBody = "";
     serializeJson(draft, draftBody);
@@ -1858,6 +1862,8 @@ int main(int argc, char** argv) {
     assert(!deserializeJson(simulated, preview.c_str()));
     const auto missingFrames = simulated["history_replay"]["frames"].as<JsonArrayConst>();
     assert(missingFrames[missingFrames.size() - 1]["missing_mask"].as<unsigned>() == 1);
+    assert(missingFrames[missingFrames.size() - 1]["condition_result"].as<std::string>() == "UNKNOWN");
+    assert(missingFrames[missingFrames.size() - 1]["gated_demand_percent"].isNull());
     draft.remove("replay_minutes");
     draft["configuration"]["expected_revision"] = revision + 1;
     draftBody = "";

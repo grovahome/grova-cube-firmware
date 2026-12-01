@@ -929,13 +929,17 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     const unsigned slot = unsigned(previewSlot);
     const auto evaluateDraft = [&](const founderAutomation::Config& config, bool analog, bool timed) {
       if (replayMinutes) {
+        if (!expression.isNull() && !founderAutomation::previewCondition(expression, config, {})) {
+          message = "Invalid preview condition";
+          return false;
+        }
         JsonDocument replay;
         replay["slot"] = slot;
         replay["simulation"] = true;
         replay["equipment_revision"] = revision;
         replay["timed"] = timed;
         founderHistory::appendAutomationReplay(replay["history_replay"].to<JsonObject>(), config,
-                                               analog, replayMinutes);
+                                               analog, replayMinutes, expression);
         message = "";
         const auto written = serializeJson(replay, message);
         if (replay.overflowed() || !written || written != measureJson(replay)) {
@@ -1066,9 +1070,8 @@ int previewAutomationDraft(const String& body, String& output) {
     message = "Invalid preview draft";
   } else if (!request["replay_minutes"].isNull() &&
              (!request["replay_minutes"].is<unsigned>() || request["replay_minutes"].as<unsigned>() < 1 ||
-              request["replay_minutes"].as<unsigned>() > 60 || !request["test_readings"].isNull() ||
-              !request["condition"].isNull())) {
-    message = "Replay requires a 1 to 60 minute window without test readings or conditions";
+              request["replay_minutes"].as<unsigned>() > 60 || !request["test_readings"].isNull())) {
+    message = "Replay requires a 1 to 60 minute window without test readings";
   } else if (processConfiguration(request["configuration"].as<JsonObjectConst>(), message, true,
                                   false, request["slot"].as<unsigned>(),
                                   request["test_readings"].as<JsonArrayConst>(), request["replay_minutes"].as<unsigned>(),

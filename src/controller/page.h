@@ -1694,7 +1694,6 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   parent.append(details);
   mode.onchange=()=>{
    details.hidden=Number(mode.value)>0;
-   if(condition)condition.panel.hidden=details.hidden;
    result.textContent='';
    replay.replaceChildren();
   };
@@ -1709,13 +1708,13 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    if(testReadings.some(input=>input&&!input.reportValidity()))return;
    const values=testReadings.map(input=>input?.value?input.valueAsNumber:null);
    if(values.some(value=>value!==null))draft.test_readings=values;
-   try{
-    const expression=condition?.read();
-    if(expression)draft.condition=expression;
-   }catch(e){
-    result.textContent=e.message;
-    return;
-   }
+  }
+  try{
+   const expression=condition?.read();
+   if(expression)draft.condition=expression;
+  }catch(e){
+   result.textContent=e.message;
+   return;
   }
   replay.replaceChildren();
   if(mode)mode.disabled=true;
@@ -1743,7 +1742,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    if(minutes){
     const report=data.history_replay;
     if(report?.minutes!==minutes||!Array.isArray(report.frames))throw Error('Replay unavailable');
-    result.textContent=renderAutomationReplay(replay,report,profile);
+    result.textContent=renderAutomationReplay(replay,report,profile,Boolean(draft.condition));
     return;
    }
    const status=data.automation_status;
@@ -1778,11 +1777,14 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
  parent.append(result);
  if(configuration)parent.append(replay);
 }
-function renderAutomationReplay(container,report,profile){
+function renderAutomationReplay(container,report,profile,condition){
  const frames=report.frames;
  if(!frames.length)return 'Im gewählten Zeitraum sind keine Messpunkte gespeichert.';
  const missing=frames.filter(frame=>frame.missing_mask).length;
- const calls=frames.filter(frame=>frame.demand_percent>0).length;
+ const demandOf=frame=>condition?frame.gated_demand_percent:frame.demand_percent;
+ const calls=frames.filter(frame=>demandOf(frame)>0).length;
+ const unknown=condition?frames.filter(frame=>frame.condition_result==='UNKNOWN').length:0;
+ const labels={TRUE:'erfüllt',FALSE:'nicht erfüllt',UNKNOWN:'unbekannt'};
  const details=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ol');
  summary.textContent='Ergebnisse pro Messpunkt';
  for(const frame of frames){
@@ -1792,15 +1794,18 @@ function renderAutomationReplay(container,report,profile){
   }):measure(frame.uptime_ms/1000,'s')+' seit Start';
   const reason=frame.missing_mask?' · Messwerte fehlen, Ersatzverhalten':
    frame.winning_rule>=0?' · Regel '+(frame.winning_rule+1):'';
-  const demand=profile?.timed?(frame.demand_percent>0?'Impuls angefordert':'Kein Impuls angefordert'):
-   demandText(frame.demand_percent,null,profile);
-  row.textContent=time+' · '+demand+reason;
+  const value=demandOf(frame);
+  const demand=profile?.timed&&Number.isFinite(value)?(value>0?'Impuls angefordert':'Kein Impuls angefordert'):
+   demandText(value,null,profile);
+  const verdict=condition?' · Bedingung: '+(labels[frame.condition_result]||'unbekannt'):'';
+  row.textContent=time+' · '+demand+reason+verdict;
   list.append(row);
  }
  details.append(summary,list);
  container.append(details);
  return frames.length+' Messpunkte · '+calls+' mit Anforderung · '+missing+
-  ' mit fehlenden Eingängen. Simulation im '+report.interval_s+'-Sekunden-Raster.';
+  ' mit fehlenden Eingängen'+(condition?' · '+unknown+' mit unbekannter Bedingung':'')+
+  '. Simulation im '+report.interval_s+'-Sekunden-Raster.';
 }
 function diagnosticShell(parent,id){const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');details.id='diagnosis_'+id;summary.textContent='Regeldiagnose';content.id='diagnosisContent_'+id;details.append(summary,content);parent.append(details);}
 function renderDiagnostics(e,id,p,applied){const content=el('diagnosisContent_'+id);if(!content)return;content.replaceChildren();const status=e.automation_status||{},block=status.execution_block||'NONE',headline=document.createElement('p');headline.className='notice';headline.textContent=(block!=='NONE'?(diagnosticLabels[block]||block):'Aktuelle Regelentscheidung')+' · Ansteuerung: '+demandText(applied,e,p);content.append(headline);

@@ -76,12 +76,14 @@ The response reports `condition.result` and `gated_demand_percent` (zero
 when false and null when unknown). This preview expression is ephemeral. Use **Bedingungen für die Simulation**
 in the wizard review to build and test groups visually. The wizard combines
 two operands per AND or OR group; nest groups for additional conditions.
-The expression applies to current or simulated inputs.
+The expression applies to current, simulated or historical inputs.
 
 Set `replay_minutes` to an integer from 1 to 60 instead of supplying
 `test_readings` to replay retained raw captures. `history_replay.frames`
 contains uptime, optional UTC time, demand, zero-based winning rule (-1
-for none) and a missing-rule bit mask. Simulation starts with fresh rule
+for none) and a missing-rule bit mask. When a condition is supplied,
+each frame also reports `condition_result` and `gated_demand_percent`.
+The underlying rule evaluation and state progression stay intact. Simulation starts with fresh rule
 state, runs oldest to newest and resets state across capture gaps longer
 than twice the capture interval. A missing series or sample remains missing,
 with the normal rule fallback. Replay approximates the behavior at capture

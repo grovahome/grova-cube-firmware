@@ -85,7 +85,7 @@ static const char* metricName(unsigned metric) {
 }
 
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
-                            bool analog, unsigned minutes) {
+                            bool analog, unsigned minutes, JsonObjectConst expression) {
   output["minutes"] = minutes;
   output["interval_s"] = IntervalMs / 1000;
   auto frames = output["frames"].to<JsonArray>();
@@ -130,6 +130,12 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
     frame["demand_percent"] = result.percent;
     frame["winning_rule"] = result.winner;
     frame["missing_mask"] = result.missingMask;
+    if (!expression.isNull()) {
+      const char* truth = founderAutomation::previewCondition(expression, config, result);
+      frame["condition_result"] = truth;
+      if (!truth || !strcmp(truth, "UNKNOWN")) frame["gated_demand_percent"] = nullptr;
+      else frame["gated_demand_percent"] = !strcmp(truth, "TRUE") ? result.percent : 0;
+    }
   }
 }
 

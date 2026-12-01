@@ -19,13 +19,13 @@ const {chromium}=require(args['--playwright']||'playwright');
     assert.equal(req.method(),'POST');
     const draft=req.postDataJSON();
     previews.push(draft);
-    if(draft.condition)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
+    if(draft.condition&&!draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      automation_status:{reason:'TARGET_CONTROL',demand_percent:42,winning_rule:0},
      condition:{result:'FALSE',gated_demand_percent:0}}});
     if(draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      history_replay:{minutes:draft.replay_minutes,interval_s:30,frames:[
-      {uptime_ms:10000,epoch_s:null,demand_percent:35,winning_rule:1,missing_mask:1},
-      {uptime_ms:40000,epoch_s:d.epoch_s,demand_percent:42,winning_rule:0,missing_mask:0}
+      {uptime_ms:10000,epoch_s:null,demand_percent:35,winning_rule:1,missing_mask:1,condition_result:"UNKNOWN",gated_demand_percent:null},
+      {uptime_ms:40000,epoch_s:d.epoch_s,demand_percent:42,winning_rule:0,missing_mask:0,condition_result:"TRUE",gated_demand_percent:42}
      ]}}});
     return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,has_test_readings:!!draft.test_readings,
      automation_status:previews.length===1
@@ -209,10 +209,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>document.querySelector('#wizardReview [role=status]')?.textContent.includes('2 Messpunkte'));
   assert.match(await previewResult.innerText(),/2 Messpunkte.*1 mit fehlenden Eingängen/);
   await page.getByText('Ergebnisse pro Messpunkt',{exact:true}).click();
-  assert.match(await page.locator('#wizardReview ol').innerText(),/35 % · Messwerte fehlen, Ersatzverhalten.*42 % · Regel 1/s);
+  assert.match(await page.locator('#wizardReview ol').innerText(),/Nicht ausgewertet · Messwerte fehlen, Ersatzverhalten · Bedingung: unbekannt.*42 % · Regel 1 · Bedingung: erfüllt/s);
   assert.equal(previews.at(-1).replay_minutes,15);
   assert(!('test_readings' in previews.at(-1)));
-  assert(!('condition' in previews.at(-1)));
+  assert.equal(previews.at(-1).condition.op,'and');
   assert.equal(packets.length,writesBeforePreview);
   await page.locator('#wizardCancel').click();
   await page.reload();await idle();await manage('FAN1');assert.equal(await rules.nth(1).locator('.rule-target').inputValue(),'24');assert.equal(await page.locator('#port_FAN1_role').inputValue(),'exhaust');
