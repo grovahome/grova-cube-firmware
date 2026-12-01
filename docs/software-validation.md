@@ -13,6 +13,19 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Live comparison and event overlay checkpoint
+
+Built and installed `founder-dev.20261201.75` via ArduinoOTA.
+Application SHA-256:
+`d420a743c7d6a219e16bffe00aa91ee5f5198fdf878f1e53e29b5515cdf1b9f`.
+The board returned healthy and OTA ready after reboot. Pause, equipment
+revision 14 and zero output setpoints were preserved. At 390 px, a read-only
+Playwright session compared live SHT4x and SCD41 temperature readings and
+opened the event overlay without page errors or controller writes.
+There were no retained events in the plotted live interval. Marker
+placement, filtering and unknown time were verified with the browser fixture.
+All ten browser suites passed before the version-only rebuild.
+
 ## Dashboard card search and sensor actions
 
 Built and installed `founder-dev.20261201.74` via ArduinoOTA.
