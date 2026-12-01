@@ -108,6 +108,8 @@ Missing values remain null, never a false zero measurement.
 
 The central warning section lists missing/invalid/stale selected inputs and observed
 minimum/maximum violations per device/rule, linking to the corresponding diagnosis.
+Activating its link opens the diagnosis and focuses its summary so keyboard
+navigation continues from the selected device.
 It distinguishes an observed limit from an active debounced/hysteretic limit action,
 shows configured fallback/action and priority/blocking context, retains hysteretic
 warnings until released, and clears on recovery. Board faults are also surfaced.

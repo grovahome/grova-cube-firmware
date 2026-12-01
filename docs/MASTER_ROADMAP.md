@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **DIAG-001 (P0)** displays and exports the running firmware's full ELF fingerprint in System diagnostics.
-- Founder S3 build and browser tests passed. Reading the fingerprint from a live S3 remains open. See [validation](software-validation.md#firmware-fingerprint-in-system-diagnostics).
+- **UI-012 (P1)** moves keyboard focus to the rule diagnosis opened from a central warning.
+- Founder S3 build and browser tests passed. Real-device accessibility checks remain open. See [validation](software-validation.md#keyboard-focus-from-rule-warnings).
 - Branch `codex/master-roadmap`. No OTA.
-- **Next · UI-012 (P1)** move keyboard focus to the rule diagnosis opened from a central warning. Start with the [embedded UI](../src/controller/page.h) and [diagnostics browser test](../tests/controller/check_diagnostics_ui.cjs).
+- **Next · TEST-003 (P0)** hold a status reply started before a lost profile save acknowledgement and verify that only a later status request resolves the pending save. Start with the [backup browser suite](../tests/controller/check_backup_ui.cjs) and [embedded UI](../src/controller/page.h).
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed
@@ -419,7 +419,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | UI-009 | P1 | Partially implemented | Overview/Devices/Sensors/System and persistent operation/warning banner exist. | UI-012, UI-006, PROF-003 | add navigation sections as features ship and compact mobile status | Pause/warning state visible throughout and responsive | viewport navigation and focus | — |
 | UI-010 | P1 | Partially implemented · H | WLAN and device wizards exist separately; full onboarding flow absent. | NET-001, NET-003, PROF-003 | link existing screens; optional profile and explicit safety review | New board completes setup with or without profile | offline setup, bad credentials, skip/return/retry | Real phone and Dev board |
 | UI-011 | P2 | Not started · N · A, S | German web and English OLED strings are embedded separately. | UI-009, PERF-001 | bounded catalog with locale/number formats, shared stable IDs | English/German covered and fallback text clear | locale switch, missing keys, firmware size | OLED glyph/spacing check |
-| UI-012 | P1 | Partially implemented | ARIA labels, keyboard map, responsive layouts and mobile tests exist. A browser regression verifies keyboard focus stays on a history link during dashboard refresh. Formal accessibility audit remains open. | — | audit contrast/focus and fit; encode status as text | Keyboard, touch, screenreader and contrast acceptance | automated accessibility and manual interaction checks | Real phone navigation |
+| UI-012 | P1 | Partially implemented | ARIA labels, keyboard map, responsive layouts and mobile tests exist. A browser regression verifies keyboard focus stays on a history link during dashboard refresh. A central rule warning opens and focuses the selected device diagnosis across status refreshes. Formal accessibility audit remains open. | — | audit contrast/focus and fit; encode status as text | Keyboard, touch, screenreader and contrast acceptance | automated accessibility and manual interaction checks | Real phone navigation |
 | UI-013 | P1 | Partially implemented · H, A | Status polling and lazy history exist; no on-device response and control-loop budgets. | PERF-002, HIST-004 | profile polling, payload and UI redraw; transports only after measurement | Concurrent UI does not delay cutoff or exceed heap/latency budgets | slow-link/device load, DOM churn, reconnect | Measure controller loop under clients |
 | OLED-001 | P1 | Partially implemented · H | Fixed home, climate/network/devices/service pages. Climate includes calculated readings and one page per saved named sensor. Custom page selection remains open. | VS-008, DIAG-001 | extend current menu with bounded page presets and supported signal metadata | Selected pages persist and degrade cleanly on missing inputs | page config, large labels, unsupported signals | 128×64 landscape and portrait/readability |
 | OLED-002 | P2 | Not started · N, S | Current saver moves the wordmark, not rotate operational pages. | OLED-001, HIST-006 | add optional carousel plus prioritized warning overlay and return | Fixed/manual mode unaffected; return after warning or input | timing, alert precedence, sleep/wake | Encoder interaction and apparent flicker |

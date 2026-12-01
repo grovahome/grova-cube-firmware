@@ -2127,7 +2127,14 @@ function renderWarnings(d){const entries=warningEntries(d);el('warningPanel').hi
   if(parent.tagName==='DETAILS')parent.open=true;
  }
  system.focus();
-});else if(w.id)button(box,'Zur Regeldiagnose',()=>{showView('overview');const target=el('diagnosis_'+w.id);if(target){target.open=true;target.scrollIntoView({behavior:'smooth'});}});list.append(box);}}
+});else if(w.id)button(box,'Zur Regeldiagnose',()=>{
+ showView('overview');
+ const target=el('diagnosis_'+w.id);
+ if(!target)return;
+ target.open=true;
+ target.querySelector('summary')?.focus({preventScroll:true});
+ target.scrollIntoView({behavior:'smooth'});
+});list.append(box);}}
 function downloadJson(payload,name){const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 let virtualBackupDraft=null,virtualBackupRequest=0;
 function gateVirtualBackup(){

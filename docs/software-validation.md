@@ -1,5 +1,17 @@
 # Software validation
 
+## Keyboard focus from rule warnings
+
+The mocked browser pressed Enter on a central warning while viewing
+Sensors. It opened the corresponding fan rule diagnosis in Overview and
+focused the summary. The next status refresh retained that focus. Before
+the change, the diagnosis opened but the focus assertion failed.
+The browser sent no commands.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,381,689
+bytes of flash). Embedded JavaScript syntax and all ten mocked browser
+suites passed. No OTA or physical accessibility checks.
+
 ## Firmware fingerprint in System diagnostics
 
 The mocked System view displayed the full 64-digit fingerprint and
