@@ -107,7 +107,23 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert((await page.locator('#trendTargetSummary').innerText()).includes('unbekannt 2 min'));
   assert.equal(await page.locator('#trendSeries option').count(),7);assert((await page.locator('#trendSummary').innerText()).includes('26 °C'));
   const lines=await page.evaluate(()=>{const c=el('trendCanvas').getContext('2d'),original=c.lineTo.bind(c);let calls=0;c.lineTo=(...p)=>{calls++;return original(...p);};drawHistory();c.lineTo=original;return calls;});assert.equal(lines,5,'Only grid lines: null gap must not be bridged');
+  const compare=page.locator('#trendCompare');
+  const secondTemperature='SHT4x@ch1/0x44|climate.temperature_c';
+  assert.deepEqual(await compare.locator('option').evaluateAll(options=>options.map(option=>option.value)),['',secondTemperature]);
+  await compare.selectOption(secondTemperature);
+  assert.match(await page.locator('#trendSummary').innerText(),/durchgezogen.*26 °C.*gestrichelt.*32 °C/);
+  const comparisonLines=await page.evaluate(()=>{
+   const ctx=el('trendCanvas').getContext('2d'),lineTo=ctx.lineTo;
+   const segments=[];
+   ctx.lineTo=function(...point){segments.push(this.getLineDash());return lineTo.apply(this,point);};
+   try{drawHistory();return segments;}finally{ctx.lineTo=lineTo;}
+  });
+  assert.deepEqual(comparisonLines,[[],[],[],[],[],[5,4],[5,4]],'Primary gap stays open and the second series has two dashed segments');
+  await page.evaluate(()=>refreshHistory());
+  assert.equal(await compare.inputValue(),secondTemperature);
   await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.air_vpd_kpa');
+  assert(await compare.isDisabled());
+  assert.equal(await compare.inputValue(),'');
   assert.equal(await page.getByLabel('Untergrenze').inputValue(),'');
   assert.equal(await page.locator('#trendTargetSummary').innerText(),'');
   assert((await page.locator('#trendSeries option:checked').innerText()).includes('Luft-VPD'));

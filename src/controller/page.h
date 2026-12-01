@@ -96,7 +96,7 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 </details>
 </section>
 <section class="card" aria-label="Nächste geplante Aktion"><h3>Nächste geplante Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
-<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p class="sub">Letzte Stunde · Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="drawHistory();refreshHistorySummary()"></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
+<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p class="sub">Letzte Stunde · Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="refreshHistoryComparison();drawHistory();refreshHistorySummary()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="drawHistory()" disabled><option value="">Kein Vergleich</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
 <option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option><option value="15" selected>Letzte 15 Minuten</option>
 <option value="30">Letzte 30 Minuten</option><option value="60">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
 <form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
@@ -1026,6 +1026,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;try{const wa
   ++historySession;
   historyData=null;historyFetchedAt=null;
   el('trendSeries').replaceChildren();
+  refreshHistoryComparison();
   el('trendStatus').textContent='Verlauf wird nach dem Neustart neu geladen.';
   drawHistory();refreshHistorySummary();
  }
@@ -1720,6 +1721,7 @@ function seriesKey(s){return s.source+'|'+s.signal;}
 function openHistorySeries(key){
  const select=el('trendSeries');
  select.value=key;
+ refreshHistoryComparison();
  el('trendHistory').open=true;
  if(currentView!=='overview')showView('overview');
  drawHistory();
@@ -1758,7 +1760,7 @@ function updateCardTrends(){
   ctx.stroke();
  }
 }
-async function refreshHistory(){if(historyBusy||currentView!=='overview'||!el('trendHistory').open)return;if(!connected){el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';return;}historyBusy=true;const session=historySession;try{const {response:r,data:h}=await apiRequest('/api/v1/history',{cache:'no-store'});if(session!==historySession)return;if(!r.ok||!Array.isArray(h.samples)||!Array.isArray(h.series))throw Error('Verlauf momentan nicht verfügbar.');historyData=h;historyFetchedAt=performance.now();updateCardTrends();const select=el('trendSeries'),selected=select.value;select.replaceChildren();for(const s of [...h.series].sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1))){const option=document.createElement('option');option.value=seriesKey(s);option.textContent=seriesLabel(s);select.append(option);}if([...select.options].some(o=>o.value===selected))select.value=selected;const keys=new Set([...select.options].map(o=>o.value));for(const link of document.querySelectorAll('#signals [data-series],#sensorList [data-series]'))link.hidden=!keys.has(link.dataset.series);el('trendStatus').textContent=h.samples.length+' / '+h.capacity+' Messpunkte · alle '+h.interval_s+' s · zuletzt geladen '+new Date().toLocaleTimeString('de-DE')+(h.omitted?' · '+h.omitted+' Messreihen wegen Speichergrenze nicht aufgezeichnet':'');drawHistory();refreshHistorySummary();}catch(e){if(session!==historySession)return;historyFetchedAt=null;updateCardTrends();el('trendStatus').textContent=historyData?'Verlauf konnte nicht aktualisiert werden. Angezeigt wird der zuletzt geladene Stand.':'Verlauf momentan nicht verfügbar.';}finally{historyBusy=false;if(session!==historySession)refreshHistory();}}
+async function refreshHistory(){if(historyBusy||currentView!=='overview'||!el('trendHistory').open)return;if(!connected){el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';return;}historyBusy=true;const session=historySession;try{const {response:r,data:h}=await apiRequest('/api/v1/history',{cache:'no-store'});if(session!==historySession)return;if(!r.ok||!Array.isArray(h.samples)||!Array.isArray(h.series))throw Error('Verlauf momentan nicht verfügbar.');historyData=h;historyFetchedAt=performance.now();updateCardTrends();const select=el('trendSeries'),selected=select.value;select.replaceChildren();for(const s of [...h.series].sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1))){const option=document.createElement('option');option.value=seriesKey(s);option.textContent=seriesLabel(s);select.append(option);}if([...select.options].some(o=>o.value===selected))select.value=selected;const keys=new Set([...select.options].map(o=>o.value));for(const link of document.querySelectorAll('#signals [data-series],#sensorList [data-series]'))link.hidden=!keys.has(link.dataset.series);el('trendStatus').textContent=h.samples.length+' / '+h.capacity+' Messpunkte · alle '+h.interval_s+' s · zuletzt geladen '+new Date().toLocaleTimeString('de-DE')+(h.omitted?' · '+h.omitted+' Messreihen wegen Speichergrenze nicht aufgezeichnet':'');refreshHistoryComparison();drawHistory();refreshHistorySummary();}catch(e){if(session!==historySession)return;historyFetchedAt=null;updateCardTrends();el('trendStatus').textContent=historyData?'Verlauf konnte nicht aktualisiert werden. Angezeigt wird der zuletzt geladene Stand.':'Verlauf momentan nicht verfügbar.';}finally{historyBusy=false;if(session!==historySession)refreshHistory();}}
 let historySummaryRequest=0, historyTargetKey='', historyTarget=null;
 const historyTargets=new Map(),maxHistoryTargets=64;
 function historyTargetsStorageKey(cubeId){return 'grova.history.analysis-ranges.v1:'+cubeId;}
@@ -1895,10 +1897,39 @@ async function refreshHistorySummary(){
   targetSummary.textContent='';
  }}
 }
-function drawHistory(){const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'),width=Math.max(240,canvas.clientWidth),height=170,scale=Math.min(devicePixelRatio||1,2);canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);ctx.clearRect(0,0,width,height);const palette=getComputedStyle(el('trendHistory'));const s=historyData?.series.find(s=>seriesKey(s)===el('trendSeries').value),samples=historyData?.samples||[],values=s?.values||[],finite=values.filter(v=>typeof v==='number'&&Number.isFinite(v));if(!s||!finite.length){el('trendSummary').textContent='Noch keine gültigen Messpunkte für diese Auswahl.';ctx.fillStyle=palette.color;ctx.font='13px system-ui';ctx.fillText('Noch keine gültigen Messpunkte',12,40);return;}
+function refreshHistoryComparison(){
+ const select=el('trendCompare'),previous=select.value,key=el('trendSeries').value;
+ const series=historyData?.series||[],primary=series.find(s=>seriesKey(s)===key);
+ const matches=primary?.kind==='sensor'?series.filter(s=>s.kind==='sensor'&&s.signal===primary.signal&&s.unit===primary.unit&&seriesKey(s)!==key):[];
+ select.replaceChildren(new Option('Kein Vergleich',''));
+ for(const match of matches)select.add(new Option(seriesLabel(match),seriesKey(match)));
+ if(matches.some(s=>seriesKey(s)===previous))select.value=previous;
+ select.disabled=!matches.length;
+}
+function drawHistory(){const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'),width=Math.max(240,canvas.clientWidth),height=170,scale=Math.min(devicePixelRatio||1,2);canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);ctx.clearRect(0,0,width,height);const palette=getComputedStyle(el('trendHistory'));const s=historyData?.series.find(s=>seriesKey(s)===el('trendSeries').value),samples=historyData?.samples||[],comparison=historyData?.series.find(s=>seriesKey(s)===el('trendCompare').value),series=[s,comparison].filter(Boolean),finite=series.flatMap(item=>item.values.filter(Number.isFinite));if(!s||!finite.length){el('trendSummary').textContent='Noch keine gültigen Messpunkte für diese Auswahl.';canvas.setAttribute('aria-label',el('trendSummary').textContent);ctx.fillStyle=palette.color;ctx.font='13px system-ui';ctx.fillText('Noch keine gültigen Messpunkte',12,40);return;}
  const low=Math.min(...finite),high=Math.max(...finite),pad=low===high?Math.max(1,Math.abs(low)*.05):(high-low)*.1,min=s.unit==='%'&&low>=0&&high<=100?Math.max(0,low-pad):low-pad,max=s.unit==='%'&&low>=0&&high<=100?Math.min(100,high+pad):high+pad,left=60,right=12,top=16,bottom=30,w=width-left-right,h=height-top-bottom;ctx.font='11px system-ui';ctx.strokeStyle=palette.borderTopColor;ctx.fillStyle=palette.color;for(let n=0;n<=4;n++){const y=top+n*h/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();ctx.fillText(measure(max-(max-min)*n/4),2,y+4);}
- const origin=samples[0]?.uptime_ms||0,last=samples[samples.length-1],duration=last?((last.uptime_ms-origin)>>>0):0;ctx.strokeStyle=getComputedStyle(el('boardHealth')).color;ctx.lineWidth=2;ctx.beginPath();let down=false;for(let n=0;n<samples.length;n++){const value=values[n];if(typeof value!=='number'||!Number.isFinite(value)){down=false;continue;}const x=left+(duration?(((samples[n].uptime_ms-origin)>>>0)/duration)*w:w/2),y=top+(max-value)/(max-min)*h;if(down)ctx.lineTo(x,y);else ctx.moveTo(x,y);down=true;}ctx.stroke();ctx.fillStyle=getComputedStyle(el('boardHealth')).color;for(let n=0;n<samples.length;n++){const value=values[n];if(typeof value!=='number'||!Number.isFinite(value))continue;const x=left+(duration?(((samples[n].uptime_ms-origin)>>>0)/duration)*w:w/2),y=top+(max-value)/(max-min)*h;ctx.beginPath();ctx.arc(x,y,2,0,Math.PI*2);ctx.fill();}
- const time=t=>t?.epoch_s?new Date(t.epoch_s*1000).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:state?.schedule_timezone||'Europe/Berlin'}):t?'+'+measure(t.uptime_ms/60000,'min'):'';ctx.fillStyle=palette.color;ctx.fillText(time(samples[0]),left,height-8);ctx.textAlign='right';ctx.fillText(time(last),width-right,height-8);ctx.textAlign='left';const latest=values[samples.length-1];el('trendSummary').textContent=seriesLabel(s)+' · letzter Messpunkt: '+measure(latest,s.unit)+' · Min '+measure(low,s.unit)+' / Max '+measure(high,s.unit)+'. Fehlende Messwerte bleiben Lücken.';canvas.setAttribute('aria-label',el('trendSummary').textContent);}
+ const origin=samples[0]?.uptime_ms||0,last=samples[samples.length-1],duration=last?((last.uptime_ms-origin)>>>0):0; for(const [index,item] of series.entries()){
+  const color=index?'#62baff':getComputedStyle(el('boardHealth')).color;
+  const points=samples.map((sample,n)=>{
+   const value=item.values[n];
+   if(!Number.isFinite(value))return null;
+   return [left+(duration?(((sample.uptime_ms-origin)>>>0)/duration)*w:w/2),top+(max-value)/(max-min)*h];
+  });
+  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;ctx.setLineDash(index?[5,4]:[]);ctx.beginPath();
+  let down=false;
+  for(const point of points){
+   if(!point){down=false;continue;}
+   if(down)ctx.lineTo(...point);else ctx.moveTo(...point);
+   down=true;
+  }
+  ctx.stroke();ctx.setLineDash([]);
+  for(const point of points){if(!point)continue;ctx.beginPath();ctx.arc(...point,2,0,Math.PI*2);ctx.fill();}
+ }
+ const time=t=>t?.epoch_s?new Date(t.epoch_s*1000).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:state?.schedule_timezone||'Europe/Berlin'}):t?'+'+measure(t.uptime_ms/60000,'min'):'';ctx.fillStyle=palette.color;ctx.fillText(time(samples[0]),left,height-8);ctx.textAlign='right';ctx.fillText(time(last),width-right,height-8);ctx.textAlign='left';const summaries=series.map((item,index)=>{
+ const valid=item.values.filter(Number.isFinite),label=seriesLabel(item)+(comparison?(index?' (gestrichelt)':' (durchgezogen)'):'');
+ if(!valid.length)return label+' · keine gültigen Messpunkte';
+ return label+' · letzter Messpunkt: '+measure(item.values[samples.length-1],item.unit)+' · Min '+measure(Math.min(...valid),item.unit)+' / Max '+measure(Math.max(...valid),item.unit);
+ });el('trendSummary').textContent=summaries.join(' | ')+'. Fehlende Messwerte bleiben Lücken.';canvas.setAttribute('aria-label',el('trendSummary').textContent);}
 el('trendHistory').addEventListener('toggle',()=>{if(el('trendHistory').open)refreshHistory();});
 let dailyCatalog=[], dailyRequest=0;
 function bucketHistoryPath(){

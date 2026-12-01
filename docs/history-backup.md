@@ -9,6 +9,12 @@ channels. Invalid/missing measurements are null gaps, not zero values or lines
 bridging those gaps. Y axes use one unit per selection; 0..100% bounds apply to
 normal percentage series. Offline/failed refreshes are labelled last loaded.
 
+To compare two sensors, select the first under **Messreihe** and the second
+under **Vergleichsreihe**. The menu lists other sources with the same measurement
+and unit. The first line is solid and the comparison is dashed. Both use the
+same axes and have separate latest, minimum and maximum values below the chart.
+The time-window and target-range controls apply to **Messreihe**.
+
 The fixed RAM ring has 120 captures, at most one per 30 seconds, about one hour.
 There is no synthetic backfill. Timestamps retain UTC only when valid; plotting
 uses monotonic capture order and handles millis wrap. At most 64 series, including

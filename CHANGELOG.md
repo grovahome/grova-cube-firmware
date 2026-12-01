@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Compare two live history series of the same measurement on a shared scale with separate summaries and gaps for missing values.
+
 - Add or remove exact-source dashboard cards directly from physical and virtual sensor readings.
 
 - Search the dashboard card picker by measurement or source label.
