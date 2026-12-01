@@ -1,13 +1,13 @@
 #pragma once
 #include <Arduino.h>
 #include <ArduinoJson.h>
-namespace founderAutomation { struct Config; }
+namespace founderAutomation { struct Config; struct Condition; }
 namespace founderHistory {
 void begin();
 void loop();
 String json();
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
-                            bool analog, unsigned minutes, JsonObjectConst expression);
+                            bool analog, unsigned minutes, const founderAutomation::Condition& condition);
 int dailyJson(const String& source, const String& signal, String& output);
 int monthlyJson(const String& source, const String& signal, String& output);
 int weeklyJson(const String& source, const String& signal, String& output);

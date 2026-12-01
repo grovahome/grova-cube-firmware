@@ -929,7 +929,8 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     const unsigned slot = unsigned(previewSlot);
     const auto evaluateDraft = [&](const founderAutomation::Config& config, bool analog, bool timed) {
       if (replayMinutes) {
-        if (!expression.isNull() && !founderAutomation::previewCondition(expression, config, {})) {
+        founderAutomation::Condition condition;
+        if (!expression.isNull() && !founderAutomation::parseCondition(expression, config, condition)) {
           message = "Invalid preview condition";
           return false;
         }
@@ -939,7 +940,7 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
         replay["equipment_revision"] = revision;
         replay["timed"] = timed;
         founderHistory::appendAutomationReplay(replay["history_replay"].to<JsonObject>(), config,
-                                               analog, replayMinutes, expression);
+                                               analog, replayMinutes, condition);
         message = "";
         const auto written = serializeJson(replay, message);
         if (replay.overflowed() || !written || written != measureJson(replay)) {

@@ -281,124 +281,141 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
   }
 }
 namespace {
-enum class Truth { Invalid, Unknown, False, True };
-enum class Comparison { Gt, Ge, Lt, Le, Eq, Ne };
-Truth truth(bool value) { return value ? Truth::True : Truth::False; }
+using Op = ConditionOp;
+using Result = ConditionResult;
+
+bool parseConditionNode(JsonObjectConst expression, const Config& config, Condition& condition,
+                        unsigned depth) {
+  static constexpr const char* names[] = {
+      "gt", "ge", "lt", "le", "eq", "ne", "within", "outside", "is_valid", "is_invalid",
+      "above_target", "below_target", "and", "or", "not"};
+  if (depth > 4 || condition.count >= Condition::MaxNodes || !expression["op"].is<const char*>()) {
+    return false;
+  }
+  const char* name = expression["op"];
+  unsigned index = 0;
+  while (index < sizeof(names) / sizeof(names[0]) && strcmp(name, names[index])) ++index;
+  if (index == sizeof(names) / sizeof(names[0])) return false;
+  auto& node = condition.nodes[condition.count++];
+  node.op = Op(index);
+  if (node.op >= Op::And) {
+    const auto args = expression["args"].as<JsonArrayConst>();
+    if (expression.size() != 2 || (node.op == Op::Not ? args.size() != 1 : args.size() < 2)) return false;
+    for (const auto child : args) {
+      if (!parseConditionNode(child.as<JsonObjectConst>(), config, condition, depth + 1)) return false;
+    }
+  } else {
+    if (!expression["rule"].is<unsigned>() || expression["rule"].as<unsigned>() >= config.count) return false;
+    node.rule = expression["rule"];
+    if (node.op <= Op::Ne) {
+      if (expression["right_rule"].is<unsigned>()) {
+        const unsigned right = expression["right_rule"];
+        if (right >= config.count || config.rules[right].signal != config.rules[node.rule].signal) return false;
+        node.rightRule = right;
+        if (expression.size() == 4 && number(expression["offset"])) {
+          node.value = expression["offset"];
+          if (fabsf(node.value) > 1e9f) return false;
+        } else if (expression.size() != 3) {
+          return false;
+        }
+      } else {
+        if (expression.size() != 3 || !number(expression["value"])) return false;
+        node.value = expression["value"];
+      }
+    } else if (node.op == Op::Within || node.op == Op::Outside) {
+      if (expression.size() != 4 || !number(expression["lower"]) || !number(expression["upper"])) return false;
+      node.value = expression["lower"];
+      node.upper = expression["upper"];
+      if (node.value > node.upper) return false;
+    } else if (expression.size() != 2) {
+      return false;
+    }
+  }
+  node.end = condition.count;
+  return true;
+}
+
+Result truth(bool value) { return value ? Result::True : Result::False; }
+
 double comparisonTolerance(double left, double right) {
   return 1e-6 * fmax(1.0, fmax(fabs(left), fabs(right)));
 }
 
-Truth rangeCondition(JsonObjectConst expression, const Config& config, const Decision& decision,
-                     bool within) {
-  if (expression.size() != 4 || !expression["rule"].is<unsigned>() ||
-      !number(expression["lower"]) || !number(expression["upper"])) return Truth::Invalid;
-  const unsigned rule = expression["rule"];
-  const double lower = expression["lower"].as<float>(), upper = expression["upper"].as<float>();
-  if (rule >= config.count || lower > upper) return Truth::Invalid;
-  const auto input = decision.rules[rule].input;
-  if (quality(input) != grovaSignal::Quality::Valid) return Truth::Unknown;
+Result evaluateNode(const Condition& condition, unsigned index, const Config& config, const Decision& decision) {
+  const auto& node = condition.nodes[index];
+  if (node.op == Op::Not) {
+    const Result child = evaluateNode(condition, index + 1, config, decision);
+    return child == Result::Unknown ? child : truth(child == Result::False);
+  }
+  if (node.op == Op::And || node.op == Op::Or) {
+    const bool all = node.op == Op::And;
+    bool unknown = false;
+    for (unsigned i = index + 1; i < node.end; i = condition.nodes[i].end) {
+      const Result child = evaluateNode(condition, i, config, decision);
+      if (child == (all ? Result::False : Result::True)) return child;
+      unknown |= child == Result::Unknown;
+    }
+    return unknown ? Result::Unknown : truth(all);
+  }
+
+  const auto input = decision.rules[node.rule].input;
+  const bool valid = quality(input) == grovaSignal::Quality::Valid;
+  if (node.op == Op::Valid || node.op == Op::Invalid) return truth(valid == (node.op == Op::Valid));
+  if (!valid) return Result::Unknown;
   const double value = input.value;
-  const bool inside = value >= lower - comparisonTolerance(value, lower) &&
-                      value <= upper + comparisonTolerance(value, upper);
-  return truth(inside == within);
-}
 
-Truth compareCondition(JsonObjectConst expression, const Config& config, const Decision& decision,
-                       Comparison op) {
-  if (!expression["rule"].is<unsigned>()) return Truth::Invalid;
-  const unsigned left = expression["rule"];
-  if (left >= config.count) return Truth::Invalid;
-  const auto input = decision.rules[left].input;
-  double rightValue;
-  if (expression["right_rule"].is<unsigned>()) {
-    const bool hasOffset = expression.size() == 4 && number(expression["offset"]);
-    if (expression.size() != 3 && !hasOffset) return Truth::Invalid;
-    const double offset = hasOffset ? expression["offset"].as<float>() : 0;
-    if (fabs(offset) > 1e9) return Truth::Invalid;
-    const unsigned right = expression["right_rule"];
-    if (right >= config.count || config.rules[right].signal != config.rules[left].signal) {
-      return Truth::Invalid;
-    }
-    const auto other = decision.rules[right].input;
-    if (quality(other) != grovaSignal::Quality::Valid) return Truth::Unknown;
+  if (node.op == Op::AboveTarget) return truth(value > config.rules[node.rule].target);
+  if (node.op == Op::BelowTarget) return truth(value < config.rules[node.rule].target);
+  if (node.op == Op::Within || node.op == Op::Outside) {
+    const bool inside = value >= node.value - comparisonTolerance(value, node.value) &&
+                        value <= node.upper + comparisonTolerance(value, node.upper);
+    return truth(inside == (node.op == Op::Within));
+  }
+
+  double right = node.value;
+  if (node.rightRule < MaxRules) {
+    const auto other = decision.rules[node.rightRule].input;
+    if (quality(other) != grovaSignal::Quality::Valid) return Result::Unknown;
     const uint32_t skew = input.ageMs > other.ageMs ? input.ageMs - other.ageMs : other.ageMs - input.ageMs;
-    if (skew > founderVirtualClimate::MaxInputSkewMs) return Truth::Unknown;
-    rightValue = double(other.value) + offset;
-  } else {
-    if (expression.size() != 3 || !number(expression["value"])) return Truth::Invalid;
-    rightValue = expression["value"].as<float>();
+    if (skew > founderVirtualClimate::MaxInputSkewMs) return Result::Unknown;
+    right += other.value;
   }
-  if (quality(input) != grovaSignal::Quality::Valid) return Truth::Unknown;
-  const double delta = double(input.value) - rightValue;
-  const double epsilon = comparisonTolerance(input.value, rightValue);
-  switch (op) {
-    case Comparison::Gt: return truth(delta > epsilon);
-    case Comparison::Ge: return truth(delta >= -epsilon);
-    case Comparison::Lt: return truth(delta < -epsilon);
-    case Comparison::Le: return truth(delta <= epsilon);
-    case Comparison::Eq: return truth(fabs(delta) <= epsilon);
-    case Comparison::Ne: return truth(fabs(delta) > epsilon);
+  const double delta = value - right, epsilon = comparisonTolerance(value, right);
+  switch (node.op) {
+    case Op::Gt: return truth(delta > epsilon);
+    case Op::Ge: return truth(delta >= -epsilon);
+    case Op::Lt: return truth(delta < -epsilon);
+    case Op::Le: return truth(delta <= epsilon);
+    case Op::Eq: return truth(fabs(delta) <= epsilon);
+    case Op::Ne: return truth(fabs(delta) > epsilon);
+    default: return Result::Unknown;
   }
-  return Truth::Invalid;
-}
-
-Truth evaluateCondition(JsonObjectConst expression, const Config& config, const Decision& decision,
-                        unsigned depth, unsigned& remaining) {
-  if (!remaining || depth > 4 || !expression["op"].is<const char*>()) return Truth::Invalid;
-  --remaining;
-  const char* op = expression["op"];
-  static constexpr const char* comparisons[] = {"gt", "ge", "lt", "le", "eq", "ne"};
-  for (unsigned n = 0; n < sizeof(comparisons) / sizeof(comparisons[0]); ++n) {
-    if (!strcmp(op, comparisons[n])) return compareCondition(expression, config, decision, Comparison(n));
-  }
-  const bool within = !strcmp(op, "within");
-  if (within || !strcmp(op, "outside")) return rangeCondition(expression, config, decision, within);
-  const bool validInput = !strcmp(op, "is_valid");
-  if (validInput || !strcmp(op, "is_invalid")) {
-    if (expression.size() != 2 || !expression["rule"].is<unsigned>()) return Truth::Invalid;
-    const unsigned rule = expression["rule"];
-    if (rule >= config.count) return Truth::Invalid;
-    return truth((quality(decision.rules[rule].input) == grovaSignal::Quality::Valid) == validInput);
-  }
-  const bool above = !strcmp(op, "above_target");
-  if (above || !strcmp(op, "below_target")) {
-    if (expression.size() != 2 || !expression["rule"].is<unsigned>()) return Truth::Invalid;
-    const unsigned rule = expression["rule"];
-    if (rule >= config.count) return Truth::Invalid;
-    const auto input = decision.rules[rule].input;
-    if (quality(input) != grovaSignal::Quality::Valid) return Truth::Unknown;
-    const float target = config.rules[rule].target;
-    return (above ? input.value > target : input.value < target) ? Truth::True : Truth::False;
-  }
-  const bool all = !strcmp(op, "and"), any = !strcmp(op, "or"), negate = !strcmp(op, "not");
-  const auto children = expression["args"].as<JsonArrayConst>();
-  if (expression.size() != 2 || (!all && !any && !negate) ||
-      (negate ? children.size() != 1 : children.size() < 2)) return Truth::Invalid;
-  bool unknown = false, decisive = false;
-  for (const auto child : children) {
-    const auto value = evaluateCondition(child.as<JsonObjectConst>(), config, decision, depth + 1, remaining);
-    if (value == Truth::Invalid) return Truth::Invalid;
-    if (negate) {
-      if (value == Truth::Unknown) return value;
-      return value == Truth::True ? Truth::False : Truth::True;
-    }
-    decisive |= all ? value == Truth::False : value == Truth::True;
-    unknown |= value == Truth::Unknown;
-  }
-  if (decisive) return all ? Truth::False : Truth::True;
-  if (unknown) return Truth::Unknown;
-  return all ? Truth::True : Truth::False;
 }
 }  // namespace
 
-const char* previewCondition(JsonObjectConst expression, const Config& config, const Decision& decision) {
-  unsigned remaining = 15;
-  switch (evaluateCondition(expression, config, decision, 1, remaining)) {
-    case Truth::True: return "TRUE";
-    case Truth::False: return "FALSE";
-    case Truth::Unknown: return "UNKNOWN";
-    default: return nullptr;
+bool parseCondition(JsonObjectConst expression, const Config& config, Condition& condition) {
+  condition = {};
+  if (parseConditionNode(expression, config, condition, 1)) return true;
+  condition = {};
+  return false;
+}
+
+ConditionResult evaluateCondition(const Condition& condition, const Config& config, const Decision& decision) {
+  return condition.count ? evaluateNode(condition, 0, config, decision) : ConditionResult::Unknown;
+}
+
+const char* conditionLabel(ConditionResult result) {
+  switch (result) {
+    case ConditionResult::True: return "TRUE";
+    case ConditionResult::False: return "FALSE";
+    default: return "UNKNOWN";
   }
+}
+
+const char* previewCondition(JsonObjectConst expression, const Config& config, const Decision& decision) {
+  Condition condition;
+  return parseCondition(expression, config, condition)
+      ? conditionLabel(evaluateCondition(condition, config, decision)) : nullptr;
 }
 
 Reading read(unsigned id, const char* source) {
