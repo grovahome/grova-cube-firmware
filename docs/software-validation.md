@@ -13,6 +13,18 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Simulated readings in the device wizard checkpoint
+
+Built and installed `founder-dev.20261201.78` via ArduinoOTA.
+Application SHA-256:
+`9ebfa018e5f1d5034c9bacc52fbeecc474dd6a78e2b22fe29833672d57dd2ff6`.
+At 390 px with touch enabled, a draft FAN1 rule with a 25 °C target
+returned 100% for a 35 °C test reading without delay and 0% at 20 °C.
+With a five-second delay, the 35 °C case returned 0% and the wizard
+showed the waiting rule and five seconds. Only the preview route
+accepted POST. Pause, revision 14, unassigned outputs and zero output
+setpoints were confirmed after the test.
+
 ## Automation draft preview checkpoint
 
 Built and installed `founder-dev.20261201.77` via ArduinoOTA.
