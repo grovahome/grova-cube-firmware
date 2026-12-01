@@ -824,7 +824,8 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
     return founderAutomation::read(signal, source);
   };
   auto decision = founderAutomation::evaluate(config, simulationState, millis(), analog, read);
-  founderAutomation::applyConfiguredCondition(config, decision);
+  const int localMinute = founderAutomation::conditionMinuteAt(getEpochSeconds());
+  founderAutomation::applyConfiguredCondition(config, decision, localMinute);
   JsonDocument document;
   auto row = document.to<JsonObject>();
   document["slot"] = slot;
@@ -842,7 +843,7 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
       return 400;
     }
     auto condition = row["condition"].to<JsonObject>();
-    const auto truth = founderAutomation::evaluateCondition(compiled, config, decision);
+    const auto truth = founderAutomation::evaluateCondition(compiled, config, decision, localMinute);
     condition["result"] = founderAutomation::conditionLabel(truth);
     founderAutomation::appendCondition(condition["expression"].to<JsonObject>(), compiled);
     if (truth == founderAutomation::ConditionResult::Unknown) condition["gated_demand_percent"] = nullptr;
@@ -1322,7 +1323,7 @@ void loop() {
       if (fan.automatic) {
         fanDecision[n] = founderAutomation::evaluate(fan.automation, fanAutomationState[n],
                                                      millis(), true, founderAutomation::read);
-        founderAutomation::applyConfiguredCondition(fan.automation, fanDecision[n]);
+        founderAutomation::applyConfiguredCondition(fan.automation, fanDecision[n], allowed ? int(minute) : -1);
         value = allowed ? fanDecision[n].percent : 0;
       } else {
         value = fan.plan.enabled
@@ -1384,7 +1385,7 @@ void loop() {
       deviceDecision[i] =
           founderAutomation::evaluate(d.automation, deviceAutomationState[i], millis(),
                                       d.profile->analog, founderAutomation::read);
-      founderAutomation::applyConfiguredCondition(d.automation, deviceDecision[i]);
+      founderAutomation::applyConfiguredCondition(d.automation, deviceDecision[i], allowed ? int(minute) : -1);
       sensorDemand = deviceDecision[i].percent;
       if (d.profile->timed && !sensorDemand) {
         drive(i, 0);

@@ -1608,7 +1608,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
  const groups=[['and','UND'],['or','ODER'],['not','NICHT']];
  const comparisons=[['gt','Größer als'],['ge','Größer oder gleich'],['lt','Kleiner als'],
   ['le','Kleiner oder gleich'],['eq','Gleich'],['ne','Ungleich']];
- const leaves=[['above_target','Über dem Sollwert'],['below_target','Unter dem Sollwert'],
+ const leaves=[['above_target','Über dem Sollwert'],['below_target','Unter dem Sollwert'],['time_window','Tägliches Zeitfenster'],
   ['is_valid','Messwert gültig'],['is_invalid','Messwert ungültig'],...comparisons,
   ['within','Innerhalb eines Bereichs'],['outside','Außerhalb eines Bereichs']];
  function buildNode(parent,depth,caption,saved={}){
@@ -1628,6 +1628,16 @@ function simulationConditionEditor(parent,rules,clear,initial){
     const initialChildren=original.args||Array.from({length:op==='not'?1:2},()=>({}));
     const children=initialChildren.map((child,index)=>buildNode(args,depth+1,'Bedingung '+(index+1),child));
     read=()=>({op,args:children.map(child=>child())});
+    return;
+   }
+   if(op==='time_window'){
+    const start=inputField(args,'','Von',timeText(original.start_minute??480),'time');
+    const end=inputField(args,'','Bis',timeText((original.end_minute??1200)%1440),'time');
+    read=()=>{
+     const from=minuteValue(start.value),to=minuteValue(end.value,true);
+     if(from===to)throw Error('Beginn und Ende des Zeitfensters müssen sich unterscheiden.');
+     return {op,start_minute:from,end_minute:to};
+    };
     return;
    }
    const input=selectField(args,'','Messwert',options,String(original.rule??0));

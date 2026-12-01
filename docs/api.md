@@ -93,6 +93,15 @@ In the wizard review, select a **Verlauf** period under **Messwerte für
 die Simulation**. The result shows capture coverage and demand and allows
 inspection of each capture, including missing inputs and the winning rule.
 
+The `time_window` operator takes integer `start_minute` and
+`end_minute` values in local wall-clock minutes. Start is inclusive
+and end exclusive. An end earlier than start wraps through midnight.
+An end of 1440 means the end of the day. Equal boundaries are rejected.
+Live evaluation uses the controller schedule clock and replay uses each
+capture's UTC time converted to the same timezone. Missing time is unknown.
+Existing monotonic runtime protections and pulse replay guards still apply.
+In the wizard choose **Tägliches Zeitfenster** and enter local start and end times.
+
 ### Saved automation conditions
 
 A validated condition can be included as `automation.condition` in the

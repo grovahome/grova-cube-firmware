@@ -41,7 +41,7 @@ struct Rule {
   uint16_t delaySeconds = 5;
 };
 enum class ConditionOp : uint8_t {
-  Gt, Ge, Lt, Le, Eq, Ne, Within, Outside, Valid, Invalid, AboveTarget, BelowTarget, And, Or, Not
+  Gt, Ge, Lt, Le, Eq, Ne, Within, Outside, Valid, Invalid, AboveTarget, BelowTarget, TimeWindow, And, Or, Not
 };
 enum class ConditionResult : uint8_t { False, True, Unknown };
 struct ConditionNode {

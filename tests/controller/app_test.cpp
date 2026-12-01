@@ -1773,6 +1773,20 @@ int main(int argc, char** argv) {
     assert(restored.nodes[2].rule == 1 && restored.nodes[2].value == 25 && restored.nodes[2].upper == 27);
     assert(founderAutomation::evaluateCondition(restored, tieConfig, tie) ==
            founderAutomation::evaluateCondition(compiled, tieConfig, tie));
+    JsonDocument overnight;
+    assert(!deserializeJson(overnight,R"({"op":"time_window","start_minute":1320,"end_minute":360})"));
+    assert(founderAutomation::parseCondition(overnight.as<JsonObjectConst>(), tieConfig, compiled));
+    using founderAutomation::ConditionResult;
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, 1319)==ConditionResult::False);
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, 1320)==ConditionResult::True);
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, 0)==ConditionResult::True);
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, 360)==ConditionResult::False);
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie)==ConditionResult::Unknown);
+    roundtrip.clear();
+    founderAutomation::appendCondition(roundtrip.to<JsonObject>(),compiled);
+    assert(roundtrip["start_minute"].as<unsigned>()==1320 && roundtrip["end_minute"].as<unsigned>()==360);
+    overnight["end_minute"]=1320;
+    assert(!founderAutomation::parseCondition(overnight.as<JsonObjectConst>(),tieConfig,compiled));
     tie.rules[1].input.ageMs = 2000;
     assert(truth(R"({"op":"gt","rule":0,"right_rule":1})") == "TRUE");
     tie.rules[1].input.ageMs++;

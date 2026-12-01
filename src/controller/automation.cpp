@@ -1,5 +1,7 @@
 #include "controller/automation.h"
 
+#include <time.h>
+
 #include "controller/devices.h"
 #include "controller/virtual_climate.h"
 #include "controller/virtual_sensors.h"
@@ -293,7 +295,7 @@ using Result = ConditionResult;
 
 constexpr const char* conditionOps[] = {
     "gt", "ge", "lt", "le", "eq", "ne", "within", "outside", "is_valid", "is_invalid",
-    "above_target", "below_target", "and", "or", "not"};
+    "above_target", "below_target", "time_window", "and", "or", "not"};
 static_assert(sizeof(conditionOps) / sizeof(conditionOps[0]) == unsigned(Op::Not) + 1,
               "Condition operator names must cover every operator");
 
@@ -314,6 +316,13 @@ bool parseConditionNode(JsonObjectConst expression, const Config& config, Condit
     for (const auto child : args) {
       if (!parseConditionNode(child.as<JsonObjectConst>(), config, condition, depth + 1)) return false;
     }
+  } else if (node.op == Op::TimeWindow) {
+    if (expression.size() != 3 || !expression["start_minute"].is<unsigned>() ||
+        !expression["end_minute"].is<unsigned>()) return false;
+    const unsigned start = expression["start_minute"], end = expression["end_minute"];
+    if (start >= 1440 || end > 1440 || start == end) return false;
+    node.value = start;
+    node.upper = end;
   } else {
     if (!expression["rule"].is<unsigned>() || expression["rule"].as<unsigned>() >= config.count) return false;
     node.rule = expression["rule"];
@@ -355,6 +364,11 @@ void appendConditionNode(JsonObject expression, const Condition& condition, unsi
     }
     return;
   }
+  if (node.op == Op::TimeWindow) {
+    expression["start_minute"] = unsigned(node.value);
+    expression["end_minute"] = unsigned(node.upper);
+    return;
+  }
   expression["rule"] = node.rule;
   if (node.op <= Op::Ne) {
     if (node.rightRule < MaxRules) {
@@ -375,23 +389,29 @@ double comparisonTolerance(double left, double right) {
   return 1e-6 * fmax(1.0, fmax(fabs(left), fabs(right)));
 }
 
-Result evaluateNode(const Condition& condition, unsigned index, const Config& config, const Decision& decision) {
+Result evaluateNode(const Condition& condition, unsigned index, const Config& config,
+                    const Decision& decision, int localMinute) {
   const auto& node = condition.nodes[index];
   if (node.op == Op::Not) {
-    const Result child = evaluateNode(condition, index + 1, config, decision);
+    const Result child = evaluateNode(condition, index + 1, config, decision, localMinute);
     return child == Result::Unknown ? child : truth(child == Result::False);
   }
   if (node.op == Op::And || node.op == Op::Or) {
     const bool all = node.op == Op::And;
     bool unknown = false;
     for (unsigned i = index + 1; i < node.end; i = condition.nodes[i].end) {
-      const Result child = evaluateNode(condition, i, config, decision);
+      const Result child = evaluateNode(condition, i, config, decision, localMinute);
       if (child == (all ? Result::False : Result::True)) return child;
       unknown |= child == Result::Unknown;
     }
     return unknown ? Result::Unknown : truth(all);
   }
 
+  if (node.op == Op::TimeWindow) {
+    if (localMinute < 0 || localMinute >= 1440) return Result::Unknown;
+    const bool afterStart = localMinute >= node.value, beforeEnd = localMinute < node.upper;
+    return truth(node.value < node.upper ? afterStart && beforeEnd : afterStart || beforeEnd);
+  }
   const auto input = decision.rules[node.rule].input;
   const bool valid = quality(input) == grovaSignal::Quality::Valid;
   if (node.op == Op::Valid || node.op == Op::Invalid) return truth(valid == (node.op == Op::Valid));
@@ -438,8 +458,21 @@ void appendCondition(JsonObject expression, const Condition& condition) {
   if (condition.count) appendConditionNode(expression, condition, 0);
 }
 
-ConditionResult evaluateCondition(const Condition& condition, const Config& config, const Decision& decision) {
-  return condition.count ? evaluateNode(condition, 0, config, decision) : ConditionResult::Unknown;
+ConditionResult evaluateCondition(const Condition& condition, const Config& config,
+                                  const Decision& decision, int localMinute) {
+  return condition.count ? evaluateNode(condition, 0, config, decision, localMinute) : ConditionResult::Unknown;
+}
+
+int conditionMinuteAt(uint32_t epoch) {
+  if (!epoch) return -1;
+  const time_t stamp = epoch;
+  tm local{};
+#ifdef _WIN32
+  if (localtime_s(&local, &stamp)) return -1;
+#else
+  if (!localtime_r(&stamp, &local)) return -1;
+#endif
+  return local.tm_hour * 60 + local.tm_min;
 }
 
 const char* conditionLabel(ConditionResult result) {
@@ -450,10 +483,10 @@ const char* conditionLabel(ConditionResult result) {
   }
 }
 
-void applyConfiguredCondition(const Config& config, Decision& decision) {
+void applyConfiguredCondition(const Config& config, Decision& decision, int localMinute) {
   if (!config.condition.count) return;
   decision.conditionEvaluated = true;
-  decision.conditionResult = evaluateCondition(config.condition, config, decision);
+  decision.conditionResult = evaluateCondition(config.condition, config, decision, localMinute);
   if (decision.conditionResult == ConditionResult::True || decision.missingMask ||
       (decision.winner >= 0 && decision.rules[decision.winner].action >= 0)) return;
   decision.percent = 0;
