@@ -282,11 +282,58 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
 }
 namespace {
 enum class Truth { Invalid, Unknown, False, True };
+enum class Comparison { Gt, Ge, Lt, Le, Eq, Ne };
+Truth truth(bool value) { return value ? Truth::True : Truth::False; }
+
+Truth compareCondition(JsonObjectConst expression, const Config& config, const Decision& decision,
+                       Comparison op) {
+  if (expression.size() != 3 || !expression["rule"].is<unsigned>()) return Truth::Invalid;
+  const unsigned left = expression["rule"];
+  if (left >= config.count) return Truth::Invalid;
+  const auto input = decision.rules[left].input;
+  float rightValue;
+  if (expression["right_rule"].is<unsigned>()) {
+    const unsigned right = expression["right_rule"];
+    if (right >= config.count || config.rules[right].signal != config.rules[left].signal) {
+      return Truth::Invalid;
+    }
+    const auto other = decision.rules[right].input;
+    if (quality(other) != grovaSignal::Quality::Valid) return Truth::Unknown;
+    rightValue = other.value;
+  } else {
+    if (!number(expression["value"])) return Truth::Invalid;
+    rightValue = expression["value"].as<float>();
+  }
+  if (quality(input) != grovaSignal::Quality::Valid) return Truth::Unknown;
+  const double delta = double(input.value) - rightValue;
+  const double epsilon = 1e-6 * fmax(1.0, fmax(fabs(double(input.value)), fabs(double(rightValue))));
+  switch (op) {
+    case Comparison::Gt: return truth(delta > epsilon);
+    case Comparison::Ge: return truth(delta >= -epsilon);
+    case Comparison::Lt: return truth(delta < -epsilon);
+    case Comparison::Le: return truth(delta <= epsilon);
+    case Comparison::Eq: return truth(fabs(delta) <= epsilon);
+    case Comparison::Ne: return truth(fabs(delta) > epsilon);
+  }
+  return Truth::Invalid;
+}
+
 Truth evaluateCondition(JsonObjectConst expression, const Config& config, const Decision& decision,
                         unsigned depth, unsigned& remaining) {
   if (!remaining || depth > 4 || !expression["op"].is<const char*>()) return Truth::Invalid;
   --remaining;
   const char* op = expression["op"];
+  static constexpr const char* comparisons[] = {"gt", "ge", "lt", "le", "eq", "ne"};
+  for (unsigned n = 0; n < sizeof(comparisons) / sizeof(comparisons[0]); ++n) {
+    if (!strcmp(op, comparisons[n])) return compareCondition(expression, config, decision, Comparison(n));
+  }
+  const bool validInput = !strcmp(op, "is_valid");
+  if (validInput || !strcmp(op, "is_invalid")) {
+    if (expression.size() != 2 || !expression["rule"].is<unsigned>()) return Truth::Invalid;
+    const unsigned rule = expression["rule"];
+    if (rule >= config.count) return Truth::Invalid;
+    return truth((quality(decision.rules[rule].input) == grovaSignal::Quality::Valid) == validInput);
+  }
   const bool above = !strcmp(op, "above_target");
   if (above || !strcmp(op, "below_target")) {
     if (expression.size() != 2 || !expression["rule"].is<unsigned>()) return Truth::Invalid;

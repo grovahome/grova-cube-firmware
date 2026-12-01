@@ -61,6 +61,13 @@ testing combinations before saving. Nodes use `op`: `and`/`or` take at
 least two `args`, `not` takes one, and `above_target`/`below_target`
 take a zero-based `rule` index. Limits are four levels and 15 nodes.
 A missing input yields unknown unless another operand determines the group.
+The operators `gt`, `ge`, `lt`, `le`, `eq` and `ne` take the left
+`rule` and either a numeric `value` in its native unit or a second
+`right_rule` with the same measurement quantity. For numeric comparisons,
+differences within one part per million of the greater magnitude (with
+a minimum absolute tolerance of 0.000001) count as equal. `is_valid`
+and `is_invalid` test whether a rule input is usable.
+
 The response reports `condition.result` and `gated_demand_percent` (zero
 when false and null when unknown). This preview expression is ephemeral.
 

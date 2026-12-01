@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Compare draft rule readings against constants or another sensor of the same quantity.
+
 - Evaluate nested AND, OR and NOT conditions in draft automation previews.
 
 - Simulate a device rule draft with recorded measurements directly in the wizard review.
