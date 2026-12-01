@@ -78,8 +78,7 @@ The verifier also checks that the application header declares ESP32-S3
 and that the merged image contains the same application at `0x10000`.
 The partition table in the merged image must match `partitions.bin`.
 Its `ota_0` entry must start at `0x10000` and fit the complete application
-within flash. The full `ota_0` range must be clear of other partitions.
-Other partitions may end or start directly at its boundaries.
+within flash. Partition ranges must be disjoint. They may touch at a boundary.
 Every declared partition must have a nonzero size and fit within the
 Founder's 16 MiB flash. A partition may end exactly at the flash limit.
 Each binary must also fit within that capacity.

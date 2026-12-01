@@ -233,6 +233,25 @@ class PackageFirmwareTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Invalid partition range", result.stderr)
 
+    def test_accepts_adjacent_non_ota0_partitions_in_reverse_order(self):
+        self.replace_partition_table(partition_table(after=(
+            data_partition(0x651000, 0x1000),
+            data_partition(0x650000, 0x1000),
+        )))
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_overlapping_non_ota0_partitions(self):
+        for start in (0x650000, 0x650800, 0x650fff):
+            with self.subTest(start=start):
+                self.replace_partition_table(partition_table(after=(
+                    data_partition(start, 0x800),
+                    data_partition(0x650000, 0x1000),
+                )))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Partitions overlap", result.stderr)
+
     def test_rejects_partitions_overlapping_ota0(self):
         for before, after in (
             ((data_partition(0xe000, 0x2001),), ()),

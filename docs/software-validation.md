@@ -1,5 +1,16 @@
 # Software validation
 
+## First-flash partition overlaps
+
+The verifier previously accepted non-ota_0 ranges with a common start,
+with one range contained in another, or with a one-byte overlap. It
+now rejects all three. Adjacent ranges still pass when the table lists
+them in reverse order.
+
+All 19 package tests passed under Python 3.11 and 3.14. A temporary
+package assembled from the existing Founder S3 build also passed.
+This host-tool change used no new firmware build, OTA or board test.
+
 ## First-flash partition ranges
 
 The previous verifier accepted a partition ending one byte beyond the

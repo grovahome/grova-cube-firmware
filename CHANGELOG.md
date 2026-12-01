@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reject first-flash packages with overlapping partitions, including overlaps outside `ota_0`.
+
 - Reject first-flash packages with empty partition ranges or partitions outside the Founder S3 flash.
 
 - Reject first-flash packages whose `ota_0` partition overlaps another partition.

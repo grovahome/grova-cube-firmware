@@ -88,6 +88,10 @@ def verify_application_partition(table, application_offset, application_size):
     application_end = application_offset + ota0[1]
     if any(start < application_end and application_offset < end for start, end in other_ranges):
         raise ValueError("ota_0 overlaps another partition")
+    other_ranges.sort()
+    for (_, previous_end), (start, _) in zip(other_ranges, other_ranges[1:]):
+        if start < previous_end:
+            raise ValueError("Partitions overlap outside ota_0")
 
 
 def verify_package(directory):
