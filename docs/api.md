@@ -799,6 +799,10 @@ The volatile event log includes the same code on the `BOOT` entry.
 `largest_free_heap_block` reports the largest contiguous free internal heap block
 in bytes. The System view also displays this value and the controller uptime.
 
+`minimum_free_loop_stack` reports the smallest amount of free stack space
+recorded by the Founder Arduino loop task since it started, in bytes.
+The System view and diagnostics download include this field when present.
+
 When PSRAM is initialized, `free_psram`, `minimum_free_psram` and
 `largest_free_psram_block` report current free bytes, the low-water mark
 since boot and the largest contiguous free block. The fields are omitted

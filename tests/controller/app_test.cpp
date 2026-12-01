@@ -3,6 +3,7 @@
 #include <Preferences.h>
 #include <driver/timer.h>
 #include <esp_timer.h>
+#include <freertos/task.h>
 
 #include <cassert>
 #include <cstring>
@@ -3046,6 +3047,10 @@ int main(int argc, char** argv) {
       assert(!f["enabled"].as<bool>());
     }
     if (!strcmp(argv[1], "--blank")) {
+      assert(j["minimum_free_loop_stack"] == 4096);
+      fakeStackHighWaterMark = 0;
+      assert(statusJson()["minimum_free_loop_stack"] == 0);
+      fakeStackHighWaterMark = 4096;
       assert(j["wifi_rssi_dbm"].isUnbound());
       stationRssi = -62;
       assert(statusJson()["wifi_rssi_dbm"] == -62);

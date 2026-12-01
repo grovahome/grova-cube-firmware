@@ -2,6 +2,8 @@
 
 #include <Preferences.h>
 #include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #include "boards/grova_core_s3.h"
 #include "device_identity.h"
@@ -246,6 +248,8 @@ String status() {
   j["hardware_profile"] = GROVA_BOARD_PROFILE_ID;
   j["uptime_s"] = uint64_t(esp_timer_get_time()) / 1000000;
   j["free_heap"] = ESP.getFreeHeap();
+  // HTTP status, serial status and MQTT telemetry run on the Founder loop task.
+  j["minimum_free_loop_stack"] = uxTaskGetStackHighWaterMark(nullptr);
   j["loop_timing"]["last_us"] = lastLoopUs;
   j["loop_timing"]["max_us"] = maxLoopUs;
   j["loop_timing"]["max_loop_stage"] =

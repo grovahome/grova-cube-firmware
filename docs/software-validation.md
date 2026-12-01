@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder loop stack diagnostics
+
+The Founder host status fixture reported 4,096 bytes and then zero for the
+loop task's simulated stack low-water mark. The diagnostics browser suite
+displayed and exported 768 bytes from mocked status and omitted the value
+when it was absent.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,380,665
+bytes of flash). Founder host tests, embedded JavaScript syntax and all ten
+mocked browser suites passed. No OTA. Measuring the stack reserve under
+representative S3 load remains open.
+
 ## Bench recorder equipment revision
 
 The simulated recorder previously completed despite a revision change from

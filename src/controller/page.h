@@ -1098,6 +1098,9 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(Number.isFinite(d.minimum_free_heap)){
   row(el('system'),'Niedrigster freier Heap seit Start',measure(d.minimum_free_heap/1024,'KiB'));
  }
+ if(Number.isFinite(d.minimum_free_loop_stack)){
+  row(el('system'),'Kleinster freier Stack der Hauptschleife',measure(d.minimum_free_loop_stack,'B'));
+ }
  for(const [key,label] of [['free_psram','Freier PSRAM'],['minimum_free_psram','Niedrigster freier PSRAM seit Start'],
   ['largest_free_psram_block','Größter freier PSRAM-Block']]){
   if(Number.isFinite(d[key]))row(el('system'),label,measure(d[key]/1024,'KiB'));
@@ -2190,6 +2193,7 @@ function downloadDiagnostics(){
  if(!connected||!state)return;
  const fields=['firmware_version','firmware_build_env','firmware_build_date','firmware_build_time',
   'hardware_profile','uptime_s','reset_reason','free_heap','minimum_free_heap','largest_free_heap_block',
+  'minimum_free_loop_stack',
   'flash_bytes','psram_bytes','free_psram','minimum_free_psram','largest_free_psram_block',
   'healthy','warning','settings_ok','outputs_ready','equipment_settings_ok',
   'oled_present','mux_present','time_synced','time_source','wifi_connected','wifi_rssi_dbm','mqtt_connected'];
