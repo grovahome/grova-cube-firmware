@@ -18,6 +18,7 @@ static Preferences prefs;
 static bool ready = false;
 static WiFiClient transport;
 static PubSubClient mqtt(transport);
+static constexpr uint16_t FullPacketBufferBytes = 32768;
 static String base;
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
 static bool text(const char* value, size_t max) {
@@ -43,7 +44,6 @@ void begin() {
   base = "grova/v1/cubes/";
   base += founderApp::deviceId();
   mqtt.setServer(config.host, config.port);
-  mqtt.setBufferSize(32768);
   constexpr uint16_t SocketTimeoutSeconds = 1;
   mqtt.setSocketTimeout(SocketTimeoutSeconds);
   transport.setTimeout(SocketTimeoutSeconds);
@@ -92,6 +92,9 @@ bool configure(JsonObjectConst j) {
   mqtt.disconnect();
   config = next;
   mqtt.setServer(config.host, config.port);
+  if (!*config.host && mqtt.getBufferSize() != MQTT_MAX_PACKET_SIZE) {
+    mqtt.setBufferSize(MQTT_MAX_PACKET_SIZE);
+  }
   lastAttempt = millis() - 30000;
   return true;
 }
@@ -107,6 +110,9 @@ void loop() {
       return;
     }
     lastAttempt = millis();
+    if (mqtt.getBufferSize() != FullPacketBufferBytes && !mqtt.setBufferSize(FullPacketBufferBytes)) {
+      return;
+    }
     if (mqtt.connect(founderApp::deviceId(), config.user, config.password,
                      (base + "/availability").c_str(), 1, true, "offline")) {
       mqtt.subscribe((base + "/command").c_str(), 0);

@@ -192,6 +192,10 @@ The optional broker is configured locally (host, port, user, password). Empty
 host disables MQTT. Broker password and WLAN setup key are absent from status.
 The Founder ESP32 client and the MQTT protocol read use a one-second
 timeout. Hostname resolution uses the network stack's separate timeout.
+The MQTT client requests its 32 KiB packet buffer before the first
+connection attempt to a configured broker. An allocation failure waits
+for the normal retry interval. Disabling MQTT requests the smaller
+library-default buffer after disconnecting.
 The device ID, setup SSID and OTA hostname use all six factory MAC bytes.
 The older low-24-bit suffix could select only shared manufacturer bytes; the
 S3 path now avoids that collision and does not impersonate Cube 001 or 002.

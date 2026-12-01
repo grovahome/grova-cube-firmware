@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Allocate the large MQTT packet buffer only when a configured broker is about to connect.
+
 - Set the Founder MQTT TCP transport timeout to one second.
 
 - Move keyboard focus to a device's rule diagnosis when opening it from a warning.

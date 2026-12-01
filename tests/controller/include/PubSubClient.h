@@ -5,6 +5,7 @@
 #include <vector>
 
 using byte = uint8_t;
+constexpr uint16_t MQTT_MAX_PACKET_SIZE = 256;
 
 inline String operator+(String left, const char* right) {
   left += right;
@@ -20,6 +21,8 @@ inline std::vector<Packet> published;
 inline bool connected = false;
 inline uint32_t transportTimeoutSeconds = 0;
 inline uint16_t protocolTimeoutSeconds = 0;
+inline uint16_t bufferBytes = MQTT_MAX_PACKET_SIZE;
+inline bool denyBufferGrowth = false;
 }
 
 class WiFiClient {
@@ -31,7 +34,12 @@ class PubSubClient {
  public:
   explicit PubSubClient(WiFiClient&) {}
   void setServer(const char*, uint16_t) {}
-  void setBufferSize(uint16_t) {}
+  bool setBufferSize(uint16_t size) {
+    if (testMqtt::denyBufferGrowth && size > testMqtt::bufferBytes) return false;
+    testMqtt::bufferBytes = size;
+    return true;
+  }
+  uint16_t getBufferSize() const { return testMqtt::bufferBytes; }
   void setSocketTimeout(uint16_t seconds) { testMqtt::protocolTimeoutSeconds = seconds; }
   void setCallback(void (*)(char*, byte*, unsigned)) {}
   bool connected() const { return testMqtt::connected; }

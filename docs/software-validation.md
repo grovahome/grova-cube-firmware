@@ -1,5 +1,17 @@
 # Software validation
 
+## On-demand MQTT packet buffer
+
+The Founder host adapter reproduced a 32 KiB allocation on an unconfigured
+controller. It now retains the library's 256-byte default until a broker
+connection is attempted. The fixture confirmed allocation before connecting,
+shrink after disabling MQTT, and no connection or publishing when a growth
+request fails. The next attempt at the 30-second boundary succeeded.
+
+The `grova_founder_s3` build passed (124,584 bytes of static RAM and
+1,381,733 bytes of flash). All Founder host tests passed. Runtime heap
+measurements with a real broker remain open. No OTA or physical tests.
+
 ## Founder MQTT transport timeout
 
 The Founder network host fixture captured the TCP transport and MQTT
