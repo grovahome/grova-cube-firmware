@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import struct
 import sys
 import tempfile
 import unittest
@@ -27,6 +28,12 @@ def application_image(chip_id):
     return bytes(header)
 
 
+def partition_table(offset=0x10000, size=0x640000, subtype=0x10, valid_checksum=True):
+    entry = struct.pack("<HBBII16sI", 0x50aa, 0, subtype, offset, size, b"app0", 0)
+    checksum = hashlib.md5(entry, usedforsecurity=False).digest() if valid_checksum else bytes(16)
+    return (entry + b"\xeb\xeb" + b"\xff" * 14 + checksum).ljust(0xc00, b"\xff")
+
+
 class PackageFirmwareTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -44,8 +51,14 @@ class PackageFirmwareTest(unittest.TestCase):
         data = name.encode("ascii")
         if name == "firmware.bin":
             data = application_image(9)
+        if name == "partitions.bin":
+            data = partition_table()
         if name == FACTORY_IMAGE:
-            data = b"\xff" * int(PARTS["firmware.bin"], 16) + (self.package / "firmware.bin").read_bytes()
+            table = (self.package / "partitions.bin").read_bytes()
+            table_offset = int(PARTS["partitions.bin"], 16)
+            prefix = b"\xff" * table_offset + table
+            data = prefix.ljust(int(PARTS["firmware.bin"], 16), b"\xff")
+            data += (self.package / "firmware.bin").read_bytes()
         (self.package / name).write_bytes(data)
         return {"file": name, "offset": offset, "sha256": hashlib.sha256(data).hexdigest()}
 
@@ -149,6 +162,45 @@ class PackageFirmwareTest(unittest.TestCase):
         self.manifest["factory_image"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def replace_partition_table(self, table, update_merged=True):
+        (self.package / "partitions.bin").write_bytes(table)
+        entry = next(row for row in self.manifest["components"] if row["file"] == "partitions.bin")
+        entry["sha256"] = hashlib.sha256(table).hexdigest()
+        if update_merged:
+            path = self.package / FACTORY_IMAGE
+            merged = bytearray(path.read_bytes())
+            offset = int(PARTS["partitions.bin"], 16)
+            merged[offset:offset + len(table)] = table
+            path.write_bytes(merged)
+            self.manifest["factory_image"]["sha256"] = hashlib.sha256(merged).hexdigest()
+
+    def test_accepts_application_that_exactly_fills_partition(self):
+        size = (self.package / "firmware.bin").stat().st_size
+        self.replace_partition_table(partition_table(size=size))
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_incompatible_application_partition(self):
+        size = (self.package / "firmware.bin").stat().st_size
+        for table, error in (
+            (partition_table(size=size - 1), "does not fit"),
+            (partition_table(size=FLASH_BYTES), "does not fit"),
+            (partition_table(offset=0x20000), "at the declared offset"),
+            (partition_table(subtype=0x11), "at the declared offset"),
+            (partition_table(valid_checksum=False), "partition table checksum"),
+        ):
+            with self.subTest(error=error):
+                self.replace_partition_table(table)
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+
+    def test_rejects_mismatched_merged_partition_table(self):
+        self.replace_partition_table(partition_table(size=0x630000), update_merged=False)
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Merged partition table differs", result.stderr)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,17 @@
 # Software validation
 
+## First-flash application partition fit
+
+The verifier compares the merged partition table with `partitions.bin`
+and checks the `ota_0` entry at the application offset. The package
+tests accept an exact fit and reject a partition one byte too small,
+an entry outside flash, a wrong offset or subtype, a bad table
+checksum and a different table in the merged image.
+
+All 13 offline package tests passed on Python 3.11 and 3.14. A package
+assembled from the existing Founder S3 build also passed. No firmware
+changes, OTA or board tests.
+
 ## First-flash package read bounds
 
 The offline fixture matched the manifest hashes of a standalone binary

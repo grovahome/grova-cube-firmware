@@ -1,6 +1,6 @@
 """Build, package or verify the first-flash S3 image on the host."""
 from pathlib import Path
-import argparse, hashlib, json, shutil, subprocess, sys
+import argparse, hashlib, json, shutil, struct, subprocess, sys
 from datetime import datetime, timezone
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -15,6 +15,8 @@ COMPONENT_OFFSETS = {
 FACTORY_NAME = "grova-core-s3-first-flash.bin"
 ESP32S3_IMAGE_CHIP_ID = 9
 FOUNDER_FLASH_BYTES = 16 * 1024 * 1024
+PARTITION_ENTRY = struct.Struct("<HBBII20x")
+PARTITION_CHECKSUM_MARKER = b"\xeb\xeb" + b"\xff" * 14
 
 
 def sha(path):
@@ -46,6 +48,38 @@ def verify_artifact(directory, entry, filename, offset):
     return data
 
 
+def verify_application_partition(table, application_offset, application_size):
+    # The ESP-IDF table reserves 0xc00 bytes for 32-byte records and padding.
+    if not table or len(table) > 0xc00 or len(table) % PARTITION_ENTRY.size:
+        raise ValueError("Invalid partition table size")
+    ota0 = None
+    checksum_seen = False
+    for index in range(0, len(table), PARTITION_ENTRY.size):
+        record = table[index:index + PARTITION_ENTRY.size]
+        if record == b"\xff" * PARTITION_ENTRY.size:
+            break
+        if checksum_seen:
+            raise ValueError("Invalid partition table entry after checksum")
+        if record.startswith(PARTITION_CHECKSUM_MARKER):
+            if record[16:] != hashlib.md5(table[:index], usedforsecurity=False).digest():
+                raise ValueError("Invalid partition table checksum")
+            checksum_seen = True
+            continue
+        magic, kind, subtype, offset, size = PARTITION_ENTRY.unpack(record)
+        if magic != 0x50aa:
+            raise ValueError("Invalid partition table entry")
+        if (kind, subtype) == (0x00, 0x10):
+            if ota0 is not None:
+                raise ValueError("Duplicate ota_0 partition")
+            ota0 = (offset, size)
+    else:
+        raise ValueError("Missing partition table end marker")
+    if ota0 is None or ota0[0] != application_offset:
+        raise ValueError("Missing ota_0 application partition at the declared offset")
+    if not application_size <= ota0[1] <= FOUNDER_FLASH_BYTES - application_offset:
+        raise ValueError("firmware.bin does not fit the ota_0 application partition or flash")
+
+
 def verify_package(directory):
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     if not isinstance(manifest, dict):
@@ -70,6 +104,11 @@ def verify_package(directory):
     offset = COMPONENT_OFFSETS["firmware.bin"]
     if merged[offset:offset + len(application)] != application:
         raise ValueError("Merged application differs from firmware.bin at its declared offset")
+    table = verified_components["partitions.bin"]
+    table_offset = COMPONENT_OFFSETS["partitions.bin"]
+    if merged[table_offset:table_offset + len(table)] != table:
+        raise ValueError("Merged partition table differs from partitions.bin")
+    verify_application_partition(table, offset, len(application))
 
 
 p=argparse.ArgumentParser(description=__doc__)

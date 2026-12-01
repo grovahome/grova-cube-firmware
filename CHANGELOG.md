@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Verify that the first-flash application fits the packaged `ota_0` partition.
+
 - Reject first-flash package binaries larger than the Founder S3 flash capacity.
 
 - Show the latest and longest MQTT connection attempts in System and downloaded diagnostics.
