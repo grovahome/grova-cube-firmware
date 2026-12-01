@@ -1,5 +1,18 @@
 # Software validation
 
+## Virtual sensor settings in the warning panel
+
+The diagnostic browser fixture kept the general board status healthy
+and operation released while the virtual-sensor settings were unavailable.
+The UI showed a central warning and opened System diagnostics on Enter.
+The operation banner continued to show the reported release. When
+settings recovered or the field was absent, the warning cleared.
+The browser sent no commands.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,381,209
+bytes of flash). Embedded JavaScript syntax and all ten mocked browser
+suites passed. No OTA or physical storage-fault tests.
+
 ## Failed settings checks in the warning panel
 
 The diagnostics browser fixture reported failed clock and WLAN settings

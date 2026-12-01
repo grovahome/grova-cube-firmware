@@ -176,15 +176,28 @@ const {chromium}=require(args['--playwright']||'playwright');
    {type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,valid:false}
   ];
   d.virtual_sensors={...d.virtual_sensors,settings_ok:false};
+  const wasPaused=d.rest_mode.enabled;
+  d.rest_mode.enabled=false;
   await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#warningList p').innerText({timeout:5000}),'Konfiguration virtueller Sensoren nicht verfügbar.');
+  assert.equal(await page.locator('#operationState').getAttribute('data-paused'),'false');
+  await page.getByRole('button',{name:'Zur Systemdiagnose',exact:true}).press('Enter');
+  assert(await page.locator('#system').evaluate(node=>node===document.activeElement));
   assert.match(await page.locator('#system').textContent(),/Konfiguration prüfenVirtuelle Sensoren/);
   assert.match(await page.locator('#system').textContent(),/Physische Sensoren1 \/ 2 messbereit/);
   assert.match(await page.locator('#system').textContent(),/Virtuelle SensorenKonfiguration nicht verfügbar/);
   d.virtual_sensors.settings_ok=true;
   d.virtual_sensors.items=[];
+  d.rest_mode.enabled=wasPaused;
   await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#warningPanel').isVisible(),false);
   assert(!(await page.locator('#system').textContent()).includes('Konfiguration prüfen'));
   assert.match(await page.locator('#system').textContent(),/Virtuelle Sensoren0 konfiguriert/);
+  const virtualSensors=d.virtual_sensors;
+  delete d.virtual_sensors;
+  await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  d.virtual_sensors=virtualSensors;
   // Offline data is labelled unknown; this page must not issue any control POST.
   await page.evaluate(()=>showOffline());assert((await page.locator('#warningStatus').innerText()).includes('unbekannt'));assert((await page.locator('#warningCount').innerText()).includes('unbekannt'));assert.equal(packets.length,0);
   await page.evaluate(()=>showView('sensors'));

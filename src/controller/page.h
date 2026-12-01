@@ -2100,6 +2100,9 @@ function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=
  if(d.missing_virtual_rule_references>0)references.push(d.missing_virtual_rule_references+' fehlende virtuelle');
  if(d.unsupported_physical_rule_references>0)references.push(d.unsupported_physical_rule_references+' nicht unterstützte physische');
  if(references.length)entries.push({text:'Regelquellen prüfen · '+references.join(', '),system:true});
+ if(d.virtual_sensors?.settings_ok===false){
+  entries.push({text:'Konfiguration virtueller Sensoren nicht verfügbar.',system:true});
+ }
  if(d.warning==='SETTINGS'){
   const failed=failedSettingsLabels(d);
   const details=failed.length?' · '+failed.join(', '):'';

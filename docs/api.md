@@ -829,8 +829,11 @@ the failed checks when available and opens the System diagnostics.
 The diagnostics download includes only
 the six documented boolean fields inside `settings_checks`. The separate
 `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
-when available. The export includes aggregate counts under `sensors`, with
-`virtual_configured` set to null when configuration is unavailable. Sensor
+when available. When `virtual_sensors.settings_ok` is explicitly false, a
+central warning links to the System diagnostics. The operation banner
+continues to display `rest_mode.enabled`. The export includes aggregate
+counts under `sensors`, with `virtual_configured` set to null when
+configuration is unavailable. Sensor
 identifiers, definitions and readings are excluded. The `rule_inputs` object
 counts valid, unusable and unchecked inputs of enabled automatic rules. It
 contains only counts.
