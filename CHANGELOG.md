@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Stop building profile candidate lists early when they would exceed the 12 KiB response limit.
+
 - Report invalid UTF-8 or a byte order mark before sending a portable profile from Settings.
 
 - Reject invalid JSON string escapes and unpaired Unicode surrogates in portable profile previews and validation.

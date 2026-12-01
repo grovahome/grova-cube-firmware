@@ -1,5 +1,19 @@
 # Software validation
 
+## Profile candidate response budget
+
+With 48 simulated temperature sources across eight mux channels, a profile
+received every candidate for its temperature role and produced a valid
+import draft. A profile with 16 total sensor roles on the same catalog
+received 503 from both previews, with neither a partial candidate report
+nor an import draft. The equipment backup, revision and Pause were preserved.
+The builder stops as soon as the serialized candidate rows alone exceed the
+existing 12 KiB response limit. Peak heap and latency under load remain open.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,378,341
+bytes of flash). Founder host tests and the browser suite for backup and
+profile import passed. No OTA.
+
 ## Profile file encoding in Settings
 
 The mocked browser regression showed that a file with a malformed multibyte

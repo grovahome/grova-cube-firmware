@@ -314,7 +314,16 @@ const char* portableAutomationError(JsonObjectConst profile) {
   return nullptr;
 }
 
-void appendCandidates(JsonArray target, JsonArrayConst devices, const char* quantity, bool physical) {
+bool chargeCandidate(JsonObjectConst candidate, size_t& bytesRemaining) {
+  if (candidate.isNull()) return false;
+  const size_t bytes = measureJson(candidate);
+  if (bytes > bytesRemaining) return false;
+  bytesRemaining -= bytes;
+  return true;
+}
+
+bool appendCandidates(JsonArray target, JsonArrayConst devices, const char* quantity, bool physical,
+                      size_t& bytesRemaining) {
   for (const auto device : devices) {
     if (!device["source"].is<const char*>()) continue;
     bool matched = false;
@@ -323,6 +332,7 @@ void appendCandidates(JsonArray target, JsonArrayConst devices, const char* quan
       auto row = target.add<JsonObject>();
       row["source"] = device["source"];
       row["quality"] = signal["quality"];
+      if (!chargeCandidate(row, bytesRemaining)) return false;
       matched = true;
       break;
     }
@@ -330,8 +340,10 @@ void appendCandidates(JsonArray target, JsonArrayConst devices, const char* quan
       auto row = target.add<JsonObject>();
       row["source"] = device["source"];
       row["quality"] = device["air_vpd_kpa"].isNull() ? "UNAVAILABLE" : "OK";
+      if (!chargeCandidate(row, bytesRemaining)) return false;
     }
   }
+  return true;
 }
 int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String& output) {
   if (profile["format"] != "grova-application-profile" ||
@@ -401,6 +413,8 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
   result["equipment_revision"] = founderEquipment::localRevision();
   auto sensorResults = result["sensor_roles"].to<JsonObject>();
   auto deviceResults = result["device_roles"].to<JsonObject>();
+  // Serialized candidate rows alone give a lower bound on the whole response.
+  size_t candidateBytesRemaining = MaxProfileBytes;
   bool missing = false;
   for (const auto item : sensors) {
     const auto role = item.value().as<JsonObjectConst>();
@@ -409,8 +423,11 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
     row["quantity"] = role["quantity"];
     auto choices = row["candidates"].to<JsonArray>();
     const char* quantity = role["quantity"];
-    appendCandidates(choices, snapshot["devices"].as<JsonArrayConst>(), quantity, true);
-    appendCandidates(choices, snapshot["virtual_sensors"]["items"].as<JsonArrayConst>(), quantity, false);
+    if (!appendCandidates(choices, snapshot["devices"].as<JsonArrayConst>(), quantity, true, candidateBytesRemaining) ||
+        !appendCandidates(choices, snapshot["virtual_sensors"]["items"].as<JsonArrayConst>(), quantity, false,
+                          candidateBytesRemaining)) {
+      return failure(output, 503, "Profile binding preview unavailable");
+    }
     missing |= role["required"].as<bool>() && !choices.size();
   }
   for (const auto item : devices) {
@@ -425,6 +442,9 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
       auto match = choices.add<JsonObject>();
       match["slot"] = slot;
       match["name"] = device.name;
+      if (!chargeCandidate(match, candidateBytesRemaining)) {
+        return failure(output, 503, "Profile binding preview unavailable");
+      }
     }
     missing |= role["required"].as<bool>() && !choices.size();
   }

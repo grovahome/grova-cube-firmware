@@ -2099,6 +2099,54 @@ int main(int argc, char** argv) {
         assert(simulated["configuration"].isUnbound());
       }
     };
+    {
+      const auto singleSensorCatalog = founderDevices::signalCatalog;
+      JsonDocument fixtures;
+      auto fullCatalog = fixtures.to<JsonArray>();
+      for (unsigned channel = 0; channel < 8; ++channel) {
+        for (const auto& [type, address] : std::initializer_list<std::pair<const char*, const char*>>{
+                 {"SHT4x", "0x44"}, {"SHT4x", "0x45"}, {"AHT20", "0x38"},
+                 {"BME280", "0x76"}, {"BME280", "0x77"}, {"SCD41", "0x62"}}) {
+          auto device = fullCatalog.add<JsonObject>();
+          device["source"] = std::string(type) + "@ch" + std::to_string(channel) + "/" + address;
+          auto signal = device["signals"].to<JsonArray>().add<JsonObject>();
+          signal["id"] = "climate.temperature_c";
+          signal["quality"] = "OK";
+        }
+      }
+      String catalogBody;
+      serializeJson(fixtures, catalogBody);
+      const auto catalog = std::string("\"devices\":") + catalogBody.c_str();
+      founderDevices::signalCatalog = catalog.c_str();
+
+      checkProfilePreviews(200);
+      JsonDocument catalogResponse;
+      assert(!deserializeJson(catalogResponse, bindings));
+      const auto candidates = catalogResponse["sensor_roles"]["air"]["candidates"].as<JsonArrayConst>();
+      assert(candidates.size() == 48);
+      assert(candidates[0]["source"] == "SHT4x@ch0/0x44");
+      assert(candidates[47]["source"] == "SCD41@ch7/0x62");
+      assert(bindings.length() <= 12 * 1024);
+
+      JsonDocument manyRoles = import;
+      auto roleProfile = manyRoles["profile"].as<JsonObject>();
+      for (unsigned n = 0; n < 14; ++n) {
+        auto extra = roleProfile["sensor_roles"][std::string("extra_") + std::to_string(n)].to<JsonObject>();
+        extra["label"] = "Additional temperature";
+        extra["quantity"] = "climate.temperature_c";
+        extra["required"] = false;
+      }
+      String largeCandidateProfile, largeCandidateImport;
+      serializeJson(roleProfile, largeCandidateProfile);
+      serializeJson(manyRoles, largeCandidateImport);
+      assert(founderProfile::previewBindings(largeCandidateProfile, bindings) == 503);
+      assert(!deserializeJson(catalogResponse, bindings));
+      assert(catalogResponse["sensor_roles"].isUnbound());
+      assert(founderProfile::previewImport(largeCandidateImport, preview) == 503);
+      assert(!deserializeJson(catalogResponse, preview));
+      assert(catalogResponse["configuration"].isUnbound());
+      founderDevices::signalCatalog = singleSensorCatalog;
+    }
     String encodedProfile;
     serializeJson(portable, encodedProfile);
     assert(previewProfile() == 200);

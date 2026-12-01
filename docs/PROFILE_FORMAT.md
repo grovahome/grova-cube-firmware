@@ -78,6 +78,9 @@ including the digit requirements for fractions and exponents.
 String escapes follow JSON syntax. A UTF-16 surrogate escape must be part
 of a high–low pair.
 Duplicate keys are rejected throughout the request, including inside rules and mappings.
+The controller returns 503 if the compact candidate list would exceed 12 KiB.
+Candidate construction stops once the serialized rows alone exceed that limit.
+The final check includes the response fields around those rows.
 The nested profile in an import request must also fit the 12 KiB limit
 when measured in its compact JSON representation.
 The [import preview API](api.md#profile-import-preview) can resolve submitted
