@@ -126,6 +126,15 @@ const {chromium}=require(args['--playwright']||'playwright');
    '30000,,,31\r\n60000,'+d.epoch_s+',26,32\r\n');
   await page.evaluate(()=>{historyData.samples[0].uptime_ms=0;});
   await page.locator('#trendRange').selectOption('60');
+  await page.locator('#trendPointDetails summary').click();
+  const point=page.locator('#trendPoint');
+  await point.focus();
+  await point.press('ArrowLeft');
+  assert.match(await page.locator('#trendPointValue').innerText(),/30 s seit Start.*Kein gültiger Messwert.*31 °C/);
+  assert.match(await point.getAttribute('aria-valuetext'),/Messpunkt 2 von 3/);
+  await page.evaluate(()=>refreshHistory());
+  assert.equal(await point.inputValue(),'1');
+  await page.locator('#trendPointDetails summary').click();
   const comparisonLines=await page.evaluate(()=>{
    const ctx=el('trendCanvas').getContext('2d'),lineTo=ctx.lineTo;
    const segments=[];

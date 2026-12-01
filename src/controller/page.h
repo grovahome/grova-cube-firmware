@@ -96,7 +96,7 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 </details>
 </section>
 <section class="card" aria-label="Nächste geplante Aktion"><h3>Nächste geplante Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
-<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p class="sub">Letzte Stunde · Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="refreshHistoryComparison();drawHistory();refreshHistorySummary()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="drawHistory()" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="drawHistory()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><button id="trendCsv" type="button" onclick="downloadLiveHistoryCsv()" disabled>Live-Verlauf als CSV</button><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
+<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p class="sub">Letzte Stunde · Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="refreshHistoryComparison();drawHistory();refreshHistorySummary()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="drawHistory()" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="drawHistory()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><button id="trendCsv" type="button" onclick="downloadLiveHistoryCsv()" disabled>Live-Verlauf als CSV</button><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
 <option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option><option value="15" selected>Letzte 15 Minuten</option>
 <option value="30">Letzte 30 Minuten</option><option value="60">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
 <form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
@@ -1024,7 +1024,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;try{const wa
   seenOverviewSignals.clear();
   rememberedPhysicalSensors.clear();
   ++historySession;
-  historyData=null;historyFetchedAt=null;
+  historyData=null;historyFetchedAt=null;historyPointUptime=null;
   el('trendSeries').replaceChildren();
   refreshHistoryComparison();
   el('trendStatus').textContent='Verlauf wird nach dem Neustart neu geladen.';
@@ -1955,9 +1955,36 @@ function downloadLiveHistoryCsv(){
  ])];
  downloadCsv(rows,'grova-verlauf-live.csv');
 }
-function drawHistory(){const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'),width=Math.max(240,canvas.clientWidth),height=170,scale=Math.min(devicePixelRatio||1,2);canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);ctx.clearRect(0,0,width,height);const palette=getComputedStyle(el('trendHistory'));const {series,samples}=liveHistoryWindow(),[s,comparison]=series;el('trendCsv').disabled=!s||!samples.length;const finite=series.flatMap(item=>item.values.filter(Number.isFinite));if(!s||!finite.length){el('trendEventList').replaceChildren();el('trendEventNote').textContent='Keine Messreihe mit gültigen Werten im Diagramm.';el('trendSummary').textContent='Noch keine gültigen Messpunkte für diese Auswahl.';canvas.setAttribute('aria-label',el('trendSummary').textContent);ctx.fillStyle=palette.color;ctx.font='13px system-ui';ctx.fillText('Noch keine gültigen Messpunkte',12,40);return;}
+let historyPointUptime=null;
+function selectHistoryPoint(){
+ const {samples}=liveHistoryWindow();
+ historyPointUptime=samples[Number(el('trendPoint').value)]?.uptime_ms??null;
+ drawHistory();
+}
+function updateHistoryPoint(samples,series){
+ const control=el('trendPoint'),output=el('trendPointValue');
+ control.disabled=!samples.length||!series.length;
+ control.max=Math.max(0,samples.length-1);
+ if(control.disabled){output.textContent='Keine Messpunkte verfügbar.';return null;}
+ const selected=samples.findIndex(sample=>sample.uptime_ms===historyPointUptime);
+ const index=selected<0?samples.length-1:selected;
+ control.value=index;
+ const sample=samples[index];
+ const time=sample.epoch_s?new Date(sample.epoch_s*1000).toLocaleString('de-DE',{
+  timeZone:state?.schedule_timezone||'Europe/Berlin'
+ }):measure(sample.uptime_ms/1000,'s')+' seit Start · Uhrzeit unbekannt';
+ control.setAttribute('aria-valuetext','Messpunkt '+(index+1)+' von '+samples.length+' · '+time);
+ output.textContent=[time,...series.map(item=>seriesLabel(item)+' · '+measure(item.values[index],item.unit))].join(' | ');
+ return sample;
+}
+function drawHistory(){const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'),width=Math.max(240,canvas.clientWidth),height=170,scale=Math.min(devicePixelRatio||1,2);canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);ctx.clearRect(0,0,width,height);const palette=getComputedStyle(el('trendHistory'));const {series,samples}=liveHistoryWindow(),[s,comparison]=series;el('trendCsv').disabled=!s||!samples.length;const point=updateHistoryPoint(samples,series);const finite=series.flatMap(item=>item.values.filter(Number.isFinite));if(!s||!finite.length){el('trendEventList').replaceChildren();el('trendEventNote').textContent='Keine Messreihe mit gültigen Werten im Diagramm.';el('trendSummary').textContent='Noch keine gültigen Messpunkte für diese Auswahl.';canvas.setAttribute('aria-label',el('trendSummary').textContent);ctx.fillStyle=palette.color;ctx.font='13px system-ui';ctx.fillText('Noch keine gültigen Messpunkte',12,40);return;}
  const low=Math.min(...finite),high=Math.max(...finite),pad=low===high?Math.max(1,Math.abs(low)*.05):(high-low)*.1,min=s.unit==='%'&&low>=0&&high<=100?Math.max(0,low-pad):low-pad,max=s.unit==='%'&&low>=0&&high<=100?Math.min(100,high+pad):high+pad,left=60,right=12,top=16,bottom=30,w=width-left-right,h=height-top-bottom;ctx.font='11px system-ui';ctx.strokeStyle=palette.borderTopColor;ctx.fillStyle=palette.color;for(let n=0;n<=4;n++){const y=top+n*h/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();ctx.fillText(measure(max-(max-min)*n/4),2,y+4);}
  const origin=samples[0]?.uptime_ms||0,last=samples[samples.length-1],duration=last?((last.uptime_ms-origin)>>>0):0; drawHistoryEvents(ctx,origin,duration,left,top,w,h);
+ if(point&&el('trendPointDetails').open){
+  const x=left+(duration?(((point.uptime_ms-origin)>>>0)/duration)*w:w/2);
+  ctx.strokeStyle=palette.color;ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,top+h);ctx.stroke();
+ }
  for(const [index,item] of series.entries()){
   const color=index?'#62baff':getComputedStyle(el('boardHealth')).color;
   const points=samples.map((sample,n)=>{

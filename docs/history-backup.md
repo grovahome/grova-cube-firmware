@@ -24,6 +24,10 @@ the clock was unset or adjusted. The list gives the recorded local time where
 available and otherwise shows the offset from the left edge of the chart.
 Markers reflect the bounded event log and can overlap.
 
+Open **Einzelne Messpunkte** and move the slider by touch or keyboard to
+inspect one capture. It shows the timestamp and the recorded value or gap
+for each plotted series. It starts at the newest capture.
+
 The fixed RAM ring has 120 captures, at most one per 30 seconds, about one hour.
 There is no synthetic backfill. Timestamps retain UTC only when valid; plotting
 uses monotonic capture order and handles millis wrap. At most 64 series, including

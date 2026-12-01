@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Inspect individual chart captures and values with a touch and keyboard slider.
+
 - Select a shorter live history window for the chart, event markers and CSV export.
 
 - Export the visible live history series as CSV, with missing values left empty.
