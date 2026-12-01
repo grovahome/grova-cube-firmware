@@ -2179,6 +2179,17 @@ int main(int argc, char** argv) {
     auto escapedControls = descriptionProfile;
     escapedControls.insert(descriptionStart + 1, R"(\b\f\n\r\t)");
     checkEncodedProfile(escapedControls, 200);
+    const auto targetNumber = targetPosition + sizeof("\"target\":") - 1;
+    for (const char* invalid : {"+25", "025", "-025", ".5", "25.", "25e", "25e+", "25e-", "2+5"}) {
+      std::string numberProfile = encodedProfile.c_str();
+      numberProfile.replace(targetNumber, 2, invalid);
+      checkEncodedProfile(numberProfile, 400);
+    }
+    for (const char* valid : {"0", "-0", "-2.5", "25.0", "2.5e1", "2.5E+01", "25e-0", "25 \t\r\n"}) {
+      std::string numberProfile = encodedProfile.c_str();
+      numberProfile.replace(targetNumber, 2, valid);
+      checkEncodedProfile(numberProfile, 200);
+    }
     portable["description"] = "Keep \"fan's notes: one\" in the path C:\\profiles.";
     checkProfilePreviews(200);
     portable["description"] = "Test ventilation rule.";

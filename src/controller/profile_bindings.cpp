@@ -23,13 +23,44 @@ bool jsonWhitespace(char byte) {
   return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n';
 }
 
+bool asciiDigit(char byte) { return byte >= '0' && byte <= '9'; }
+
+const char* afterDigits(const char* cursor, const char* end) {
+  while (cursor != end && asciiDigit(*cursor)) ++cursor;
+  return cursor;
+}
+
+const char* jsonNumberEnd(const char* cursor, const char* end) {
+  if (*cursor == '-') ++cursor;
+  if (cursor == end || !asciiDigit(*cursor)) return nullptr;
+  cursor = *cursor == '0' ? cursor + 1 : afterDigits(cursor, end);
+
+  if (cursor != end && *cursor == '.') {
+    const char* fraction = cursor + 1;
+    cursor = afterDigits(fraction, end);
+    if (cursor == fraction) return nullptr;
+  }
+  if (cursor != end && (*cursor == 'e' || *cursor == 'E')) {
+    ++cursor;
+    if (cursor != end && (*cursor == '+' || *cursor == '-')) ++cursor;
+    const char* exponent = cursor;
+    cursor = afterDigits(exponent, end);
+    if (cursor == exponent) return nullptr;
+  }
+  if (cursor != end && !jsonWhitespace(*cursor) && *cursor != ',' && *cursor != ']' && *cursor != '}') {
+    return nullptr;
+  }
+  return cursor;
+}
+
 class ProfileRequestReader {
  public:
   explicit ProfileRequestReader(const String& body)
-      : current_(body.c_str()), end_(current_ + body.length()) {}
+      : current_(body.c_str()), end_(current_ + body.length()), numberEnd_(current_) {}
 
   int read() {
     if (current_ == end_) return -1;
+    if (current_ < numberEnd_) return static_cast<uint8_t>(*current_++);
     const char byte = *current_;
     if (inString_) {
       if (static_cast<uint8_t>(byte) < 0x20) return -1;
@@ -43,6 +74,11 @@ class ProfileRequestReader {
       // Keep invalid bytes unread so the trailing-byte check also rejects them.
       if (byte == '\'' || (byte == ':' && !afterString_)) return -1;
       if (byte == ':') ++memberCount_;
+      if (asciiDigit(byte) || byte == '-' || byte == '+' || byte == '.') {
+        const char* numberEnd = jsonNumberEnd(current_, end_);
+        if (!numberEnd) return -1;
+        numberEnd_ = numberEnd;
+      }
       afterString_ = false;
       inString_ = byte == '"';
     }
@@ -62,6 +98,7 @@ class ProfileRequestReader {
  private:
   const char* current_;
   const char* end_;
+  const char* numberEnd_;
   size_t memberCount_ = 0;
   bool inString_ = false;
   bool afterString_ = false;
@@ -107,7 +144,6 @@ bool allowedKeys(JsonObjectConst object, std::initializer_list<const char*> keys
 }
 
 bool asciiLower(char c) { return c >= 'a' && c <= 'z'; }
-bool asciiDigit(char c) { return c >= '0' && c <= '9'; }
 
 bool roleId(JsonString id) {
   const size_t length = id.size();

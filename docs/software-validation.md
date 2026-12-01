@@ -1,5 +1,18 @@
 # Software validation
 
+## Number syntax in profile previews
+
+The Founder host regression reproduced acceptance of a leading plus sign
+before validation was added. Both previews now reject leading plus signs,
+leading zeroes, missing integer or fractional digits, missing exponent
+digits and joined numbers. Zero, signed zero, negative fractions, valid
+exponents and whitespace after a number passed. Invalid requests produced
+no import draft.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,377,537
+bytes of flash). Founder host tests, the example validator, five profile
+format tests and the backup and profile import browser suite passed. No OTA.
+
 ## Control characters in profile JSON strings
 
 Both preview endpoints returned 400 for each literal byte U+0000–U+001F in

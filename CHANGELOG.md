@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Require standard JSON number syntax in portable profile previews.
+
 - Reject unescaped control characters in portable profile JSON strings.
 
 - Require double-quoted object keys and string values in portable profile previews.
