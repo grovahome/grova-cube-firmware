@@ -1,5 +1,17 @@
 # Software validation
 
+## First-flash package read bounds
+
+The offline fixture matched the manifest hashes of a standalone binary
+and a merged image that were each one byte beyond the 16 MiB capacity.
+The verifier previously accepted both. It now reads at most the capacity
+plus one byte per binary and rejects both oversized cases. The exact
+capacity remains valid.
+
+All ten package tests passed on Python 3.11 and 3.14. The verifier also
+accepted a temporary package from the current Founder build. No firmware
+changes, OTA or board tests.
+
 ## Real first-flash package in CI
 
 The CI workflow now assembles a temporary first-flash package after

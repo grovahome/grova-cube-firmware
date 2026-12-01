@@ -14,6 +14,7 @@ COMPONENT_OFFSETS = {
 }
 FACTORY_NAME = "grova-core-s3-first-flash.bin"
 ESP32S3_IMAGE_CHIP_ID = 9
+FOUNDER_FLASH_BYTES = 16 * 1024 * 1024
 
 
 def sha(path):
@@ -34,7 +35,10 @@ def verify_artifact(directory, entry, filename, offset):
         raise ValueError(f"Expected manifest entry for {filename}")
     if entry.get("offset") != hex(offset):
         raise ValueError(f"Invalid offset for {filename}")
-    data = (directory / filename).read_bytes()
+    with (directory / filename).open("rb") as artifact:
+        data = artifact.read(FOUNDER_FLASH_BYTES + 1)
+    if len(data) > FOUNDER_FLASH_BYTES:
+        raise ValueError(f"{filename} exceeds the Founder S3 flash capacity")
     if entry.get("sha256") != hashlib.sha256(data).hexdigest():
         raise ValueError(f"SHA-256 mismatch for {filename}")
     if filename == "firmware.bin":

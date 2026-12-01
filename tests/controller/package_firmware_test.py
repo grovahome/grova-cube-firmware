@@ -17,6 +17,7 @@ PARTS = {
     "firmware.bin": "0x10000",
 }
 FACTORY_IMAGE = "grova-core-s3-first-flash.bin"
+FLASH_BYTES = 16 * 1024 * 1024
 
 
 def application_image(chip_id):
@@ -123,6 +124,31 @@ class PackageFirmwareTest(unittest.TestCase):
                 result = self.verify()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Merged application differs from firmware.bin", result.stderr)
+
+    def test_rejects_binary_larger_than_target_flash_with_matching_hash(self):
+        for name in ("bootloader.bin", FACTORY_IMAGE):
+            with self.subTest(name=name):
+                path = self.package / name
+                original = path.read_bytes()
+                entry = (self.manifest["factory_image"] if name == FACTORY_IMAGE else
+                         next(row for row in self.manifest["components"] if row["file"] == name))
+                original_sha = entry["sha256"]
+                with path.open("r+b") as image:
+                    image.truncate(FLASH_BYTES + 1)
+                entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+                result = self.verify()
+                path.write_bytes(original)
+                entry["sha256"] = original_sha
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{name} exceeds the Founder S3 flash capacity", result.stderr)
+
+    def test_allows_merged_image_at_the_flash_size_limit(self):
+        path = self.package / FACTORY_IMAGE
+        with path.open("r+b") as image:
+            image.truncate(FLASH_BYTES)
+        self.manifest["factory_image"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

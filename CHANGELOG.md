@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reject first-flash package binaries larger than the Founder S3 flash capacity.
+
 - Show the latest and longest MQTT connection attempts in System and downloaded diagnostics.
 
 - Verify that the merged first-flash image contains the standalone application at its configured offset.
