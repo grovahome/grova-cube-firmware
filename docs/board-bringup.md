@@ -2,7 +2,9 @@
 
 ## Recorded checkpoints
 
-The bench Core runs `founder-dev.20261201.86` in `ota_0`. The board reported SDK state `valid` and application status `accepted`. The ELF fingerprint and equipment configuration matched after OTA. See [OTA boot acceptance](software-validation.md#founder-application-ota-boot-acceptance).
+Both Founder bench boards run `founder-dev.20261201.87` in `ota_1`, with SDK state `valid` and application status `accepted`. Their ELF fingerprints matched the image, and their equipment configurations were preserved. See the [dual-board checkpoint](software-validation.md#founder-diagnostics-export-acceptance).
+
+The second board at `192.168.1.118` (`grova-core-7C4FADB7F400`) is reserved for the later soak test. It remains paused at equipment revision 0 and had no detected sensors. Duration, sensor assembly and soak acceptance are pending.
 
 At the 25 November 2026 checkpoint, the GROVA Core ran `founder-dev.20261125.1`, verified after OTA. The GME64128-02
 OLED and rotary encoder are connected. The Core reports an active OLED I²C
