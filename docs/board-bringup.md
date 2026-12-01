@@ -125,8 +125,13 @@ After reconnect, repeat the board check with the same revision and add
 local image again and compares its ELF fingerprint with the running build.
 Use `--expect-elf-sha256 ELF_SHA256` if you already have the expected
 fingerprint. Add `--expect-equipment-sha256` with the prior receipt's digest
-to verify the configuration payload after restart. The update procedure requires a trusted image source and
-separate electrical output validation.
+to verify the configuration payload after restart. For the first boot after
+the update, add `--expect-slot ota_0` or `--expect-slot ota_1` with the
+intended slot, and add `--require-accepted` to require both application
+acceptance and SDK state `valid`. The receipt includes the verified OTA
+fields. A routine later reboot can omit application acceptance, so use
+the slot and fingerprint checks for those boots. The update procedure
+requires a trusted image source and separate electrical output validation.
 
 ## 3. OLED and Wi-Fi
 

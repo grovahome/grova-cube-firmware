@@ -16,6 +16,7 @@ STATUS_PATH = "/api/v1/status"
 EQUIPMENT_PATH = "/api/v1/configuration"
 EQUIPMENT_BACKUP_MAX_BYTES = 16 * 1024
 FOUNDER_PROFILE = "grova_founder_s3"
+OTA_SLOTS = ("ota_0", "ota_1")
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 
 
@@ -66,7 +67,7 @@ def equipment_digest(backup, revision, firmware_version):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def check_status(status, board_id, revision, expected_elf):
+def check_status(status, board_id, revision, expected_elf, *, expected_slot=None, require_accepted=False):
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if status.get("cube_id") != board_id:
@@ -92,7 +93,7 @@ def check_status(status, board_id, revision, expected_elf):
         fingerprint = fingerprint.lower()
     if expected_elf is not None and fingerprint != expected_elf:
         raise ValueError("Firmware ELF SHA-256 does not match")
-    return {
+    report = {
         "cube_id": board_id,
         "hardware_profile": FOUNDER_PROFILE,
         "firmware_version": version,
@@ -102,6 +103,22 @@ def check_status(status, board_id, revision, expected_elf):
         "paused": True,
         "all_outputs_off": True,
     }
+    if expected_slot is not None or require_accepted:
+        ota = status.get("firmware_ota")
+        if not isinstance(ota, dict) or ota.get("running_slot") not in OTA_SLOTS:
+            raise ValueError("Running OTA slot unavailable or invalid")
+        slot = ota["running_slot"]
+        if expected_slot is not None and slot != expected_slot:
+            raise ValueError(f"Running OTA slot does not match: expected {expected_slot}, got {slot}")
+        boot = {"running_slot": slot}
+        if require_accepted:
+            if ota.get("acceptance") != "accepted":
+                raise ValueError("Running application has not reported OTA acceptance")
+            if ota.get("state") != "valid":
+                raise ValueError("SDK OTA boot state is not valid")
+            boot.update(state=ota["state"], acceptance=ota["acceptance"])
+        report["firmware_ota"] = boot
+    return report
 
 
 def main():
@@ -112,6 +129,9 @@ def main():
     expected_build = parser.add_mutually_exclusive_group()
     expected_build.add_argument("--expect-elf-sha256", help="Expected running ELF fingerprint after OTA")
     expected_build.add_argument("--application", type=Path, help="Verify this image and match its ELF fingerprint after OTA")
+    parser.add_argument("--expect-slot", choices=OTA_SLOTS, help="Expected running OTA slot")
+    parser.add_argument("--require-accepted", action="store_true",
+                        help="Require application acceptance and valid SDK boot state")
     equipment = parser.add_mutually_exclusive_group()
     equipment.add_argument("--equipment", action="store_true", help="Read and hash the equipment export")
     equipment.add_argument("--expect-equipment-sha256", help="Compare the equipment export to a prior check")
@@ -135,7 +155,8 @@ def main():
         if application:
             expected_elf = application["firmware_elf_sha256"]
         status = get_status(args.origin)
-        report = check_status(status, args.board_id, args.revision, expected_elf)
+        report = check_status(status, args.board_id, args.revision, expected_elf,
+                              expected_slot=args.expect_slot, require_accepted=args.require_accepted)
         if application:
             report["application_sha256"] = application["application_sha256"]
         if args.equipment or expected_equipment:

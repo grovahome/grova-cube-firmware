@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Verify the expected OTA slot and application boot acceptance in the read-only Founder update check.
+
 - Bound the diagnostics download to 4 KiB and omit malformed or unrecognized status values.
 
 - Include a revision-checked equipment configuration digest in Founder OTA bench comparisons.

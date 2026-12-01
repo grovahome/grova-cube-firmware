@@ -223,6 +223,53 @@ class CheckOtaTest(unittest.TestCase):
                 self.assertEqual(stdout, "")
                 self.assertIn(error, stderr)
 
+    def test_matches_slot_and_explicit_accepted_boot(self):
+        ota = {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted",
+               "extra": "do-not-print"}
+        status = {**STATUS, "firmware_ota": ota}
+        result, stdout, stderr = self.run_check(
+            status, "--expect-slot", "ota_1", "--require-accepted", "--expect-elf-sha256", ELF_SHA256)
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["firmware_ota"], {
+            "running_slot": "ota_1", "state": "valid", "acceptance": "accepted",
+        })
+
+    def test_can_check_slot_without_first_boot_acceptance(self):
+        status = {**STATUS, "firmware_ota": {"running_slot": "ota_0", "state": "valid"}}
+        result, stdout, stderr = self.run_check(status, "--expect-slot", "ota_0")
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["firmware_ota"], {"running_slot": "ota_0"})
+
+        result, stdout, stderr = self.run_check(status, "--require-accepted")
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("has not reported OTA acceptance", stderr)
+
+    def test_strict_postflight_rejects_missing_or_mismatched_boot_evidence(self):
+        accepted = {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted"}
+        for status, message in (
+            (STATUS, "slot unavailable or invalid"),
+            ({**STATUS, "firmware_ota": []}, "slot unavailable or invalid"),
+            ({**STATUS, "firmware_ota": {**accepted, "running_slot": "factory"}}, "slot unavailable or invalid"),
+            ({**STATUS, "firmware_ota": {**accepted, "running_slot": "ota_0"}}, "slot does not match"),
+            ({**STATUS, "firmware_ota": {**accepted, "state": "pending_verify"}}, "boot state is not valid"),
+            ({**STATUS, "firmware_ota": {**accepted, "acceptance": "pending"}}, "has not reported OTA acceptance"),
+            ({**STATUS, "firmware_ota": {**accepted, "acceptance": "safety_failed"}}, "has not reported OTA acceptance"),
+        ):
+            with self.subTest(status=status.get("firmware_ota")):
+                result, stdout, stderr = self.run_check(
+                    status, "--expect-slot", "ota_1", "--require-accepted")
+                self.assertEqual(result, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn(message, stderr)
+
+    def test_rejects_unsupported_slot_before_contacting_board(self):
+        result, stdout, stderr = self.run_check(
+            STATUS, "--expect-slot", "factory", expect_request=False)
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("invalid choice", stderr)
+
     def test_rejects_http_redirect(self):
         result, stdout, stderr = self.run_check(STATUS, http_status=302)
         self.assertEqual(result, 2)

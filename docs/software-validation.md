@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder OTA slot and acceptance check
+
+Fourteen OTA checker tests passed on Python 3.11 and 3.14. They verify
+matching slot and acceptance, a routine boot with slot metadata only,
+and rejection of missing metadata, wrong slot, pending or failed
+application acceptance and an inconsistent SDK state. The existing
+preflight remains usable with older firmware. All nine recorder
+regressions passed.
+
+The read-only checker confirmed `ota_1`, SDK state `valid` and
+application status `accepted` on both paused Founder boards running
+`founder-dev.20261201.87`. The ELF fingerprint and the two saved equipment
+digests matched at revisions 16 and 0. Both reported zero duty on all
+seven outputs. No new firmware build, OTA or soak run was performed.
+
 ## Founder navigation and shared banners
 
 The mocked Founder UI suite used Tab, Enter and Space to move through
