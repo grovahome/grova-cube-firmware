@@ -13,6 +13,19 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Historical automation preview checkpoint
+
+Built and installed `founder-dev.20261201.79` via ArduinoOTA.
+Application SHA-256:
+`93fc4b40291c81caff42a1a9d1f2c3db5a391e009df2c0961e366c43aa0c5d00`.
+The 390 px touch-enabled wizard replayed a five-minute request against
+two retained captures after reboot. The SHT4x capture with a reading
+matched by uptime and returned 100% at a 10 °C target and 0% at 35 °C.
+The capture without a valid reading reported a missing input. The
+per-capture list rendered both frames. Pause, revision 14, unassigned
+outputs and zero output setpoints were preserved. This validates a
+short live replay, with longer coverage bounds exercised in software.
+
 ## Simulated readings in the device wizard checkpoint
 
 Built and installed `founder-dev.20261201.78` via ArduinoOTA.
