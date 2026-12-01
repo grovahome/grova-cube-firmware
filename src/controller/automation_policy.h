@@ -32,6 +32,11 @@ constexpr bool isVirtualQuantity(unsigned id) {
   return id >= AirVpdSignal && id <= EstimatedDryingPotentialSignal;
 }
 constexpr uint32_t InputMaxAgeMs = 10000;
+constexpr unsigned MaxCurvePoints = 6;
+struct CurvePoint {
+  float input = 0;
+  uint8_t percent = 0;
+};
 struct Rule {
   char source[40] = {};
   uint8_t signal = 0;
@@ -39,6 +44,8 @@ struct Rule {
   float target = 0, minimum = 0, maximum = 0, band = 2, hysteresis = 0.5f;
   int16_t belowPercent = -1, abovePercent = -1;
   uint16_t delaySeconds = 5;
+  uint8_t curveCount = 0;
+  CurvePoint curve[MaxCurvePoints];
 };
 enum class ConditionOp : uint8_t {
   Gt, Ge, Lt, Le, Eq, Ne, Within, Outside, Valid, Invalid, AboveTarget, BelowTarget, TimeWindow, DateRange, And, Or, Not
@@ -105,6 +112,32 @@ inline bool validClimateLimits(const Rule& rule, float low, float high) {
          (!rule.hasMaximum || inRange(rule.maximum)) && rule.band <= high - low;
 }
 
+inline bool validCurve(const Rule& rule) {
+  if (rule.curveCount < 2 || rule.curveCount > MaxCurvePoints) return false;
+  const bool rising = rule.curve[0].percent <= rule.curve[rule.curveCount - 1].percent;
+  for (unsigned n = 0; n < rule.curveCount; ++n) {
+    const auto point = rule.curve[n];
+    if (!isfinite(point.input) || fabsf(point.input) > 1e9f || point.percent > 100) return false;
+    if (n) {
+      const auto previous = rule.curve[n - 1];
+      if (point.input <= previous.input || (rising ? point.percent < previous.percent : point.percent > previous.percent)) return false;
+    }
+  }
+  return true;
+}
+
+inline unsigned curveDemand(const Rule& rule, float value) {
+  if (value <= rule.curve[0].input) return rule.curve[0].percent;
+  for (unsigned n = 1; n < rule.curveCount; ++n) {
+    const auto right = rule.curve[n];
+    if (value > right.input) continue;
+    const auto left = rule.curve[n - 1];
+    const double fraction = (double(value) - left.input) / (double(right.input) - left.input);
+    return unsigned(lround(left.percent + fraction * (int(right.percent) - int(left.percent))));
+  }
+  return rule.curve[rule.curveCount - 1].percent;
+}
+
 inline bool valid(const Config& c, bool analog, bool pulse, unsigned maxRuntime) {
   if (c.count > MaxRules || c.fallbackPercent > 100 ||
       (!analog && c.fallbackPercent != 0 && c.fallbackPercent != 100) ||
@@ -114,7 +147,7 @@ inline bool valid(const Config& c, bool analog, bool pulse, unsigned maxRuntime)
   }
   for (unsigned n = 0; n < c.count; ++n) {
     const auto& r = c.rules[n];
-    if (!*r.source || r.signal > EstimatedDryingPotentialSignal || !isfinite(r.target) || !isfinite(r.band) || r.band <= 0 ||
+    if ((r.curveCount && (!analog || pulse || !validCurve(r))) || !*r.source || r.signal > EstimatedDryingPotentialSignal || !isfinite(r.target) || !isfinite(r.band) || r.band <= 0 ||
         !isfinite(r.hysteresis) || r.hysteresis < 0 || r.hysteresis > r.band ||
         r.delaySeconds > 300 || (r.hasMinimum && (!isfinite(r.minimum) || r.minimum >= r.target)) ||
         (r.hasMaximum && (!isfinite(r.maximum) || r.maximum <= r.target)) ||
@@ -197,7 +230,9 @@ Decision evaluate(const Config& c, State& state, uint32_t now, bool analog, Read
     }
     const int special = s.zone == -2 ? r.belowPercent : s.zone == 2 ? r.abovePercent : -1;
     unsigned demand = 0;
-    if (s.zone && deviation > 0) {
+    if (r.curveCount) {
+      demand = curveDemand(r, v);
+    } else if (s.zone && deviation > 0) {
       demand = analog ? unsigned(fminf(100, fmaxf(1, ceilf(deviation / r.band * 100)))) : 100;
     }
     auto& diagnostic = result.rules[n];

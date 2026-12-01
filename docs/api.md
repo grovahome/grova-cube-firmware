@@ -121,6 +121,17 @@ explicit limit actions retain precedence. A non-default policy upgrades
 stored configurations to schema 3 so earlier firmware rejects the file
 instead of silently assuming highest demand.
 
+On PWM and 0–10 V automatic outputs, a rule may include a `curve` of
+two to six objects with numeric `input` and integer `percent` (0–100).
+Inputs must strictly increase. Percentages must be monotonic in either
+direction. The controller interpolates between points, rounds to whole
+percent, and clamps outside the point range to the nearest endpoint.
+The curve replaces the proportional normal demand. The existing delay
+and hysteresis still govern limit actions; curve-specific hysteresis
+and slew remain separate work. Missing input, limit overrides and
+output interlocks retain precedence. Presence of a curve requires
+configuration schema 4.
+
 ### Saved automation conditions
 
 A validated condition can be included as `automation.condition` in the

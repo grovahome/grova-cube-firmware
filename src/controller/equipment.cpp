@@ -568,7 +568,7 @@ void begin() {
     if (configOk) {
       bytes[size] = 0;
       configOk = !deserializeJson(root, bytes.get()) && root["schema"].is<unsigned>() &&
-                 (root["schema"] == 1 || root["schema"] == 2 || root["schema"] == 3) && root["revision"].is<uint32_t>() &&
+                 (root["schema"] == 1 || root["schema"] == 2 || root["schema"] == 3 || root["schema"] == 4) && root["revision"].is<uint32_t>() &&
                  parse(root.as<JsonObjectConst>(), initial, error) &&
                  parseFans(root.as<JsonObjectConst>(), initialFans, error);
     }
@@ -680,8 +680,11 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
   JsonDocument root;
   unsigned schema = 1;
   const auto requireSchema = [&](const founderAutomation::Config& config) {
-    if (config.demandPolicy != founderAutomation::DemandPolicy::Highest) schema = 3;
-    else if (schema == 1 && config.condition.count) schema = 2;
+    for (unsigned n = 0; n < config.count; ++n) {
+      if (config.rules[n].curveCount) schema = 4;
+    }
+    if (schema < 3 && config.demandPolicy != founderAutomation::DemandPolicy::Highest) schema = 3;
+    if (schema == 1 && config.condition.count) schema = 2;
   };
   root["revision"] = version;
   auto fans = root["fan_ports"].to<JsonArray>();
@@ -773,7 +776,7 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
       !b["version"].is<unsigned>() || b["version"].as<unsigned>() != 1 ||
       !b["hardware_profile"].is<const char*>() ||
       strcmp(b["hardware_profile"], GROVA_BOARD_PROFILE_ID) || !c.is<JsonObjectConst>() ||
-      !c["schema"].is<unsigned>() || (c["schema"] != 1 && c["schema"] != 2 && c["schema"] != 3) ||
+      !c["schema"].is<unsigned>() || (c["schema"] != 1 && c["schema"] != 2 && c["schema"] != 3 && c["schema"] != 4) ||
       !c["fan_ports"].is<JsonArrayConst>()) {
     message = "Invalid backup format, version or hardware profile";
     return false;

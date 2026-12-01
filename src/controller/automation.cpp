@@ -180,6 +180,17 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
         return fail();
       }
     }
+    if (!item["curve"].isNull()) {
+      const auto points = item["curve"].as<JsonArrayConst>();
+      if (!analog || pulse || points.size() < 2 || points.size() > MaxCurvePoints) return fail();
+      for (const auto point : points) {
+        if (!point.is<JsonObjectConst>() || point.size() != 2 || !number(point["input"]) ||
+            !point["percent"].is<unsigned>() || point["percent"].as<unsigned>() > 100) return fail();
+        auto& knot = r.curve[r.curveCount++];
+        knot.input = point["input"];
+        knot.percent = point["percent"];
+      }
+    }
     r.belowPercent = item["below_percent"].isNull() ? -1 : item["below_percent"].as<int>();
     r.abovePercent = item["above_percent"].isNull() ? -1 : item["above_percent"].as<int>();
     if ((!r.hasMinimum && r.belowPercent >= 0) || (!r.hasMaximum && r.abovePercent >= 0)) {
@@ -209,6 +220,14 @@ void append(JsonObject row, const Config& c) {
     v["band"] = r.band;
     v["hysteresis"] = r.hysteresis;
     v["delay_s"] = r.delaySeconds;
+    if (r.curveCount) {
+      auto points = v["curve"].to<JsonArray>();
+      for (unsigned n = 0; n < r.curveCount; ++n) {
+        auto point = points.add<JsonObject>();
+        point["input"] = r.curve[n].input;
+        point["percent"] = r.curve[n].percent;
+      }
+    }
     if (r.hasMinimum) {
       v["minimum"] = r.minimum;
     }

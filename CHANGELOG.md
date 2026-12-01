@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Support custom multi-point linear demand curves for PWM and 0–10 V automation.
+
 - Choose highest, lowest or first active rule for normal automatic demand.
 
 - Add and remove sibling conditions inside UND and ODER groups in the device wizard.
