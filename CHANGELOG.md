@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Display the primary series analysis target range as a band on the live chart.
+
 - Inspect individual chart captures and values with a touch and keyboard slider.
 
 - Select a shorter live history window for the chart, event markers and CSV export.

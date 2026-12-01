@@ -105,6 +105,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.getByRole('button',{name:'Zielbereich auswerten'}).click();
   await page.waitForFunction(()=>el('trendTargetSummary').textContent.includes('Im Zielbereich 2 min'));
   assert((await page.locator('#trendTargetSummary').innerText()).includes('unbekannt 2 min'));
+  assert.match(await page.locator('#trendBand').innerText(),/Zielbereich der Hauptreihe/);
+  const band=await page.evaluate(()=>{
+   const ctx=el('trendCanvas').getContext('2d'),original=ctx.fillRect;
+   let size;
+   ctx.fillRect=function(x,y,w,h){size=[x,y,w,h];return original.call(this,x,y,w,h);};
+   try{drawHistory();return size;}finally{ctx.fillRect=original;}
+  });
+  assert(band&&band[2]>0&&band[3]>2);
+
   assert.equal(await page.locator('#trendSeries option').count(),7);assert((await page.locator('#trendSummary').innerText()).includes('26 °C'));
   const lines=await page.evaluate(()=>{const c=el('trendCanvas').getContext('2d'),original=c.lineTo.bind(c);let calls=0;c.lineTo=(...p)=>{calls++;return original(...p);};drawHistory();c.lineTo=original;return calls;});assert.equal(lines,5,'Only grid lines: null gap must not be bridged');
   const compare=page.locator('#trendCompare');
@@ -171,6 +180,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.air_vpd_kpa');
   assert(await compare.isDisabled());
   assert.equal(await compare.inputValue(),'');
+  assert(await page.locator('#trendBand').isHidden());
   assert.equal(await page.getByLabel('Untergrenze').inputValue(),'');
   assert.equal(await page.locator('#trendTargetSummary').innerText(),'');
   assert((await page.locator('#trendSeries option:checked').innerText()).includes('Luft-VPD'));

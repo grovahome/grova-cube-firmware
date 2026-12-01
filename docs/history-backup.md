@@ -53,7 +53,9 @@ auswerten**. The results show the estimated time inside and outside the range
 in the selected window. Time without adjacent measurements is shown separately
 as **unbekannt**. The bounds apply to the selected series and are cleared if
 you switch to another one. Clearing both fields and applying removes the
-target range from the summary.
+target range from the summary. The live chart shades the visible part of
+the primary series target band. Targets entirely outside the current scale
+are named under the chart. The scale remains based on plotted measurements.
 
 For a light series, the short-window summary also displays illuminance
 exposure in lx·h, alongside observed and unknown time. It requires adjacent
