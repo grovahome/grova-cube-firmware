@@ -1074,8 +1074,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   row(el('system'),'Regelquellen',ruleInputs.valid+' gültig · '+ruleInputs.unavailable+
    ' nicht nutzbar · '+ruleInputs.pending+' ohne Prüfergebnis');
  }
- const failedSettings=Object.entries(settingsCheckLabels)
-  .filter(([key])=>d.settings_checks?.[key]===false).map(([,label])=>label);
+ const failedSettings=failedSettingsLabels(d);
  if(d.virtual_sensors?.settings_ok===false)failedSettings.push('Virtuelle Sensoren');
  if(failedSettings.length)row(el('system'),'Konfiguration prüfen',failedSettings.join(', '));
  if(Number.isFinite(d.uptime_s)){
@@ -2089,6 +2088,10 @@ function renderDiagnostics(e,id,p,applied){const content=el('diagnosisContent_'+
  const limit=d.observed_limit!=='NONE'?d.observed_limit:d.active_limit,action=limit==='BELOW_MINIMUM'?r.below_percent:limit==='ABOVE_MAXIMUM'?r.above_percent:undefined;
  row(box,'Grenzwertaktion',!limit||limit==='NONE'?'Keine aktiv':action===undefined?'Nur Warnung; normale Zielregelung':demandText(action,e,p));row(box,'Regelanforderung',demandText(d.requested_percent,e,p));row(box,'Entscheidung',(diagnosticLabels[d.decision]||d.decision||'Unbekannt')+(d.pending_ms?' · noch '+Math.ceil(d.pending_ms/1000)+' s':''));content.append(box);}
 }
+function failedSettingsLabels(d){
+ return Object.entries(settingsCheckLabels)
+  .filter(([key])=>d.settings_checks?.[key]===false).map(([,label])=>label);
+}
 function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=>({e,id:e.id,p:d.device_catalog.find(p=>p.id===e.profile)})),...(d.fan_ports||[]).map((e,i)=>({e,id:'FAN'+(i+1),p:{connection:'pwm'}})).filter(x=>x.e.enabled)];for(const {e,id,p} of devices){if(e.mode!=='automatic')continue;const status=e.automation_status||{};for(const [n,r] of (status.rules||[]).entries()){const rule=e.automation?.rules?.[n]||{},label=e.name+' · '+(signalNames[r.signal]||r.signal)+' · '+r.source;
  if(r.input_state!=='OK'){entries.push({id,text:label+': '+(diagnosticLabels[r.input_state]||'Messwert fehlt')+'. Ersatzverhalten: '+demandText(e.automation?.fallback_percent??0,e,p)+(status.execution_block&&status.execution_block!=='NONE'?' · '+(diagnosticLabels[status.execution_block]||status.execution_block):'')+'.'});continue;}
  const observed=r.observed_limit&&r.observed_limit!=='NONE'?r.observed_limit:null,active=r.active_limit&&r.active_limit!=='NONE'?r.active_limit:null,limit=observed||active;if(!limit)continue;const low=limit==='BELOW_MINIMUM',action=low?rule.below_percent:rule.above_percent;const state=observed?(low?'unter Minimum':'über Maximum'):'Grenzwertwarnung bleibt durch Hysterese aktiv';
@@ -2097,7 +2100,16 @@ function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=
  if(d.missing_virtual_rule_references>0)references.push(d.missing_virtual_rule_references+' fehlende virtuelle');
  if(d.unsupported_physical_rule_references>0)references.push(d.unsupported_physical_rule_references+' nicht unterstützte physische');
  if(references.length)entries.push({text:'Regelquellen prüfen · '+references.join(', '),system:true});
- if(d.warning&&d.warning!=='OK')entries.push({text:'Board prüfen · '+(({SETTINGS:'Einstellungen oder Speicher prüfen',OUTPUT_INIT:'Ausgangstreiber nicht bereit',FAN_FAULT:'Drehzahlfehler',RESUME_FAILED:'Automatischer Wiederanlauf fehlgeschlagen'})[d.warning]||d.warning)});return entries;}
+ if(d.warning==='SETTINGS'){
+  const failed=failedSettingsLabels(d);
+  const details=failed.length?' · '+failed.join(', '):'';
+  entries.push({text:'Board prüfen · Einstellungen oder Speicher prüfen'+details,system:true});
+ }else if(d.warning&&d.warning!=='OK'){
+  const warning={OUTPUT_INIT:'Ausgangstreiber nicht bereit',FAN_FAULT:'Drehzahlfehler',RESUME_FAILED:'Automatischer Wiederanlauf fehlgeschlagen'}[d.warning];
+  entries.push({text:'Board prüfen · '+(warning||d.warning)});
+ }
+ return entries;
+}
 function renderWarnings(d){const entries=warningEntries(d);el('warningPanel').hidden=!entries.length;el('warningCount').textContent='('+entries.length+')';el('warningStatus').textContent='Aktueller Boardstand · '+new Date().toLocaleTimeString('de-DE');const list=el('warningList'),signature=JSON.stringify(entries);
  if(d.healthy&&entries.length)el('boardHealth').textContent=entries.length+' Warnung'+(entries.length===1?'':'en');
  if(list.dataset.signature===signature)return;

@@ -824,7 +824,9 @@ sensor values and event payloads.
 equipment, pause, clock, fan and Wi-Fi configuration. These are the existing
 checks used by `settings_ok`. Clock and Wi-Fi storage readiness are independent
 of the current clock synchronization and Wi-Fi connection.
-The System view lists failed checks. The diagnostics download includes only
+The System view lists failed checks. The central settings warning names
+the failed checks when available and opens the System diagnostics.
+The diagnostics download includes only
 the six documented boolean fields inside `settings_checks`. The separate
 `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
 when available. The export includes aggregate counts under `sensors`, with

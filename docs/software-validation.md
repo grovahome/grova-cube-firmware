@@ -1,5 +1,17 @@
 # Software validation
 
+## Failed settings checks in the warning panel
+
+The diagnostics browser fixture reported failed clock and WLAN settings
+checks with the equipment check healthy. The central warning named the
+two failed checks. Pressing Enter on its link opened and focused System
+diagnostics. A status without per-subsystem checks kept the generic
+message. The warning cleared on recovery. The browser sent no commands.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,381,081
+bytes of flash). Embedded JavaScript syntax and all ten mocked browser
+suites passed. No OTA or physical storage-fault tests.
+
 ## Revision guard for paused saves
 
 The Founder host test reproduced a successful pause-and-save command

@@ -156,7 +156,20 @@ const {chromium}=require(args['--playwright']||'playwright');
   // Recovery clears central warnings; manual/disabled ports never show old sensor warnings.
   status.rules=[];await page.evaluate(()=>refresh());assert.equal(await page.locator('#warningPanel').isVisible(),false);
   assert.match(await page.locator('#system').textContent(),/Regelquellen0 gültig · 0 nicht nutzbar · 2 ohne Prüfergebnis/);
-  d.warning='SETTINGS';await page.evaluate(()=>refresh());assert((await page.locator('#warningList').innerText()).includes('Einstellungen oder Speicher'));d.warning='OK';
+  d.warning='SETTINGS';
+  const previousChecks=d.settings_checks;
+  d.settings_checks={equipment:true,clock:false,wifi:false};
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#warningList').innerText(),/Einstellungen oder Speicher prüfen · Uhrzeit, WLAN/);
+  const settingsWarningLink=page.getByRole('button',{name:'Zur Systemdiagnose',exact:true});
+  await settingsWarningLink.press('Enter');
+  assert(await page.locator('#system').evaluate(node=>node===document.activeElement));
+  assert.match(await page.locator('#system').innerText(),/Uhrzeit, WLAN/);
+  delete d.settings_checks;
+  await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#warningList p').innerText(),'Board prüfen · Einstellungen oder Speicher prüfen');
+  d.settings_checks=previousChecks;
+  d.warning='OK';
   d.fan_ports[0].mode='manual';await page.evaluate(()=>refresh());assert(!(await page.locator('#sensorList').textContent()).includes('Verwendet in Automatikregeln'));assert.equal(await page.locator('#diagnosis_FAN1').count(),0);assert.equal(await page.locator('#warningPanel').isVisible(),false);
   d.devices=[
    {type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,valid:true},
