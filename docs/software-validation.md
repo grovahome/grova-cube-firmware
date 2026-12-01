@@ -1,5 +1,18 @@
 # Software validation
 
+## Optional MQTT settings diagnostics
+
+Founder host fixtures covered a blank MQTT namespace, a truncated record
+and a namespace that could not be opened. Only the blank namespace initially
+reported healthy settings. Saving a valid replacement recovered the
+truncated record. An unavailable namespace rejected the save.
+
+The mocked System view distinguished the storage failure from disabled
+MQTT. The download included the boolean health flag and omitted the MQTT
+configuration object. The `grova_founder_s3` build passed (124,584 bytes
+of RAM and 1,382,105 bytes of flash). Founder host tests, embedded JavaScript
+syntax and the diagnostics browser suite passed. No OTA or physical tests.
+
 ## On-demand MQTT packet buffer
 
 The Founder host adapter reproduced a 32 KiB allocation on an unconfigured

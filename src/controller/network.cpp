@@ -16,6 +16,7 @@ struct Config {
 static Config config;
 static Preferences prefs;
 static bool ready = false;
+static bool configurationOk = false;
 static WiFiClient transport;
 static PubSubClient mqtt(transport);
 static constexpr uint16_t FullPacketBufferBytes = 32768;
@@ -34,12 +35,14 @@ static bool text(const char* value, size_t max) {
 }
 void begin() {
   ready = prefs.begin("founder-mqtt", false);
-  Config saved;
-  if (ready && prefs.getBytesLength("config") == sizeof(saved) &&
-      prefs.getBytes("config", &saved, sizeof(saved)) == sizeof(saved) && saved.version == 1 &&
-      saved.port && saved.host[128] == 0 && saved.user[64] == 0 && saved.password[128] == 0 &&
-      text(saved.host, 128) && text(saved.user, 64)) {
-    config = saved;
+  configurationOk = ready;
+  if (ready && prefs.isKey("config")) {
+    Config saved;
+    configurationOk = prefs.getBytesLength("config") == sizeof(saved) &&
+        prefs.getBytes("config", &saved, sizeof(saved)) == sizeof(saved) && saved.version == 1 &&
+        saved.port && saved.host[128] == 0 && saved.user[64] == 0 && saved.password[128] == 0 &&
+        text(saved.host, 128) && text(saved.user, 64);
+    if (configurationOk) config = saved;
   }
   base = "grova/v1/cubes/";
   base += founderApp::deviceId();
@@ -91,6 +94,7 @@ bool configure(JsonObjectConst j) {
   }
   mqtt.disconnect();
   config = next;
+  configurationOk = true;
   mqtt.setServer(config.host, config.port);
   if (!*config.host && mqtt.getBufferSize() != MQTT_MAX_PACKET_SIZE) {
     mqtt.setBufferSize(MQTT_MAX_PACKET_SIZE);
@@ -141,6 +145,7 @@ void appendConfig(JsonObject j) {
   j["port"] = config.port;
   j["user"] = config.user;
   j["configured"] = *config.host != 0;
+  j["settings_ok"] = configurationOk;
   j["connected"] = connected();
 }
 }  // namespace founderNetwork

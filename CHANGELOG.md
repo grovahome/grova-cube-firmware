@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Distinguish disabled MQTT from unavailable MQTT settings in System diagnostics.
+
 - Allocate the large MQTT packet buffer only when a configured broker is about to connect.
 
 - Set the Founder MQTT TCP transport timeout to one second.

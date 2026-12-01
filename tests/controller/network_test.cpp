@@ -1,3 +1,4 @@
+#include <Preferences.h>
 #include <PubSubClient.h>
 #include <cassert>
 #include <iostream>
@@ -27,8 +28,22 @@ bool telemetry(String& output) {
 }
 }
 
-int main() {
+int main(int argc, char** argv) {
+  const std::string scenario = argc > 1 ? argv[1] : "";
+  if (scenario == "corrupt") {
+    testNvs::data["founder-mqtt/config"] = {1};
+  } else if (scenario == "unavailable") {
+    testNvs::failBegin = "founder-mqtt";
+  }
   founderNetwork::begin();
+  const auto status = [] {
+    JsonDocument mqtt;
+    founderNetwork::appendConfig(mqtt.to<JsonObject>());
+    return mqtt;
+  };
+  assert(status()["settings_ok"].is<bool>());
+  assert(status()["settings_ok"].as<bool>() == scenario.empty());
+  assert(status()["configured"] == false);
   assert(testMqtt::transportTimeoutSeconds == 1);
   assert(testMqtt::protocolTimeoutSeconds == 1);
   founderNetwork::loop();
@@ -39,6 +54,13 @@ int main() {
   config["port"] = 1883;
   config["user"] = "";
   config["password"] = "";
+  if (!scenario.empty()) {
+    const bool recovered = scenario == "corrupt";
+    assert(founderNetwork::configure(config.as<JsonObjectConst>()) == recovered);
+    assert(status()["settings_ok"] == recovered);
+    assert(status()["configured"] == recovered);
+    return 0;
+  }
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
   founderNetwork::loop();
   assert(testMqtt::bufferBytes == 32768);

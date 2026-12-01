@@ -830,7 +830,11 @@ The System view lists failed checks. The central settings warning names
 the failed checks when available and opens the System diagnostics.
 The diagnostics download includes only
 the six documented boolean fields inside `settings_checks`. The separate
-`virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
+`mqtt_settings_ok` boolean reflects `mqtt.settings_ok` when available.
+MQTT settings can be unavailable while local control remains available.
+The System view distinguishes this failure from configured but disconnected
+MQTT and from MQTT with no broker configured.
+The `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
 when available. When `virtual_sensors.settings_ok` is explicitly false, a
 central warning links to the System diagnostics. The operation banner
 continues to display `rest_mode.enabled`. The export includes aggregate
