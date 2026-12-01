@@ -130,7 +130,7 @@ The curve replaces the proportional normal demand. The existing delay
 and hysteresis still govern limit actions; curve-specific hysteresis
 and slew remain separate work. Missing input, limit overrides and
 output interlocks retain precedence. Presence of a curve requires
-configuration schema 4.
+configuration schema 4. In the device wizard choose **Eigene Kennlinie** under **Leistungsberechnung** to enter points and test them in the draft simulation.
 
 ### Saved automation conditions
 

@@ -1257,7 +1257,7 @@ function makeSensorEditor(parent,id,p,initial={}){
  const pulseDuration=numberField(box,id+'_sensor_pulse','Impuls / Sekunden',(initial.pulse_ms||Math.min(p?.max_runtime_ms||1000,1000))/1000,.001,(p?.max_runtime_ms||10000)/1000,.001);pulseDuration.parentElement.hidden=!pulse;
  const cooldown=numberField(box,id+'_sensor_cooldown','Mindestpause nach Lauf / Minuten',(initial.cooldown_s||3600)/60,1,1440,1);cooldown.parentElement.hidden=!pulse;
  const rows=document.createElement('div');rows.id=id+'_sensor_rules';box.append(rows);
- function addRule(rule={},originalIndex){if(rows.children.length>=6)return;const row=document.createElement('fieldset');row.className='sensor-rule';if(originalIndex!==undefined)row.dataset.originalRuleIndex=originalIndex;if(rule.curve){row.dataset.curve=JSON.stringify(rule.curve);row.dataset.curveSignal=rule.signal;}const order=document.createElement('legend');order.textContent='Regel';row.append(order);
+ function addRule(rule={},originalIndex){if(rows.children.length>=6)return;const row=document.createElement('fieldset');row.className='sensor-rule';if(originalIndex!==undefined)row.dataset.originalRuleIndex=originalIndex;const order=document.createElement('legend');order.textContent='Regel';row.append(order);
   const allowClimateSignals=p?.connection==='pwm'||p?.id==='fan_0_10v';
   const options=sensorOptions(allowClimateSignals),selected=rule.source?rule.source+'|'+rule.signal:options[0]?.[0]||'';if(selected&&!options.some(o=>o[0]===selected))options.push([selected,'Nicht verbunden · '+rule.source+' · '+(signalNames[rule.signal]||rule.signal)]);if(!options.length)options.push(['','Noch keine Sensoren erkannt']);
   const source=selectField(row,'','Messwert / Sensor',options,selected);source.className='rule-source';source.dataset.climateSignals=allowClimateSignals?'1':'0';
@@ -1280,6 +1280,57 @@ function makeSensorEditor(parent,id,p,initial={}){
   const low=field('rule-below','Unter Minimum: Leistung / % (leer = nur Warnung)',rule.below_percent??'',analog?'1':'100');const high=field('rule-above','Über Maximum: Leistung / % (leer = nur Warnung)',rule.above_percent??'',analog?'1':'100');low.min=high.min='0';low.max=high.max='100';limits.append(minimum.parentElement,maximum.parentElement,low.parentElement,high.parentElement);
   const more=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Regelverhalten';more.append(summary);row.append(more);
   const band=field('rule-band','Regelbereich ab Zielwert',rule.band??defaults[1]);const hys=field('rule-hysteresis','Hysterese',rule.hysteresis??defaults[2]);const delay=field('rule-delay','Verzögerung / Sekunden',rule.delay_s??5,'1');more.append(band.parentElement,hys.parentElement,delay.parentElement);
+  let curveFields;
+  if(analog&&!pulse){
+   const model=selectField(row,'','Leistungsberechnung',[
+    ['proportional','Proportional zum Sollwert'],['curve','Eigene Kennlinie']
+   ],rule.curve?'curve':'proportional');
+   model.className='rule-demand-model';
+   const curve=document.createElement('fieldset'),legend=document.createElement('legend'),help=document.createElement('p');
+   legend.textContent='Kennlinie';
+   help.className='sub';
+   help.textContent='Messwerte müssen aufsteigen. Die Leistung darf durchgehend steigen oder fallen. Außerhalb gilt der nächstgelegene Endwert. Grenzwertaktionen haben Vorrang.';
+   curve.append(legend,help);
+   row.append(curve);
+   curveFields=document.createElement('div');
+   curveFields.className='curve-points';
+   curve.append(curveFields);
+   function renumberPoints(){
+    const points=[...curveFields.children];
+    points.forEach((point,index)=>{
+     point.querySelector('legend').textContent='Stützpunkt '+(index+1);
+     point.querySelector('button').hidden=points.length<=2;
+    });
+    addPoint.disabled=points.length>=6;
+   }
+   function pointRow(initial={}){
+    const point=document.createElement('fieldset'),name=document.createElement('legend');
+    point.className='curve-point';
+    point.append(name);
+    const input=numberField(point,'','Messwert',initial.input??'',-1e9,1e9,'any');
+    const percent=numberField(point,'','Leistung / %',initial.percent??'',0,100,1);
+    input.className='curve-input';
+    percent.className='curve-percent';
+    input.oninput=percent.oninput=markEquipmentDirty;
+    button(point,'Stützpunkt entfernen',()=>{
+     if(curveFields.children.length>2){point.remove();renumberPoints();markEquipmentDirty();}
+    });
+    curveFields.append(point);
+    renumberPoints();
+   }
+   const addPoint=button(curve,'Stützpunkt hinzufügen',()=>{
+    if(curveFields.children.length<6){pointRow();markEquipmentDirty();}
+   });
+   for(const point of rule.curve||[{},{}])pointRow(point);
+   function demandModel(){
+    const custom=model.value==='curve';
+    curve.hidden=custom?false:true;
+    direction.parentElement.hidden=custom;
+    band.parentElement.hidden=custom;
+   }
+   model.onchange=()=>{demandModel();markEquipmentDirty();};
+   demandModel();
+  }
   let previousQuantity=signalOf(selected);
   source.onchange=()=>{
    const nextQuantity=signalOf(source.value);
@@ -1290,6 +1341,9 @@ function makeSensorEditor(parent,id,p,initial={}){
     for(const input of [target,minimum,maximum,low,high])input.value='';
     band.value=defaultBand;
     hys.value=defaultHysteresis;
+   }
+   if(curveFields&&nextQuantity!==previousQuantity){
+    for(const input of curveFields.querySelectorAll('.curve-input'))input.value='';
    }
    previousQuantity=nextQuantity;
    markEquipmentDirty();
@@ -1307,9 +1361,20 @@ function makeSensorEditor(parent,id,p,initial={}){
    for(const [field,key] of [['min','minimum'],['max','maximum'],['below','below_percent'],['above','above_percent']])if(get(field)!==''){r[key]=Number(get(field));if(!Number.isFinite(r[key]))throw Error('Ungültiger Grenzwert.');}
    if((r.minimum!==undefined&&r.minimum>=r.target)||(r.maximum!==undefined&&r.maximum<=r.target)||(r.minimum!==undefined&&r.maximum!==undefined&&r.hysteresis>=r.maximum-r.minimum))throw Error('Minimum muss unter und Maximum über dem Zielwert liegen.');
    for(const [action,limit] of [['below_percent','minimum'],['above_percent','maximum']])if(r[action]!==undefined&&(r[limit]===undefined||!Number.isInteger(r[action])||r[action]<0||r[action]>100||(!analog&&![0,100].includes(r[action]))))throw Error('Grenzwertaktion passt nicht zum Gerät. Schaltausgänge und Impulse unterstützen 0 oder 100 %.');
-   if(row.dataset.curve){
-    if(r.signal!==row.dataset.curveSignal)throw Error('Die Kennlinie verwendet die bisherige Messgröße. Passe sie zuerst über die API an.');
-    r.curve=JSON.parse(row.dataset.curve);
+   if(row.querySelector('.rule-demand-model')?.value==='curve'){
+    r.curve=[...row.querySelectorAll('.curve-point')].map(point=>{
+     const input=point.querySelector('.curve-input'),percent=point.querySelector('.curve-percent');
+     if(!input.value||!percent.value||!input.validity.valid||!percent.validity.valid){
+      throw Error('Gib für jeden Stützpunkt einen Messwert und eine ganze Leistung von 0 bis 100 % ein.');
+     }
+     return {input:input.valueAsNumber,percent:percent.valueAsNumber};
+    });
+    const rising=r.curve[0].percent<=r.curve.at(-1).percent;
+    if(r.curve.some((point,index)=>{
+     if(index===0)return false;
+     const previous=r.curve[index-1];
+     return point.input<=previous.input||(rising?point.percent<previous.percent:point.percent>previous.percent);
+    }))throw Error('Die Messwerte der Kennlinie müssen aufsteigen. Die Leistung muss durchgehend steigen oder fallen.');
    }
    config.rules.push(r);
   }
