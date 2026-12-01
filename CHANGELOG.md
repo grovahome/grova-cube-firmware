@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reject unsupported profile fields and invalid role labels before showing binding candidates.
+
 - Check required profile text fields and the optional firmware requirement before showing a profile preview.
 
 - Validate the required portable profile ID and version in both profile previews.

@@ -34,24 +34,19 @@ bool allowedKeys(JsonObjectConst object, std::initializer_list<const char*> keys
   return true;
 }
 
-bool roleId(const char* value) {
-  const size_t length = strlen(value);
-  if (!length || length > 32 || value[0] < 'a' || value[0] > 'z') return false;
+bool asciiLower(char c) { return c >= 'a' && c <= 'z'; }
+bool asciiDigit(char c) { return c >= '0' && c <= '9'; }
+
+bool roleId(JsonString id) {
+  const size_t length = id.size();
+  const char* value = id.c_str();
+  if (!length || length > 32 || !asciiLower(value[0])) return false;
   for (size_t i = 1; i < length; ++i) {
     const char c = value[i];
-    if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '_') return false;
+    if (!asciiLower(c) && !asciiDigit(c) && c != '_') return false;
   }
   return true;
 }
-
-bool roleShape(JsonObjectConst role) {
-  if (role.size() != 3 || !role["label"].is<const char*>() || !role["required"].is<bool>()) return false;
-  const auto label = role["label"].as<JsonString>();
-  return label.size() && label.size() <= 320;
-}
-
-bool asciiLower(char c) { return c >= 'a' && c <= 'z'; }
-bool asciiDigit(char c) { return c >= '0' && c <= '9'; }
 
 bool validProfileId(JsonString id) {
   if (!id.size() || id.size() > 48 || !asciiLower(id.c_str()[0])) return false;
@@ -105,6 +100,10 @@ bool validProfileText(JsonVariantConst value, size_t maxCharacters) {
     }
   }
   return true;
+}
+
+bool roleShape(JsonObjectConst role) {
+  return role.size() == 3 && role["required"].is<bool>() && validProfileText(role["label"], 80);
 }
 
 const char* capability(const founderEquipment::LocalDevice& device) {
@@ -165,6 +164,12 @@ int previewBindings(const String& body, String& output) {
       !profile["sensor_roles"].is<JsonObjectConst>() || !profile["device_roles"].is<JsonObjectConst>()) {
     return failure(output, 400, "Invalid portable profile role declarations");
   }
+  if (!allowedKeys(profile.as<JsonObjectConst>(), {"format", "schema_version", "id", "name",
+        "description", "category", "author", "license", "version", "minimum_firmware_version",
+        "sensor_roles", "device_roles", "automation", "safety_notes"}) ||
+      !profile["automation"].is<JsonObjectConst>() || profile["automation"].size() > founderEquipment::LocalDeviceCount) {
+    return failure(output, 400, "Unsupported profile fields or automation shape");
+  }
   if (!validProfileId(profile["id"].as<JsonString>()) ||
       !validProfileVersion(profile["version"].as<JsonString>())) {
     return failure(output, 400, "Invalid portable profile ID or version");
@@ -192,18 +197,18 @@ int previewBindings(const String& body, String& output) {
   }
   for (const auto item : sensors) {
     const auto role = item.value().as<JsonObjectConst>();
-    const char* quantity = role["quantity"] | "";
+    const auto quantity = role["quantity"];
     bool supported = false;
-    for (const char* candidate : Quantities) supported |= !strcmp(candidate, quantity);
-    if (!roleId(item.key().c_str()) || !roleShape(role) || !supported) {
+    for (const char* candidate : Quantities) supported |= quantity == candidate;
+    if (!roleId(item.key()) || !roleShape(role) || !supported) {
       return failure(output, 400, "Invalid sensor role");
     }
   }
   for (const auto item : devices) {
     const auto role = item.value().as<JsonObjectConst>();
-    const char* kind = role["capability"] | "";
-    if (!roleId(item.key().c_str()) || !roleShape(role) || sensors[item.key().c_str()].is<JsonObjectConst>() ||
-        (strcmp(kind, "timed_pulse") && strcmp(kind, "variable") && strcmp(kind, "switch"))) {
+    const auto kind = role["capability"];
+    if (!roleId(item.key()) || !roleShape(role) || sensors[item.key()].is<JsonObjectConst>() ||
+        (kind != "timed_pulse" && kind != "variable" && kind != "switch")) {
       return failure(output, 400, "Invalid device role");
     }
   }
@@ -267,12 +272,6 @@ int previewImport(const String& body, String& output) {
     return failure(output, 409, "Equipment changed; review the bindings again");
   }
   const auto profile = request["profile"].as<JsonObjectConst>();
-  if (!allowedKeys(profile, {"format", "schema_version", "id", "name", "description", "category",
-                            "author", "license", "version", "minimum_firmware_version",
-                            "sensor_roles", "device_roles", "automation", "safety_notes"}) ||
-      !profile["automation"].is<JsonObjectConst>() || profile["automation"].size() > founderEquipment::LocalDeviceCount) {
-    return failure(output, 400, "Unsupported profile fields or automation shape");
-  }
   if (!profile["minimum_firmware_version"].isNull() &&
       profile["minimum_firmware_version"] != GROVA_FIRMWARE_VERSION) {
     return failure(output, 400, "Profile firmware requirement could not be verified");

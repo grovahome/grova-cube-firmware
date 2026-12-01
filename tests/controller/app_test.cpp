@@ -1703,6 +1703,7 @@ int main(int argc, char** argv) {
       "name":"Test fan","description":"Test ventilation rule.","category":"example",
       "author":"GROVA","license":"GPL-3.0-only",
       "safety_notes":["Check the configured fallback."],
+      "automation":{},
       "sensor_roles":{"air":{"label":"Air","quantity":"climate.temperature_c","required":true}},
       "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}}})";
     bool loading = !strcmp(argv[1], "--auto-load");
@@ -2162,6 +2163,36 @@ int main(int argc, char** argv) {
     portable["minimum_firmware_version"] = GROVA_FIRMWARE_VERSION;
     checkProfilePreviews(200);
     portable.remove("minimum_firmware_version");
+
+    portable["unrecognized_field"] = true;
+    checkProfilePreviews(400);
+    portable.remove("unrecognized_field");
+    JsonDocument savedAutomation;
+    savedAutomation.set(portable["automation"].as<JsonObjectConst>());
+    portable.remove("automation");
+    checkProfilePreviews(400);
+    portable["automation"].to<JsonArray>();
+    checkProfilePreviews(400);
+    portable["automation"].set(savedAutomation.as<JsonObjectConst>());
+    optional = portable["automation"]["water"].as<JsonObject>();
+    rule = optional["rules"][0].as<JsonObject>();
+
+    optionalSensor["label"] = std::string(81, 'a');
+    checkProfilePreviews(400);
+    optionalSensor["label"] = std::string(80, 'a');
+    checkProfilePreviews(200);
+    optionalSensor["label"] = "Moisture";
+    optionalSensor["quantity"] = std::string("climate.humidity_pct\0tail", 25);
+    checkProfilePreviews(400);
+    optionalSensor["quantity"] = "climate.humidity_pct";
+    optionalDevice["capability"] = std::string("timed_pulse\0tail", 16);
+    checkProfilePreviews(400);
+    optionalDevice["capability"] = "timed_pulse";
+    auto extraRoles = portable["device_roles"].as<JsonObject>();
+    extraRoles[std::string("alias\0hidden", 12)].set(extraRoles["water"].as<JsonObjectConst>());
+    checkProfilePreviews(400);
+    extraRoles.remove(std::string("alias\0hidden", 12));
+    checkProfilePreviews(200);
 
     portable.remove("safety_notes");
     checkProfilePreviews(400);

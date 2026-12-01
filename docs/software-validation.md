@@ -1,5 +1,16 @@
 # Software validation
 
+## Portable profile envelope and role labels
+
+Founder host tests passed for both previews. Unknown top-level fields and
+missing or non-object automation were rejected. The tests confirmed the
+80-code-point role label limit and rejection of embedded NUL in role IDs,
+quantities and capabilities. Equipment backup, revision and Pause were unchanged.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,375,845
+bytes of flash). Profile format, example validation, embedded JavaScript
+syntax and the simulated backup and paused import flow passed. No OTA.
+
 ## Portable profile text metadata
 
 HUB-004 validates the required name, description, category, author and
