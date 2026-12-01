@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Verify a Founder first-flash package offline against its target, offsets and SHA-256 manifest.
+
 - Include MQTT connection attempt timings in bench logs and reports.
 
 - Report the latest and longest Founder MQTT connection attempts in status.

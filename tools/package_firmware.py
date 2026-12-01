@@ -1,33 +1,90 @@
-"""Build and package the first-flash S3 image. Never contacts or writes a device."""
+"""Build, package or verify the first-flash S3 image on the host."""
 from pathlib import Path
 import argparse, hashlib, json, shutil, subprocess, sys
 from datetime import datetime, timezone
 
 ROOT=Path(__file__).resolve().parents[1]
 ENV='grova_founder_s3'
+TARGET = {"environment": ENV, "chip": "esp32s3", "module": "ESP32-S3-WROOM-1-N16R8"}
+COMPONENT_OFFSETS = {
+    "bootloader.bin": 0,
+    "partitions.bin": 0x8000,
+    "boot_app0.bin": 0xe000,
+    "firmware.bin": 0x10000,
+}
+FACTORY_NAME = "grova-core-s3-first-flash.bin"
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify_artifact(directory, entry, filename, offset):
+    if not isinstance(entry, dict) or entry.get("file") != filename:
+        raise ValueError(f"Expected manifest entry for {filename}")
+    if entry.get("offset") != hex(offset):
+        raise ValueError(f"Invalid offset for {filename}")
+    if entry.get("sha256") != sha(directory / filename):
+        raise ValueError(f"SHA-256 mismatch for {filename}")
+
+
+def verify_package(directory):
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("Manifest must be a JSON object")
+    for key, expected in TARGET.items():
+        if manifest.get(key) != expected:
+            raise ValueError(f"Incompatible manifest {key}; expected {expected}")
+
+    components = manifest.get("components")
+    if not isinstance(components, list) or len(components) != len(COMPONENT_OFFSETS):
+        raise ValueError("Manifest must list all Founder S3 components")
+    seen = set()
+    for entry in components:
+        filename = entry.get("file") if isinstance(entry, dict) else None
+        if not isinstance(filename, str) or filename not in COMPONENT_OFFSETS or filename in seen:
+            raise ValueError("Manifest components contain an unknown or duplicate file")
+        verify_artifact(directory, entry, filename, COMPONENT_OFFSETS[filename])
+        seen.add(filename)
+    verify_artifact(directory, manifest.get("factory_image"), FACTORY_NAME, 0)
+
+
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--skip-build',action='store_true',help='Only package an already verified local build')
 p.add_argument('--platformio-home',type=Path,default=Path.home()/'.platformio')
+p.add_argument("--output-dir", type=Path, help="Destination for a new package (default: dist/core-s3)")
+p.add_argument("--verify", type=Path, metavar="DIRECTORY", help="Verify an existing first-flash package")
 a=p.parse_args()
+if a.verify:
+    if a.skip_build or a.output_dir:
+        p.error("--verify cannot be combined with --skip-build or --output-dir")
+    try:
+        verify_package(a.verify)
+    except (OSError, ValueError) as error:
+        p.error(str(error))
+    print(f"Verified Founder S3 package: {a.verify}")
+    sys.exit(0)
 if not a.skip_build:
     subprocess.run([sys.executable,'-m','platformio','run','-e',ENV],cwd=ROOT,check=True)
 build=ROOT/'.pio/build'/ENV
 packages=a.platformio_home/'packages'
-parts=[('bootloader.bin',0,build/'bootloader.bin'),('partitions.bin',0x8000,build/'partitions.bin'),
-       ('boot_app0.bin',0xe000,packages/'framework-arduinoespressif32/tools/partitions/boot_app0.bin'),
-       ('firmware.bin',0x10000,build/'firmware.bin')]
+parts = []
+for name, offset in COMPONENT_OFFSETS.items():
+    source = (packages / "framework-arduinoespressif32/tools/partitions" / name
+              if name == "boot_app0.bin" else build / name)
+    parts.append((name, offset, source))
 for name,offset,path in parts:
     if not path.is_file(): raise SystemExit(f'Missing build component: {path}')
-out=ROOT/'dist/core-s3';out.mkdir(parents=True,exist_ok=True)
+out = (a.output_dir or ROOT / "dist/core-s3").resolve()
+out.mkdir(parents=True, exist_ok=True)
 for name,offset,path in parts:shutil.copyfile(path,out/name)
-factory=out/'grova-core-s3-first-flash.bin'
+factory = out / FACTORY_NAME
 # Match PlatformIO: ROM bootloader header uses DIO even with QIO application flash.
 command=[sys.executable,str(packages/'tool-esptoolpy/esptool.py'),'--chip','esp32s3','merge_bin',
          '--flash_mode','dio','--flash_freq','80m','--flash_size','16MB','-o',str(factory)]
 for name,offset,path in parts:command.extend([hex(offset),str(out/name)])
 subprocess.run(command,cwd=ROOT,check=True)
-sha=lambda path:hashlib.sha256(path.read_bytes()).hexdigest()
-manifest={'environment':ENV,'chip':'esp32s3','module':'ESP32-S3-WROOM-1-N16R8',
+manifest={**TARGET,
           'generated_utc':datetime.now(timezone.utc).isoformat(),
           'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
           'source_dirty':bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=normal'],cwd=ROOT,text=True).strip()),
@@ -53,7 +110,8 @@ serial. Credentials are printed only on that explicit USB request.
 Serial commands: status | setup | display <rotation 0..3> <row offset 0..95>
 Display default: rotation 0, offset 80 (provisional 64-MUX panel profile).
 
-No device was flashed by this packaging operation. Check manifest.json hashes.
+Verify this directory from the firmware repository with
+  python tools/package_firmware.py --verify <package directory>
 """,encoding='utf-8')
 print(f'Packaged {factory} ({factory.stat().st_size} bytes)')
 print(f'SHA-256: {manifest["factory_image"]["sha256"]}')

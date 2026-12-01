@@ -26,6 +26,8 @@ or control a board. Fake Arduino/sensor/storage headers are test adapters, not f
 
 Run `python tests/controller/record_soak_test.py` for the bench recorder's
 simulated status and offline report tests. This suite uses the Python standard library.
+Run `python tests/controller/package_firmware_test.py` for the offline
+Founder first-flash package checks.
 
 Install the pinned browser dependency with `npm ci`, then install Chromium with
 `npx playwright install chromium`. Run the browser suites through the shared runner:

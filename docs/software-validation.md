@@ -1,5 +1,17 @@
 # Software validation
 
+## Offline Founder package verification
+
+Six offline tests accepted a complete package and rejected incorrect
+target metadata or offsets, missing and duplicate components, altered
+standalone or merged binaries, and an absent file. They passed on
+Python 3.11 and 3.14. The packager also assembled a real first-flash image
+from the previously compiled Founder S3 files in a temporary directory.
+The new verification command accepted that package.
+
+This tooling change used an existing build. No OTA or physical tests.
+Signed provenance and board compatibility acceptance remain open.
+
 ## Scheduled pump after a backward clock step
 
 The Founder host suite moved the wall clock back an hour during a 500 ms

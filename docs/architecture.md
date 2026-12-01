@@ -280,8 +280,10 @@ that every connected four-wire fan stops physically at a zero PWM request.
 
 `python tools/package_firmware.py` builds the integrated target and writes an
 ignored `dist/core-s3/` first-flash package with component addresses and
-SHA-256 hashes. It does not communicate with or flash any board. The merged
-image starts at 0x0 and overwrites the intervening NVS range; reserve it for the
+SHA-256 hashes. Run `python tools/package_firmware.py --verify dist/core-s3`
+to check the package's declared target, offsets and files offline.
+Use `--output-dir` when packaging into a separate directory.
+The merged image starts at 0x0 and overwrites the intervening NVS range. Reserve it for the
 first flash of a blank board. Use normal PlatformIO application upload/OTA for
 subsequent configured-device updates. See [today's bring-up guide](board-bringup.md).
 

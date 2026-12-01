@@ -1,0 +1,93 @@
+"""Exercise first-flash package verification without building or connecting."""
+
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+PARTS = {
+    "bootloader.bin": "0x0",
+    "partitions.bin": "0x8000",
+    "boot_app0.bin": "0xe000",
+    "firmware.bin": "0x10000",
+}
+FACTORY_IMAGE = "grova-core-s3-first-flash.bin"
+
+
+class PackageFirmwareTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.package = Path(temporary.name)
+        self.manifest = {
+            "environment": "grova_founder_s3",
+            "chip": "esp32s3",
+            "module": "ESP32-S3-WROOM-1-N16R8",
+            "factory_image": self.artifact(FACTORY_IMAGE, "0x0"),
+            "components": [self.artifact(name, offset) for name, offset in PARTS.items()],
+        }
+
+    def artifact(self, name, offset):
+        data = name.encode("ascii")
+        (self.package / name).write_bytes(data)
+        return {"file": name, "offset": offset, "sha256": hashlib.sha256(data).hexdigest()}
+
+    def verify(self):
+        (self.package / "manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, str(ROOT / "tools/package_firmware.py"), "--verify", str(self.package)],
+            cwd=self.package, capture_output=True, text=True,
+        )
+
+    def test_verifies_package_independently_of_component_order(self):
+        self.manifest["components"].reverse()
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Verified", result.stdout)
+
+    def test_rejects_wrong_target(self):
+        self.manifest["environment"] = "grova_core_v1"
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("environment", result.stderr)
+
+    def test_rejects_wrong_offset(self):
+        self.manifest["components"][0]["offset"] = "0x1000"
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("offset", result.stderr)
+
+    def test_rejects_missing_or_duplicate_component(self):
+        original = list(self.manifest["components"])
+        for rows in (original[:-1], original[:-1] + [original[0]]):
+            with self.subTest(rows=rows):
+                self.manifest["components"] = rows
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("components", result.stderr)
+
+    def test_rejects_changed_artifact(self):
+        for name in ("firmware.bin", FACTORY_IMAGE):
+            with self.subTest(name=name):
+                path = self.package / name
+                original = path.read_bytes()
+                path.write_bytes(original + b"changed")
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"SHA-256 mismatch for {name}", result.stderr)
+                path.write_bytes(original)
+
+    def test_rejects_missing_artifact(self):
+        (self.package / "partitions.bin").unlink()
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("partitions.bin", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
