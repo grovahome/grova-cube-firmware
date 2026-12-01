@@ -39,6 +39,7 @@ def verify_artifact(directory, entry, filename, offset):
         raise ValueError(f"SHA-256 mismatch for {filename}")
     if filename == "firmware.bin":
         verify_application_header(data)
+    return data
 
 
 def verify_package(directory):
@@ -52,14 +53,19 @@ def verify_package(directory):
     components = manifest.get("components")
     if not isinstance(components, list) or len(components) != len(COMPONENT_OFFSETS):
         raise ValueError("Manifest must list all Founder S3 components")
-    seen = set()
+    verified_components = {}
     for entry in components:
         filename = entry.get("file") if isinstance(entry, dict) else None
-        if not isinstance(filename, str) or filename not in COMPONENT_OFFSETS or filename in seen:
+        if (not isinstance(filename, str) or filename not in COMPONENT_OFFSETS or
+                filename in verified_components):
             raise ValueError("Manifest components contain an unknown or duplicate file")
-        verify_artifact(directory, entry, filename, COMPONENT_OFFSETS[filename])
-        seen.add(filename)
-    verify_artifact(directory, manifest.get("factory_image"), FACTORY_NAME, 0)
+        verified_components[filename] = verify_artifact(
+            directory, entry, filename, COMPONENT_OFFSETS[filename])
+    merged = verify_artifact(directory, manifest.get("factory_image"), FACTORY_NAME, 0)
+    application = verified_components["firmware.bin"]
+    offset = COMPONENT_OFFSETS["firmware.bin"]
+    if merged[offset:offset + len(application)] != application:
+        raise ValueError("Merged application differs from firmware.bin at its declared offset")
 
 
 p=argparse.ArgumentParser(description=__doc__)

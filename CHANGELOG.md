@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Verify that the merged first-flash image contains the standalone application at its configured offset.
+
 - Reject first-flash packages whose application header targets a different chip.
 
 - Verify a Founder first-flash package offline against its target, offsets and SHA-256 manifest.

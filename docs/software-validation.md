@@ -1,5 +1,16 @@
 # Software validation
 
+## Application consistency in the first-flash package
+
+The offline verifier now compares the standalone application with the
+bytes at its offset in the merged image. The previous verifier accepted
+shortened, changed and shifted applications when the merged file's
+separate hash matched. The new cases reject all three.
+
+All eight package tests passed on Python 3.11 and 3.14. A temporary package
+from the real Founder build also passed. No firmware changes, OTA or
+physical tests.
+
 ## Founder application image chip ID
 
 The offline package fixture supplied a matching manifest hash for three

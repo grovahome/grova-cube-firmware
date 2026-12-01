@@ -35,14 +35,16 @@ class PackageFirmwareTest(unittest.TestCase):
             "environment": "grova_founder_s3",
             "chip": "esp32s3",
             "module": "ESP32-S3-WROOM-1-N16R8",
-            "factory_image": self.artifact(FACTORY_IMAGE, "0x0"),
             "components": [self.artifact(name, offset) for name, offset in PARTS.items()],
+            "factory_image": self.artifact(FACTORY_IMAGE, "0x0"),
         }
 
     def artifact(self, name, offset):
         data = name.encode("ascii")
         if name == "firmware.bin":
             data = application_image(9)
+        if name == FACTORY_IMAGE:
+            data = b"\xff" * int(PARTS["firmware.bin"], 16) + (self.package / "firmware.bin").read_bytes()
         (self.package / name).write_bytes(data)
         return {"file": name, "offset": offset, "sha256": hashlib.sha256(data).hexdigest()}
 
@@ -110,6 +112,17 @@ class PackageFirmwareTest(unittest.TestCase):
         result = self.verify()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("partitions.bin", result.stderr)
+
+    def test_rejects_different_merged_application_with_matching_hash(self):
+        path = self.package / FACTORY_IMAGE
+        merged = path.read_bytes()
+        for data in (merged[:-1], merged[:-1] + b"\x01", b"\x00" + merged):
+            with self.subTest(size=len(data)):
+                path.write_bytes(data)
+                self.manifest["factory_image"]["sha256"] = hashlib.sha256(data).hexdigest()
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Merged application differs from firmware.bin", result.stderr)
 
 
 if __name__ == "__main__":
