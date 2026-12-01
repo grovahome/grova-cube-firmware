@@ -1,5 +1,37 @@
 # Software validation
 
+## Founder diagnostics export acceptance
+
+A mocked malformed status reproduced a download error. The corrected
+download omits malformed fields, rejects arbitrary text in metadata
+fields and exports only aggregate sensor and rule counts. The golden
+file excludes private values even when injected into normally known
+fields. The size guard uses UTF-8 bytes, including multibyte text.
+Embedded JavaScript syntax and all ten mocked browser suites passed.
+
+The `grova_founder_s3` build passed (124,600 bytes of RAM and 1,385,165
+bytes of flash). Offline application verification passed.
+
+Both paused Founder boards accepted `founder-dev.20261201.87` via
+application-only ArduinoOTA. After reboot both reported `ota_1`,
+`valid`, `accepted`, OTA readiness and seven zero output setpoints.
+The board at .115 (`grova-core-7C4FADB7F060`) retained revision 16
+and the same equipment payload. The board at .118
+(`grova-core-7C4FADB7F400`) updated from `founder-dev.20261125.1`,
+retained revision 0 and the same equipment payload, and detected no sensors.
+
+A read-only live browser check downloaded valid v1 diagnostics files
+of 1,719 bytes on .115 and 1,741 bytes on .118. The latter reported
+zero detected or ready physical sensors and zero configured virtual
+sensors. Both downloads
+included the matching ELF fingerprint and excluded board identity,
+network addresses, raw configuration and events.
+
+- Application SHA-256 `0880a996e4525e47a7dc807b306610236d64e48cddc862206a6a69d9ef45a056`
+- Matching image and running ELF SHA-256 `666b85a577f31a7324844585038364b6f077c6045b42c04c497ef3a3a3585e52`
+
+No load measurements or long-duration recording were performed.
+
 ## Founder API documentation acceptance
 
 Compared the Founder HTTP method and route inventory with `web.cpp` and

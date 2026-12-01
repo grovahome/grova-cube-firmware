@@ -615,10 +615,14 @@ when `psram_bytes` is zero. The System view and diagnostics download include
 the measurements when available.
 
 The System view can download `grova-diagnose.json` from the current status
-snapshot. The file uses the `grova-diagnostics` format (version 1) and contains
-selected firmware and hardware metadata, health indicators, memory counters
-and connection booleans. It omits controller identity, IP, configuration,
-sensor values and event payloads.
+snapshot. The file uses the `grova-diagnostics` format (version 1) and has a 4,096-byte
+UTF-8 limit. It contains selected firmware and hardware metadata, health
+flags, nonnegative integer counters and connection indicators. The export
+accepts only recognized status identifiers, Founder development or numeric
+release versions, and the firmware compiler's date and time formats.
+Missing or malformed scalar values are omitted. It excludes controller
+identity, network details, credentials, configuration, sensor values and
+event payloads.
 
 `GET /api/v1/status` also reports `settings_checks` booleans for application,
 equipment, pause, clock, fan and Wi-Fi configuration. These are the existing

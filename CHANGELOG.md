@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Bound the diagnostics download to 4 KiB and omit malformed or unrecognized status values.
+
 - Include a revision-checked equipment configuration digest in Founder OTA bench comparisons.
 
 - Confirm pending Founder OTA builds only after local settings, output drivers and boot Pause are ready.

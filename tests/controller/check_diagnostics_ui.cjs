@@ -136,6 +136,45 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(ruleExport.mqtt_connect,undefined);
   assert.equal(ruleExport.minimum_free_loop_stack,768);
   assert.equal(ruleExport.firmware_elf_sha256,fingerprint);
+  const [scrubbedDownload]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>{
+    const current=state;
+    const privateText='private-ssid@192.0.2.8';
+    state={cube_id:privateText,ip:privateText,firmware_version:privateText.repeat(1024),
+     firmware_build_env:'grova_founder_s3',hardware_profile:'grova_founder_s3',
+     firmware_build_date:'Dec  1 2026',firmware_build_time:'22:15:07',
+     warning:privateText,time_source:'rtc',reset_reason:'SOFTWARE',
+     rest_mode:{enabled:true},healthy:true,settings_ok:'yes',free_heap:-1,flash_bytes:16777216,
+     wifi_rssi_dbm:-62,settings_checks:{equipment:true,wifi:privateText},
+     devices:[null,{valid:true,source:privateText}],virtual_sensors:{items:[{name:privateText}]},
+     equipment:[null,{enabled:true,mode:'automatic',automation:{rules:privateText}}],
+     fan_ports:{name:privateText},
+     mqtt:{settings_ok:false,broker:privateText,password:privateText,last_connect_ms:-1,max_connect_ms:0},
+     event_log:{events:[{name:privateText}]},
+     loop_timing:{last_us:0,max_us:9,max_stage_us:{web:2,mqtt:1.5,secret:privateText}}};
+    try{downloadDiagnostics();}finally{state=current;}
+   })
+  ]);
+  const scrubbedBytes=fs.readFileSync(await scrubbedDownload.path());
+  assert(scrubbedBytes.length<=4096);
+  assert(await page.evaluate(()=>{
+   const createObjectURL=URL.createObjectURL;
+   let attempted=false;
+   URL.createObjectURL=()=>{attempted=true;return createObjectURL(new Blob([]));};
+   try{downloadJson({text:'ä'.repeat(2048)},'oversized.json',4096);}
+   finally{URL.createObjectURL=createObjectURL;}
+   return !attempted;
+  }));
+  assert.deepEqual(JSON.parse(scrubbedBytes),{
+   format:'grova-diagnostics',version:1,paused:true,
+   firmware_build_env:'grova_founder_s3',hardware_profile:'grova_founder_s3',
+   firmware_build_date:'Dec  1 2026',firmware_build_time:'22:15:07',
+   time_source:'rtc',reset_reason:'SOFTWARE',healthy:true,flash_bytes:16777216,
+   wifi_rssi_dbm:-62,settings_checks:{equipment:true},
+   sensors:{physical_detected:1,physical_ready:1,virtual_configured:1},
+   rule_inputs:{valid:0,unavailable:0,pending:0},mqtt_settings_ok:false,
+   loop_timing:{last_us:0,max_us:9,max_stage_us:{web:2}}
+  });
   for(const [key,bytes] of Object.entries(psram))assert.equal(ruleExport[key],bytes);
   const system=page.locator('#system');
   assert.match(await system.textContent(),/WLAN-Signalstärke-62 dBm/);
@@ -169,6 +208,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(withoutPsramExport.firmware_elf_sha256,undefined);
   d.mqtt={...d.mqtt,configured:true,last_connect_ms:0,max_connect_ms:125};
   await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>state?.mqtt?.max_connect_ms===125);
   assert.match(await system.textContent(),/MQTT-Verbindungsversuch \(zuletzt \/ Maximum\)0 ms \/ 125 ms/);
   const [withMqttTiming]=await Promise.all([
    page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
@@ -180,6 +220,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   delete d.mqtt.max_connect_ms;
   delete d.firmware_elf_sha256;
   await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>state?.mqtt?.max_connect_ms===undefined);
   assert.doesNotMatch(await system.textContent(),/MQTT-Verbindungsversuch/);
   assert.equal(await system.getByText('Firmware-Fingerabdruck (ELF SHA-256)',{exact:true}).count(),0);
   for(const key of Object.keys(psram))assert.equal(withoutPsramExport[key],undefined);

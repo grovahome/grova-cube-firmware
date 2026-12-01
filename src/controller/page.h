@@ -2143,7 +2143,12 @@ function renderWarnings(d){const entries=warningEntries(d);el('warningPanel').hi
  target.querySelector('summary')?.focus({preventScroll:true});
  target.scrollIntoView({behavior:'smooth'});
 });list.append(box);}}
-function downloadJson(payload,name){const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function downloadJson(payload,name,maxBytes=Infinity){
+ const file=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+ if(file.size>maxBytes)return;
+ const url=URL.createObjectURL(file),a=document.createElement('a');
+ a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 let virtualBackupDraft=null,virtualBackupRequest=0;
 function gateVirtualBackup(){
  const registry=state?.virtual_sensors;
@@ -2200,23 +2205,27 @@ async function importVirtualSensors(){
  gateVirtualBackup();
 }
 function sensorCounts(d){
- const devices=Array.isArray(d.devices)?d.devices:[];
- const virtual=d.virtual_sensors;
+ const records=items=>Array.isArray(items)?items.filter(item=>item&&typeof item==='object'&&!Array.isArray(item)):[];
+ const devices=records(d.devices),virtual=d.virtual_sensors;
  return {
   physical_detected:devices.length,
   physical_ready:devices.filter(sensor=>sensor.valid===true).length,
-  virtual_configured:virtual?.settings_ok!==false&&Array.isArray(virtual?.items)?virtual.items.length:null
+  virtual_configured:virtual?.settings_ok!==false&&Array.isArray(virtual?.items)?records(virtual.items).length:null
  };
 }
 function ruleInputCounts(d){
  const ruleInputs={valid:0,unavailable:0,pending:0};
- for(const device of [...d.equipment,...(d.fan_ports||[])]){
-  if(!device.enabled||device.mode!=='automatic')continue;
-  for(const [index] of (device.automation?.rules||[]).entries()){
-   const input=device.automation_status?.rules?.[index]?.input_state;
-   if(input==='OK')++ruleInputs.valid;
-   else if(['MISSING','STALE','INVALID'].includes(input))++ruleInputs.unavailable;
-   else ++ruleInputs.pending;
+ for(const devices of [d.equipment,d.fan_ports]){
+  if(!Array.isArray(devices))continue;
+  for(const device of devices){
+   if(!device||device.enabled!==true||device.mode!=='automatic'||!Array.isArray(device.automation?.rules))continue;
+   for(const [index,rule] of device.automation.rules.entries()){
+    if(!rule||typeof rule!=='object'||Array.isArray(rule))continue;
+    const input=device.automation_status?.rules?.[index]?.input_state;
+    if(input==='OK')++ruleInputs.valid;
+    else if(['MISSING','STALE','INVALID'].includes(input))++ruleInputs.unavailable;
+    else ++ruleInputs.pending;
+   }
   }
  }
  return ruleInputs;
@@ -2232,17 +2241,33 @@ function mqttConnectTiming(mqtt){
 }
 function downloadDiagnostics(){
  if(!connected||!state)return;
- const fields=['firmware_version','firmware_build_env','firmware_build_date','firmware_build_time',
-  'hardware_profile','uptime_s','reset_reason','free_heap','minimum_free_heap','largest_free_heap_block',
-  'minimum_free_loop_stack',
-  'flash_bytes','psram_bytes','free_psram','minimum_free_psram','largest_free_psram_block',
-  'healthy','warning','settings_ok','outputs_ready','equipment_settings_ok',
-  'oled_present','mux_present','time_synced','time_source','wifi_connected','wifi_rssi_dbm','mqtt_connected'];
  const snapshot={format:'grova-diagnostics',version:1,paused:state.rest_mode?.enabled===true};
- for(const key of fields){
+ const counter=value=>Number.isSafeInteger(value)&&value>=0;
+ const counters=['uptime_s','free_heap','minimum_free_heap','largest_free_heap_block','minimum_free_loop_stack',
+  'flash_bytes','psram_bytes','free_psram','minimum_free_psram','largest_free_psram_block',
+  'missing_virtual_rule_references','unsupported_physical_rule_references'];
+ for(const key of counters)if(counter(state[key]))snapshot[key]=state[key];
+ const flags=['healthy','settings_ok','outputs_ready','equipment_settings_ok','oled_present','mux_present',
+  'time_synced','wifi_connected','mqtt_connected'];
+ for(const key of flags)if(typeof state[key]==='boolean')snapshot[key]=state[key];
+ const identifiers={
+  firmware_build_env:['grova_founder_s3'],hardware_profile:['grova_founder_s3'],
+  reset_reason:[...Object.keys(resetLabels),'UNKNOWN'],
+  warning:['OK','SETTINGS','OUTPUT_INIT','FAN_FAULT','RESUME_FAILED','OTA_BOOT'],
+  time_source:['none','rtc','system']
+ };
+ for(const [key,values] of Object.entries(identifiers))if(values.includes(state[key]))snapshot[key]=state[key];
+ const buildFields={
+  firmware_version:/^(?:founder-dev\.\d{8}\.\d{1,10}|v\d{1,5}\.\d{1,5}\.\d{1,5})$/,
+  firmware_build_date:/^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ 0-3]\d \d{4}$/,
+  firmware_build_time:/^\d{2}:\d{2}:\d{2}$/
+ };
+ for(const [key,pattern] of Object.entries(buildFields)){
   const value=state[key];
-  if(typeof value==='string'||typeof value==='boolean'||Number.isFinite(value))snapshot[key]=value;
+  if(typeof value==='string'&&value.length<=31&&value===value.trim()&&pattern.test(value))snapshot[key]=value;
  }
+ const rssi=state.wifi_rssi_dbm;
+ if(Number.isInteger(rssi)&&rssi>=-127&&rssi<0)snapshot.wifi_rssi_dbm=rssi;
  const fingerprint=firmwareFingerprint(state);
  if(fingerprint)snapshot.firmware_elf_sha256=fingerprint;
  if(state.settings_checks){
@@ -2254,22 +2279,19 @@ function downloadDiagnostics(){
  }
  snapshot.sensors=sensorCounts(state);
  snapshot.rule_inputs=ruleInputCounts(state);
- for(const key of ['missing_virtual_rule_references','unsupported_physical_rule_references']){
-  const count=state[key];
-  if(Number.isSafeInteger(count)&&count>=0)snapshot[key]=count;
- }
  const virtualSettingsOk=state.virtual_sensors?.settings_ok;
  if(typeof virtualSettingsOk==='boolean')snapshot.virtual_sensor_settings_ok=virtualSettingsOk;
  const mqttSettingsOk=state.mqtt?.settings_ok;
  if(typeof mqttSettingsOk==='boolean')snapshot.mqtt_settings_ok=mqttSettingsOk;
  const mqttTiming=mqttConnectTiming(state.mqtt);
  if(mqttTiming)snapshot.mqtt_connect=mqttTiming;
- if(Number.isFinite(state.loop_timing?.last_us)&&Number.isFinite(state.loop_timing?.max_us)){
+ if(counter(state.loop_timing?.last_us)&&counter(state.loop_timing?.max_us)&&
+    state.loop_timing.max_us>=state.loop_timing.last_us){
   snapshot.loop_timing={last_us:state.loop_timing.last_us,max_us:state.loop_timing.max_us};
-  const peaks=loopStagePeaks(state.loop_timing);
+  const peaks=loopStagePeaks(state.loop_timing).filter(([, ,us])=>counter(us));
   if(peaks.length)snapshot.loop_timing.max_stage_us=Object.fromEntries(peaks.map(([stage,,us])=>[stage,us]));
  }
- downloadJson(snapshot,'grova-diagnose.json');
+ downloadJson(snapshot,'grova-diagnose.json',4096);
 }
 async function downloadConfiguration(){if(!connected||busy)return;try{const {response:r,data:b}=await apiRequest('/api/v1/configuration',{cache:'no-store'});if(!r.ok||b.format!=='grova-core-equipment')throw Error(b.message||'Sicherung nicht verfügbar.');downloadJson(b,'grova-geraete-regeln.json');el('message').textContent='Konfiguration heruntergeladen. Auf dem Core wurde nichts gespeichert.';}catch(e){el('message').textContent=e.message;}}
 let profilePreviewGeneration=0,refreshProfileBindingStatus=null,pendingProfileSave=null;
