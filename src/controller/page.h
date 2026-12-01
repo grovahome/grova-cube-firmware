@@ -1608,7 +1608,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
  const groups=[['and','UND'],['or','ODER'],['not','NICHT']];
  const comparisons=[['gt','Größer als'],['ge','Größer oder gleich'],['lt','Kleiner als'],
   ['le','Kleiner oder gleich'],['eq','Gleich'],['ne','Ungleich']];
- const leaves=[['above_target','Über dem Sollwert'],['below_target','Unter dem Sollwert'],['time_window','Tägliches Zeitfenster'],
+ const leaves=[['above_target','Über dem Sollwert'],['below_target','Unter dem Sollwert'],['time_window','Tägliches Zeitfenster'],['date_range','Datumsbereich'],
   ['is_valid','Messwert gültig'],['is_invalid','Messwert ungültig'],...comparisons,
   ['within','Innerhalb eines Bereichs'],['outside','Außerhalb eines Bereichs']];
  function buildNode(parent,depth,caption,saved={}){
@@ -1628,6 +1628,17 @@ function simulationConditionEditor(parent,rules,clear,initial){
     const initialChildren=original.args||Array.from({length:op==='not'?1:2},()=>({}));
     const children=initialChildren.map((child,index)=>buildNode(args,depth+1,'Bedingung '+(index+1),child));
     read=()=>({op,args:children.map(child=>child())});
+    return;
+   }
+   if(op==='date_range'){
+    const formatted=date=>date?String(date).replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3'):'';
+    const start=inputField(args,'','Erster Tag',formatted(original.start_date),'date');
+    const end=inputField(args,'','Letzter Tag',formatted(original.end_date),'date');
+    for(const input of [start,end]){input.min='2000-01-01';input.max='9999-12-31';input.required=true;}
+    read=()=>{
+     if(!start.reportValidity()||!end.reportValidity()||start.value>end.value)throw Error('Wähle einen gültigen Datumsbereich.');
+     return {op,start_date:Number(start.value.replaceAll('-','')),end_date:Number(end.value.replaceAll('-',''))};
+    };
     return;
    }
    if(op==='time_window'){

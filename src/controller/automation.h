@@ -16,9 +16,11 @@ Reading read(unsigned signal, const char* source);
 bool parseCondition(JsonObjectConst expression, const Config& config, Condition& condition);
 void appendCondition(JsonObject expression, const Condition& condition);
 struct ConditionTime {
-  ConditionTime(int minute = -1, int weekday = -1) : minute(minute), weekday(weekday) {}
+  ConditionTime(int minute = -1, int weekday = -1, unsigned date = 0)
+      : minute(minute), weekday(weekday), date(date) {}
   int minute;
   int weekday;
+  unsigned date;
 };
 ConditionResult evaluateCondition(const Condition& condition, const Config& config,
                                   const Decision& decision, ConditionTime local = {});

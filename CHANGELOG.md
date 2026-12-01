@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Combine sensor rules and daily windows with inclusive local date ranges.
+
 - Restrict daily automation windows to selected start weekdays, including overnight windows.
 
 - Add local daily time-window conditions to automatic rules and historical previews.

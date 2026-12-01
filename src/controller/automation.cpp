@@ -3,6 +3,7 @@
 #include <time.h>
 
 #include "controller/devices.h"
+#include "controller/rtc_codec.h"
 #include "controller/virtual_climate.h"
 #include "controller/virtual_sensors.h"
 #include "modules/signal_registry.h"
@@ -295,9 +296,20 @@ using Result = ConditionResult;
 
 constexpr const char* conditionOps[] = {
     "gt", "ge", "lt", "le", "eq", "ne", "within", "outside", "is_valid", "is_invalid",
-    "above_target", "below_target", "time_window", "and", "or", "not"};
+    "above_target", "below_target", "time_window", "date_range", "and", "or", "not"};
 static_assert(sizeof(conditionOps) / sizeof(conditionOps[0]) == unsigned(Op::Not) + 1,
               "Condition operator names must cover every operator");
+
+unsigned packDate(unsigned date) {
+  const unsigned year = date / 10000, month = date / 100 % 100, day = date % 100;
+  if (year < 2000 || year > 9999 || !day || day > unsigned(rv3032::monthDays(year, month))) return 0;
+  // Store exact Gregorian components in the condition's float operand.
+  return year * 512 + month * 32 + day;
+}
+
+unsigned unpackDate(unsigned packed) {
+  return packed / 512 * 10000 + packed / 32 % 16 * 100 + packed % 32;
+}
 
 bool parseConditionNode(JsonObjectConst expression, const Config& config, Condition& condition,
                         unsigned depth) {
@@ -328,6 +340,13 @@ bool parseConditionNode(JsonObjectConst expression, const Config& config, Condit
         !expression["end_minute"].is<unsigned>()) return false;
     const unsigned start = expression["start_minute"], end = expression["end_minute"];
     if (start >= 1440 || end > 1440 || start == end) return false;
+    node.value = start;
+    node.upper = end;
+  } else if (node.op == Op::DateRange) {
+    if (expression.size() != 3 || !expression["start_date"].is<unsigned>() ||
+        !expression["end_date"].is<unsigned>()) return false;
+    const unsigned start = packDate(expression["start_date"]), end = packDate(expression["end_date"]);
+    if (!start || !end || start > end) return false;
     node.value = start;
     node.upper = end;
   } else {
@@ -377,6 +396,11 @@ void appendConditionNode(JsonObject expression, const Condition& condition, unsi
     if (node.weekdays != 127) expression["weekdays"] = node.weekdays;
     return;
   }
+  if (node.op == Op::DateRange) {
+    expression["start_date"] = unpackDate(unsigned(node.value));
+    expression["end_date"] = unpackDate(unsigned(node.upper));
+    return;
+  }
   expression["rule"] = node.rule;
   if (node.op <= Op::Ne) {
     if (node.rightRule < MaxRules) {
@@ -424,6 +448,10 @@ Result evaluateNode(const Condition& condition, unsigned index, const Config& co
     if (local.weekday < 0 || local.weekday > 6) return Result::Unknown;
     const unsigned startDay = overnight && beforeEnd ? (local.weekday + 6) % 7 : local.weekday;
     return truth(node.weekdays & (1U << startDay));
+  }
+  if (node.op == Op::DateRange) {
+    const unsigned date = packDate(local.date);
+    return date ? truth(date >= node.value && date <= node.upper) : Result::Unknown;
   }
   const auto input = decision.rules[node.rule].input;
   const bool valid = quality(input) == grovaSignal::Quality::Valid;
@@ -485,7 +513,8 @@ ConditionTime conditionTimeAt(uint32_t epoch) {
 #else
   if (!localtime_r(&stamp, &local)) return {};
 #endif
-  return {local.tm_hour * 60 + local.tm_min, (local.tm_wday + 6) % 7};
+  const unsigned date = unsigned((local.tm_year + 1900) * 10000 + (local.tm_mon + 1) * 100 + local.tm_mday);
+  return {local.tm_hour * 60 + local.tm_min, (local.tm_wday + 6) % 7, date};
 }
 
 const char* conditionLabel(ConditionResult result) {

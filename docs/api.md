@@ -105,6 +105,12 @@ Omitting it selects all days. An overnight window uses the day on which
 it started, including after midnight. In the wizard choose **Tägliches
 Zeitfenster** and set start and end times and at least one start day.
 
+The `date_range` operator accepts inclusive local Gregorian
+`start_date` and `end_date` values as integers in YYYYMMDD format,
+with years from 2000 to 9999. Invalid dates and reversed ranges are
+rejected. A missing local date yields unknown. In the wizard select
+**Datumsbereich** and enter the first and last days.
+
 ### Saved automation conditions
 
 A validated condition can be included as `automation.condition` in the
