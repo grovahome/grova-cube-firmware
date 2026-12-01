@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Apply reviewed profile rules while paused after downloading the current equipment backup.
+
 - Review translated profile rules and download the current configuration before import.
 
 - Resolve portable role bindings into a validated local rule draft without saving.

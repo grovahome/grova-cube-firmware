@@ -493,6 +493,20 @@ bool command(const String& body, String& response, bool remote) {
     if (!j["start_plans"].isNull() && !j["start_plans"].is<bool>()) {
       return result(response, false, "Invalid plan start flag");
     }
+    if (!j["pause_before_save"].isNull() && !j["pause_before_save"].is<bool>()) {
+      return result(response, false, "Invalid pause flag");
+    }
+    if (j["pause_before_save"] | false) {
+      if (j["start_plans"] | false) {
+        return result(response, false, "A paused save cannot start plans");
+      }
+      if (!founderEquipment::configure(j.as<JsonObjectConst>(), message, true)) {
+        return result(response, false, message.c_str());
+      }
+      if (!setRest(true)) {
+        return result(response, false, "Could not persist Pause; configuration unchanged");
+      }
+    }
     ok = founderEquipment::configure(j.as<JsonObjectConst>(), message);
     if (ok && (j["start_plans"] | false) && founderEquipment::hasPlans()) {
       ok = setRest(false);

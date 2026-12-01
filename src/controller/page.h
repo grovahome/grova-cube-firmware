@@ -2272,7 +2272,7 @@ function renderProfileBindings(parent,status,profile,report,controller){
   }
  }
  const review=document.createElement('div');
- let selectionGeneration=0,requesting=false;
+ let selectionGeneration=0,requesting=false,applying=false;
  const validate=button(parent,'Änderungen prüfen',async()=>{
   const generation=++selectionGeneration;
   requesting=true;
@@ -2291,10 +2291,64 @@ function renderProfileBindings(parent,status,profile,report,controller){
    });
    if(generation!==selectionGeneration||!validate.isConnected||
       !connected||state?.cube_id!==controller||state.equipment_revision!==report.equipment_revision)return;
-   if(!response.ok||data.equipment_revision!==report.equipment_revision||!Array.isArray(data.changes)){
+   if(!response.ok||data.equipment_revision!==report.equipment_revision||
+      !Array.isArray(data.changes)||!data.configuration){
     throw Error(data.message||'Änderungen konnten nicht geprüft werden.');
    }
-   renderProfileChanges(review,profile,data);
+   renderProfileChanges(review,profile,data,async apply=>{
+    const isCurrent=()=>generation===selectionGeneration&&validate.isConnected&&connected&&
+     state?.cube_id===controller&&state.equipment_revision===report.equipment_revision;
+    if(!isCurrent()||applying)return;
+    if(busy||pendingEquipment||equipmentSaving||equipmentDirty){
+     status.textContent='Schließe die laufende Bearbeitung der Gerätekonfiguration zuerst ab.';
+     return;
+    }
+    apply.disabled=true;
+    applying=true;
+    summarize();
+    status.textContent='Profil und Sicherung werden geprüft …';
+    try{
+     const checked=await apiRequest('/api/v1/profiles/import/preview',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
+     });
+     if(!isCurrent()||!checked.response.ok||
+        checked.data.equipment_revision!==report.equipment_revision||
+        JSON.stringify(checked.data.configuration)!==JSON.stringify(data.configuration)||
+        JSON.stringify(checked.data.changes)!==JSON.stringify(data.changes)){
+      throw Error('Die Vorschau ist nicht mehr aktuell. Prüfe die Änderungen erneut.');
+     }
+     const {response, data:backup}=await apiRequest('/api/v1/configuration',{cache:'no-store'});
+     if(!response.ok||backup.format!=='grova-core-equipment'||
+        backup.hardware_profile!==state?.hardware_profile||
+        backup.configuration?.revision!==report.equipment_revision){
+      throw Error('Die aktuelle Gerätekonfiguration konnte nicht gesichert werden.');
+     }
+     if(!isCurrent()||busy||pendingEquipment||equipmentSaving||equipmentDirty){
+      throw Error('Der Gerätestand hat sich geändert. Prüfe die Änderungen erneut.');
+     }
+     downloadJson(backup,'grova-geraete-vor-profilimport.json');
+     const saved=await send({...checked.data.configuration,cmd:'configure_equipment',
+      expected_revision:report.equipment_revision,start_plans:false,pause_before_save:true});
+     if(!saved)throw Error(el('message').textContent);
+     if(validate.isConnected){
+      refreshProfileBindingStatus=null;
+      parent.replaceChildren();
+      parent.hidden=true;
+      el('applicationProfileFile').value='';
+      status.textContent='Profil übernommen. Prüfe die Geräte und wähle „Betrieb fortsetzen“, wenn du bereit bist.';
+     }
+    }catch(e){
+     if(validate.isConnected){
+      const error=document.createElement('p');
+      error.className='notice';
+      error.textContent=e.message;
+      review.replaceChildren(error);
+     }
+    }finally{
+     applying=false;
+     if(!parent.hidden&&validate.isConnected)summarize();
+    }
+   });
   }catch(e){
    if(generation===selectionGeneration&&validate.isConnected){
     const error=document.createElement('p');error.className='notice';error.textContent=e.message;
@@ -2315,6 +2369,10 @@ function renderProfileBindings(parent,status,profile,report,controller){
    status.textContent='Der Gerätestand hat sich geändert. Wähle die Datei erneut.';
    return;
   }
+  if(applying){
+   for(const item of selections)item.select.disabled=true;
+   return;
+  }
   for(const item of selections)item.select.disabled=!item.hasCandidates;
   const missing=selections.filter(item=>item.required&&item.select.disabled).length;
   const open=selections.filter(item=>item.required&&!item.select.disabled&&!item.select.value).length;
@@ -2331,7 +2389,7 @@ function renderProfileBindings(parent,status,profile,report,controller){
  refreshProfileBindingStatus=summarize;
  summarize();
 }
-function renderProfileChanges(parent,profile,preview){
+function renderProfileChanges(parent,profile,preview,approve){
  const title=document.createElement('h4');
  title.textContent='Geplante Änderungen';
  parent.append(title);
@@ -2364,7 +2422,12 @@ function renderProfileChanges(parent,profile,preview){
   }
   parent.append(notes);
  }
+ const notice=document.createElement('p');
+ notice.className='sub';
+ notice.textContent='Beim Übernehmen lädt der Browser eine Sicherung herunter. Alle Ausgänge werden pausiert. Gib den Betrieb anschließend separat frei.';
+ parent.append(notice);
  button(parent,'Aktuelle Konfiguration sichern',downloadConfiguration);
+ const apply=button(parent,'Pausiert übernehmen',()=>approve(apply));
 }
 async function previewConfiguration(file){const generation=++backupLoadSerial;el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;backupRevision=-1;gateControls();if(!file){el('backupPreview').textContent='Noch keine Sicherung ausgewählt.';return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||![1,2,3,4,5].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');backupDraft=b;backupRevision=state.equipment_revision;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name,(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name,'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;backupRevision=-1;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
 async function restoreConfiguration(){if(!backupDraft||!connected||busy||pendingEquipment)return;if(backupRevision!==state.equipment_revision){el('message').textContent='Belegung wurde geändert. Sicherung erneut auswählen.';return;}pendingEquipment={expected:backupRevision,uncertain:false};const saved=await send({cmd:'restore_equipment',expected_revision:backupRevision,backup:backupDraft});if(saved){backupDraft=null;el('backupFile').value='';el('backupPreview').textContent='Wiederhergestellt. Betrieb bleibt pausiert; Zuordnungen prüfen und bei Bedarf fortsetzen.';}else if(lastCommandUncertain){pendingEquipment.uncertain=true;}else{pendingEquipment=null;await refresh();}gateControls();}

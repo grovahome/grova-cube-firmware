@@ -44,7 +44,7 @@ definitions and dashboard presets remain future extensions.
 - Migrate older schema revisions deliberately. Preserve existing v1 equipment
   backup semantics and exclude credentials from portable exports.
 
-## Controller role preview
+## Controller preview and paused import
 
 The [binding preview API](api.md#profile-role-candidates) identifies
 recognized sources and assigned devices that fit each declared role. It
@@ -54,8 +54,11 @@ The [import preview API](api.md#profile-import-preview) can resolve submitted
 bindings to a device configuration and validate that candidate without
 applying it. In Settings, **Änderungen prüfen** shows affected devices,
 resolved rules, fallback values and profile notes. **Aktuelle Konfiguration
-sichern** downloads the current equipment backup. Applying the reviewed
-draft remains pending.
+sichern** downloads the current equipment backup. **Pausiert übernehmen**
+rechecks the reviewed draft, downloads an equipment backup for the current
+revision and asks the controller to save while paused. Review the device
+assignments before explicitly choosing **Betrieb fortsetzen**. If the draft
+has changed or the backup cannot be fetched, no save is attempted.
 
 ## Host validation
 
@@ -70,4 +73,4 @@ The validator checks JSON Schema and role references, the fallback and pulse
 rules for each device capability, and the 12 KiB file limit. It rejects
 duplicate JSON keys and non-finite numbers. A passing result verifies the
 portable package. Board-specific compatibility and safe activation require
-the future importer and its local output checks.
+the controller and its local output checks.

@@ -179,6 +179,14 @@ with `start_plans: false`. The preview does not save settings. Use the
 host validator for full package metadata and schema checks. If a minimum
 firmware string is supplied, the preview accepts an exact match only.
 
+The Settings workflow rechecks the preview and downloads the matching
+equipment backup before sending the configuration to `POST /api/v1/control`
+with `cmd: "configure_equipment"`, `expected_revision` and
+`pause_before_save: true`. The controller validates, persists Pause and
+then saves the configuration. Combining this option with
+`start_plans: true` is rejected. A save failure after Pause leaves
+operation paused.
+
 ### Event snapshot
 
 `GET /api/v1/events` returns `event_log` with the same fields and
