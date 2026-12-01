@@ -13,6 +13,18 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Calendar automation conditions checkpoint
+
+Built and installed `founder-dev.20261201.81` via ArduinoOTA.
+Application SHA-256:
+`25ba868a7ab028c57b07afd2fa5cb5d78d5d271bfdc775eda3fd23f7c562bf35`.
+Against the board's Europe/Berlin clock, a draft preview with matching
+time, weekday and one-day date range returned TRUE and 100% requested
+demand for a synthetic reading. A different weekday or date returned
+FALSE and 0%. Revision 16, active Pause, unassigned devices and zero
+reported output setpoints were preserved. This used the simulation API
+without saving or releasing Pause. All ten browser suites passed.
+
 ## Saved automation conditions checkpoint
 
 Built and installed `founder-dev.20261201.80` via ArduinoOTA.
