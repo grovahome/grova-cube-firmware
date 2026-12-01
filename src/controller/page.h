@@ -1509,6 +1509,10 @@ function describeWizard(payload){
  const list=document.createElement('dl');
  for(const [label,value] of fields){const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=value;list.append(term,description);}
  review.append(list,p);
+ if(device.mode==='automatic'){
+  const slot=isFan?4+Number(id.slice(-1)):Number(device.id.slice(3))-1;
+  automationPreviewPanel(review,slot,device,profile,payload);
+ }
 }
 function advanceWizard(delta){
  if(!wizard||busy||pendingEquipment||equipmentSaving||(delta>0&&el('wizardNext').disabled))return;
@@ -1570,16 +1574,23 @@ function loopStagePeaks(timing){
 function unitLabel(unit){return unit==='C'?'°C':unit==='pp'?'Prozentpunkte':unit;}
 function measure(value,unit=''){return value===null||value===undefined?'Kein gültiger Messwert':Number(value).toLocaleString('de-DE',{maximumFractionDigits:2})+(unit?' '+unitLabel(unit):'');}
 function demandText(value,e,p){if(value===null||value===undefined)return 'Nicht ausgewertet';return p?.timed?(value?'Begrenzter Impuls':'Kein Impuls'):['pwm','0_10v'].includes(p?.connection)?value+' %':value?'Ein':'Aus';}
-function automationPreviewPanel(parent,slot,device,profile){
+function automationPreviewPanel(parent,slot,device,profile,configuration){
  const result=document.createElement('p');
  result.className='sub';
  result.setAttribute('role','status');
- const run=button(parent,'Gespeicherte Regeln simulieren',async()=>{
+ const run=button(parent,configuration?'Entwurf simulieren':'Gespeicherte Regeln simulieren',async()=>{
   const before=state;
   run.disabled=true;
   result.textContent='Vorschau wird berechnet …';
   try{
-   const {response,data}=await apiRequest('/api/v1/automation/preview?slot='+slot,{cache:'no-store'});
+   const path='/api/v1/automation/preview';
+   const {response,data}=await (configuration
+    ?apiRequest(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slot,configuration})})
+    :apiRequest(path+'?slot='+slot,{cache:'no-store'}));
+   if(!response.ok&&configuration&&response.status===400&&typeof data.message==='string'){
+    result.textContent='Entwurf konnte nicht simuliert werden. '+data.message;
+    return;
+   }
    if(!response.ok||data.simulation!==true||data.slot!==slot||!Number.isFinite(data.automation_status?.demand_percent)){
     throw Error('Preview unavailable');
    }

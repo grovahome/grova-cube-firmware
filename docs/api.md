@@ -43,7 +43,7 @@ automatic equipment return 404. The response is not cached.
 `expected_revision`). It validates the full draft through the normal
 configuration validator and simulates the selected draft rule with fresh
 rule state and current cached readings. The first evaluation may report a
-pending delay. This request does not release Pause, store settings, or
+pending delay. Select **Entwurf simulieren** in the last step of the device wizard to use it before saving. This request does not release Pause, store settings, or
 command outputs. Invalid or stale drafts return 400; oversized bodies
 return 413. The setup network is denied.
 

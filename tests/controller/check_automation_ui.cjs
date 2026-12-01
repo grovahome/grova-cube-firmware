@@ -6,6 +6,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[];
  d.virtual_sensors={settings_ok:true,capacity:8,revision:0,items:[]};
  let nextVirtualId=1;
+ const previews=[];
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
@@ -14,6 +15,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
+   if(req.url().endsWith('/api/v1/automation/preview')){
+    assert.equal(req.method(),'POST');
+    const draft=req.postDataJSON();
+    previews.push(draft);
+    return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
+     automation_status:{reason:'TARGET_CONTROL',demand_percent:42,winning_rule:0}}});
+   }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
     if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;
@@ -149,6 +157,21 @@ const {chromium}=require(args['--playwright']||'playwright');
   await rules.nth(1).getByRole('button',{name:'Höher priorisieren',exact:true}).click();assert.equal(await rules.nth(0).locator('.rule-target').inputValue(),'65');
   let before=packets.length;await rules.nth(0).locator('.rule-min').fill('80');await save();assert.equal(packets.length,before);assert((await page.locator('#message').innerText()).includes('Minimum'));await rules.nth(0).locator('.rule-min').fill('');
   await page.locator('#port_FAN1_fallback').fill('35');await save();assert.equal(d.fan_ports[0].fan_role,'exhaust');assert.equal(d.fan_ports[0].automation.rules[0].source,'SHT4x@ch1/0x44');assert.equal(d.fan_ports[0].automation.rules[0].above_percent,70);assert.equal(d.fan_ports[0].automation.fallback_percent,35);
+  const writesBeforePreview=packets.length;
+  await page.evaluate(()=>startWizard('FAN1'));
+  await page.locator('#wizardNext').click();
+  await page.locator('#wizardNext').click();
+  await rules.nth(1).locator('.rule-target').fill('25');
+  await page.locator('#wizardNext').click();
+  await page.locator('#wizardReview').getByRole('button',{name:'Entwurf simulieren'}).click({timeout:5000});
+  const previewResult=page.locator('#wizardReview [role=status]');
+  await page.waitForFunction(()=>document.querySelector('#wizardReview [role=status]')?.textContent.includes('42 %'));
+  assert.match(await previewResult.innerText(),/42 %.*Priorität 1/);
+  assert.equal(previews.at(-1).slot,5);
+  assert.equal(previews.at(-1).configuration.fan_ports[0].automation.rules[1].target,25);
+  assert.equal(d.fan_ports[0].automation.rules[1].target,24);
+  assert.equal(packets.length,writesBeforePreview);
+  await page.locator('#wizardCancel').click();
   await page.reload();await idle();await manage('FAN1');assert.equal(await rules.nth(1).locator('.rule-target').inputValue(),'24');assert.equal(await page.locator('#port_FAN1_role').inputValue(),'exhaust');
   d.devices=[];await page.evaluate(()=>refresh());assert.equal(await rules.nth(1).locator('.rule-target').inputValue(),'24');assert((await rules.nth(0).locator('.rule-source option:checked').innerText()).includes('Nicht verbunden'));await save();assert.equal(d.fan_ports[0].automation.rules.length,2);
   d.devices=[{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]}];await page.evaluate(()=>refresh());assert(!(await rules.nth(0).locator('.rule-source option:checked').innerText()).includes('Nicht verbunden'));assert.equal(await rules.nth(0).locator('.rule-target').inputValue(),'65');
