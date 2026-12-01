@@ -18,6 +18,7 @@ void ledcWrite(int, int);
 void neopixelWrite(int, int, int, int);
 
 struct TestESP {
+  uint32_t psramBytes = 8388608;
   uint64_t getEfuseMac() {
     return 0x123456;
   }
@@ -25,7 +26,16 @@ struct TestESP {
     return 16777216;
   }
   uint32_t getPsramSize() {
-    return 8388608;
+    return psramBytes;
+  }
+  uint32_t getFreePsram() {
+    return psramBytes ? 6291456 : 0;
+  }
+  uint32_t getMinFreePsram() {
+    return psramBytes ? 5242880 : 0;
+  }
+  uint32_t getMaxAllocPsram() {
+    return psramBytes ? 4194304 : 0;
   }
   uint32_t getFreeHeap() {
     return 200000;

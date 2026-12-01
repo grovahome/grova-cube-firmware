@@ -3044,6 +3044,14 @@ int main(int argc, char** argv) {
       assert(!f["enabled"].as<bool>());
     }
     if (!strcmp(argv[1], "--blank")) {
+      assert(j["psram_bytes"] == 8388608 && j["free_psram"] == 6291456);
+      assert(j["minimum_free_psram"] == 5242880 && j["largest_free_psram_block"] == 4194304);
+      ESP.psramBytes = 0;
+      const auto noPsram = statusJson();
+      assert(noPsram["psram_bytes"] == 0);
+      assert(noPsram["free_psram"].isUnbound() && noPsram["minimum_free_psram"].isUnbound() &&
+             noPsram["largest_free_psram_block"].isUnbound());
+      ESP.psramBytes = 8388608;
       std::cout << founderApp::status().c_str() << "\n";
       return 0;
     }

@@ -791,6 +791,12 @@ The volatile event log includes the same code on the `BOOT` entry.
 `largest_free_heap_block` reports the largest contiguous free internal heap block
 in bytes. The System view also displays this value and the controller uptime.
 
+When PSRAM is initialized, `free_psram`, `minimum_free_psram` and
+`largest_free_psram_block` report current free bytes, the low-water mark
+since boot and the largest contiguous free block. The fields are omitted
+when `psram_bytes` is zero. The System view and diagnostics download include
+the measurements when available.
+
 The System view can download `grova-diagnose.json` from the current status
 snapshot. The file uses the `grova-diagnostics` format (version 1) and contains
 selected firmware and hardware metadata, health indicators, memory counters

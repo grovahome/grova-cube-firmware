@@ -261,7 +261,13 @@ String status() {
   j["largest_free_heap_block"] = ESP.getMaxAllocHeap();
 #endif
   j["flash_bytes"] = ESP.getFlashChipSize();
-  j["psram_bytes"] = ESP.getPsramSize();
+  const uint32_t psramBytes = ESP.getPsramSize();
+  j["psram_bytes"] = psramBytes;
+  if (psramBytes) {
+    j["free_psram"] = ESP.getFreePsram();
+    j["minimum_free_psram"] = ESP.getMinFreePsram();
+    j["largest_free_psram_block"] = ESP.getMaxAllocPsram();
+  }
   bool settingsOk = allSettingsReady();
   j["warning"] = resumeFailed               ? "RESUME_FAILED"
                  : !settingsOk              ? "SETTINGS"

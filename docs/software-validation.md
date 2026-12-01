@@ -1,5 +1,17 @@
 # Software validation
 
+## PSRAM diagnostics
+
+Founder host status tests verified configured total, current free, minimum
+free and largest-block PSRAM values. With simulated PSRAM absent, the status
+reported zero total and omitted the three counters. The browser showed
+the counters in KiB, preserved a zero low-water value, and exported the raw
+byte counts. Absent counters were omitted from the System view and export.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,378,953
+bytes of flash). Founder host tests, embedded JavaScript syntax and all ten
+browser suites passed. No OTA or board measurements.
+
 ## Profile candidate response budget
 
 With 48 simulated temperature sources across eight mux channels, a profile
