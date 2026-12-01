@@ -22,10 +22,13 @@ struct ConditionTime {
   int weekday;
   unsigned date;
 };
+struct ConditionTrace {
+  ConditionResult results[Condition::MaxNodes];
+};
 ConditionResult evaluateCondition(const Condition& condition, const Config& config,
-                                  const Decision& decision, ConditionTime local = {});
+                                  const Decision& decision, ConditionTime local = {}, ConditionTrace* trace = nullptr);
 ConditionTime conditionTimeAt(uint32_t epoch);
 const char* conditionLabel(ConditionResult result);
-void applyConfiguredCondition(const Config& config, Decision& decision, ConditionTime local = {});
+void applyConfiguredCondition(const Config& config, Decision& decision, ConditionTime local = {}, ConditionTrace* trace = nullptr);
 const char* previewCondition(JsonObjectConst expression, const Config& config, const Decision& decision);
 }  // namespace founderAutomation

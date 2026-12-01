@@ -73,7 +73,11 @@ unit which is added to the right reading. Two valid samples more than
 two seconds apart yield unknown.
 
 The response reports `condition.result` and `gated_demand_percent` (zero
-when false and null when unknown). It also returns the validated tree as `condition.expression` in the same input format. The preview expression is ephemeral. Use **Zusätzliche Bedingungen**
+when false and null when unknown). It also returns the validated tree as `condition.expression` in the same input format. The preview expression is ephemeral. The response supplies individual
+verdicts in `condition.nodes` (or `configured_condition_nodes` for
+a stored expression) in tree preorder so the wizard can annotate each
+operator. Every child is included, even when another child determines
+the result of its group. Use **Zusätzliche Bedingungen**
 in the wizard review to build and test groups visually. The wizard combines
 two operands per AND or OR group; nest groups for additional conditions.
 The expression applies to current, simulated or historical inputs.

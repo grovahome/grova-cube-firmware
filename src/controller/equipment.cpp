@@ -825,7 +825,8 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
   };
   auto decision = founderAutomation::evaluate(config, simulationState, millis(), analog, read);
   const auto localTime = founderAutomation::conditionTimeAt(getEpochSeconds());
-  founderAutomation::applyConfiguredCondition(config, decision, localTime);
+  founderAutomation::ConditionTrace configuredTrace;
+  founderAutomation::applyConfiguredCondition(config, decision, localTime, &configuredTrace);
   JsonDocument document;
   auto row = document.to<JsonObject>();
   document["slot"] = slot;
@@ -836,6 +837,12 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
   for (const auto value : inputs) {
     if (!value.isNull()) document["has_test_readings"] = true;
   }
+  if (config.condition.count) {
+    auto results = row["configured_condition_nodes"].to<JsonArray>();
+    for (unsigned n = 0; n < config.condition.count; ++n) {
+      results.add(founderAutomation::conditionLabel(configuredTrace.results[n]));
+    }
+  }
   if (!expression.isNull()) {
     founderAutomation::Condition compiled;
     if (!founderAutomation::parseCondition(expression, config, compiled)) {
@@ -843,7 +850,10 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
       return 400;
     }
     auto condition = row["condition"].to<JsonObject>();
-    const auto truth = founderAutomation::evaluateCondition(compiled, config, decision, localTime);
+    founderAutomation::ConditionTrace trace;
+    const auto truth = founderAutomation::evaluateCondition(compiled, config, decision, localTime, &trace);
+    auto results = condition["nodes"].to<JsonArray>();
+    for (unsigned n = 0; n < compiled.count; ++n) results.add(founderAutomation::conditionLabel(trace.results[n]));
     condition["result"] = founderAutomation::conditionLabel(truth);
     founderAutomation::appendCondition(condition["expression"].to<JsonObject>(), compiled);
     if (truth == founderAutomation::ConditionResult::Unknown) condition["gated_demand_percent"] = nullptr;

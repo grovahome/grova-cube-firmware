@@ -1618,7 +1618,10 @@ function simulationConditionEditor(parent,rules,clear,initial){
   const box=document.createElement('fieldset'),legend=document.createElement('legend'),args=document.createElement('div');
   legend.textContent=caption;
   box.className='simulation-condition';
-  box.append(legend);
+  const verdict=document.createElement('p');
+  verdict.className='sub condition-verdict';
+  verdict.hidden=true;
+  box.append(legend,verdict);
   parent.append(box);
   const operator=selectField(box,'','Operator',depth<4?[...leaves,...groups]:leaves,saved.op||'above_target');
   operator.className='simulation-condition-op';
@@ -1738,7 +1741,16 @@ function simulationConditionEditor(parent,rules,clear,initial){
    (node.offset?' '+(node.offset>0?'+':'−')+' '+measure(Math.abs(node.offset)):'');
   return node.value===undefined?label:label+' '+measure(node.value);
  }
+ function showVerdicts(values=[]){
+  const labels={TRUE:'Erfüllt',FALSE:'Nicht erfüllt',UNKNOWN:'Unbekannt'};
+  tree.querySelectorAll('.condition-verdict').forEach((node,index)=>{
+   const label=labels[values[index]];
+   node.hidden=!label;
+   node.textContent=label||'';
+  });
+ }
  function changed(){
+  showVerdicts();
   tree.hidden=description.hidden=enabled.value==='off';
   if(!description.hidden){
    try{description.textContent='Bedingung: '+describe(read());}
@@ -1749,7 +1761,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
  enabled.onchange=changed;
  tree.addEventListener('input',changed);
  changed();
- return {panel,mode:()=>enabled.value,read};
+ return {panel,mode:()=>enabled.value,read,showVerdicts};
 }
 function automationPreviewPanel(parent,slot,device,profile,configuration){
  const result=document.createElement('p');
@@ -1775,12 +1787,13 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    if(inputs.has(key))continue;
    const label=labels.get(key)||(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source);
    const input=numberField(details,'draftReading'+inputs.size,label,'',-1e9,1e9,'any');
-   input.addEventListener('input',()=>{result.textContent='';});
+   input.addEventListener('input',()=>{result.textContent='';condition?.showVerdicts();});
    inputs.set(key,input);
   }
   parent.append(details);
   mode.onchange=()=>{
    details.hidden=Number(mode.value)>0;
+   condition?.showVerdicts();
    result.textContent='';
    replay.replaceChildren();
   };
@@ -1813,6 +1826,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    return;
   }
   replay.replaceChildren();
+  condition?.showVerdicts();
   if(mode)mode.disabled=true;
   if(condition)condition.panel.inert=true;
   run.disabled=true;
@@ -1854,6 +1868,8 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
     (data.has_test_readings?'. Vorschau mit Testmesswerten.':'. Vorschau anhand aktueller Messwerte.')+
     ' Ausgänge bleiben unverändert.';
    const labels={TRUE:'erfüllt',FALSE:'nicht erfüllt',UNKNOWN:'unbekannt'};
+   const nodeResults=draft.condition?data.condition?.nodes:data.configured_condition_nodes;
+   if(Array.isArray(nodeResults))condition?.showVerdicts(nodeResults);
    if(labels[status.condition_result])result.textContent+=' Bedingung '+(configuration?'im Entwurf':'der Automatik')+': '+labels[status.condition_result]+'.';
    if(draft.condition){
     const group=data.condition;

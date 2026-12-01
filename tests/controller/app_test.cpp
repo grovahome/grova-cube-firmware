@@ -1867,6 +1867,9 @@ int main(int argc, char** argv) {
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["condition"]["result"].as<std::string>() == "TRUE");
     assert(simulated["condition"]["gated_demand_percent"].as<unsigned>() == 100);
+    const auto verdicts = simulated["condition"]["nodes"].as<JsonArrayConst>();
+    assert(verdicts.size() == 4);
+    assert(verdicts[0].as<std::string>() == "TRUE" && verdicts[3].as<std::string>() == "FALSE");
     const auto canonical = simulated["condition"]["expression"].as<JsonObjectConst>();
     assert(canonical["op"].as<std::string>() == "and");
     assert(canonical["args"][1]["args"][0]["op"].as<std::string>() == "below_target");
@@ -1877,6 +1880,8 @@ int main(int argc, char** argv) {
     assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 200);
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["condition"]["result"].as<std::string>() == "FALSE");
+    const auto falseVerdicts = simulated["condition"]["nodes"].as<JsonArrayConst>();
+    assert(falseVerdicts[1].as<std::string>() == "FALSE" && falseVerdicts[3].as<std::string>() == "TRUE");
     draft["condition"]["args"][0]["rule"] = 6;
     draftBody = "";
     serializeJson(draft, draftBody);

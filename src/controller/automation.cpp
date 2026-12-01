@@ -422,20 +422,27 @@ double comparisonTolerance(double left, double right) {
 }
 
 Result evaluateNode(const Condition& condition, unsigned index, const Config& config,
-                    const Decision& decision, ConditionTime local) {
+                    const Decision& decision, ConditionTime local, ConditionTrace* trace);
+
+Result evaluateNodeValue(const Condition& condition, unsigned index, const Config& config,
+                         const Decision& decision, ConditionTime local, ConditionTrace* trace) {
   const auto& node = condition.nodes[index];
   if (node.op == Op::Not) {
-    const Result child = evaluateNode(condition, index + 1, config, decision, local);
+    const Result child = evaluateNode(condition, index + 1, config, decision, local, trace);
     return child == Result::Unknown ? child : truth(child == Result::False);
   }
   if (node.op == Op::And || node.op == Op::Or) {
     const bool all = node.op == Op::And;
-    bool unknown = false;
+    bool unknown = false, decisive = false;
     for (unsigned i = index + 1; i < node.end; i = condition.nodes[i].end) {
-      const Result child = evaluateNode(condition, i, config, decision, local);
-      if (child == (all ? Result::False : Result::True)) return child;
+      const Result child = evaluateNode(condition, i, config, decision, local, trace);
+      if (child == truth(!all)) {
+        if (!trace) return child;
+        decisive = true;
+      }
       unknown |= child == Result::Unknown;
     }
+    if (decisive) return truth(!all);
     return unknown ? Result::Unknown : truth(all);
   }
 
@@ -486,6 +493,13 @@ Result evaluateNode(const Condition& condition, unsigned index, const Config& co
     default: return Result::Unknown;
   }
 }
+
+Result evaluateNode(const Condition& condition, unsigned index, const Config& config,
+                    const Decision& decision, ConditionTime local, ConditionTrace* trace) {
+  const auto result = evaluateNodeValue(condition, index, config, decision, local, trace);
+  if (trace) trace->results[index] = result;
+  return result;
+}
 }  // namespace
 
 bool parseCondition(JsonObjectConst expression, const Config& config, Condition& condition) {
@@ -500,8 +514,8 @@ void appendCondition(JsonObject expression, const Condition& condition) {
 }
 
 ConditionResult evaluateCondition(const Condition& condition, const Config& config,
-                                  const Decision& decision, ConditionTime local) {
-  return condition.count ? evaluateNode(condition, 0, config, decision, local) : ConditionResult::Unknown;
+                                  const Decision& decision, ConditionTime local, ConditionTrace* trace) {
+  return condition.count ? evaluateNode(condition, 0, config, decision, local, trace) : ConditionResult::Unknown;
 }
 
 ConditionTime conditionTimeAt(uint32_t epoch) {
@@ -525,10 +539,10 @@ const char* conditionLabel(ConditionResult result) {
   }
 }
 
-void applyConfiguredCondition(const Config& config, Decision& decision, ConditionTime local) {
+void applyConfiguredCondition(const Config& config, Decision& decision, ConditionTime local, ConditionTrace* trace) {
   if (!config.condition.count) return;
   decision.conditionEvaluated = true;
-  decision.conditionResult = evaluateCondition(config.condition, config, decision, local);
+  decision.conditionResult = evaluateCondition(config.condition, config, decision, local, trace);
   if (decision.conditionResult == ConditionResult::True || decision.missingMask ||
       (decision.winner >= 0 && decision.rules[decision.winner].action >= 0)) return;
   decision.percent = 0;

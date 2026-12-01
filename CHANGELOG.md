@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show individual condition results in automation previews.
+
 - Explain nested device conditions in plain language in the wizard.
 
 - Combine sensor rules and daily windows with inclusive local date ranges.
