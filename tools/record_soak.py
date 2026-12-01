@@ -30,6 +30,7 @@ def summarize(path):
     psram_low_water = numeric_values("minimum_free_psram")
     psram_blocks = numeric_values("largest_free_psram_block")
     sensors = numeric_values("valid_sensor_count")
+    mqtt_connect_peaks = numeric_values("mqtt_max_connect_ms")
     loop_peak = max(
         (row["loop_timing"] for row in samples if row.get("loop_timing")),
         key=lambda item: item.get("max_us", 0), default=None,
@@ -75,6 +76,7 @@ def summarize(path):
         "valid_sensors_min": min(sensors, default=None),
         "loop_peak": loop_peak,
         "max_stage_us": stage_peaks,
+        "mqtt_connect_peak_since_boot_ms": max(mqtt_connect_peaks, default=None),
     }
 
 
@@ -178,6 +180,9 @@ def main():
                 if status["healthy"] is not True:
                     failures += 1
                 samples += 1
+                mqtt_status = status.get("mqtt")
+                if not isinstance(mqtt_status, dict):
+                    mqtt_status = {}
                 record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime,
                        equipment_revision=equipment_revision,
                        firmware_elf_sha256=elf_sha256,
@@ -190,6 +195,8 @@ def main():
                        minimum_free_psram=status.get("minimum_free_psram"),
                        largest_free_psram_block=status.get("largest_free_psram_block"),
                        loop_timing=status.get("loop_timing"),
+                       mqtt_last_connect_ms=mqtt_status.get("last_connect_ms"),
+                       mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),
                        valid_sensor_count=sum(any(signal["valid"] for signal in device["signals"])
                                               for device in status["devices"]))
             except (URLError, TimeoutError, ValueError, KeyError, TypeError) as error:

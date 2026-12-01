@@ -1,5 +1,15 @@
 # Software validation
 
+## MQTT connection timing in bench reports
+
+The offline fixture supplied populated, zero and absent MQTT timings.
+The recorder kept the latest and maximum fields in the sample and
+retained 125 ms as the largest reported boot-to-date maximum. Older logs
+without the fields returned a null aggregate.
+
+All nine recorder tests passed on Python 3.11 and 3.14. This recorder
+change used no firmware build, OTA or broker measurements.
+
 ## MQTT connection attempt timing
 
 The Founder host adapter advanced its clock by 17 ms for a successful
@@ -529,6 +539,9 @@ A controller identity/version change or a released Pause aborts the run.
 When the status supplies `firmware_elf_sha256`, the recorder saves the
 fingerprint and requires it to remain stable. Firmware without the field
 can still be recorded using the required version label.
+Available MQTT timing samples retain the last connection attempt and the
+maximum since controller boot. The report summarizes that maximum as
+`mqtt_connect_peak_since_boot_ms`.
 The equipment revision must be a stable unsigned 32-bit integer throughout
 the run. The report includes the revision of the sampled configuration.
 All five auxiliary outputs and both PWM fans must report numeric zero for
