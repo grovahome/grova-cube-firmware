@@ -13,6 +13,20 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Curve and demand policy checkpoint
+
+Built and installed `founder-dev.20261201.82` via ArduinoOTA.
+Application SHA-256:
+`db1812b8fda443e767d39097eebc0d62a43d8d1f6c908f22c7b7c42ba1a2a427`.
+On the paused bench core, a 390 px touch-enabled wizard preview converted
+an entered 25 °C test sample to 50% using the configured curve. The
+preview API combined three rules to 100%, 25%, and 50% under the highest,
+lowest, and first-active policies respectively. An explicit upper limit
+action requested 15% under all three. Only the preview endpoint accepted
+POST during the browser check. Equipment revision 16, Pause, unassigned
+devices and zero reported output setpoints were verified. Electrical
+output and the physical rate of change remain unmeasured.
+
 ## Calendar automation conditions checkpoint
 
 Built and installed `founder-dev.20261201.81` via ArduinoOTA.
