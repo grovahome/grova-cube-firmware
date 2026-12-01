@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report invalid portable automation when first opening a profile for role selection.
+
 - Reject unsupported profile fields and invalid role labels before showing binding candidates.
 
 - Check required profile text fields and the optional firmware requirement before showing a profile preview.

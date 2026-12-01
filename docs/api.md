@@ -166,8 +166,9 @@ detected sensor sources (with quality) and existing equipment slots by
 declared capability. The
 response contains `equipment_revision` and `missing_required_candidates`.
 An empty candidate list for an optional role does not set that flag.
-The request does not bind roles, validate automation for the selected
-hardware, apply settings, or change operating state. The setup network
+The binding preview also checks portable rule ranges, references and
+pulse settings. Local equipment validation occurs in the import preview
+after binding. Both endpoints are read-only. The setup network
 cannot invoke it. Validate the full package with the host profile validator.
 
 ### Profile import preview

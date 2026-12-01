@@ -2235,9 +2235,7 @@ int main(int argc, char** argv) {
         saved.set(object[field.first].as<JsonVariantConst>());
         assert(!deserializeJson(invalid, field.second));
         object[field.first].set(invalid.as<JsonVariantConst>());
-        assert(previewProfile() == 400);
-        assert(!deserializeJson(simulated, preview.c_str()));
-        assert(simulated["configuration"].isUnbound());
+        checkProfilePreviews(400);
         if (saved.isNull()) object.remove(field.first);
         else object[field.first].set(saved.as<JsonVariantConst>());
       }
@@ -2264,6 +2262,13 @@ int main(int argc, char** argv) {
     rejectFields(optional, {{"fallback_percent", "50"}});
     optional["fallback_percent"] = 100;
     assert(previewProfile() == 200);
+    auto fanRule = portable["automation"]["fan"]["rules"][0].as<JsonObject>();
+    fanRule["sensor_role"] = "moisture";
+    String package;
+    serializeJson(portable, package);
+    assert(founderProfile::previewBindings(package, bindings) == 200);
+    assert(previewProfile() == 400);
+    fanRule["sensor_role"] = "air";
     String afterImport;
     assert(founderEquipment::backup(afterImport));
     assert(afterImport == beforeImport.c_str());

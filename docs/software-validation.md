@@ -1,5 +1,18 @@
 # Software validation
 
+## Portable automation in both previews
+
+Founder host tests exercised invalid portable options and rules through
+both preview entry points. A rule referring to a declared optional sensor
+was accepted by the binding preview. The import preview rejected it
+for a mapped device until that sensor had a local assignment. Valid
+unmapped optional entries could still be skipped and equipment backup,
+revision and Pause remained unchanged.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,376,037
+bytes of flash). Profile format, example validation, embedded JavaScript
+syntax and the simulated backup and paused import flow passed. No OTA.
+
 ## Portable profile envelope and role labels
 
 Founder host tests passed for both previews. Unknown top-level fields and

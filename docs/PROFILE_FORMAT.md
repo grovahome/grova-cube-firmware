@@ -63,6 +63,8 @@ Both previews reject unknown top-level fields and require an automation
 object with up to seven entries. Role labels contain 1 to 80 Unicode
 code points. Role identifiers, quantities and capabilities match the
 schema values in full.
+Both previews also validate portable rule structure, declared role
+references, value ranges and pulse settings before returning candidates.
 The [import preview API](api.md#profile-import-preview) can resolve submitted
 bindings to a device configuration and validate that candidate without
 applying it. It checks the portable rules and capability-specific fallback
