@@ -32,6 +32,7 @@ class ProfileRequestReader {
     if (current_ == end_) return -1;
     const char byte = *current_;
     if (inString_) {
+      if (static_cast<uint8_t>(byte) < 0x20) return -1;
       if (escaped_) escaped_ = false;
       else if (byte == '\\') escaped_ = true;
       else if (byte == '"') {

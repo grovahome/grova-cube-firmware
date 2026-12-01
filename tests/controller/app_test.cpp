@@ -2129,18 +2129,29 @@ int main(int argc, char** argv) {
     assert(profilePosition != std::string::npos);
     nestedDuplicate.replace(profilePosition, encodedProfile.length(), duplicateRule);
     assert(founderProfile::previewImport(nestedDuplicate.c_str(), preview) == 400);
+    const auto verbatimRequest = [](const std::string& bytes) {
+      String body;
+      body.reserve(bytes.size());
+      for (const char byte : bytes) body += byte;
+      return body;
+    };
+    const auto checkEncodedProfile = [&](const std::string& rawProfile, int expected) {
+      auto rawImport = importBody;
+      rawImport.replace(profilePosition, encodedProfile.length(), rawProfile);
+      assert(founderProfile::previewBindings(verbatimRequest(rawProfile), bindings) == expected);
+      assert(founderProfile::previewImport(verbatimRequest(rawImport), preview) == expected);
+      if (expected == 400) {
+        assert(!deserializeJson(simulated, preview.c_str()));
+        assert(simulated["configuration"].isUnbound());
+      }
+    };
     for (const auto& [token, replacement] : std::initializer_list<std::pair<std::string, const char*>>{
              {"\"id\"", "'id'"}, {"\"id\"", "id "}, {"\"test-fan\"", "'test-fan'"}}) {
       std::string nonJsonProfile = encodedProfile.c_str();
       const auto position = nonJsonProfile.find(token);
       assert(position != std::string::npos);
       nonJsonProfile.replace(position, token.size(), replacement);
-      auto nonJsonImport = importBody;
-      nonJsonImport.replace(profilePosition, encodedProfile.length(), nonJsonProfile);
-      assert(founderProfile::previewBindings(nonJsonProfile.c_str(), bindings) == 400);
-      assert(founderProfile::previewImport(nonJsonImport.c_str(), preview) == 400);
-      assert(!deserializeJson(simulated, preview.c_str()));
-      assert(simulated["configuration"].isUnbound());
+      checkEncodedProfile(nonJsonProfile, 400);
     }
     auto nonJsonWrapper = importBody;
     const auto wrapperKey = nonJsonWrapper.find("\"device_bindings\"");
@@ -2151,10 +2162,23 @@ int main(int argc, char** argv) {
     const auto idSeparator = spacedKeyProfile.find("\"id\":");
     assert(idSeparator != std::string::npos);
     spacedKeyProfile.insert(idSeparator + sizeof("\"id\"") - 1, " \t\r\n");
-    auto spacedKeyImport = importBody;
-    spacedKeyImport.replace(profilePosition, encodedProfile.length(), spacedKeyProfile);
-    assert(founderProfile::previewBindings(spacedKeyProfile.c_str(), bindings) == 200);
-    assert(founderProfile::previewImport(spacedKeyImport.c_str(), preview) == 200);
+    checkEncodedProfile(spacedKeyProfile, 200);
+    const std::string descriptionProfile = encodedProfile.c_str();
+    const auto descriptionStart = descriptionProfile.find("\"Test ventilation rule.\"");
+    assert(descriptionStart != std::string::npos);
+    constexpr char Hex[] = "0123456789abcdef";
+    for (unsigned code = 0; code < 0x20; ++code) {
+      auto rawControl = descriptionProfile;
+      rawControl.insert(descriptionStart + 1, 1, static_cast<char>(code));
+      checkEncodedProfile(rawControl, 400);
+      auto escapedControl = descriptionProfile;
+      const char escape[] = {'\\', 'u', '0', '0', Hex[code >> 4], Hex[code & 15]};
+      escapedControl.insert(descriptionStart + 1, escape, sizeof(escape));
+      checkEncodedProfile(escapedControl, 200);
+    }
+    auto escapedControls = descriptionProfile;
+    escapedControls.insert(descriptionStart + 1, R"(\b\f\n\r\t)");
+    checkEncodedProfile(escapedControls, 200);
     portable["description"] = "Keep \"fan's notes: one\" in the path C:\\profiles.";
     checkProfilePreviews(200);
     portable["description"] = "Test ventilation rule.";

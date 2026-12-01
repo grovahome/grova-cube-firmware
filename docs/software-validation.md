@@ -1,5 +1,17 @@
 # Software validation
 
+## Control characters in profile JSON strings
+
+Both preview endpoints returned 400 for each literal byte U+0000–U+001F in
+a valid profile description. All 32 escaped Unicode forms passed, along
+with the five named control escapes. The import preview returned no draft
+for the invalid requests. The test preserved embedded NUL bytes in the
+request and reproduced a failure before the reader check was added.
+
+Founder host tests, all ten browser suites, the example validator and five
+profile format tests passed. The `grova_founder_s3` build passed (124,584
+bytes of RAM and 1,377,213 bytes of flash). No OTA.
+
 ## JSON quoting in profile previews
 
 The new Founder host case reproduced acceptance of a single-quoted key

@@ -69,7 +69,8 @@ The binding preview accepts up to 12 KiB and five JSON object or array
 levels. The import request allows up to 14 KiB and one additional wrapper
 level for the four documented request fields.
 Each preview accepts a single JSON object followed by optional JSON whitespace.
-Object keys and string values must use double quotes.
+Object keys and string values must use double quotes. Control characters
+U+0000–U+001F inside strings must be escaped.
 Duplicate keys are rejected throughout the request, including inside rules and mappings.
 The nested profile in an import request must also fit the 12 KiB limit
 when measured in its compact JSON representation.
