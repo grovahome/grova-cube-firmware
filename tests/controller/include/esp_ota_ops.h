@@ -1,13 +1,21 @@
 #pragma once
 
-#include <cstddef>
-#include <cstring>
+#include <cstdint>
 
+struct esp_app_desc_t {
+  uint8_t app_elf_sha256[32];
+};
+
+inline constexpr esp_app_desc_t fakeAppDescription{{
+    0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+    0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
+    0xf0, 0xe1, 0xd2, 0xc3, 0xb4, 0xa5, 0x96, 0x87,
+    0x78, 0x69, 0x5a, 0x4b, 0x3c, 0x2d, 0x1e, 0x0f,
+}};
 inline constexpr char fakeElfSha256[] =
-    "1212121212121212121212121212121212121212121212121212121212121212";
+    "00112233445566778899aabbccddeefff0e1d2c3b4a5968778695a4b3c2d1e0f";
+inline const esp_app_desc_t* appDescription = &fakeAppDescription;
 
-inline int esp_ota_get_app_elf_sha256(char* destination, std::size_t size) {
-  if (size < sizeof(fakeElfSha256)) return 0;
-  std::memcpy(destination, fakeElfSha256, sizeof(fakeElfSha256));
-  return sizeof(fakeElfSha256);
+inline const esp_app_desc_t* esp_ota_get_app_description() {
+  return appDescription;
 }

@@ -3105,6 +3105,9 @@ int main(int argc, char** argv) {
     }
     if (!strcmp(argv[1], "--blank")) {
       assert(j["firmware_elf_sha256"] == fakeElfSha256);
+      appDescription = nullptr;
+      assert(statusJson()["firmware_elf_sha256"].isUnbound());
+      appDescription = &fakeAppDescription;
       assert(j["minimum_free_loop_stack"] == 4096);
       fakeStackHighWaterMark = 0;
       assert(statusJson()["minimum_free_loop_stack"] == 0);

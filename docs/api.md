@@ -790,7 +790,9 @@ Example ACK:
 ## Reset and memory diagnostics
 
 `firmware_elf_sha256` identifies the running application's ELF file using
-the 64 hexadecimal digits embedded in its ESP32 application image.
+the 32-byte ELF digest in the running ESP32 application descriptor, encoded
+as 64 lowercase hexadecimal digits. The field is omitted when the descriptor
+is unavailable.
 The System view and diagnostics download include the full fingerprint when
 the status supplies a valid value.
 

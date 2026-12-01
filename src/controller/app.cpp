@@ -246,8 +246,15 @@ String status() {
   j["firmware_build_env"] = GROVA_BUILD_ENV;
   j["firmware_build_date"] = GROVA_BUILD_DATE;
   j["firmware_build_time"] = GROVA_BUILD_TIME;
-  char elfSha256[65];
-  if (esp_ota_get_app_elf_sha256(elfSha256, sizeof(elfSha256)) == sizeof(elfSha256)) {
+  if (const auto* description = esp_ota_get_app_description()) {
+    // The SDK's formatted helper may return only a prefix of this digest.
+    const auto& digest = description->app_elf_sha256;
+    constexpr char hex[] = "0123456789abcdef";
+    char elfSha256[sizeof(digest) * 2 + 1]{};
+    for (size_t index = 0; index < sizeof(digest); ++index) {
+      elfSha256[2 * index] = hex[digest[index] >> 4];
+      elfSha256[2 * index + 1] = hex[digest[index] & 0x0f];
+    }
     j["firmware_elf_sha256"] = elfSha256;
   }
   j["hardware_profile"] = GROVA_BOARD_PROFILE_ID;

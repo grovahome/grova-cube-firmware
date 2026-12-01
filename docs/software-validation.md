@@ -1,5 +1,33 @@
 # Software validation
 
+## Founder OTA fingerprint checkpoint
+
+The first application-only OTA from `founder-dev.20261201.82` to
+`founder-dev.20261201.83` succeeded. Status confirmed .83, Pause and
+equipment revision 16, but the fingerprint check failed. The linked
+ESP32 SDK formatted only 16 hexadecimal digits, so the status code
+omitted the field. The controller now encodes all 32 bytes in its
+running application's descriptor.
+
+The corrected `grova_founder_s3` build used 124,592 bytes of RAM and
+1,383,073 bytes of flash. The Founder host and OTA status suites,
+mocked diagnostics browser check and package verification passed.
+Embedded JavaScript syntax and all ten mocked browser suites passed
+on .83 before the status-only correction.
+
+Before the second OTA, `grova-core-7C4FADB7F060` reported .83,
+Founder S3, OTA readiness, Pause, revision 16 and zero duty on all
+seven outputs. After a successful ArduinoOTA transfer, a status GET
+at six seconds uptime confirmed `founder-dev.20261201.84`, health,
+OTA readiness, Pause, revision 16 and seven zero duties. The equipment
+configuration export's payload matched before and after.
+
+- Application SHA-256 `e83b4903781c903789d0a9b45a3170014d02fcddec5b62d4588d37f6d8ac5885`
+- Matching image and running ELF SHA-256 `b1d9fd840577c7c8bd08b5fd8ea4ff06fa26689807cbd7084d6c461cd51e5cfe`
+
+The test covered a successful paused update and reboot. Electrical
+output measurements, interrupted updates and rollback remain open.
+
 ## Founder OTA status check
 
 Five mocked tests passed. They cover a ready paused board, a specific ELF

@@ -1,8 +1,10 @@
 # Board bring-up and acceptance
 
-## Current checkpoint — 25 November 2026
+## Recorded checkpoints
 
-The GROVA Core runs `founder-dev.20261125.1`, verified after OTA. The GME64128-02
+The bench Core runs `founder-dev.20261201.84`. The running ELF fingerprint and equipment configuration were confirmed after OTA. See [OTA fingerprint checkpoint](software-validation.md#founder-ota-fingerprint-checkpoint).
+
+At the 25 November 2026 checkpoint, the GROVA Core ran `founder-dev.20261125.1`, verified after OTA. The GME64128-02
 OLED and rotary encoder are connected. The Core reports an active OLED I²C
 connection using the SH1107 profile with 180° rotation. Visual alignment and
 physical menu operation with this build remain to be confirmed.

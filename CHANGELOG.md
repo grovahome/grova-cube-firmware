@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report the full Founder ELF fingerprint on ESP32-S3 builds whose SDK shortens the formatted digest.
+
 - Add a read-only Founder OTA check for board identity, paused configuration and the expected firmware fingerprint.
 
 - Verify the merged Founder bootloader against the standalone image and the expected flash settings.
