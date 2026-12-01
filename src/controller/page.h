@@ -52,6 +52,7 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 #sensorList .sensor-reading{align-items:baseline;flex-wrap:wrap;gap:4px 12px}
 #sensorList .sensor-reading > :last-child{text-align:end;margin-inline-start:auto}
 #sensorList .sensor-reading a{margin-inline-start:10px}
+.dashboard-card-toggle{margin:4px 0 8px;font-size:14px}
 #sensorList .sensor-uses{margin:4px 0 10px}
 #signals .card-wide{grid-column:1/-1}
 #signals .metric{line-height:1.2;overflow-wrap:anywhere}
@@ -77,6 +78,8 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <p class="sub" id="signalConnectionNotice" role="status" hidden>Verbindung unterbrochen. Die Karten zeigen den zuletzt empfangenen Stand.</p>
 <details id="dashboardSettings" class="card" hidden>
 <summary>Messwertkarten auswählen</summary>
+<label>Messwertkarten suchen<input type="search" id="dashboardCardSearch" oninput="filterDashboardChoices()"></label>
+<p class="sub" id="dashboardCardSearchEmpty" role="status" hidden>Keine passenden Messwertkarten.</p>
 <div id="dashboardCardChoices"></div>
 <button type="button" id="resetDashboardCards" onclick="resetDashboardCards()" disabled>Standardansicht wiederherstellen</button>
 </details>
@@ -384,6 +387,20 @@ function saveDashboardCards(){
   }));
  }catch(e){/* Keep the selection for this page when browser storage is unavailable. */}
 }
+function dashboardCardToggle(parent,key,title){
+ const shown=visibleSourceCards.has(key);
+ const toggle=button(parent,shown?'Vom Dashboard entfernen':'Zum Dashboard hinzufügen',()=>{
+  if(shown)visibleSourceCards.delete(key);
+  else visibleSourceCards.add(key);
+  saveDashboardCards();
+  renderSensors(state);
+  renderNamedClimate(state.virtual_sensors);
+ });
+ toggle.className='dashboard-card-toggle';
+ toggle.dataset.cardKey=key;
+ toggle.setAttribute('aria-label',toggle.textContent+': '+title);
+ return toggle;
+}
 function resetDashboardCards(){
  visibleSourceCards.clear();
  hiddenOverviewSignals.clear();
@@ -391,7 +408,17 @@ function resetDashboardCards(){
  dashboardCardOrder=[];dashboardCardSources.clear();
  saveDashboardCards();
  renderSensors(state);
+ renderNamedClimate(state.virtual_sensors);
  el('dashboardSettings').querySelector('summary').focus();
+}
+function filterDashboardChoices(){
+ const terms=el('dashboardCardSearch').value.trim().toLocaleLowerCase('de-DE').split(/\s+/).filter(Boolean);
+ let found=false;
+ for(const item of el('dashboardCardChoices').children){
+  item.hidden=!terms.every(term=>item.dataset.searchLabel.includes(term));
+  if(!item.hidden)found=true;
+ }
+ el('dashboardCardSearchEmpty').hidden=found||!terms.length;
 }
 function renderDashboardChoices(signals,devices){
  const choices=el('dashboardCardChoices');
@@ -422,6 +449,7 @@ function renderDashboardChoices(signals,devices){
  choices.replaceChildren();
  for(const [index,id] of ids.entries()){
   const item=document.createElement('div');item.className='actions';
+  item.dataset.searchLabel=labels[index].toLocaleLowerCase('de-DE');
   const label=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';input.value=id;input.checked=visible(id);
   input.onchange=()=>{
@@ -432,6 +460,7 @@ function renderDashboardChoices(signals,devices){
    else hiddenOverviewSignals.add(id);
    saveDashboardCards();
    renderSensors(state);
+   if(available[index].exact)renderNamedClimate(state.virtual_sensors);
   };
   label.append(input,' '+labels[index]);
   item.append(label);
@@ -478,6 +507,7 @@ function renderDashboardChoices(signals,devices){
   }
   choices.append(item);
  }
+ filterDashboardChoices();
 }
 function physicalCardLabel(quantity,source){
  const match=/^([A-Za-z0-9]+)@(root0|ch[0-7])[/]0x([0-9A-F]{2})$/.exec(source);
@@ -598,6 +628,7 @@ function renderSensors(d){
  }
  const list=el('sensorList');
  const focusedSensorSeries=list.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
+ const focusedSensorCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
  let sensorFocusTarget;
  list.replaceChildren();
  const presentSources=new Set();
@@ -668,6 +699,10 @@ function renderSensors(d){
     link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
     measurement.lastElementChild.append(link);
     if(!link.hidden&&key===focusedSensorSeries)sensorFocusTarget=link;
+    if(!absent||visibleSourceCards.has(key)){
+     const toggle=dashboardCardToggle(group,key,title);
+     if(key===focusedSensorCard)sensorFocusTarget=toggle;
+    }
    }
   }
   list.append(box);
@@ -886,6 +921,8 @@ async function saveNamedClimate(remove){
 }
 function renderNamedClimate(registry){
  const panel=el('namedClimatePanel'),list=el('namedClimateList');
+ const focusedCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
+ let focusTarget;
  panel.hidden=!registry;
  if(!registry)return;
  el('namedClimateStatus').textContent=registry.settings_ok
@@ -918,9 +955,15 @@ function renderNamedClimate(registry){
   }
   if(Array.isArray(item.signals)){
    for(const signal of item.signals){
-    row(values,signalNames[signal.id]||signal.id,signal.quality==='OK'
+    const title=signalNames[signal.id]||signal.id;
+    row(values,title,signal.quality==='OK'
      ? measure(signal.value,signal.unit)
      : diagnosticLabels[signal.quality]||'Kein gültiger Messwert');
+    if(item.source){
+     const key=seriesKey({source:item.source,signal:signal.id});
+     const toggle=dashboardCardToggle(values,key,item.name+' · '+title);
+     if(key===focusedCard)focusTarget=toggle;
+    }
    }
    continue;
   }
@@ -943,6 +986,7 @@ function renderNamedClimate(registry){
   if(item.leaf_vpd)row(values,item.leaf_vpd.mode==='estimated'?'Blatt-VPD (geschätzt)':'Blatt-VPD (gemessene Blatttemperatur)',
     measure(item.leaf_vpd_kpa,'kPa'));
  }
+ focusTarget?.focus({preventScroll:true});
  if(namedClimateDraft){
   const temp=el('namedClimateTemperature'),humidity=el('namedClimateHumidity');
   climateSourceOptions(temp,'climate.temperature_c',temp.value);

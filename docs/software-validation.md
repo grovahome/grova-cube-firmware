@@ -13,6 +13,17 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Dashboard card search and sensor actions
+
+Built and installed `founder-dev.20261201.74` via ArduinoOTA.
+Application SHA-256:
+`fca9fdc541b3850ab98c48d276a214c712e3e898fa87088030283bd0f1fe5c7e`.
+All ten browser suites passed. On the healthy, paused bench controller
+at revision 14, Playwright at 390 px verified adding and removing an
+SHT4x temperature card from Sensors and finding the same card with a
+multi-term search. There were no non-GET requests or page errors.
+Virtual sensor actions and focus retention were checked in simulation.
+
 ## Additional physical-source cards
 
 Built and installed `founder-dev.20261201.73` via ArduinoOTA.

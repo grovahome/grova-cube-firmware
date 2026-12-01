@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Add or remove exact-source dashboard cards directly from physical and virtual sensor readings.
+
+- Search the dashboard card picker by measurement or source label.
+
 - Add independent dashboard cards for multiple physical sources of the same quantity.
 
 - Allow named virtual measurements to be added to the dashboard independently.
