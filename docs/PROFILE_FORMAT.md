@@ -68,6 +68,7 @@ references, value ranges and pulse settings before returning candidates.
 The binding preview accepts up to 12 KiB and five JSON object or array
 levels. The import request allows up to 14 KiB and one additional wrapper
 level for the four documented request fields.
+Each preview accepts a single JSON object followed by optional JSON whitespace.
 The [import preview API](api.md#profile-import-preview) can resolve submitted
 bindings to a device configuration and validate that candidate without
 applying it. It checks the portable rules and capability-specific fallback

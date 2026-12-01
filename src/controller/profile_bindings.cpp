@@ -19,6 +19,31 @@ constexpr const char* Quantities[] = {
     "climate.temperature_c", "climate.humidity_pct", "climate.co2_ppm", "climate.pressure_hpa",
     "light.lux", "climate.air_vpd_kpa", "climate.dew_point_c", "climate.absolute_humidity_g_m3"};
 
+class ProfileRequestReader {
+ public:
+  explicit ProfileRequestReader(const String& body)
+      : current_(body.c_str()), end_(current_ + body.length()) {}
+
+  int read() { return current_ == end_ ? -1 : static_cast<uint8_t>(*current_++); }
+
+  bool onlyWhitespaceRemains() const {
+    for (const char* byte = current_; byte != end_; ++byte) {
+      if (*byte != ' ' && *byte != '\t' && *byte != '\r' && *byte != '\n') return false;
+    }
+    return true;
+  }
+
+ private:
+  const char* current_;
+  const char* end_;
+};
+
+bool readProfileRequest(const String& body, JsonDocument& document, uint8_t depth) {
+  ProfileRequestReader reader(body);
+  return !deserializeJson(document, reader, DeserializationOption::NestingLimit(depth)) &&
+         document.is<JsonObjectConst>() && reader.onlyWhitespaceRemains();
+}
+
 int failure(String& output, int code, const char* text) {
   JsonDocument error;
   error["message"] = text;
@@ -190,7 +215,7 @@ void appendCandidates(JsonArray target, JsonArrayConst devices, const char* quan
 int previewBindings(const String& body, String& output) {
   if (body.length() > MaxProfileBytes) return failure(output, 413, "Profile exceeds size limit");
   JsonDocument profile;
-  if (deserializeJson(profile, body, DeserializationOption::NestingLimit(MaxProfileDepth)) ||
+  if (!readProfileRequest(body, profile, MaxProfileDepth) ||
       profile["format"] != "grova-application-profile" ||
       !profile["schema_version"].is<unsigned>() || profile["schema_version"].as<unsigned>() != 1 ||
       !profile["sensor_roles"].is<JsonObjectConst>() || !profile["device_roles"].is<JsonObjectConst>()) {
@@ -298,7 +323,7 @@ int previewBindings(const String& body, String& output) {
 int previewImport(const String& body, String& output) {
   if (body.length() > MaxImportBytes) return failure(output, 413, "Profile request exceeds size limit");
   JsonDocument request;
-  if (deserializeJson(request, body, DeserializationOption::NestingLimit(MaxImportDepth)) ||
+  if (!readProfileRequest(body, request, MaxImportDepth) ||
       !allowedKeys(request.as<JsonObjectConst>(), {"profile", "sensor_bindings", "device_bindings", "expected_revision"}) ||
       !request["profile"].is<JsonObjectConst>() ||
       !request["sensor_bindings"].is<JsonObjectConst>() || !request["device_bindings"].is<JsonObjectConst>() ||

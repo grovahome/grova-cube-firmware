@@ -2101,6 +2101,20 @@ int main(int argc, char** argv) {
     };
     String encodedProfile;
     serializeJson(portable, encodedProfile);
+    assert(previewProfile() == 200);
+    const std::string importBody = request.c_str();
+    for (const char* trailing : {"{}", "false", "garbage", "\v", " \t\r\n{}"}) {
+      const auto invalidProfile = std::string(encodedProfile.c_str()) + trailing;
+      const auto invalidImport = importBody + trailing;
+      assert(founderProfile::previewBindings(invalidProfile.c_str(), bindings) == 400);
+      assert(founderProfile::previewImport(invalidImport.c_str(), preview) == 400);
+      assert(!deserializeJson(simulated, preview.c_str()));
+      assert(simulated["configuration"].isUnbound());
+    }
+    const auto spacedProfile = std::string(encodedProfile.c_str()) + " \t\r\n";
+    const auto spacedImport = importBody + " \t\r\n";
+    assert(founderProfile::previewBindings(spacedProfile.c_str(), bindings) == 200);
+    assert(founderProfile::previewImport(spacedImport.c_str(), preview) == 200);
     std::string sizedProfile = encodedProfile.c_str();
     sizedProfile.resize(12 * 1024, ' ');
     assert(founderProfile::previewBindings(sizedProfile.c_str(), bindings) == 200);

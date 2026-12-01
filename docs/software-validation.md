@@ -1,5 +1,15 @@
 # Software validation
 
+## Single JSON object per profile preview
+
+Founder host tests passed for both preview endpoints. A second object,
+a second scalar, extra text and a vertical tab after a valid request
+returned 400. A suffix of JSON whitespace was accepted.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,377,513
+bytes of flash). Profile format, example validation, embedded JavaScript
+syntax and the simulated backup and paused import flow passed. No OTA.
+
 ## Portable profile request limits
 
 Founder host tests accepted an otherwise valid request at exactly 12 KiB
