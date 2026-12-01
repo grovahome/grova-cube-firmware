@@ -8,8 +8,18 @@ the legacy V1 firmware.
 | Method and route | Purpose |
 | --- | --- |
 | `GET /api/v1/status` | System health, time, signals and sources, devices, outputs, automation and recent events. `GET /api/status` is an alias. |
+| `GET /api/v1/signals` | Physical inventory and compact named virtual measurements. |
+| `GET /api/v1/events` | Bounded event log. |
 | `GET /api/v1/history` | Bounded RAM history with null gaps for missing readings. |
-| `GET /api/v1/configuration` | Credential-free, board-specific equipment backup. |
+| `GET /api/v1/history/daily`, `GET /api/v1/history/weekly`, `GET /api/v1/history/monthly` | Aggregate catalogs and per-series history. |
+| `GET /api/v1/history/summary` | Statistics for a selected series and recent window. |
+| `GET /api/v1/configuration` | Credential-free equipment backup. |
+| `GET /api/v1/virtual-sensors/configuration` | Separate virtual-sensor backup. |
+| `GET /api/v1/automation/preview` | Evaluate a saved automatic slot. |
+| `POST /api/v1/automation/preview` | Evaluate an unsaved configuration draft. |
+| `POST /api/v1/profiles/bindings/preview` | List options for binding portable roles. |
+| `POST /api/v1/profiles/import/preview` | Validate role selections and produce an equipment draft. |
+| `GET /api/v1/wifi`, `POST /api/v1/wifi`, `GET /api/v1/wifi/scan`, `POST /api/v1/wifi/scan` | Provisioning status, connection trial and scan. See the [setup contract](wifi-setup.md). |
 | `POST /api/v1/control` | JSON application commands for operation, assignments and settings. |
 
 Control accepts JSON, returns `ok` and `message`, and uses HTTP 200 for accepted
@@ -23,6 +33,25 @@ commands still follow equipment ownership, mode, time and safety requirements.
 See [architecture](architecture.md#api-and-mqtt), [command freshness](command-safety.md),
 [automation](automation.md) and [history and backup](history-backup.md) for the
 current command and data contracts.
+
+### Read-only examples
+
+Replace `http://BOARD` with the controller's HTTP origin.
+
+```sh
+curl -fsS http://BOARD/api/v1/status
+curl -fsS http://BOARD/api/v1/signals
+curl -fsS http://BOARD/api/v1/history/daily
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  --data-binary @profiles/examples/temperature-ventilation.json \
+  http://BOARD/api/v1/profiles/bindings/preview
+```
+
+Status includes `hardware_profile`, `equipment_revision` and `rest_mode.enabled`.
+Use exact `source` and `signal` values from a history catalog for a series
+query. The binding preview accepts the checked-in profile file as its JSON
+body and reports `equipment_revision` and `missing_required_candidates`.
+No configuration is saved by these requests.
 
 ### WLAN diagnostics
 
@@ -230,7 +259,7 @@ numbers are local to the current boot. The response uses
 `Cache-Control: no-store`; if serialization cannot complete, the server
 returns HTTP 503. Reading the endpoint never clears or acknowledges events.
 
-## Signal snapshot
+### Signal snapshot
 
 `GET /api/v1/signals` returns a local read-only snapshot as JSON with
 `Cache-Control: no-store`. The `devices` array contains the same physical
@@ -244,7 +273,7 @@ A successful snapshot returns HTTP 200. If the compact snapshot cannot
 be created, the endpoint returns HTTP 503 with a JSON message.
 
 
-## Physical signal references
+### Physical signal references
 
 In `GET /api/v1/status`, use the parent `devices[].source` and the child
 `devices[].signals[].id` together. For example, source `SHT4x@ch0/0x44` and
@@ -543,6 +572,126 @@ to the controller's existing `availability` topic for connectivity and
 treat old snapshots as stale. Existing `telemetry`, `command` and `ack`
 subscriptions continue to work.
 
+### Reset and memory diagnostics
+
+`firmware_elf_sha256` identifies the running application's ELF file using
+the 32-byte ELF digest in the running ESP32 application descriptor, encoded
+as 64 lowercase hexadecimal digits. The field is omitted when the descriptor
+is unavailable.
+The System view and diagnostics download include the full fingerprint when
+the status supplies a valid value.
+
+Status includes `firmware_ota.running_slot` when the running image is in
+`ota_0` or `ota_1`. `firmware_ota.state` reports the SDK's boot metadata as
+`new`, `pending_verify`, `valid`, `invalid`, `aborted` or `undefined`.
+`not_recorded` means the SDK found no metadata for that slot. `unavailable`
+means it returned a different error or an unknown state. The SDK state
+describes boot metadata. When Founder handles a pending image, the separate
+`firmware_ota.acceptance` field reports `pending`, `accepted`,
+`state_unavailable`, `safety_failed` or `confirmation_failed`. Normal boots
+omit that field. Acceptance failures retain Pause and the driver inhibit
+and report the `OTA_BOOT` software warning.
+
+The `uptime_s` field uses the monotonic 64-bit timer and continues past the
+32-bit millisecond rollover. It resets after reboot.
+
+`GET /api/v1/status` includes `reset_reason` for the last boot. Values include
+`POWER_ON`, `EXTERNAL`, `SOFTWARE`, `PANIC`, `INTERRUPT_WATCHDOG`,
+`TASK_WATCHDOG`, `WATCHDOG`, `DEEP_SLEEP`, `BROWNOUT`, `SDIO`, and
+`UNKNOWN`. On ESP32, `minimum_free_heap` reports the lowest free internal
+heap since boot, in bytes. `free_heap` reports the current measurement. The System view displays the reset reason and both heap values.
+The volatile event log includes the same code on the `BOOT` entry.
+`largest_free_heap_block` reports the largest contiguous free internal heap block
+in bytes. The System view also displays this value and the controller uptime.
+
+`minimum_free_loop_stack` reports the smallest amount of free stack space
+recorded by the Founder Arduino loop task since it started, in bytes.
+The System view and diagnostics download include this field when present.
+
+When PSRAM is initialized, `free_psram`, `minimum_free_psram` and
+`largest_free_psram_block` report current free bytes, the low-water mark
+since boot and the largest contiguous free block. The fields are omitted
+when `psram_bytes` is zero. The System view and diagnostics download include
+the measurements when available.
+
+The System view can download `grova-diagnose.json` from the current status
+snapshot. The file uses the `grova-diagnostics` format (version 1) and contains
+selected firmware and hardware metadata, health indicators, memory counters
+and connection booleans. It omits controller identity, IP, configuration,
+sensor values and event payloads.
+
+`GET /api/v1/status` also reports `settings_checks` booleans for application,
+equipment, pause, clock, fan and Wi-Fi configuration. These are the existing
+checks used by `settings_ok`. Clock and Wi-Fi storage readiness are independent
+of the current clock synchronization and Wi-Fi connection.
+The System view lists failed checks. The central settings warning names
+the failed checks when available and opens the System diagnostics.
+The diagnostics download includes only
+the six documented boolean fields inside `settings_checks`. The separate
+`mqtt_settings_ok` boolean reflects `mqtt.settings_ok` when available.
+MQTT settings can be unavailable while local control remains available.
+The System view distinguishes this failure from configured but disconnected
+MQTT and from MQTT with no broker configured.
+After the first MQTT connection attempt, status includes
+`mqtt.last_connect_ms` and `mqtt.max_connect_ms`. They measure completed
+calls to the MQTT library's connect method, including hostname lookup,
+TCP setup and broker handshake as applicable. Failed attempts count.
+The maximum covers attempts since boot.
+The System view displays both durations in milliseconds. Downloaded
+diagnostics preserve the two numbers in `mqtt_connect` when available.
+The `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
+when available. When `virtual_sensors.settings_ok` is explicitly false, a
+central warning links to the System diagnostics. The operation banner
+continues to display `rest_mode.enabled`. The export includes aggregate
+counts under `sensors`, with `virtual_configured` set to null when
+configuration is unavailable. Sensor
+identifiers, definitions and readings are excluded. The `rule_inputs` object
+counts valid, unusable and unchecked inputs of enabled automatic rules. It
+contains only counts.
+
+The status field `missing_virtual_rule_references` counts bindings from enabled
+automatic devices and fan ports to named virtual signals that are absent from
+the loaded configuration. This check is independent of measurement freshness
+and the first rule evaluation. The browser diagnostics download includes this
+count when the controller reports it. Virtual-sensor backup restore also validates
+physical input references against this catalog before pause or storage writes.
+Supported inputs can be restored while the corresponding sensor is disconnected.
+
+The status field `unsupported_physical_rule_references` counts enabled
+automatic bindings whose model, connector, address or quantity is unsupported.
+This is independent of discovery and also appears in the browser diagnostics
+download. A supported sensor that is disconnected is represented by its
+runtime input quality. Device backup restore rejects unsupported physical
+rule references before pausing or writing the configuration.
+
+### Schedule recovery after a fault reset
+
+A brownout, panic or watchdog reset starts the Founder controller paused and
+revokes any earlier automatic release. The firmware saves Pause using its
+existing configuration. If that write fails, it reports `schedule_resume_error`
+and tries to revoke the separate operation record. If neither write succeeds,
+Pause is enforced for the current boot. A successful explicit release is
+required to restore an automatically resumable schedule after a persisted
+fault pause.
+
+`loop_timing.last_us` reports the most recently completed main-loop body in
+microseconds. `loop_timing.max_us` reports its maximum since boot. Both exclude
+the intentional end-of-loop delay and include wall time spent in synchronous
+I/O or task preemption. They measure completed main loops, not independent
+hardware cutoff latency. The System view displays both values in milliseconds.
+The diagnostic download preserves the API values in microseconds.
+The status also reports `max_loop_stage` and `max_loop_stage_us`. These identify
+the longest section within the loop that set the overall maximum. Sections are
+`wifi_ota`, `sensors`, `clock`, `display_input`, `web`, `serial`, `mqtt`, and `control`.
+Older firmware reports the combined stage as `web_serial`.
+Earlier builds reported the combined stage as `sensors_clock`.
+The measurement includes waiting and preemption during each section.
+
+`loop_timing.max_stage_us` reports each individual section peak since boot,
+including peaks outside the overall longest loop.
+The System view shows the section with the highest recorded peak. The
+diagnostic download preserves all recognized section peaks in microseconds.
+
 ## Legacy V1 API reference
 
 
@@ -791,123 +940,3 @@ Example ACK:
   }
 }
 ```
-
-## Reset and memory diagnostics
-
-`firmware_elf_sha256` identifies the running application's ELF file using
-the 32-byte ELF digest in the running ESP32 application descriptor, encoded
-as 64 lowercase hexadecimal digits. The field is omitted when the descriptor
-is unavailable.
-The System view and diagnostics download include the full fingerprint when
-the status supplies a valid value.
-
-Status includes `firmware_ota.running_slot` when the running image is in
-`ota_0` or `ota_1`. `firmware_ota.state` reports the SDK's boot metadata as
-`new`, `pending_verify`, `valid`, `invalid`, `aborted` or `undefined`.
-`not_recorded` means the SDK found no metadata for that slot. `unavailable`
-means it returned a different error or an unknown state. The SDK state
-describes boot metadata. When Founder handles a pending image, the separate
-`firmware_ota.acceptance` field reports `pending`, `accepted`,
-`state_unavailable`, `safety_failed` or `confirmation_failed`. Normal boots
-omit that field. Acceptance failures retain Pause and the driver inhibit
-and report the `OTA_BOOT` software warning.
-
-The `uptime_s` field uses the monotonic 64-bit timer and continues past the
-32-bit millisecond rollover. It resets after reboot.
-
-`GET /api/v1/status` includes `reset_reason` for the last boot. Values include
-`POWER_ON`, `EXTERNAL`, `SOFTWARE`, `PANIC`, `INTERRUPT_WATCHDOG`,
-`TASK_WATCHDOG`, `WATCHDOG`, `DEEP_SLEEP`, `BROWNOUT`, `SDIO`, and
-`UNKNOWN`. On ESP32, `minimum_free_heap` reports the lowest free internal
-heap since boot, in bytes. `free_heap` reports the current measurement. The System view displays the reset reason and both heap values.
-The volatile event log includes the same code on the `BOOT` entry.
-`largest_free_heap_block` reports the largest contiguous free internal heap block
-in bytes. The System view also displays this value and the controller uptime.
-
-`minimum_free_loop_stack` reports the smallest amount of free stack space
-recorded by the Founder Arduino loop task since it started, in bytes.
-The System view and diagnostics download include this field when present.
-
-When PSRAM is initialized, `free_psram`, `minimum_free_psram` and
-`largest_free_psram_block` report current free bytes, the low-water mark
-since boot and the largest contiguous free block. The fields are omitted
-when `psram_bytes` is zero. The System view and diagnostics download include
-the measurements when available.
-
-The System view can download `grova-diagnose.json` from the current status
-snapshot. The file uses the `grova-diagnostics` format (version 1) and contains
-selected firmware and hardware metadata, health indicators, memory counters
-and connection booleans. It omits controller identity, IP, configuration,
-sensor values and event payloads.
-
-`GET /api/v1/status` also reports `settings_checks` booleans for application,
-equipment, pause, clock, fan and Wi-Fi configuration. These are the existing
-checks used by `settings_ok`. Clock and Wi-Fi storage readiness are independent
-of the current clock synchronization and Wi-Fi connection.
-The System view lists failed checks. The central settings warning names
-the failed checks when available and opens the System diagnostics.
-The diagnostics download includes only
-the six documented boolean fields inside `settings_checks`. The separate
-`mqtt_settings_ok` boolean reflects `mqtt.settings_ok` when available.
-MQTT settings can be unavailable while local control remains available.
-The System view distinguishes this failure from configured but disconnected
-MQTT and from MQTT with no broker configured.
-After the first MQTT connection attempt, status includes
-`mqtt.last_connect_ms` and `mqtt.max_connect_ms`. They measure completed
-calls to the MQTT library's connect method, including hostname lookup,
-TCP setup and broker handshake as applicable. Failed attempts count.
-The maximum covers attempts since boot.
-The System view displays both durations in milliseconds. Downloaded
-diagnostics preserve the two numbers in `mqtt_connect` when available.
-The `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
-when available. When `virtual_sensors.settings_ok` is explicitly false, a
-central warning links to the System diagnostics. The operation banner
-continues to display `rest_mode.enabled`. The export includes aggregate
-counts under `sensors`, with `virtual_configured` set to null when
-configuration is unavailable. Sensor
-identifiers, definitions and readings are excluded. The `rule_inputs` object
-counts valid, unusable and unchecked inputs of enabled automatic rules. It
-contains only counts.
-
-The status field `missing_virtual_rule_references` counts bindings from enabled
-automatic devices and fan ports to named virtual signals that are absent from
-the loaded configuration. This check is independent of measurement freshness
-and the first rule evaluation. The browser diagnostics download includes this
-count when the controller reports it. Virtual-sensor backup restore also validates
-physical input references against this catalog before pause or storage writes.
-Supported inputs can be restored while the corresponding sensor is disconnected.
-
-The status field `unsupported_physical_rule_references` counts enabled
-automatic bindings whose model, connector, address or quantity is unsupported.
-This is independent of discovery and also appears in the browser diagnostics
-download. A supported sensor that is disconnected is represented by its
-runtime input quality. Device backup restore rejects unsupported physical
-rule references before pausing or writing the configuration.
-
-### Schedule recovery after a fault reset
-
-A brownout, panic or watchdog reset starts the Founder controller paused and
-revokes any earlier automatic release. The firmware saves Pause using its
-existing configuration. If that write fails, it reports `schedule_resume_error`
-and tries to revoke the separate operation record. If neither write succeeds,
-Pause is enforced for the current boot. A successful explicit release is
-required to restore an automatically resumable schedule after a persisted
-fault pause.
-
-`loop_timing.last_us` reports the most recently completed main-loop body in
-microseconds. `loop_timing.max_us` reports its maximum since boot. Both exclude
-the intentional end-of-loop delay and include wall time spent in synchronous
-I/O or task preemption. They measure completed main loops, not independent
-hardware cutoff latency. The System view displays both values in milliseconds.
-The diagnostic download preserves the API values in microseconds.
-The status also reports `max_loop_stage` and `max_loop_stage_us`. These identify
-the longest section within the loop that set the overall maximum. Sections are
-`wifi_ota`, `sensors`, `clock`, `display_input`, `web`, `serial`, `mqtt`, and `control`.
-Older firmware reports the combined stage as `web_serial`.
-Earlier builds reported the combined stage as `sensors_clock`.
-The measurement includes waiting and preemption during each section.
-
-`loop_timing.max_stage_us` reports each individual section peak since boot,
-including peaks outside the overall longest loop.
-The System view shows the section with the highest recorded peak. The
-diagnostic download preserves all recognized section peaks in microseconds.

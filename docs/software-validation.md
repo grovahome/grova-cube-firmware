@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder API documentation acceptance
+
+Compared the Founder HTTP method and route inventory with `web.cpp` and
+the shared Wi-Fi handlers. Grouped the Founder diagnostics with the Founder
+reference. The setup-only and write contracts were checked against the code.
+
+On paused `founder-dev.20261201.86`, checked both status routes, signals,
+events, both backups, raw history, all three aggregate catalogs and a
+per-series response from each tier, a 15-minute summary, an invalid preview
+slot, profile binding candidates from the checked-in example and a stale
+profile import revision. The read-only requests and preview calls returned
+the documented status codes and JSON headers. Equipment revision 16, the
+configuration payload, Pause and seven reported zero duties were unchanged.
+No new build or OTA.
+
 ## Acceptance of bounded automation conditions
 
 The Founder host suite passed every AND/OR operand combination with

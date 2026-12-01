@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **AUTO-002 (P2)** acceptance complete for bounded, persisted AND/OR/NOT condition trees.
-- Founder host and mocked automation browser suites passed. The existing paused board checkpoint covers save and reopen. See [validation](software-validation.md#acceptance-of-bounded-automation-conditions).
-- Branch `codex/master-roadmap`. No new firmware build or OTA.
-- **Next · API-003 (P1)** cross-check the documented Founder endpoints against the registered routes, then verify examples with read-only board requests. Start with the [API guide](api.md) and [route registration](../src/controller/web.cpp).
+- **API-003 (P1)** Founder route inventory and read-only examples accepted.
+- Route review and live read-only checks passed on the paused .86 board. No new build or OTA. See [validation](software-validation.md#founder-api-documentation-acceptance).
+- Branch `codex/master-roadmap`.
+- **Next · DIAG-003 (P1)** bound the diagnostics download and check redaction with malformed status. Start with [embedded UI](../src/controller/page.h) and [browser tests](../tests/controller/check_diagnostics_ui.cjs).
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed
@@ -440,7 +440,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | MQTT-005 | P2 | Not started · N · A, S | No external sensor ingestion in S3. | SENS-001, MQTT-003, CORE-006 | allowlisted decoders, units, timeout, identity and quality | External values are finite and bounded; offline invokes configured rule fallback | format, stale data, duplicates, malicious-size input | Broker outage with real local fallback |
 | API-001 | P1 | Partially implemented | Founder status, control, history and configuration have v1 routes. The read-only signals route serves the physical inventory and compact named virtual measurements. The read-only events route exposes the existing RAM event log and passed a live comparison to status. Host and live board checks passed for the signal snapshot. Two simultaneous clients completed a short [live read check](software-validation.md#local-signal-snapshot-checkpoint--30-november-2026). Further domains, larger client counts and resource exhaustion remain open. | SENS-001, SEC-001 | extend schema and endpoints additively; preserve status alias | Current clients work and new domains have explicit contracts | golden schema, legacy aliases, oversized data | Device latency under concurrent reads |
 | API-002 | P1 | Partially implemented | Common control ok/message and HTTP codes exist; structured codes/pagination uneven. | API-001, CORE-006 | add stable error code fields, units and timestamp metadata where needed | All error families parse consistently; existing fields unchanged | fixtures for validation, storage, unavailable and network states | — |
-| API-003 | P1 | Partially implemented | Existing API guide is primarily V1; current S3 contract is distributed across architecture/history/schedule docs. | API-001, SEC-001 | label legacy sections and maintain current endpoints in api.md; consider OpenAPI | Examples agree with production routes, auth and payloads | contract and request/response examples | Confirm samples on target board |
+| API-003 | P1 | Hardware validated | Acceptance complete for the documented Founder HTTP API. The route inventory matches the registered handlers. Founder and V1 contracts are separated, and read-only examples were checked on the paused .86 board. [Validation](software-validation.md#founder-api-documentation-acceptance) | API-001, SEC-001 | Maintain the versioned [API guide](api.md) as routes change | Examples agree with production routes, auth and payloads | Route, request and response cross-check complete | Read-only samples confirmed on Founder S3 |
 | API-004 | P2 | Not started · G · A, S | Warnings, events and MQTT telemetry exist; notification rules and webhooks absent. | SEC-002, HIST-006, MQTT-003 | optional outbound adapters with rate/dedup/cooldown/ack | No notification flood and recovery reports remain bounded | failure loops, cooldown, replay, delivery retries | LAN outage and gateway tests |
 
 ### Security, updates and configuration
