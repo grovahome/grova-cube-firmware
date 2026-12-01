@@ -190,7 +190,7 @@ class PackageFirmwareTest(unittest.TestCase):
         size = (self.package / "firmware.bin").stat().st_size
         for table, error in (
             (partition_table(size=size - 1), "does not fit"),
-            (partition_table(size=FLASH_BYTES), "does not fit"),
+            (partition_table(size=FLASH_BYTES), "Invalid partition range"),
             (partition_table(offset=0x20000), "at the declared offset"),
             (partition_table(subtype=0x11), "at the declared offset"),
             (partition_table(valid_checksum=False), "partition table checksum"),
@@ -213,6 +213,25 @@ class PackageFirmwareTest(unittest.TestCase):
             after=(data_partition(0x650000, 0x1000),)))
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_accepts_partition_ending_at_flash_limit(self):
+        self.replace_partition_table(partition_table(
+            after=(data_partition(FLASH_BYTES - 0x1000, 0x1000),)))
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_empty_or_out_of_flash_partitions(self):
+        for offset, size in (
+            (FLASH_BYTES - 0x1000, 0x1001),
+            (FLASH_BYTES, 1),
+            (0x650000, 0),
+        ):
+            with self.subTest(offset=offset, size=size):
+                self.replace_partition_table(partition_table(
+                    after=(data_partition(offset, size),)))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Invalid partition range", result.stderr)
 
     def test_rejects_partitions_overlapping_ota0(self):
         for before, after in (

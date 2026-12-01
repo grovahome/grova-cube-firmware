@@ -69,18 +69,22 @@ def verify_application_partition(table, application_offset, application_size):
         magic, kind, subtype, offset, size = PARTITION_ENTRY.unpack(record)
         if magic != 0x50aa:
             raise ValueError("Invalid partition table entry")
+        end = offset + size
+        if size == 0 or end > FOUNDER_FLASH_BYTES:
+            raise ValueError(
+                f"Invalid partition range at {offset:#x} with size {size:#x} for 16 MiB flash")
         if (kind, subtype) == (0x00, 0x10):
             if ota0 is not None:
                 raise ValueError("Duplicate ota_0 partition")
             ota0 = (offset, size)
-        elif size:
-            other_ranges.append((offset, offset + size))
+        else:
+            other_ranges.append((offset, end))
     else:
         raise ValueError("Missing partition table end marker")
     if ota0 is None or ota0[0] != application_offset:
         raise ValueError("Missing ota_0 application partition at the declared offset")
-    if not application_size <= ota0[1] <= FOUNDER_FLASH_BYTES - application_offset:
-        raise ValueError("firmware.bin does not fit the ota_0 application partition or flash")
+    if application_size > ota0[1]:
+        raise ValueError("firmware.bin does not fit the ota_0 application partition")
     application_end = application_offset + ota0[1]
     if any(start < application_end and application_offset < end for start, end in other_ranges):
         raise ValueError("ota_0 overlaps another partition")

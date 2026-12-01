@@ -80,7 +80,9 @@ The partition table in the merged image must match `partitions.bin`.
 Its `ota_0` entry must start at `0x10000` and fit the complete application
 within flash. The full `ota_0` range must be clear of other partitions.
 Other partitions may end or start directly at its boundaries.
-Each binary must fit within the Founder's 16 MiB flash capacity.
+Every declared partition must have a nonzero size and fit within the
+Founder's 16 MiB flash. A partition may end exactly at the flash limit.
+Each binary must also fit within that capacity.
 Consult the package README before use.
 Do not erase flash or reuse the merged first-flash image for ordinary updates
 of a configured board: that would discard provisioning data.

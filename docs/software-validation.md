@@ -1,5 +1,19 @@
 # Software validation
 
+## First-flash partition ranges
+
+The previous verifier accepted a partition ending one byte beyond the
+16 MiB flash, one starting at the flash limit, and one with zero size.
+The test packages had matching hashes and identical standalone and merged
+partition tables. The verifier now rejects all three cases and accepts a
+partition ending exactly at the flash limit. The existing out-of-flash
+`ota_0` test also checks the new range error.
+
+All 17 package tests passed on Python 3.11 and 3.14. A temporary package
+assembled from the existing `grova_founder_s3` build with `--skip-build`
+also passed verification. This host-tool change used no new firmware build,
+OTA or board test.
+
 ## First-flash ota_0 overlap
 
 The previous verifier accepted a one-byte overlap at either end of
