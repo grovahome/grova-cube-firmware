@@ -78,8 +78,7 @@ verdicts in `condition.nodes` (or `configured_condition_nodes` for
 a stored expression) in tree preorder so the wizard can annotate each
 operator. Every child is included, even when another child determines
 the result of its group. Use **Zusätzliche Bedingungen**
-in the wizard review to build and test groups visually. The wizard combines
-two operands per AND or OR group; nest groups for additional conditions.
+in the wizard review to build and test groups visually. Each AND or OR group can contain multiple operands. The four-level and 15-node limits apply in the wizard.
 The expression applies to current, simulated or historical inputs.
 
 Set `replay_minutes` to an integer from 1 to 60 instead of supplying

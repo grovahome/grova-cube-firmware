@@ -1608,6 +1608,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
  const options=rules.map((rule,i)=>[String(i),'Regel '+(i+1)+' · '+
   (names.get(rule.source+'|'+rule.signal)||(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source))]);
  const daysOfWeek=['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
+ const maxNodes=15;
  const groups=[['and','UND'],['or','ODER'],['not','NICHT']];
  const comparisons=[['gt','Größer als'],['ge','Größer oder gleich'],['lt','Kleiner als'],
   ['le','Kleiner oder gleich'],['eq','Gleich'],['ne','Ungleich']];
@@ -1632,8 +1633,39 @@ function simulationConditionEditor(parent,rules,clear,initial){
    const op=operator.value;
    if(groups.some(([value])=>value===op)){
     const initialChildren=original.args||Array.from({length:op==='not'?1:2},()=>({}));
-    const children=initialChildren.map((child,index)=>buildNode(args,depth+1,'Bedingung '+(index+1),child));
-    read=()=>({op,args:children.map(child=>child())});
+    const list=document.createElement('div'),children=[];
+    args.append(list);
+    function renumber(){
+     children.forEach((child,index)=>{
+      child.legend.textContent='Bedingung '+(index+1);
+      if(child.remove)child.remove.hidden=children.length<=2;
+     });
+    }
+    function addChild(initial={}){
+     const child=buildNode(list,depth+1,'Bedingung',initial);
+     if(op!=='not'){
+      child.remove=button(child.box,'Bedingung entfernen',()=>{
+       if(children.length<=2)return;
+       children.splice(children.indexOf(child),1);
+       child.box.remove();
+       renumber();
+       changed();
+      });
+     }
+     children.push(child);
+    }
+    for(const child of initialChildren)addChild(child);
+    renumber();
+    if(op!=='not'){
+     const add=button(args,'Bedingung hinzufügen',()=>{
+      if(tree.querySelectorAll('.simulation-condition').length>=maxNodes)return;
+      addChild();
+      renumber();
+      changed();
+     });
+     add.className='condition-add';
+    }
+    read=()=>({op,args:children.map(child=>child.read())});
     return;
    }
    if(op==='date_range'){
@@ -1713,11 +1745,24 @@ function simulationConditionEditor(parent,rules,clear,initial){
     updateRight(original);
    }
   }
-  operator.onchange=()=>{update();changed();};
+  let current=operator.value;
+  operator.onchange=()=>{
+   const children=operator.value==='not'?1:groups.some(([op])=>op===operator.value)?2:0;
+   const otherNodes=tree.querySelectorAll('.simulation-condition').length-args.querySelectorAll('.simulation-condition').length;
+   if(otherNodes+children>maxNodes){
+    operator.value=current;
+    description.textContent='Die Bedingung darf höchstens '+maxNodes+' Elemente enthalten.';
+    return;
+   }
+   current=operator.value;
+   update();
+   changed();
+  };
   update(saved);
-  return ()=>read();
+  return {box,legend,read:()=>read()};
  }
- const read=buildNode(tree,1,'Bedingung',initial);
+ const root=buildNode(tree,1,'Bedingung',initial);
+ const read=root.read;
  const operatorLabels=new Map([...leaves,...groups]);
  function ruleLabel(index){
   const rule=rules[index];
@@ -1751,6 +1796,8 @@ function simulationConditionEditor(parent,rules,clear,initial){
  }
  function changed(){
   showVerdicts();
+  const full=tree.querySelectorAll('.simulation-condition').length>=maxNodes;
+  for(const add of tree.querySelectorAll('.condition-add'))add.disabled=full;
   tree.hidden=description.hidden=enabled.value==='off';
   if(!description.hidden){
    try{description.textContent='Bedingung: '+describe(read());}
