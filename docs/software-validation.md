@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder MQTT transport timeout
+
+The Founder network host fixture captured the TCP transport and MQTT
+protocol timeout arguments. It reproduced 1,000 seconds at the transport
+before the change. The pinned ESP32 Wi-Fi client converts its seconds
+argument into the TCP connection limit in milliseconds. Both settings now
+receive one second. DNS resolution has a separate timeout.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,381,689
+bytes of flash). All Founder host tests passed, including MQTT topic,
+telemetry cadence and reconnect tests. No OTA or network timing measurements.
+
 ## In-flight status before a lost profile reply
 
 The backup browser suite held a successful status response with the original

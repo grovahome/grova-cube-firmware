@@ -44,8 +44,9 @@ void begin() {
   base += founderApp::deviceId();
   mqtt.setServer(config.host, config.port);
   mqtt.setBufferSize(32768);
-  mqtt.setSocketTimeout(1);
-  transport.setTimeout(1000);
+  constexpr uint16_t SocketTimeoutSeconds = 1;
+  mqtt.setSocketTimeout(SocketTimeoutSeconds);
+  transport.setTimeout(SocketTimeoutSeconds);
   mqtt.setCallback([](char*, byte* bytes, unsigned length) {
     if (length > 4096) {
       return;

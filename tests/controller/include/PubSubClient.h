@@ -11,11 +11,6 @@ inline String operator+(String left, const char* right) {
   return left;
 }
 
-class WiFiClient {
- public:
-  void setTimeout(unsigned) {}
-};
-
 namespace testMqtt {
 struct Packet {
   std::string topic, payload;
@@ -23,14 +18,21 @@ struct Packet {
 };
 inline std::vector<Packet> published;
 inline bool connected = false;
+inline uint32_t transportTimeoutSeconds = 0;
+inline uint16_t protocolTimeoutSeconds = 0;
 }
+
+class WiFiClient {
+ public:
+  void setTimeout(uint32_t seconds) { testMqtt::transportTimeoutSeconds = seconds; }
+};
 
 class PubSubClient {
  public:
   explicit PubSubClient(WiFiClient&) {}
   void setServer(const char*, uint16_t) {}
   void setBufferSize(uint16_t) {}
-  void setSocketTimeout(uint16_t) {}
+  void setSocketTimeout(uint16_t seconds) { testMqtt::protocolTimeoutSeconds = seconds; }
   void setCallback(void (*)(char*, byte*, unsigned)) {}
   bool connected() const { return testMqtt::connected; }
   bool connect(const char*, const char*, const char*, const char*, uint8_t, bool, const char*) {

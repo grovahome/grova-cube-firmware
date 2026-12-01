@@ -29,6 +29,8 @@ bool telemetry(String& output) {
 
 int main() {
   founderNetwork::begin();
+  assert(testMqtt::transportTimeoutSeconds == 1);
+  assert(testMqtt::protocolTimeoutSeconds == 1);
   founderNetwork::loop();
   assert(testMqtt::published.empty());
   JsonDocument config;

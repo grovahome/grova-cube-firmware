@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Set the Founder MQTT TCP transport timeout to one second.
+
 - Move keyboard focus to a device's rule diagnosis when opening it from a warning.
 
 - Show the firmware ELF fingerprint in System and downloaded diagnostics.
