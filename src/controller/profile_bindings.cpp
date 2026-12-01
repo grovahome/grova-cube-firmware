@@ -210,18 +210,13 @@ void appendCandidates(JsonArray target, JsonArrayConst devices, const char* quan
     }
   }
 }
-}  // namespace
-
-int previewBindings(const String& body, String& output) {
-  if (body.length() > MaxProfileBytes) return failure(output, 413, "Profile exceeds size limit");
-  JsonDocument profile;
-  if (!readProfileRequest(body, profile, MaxProfileDepth) ||
-      profile["format"] != "grova-application-profile" ||
+int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String& output) {
+  if (profile["format"] != "grova-application-profile" ||
       !profile["schema_version"].is<unsigned>() || profile["schema_version"].as<unsigned>() != 1 ||
       !profile["sensor_roles"].is<JsonObjectConst>() || !profile["device_roles"].is<JsonObjectConst>()) {
     return failure(output, 400, "Invalid portable profile role declarations");
   }
-  if (!allowedKeys(profile.as<JsonObjectConst>(), {"format", "schema_version", "id", "name",
+  if (!allowedKeys(profile, {"format", "schema_version", "id", "name",
         "description", "category", "author", "license", "version", "minimum_firmware_version",
         "sensor_roles", "device_roles", "automation", "safety_notes"}) ||
       !profile["automation"].is<JsonObjectConst>() || profile["automation"].size() > founderEquipment::LocalDeviceCount) {
@@ -231,7 +226,7 @@ int previewBindings(const String& body, String& output) {
       !validProfileVersion(profile["version"].as<JsonString>())) {
     return failure(output, 400, "Invalid portable profile ID or version");
   }
-  const auto minimumFirmware = profile["minimum_firmware_version"].as<JsonVariantConst>();
+  const auto minimumFirmware = profile["minimum_firmware_version"];
   if (!validProfileText(profile["name"], 80) || !validProfileText(profile["description"], 1000) ||
       !validProfileText(profile["category"], 48) || !validProfileText(profile["author"], 100) ||
       !validProfileText(profile["license"], 40) ||
@@ -270,7 +265,7 @@ int previewBindings(const String& body, String& output) {
     }
   }
 
-  if (const char* error = portableAutomationError(profile.as<JsonObjectConst>())) {
+  if (const char* error = portableAutomationError(profile)) {
     return failure(output, 400, error);
   }
   JsonDocument snapshot;
@@ -280,7 +275,6 @@ int previewBindings(const String& body, String& output) {
       return failure(output, 503, "Signal catalog unavailable");
     }
   }
-  JsonDocument result;
   result["equipment_revision"] = founderEquipment::localRevision();
   auto sensorResults = result["sensor_roles"].to<JsonObject>();
   auto deviceResults = result["device_roles"].to<JsonObject>();
@@ -312,9 +306,26 @@ int previewBindings(const String& body, String& output) {
     missing |= role["required"].as<bool>() && !choices.size();
   }
   result["missing_required_candidates"] = missing;
+  const size_t size = measureJson(result);
+  if (result.overflowed() || !size || size > MaxProfileBytes) {
+    return failure(output, 503, "Profile binding preview unavailable");
+  }
+  return 200;
+}
+}  // namespace
+
+int previewBindings(const String& body, String& output) {
+  if (body.length() > MaxProfileBytes) return failure(output, 413, "Profile exceeds size limit");
+  JsonDocument profile;
+  if (!readProfileRequest(body, profile, MaxProfileDepth)) {
+    return failure(output, 400, "Invalid portable profile role declarations");
+  }
+  JsonDocument result;
+  const int code = buildBindingCandidates(profile.as<JsonObjectConst>(), result, output);
+  if (code != 200) return code;
   const size_t expected = measureJson(result);
   output = "";
-  if (result.overflowed() || !expected || expected > MaxProfileBytes || serializeJson(result, output) != expected) {
+  if (serializeJson(result, output) != expected) {
     return failure(output, 503, "Profile binding preview unavailable");
   }
   return 200;
@@ -338,19 +349,10 @@ int previewImport(const String& body, String& output) {
       profile["minimum_firmware_version"] != GROVA_FIRMWARE_VERSION) {
     return failure(output, 400, "Profile firmware requirement could not be verified");
   }
+  if (measureJson(profile) > MaxProfileBytes) return failure(output, 413, "Profile exceeds size limit");
   JsonDocument candidates;
-  {
-    String encoded, reply;
-    if (!serializeJson(profile, encoded) || encoded.length() != measureJson(profile)) {
-      return failure(output, 503, "Profile preview unavailable");
-    }
-    const int code = previewBindings(encoded, reply);
-    if (code != 200) {
-      output = reply;
-      return code;
-    }
-    if (deserializeJson(candidates, reply)) return failure(output, 503, "Role candidates unavailable");
-  }
+  const int code = buildBindingCandidates(profile, candidates, output);
+  if (code != 200) return code;
   const auto sensors = request["sensor_bindings"].as<JsonObjectConst>();
   const auto devices = request["device_bindings"].as<JsonObjectConst>();
   if (sensors.size() > MaxSensorRoles || devices.size() > founderEquipment::LocalDeviceCount) {

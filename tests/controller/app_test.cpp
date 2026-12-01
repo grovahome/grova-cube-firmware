@@ -2246,6 +2246,10 @@ int main(int argc, char** argv) {
     safetyNotes[0] = longNote;
     for (unsigned i = 1; i < 8; ++i) safetyNotes.add("Check the configured fallback.");
     checkProfilePreviews(200);
+    for (unsigned i = 1; i < 8; ++i) safetyNotes[i] = longNote;
+    checkProfilePreviews(413);
+    assert(request.length() <= 14 * 1024);
+    for (unsigned i = 1; i < 8; ++i) safetyNotes[i] = "Check the configured fallback.";
     safetyNotes.add("One note too many.");
     checkProfilePreviews(400);
     safetyNotes.remove(8);

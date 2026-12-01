@@ -185,6 +185,8 @@ Invalid portable automation returns 400. Bound rules are resolved and
 checked by the regular device configuration validator. A stale revision
 returns 409. The request is limited to 14 KiB and six nested object or
 array levels including the wrapper. Unknown request fields return 400.
+The compact JSON representation of the nested profile is limited to
+12 KiB. Exceeding either byte limit returns 413.
 
 The current preview can add sensor rules to assigned manual devices
 with no existing rules. It returns changes and a proposed configuration

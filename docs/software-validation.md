@@ -1,5 +1,18 @@
 # Software validation
 
+## Profile preview document reuse
+
+The import preview passes its parsed profile to the same validator and
+candidate builder as the binding preview. It uses the candidate document
+directly. The previous intermediate profile and candidate JSON strings
+and their reparsing are removed. No runtime heap measurements were taken.
+
+Founder host tests passed, including 413 for a compact nested profile
+above 12 KiB inside a request within the 14 KiB limit. The
+`grova_founder_s3` build passed (124,584 bytes of RAM and 1,376,953 bytes
+of flash). Profile format, example validation, embedded JavaScript syntax
+and the simulated backup and paused import flow passed. No OTA.
+
 ## Paused profile save and rollback
 
 The Founder host suite submitted a resolved profile draft through the
