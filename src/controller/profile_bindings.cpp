@@ -50,6 +50,39 @@ bool roleShape(JsonObjectConst role) {
   return label.size() && label.size() <= 320;
 }
 
+bool asciiLower(char c) { return c >= 'a' && c <= 'z'; }
+bool asciiDigit(char c) { return c >= '0' && c <= '9'; }
+
+bool validProfileId(JsonString id) {
+  if (!id.size() || id.size() > 48 || !asciiLower(id.c_str()[0])) return false;
+  for (size_t i = 1; i < id.size(); ++i) {
+    const char c = id.c_str()[i];
+    if (!asciiLower(c) && !asciiDigit(c) && c != '-') return false;
+  }
+  return true;
+}
+
+bool validProfileVersion(JsonString version) {
+  const size_t length = version.size();
+  if (!length || length > 40) return false;
+  const char* text = version.c_str();
+  size_t i = 0;
+  for (unsigned component = 0; component < 3; ++component) {
+    if (i == length || !asciiDigit(text[i])) return false;
+    do { ++i; } while (i < length && asciiDigit(text[i]));
+    if (component < 2 && (i == length || text[i++] != '.')) return false;
+  }
+  if (i == length) return true;
+  if (text[i++] != '-' || i == length) return false;
+  for (; i < length; ++i) {
+    const char c = text[i];
+    if (!asciiLower(c) && !asciiDigit(c) && !(c >= 'A' && c <= 'Z') && c != '-' && c != '.') {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool validSafetyNote(JsonVariantConst value) {
   const auto note = value.as<JsonString>();
   if (!note.size() || note.size() > 1600) return false;
@@ -131,6 +164,10 @@ int previewBindings(const String& body, String& output) {
       !profile["schema_version"].is<unsigned>() || profile["schema_version"].as<unsigned>() != 1 ||
       !profile["sensor_roles"].is<JsonObjectConst>() || !profile["device_roles"].is<JsonObjectConst>()) {
     return failure(output, 400, "Invalid portable profile role declarations");
+  }
+  if (!validProfileId(profile["id"].as<JsonString>()) ||
+      !validProfileVersion(profile["version"].as<JsonString>())) {
+    return failure(output, 400, "Invalid portable profile ID or version");
   }
   const auto safetyNotes = profile["safety_notes"].as<JsonArrayConst>();
   if (!safetyNotes.size() || safetyNotes.size() > 8) {

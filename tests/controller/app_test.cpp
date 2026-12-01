@@ -1698,6 +1698,7 @@ int main(int argc, char** argv) {
     const char* cfg =
         R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"pump","name":"Water","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"mode":"automatic","automation":{"pulse_ms":500,"cooldown_s":60,"rules":[{"source":"test-sensor","signal":"climate.humidity_pct","direction":"raise","target":60,"band":10,"hysteresis":1,"delay_s":0}]}},{"id":"dev2","profile":"light_0_10v","name":"Light","output":"0_10V_OUT_1","mode":"automatic","automation":{"rules":[{"source":"test-sensor","signal":"light.lux","direction":"raise","target":1000,"band":1000,"hysteresis":10,"delay_s":0}]}}],"fan_ports":[{"enabled":true,"name":"Climate","mode":"automatic","fan_role":"exhaust","automation":{"rules":[{"source":"test-sensor","signal":"climate.temperature_c","direction":"lower","target":24,"band":4,"hysteresis":0.5,"delay_s":0,"maximum":30,"above_percent":100}]}},{"enabled":true,"name":"Circulation","mode":"scheduled","fan_role":"circulation","plan":{"enabled":true,"slots":[],"interval":{"anchor_minute":0,"every_minutes":180,"duration_minutes":10,"percent":40}}}]})";
     const char* profile = R"({"format":"grova-application-profile","schema_version":1,
+      "id":"test-fan","version":"1.0.0",
       "safety_notes":["Check the configured fallback."],
       "sensor_roles":{"air":{"label":"Air","quantity":"climate.temperature_c","required":true}},
       "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}}})";
@@ -2040,6 +2041,7 @@ int main(int argc, char** argv) {
     JsonDocument import;
     assert(!deserializeJson(import, R"({
        "profile":{"format":"grova-application-profile","schema_version":1,
+         "id":"test-fan","version":"1.0.0",
          "safety_notes":["Check the configured fallback."],
          "sensor_roles":{"air":{"label":"Air","quantity":"climate.temperature_c","required":true}},
          "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}},
@@ -2081,7 +2083,7 @@ int main(int argc, char** argv) {
       serializeJson(import, request);
       return founderProfile::previewImport(request, preview);
     };
-    const auto checkSafetyNotes = [&](int expected) {
+    const auto checkProfilePreviews = [&](int expected) {
       String package;
       serializeJson(portable, package);
       assert(founderProfile::previewBindings(package, bindings) == expected);
@@ -2091,30 +2093,59 @@ int main(int argc, char** argv) {
         assert(simulated["configuration"].isUnbound());
       }
     };
+    portable.remove("id");
+    checkProfilePreviews(400);
+    for (const char* invalid : {"", "1fan", "Fan", "test_fan", "test fan"}) {
+      portable["id"] = invalid;
+      checkProfilePreviews(400);
+    }
+    portable["id"] = std::string(49, 'a');
+    checkProfilePreviews(400);
+    portable["id"] = std::string("fan\0hidden", 10);
+    checkProfilePreviews(400);
+    portable["id"] = std::string(48, 'a');
+    checkProfilePreviews(200);
+    portable["id"] = "test-fan";
+    portable.remove("version");
+    checkProfilePreviews(400);
+    portable["version"] = 1;
+    checkProfilePreviews(400);
+    for (const char* invalid : {"", "1.2", "1..2", "1.2.3.4", "1.2.3-", "1.2.3+meta", "v1.2.3"}) {
+      portable["version"] = invalid;
+      checkProfilePreviews(400);
+    }
+    portable["version"] = std::string("1.2.3-") + std::string(35, 'a');
+    checkProfilePreviews(400);
+    portable["version"] = std::string("1.2.3-") + std::string(34, 'a');
+    checkProfilePreviews(200);
+    portable["version"] = "01.02.003-rc.A-1";
+    checkProfilePreviews(200);
+    portable["version"] = "1.0.0";
+
     portable.remove("safety_notes");
-    checkSafetyNotes(400);
+    checkProfilePreviews(400);
     portable["safety_notes"] = "Check the configured fallback.";
-    checkSafetyNotes(400);
+    checkProfilePreviews(400);
     auto safetyNotes = portable["safety_notes"].to<JsonArray>();
-    checkSafetyNotes(400);
+    checkProfilePreviews(400);
     safetyNotes.add(1);
-    checkSafetyNotes(400);
+    checkProfilePreviews(400);
     safetyNotes[0] = "";
-    checkSafetyNotes(400);
+    checkProfilePreviews(400);
     safetyNotes[0] = std::string("\xED\xA0\x80", 3);  // UTF-8 encoding of a surrogate
-    checkSafetyNotes(400);
+    checkProfilePreviews(400);
     std::string longNote;
     for (unsigned i = 0; i < 400; ++i) longNote += "\xF0\x9F\x8C\xB1";
     safetyNotes[0] = longNote;
     for (unsigned i = 1; i < 8; ++i) safetyNotes.add("Check the configured fallback.");
-    checkSafetyNotes(200);
+    checkProfilePreviews(200);
     safetyNotes.add("One note too many.");
-    checkSafetyNotes(400);
+    checkProfilePreviews(400);
     safetyNotes.remove(8);
     safetyNotes[0] = longNote + "a";
-    checkSafetyNotes(400);
+    checkProfilePreviews(400);
     safetyNotes[0] = std::string(401, 'a');
-    checkSafetyNotes(400);
+    checkProfilePreviews(400);
     safetyNotes[0] = "Check the configured fallback.";
 
     assert(previewProfile() == 200);

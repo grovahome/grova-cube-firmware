@@ -1,5 +1,18 @@
 # Software validation
 
+## Portable profile identity and version
+
+HUB-004 checks the required profile ID and version in both controller
+previews. The Founder host tests covered missing fields, numeric version
+input, illegal ID and version characters, an embedded NUL and the 48- and
+40-character boundaries. A numeric version with a valid suffix was
+accepted. Rejected requests returned 400 without an import draft and the
+equipment backup, revision and Pause remained unchanged.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,375,545
+bytes of flash). The five profile format tests, example profile validator,
+embedded JavaScript syntax and ten mocked browser suites passed. No OTA.
+
 ## Portable profile safety notes
 
 HUB-004 uses the same safety note checks in the role and import previews.

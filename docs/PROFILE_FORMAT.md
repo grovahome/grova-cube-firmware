@@ -52,6 +52,9 @@ allows **Anwendungsprofil prüfen** in Settings to show available choices
 and let users try role mappings. These selections remain in the browser.
 Both controller previews require one to eight nonempty safety notes with
 at most 400 Unicode code points each, encoded as valid UTF-8.
+Both also require a lowercase profile ID of up to 48 characters and a
+profile version of up to 40 characters with three numeric components
+and an optional suffix as defined in schema 1.
 The [import preview API](api.md#profile-import-preview) can resolve submitted
 bindings to a device configuration and validate that candidate without
 applying it. It checks the portable rules and capability-specific fallback

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Validate the required portable profile ID and version in both profile previews.
+
 - Reject portable profiles with missing or invalid safety notes before showing role candidates or an import draft.
 
 - Reject invalid portable automation rules and pulse settings even when the optional device role is unassigned.
