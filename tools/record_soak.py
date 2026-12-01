@@ -72,6 +72,18 @@ def summarize(path):
     }
 
 
+def reports_all_outputs_off(status):
+    try:
+        auxiliary = status["outputs"]
+        if not isinstance(auxiliary, list) or len(auxiliary) != 5:
+            return False
+        duty = [output["percent"] for output in auxiliary]
+        duty.extend(status[fan]["current_pct"] for fan in ("fan1", "fan2"))
+    except (KeyError, TypeError):
+        return False
+    return all(type(value) in (int, float) and value == 0 for value in duty)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", nargs="?", help="Controller origin, such as http://192.168.1.115")
@@ -120,7 +132,7 @@ def main():
                     expected_identity = identity
                 if (identity != expected_identity or status["firmware_version"] != args.version or
                         status["rest_mode"]["enabled"] is not True or
-                        len(status["outputs"]) != 5 or any(port["percent"] != 0 for port in status["outputs"])):
+                        not reports_all_outputs_off(status)):
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="controller_state_changed")
                     return 2
                 uptime = status["uptime_s"]

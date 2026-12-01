@@ -9,39 +9,46 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import record_soak
 
+PAUSED_STATUS = {
+    "cube_id": "test-controller", "firmware_version": "test-build",
+    "rest_mode": {"enabled": True}, "outputs": [{"percent": 0}] * 5,
+    "fan1": {"current_pct": 0}, "fan2": {"current_pct": 0},
+    "healthy": True, "warning": "OK", "devices": [],
+}
+
 
 class RecordSoakTest(unittest.TestCase):
-    def test_records_and_summarizes_psram_with_missing_and_zero_values(self):
-        baseline = {
-            "cube_id": "test-controller", "firmware_version": "test-build",
-            "rest_mode": {"enabled": True}, "outputs": [{"percent": 0}] * 5,
-            "healthy": True, "warning": "OK", "devices": [],
-        }
-        initial = {"free_psram": 6000, "minimum_free_psram": 5000, "largest_free_psram_block": 4000}
-        final = {"free_psram": 0, "minimum_free_psram": 0, "largest_free_psram_block": 0}
-        statuses = [
-            {**baseline, "uptime_s": 100, **initial},
-            {**baseline, "uptime_s": 101},
-            {**baseline, "uptime_s": 102, **final},
-        ]
+    def record_statuses(self, path, statuses):
         elapsed = 0
 
         def advance(delay):
             nonlocal elapsed
             elapsed += delay
 
+        argv = ["record_soak.py", "http://grova.test", "--version", "test-build",
+                "--output", str(path), "--duration", str(len(statuses) - 1), "--interval", "1"]
+        responses = [io.StringIO(json.dumps(status)) for status in statuses]
+        with (patch.object(sys, "argv", argv),
+              patch.object(record_soak, "urlopen", side_effect=responses) as get_status,
+              patch.object(record_soak.time, "monotonic", side_effect=lambda: elapsed),
+              patch.object(record_soak.time, "sleep", side_effect=advance)):
+            result = record_soak.main()
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        return result, get_status.call_count, rows
+
+    def test_records_and_summarizes_psram_with_missing_and_zero_values(self):
+        initial = {"free_psram": 6000, "minimum_free_psram": 5000, "largest_free_psram_block": 4000}
+        final = {"free_psram": 0, "minimum_free_psram": 0, "largest_free_psram_block": 0}
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100, **initial},
+            {**PAUSED_STATUS, "uptime_s": 101},
+            {**PAUSED_STATUS, "uptime_s": 102, **final},
+        ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "soak.jsonl"
-            argv = ["record_soak.py", "http://grova.test", "--version", "test-build",
-                    "--output", str(path), "--duration", "2", "--interval", "1"]
-            responses = [io.StringIO(json.dumps(status)) for status in statuses]
-            with (patch.object(sys, "argv", argv),
-                  patch.object(record_soak, "urlopen", side_effect=responses) as get_status,
-                  patch.object(record_soak.time, "monotonic", side_effect=lambda: elapsed),
-                  patch.object(record_soak.time, "sleep", side_effect=advance)):
-                self.assertEqual(record_soak.main(), 0)
-            self.assertEqual(get_status.call_count, 3)
-            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+            result, requests, rows = self.record_statuses(path, statuses)
+            self.assertEqual(result, 0)
+            self.assertEqual(requests, 3)
             samples = [row for row in rows if row["type"] == "sample"]
             for key in initial:
                 self.assertEqual([sample[key] for sample in samples], [initial[key], None, final[key]])
@@ -70,6 +77,28 @@ class RecordSoakTest(unittest.TestCase):
         for key in ("free_psram_first_bytes", "free_psram_last_bytes", "free_psram_min_bytes",
                     "psram_low_water_min_bytes", "largest_free_psram_block_min_bytes"):
             self.assertIsNone(summary[key])
+
+    def test_aborts_when_output_duty_is_nonzero_or_unavailable(self):
+        paused = {**PAUSED_STATUS, "uptime_s": 100}
+        cases = (
+            ("fan1 nonzero duty", {"fan1": {"current_pct": 25}}),
+            ("fan2 nonzero duty", {"fan2": {"current_pct": 10}}),
+            ("fan2 duty absent", {"fan2": {}}),
+            ("fan1 duty boolean", {"fan1": {"current_pct": False}}),
+            ("auxiliary nonzero duty", {"outputs": [{"percent": 5}] + PAUSED_STATUS["outputs"][1:]}),
+            ("auxiliary output absent", {"outputs": PAUSED_STATUS["outputs"][:-1]}),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for name, change in cases:
+                with self.subTest(name=name):
+                    path = Path(directory) / (name + ".jsonl")
+                    duty = {**paused, **change, "uptime_s": 101}
+                    result, requests, rows = self.record_statuses(path, [paused, duty])
+                    self.assertEqual(result, 2)
+                    self.assertEqual(requests, 2)
+                    self.assertEqual([row["type"] for row in rows], ["start", "sample", "aborted"])
+                    self.assertEqual(rows[-1]["reason"], "controller_state_changed")
+                    self.assertFalse(record_soak.summarize(path)["status_checks_passed"])
 
 
 if __name__ == "__main__":

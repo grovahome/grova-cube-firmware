@@ -1,5 +1,15 @@
 # Software validation
 
+## Bench recorder output-state gate
+
+The mocked recorder previously completed when a paused status reported
+nonzero PWM duty. The new regression checks both PWM fans and the five
+auxiliary outputs. Nonzero duty, a missing fan value, a boolean fan value
+or an incomplete auxiliary list produced a terminal `aborted` record and
+an unsuccessful report after one valid sample. Fully reported numeric zero
+allowed recording to finish. The offline recorder suite passed on Python
+3.11 and 3.14. No physical soak or OTA.
+
 ## PSRAM in bench recorder reports
 
 Two offline recorder tests passed on Python 3.11 and 3.14. A mocked run
@@ -270,8 +280,10 @@ failures, uptime discontinuities, heap, PSRAM when available, loop timing
 and valid sensor count. The report includes the first, last and minimum
 sampled free PSRAM and the minima for the PSRAM low-water mark and largest
 free block. A `null` aggregate means the log contains no value for it.
-A controller identity/version change, a released Pause or a nonzero output
-setpoint aborts the run. The recorder uses status GETs and saves reports
+A controller identity/version change or a released Pause aborts the run.
+All five auxiliary outputs and both PWM fans must report numeric zero for
+their current applied percentages. A missing or nonzero value aborts the
+run. The recorder uses status GETs and saves reports
 locally. Run `python tools/record_soak.py --report <run.jsonl>` to summarize a
 running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Abort bench recordings when any of the five auxiliary outputs or two PWM fans fails to report zero duty.
+
 - Record and summarize PSRAM counters in the bench soak tool.
 
 - Show free PSRAM, its low-water mark and the largest free block in status and diagnostics.
