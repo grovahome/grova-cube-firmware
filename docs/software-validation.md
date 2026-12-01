@@ -1,5 +1,21 @@
 # Software validation
 
+## Canceling profile import during backup
+
+The browser suite held the equipment backup response while the user either
+selected a replacement profile or cleared the file input. After the response
+arrived, the original import issued neither a download nor a control request.
+The replacement preview or empty selection stayed visible, and the simulated
+equipment revision and Pause state were preserved. A subsequent fresh review
+downloaded the backup and saved the profile while paused. Temporarily omitting
+the final preview check in the served HTML reproduced the unwanted control
+request and failed the regression.
+
+The Founder host suite, embedded JavaScript syntax and all ten browser suites
+passed. The step changed only tests and documentation and used no OTA. Physical
+acceptance still requires a supervised import with loads disconnected and
+electrical measurements at the outputs.
+
 ## Duplicate keys in profile preview requests
 
 Founder host tests verified 400 for an escaped duplicate profile ID, a

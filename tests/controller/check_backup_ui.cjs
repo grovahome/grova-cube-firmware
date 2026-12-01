@@ -126,10 +126,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert((await page.locator('#virtualBackupStatus').innerText()).includes('pausiert'));
   d.rest_mode.enabled=false;
   await page.evaluate(()=>refresh());
-  await page.locator('#applicationProfileFile').setInputFiles([]);
-  await page.locator('#applicationProfileFile').setInputFiles(profilePath);
-  await page.locator('#profile-role-air_temperature').selectOption('SHT4x@ch0/0x44');
-  await page.locator('#profile-role-exhaust_fan').selectOption('5');
+  const profileFile=page.locator('#applicationProfileFile');
+  const selectProfile=async()=>{
+   await profileFile.setInputFiles([]);
+   await profileFile.setInputFiles(profilePath);
+   await page.locator('#profile-role-air_temperature').selectOption('SHT4x@ch0/0x44');
+   await page.locator('#profile-role-exhaust_fan').selectOption('5');
+  };
+  await selectProfile();
   const applyProfile=page.getByRole('button',{name:'Pausiert übernehmen',exact:true});
   const reviewProfile=async()=>{
    await page.locator('#applicationProfileValidate').click();
@@ -149,10 +153,44 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(packets.length,beforeApply);
   assert.equal(d.rest_mode.enabled,false);
   backupUnavailable=false;
-  await reviewProfile();
   const revision=d.equipment_revision;
+  const replacement={...JSON.parse(fs.readFileSync(profilePath,'utf8')),id:'replacement-profile',name:'Ersatzprofil'};
+  const replacementFile={name:'replacement.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(replacement))};
+  const importDownloads=[];
+  page.on('download',download=>importDownloads.push(download.suggestedFilename()));
+  const backupUrl='http://grova.test/api/v1/configuration';
+  for(const file of [replacementFile,[]]){
+   await selectProfile();
+   await reviewProfile();
+   const {promise:backupPending,resolve:releaseBackup}=Promise.withResolvers();
+   await page.route(backupUrl,async route=>{
+    await backupPending;
+    await route.fallback();
+   },{times:1});
+   const backupRequested=page.waitForRequest(backupUrl);
+   // Retain the handler promise to observe completion after its button is removed.
+   const attempt=await applyProfile.evaluateHandle(button=>({finished:button.onclick()}));
+   try{
+    await backupRequested;
+    await profileFile.setInputFiles(file);
+    if(file===replacementFile)await page.getByRole('heading',{name:'Ersatzprofil',exact:true}).waitFor();
+    else await page.waitForFunction(()=>el('applicationProfileStatus').textContent==='Noch kein Profil ausgewählt.');
+   }finally{releaseBackup();}
+   await attempt.evaluate(({finished})=>finished);
+   await attempt.dispose();
+   assert.equal(packets.length,beforeApply,'A canceled profile import must not send a control command');
+   assert.equal(d.equipment_revision,revision);
+   assert.equal(d.rest_mode.enabled,false);
+   assert.equal(await applyProfile.count(),0);
+   if(file===replacementFile)assert(await page.getByRole('heading',{name:'Ersatzprofil',exact:true}).isVisible());
+   else assert.equal(await page.locator('#applicationProfileStatus').innerText(),'Noch kein Profil ausgewählt.');
+   assert.deepEqual(importDownloads,[]);
+  }
+  await selectProfile();
+  await reviewProfile();
   const [beforeProfileImport]=await Promise.all([page.waitForEvent('download'),applyProfile.click()]);
   assert.equal(beforeProfileImport.suggestedFilename(),'grova-geraete-vor-profilimport.json');
+  assert.deepEqual(importDownloads,['grova-geraete-vor-profilimport.json']);
   const preImportBackup=JSON.parse(fs.readFileSync(await beforeProfileImport.path(),'utf8'));
   assert.equal(preImportBackup.configuration.revision,revision);
   await page.waitForFunction(()=>el('applicationProfileStatus').textContent.startsWith('Profil übernommen.'));
@@ -164,6 +202,6 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(d.rest_mode.enabled,true);
   assert.equal(d.equipment_revision,revision+1);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
-  assert.deepEqual(errors,[]);console.log('Backup UI passed: secret-free JSON download, validated preview, backed-up paused profile import, explicit paused restore, live revision guard, failed write, lost ACK without replay and mobile');
+  assert.deepEqual(errors,[]);console.log('Backup UI passed: secret-free JSON download, validated preview, canceled and backed-up paused profile import, explicit paused restore, live revision guard, failed write, lost ACK without replay and mobile');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
