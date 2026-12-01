@@ -1,5 +1,16 @@
 # Software validation
 
+## Firmware fingerprint in System diagnostics
+
+The mocked System view displayed the full 64-digit fingerprint and
+exported it unchanged. It fit at 390 pixels without horizontal overflow.
+A value containing a newline and a status without the field both omitted
+the fingerprint. The browser sent no commands.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,381,609
+bytes of flash). Embedded JavaScript syntax and all ten mocked browser
+suites passed. No OTA or live S3 verification.
+
 ## Virtual sensor settings in the warning panel
 
 The diagnostic browser fixture kept the general board status healthy

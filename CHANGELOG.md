@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show the firmware ELF fingerprint in System and downloaded diagnostics.
+
 - Show a central warning when stored virtual-sensor settings are unavailable.
 
 - Name failed settings checks in the central warning and link to System diagnostics.

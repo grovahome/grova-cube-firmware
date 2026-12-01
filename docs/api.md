@@ -791,6 +791,8 @@ Example ACK:
 
 `firmware_elf_sha256` identifies the running application's ELF file using
 the 64 hexadecimal digits embedded in its ESP32 application image.
+The System view and diagnostics download include the full fingerprint when
+the status supplies a valid value.
 
 The `uptime_s` field uses the monotonic 64-bit timer and continues past the
 32-bit millisecond rollover. It resets after reboot.

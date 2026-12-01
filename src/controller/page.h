@@ -1055,6 +1055,8 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  el('wifiStatus').textContent=d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
  el('system').replaceChildren();row(el('system'),'Board-ID',d.cube_id);row(el('system'),'Firmware',d.firmware_version||'Unbekannt');row(el('system'),'Build',(d.firmware_build_date||'')+' '+(d.firmware_build_time||''));row(el('system'),'OTA',d.ota_ready?'Bereit im Heimnetz':'Nicht bereit');row(el('system'),'Softwarestatus',d.warning);row(el('system'),'Ausgangstreiber',d.outputs_ready?'Bereit':'Initialisierung fehlgeschlagen');row(el('system'),'Zeitquelle',d.time_source);row(el('system'),'Batterieumschaltung',d.rtc.backup_configured?'Konfiguriert':'Nicht konfiguriert');row(el('system'),'I²C-Multiplexer',d.mux_present?'Erkannt':'Nicht erkannt');row(el('system'),'MQTT',d.mqtt_connected?'Verbunden':'Getrennt');row(el('system'),'Speicher',Math.round(d.flash_bytes/1048576)+' MB Flash / '+Math.round(d.psram_bytes/1048576)+' MB PSRAM');
  if(d.reset_reason)row(el('system'),'Letzte Neustartursache',resetLabels[d.reset_reason]||'Unbekannt');
+ const fingerprint=firmwareFingerprint(d);
+ if(fingerprint)row(el('system'),'Firmware-Fingerabdruck (ELF SHA-256)',fingerprint);
  const counts=sensorCounts(d);
  row(el('system'),'Physische Sensoren',counts.physical_ready+' / '+counts.physical_detected+' messbereit');
  const virtualSensorSettings=d.virtual_sensors;
@@ -2204,6 +2206,10 @@ function ruleInputCounts(d){
  }
  return ruleInputs;
 }
+function firmwareFingerprint(d){
+ const value=d.firmware_elf_sha256;
+ return typeof value==='string'&&value.length===64&&!/[^0-9a-f]/i.test(value)?value:null;
+}
 function downloadDiagnostics(){
  if(!connected||!state)return;
  const fields=['firmware_version','firmware_build_env','firmware_build_date','firmware_build_time',
@@ -2217,6 +2223,8 @@ function downloadDiagnostics(){
   const value=state[key];
   if(typeof value==='string'||typeof value==='boolean'||Number.isFinite(value))snapshot[key]=value;
  }
+ const fingerprint=firmwareFingerprint(state);
+ if(fingerprint)snapshot.firmware_elf_sha256=fingerprint;
  if(state.settings_checks){
   snapshot.settings_checks={};
   for(const key of Object.keys(settingsCheckLabels)){
