@@ -66,6 +66,9 @@ jobs:
       - name: Build Core S3 application
         run: pio run -e grova_founder_s3
 
+      - name: Verify the standalone Founder OTA image
+        run: python tools/firmware_image.py .pio/build/grova_founder_s3/firmware.bin
+
       - name: Assemble and verify the Founder first-flash package
         run: |
           python tools/package_firmware.py --skip-build --output-dir .cache/first-flash

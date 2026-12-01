@@ -105,17 +105,22 @@ The command performs one status GET and requires the exact board, Founder S3
 profile and build environment, OTA readiness, Pause and all seven outputs
 reporting zero. It returns a small JSON receipt or exits with an error.
 
-After reconnect, repeat the same check with the same revision and add
-`--expect-elf-sha256 ELF_SHA256`. Obtain the expected value from the
-application image's `ELF file SHA256` line:
+Before sending the standalone application, verify the file offline:
 
 ```sh
-esptool.py --chip esp32s3 image_info --version 2 .pio/build/grova_founder_s3/firmware.bin
+python tools/firmware_image.py .pio/build/grova_founder_s3/firmware.bin
 ```
 
-A successful post-update check requires a 64-character ELF fingerprint from
-the running build. This GET does not upload an image, prove publisher
-identity or measure the electrical state of the outputs.
+The verifier checks the unsigned ESP32-S3 application format, the Founder
+OTA slot size, segment bounds, application descriptor, checksum and image
+SHA-256. It reports the file hash and ELF fingerprint.
+
+After reconnect, repeat the board check with the same revision and add
+`--application .pio/build/grova_founder_s3/firmware.bin`. It verifies the
+local image again and compares its ELF fingerprint with the running build.
+Use `--expect-elf-sha256 ELF_SHA256` if you already have the expected
+fingerprint. The update procedure requires a trusted image source and
+separate electrical output validation.
 
 ## 3. OLED and Wi-Fi
 

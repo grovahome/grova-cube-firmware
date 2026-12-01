@@ -3,6 +3,8 @@ from pathlib import Path
 import argparse, hashlib, json, shutil, struct, subprocess, sys
 from datetime import datetime, timezone
 
+from firmware_image import verify_image_header
+
 ROOT=Path(__file__).resolve().parents[1]
 ENV='grova_founder_s3'
 TARGET = {"environment": ENV, "chip": "esp32s3", "module": "ESP32-S3-WROOM-1-N16R8"}
@@ -13,7 +15,6 @@ COMPONENT_OFFSETS = {
     "firmware.bin": 0x10000,
 }
 FACTORY_NAME = "grova-core-s3-first-flash.bin"
-ESP32S3_IMAGE_CHIP_ID = 9
 FOUNDER_BOOTLOADER_FLASH_PARAMS = b"\x02\x4f"  # DIO, 16 MiB, 80 MHz
 FOUNDER_FLASH_BYTES = 16 * 1024 * 1024
 PARTITION_ENTRY = struct.Struct("<HBBII20x")
@@ -22,15 +23,6 @@ PARTITION_CHECKSUM_MARKER = b"\xeb\xeb" + b"\xff" * 14
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def verify_image_header(data, filename):
-    # Espressif images have an eight-byte common header and a 16-byte extended header.
-    if len(data) < 24 or data[0] != 0xe9:
-        raise ValueError(f"Invalid ESP32 image header in {filename}")
-    chip_id = int.from_bytes(data[12:14], "little")
-    if chip_id != ESP32S3_IMAGE_CHIP_ID:
-        raise ValueError(f"Incompatible {filename} chip ID {chip_id}; expected ESP32-S3")
 
 
 def verify_artifact(directory, entry, filename, offset):

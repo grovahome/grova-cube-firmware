@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder OTA application verification
+
+Eight OTA checks passed on Python 3.11 and 3.14. A multi-segment fixture
+was accepted. Wrong chip, malformed segment lengths, missing descriptor
+or ELF digest, invalid checksum, altered image hash, trailing data and
+oversize were rejected. The status command did not contact the mocked
+controller when the application file was invalid.
+
+All 23 first-flash package tests passed on Python 3.11. A first-flash
+package from the existing .84 build passed. The standalone .84 image
+passed verification and its ELF fingerprint matched a live read-only
+status response from the paused Founder board at revision 16.
+CI now checks the standalone application after the Founder build.
+No new firmware build or OTA was needed for this host-tool change.
+
 ## Founder OTA fingerprint checkpoint
 
 The first application-only OTA from `founder-dev.20261201.82` to

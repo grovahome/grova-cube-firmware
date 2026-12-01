@@ -3,9 +3,11 @@
 import argparse
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
+from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
+from firmware_image import verify_ota_image
 from record_soak import reports_all_outputs_off
 
 
@@ -76,7 +78,9 @@ def main():
     parser.add_argument("origin", help="Controller HTTP origin")
     parser.add_argument("--board-id", required=True, help="Expected board ID")
     parser.add_argument("--revision", type=int, required=True, help="Expected equipment revision")
-    parser.add_argument("--expect-elf-sha256", help="Expected running ELF fingerprint after OTA")
+    expected_build = parser.add_mutually_exclusive_group()
+    expected_build.add_argument("--expect-elf-sha256", help="Expected running ELF fingerprint after OTA")
+    expected_build.add_argument("--application", type=Path, help="Verify this image and match its ELF fingerprint after OTA")
     args = parser.parse_args()
     if not args.board_id.strip():
         parser.error("--board-id must be nonempty")
@@ -88,8 +92,13 @@ def main():
             parser.error("--expect-elf-sha256 must be 64 hexadecimal digits")
         expected_elf = expected_elf.lower()
     try:
+        application = verify_ota_image(args.application) if args.application else None
+        if application:
+            expected_elf = application["firmware_elf_sha256"]
         status = get_status(args.origin)
         report = check_status(status, args.board_id, args.revision, expected_elf)
+        if application:
+            report["application_sha256"] = application["application_sha256"]
     except (ValueError, OSError, HTTPException) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

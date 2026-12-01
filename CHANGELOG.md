@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Verify a standalone Founder OTA application offline and match its embedded ELF fingerprint to the running board.
+
 - Report the full Founder ELF fingerprint on ESP32-S3 builds whose SDK shortens the formatted digest.
 
 - Add a read-only Founder OTA check for board identity, paused configuration and the expected firmware fingerprint.

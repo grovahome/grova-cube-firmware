@@ -1,0 +1,91 @@
+"""Verify a standalone, unsigned Founder S3 OTA application image offline."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import struct
+
+
+ESP32S3_IMAGE_CHIP_ID = 9
+IMAGE_HEADER_SIZE = 24
+SEGMENT_HEADER = struct.Struct("<II")
+# Both application slots in the pinned default_16MB.csv have this size.
+FOUNDER_OTA_SLOT_BYTES = 0x640000
+APP_DESCRIPTOR_MAGIC = b"\x32\x54\xcd\xab"
+APP_DESCRIPTOR_SIZE = 256
+APP_DESCRIPTOR_ELF_OFFSET = 144
+SHA256_SIZE = hashlib.sha256().digest_size
+
+
+def verify_image_header(data, filename):
+    # Espressif images have an eight-byte common header and a 16-byte extended header.
+    if len(data) < IMAGE_HEADER_SIZE or data[0] != 0xe9:
+        raise ValueError(f"Invalid ESP32 image header in {filename}")
+    chip_id = int.from_bytes(data[12:14], "little")
+    if chip_id != ESP32S3_IMAGE_CHIP_ID:
+        raise ValueError(f"Incompatible {filename} chip ID {chip_id}; expected ESP32-S3")
+
+
+def verify_ota_image(path):
+    with path.open("rb") as image_file:
+        data = image_file.read(FOUNDER_OTA_SLOT_BYTES + 1)
+    if len(data) > FOUNDER_OTA_SLOT_BYTES:
+        raise ValueError("Application exceeds the Founder S3 OTA slot capacity")
+    verify_image_header(data, path.name)
+    segment_count = data[1]
+    if not 1 <= segment_count <= 16 or data[23] != 1:
+        raise ValueError("Invalid OTA segment count or missing image digest")
+
+    # The pinned Arduino/ESP-IDF layout stores the app descriptor in the first segment.
+    cursor = IMAGE_HEADER_SIZE
+    footer_limit = len(data) - SHA256_SIZE
+    checksum = 0xef
+    for index in range(segment_count):
+        start = cursor + SEGMENT_HEADER.size
+        if start >= footer_limit:
+            raise ValueError("Truncated OTA segment header")
+        _, size = SEGMENT_HEADER.unpack_from(data, cursor)
+        cursor = start + size
+        if cursor >= footer_limit:
+            raise ValueError("OTA segment extends beyond the image data")
+        segment = memoryview(data)[start:cursor]
+        if index == 0:
+            if size < APP_DESCRIPTOR_SIZE or segment[:4] != APP_DESCRIPTOR_MAGIC:
+                raise ValueError("Invalid OTA application descriptor")
+            elf_end = APP_DESCRIPTOR_ELF_OFFSET + SHA256_SIZE
+            elf_digest = bytes(segment[APP_DESCRIPTOR_ELF_OFFSET:elf_end])
+            if not any(elf_digest):
+                raise ValueError("OTA application ELF fingerprint unavailable")
+        for byte in segment:
+            checksum ^= byte
+
+    checksum_offset = cursor | 15
+    if checksum_offset + 1 != footer_limit:
+        raise ValueError("Unexpected OTA image footer length")
+    if data[checksum_offset] != checksum:
+        raise ValueError("Invalid OTA image checksum")
+    if hashlib.sha256(data[:footer_limit]).digest() != data[footer_limit:]:
+        raise ValueError("Invalid OTA image SHA-256")
+
+    return {
+        "application_bytes": len(data),
+        "application_sha256": hashlib.sha256(data).hexdigest(),
+        "firmware_elf_sha256": elf_digest.hex(),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("application", type=Path, help="Standalone Founder firmware.bin")
+    args = parser.parse_args()
+    try:
+        report = verify_ota_image(args.application)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
