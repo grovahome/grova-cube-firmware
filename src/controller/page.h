@@ -1310,7 +1310,7 @@ function makeSensorEditor(parent,id,p,initial={}){
    if(config.rules.length!==initial.rules.length||config.rules.some((rule,index)=>
      Number(rows.children[index].dataset.originalRuleIndex)!==index||
      rule.source!==initial.rules[index].source||rule.signal!==initial.rules[index].signal)){
-    throw Error('Die gespeicherte Bedingung verwendet die Reihenfolge der Messwerte. Ändere zuerst die Bedingung über die API.');
+    throw Error('Die gespeicherte Bedingung verwendet die Reihenfolge der Messwerte. Entferne zuerst die Bedingung im letzten Schritt und speichere.');
    }
    config.condition=initial.condition;
   }
@@ -1377,6 +1377,7 @@ function equipmentPayload(){
   }
   for(let n=1;n<=2;n++){const id='port_FAN'+n,enabled=el(id+'_active').checked,name=el(id+'_name').value||'Lüfter '+n;if(new TextEncoder().encode(name).length>39||!name.trim())throw Error('Lüftername ist ungültig.');fan_ports.push({enabled,name,...(enabled?operationEditors[id].read():{mode:'manual',fan_role:el(id+'_role').value,plan:{enabled:false,slots:[]}})});}
  const payload={cmd:'configure_equipment',expected_revision:equipmentRevision,equipment,fan_ports,start_plans:false};
+ if(wizard?.step==='review'&&!wizard.removing)wizard.applyCondition?.(payload);
  if(new TextEncoder().encode(JSON.stringify(payload)).length>12288)throw Error('Konfiguration zu groß. Bitte weniger Regeln oder Zeiten verwenden.');
  return payload;
 }
@@ -1496,6 +1497,7 @@ function renderWizard(){
 function describeWizard(payload){
  const id=wizard.id,review=el('wizardReview'),isFan=/^FAN[12]$/.test(id);
  review.replaceChildren();
+ wizard.applyCondition=null;
  const p=document.createElement('p');p.className='notice';
  p.textContent=(state.rest_mode.enabled?'Die Ausgänge bleiben nach dem Speichern pausiert.':'Beim Speichern werden alle Ausgänge pausiert. Danach kannst du den Betrieb separat freigeben.');
  if(wizard.removing){
@@ -1521,7 +1523,7 @@ function describeWizard(payload){
  review.append(list,p);
  if(device.mode==='automatic'){
   const slot=isFan?4+Number(id.slice(-1)):Number(device.id.slice(3))-1;
-  automationPreviewPanel(review,slot,device,profile,payload);
+  wizard.applyCondition=automationPreviewPanel(review,slot,device,profile,payload);
  }
 }
 function advanceWizard(delta){
@@ -1584,17 +1586,21 @@ function loopStagePeaks(timing){
 function unitLabel(unit){return unit==='C'?'°C':unit==='pp'?'Prozentpunkte':unit;}
 function measure(value,unit=''){return value===null||value===undefined?'Kein gültiger Messwert':Number(value).toLocaleString('de-DE',{maximumFractionDigits:2})+(unit?' '+unitLabel(unit):'');}
 function demandText(value,e,p){if(value===null||value===undefined)return 'Nicht ausgewertet';return p?.timed?(value?'Begrenzter Impuls':'Kein Impuls'):['pwm','0_10v'].includes(p?.connection)?value+' %':value?'Ein':'Aus';}
-function simulationConditionEditor(parent,rules,clear){
+function simulationConditionEditor(parent,rules,clear,initial){
  const panel=document.createElement('details'),title=document.createElement('summary');
  panel.id='draftConditions';
- title.textContent='Bedingungen für die Simulation';
+ title.textContent='Zusätzliche Bedingungen';
  panel.append(title);
  parent.append(panel);
  const enabled=selectField(panel,'draftConditionEnabled','Bedingungen',[
-  ['off','Ohne zusätzliche Bedingung'],['on','Bedingung ausprobieren']
- ],'off');
+  ['off','Ohne zusätzliche Bedingung'],['preview','Nur in der Simulation testen'],['save','Mit dem Gerät speichern']
+ ],initial?'save':'off');
+ const hint=document.createElement('p');
+ hint.className='sub';
+ hint.textContent='Eine gespeicherte Bedingung begrenzt die normale Automatik. Grenzwertaktionen und Ersatzverhalten behalten Vorrang.';
+ panel.append(hint);
  const tree=document.createElement('div');
- tree.hidden=true;
+ tree.hidden=enabled.value==='off';
  panel.append(tree);
  const names=new Map(sensorOptions(true));
  const options=rules.map((rule,i)=>[String(i),'Regel '+(i+1)+' · '+
@@ -1605,26 +1611,26 @@ function simulationConditionEditor(parent,rules,clear){
  const leaves=[['above_target','Über dem Sollwert'],['below_target','Unter dem Sollwert'],
   ['is_valid','Messwert gültig'],['is_invalid','Messwert ungültig'],...comparisons,
   ['within','Innerhalb eines Bereichs'],['outside','Außerhalb eines Bereichs']];
- function buildNode(parent,depth,caption){
+ function buildNode(parent,depth,caption,saved={}){
   const box=document.createElement('fieldset'),legend=document.createElement('legend'),args=document.createElement('div');
   legend.textContent=caption;
   box.className='simulation-condition';
   box.append(legend);
   parent.append(box);
-  const operator=selectField(box,'','Operator',depth<4?[...leaves,...groups]:leaves,'above_target');
+  const operator=selectField(box,'','Operator',depth<4?[...leaves,...groups]:leaves,saved.op||'above_target');
   operator.className='simulation-condition-op';
   box.append(args);
   let read;
-  function update(){
+  function update(original={}){
    args.replaceChildren();
    const op=operator.value;
    if(groups.some(([value])=>value===op)){
-    const children=[buildNode(args,depth+1,'Erste Bedingung')];
-    if(op!=='not')children.push(buildNode(args,depth+1,'Zweite Bedingung'));
+    const initialChildren=original.args||Array.from({length:op==='not'?1:2},()=>({}));
+    const children=initialChildren.map((child,index)=>buildNode(args,depth+1,'Bedingung '+(index+1),child));
     read=()=>({op,args:children.map(child=>child())});
     return;
    }
-   const input=selectField(args,'','Messwert',options,'0');
+   const input=selectField(args,'','Messwert',options,String(original.rule??0));
    input.onchange=clear;
    const operand=()=>({op,rule:Number(input.value)});
    read=operand;
@@ -1634,26 +1640,26 @@ function simulationConditionEditor(parent,rules,clear){
     return field.valueAsNumber;
    };
    if(op==='within'||op==='outside'){
-    const lower=numeric(args,'Untergrenze'),upper=numeric(args,'Obergrenze');
+    const lower=numeric(args,'Untergrenze',original.lower??''),upper=numeric(args,'Obergrenze',original.upper??'');
     read=()=>{
      const low=valueOf(lower),high=valueOf(upper);
      if(low>high)throw Error('Die Untergrenze muss kleiner oder gleich der Obergrenze sein.');
      return {...operand(),lower:low,upper:high};
     };
    }else if(comparisons.some(([value])=>value===op)){
-    const mode=selectField(args,'','Vergleichen mit',[['constant','Zahl'],['signal','Anderer Messwert']],'constant');
+    const mode=selectField(args,'','Vergleichen mit',[['constant','Zahl'],['signal','Anderer Messwert']],original.right_rule===undefined?'constant':'signal');
     const right=document.createElement('div');
     args.append(right);
-    function updateRight(){
+    function updateRight(operandValue={}){
      right.replaceChildren();
      if(mode.value==='constant'){
-      const value=numeric(right,'Vergleichswert');
+      const value=numeric(right,'Vergleichswert',operandValue.value??'');
       read=()=>({...operand(),value:valueOf(value)});
      }else{
-      const candidates=options.filter(([i])=>i!==input.value&&rules[i].signal===rules[input.value].signal);
-      const other=selectField(right,'','Zweiter Messwert',candidates,candidates[0]?.[0]);
+      const candidates=options.filter(([i])=>(i!==input.value||i===String(operandValue.right_rule))&&rules[i].signal===rules[input.value].signal);
+      const other=selectField(right,'','Zweiter Messwert',candidates,operandValue.right_rule===undefined?candidates[0]?.[0]:String(operandValue.right_rule));
       other.onchange=clear;
-      const offset=numeric(right,'Offset zum zweiten Messwert','0');
+      const offset=numeric(right,'Offset zum zweiten Messwert',operandValue.offset??'0');
       read=()=>{
        if(!other.value)throw Error('Wähle eine weitere Regel mit derselben Messgröße.');
        return {...operand(),right_rule:Number(other.value),offset:valueOf(offset)};
@@ -1661,17 +1667,17 @@ function simulationConditionEditor(parent,rules,clear){
      }
     }
     mode.onchange=input.onchange=()=>{updateRight();clear();};
-    updateRight();
+    updateRight(original);
    }
   }
   operator.onchange=()=>{update();clear();};
-  update();
+  update(saved);
   return ()=>read();
  }
- const read=buildNode(tree,1,'Bedingung');
+ const read=buildNode(tree,1,'Bedingung',initial);
  enabled.onchange=()=>{tree.hidden=enabled.value==='off';clear();};
  tree.addEventListener('input',clear);
- return {panel,read:()=>enabled.value==='on'?read():null};
+ return {panel,mode:()=>enabled.value,read};
 }
 function automationPreviewPanel(parent,slot,device,profile,configuration){
  const result=document.createElement('p');
@@ -1684,7 +1690,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   ['30','Verlauf · 30 Minuten'],['60','Verlauf · 60 Minuten']
  ],'0'):null;
  const rules=device.automation?.rules||[];
- const condition=configuration&&rules.length?simulationConditionEditor(parent,rules,()=>{result.textContent='';}):null;
+ const condition=configuration&&rules.length?simulationConditionEditor(parent,rules,()=>{result.textContent='';replay.replaceChildren();},device.automation.condition):null;
  if(configuration&&rules.length){
   const details=document.createElement('details'),summary=document.createElement('summary'),hint=document.createElement('p');
   summary.textContent='Optionale Testmesswerte';
@@ -1707,6 +1713,12 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    replay.replaceChildren();
   };
  }
+ function applyCondition(payload){
+  if(!condition)return;
+  const target=slot>=5?payload.fan_ports[slot-5]:payload.equipment.find(item=>item.id===device.id);
+  if(condition.mode()==='save')target.automation.condition=condition.read();
+  else delete target.automation.condition;
+ }
  const run=button(parent,configuration?'Entwurf simulieren':'Gespeicherte Regeln simulieren',async()=>{
   const before=state;
   const minutes=Number(mode?.value)||0,draft={slot,configuration};
@@ -1719,8 +1731,11 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    if(values.some(value=>value!==null))draft.test_readings=values;
   }
   try{
-   const expression=condition?.read();
-   if(expression)draft.condition=expression;
+   if(condition){
+    draft.configuration=JSON.parse(JSON.stringify(configuration));
+    applyCondition(draft.configuration);
+    if(condition.mode()==='preview')draft.condition=condition.read();
+   }
   }catch(e){
    result.textContent=e.message;
    return;
@@ -1766,8 +1781,10 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    result.textContent='Berechnete Anforderung: '+demandText(status.demand_percent,device,profile)+winner+' · '+reason+
     (data.has_test_readings?'. Vorschau mit Testmesswerten.':'. Vorschau anhand aktueller Messwerte.')+
     ' Ausgänge bleiben unverändert.';
+   const labels={TRUE:'erfüllt',FALSE:'nicht erfüllt',UNKNOWN:'unbekannt'};
+   if(labels[status.condition_result])result.textContent+=' Bedingung '+(configuration?'im Entwurf':'der Automatik')+': '+labels[status.condition_result]+'.';
    if(draft.condition){
-    const group=data.condition,labels={TRUE:'erfüllt',FALSE:'nicht erfüllt',UNKNOWN:'unbekannt'};
+    const group=data.condition;
     if(!labels[group?.result])throw Error('Condition unavailable');
     result.textContent+=' Bedingung: '+labels[group.result]+'.';
     if(Number.isFinite(group.gated_demand_percent)){
@@ -1785,6 +1802,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
  });
  parent.append(result);
  if(configuration)parent.append(replay);
+ return applyCondition;
 }
 function renderAutomationReplay(container,report,profile,condition){
  const frames=report.frames;

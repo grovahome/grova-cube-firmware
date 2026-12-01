@@ -73,7 +73,7 @@ unit which is added to the right reading. Two valid samples more than
 two seconds apart yield unknown.
 
 The response reports `condition.result` and `gated_demand_percent` (zero
-when false and null when unknown). It also returns the validated tree as `condition.expression` in the same input format. The preview expression is ephemeral. Use **Bedingungen für die Simulation**
+when false and null when unknown). It also returns the validated tree as `condition.expression` in the same input format. The preview expression is ephemeral. Use **Zusätzliche Bedingungen**
 in the wizard review to build and test groups visually. The wizard combines
 two operands per AND or OR group; nest groups for additional conditions.
 The expression applies to current, simulated or historical inputs.
@@ -103,7 +103,10 @@ interlocks. Diagnostics report the configured condition result when the
 rule evaluation is available. The controller persists configurations with
 conditions as schema 2; schema 1 remains supported. Firmware that only
 supports schema 1 rejects schema 2 instead of ignoring the condition.
-The web editor preserves saved expressions and guards rule ordering.
+In the wizard review, **Zusätzliche Bedingungen** can test a temporary
+expression or include it in **Pausiert speichern**. Existing expressions
+are prefilled and can be removed explicitly. While a saved expression
+exists, the editor guards ordering and identity of referenced rules.
 
 ### Event snapshot
 

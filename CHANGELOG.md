@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Save, edit and remove advanced conditions in the device wizard using the paused save workflow.
+
 - Persist opt-in condition groups and gate normal automatic demand while preserving limit actions and fallback.
 
 - Evaluate optional nested draft conditions at every historical capture.
