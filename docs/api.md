@@ -67,7 +67,10 @@ A single preview may also supply `condition`, a bounded expression for
 testing combinations before saving. Nodes use `op`: `and`/`or` take at
 least two `args`, `not` takes one, and `above_target`/`below_target`
 take a zero-based `rule` index. Limits are four levels and 15 nodes.
-A missing input yields unknown unless another operand determines the group.
+For AND, any false child makes the group false. For OR, any true child
+makes the group true. Otherwise an unknown child makes the group unknown.
+NOT leaves unknown unchanged. The same evaluation applies when the preview
+returns each child verdict.
 The operators `gt`, `ge`, `lt`, `le`, `eq` and `ne` take the left
 `rule` and either a numeric `value` in its native unit or a second
 `right_rule` with the same measurement quantity. For numeric comparisons,
@@ -147,7 +150,9 @@ configuration schema 4. In the device wizard choose **Eigene Kennlinie** under *
 ### Saved automation conditions
 
 A validated condition can be included as `automation.condition` in the
-normal equipment configuration. A false or unknown condition blocks
+normal equipment configuration. Saved trees use the same four-level and
+15-node limits as the preview. Invalid trees are rejected before the
+equipment revision or stored configuration changes. A false or unknown condition blocks
 normal demand only. Configured limit actions and missing-input fallback
 retain priority, and all requests still pass through existing output
 interlocks. Diagnostics report the configured condition result when the

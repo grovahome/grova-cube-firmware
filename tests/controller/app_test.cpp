@@ -327,6 +327,80 @@ founderAutomation::Reading readSignal(SignalId id, const char* source) {
   return {v.value, v.valid, uint32_t(signalRegistry_ageMs(id))};
 }
 }  // namespace founderDevices
+static void testConditionTree() {
+  using namespace founderAutomation;
+  using Result = ConditionResult;
+  Config config;
+  config.count = 2;
+  Decision decision;
+  const Reading inputs[] = {{0, true, 0}, {2, true, 0}, {}};
+  constexpr Result expectedAnd[3][3] = {
+      {Result::False, Result::False, Result::False},
+      {Result::False, Result::True, Result::Unknown},
+      {Result::False, Result::Unknown, Result::Unknown},
+  };
+  constexpr Result expectedOr[3][3] = {
+      {Result::False, Result::True, Result::Unknown},
+      {Result::True, Result::True, Result::True},
+      {Result::Unknown, Result::True, Result::Unknown},
+  };
+  constexpr Result expectedNot[] = {Result::True, Result::False, Result::Unknown};
+  JsonDocument group;
+  assert(!deserializeJson(group,
+      R"({"op":"and","args":[{"op":"gt","rule":0,"value":1},{"op":"gt","rule":1,"value":1}]})"));
+  Condition condition;
+  for (bool conjunction : {true, false}) {
+    group["op"] = conjunction ? "and" : "or";
+    assert(parseCondition(group.as<JsonObjectConst>(), config, condition));
+    for (unsigned left = 0; left < 3; ++left) {
+      decision.rules[0].input = inputs[left];
+      for (unsigned right = 0; right < 3; ++right) {
+        decision.rules[1].input = inputs[right];
+        const Result expected = conjunction ? expectedAnd[left][right] : expectedOr[left][right];
+        ConditionTrace trace;
+        assert(evaluateCondition(condition, config, decision) == expected);
+        assert(evaluateCondition(condition, config, decision, {}, &trace) == expected);
+        assert(trace.results[0] == expected);
+      }
+    }
+  }
+
+  const auto parseTree = [&](const char* json) {
+    JsonDocument tree;
+    assert(!deserializeJson(tree, json));
+    return parseCondition(tree.as<JsonObjectConst>(), config, condition);
+  };
+  assert(parseTree(R"({"op":"not","args":[{"op":"gt","rule":0,"value":1}]})"));
+  for (unsigned i = 0; i < 3; ++i) {
+    decision.rules[0].input = inputs[i];
+    assert(evaluateCondition(condition, config, decision) == expectedNot[i]);
+  }
+
+  assert(parseTree(R"({"op":"not","args":[{"op":"not","args":[{"op":"not","args":[{"op":"is_valid","rule":0}]}]}]})"));
+  assert(condition.count == 4);
+  assert(!parseTree(R"({"op":"not","args":[{"op":"not","args":[{"op":"not","args":[{"op":"not","args":[{"op":"is_valid","rule":0}]}]}]}]})"));
+  for (const char* malformed : {
+           R"({"op":"and","args":[{"op":"is_valid","rule":0}]})",
+           R"({"op":"or","args":[]})",
+           R"({"op":"not","args":[{"op":"is_valid","rule":0},{"op":"is_valid","rule":1}]})",
+           R"({"op":"not","args":{"op":"is_valid","rule":0}})",
+           R"({"op":"not","args":[null]})",
+           R"({"op":"not","args":[{"op":"is_valid","rule":2}]})",
+       }) {
+    assert(!parseTree(malformed));
+    assert(condition.count == 0);
+  }
+
+  auto children = group["args"].as<JsonArray>();
+  const auto leaf = children[0].as<JsonObjectConst>();
+  while (children.size() < 14) children.add(leaf);
+  assert(parseCondition(group.as<JsonObjectConst>(), config, condition));
+  assert(condition.count == 15);
+  children.add(leaf);
+  assert(!parseCondition(group.as<JsonObjectConst>(), config, condition));
+  assert(condition.count == 0);
+}
+
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
   const bool otaBootTest = strncmp(mode, "--ota-boot-", 11) == 0;
@@ -1809,6 +1883,7 @@ int main(int argc, char** argv) {
       tie.rules[n].normalPercent = 50;
       tie.rules[n].requestedPercent = 50;
     }
+    testConditionTree();
     JsonDocument tieJson;
     founderAutomation::appendDecision(tieJson.to<JsonObject>(), tie, tieConfig);
     assert(tieJson["automation_status"]["rules"][1]["decision"].as<std::string>() == "SAME_DEMAND");
@@ -2583,10 +2658,10 @@ int main(int argc, char** argv) {
     assert(!deserializeJson(advanced, cfg));
     auto fan = advanced["fan_ports"][0]["automation"].as<JsonObject>();
     fan["fallback_percent"] = 35;
-    auto gate = fan["condition"].to<JsonObject>();
-    gate["op"] = "lt";
-    gate["rule"] = 0;
-    gate["value"] = 27;
+    JsonDocument gate;
+    assert(!deserializeJson(gate,
+        R"({"op":"and","args":[{"op":"lt","rule":0,"value":27},{"op":"not","args":[{"op":"is_invalid","rule":0}]}]})"));
+    fan["condition"].set(gate.as<JsonObjectConst>());
     request = "";
     serializeJson(advanced, request);
     assert(run(request.c_str()));
@@ -2609,7 +2684,7 @@ int main(int argc, char** argv) {
     JsonDocument exported;
     assert(!deserializeJson(exported, backup.c_str()));
     assert(exported["configuration"]["schema"].as<unsigned>() == 2);
-    assert(exported["configuration"]["fan_ports"][0]["automation"]["condition"]["op"].as<std::string>() == "lt");
+    assert(exported["configuration"]["fan_ports"][0]["automation"]["condition"] == gate.as<JsonObjectConst>());
     JsonDocument stored;
     const auto& storedBytes = testNvs::data.at("founder-devices/configuration");
     assert(!deserializeJson(stored, storedBytes.data(), storedBytes.size()));
@@ -2617,7 +2692,16 @@ int main(int argc, char** argv) {
     founderAutomation::Config reloaded;
     String error;
     assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
-    assert(reloaded.condition.count == 1);
+    assert(reloaded.condition.count == 4);
+    const auto revisionBeforeInvalidTree = founderEquipment::localRevision();
+    const auto savedBeforeInvalidTree = testNvs::data;
+    fan["condition"]["args"][1]["args"][0]["rule"] = 6;
+    request = "";
+    serializeJson(advanced, request);
+    assert(!run(request.c_str()));
+    assert(founderEquipment::localRevision() == revisionBeforeInvalidTree);
+    assert(testNvs::data == savedBeforeInvalidTree);
+    fan["condition"].set(gate.as<JsonObjectConst>());
     assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
     fan["demand_policy"] = "priority";
     advanced["start_plans"] = false;

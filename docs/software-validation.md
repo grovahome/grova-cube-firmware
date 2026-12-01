@@ -1,5 +1,25 @@
 # Software validation
 
+## Acceptance of bounded automation conditions
+
+The Founder host suite passed every AND/OR operand combination with
+true, false and unknown inputs, and all three NOT cases. Traced and
+untraced AND/OR evaluation returned the same results. A four-level
+tree and a 15-node tree were accepted. A fifth level, a sixteenth node,
+invalid operand counts and malformed children were rejected.
+
+A nested AND/NOT expression survived serialization into equipment
+storage and the backup export. A malformed replacement left the
+equipment revision and NVS unchanged. The saved condition blocked
+normal demand while the existing limit action and missing-input
+fallback retained precedence. The mocked automation browser suite
+passed its preview, paused save, reopen and removal checks.
+
+The existing [paused board checkpoint](#saved-automation-conditions-checkpoint)
+covers a nested save, a live-sensor preview and reopening the editor.
+No actuator behavior was measured. This test and documentation change
+used no new firmware build or OTA.
+
 ## Founder OTA equipment payload comparison
 
 Ten OTA tests passed on Python 3.11 and 3.14. The equipment digest stayed
