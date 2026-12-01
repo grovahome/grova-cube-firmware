@@ -20,7 +20,9 @@ const {chromium}=require(args['--playwright']||'playwright');
     const draft=req.postDataJSON();
     previews.push(draft);
     return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
-     automation_status:{reason:'TARGET_CONTROL',demand_percent:42,winning_rule:0}}});
+     automation_status:previews.length===1
+      ?{reason:'TARGET_CONTROL',demand_percent:42,winning_rule:0}
+      :{reason:'TARGET_REACHED',demand_percent:0,winning_rule:-1,rules:[{pending_ms:5000}]}}});
    }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
@@ -170,6 +172,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(previews.at(-1).slot,5);
   assert.equal(previews.at(-1).configuration.fan_ports[0].automation.rules[1].target,25);
   assert.equal(d.fan_ports[0].automation.rules[1].target,24);
+  await page.locator('#wizardReview').getByRole('button',{name:'Entwurf simulieren'}).click();
+  await page.waitForFunction(()=>document.querySelector('#wizardReview [role=status]')?.textContent.includes('wartet noch'));
+  const pendingPreview=await previewResult.innerText();
+  assert.match(pendingPreview,/0 %.*Regel 1 wartet noch 5 s/);
+  assert(!pendingPreview.includes('Zielbereich erreicht'));
   assert.equal(packets.length,writesBeforePreview);
   await page.locator('#wizardCancel').click();
   await page.reload();await idle();await manage('FAN1');assert.equal(await rules.nth(1).locator('.rule-target').inputValue(),'24');assert.equal(await page.locator('#port_FAN1_role').inputValue(),'exhaust');

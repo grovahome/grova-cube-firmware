@@ -1601,7 +1601,12 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    }
    const status=data.automation_status;
    const winner=Number.isInteger(status.winning_rule)&&status.winning_rule>=0?' · Priorität '+(status.winning_rule+1):'';
-   const reason=automationText({...device,automation_status:status});
+   const pending=(status.rules||[]).flatMap((rule,index)=>Number.isFinite(rule.pending_ms)&&rule.pending_ms>0
+    ?['Regel '+(index+1)+' wartet noch '+measure(rule.pending_ms/1000,'s')]
+    :[]);
+   const reason=pending.length&&status.reason==='TARGET_REACHED'
+    ?pending.join(' · ')
+    :[automationText({...device,automation_status:status}),...pending].join(' · ');
    result.textContent='Berechnete Anforderung: '+demandText(status.demand_percent,device,profile)+winner+' · '+reason+
     '. Vorschau anhand aktueller Messwerte. Ausgänge bleiben unverändert.';
   }catch(e){

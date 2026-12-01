@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Explain pending rule delays in automation previews.
+
 - Simulate an unsaved automatic rule from the device wizard review before committing settings.
 
 - Validate and simulate an unsaved automation configuration through the read-only preview API.
