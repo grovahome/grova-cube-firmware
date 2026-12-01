@@ -1,5 +1,19 @@
 # Software validation
 
+## Portable profile safety notes
+
+HUB-004 uses the same safety note checks in the role and import previews.
+The Founder host suite exercised both entry points. Missing notes, a wrong
+JSON type, an empty array or string, an invalid UTF-8 sequence, a ninth
+note and a 401-code-point note returned 400 without an import draft.
+Eight notes, including a 400-code-point note with four-byte characters,
+were accepted. Equipment backup, revision and Pause remained unchanged.
+
+The `grova_founder_s3` PlatformIO build passed (124,584 bytes of RAM and
+1,375,005 bytes of flash). All five profile format tests, the example
+profile validator, embedded JavaScript syntax and ten mocked browser
+suites passed. Electrical acceptance of paused import remains open.
+
 ## Portable automation validation for unmapped roles
 
 HUB-004 adds import-preview checks for portable automation entries with or

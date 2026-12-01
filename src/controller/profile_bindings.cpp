@@ -50,6 +50,30 @@ bool roleShape(JsonObjectConst role) {
   return label.size() && label.size() <= 320;
 }
 
+bool validSafetyNote(JsonVariantConst value) {
+  const auto note = value.as<JsonString>();
+  if (!note.size() || note.size() > 1600) return false;
+
+  const auto* bytes = reinterpret_cast<const uint8_t*>(note.c_str());
+  size_t characters = 0;
+  for (size_t i = 0; i < note.size();) {
+    if (++characters > 400) return false;
+    const uint8_t lead = bytes[i++];
+    if (lead < 0x80) continue;
+    if (lead < 0xC2 || lead > 0xF4) return false;
+    const size_t remaining = lead < 0xE0 ? 1 : lead < 0xF0 ? 2 : 3;
+    if (note.size() - i < remaining) return false;
+    // Exclude overlong encodings, surrogates and code points above U+10FFFF.
+    const uint8_t first = bytes[i];
+    if ((lead == 0xE0 && first < 0xA0) || (lead == 0xED && first > 0x9F) ||
+        (lead == 0xF0 && first < 0x90) || (lead == 0xF4 && first > 0x8F)) return false;
+    for (size_t offset = 0; offset < remaining; ++offset) {
+      if ((bytes[i++] & 0xC0) != 0x80) return false;
+    }
+  }
+  return true;
+}
+
 const char* capability(const founderEquipment::LocalDevice& device) {
   return device.timed ? "timed_pulse" : device.variable ? "variable" : "switch";
 }
@@ -107,6 +131,15 @@ int previewBindings(const String& body, String& output) {
       !profile["schema_version"].is<unsigned>() || profile["schema_version"].as<unsigned>() != 1 ||
       !profile["sensor_roles"].is<JsonObjectConst>() || !profile["device_roles"].is<JsonObjectConst>()) {
     return failure(output, 400, "Invalid portable profile role declarations");
+  }
+  const auto safetyNotes = profile["safety_notes"].as<JsonArrayConst>();
+  if (!safetyNotes.size() || safetyNotes.size() > 8) {
+    return failure(output, 400, "Profile must contain one to eight safety notes");
+  }
+  for (const auto note : safetyNotes) {
+    if (!validSafetyNote(note)) {
+      return failure(output, 400, "Profile safety notes require 1 to 400 UTF-8 characters each");
+    }
   }
   const auto sensors = profile["sensor_roles"].as<JsonObjectConst>();
   const auto devices = profile["device_roles"].as<JsonObjectConst>();

@@ -156,8 +156,11 @@ exists, the editor guards ordering and identity of referenced rules. The review 
 
 `POST /api/v1/profiles/bindings/preview` accepts a portable
 `grova-application-profile` JSON document of up to 12 KiB. It validates
-role declarations and returns matching detected sensor sources (with
-quality) and existing equipment slots by declared capability. The
+role declarations and requires one to eight valid UTF-8 safety notes,
+each containing 1 to 400 Unicode code points. Invalid notes return 400
+from either profile preview. The binding preview returns matching
+detected sensor sources (with quality) and existing equipment slots by
+declared capability. The
 response contains `equipment_revision` and `missing_required_candidates`.
 An empty candidate list for an optional role does not set that flag.
 The request does not bind roles, validate automation for the selected
