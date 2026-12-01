@@ -1,5 +1,14 @@
 # Software validation
 
+## Real first-flash package in CI
+
+The CI workflow now assembles a temporary first-flash package after
+the Founder S3 build and runs the offline verifier. The same commands
+passed locally against the latest compiled S3 binaries, and the eight
+synthetic package tests passed on Python 3.14.
+
+This change updates CI and documentation. No OTA or physical tests.
+
 ## MQTT connect timing in System diagnostics
 
 The mocked System view displayed 0 ms for the latest MQTT connection

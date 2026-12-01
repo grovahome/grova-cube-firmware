@@ -63,6 +63,11 @@ jobs:
       - name: Build Core S3 application
         run: pio run -e grova_founder_s3
 
+      - name: Assemble and verify the Founder first-flash package
+        run: |
+          python tools/package_firmware.py --skip-build --output-dir .cache/first-flash
+          python tools/package_firmware.py --verify .cache/first-flash
+
       - name: Test controller device services and commands on host
         run: |
           mkdir -p .cache/browser

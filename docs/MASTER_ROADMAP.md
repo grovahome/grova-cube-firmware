@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **DIAG-001 (P0)** displays and exports the latest and longest MQTT connection attempts.
-- Founder S3 build and diagnostics browser suite passed. Real broker timing remains open. See [validation](software-validation.md#mqtt-connect-timing-in-system-diagnostics).
+- **TEST-005 (P0)** assembles and verifies a real first-flash package after the Founder S3 build in CI.
+- Local package commands and eight offline tests passed. Signing and hardware acceptance remain open. See [validation](software-validation.md#real-first-flash-package-in-ci).
 - Branch `codex/master-roadmap`. No OTA.
-- **Next · TEST-005 (P0)** generate and verify a real first-flash package after the Founder S3 build in CI. Start with the [workflow](../.github/workflows/platformio.yml), [packager](../tools/package_firmware.py) and [test guide](../tests/README.md).
+- **Next · SEC-004 (P0)** bound offline verification reads by the target's flash size and reject oversized package binaries. Start with the [packager](../tools/package_firmware.py), [offline tests](../tests/controller/package_firmware_test.py) and [bring-up guide](board-bringup.md).
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed
@@ -472,7 +472,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | TEST-002 | P0 | Partially implemented · H | Host app tests cover assignment, downtime, schedules, journaling, fallback and backups. A backward wall-clock step during a scheduled pump pulse preserves cutoff and no replay in the host harness. Cross-layer future paths absent. | TEST-001, VS-008, OTA-001 | keep actual application entry points under test and inject driver/storage failures | Outputs, API/history and event consequences agree on full scenario | source loss, time jump, restart, bad OTA and broker/router loss | Selected end-to-end checks on real S3 |
 | TEST-003 | P0 | Partially implemented | Ten mocked browser suites cover responsive UI, wizards, automation, history, events, diagnostics and backup. Lost profile save coverage includes a status reply that began before the command. Future workflows pending. | UI-012, UI-013 | add feature/slow-link/localization/accessibility coverage to existing suite | Assertions prove safe offline/error states and no unintended writes | mocked UI and network scenarios by feature | Real mobile smoke and accessibility checks |
 | TEST-004 | P0 | Partially implemented · H | Bring-up log, hardware docs and some USB/OTA/sensor checkpoints exist. Load, recovery and soak qualification open. | CORE-003, DIAG-002, PERF-002 | dated bench matrix with board ID, fitted components, instrumentation and limits | Real observations attached to version, separate from simulations | bench inspection, sensor/bus failures, reset, output and OTA under supervision | H2/U10, GPIO46, RTC retention, tacho, loads and long-run |
-| TEST-005 | P0 | Partially implemented | CI builds all three targets, compiles legacy pump bench tests, runs host/browser and JS checks. | TEST-001, CORE-006, HUB-001 | pin reproducibility where useful; add schema/profile/docs and defensive checks when artifacts exist | Changes verified automatically for supported variants; embedded compile labelled separately | CI workflow with success and failure fixtures | No board flashing by CI |
+| TEST-005 | P0 | Partially implemented | CI builds all three targets, compiles legacy pump bench tests, runs host/browser and JS checks. The Founder build also assembles and verifies a first-flash package. | TEST-001, CORE-006, HUB-001 | pin reproducibility where useful; add schema/profile/docs and defensive checks when artifacts exist | Changes verified automatically for supported variants; embedded compile labelled separately | CI workflow with success and failure fixtures | No board flashing by CI |
 
 ### Community and distributed systems
 
