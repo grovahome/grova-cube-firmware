@@ -33,6 +33,7 @@ bool fanControlled(unsigned fan);
 constexpr unsigned BackupMaxBytes = 16384;
 bool backup(String& output);
 int previewAutomation(unsigned slot, String& output);
+int previewAutomationDraft(const String& body, String& output);
 bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly = false);
 bool configure(JsonObjectConst request, String& message, bool validateOnly = false, bool restoringBackup = false);
 bool operate(JsonObjectConst request, String& message);

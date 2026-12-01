@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Validate and simulate an unsaved automation configuration through the read-only preview API.
+
 - Show the saved automation preview on automatic device and fan cards.
 
 - Add a read-only API preview for saved automatic rule demand.

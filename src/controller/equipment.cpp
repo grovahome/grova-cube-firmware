@@ -792,7 +792,31 @@ static unsigned countMissingNamedSignals(const founderAutomation::Config& config
 }
 static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Config& config);
 
-bool configure(JsonObjectConst request, String& message, bool validateOnly, bool restoringBackup) {
+static int writeAutomationPreview(unsigned slot, const founderAutomation::Config& config,
+                                  founderAutomation::State simulationState, bool analog, bool timed,
+                                  String& output) {
+  const auto decision = founderAutomation::evaluate(config, simulationState, millis(),
+                                                    analog, founderAutomation::read);
+  JsonDocument document;
+  auto row = document.to<JsonObject>();
+  document["slot"] = slot;
+  document["simulation"] = true;
+  document["equipment_revision"] = revision;
+  document["timed"] = timed;
+  founderAutomation::appendDecision(row, decision, config);
+  // This is a demand preview. Operational interlocks are not evaluated.
+  document["automation_status"].as<JsonObject>().remove("execution_block");
+  output = "";
+  const auto written = serializeJson(document, output);
+  if (document.overflowed() || !written || written != measureJson(document)) {
+    output = "";
+    return 503;
+  }
+  return 200;
+}
+
+static bool processConfiguration(JsonObjectConst request, String& message, bool validateOnly,
+                                 bool restoringBackup, int previewSlot) {
   if (!storage || (!validateOnly && !restMode_isEnabled())) {
     message = "Device assignment requires Rest and available storage";
     return false;
@@ -860,6 +884,22 @@ bool configure(JsonObjectConst request, String& message, bool validateOnly, bool
   serializeConfiguration(next, nextFans, revision + 1, bytes);
   if (bytes.length() > founderAutomation::ConfigMaxBytes) {
     message = "Device configuration exceeds storage limit";
+    return false;
+  }
+  if (previewSlot >= 0) {
+    const unsigned slot = unsigned(previewSlot);
+    if (slot < Count) {
+      const auto& d = next[slot];
+      if (d.profile && d.automatic) {
+        return writeAutomationPreview(slot, d.automation, {}, d.profile->analog, d.profile->timed, message) == 200;
+      }
+    } else {
+      const auto& f = nextFans[slot - Count];
+      if (f.enabled && f.automatic) {
+        return writeAutomationPreview(slot, f.automation, {}, true, false, message) == 200;
+      }
+    }
+    message = "No automatic device in the draft slot";
     return false;
   }
   if (validateOnly) {
@@ -943,6 +983,33 @@ bool stopLocalTimed(unsigned index) {
     return false;
   }
   return setAssignedLevel(index, 0);
+}
+
+bool configure(JsonObjectConst request, String& message, bool validateOnly, bool restoringBackup) {
+  return processConfiguration(request, message, validateOnly, restoringBackup, -1);
+}
+
+int previewAutomationDraft(const String& body, String& output) {
+  String message;
+  int code = 400;
+  JsonDocument request;
+  if (body.length() > founderAutomation::ConfigMaxBytes) {
+    message = "Draft exceeds size limit";
+    code = 413;
+  } else if (deserializeJson(request, body) || !request["slot"].is<unsigned>() ||
+             request["slot"].as<unsigned>() >= LocalDeviceCount ||
+             !request["configuration"]["expected_revision"].is<uint32_t>()) {
+    message = "Invalid preview draft";
+  } else if (processConfiguration(request["configuration"].as<JsonObjectConst>(), message, true,
+                                  false, request["slot"].as<unsigned>())) {
+    output = message;
+    return 200;
+  }
+  JsonDocument error;
+  error["message"] = message.length() ? message : "Automation preview unavailable";
+  output = "";
+  serializeJson(error, output);
+  return code;
 }
 
 bool operate(JsonObjectConst request, String& message) {
@@ -1091,24 +1158,9 @@ int previewAutomation(unsigned slot, String& output) {
   const unsigned index = fan ? slot - Count : slot;
   const auto& config = fan ? fanPorts[index].automation : devices[index].automation;
   auto simulationState = fan ? fanAutomationState[index] : deviceAutomationState[index];
-  const auto decision = founderAutomation::evaluate(config, simulationState, millis(),
-                                                    device.variable, founderAutomation::read);
-  JsonDocument document;
-  auto row = document.to<JsonObject>();
-  document["slot"] = slot;
-  document["simulation"] = true;
-  document["equipment_revision"] = revision;
-  document["timed"] = device.timed;
-  founderAutomation::appendDecision(row, decision, config);
-  // This is a demand preview. Operational interlocks are not evaluated.
-  document["automation_status"].as<JsonObject>().remove("execution_block");
-  output = "";
-  const auto written = serializeJson(document, output);
-  if (document.overflowed() || !written || written != measureJson(document)) {
-    output = "{\"message\":\"Automation preview unavailable\"}";
-    return 503;
-  }
-  return 200;
+  const int code = writeAutomationPreview(slot, config, simulationState, device.variable, device.timed, output);
+  if (code != 200) output = "{\"message\":\"Automation preview unavailable\"}";
+  return code;
 }
 
 bool setLocalLevel(unsigned index, unsigned percent) {

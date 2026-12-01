@@ -38,6 +38,15 @@ demand and winning rule for an automatic device. It works while paused.
 Invalid slots return 400, the setup network returns 403, and slots without
 automatic equipment return 404. The response is not cached.
 
+`POST /api/v1/automation/preview` accepts JSON with `slot` and
+`configuration` (the proposed equipment configuration, including
+`expected_revision`). It validates the full draft through the normal
+configuration validator and simulates the selected draft rule with fresh
+rule state and current cached readings. The first evaluation may report a
+pending delay. This request does not release Pause, store settings, or
+command outputs. Invalid or stale drafts return 400; oversized bodies
+return 413. The setup network is denied.
+
 ### Event snapshot
 
 `GET /api/v1/events` returns `event_log` with the same fields and

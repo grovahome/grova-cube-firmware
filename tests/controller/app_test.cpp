@@ -1749,6 +1749,26 @@ int main(int argc, char** argv) {
     assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 50);
     assert(simulated["automation_status"]["execution_block"].isNull());
     assert(founderEquipment::previewAutomation(6, preview) == 404);
+    JsonDocument draft, proposed;
+    assert(!deserializeJson(proposed, cfg));
+    const uint32_t revision = founderEquipment::localRevision();
+    proposed["expected_revision"] = revision;
+    proposed["fan_ports"][0]["automation"]["rules"][0]["target"] = 27;
+    draft["slot"] = 5;
+    draft["configuration"].set(proposed.as<JsonObject>());
+    String draftBody;
+    serializeJson(draft, draftBody);
+    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 0);
+    assert(founderEquipment::localRevision() == revision);
+    draft["configuration"]["expected_revision"] = revision + 1;
+    draftBody = "";
+    serializeJson(draft, draftBody);
+    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 400);
+    assert(founderEquipment::previewAutomation(5, preview) == 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 50);
     assert(founderOutputs::applied(3) == 50);
     if (loading) {
       assert(founderOutputs::applied(1) == 0);
