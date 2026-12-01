@@ -122,6 +122,10 @@ def verify_package(directory):
     table_offset = COMPONENT_OFFSETS["partitions.bin"]
     if merged[table_offset:table_offset + len(table)] != table:
         raise ValueError("Merged partition table differs from partitions.bin")
+    boot_app = verified_components["boot_app0.bin"]
+    boot_app_offset = COMPONENT_OFFSETS["boot_app0.bin"]
+    if merged[boot_app_offset:boot_app_offset + len(boot_app)] != boot_app:
+        raise ValueError("Merged boot_app0.bin differs from its standalone file")
     verify_application_partition(table, offset, len(application))
 
 

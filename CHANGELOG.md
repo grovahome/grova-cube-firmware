@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Verify that the merged first-flash image includes the standalone `boot_app0.bin` at `0xe000`.
+
 - Reject first-flash packages with overlapping partitions, including overlaps outside `ota_0`.
 
 - Reject first-flash packages with empty partition ranges or partitions outside the Founder S3 flash.

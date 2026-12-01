@@ -1,5 +1,15 @@
 # Software validation
 
+## First-flash boot_app0 consistency
+
+The previous verifier accepted a changed byte at `0xe000` when the
+merged image matched its manifest hash. The verifier now compares the
+merged bytes at that offset with the standalone `boot_app0.bin`.
+
+All 20 package tests passed under Python 3.11 and 3.14. A temporary
+package assembled from the existing Founder S3 build also passed.
+This host-tool change used no new firmware build, OTA or board test.
+
 ## First-flash partition overlaps
 
 The verifier previously accepted non-ota_0 ranges with a common start,

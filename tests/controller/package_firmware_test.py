@@ -59,11 +59,10 @@ class PackageFirmwareTest(unittest.TestCase):
         if name == "partitions.bin":
             data = partition_table()
         if name == FACTORY_IMAGE:
-            table = (self.package / "partitions.bin").read_bytes()
-            table_offset = int(PARTS["partitions.bin"], 16)
-            prefix = b"\xff" * table_offset + table
-            data = prefix.ljust(int(PARTS["firmware.bin"], 16), b"\xff")
-            data += (self.package / "firmware.bin").read_bytes()
+            data = b""
+            for component, component_offset in sorted(PARTS.items(), key=lambda part: int(part[1], 16)):
+                data = data.ljust(int(component_offset, 16), b"\xff")
+                data += (self.package / component).read_bytes()
         (self.package / name).write_bytes(data)
         return {"file": name, "offset": offset, "sha256": hashlib.sha256(data).hexdigest()}
 
@@ -142,6 +141,17 @@ class PackageFirmwareTest(unittest.TestCase):
                 result = self.verify()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Merged application differs from firmware.bin", result.stderr)
+
+    def test_rejects_different_merged_boot_app0_with_matching_hash(self):
+        path = self.package / FACTORY_IMAGE
+        offset = int(PARTS["boot_app0.bin"], 16)
+        merged = bytearray(path.read_bytes())
+        merged[offset] ^= 1
+        path.write_bytes(merged)
+        self.manifest["factory_image"]["sha256"] = hashlib.sha256(merged).hexdigest()
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Merged boot_app0.bin differs", result.stderr)
 
     def test_rejects_binary_larger_than_target_flash_with_matching_hash(self):
         for name in ("bootloader.bin", FACTORY_IMAGE):
