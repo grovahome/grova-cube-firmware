@@ -127,8 +127,13 @@ Inputs must strictly increase. Percentages must be monotonic in either
 direction. The controller interpolates between points, rounds to whole
 percent, and clamps outside the point range to the nearest endpoint.
 The curve replaces the proportional normal demand. The existing delay
-and hysteresis still govern limit actions; curve-specific hysteresis
-and slew remain separate work. Missing input, limit overrides and
+and hysteresis still govern limit actions. Optional `curve_hysteresis`
+holds the last accepted input until the measurement moves by that amount.
+Optional `curve_slew_pct_s` limits the normal curve contribution's change
+in percentage points per second. Zero disables each setting. The first
+valid sample and the first after input loss initialize the curve directly.
+Neither setting delays limit actions, fallback or an output stop.
+Nonzero settings require configuration schema 5. Missing input, limit overrides and
 output interlocks retain precedence. Presence of a curve requires
 configuration schema 4. In the device wizard choose **Eigene Kennlinie** under **Leistungsberechnung** to enter points and test them in the draft simulation.
 

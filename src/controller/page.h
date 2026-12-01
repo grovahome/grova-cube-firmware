@@ -1295,6 +1295,14 @@ function makeSensorEditor(parent,id,p,initial={}){
    curveFields=document.createElement('div');
    curveFields.className='curve-points';
    curve.append(curveFields);
+   const deadband=numberField(curve,'','Kennlinienhysterese in der Einheit des Messwerts',rule.curve_hysteresis??0,0,2e9,'any');
+   const slew=numberField(curve,'','Maximale Änderung in Prozentpunkten pro Sekunde',rule.curve_slew_pct_s??0,0,100,'any');
+   deadband.className='curve-hysteresis';
+   slew.className='curve-slew';
+   deadband.oninput=slew.oninput=markEquipmentDirty;
+   const optional=document.createElement('p');optional.className='sub';
+   optional.textContent='0 deaktiviert die jeweilige Begrenzung.';
+   curve.append(optional);
    function renumberPoints(){
     const points=[...curveFields.children];
     points.forEach((point,index)=>{
@@ -1344,6 +1352,7 @@ function makeSensorEditor(parent,id,p,initial={}){
    }
    if(curveFields&&nextQuantity!==previousQuantity){
     for(const input of curveFields.querySelectorAll('.curve-input'))input.value='';
+    row.querySelector('.curve-hysteresis').value='0';
    }
    previousQuantity=nextQuantity;
    markEquipmentDirty();
@@ -1375,6 +1384,13 @@ function makeSensorEditor(parent,id,p,initial={}){
      const previous=r.curve[index-1];
      return point.input<=previous.input||(rising?point.percent<previous.percent:point.percent>previous.percent);
     }))throw Error('Die Messwerte der Kennlinie müssen aufsteigen. Die Leistung muss durchgehend steigen oder fallen.');
+    const deadband=row.querySelector('.curve-hysteresis'),slew=row.querySelector('.curve-slew');
+    const span=r.curve.at(-1).input-r.curve[0].input;
+    if(!deadband.validity.valid||deadband.valueAsNumber>span||!slew.validity.valid){
+     throw Error('Die Hysterese darf die Kennlinienspanne nicht überschreiten. Die Änderungsgrenze liegt zwischen 0 und 100 Prozentpunkten pro Sekunde.');
+    }
+    if(deadband.valueAsNumber>0)r.curve_hysteresis=deadband.valueAsNumber;
+    if(slew.valueAsNumber>0)r.curve_slew_pct_s=slew.valueAsNumber;
    }
    config.rules.push(r);
   }
@@ -2187,7 +2203,7 @@ function downloadDiagnostics(){
  downloadJson(snapshot,'grova-diagnose.json');
 }
 async function downloadConfiguration(){if(!connected||busy)return;try{const {response:r,data:b}=await apiRequest('/api/v1/configuration',{cache:'no-store'});if(!r.ok||b.format!=='grova-core-equipment')throw Error(b.message||'Sicherung nicht verfügbar.');downloadJson(b,'grova-geraete-regeln.json');el('message').textContent='Konfiguration heruntergeladen. Auf dem Core wurde nichts gespeichert.';}catch(e){el('message').textContent=e.message;}}
-async function previewConfiguration(file){const generation=++backupLoadSerial;el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;backupRevision=-1;gateControls();if(!file){el('backupPreview').textContent='Noch keine Sicherung ausgewählt.';return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||![1,2,3,4].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');backupDraft=b;backupRevision=state.equipment_revision;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name,(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name,'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;backupRevision=-1;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
+async function previewConfiguration(file){const generation=++backupLoadSerial;el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;backupRevision=-1;gateControls();if(!file){el('backupPreview').textContent='Noch keine Sicherung ausgewählt.';return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||![1,2,3,4,5].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');backupDraft=b;backupRevision=state.equipment_revision;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name,(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name,'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;backupRevision=-1;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
 async function restoreConfiguration(){if(!backupDraft||!connected||busy||pendingEquipment)return;if(backupRevision!==state.equipment_revision){el('message').textContent='Belegung wurde geändert. Sicherung erneut auswählen.';return;}pendingEquipment={expected:backupRevision,uncertain:false};const saved=await send({cmd:'restore_equipment',expected_revision:backupRevision,backup:backupDraft});if(saved){backupDraft=null;el('backupFile').value='';el('backupPreview').textContent='Wiederhergestellt. Betrieb bleibt pausiert; Zuordnungen prüfen und bei Bedarf fortsetzen.';}else if(lastCommandUncertain){pendingEquipment.uncertain=true;}else{pendingEquipment=null;await refresh();}gateControls();}
 function seriesLabel(s){if(s.kind==='sensor')return (signalNames[s.signal]||s.signal)+' · '+displaySignalSource(s.source);const port=state?.output_capabilities?.find(c=>c.id===s.source);return (port?portLabel(port):s.source==='FAN1'?'PWM-Lüfter 1':s.source==='FAN2'?'PWM-Lüfter 2':s.source)+' · Ansteuerung';}
 function seriesKey(s){return s.source+'|'+s.signal;}

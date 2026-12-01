@@ -181,11 +181,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   await curvedRule.getByRole('button',{name:'Stützpunkt hinzufügen'}).click();
   await knots.nth(2).locator('.curve-input').fill('85');
   await knots.nth(2).locator('.curve-percent').fill('100');
+  await curvedRule.locator('.curve-hysteresis').fill('0.5');
+  await curvedRule.locator('.curve-slew').fill('8');
   await page.locator('#port_FAN1_demand_policy').selectOption('lowest');
   await page.locator('#port_FAN1_fallback').fill('35');await save();
   assert.equal(d.fan_ports[0].automation.demand_policy,'lowest');
   assert.deepEqual(d.fan_ports[0].automation.rules[0].curve,
-   [{input:55,percent:15},{input:70,percent:40},{input:85,percent:100}]);assert.equal(d.fan_ports[0].fan_role,'exhaust');assert.equal(d.fan_ports[0].automation.rules[0].source,'SHT4x@ch1/0x44');assert.equal(d.fan_ports[0].automation.rules[0].above_percent,70);assert.equal(d.fan_ports[0].automation.fallback_percent,35);
+   [{input:55,percent:15},{input:70,percent:40},{input:85,percent:100}]);
+  assert.equal(d.fan_ports[0].automation.rules[0].curve_hysteresis,.5);
+  assert.equal(d.fan_ports[0].automation.rules[0].curve_slew_pct_s,8);assert.equal(d.fan_ports[0].fan_role,'exhaust');assert.equal(d.fan_ports[0].automation.rules[0].source,'SHT4x@ch1/0x44');assert.equal(d.fan_ports[0].automation.rules[0].above_percent,70);assert.equal(d.fan_ports[0].automation.fallback_percent,35);
   const writesBeforePreview=packets.length;
   await page.evaluate(()=>startWizard('FAN1'));
   await page.locator('#wizardNext').click();

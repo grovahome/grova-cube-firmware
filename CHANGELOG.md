@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Optionally filter small curve input changes and limit the curve demand rate.
+
 - Edit and simulate custom curves in the device wizard.
 
 - Support custom multi-point linear demand curves for PWM and 0–10 V automation.

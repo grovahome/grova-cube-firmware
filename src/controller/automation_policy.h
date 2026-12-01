@@ -45,6 +45,7 @@ struct Rule {
   int16_t belowPercent = -1, abovePercent = -1;
   uint16_t delaySeconds = 5;
   uint8_t curveCount = 0;
+  float curveHysteresis = 0, curveSlew = 0;
   CurvePoint curve[MaxCurvePoints];
 };
 enum class ConditionOp : uint8_t {
@@ -83,6 +84,9 @@ inline grovaSignal::Quality quality(const Reading& input) {
 struct RuleState {
   int8_t zone = 0, pending = 0;
   uint32_t since = 0;
+  bool curveReady = false;
+  uint32_t curveUpdatedAt = 0;
+  float curveInput = 0, curveOutput = 0;
 };
 struct State {
   RuleState rules[MaxRules];
@@ -113,7 +117,10 @@ inline bool validClimateLimits(const Rule& rule, float low, float high) {
 }
 
 inline bool validCurve(const Rule& rule) {
-  if (rule.curveCount < 2 || rule.curveCount > MaxCurvePoints) return false;
+  if (rule.curveCount < 2 || rule.curveCount > MaxCurvePoints ||
+      !isfinite(rule.curveHysteresis) || rule.curveHysteresis < 0 ||
+      !isfinite(rule.curveSlew) || rule.curveSlew < 0 || rule.curveSlew > 100) return false;
+  if (rule.curveHysteresis > double(rule.curve[rule.curveCount - 1].input) - rule.curve[0].input) return false;
   const bool rising = rule.curve[0].percent <= rule.curve[rule.curveCount - 1].percent;
   for (unsigned n = 0; n < rule.curveCount; ++n) {
     const auto point = rule.curve[n];
@@ -147,7 +154,8 @@ inline bool valid(const Config& c, bool analog, bool pulse, unsigned maxRuntime)
   }
   for (unsigned n = 0; n < c.count; ++n) {
     const auto& r = c.rules[n];
-    if ((r.curveCount && (!analog || pulse || !validCurve(r))) || !*r.source || r.signal > EstimatedDryingPotentialSignal || !isfinite(r.target) || !isfinite(r.band) || r.band <= 0 ||
+    if ((!r.curveCount && (r.curveHysteresis || r.curveSlew)) ||
+        (r.curveCount && (!analog || pulse || !validCurve(r))) || !*r.source || r.signal > EstimatedDryingPotentialSignal || !isfinite(r.target) || !isfinite(r.band) || r.band <= 0 ||
         !isfinite(r.hysteresis) || r.hysteresis < 0 || r.hysteresis > r.band ||
         r.delaySeconds > 300 || (r.hasMinimum && (!isfinite(r.minimum) || r.minimum >= r.target)) ||
         (r.hasMaximum && (!isfinite(r.maximum) || r.maximum <= r.target)) ||
@@ -231,7 +239,17 @@ Decision evaluate(const Config& c, State& state, uint32_t now, bool analog, Read
     const int special = s.zone == -2 ? r.belowPercent : s.zone == 2 ? r.abovePercent : -1;
     unsigned demand = 0;
     if (r.curveCount) {
-      demand = curveDemand(r, v);
+      if (!s.curveReady || fabs(double(v) - s.curveInput) >= r.curveHysteresis) s.curveInput = v;
+      const float desired = curveDemand(r, s.curveInput);
+      if (s.curveReady && r.curveSlew > 0) {
+        const float step = r.curveSlew * (uint32_t(now - s.curveUpdatedAt) / 1000.0f);
+        s.curveOutput += fminf(step, fmaxf(-step, desired - s.curveOutput));
+      } else {
+        s.curveOutput = desired;
+      }
+      s.curveReady = true;
+      s.curveUpdatedAt = now;
+      demand = unsigned(lroundf(s.curveOutput));
     } else if (s.zone && deviation > 0) {
       demand = analog ? unsigned(fminf(100, fmaxf(1, ceilf(deviation / r.band * 100)))) : 100;
     }

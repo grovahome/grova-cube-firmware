@@ -51,6 +51,26 @@ int main() {
   assert(curveDemand(curve, 27.5f) == 63 && curveDemand(curve, 35) == 80);
   State curvedState;
   assert(evaluate(curved, curvedState, 0, true, read).percent == 52);
+  curve.curveHysteresis = 2;
+  curve.curveSlew = 5;
+  curved.count = 1;
+  curvedState = {};
+  temp = 25;
+  assert(evaluate(curved, curvedState, UINT32_MAX - 499, true, read).percent == 45);
+  temp = 26;
+  assert(evaluate(curved, curvedState, 500, true, read).percent == 45);
+  temp = 29;
+  assert(evaluate(curved, curvedState, 1500, true, read).percent == 50);
+  // The warning action still overrides a curve that is ramping.
+  temp = 35;
+  evaluate(curved, curvedState, 1600, true, read);
+  assert(evaluate(curved, curvedState, 3600, true, read).percent == 0);
+  missing = true;
+  evaluate(curved, curvedState, 3700, true, read);
+  missing = false;
+  temp = 25;
+  assert(evaluate(curved, curvedState, 3800, true, read).percent == 45);
+  temp = 26;
   curve.curve[0].percent = 90;
   curve.curve[2].percent = 10;
   assert(valid(curved, true, false, 0));
