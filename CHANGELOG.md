@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Add a read-only Founder OTA check for board identity, paused configuration and the expected firmware fingerprint.
+
 - Verify the merged Founder bootloader against the standalone image and the expected flash settings.
 
 - Verify that the merged first-flash image includes the standalone `boot_app0.bin` at `0xe000`.

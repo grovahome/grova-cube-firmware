@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder OTA status check
+
+Five mocked tests passed. They cover a ready paused board, a specific ELF
+fingerprint despite an unchanged version label, an older status with no
+fingerprint, unsafe or mismatched status, and a redirect. Nine existing
+bench recorder tests also passed.
+
+A live status GET found `grova-core-7C4FADB7F060` on
+`founder-dev.20261201.82` with the Founder S3 hardware and firmware profiles.
+The board reported OTA readiness, Pause, zero duty for all seven outputs
+and equipment revision 16. The installed image did not report an ELF
+fingerprint. Esptool reported the ELF digest of the existing local
+application image. No new build or OTA occurred in this step.
+
 ## Firmware release trust review
 
 Compared the documented first-flash and OTA guarantees with the package

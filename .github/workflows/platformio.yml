@@ -39,6 +39,9 @@ jobs:
       - name: Test bench recorder with simulated status
         run: python tests/controller/record_soak_test.py
 
+      - name: Test Founder OTA status check
+        run: python tests/controller/check_ota_test.py
+
       - name: Test Founder package verification offline
         run: python tests/controller/package_firmware_test.py
 

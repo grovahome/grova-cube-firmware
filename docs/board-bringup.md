@@ -90,6 +90,31 @@ Consult the package README and the [release trust boundaries](architecture.md#fi
 Do not erase flash or reuse the merged first-flash image for ordinary updates
 of a configured board: that would discard provisioning data.
 
+### Founder development OTA status check
+
+Before an application-only OTA update, use the known board ID and equipment
+revision from the bench record. Substitute the board’s current HTTP origin.
+
+```sh
+python tools/check_ota.py http://BOARD --board-id BOARD_ID --revision REVISION
+```
+
+The command performs one status GET and requires the exact board, Founder S3
+profile and build environment, OTA readiness, Pause and all seven outputs
+reporting zero. It returns a small JSON receipt or exits with an error.
+
+After reconnect, repeat the same check with the same revision and add
+`--expect-elf-sha256 ELF_SHA256`. Obtain the expected value from the
+application image's `ELF file SHA256` line:
+
+```sh
+esptool.py --chip esp32s3 image_info --version 2 .pio/build/grova_founder_s3/firmware.bin
+```
+
+A successful post-update check requires a 64-character ELF fingerprint from
+the running build. This GET does not upload an image, prove publisher
+identity or measure the electrical state of the outputs.
+
 ## 3. OLED and Wi-Fi
 
 Use the dedicated system OLED connector (root bus, SDA GPIO8/SCL GPIO9), not a

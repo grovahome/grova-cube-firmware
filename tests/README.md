@@ -24,6 +24,8 @@ The host runners require a C++17 compiler (`g++` by default). For Zig use
 `--node /path/to/node`. The runners create temporary executables and do not contact
 or control a board. Fake Arduino/sensor/storage headers are test adapters, not firmware.
 
+Run `python tests/controller/check_ota_test.py` for the mocked Founder OTA
+status checks. It sends no requests to a controller.
 Run `python tests/controller/record_soak_test.py` for the bench recorder's
 simulated status and offline report tests. This suite uses the Python standard library.
 Run `python tests/controller/package_firmware_test.py` for the offline
