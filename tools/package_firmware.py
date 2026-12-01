@@ -13,10 +13,20 @@ COMPONENT_OFFSETS = {
     "firmware.bin": 0x10000,
 }
 FACTORY_NAME = "grova-core-s3-first-flash.bin"
+ESP32S3_IMAGE_CHIP_ID = 9
 
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify_application_header(data):
+    # Espressif images have an eight-byte common header and a 16-byte extended header.
+    if len(data) < 24 or data[0] != 0xe9:
+        raise ValueError("Invalid ESP32 image header in firmware.bin")
+    chip_id = int.from_bytes(data[12:14], "little")
+    if chip_id != ESP32S3_IMAGE_CHIP_ID:
+        raise ValueError(f"Incompatible firmware.bin chip ID {chip_id}; expected ESP32-S3")
 
 
 def verify_artifact(directory, entry, filename, offset):
@@ -24,8 +34,11 @@ def verify_artifact(directory, entry, filename, offset):
         raise ValueError(f"Expected manifest entry for {filename}")
     if entry.get("offset") != hex(offset):
         raise ValueError(f"Invalid offset for {filename}")
-    if entry.get("sha256") != sha(directory / filename):
+    data = (directory / filename).read_bytes()
+    if entry.get("sha256") != hashlib.sha256(data).hexdigest():
         raise ValueError(f"SHA-256 mismatch for {filename}")
+    if filename == "firmware.bin":
+        verify_application_header(data)
 
 
 def verify_package(directory):

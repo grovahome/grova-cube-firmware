@@ -19,6 +19,13 @@ PARTS = {
 FACTORY_IMAGE = "grova-core-s3-first-flash.bin"
 
 
+def application_image(chip_id):
+    header = bytearray(24)
+    header[0] = 0xe9
+    header[12:14] = chip_id.to_bytes(2, "little")
+    return bytes(header)
+
+
 class PackageFirmwareTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -34,6 +41,8 @@ class PackageFirmwareTest(unittest.TestCase):
 
     def artifact(self, name, offset):
         data = name.encode("ascii")
+        if name == "firmware.bin":
+            data = application_image(9)
         (self.package / name).write_bytes(data)
         return {"file": name, "offset": offset, "sha256": hashlib.sha256(data).hexdigest()}
 
@@ -61,6 +70,20 @@ class PackageFirmwareTest(unittest.TestCase):
         result = self.verify()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("offset", result.stderr)
+
+    def test_rejects_incompatible_application_with_matching_hash(self):
+        for data, expected in (
+            (application_image(0), "chip ID"),
+            (application_image(9)[:23], "image header"),
+            (bytes(24), "image header"),
+        ):
+            with self.subTest(data=data):
+                (self.package / "firmware.bin").write_bytes(data)
+                entry = next(row for row in self.manifest["components"] if row["file"] == "firmware.bin")
+                entry["sha256"] = hashlib.sha256(data).hexdigest()
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
 
     def test_rejects_missing_or_duplicate_component(self):
         original = list(self.manifest["components"])

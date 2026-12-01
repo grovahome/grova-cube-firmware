@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder application image chip ID
+
+The offline package fixture supplied a matching manifest hash for three
+incompatible binaries: an ESP32 chip ID, a truncated header and invalid
+image magic. The previous verifier accepted all three. It now rejects
+them using the same application bytes that it hashes.
+
+All seven package tests passed on Python 3.11 and 3.14. The verifier also
+accepted a temporary package assembled from the real Founder S3 build.
+No firmware changes, OTA or hardware tests.
+
 ## Offline Founder package verification
 
 Six offline tests accepted a complete package and rejected incorrect
