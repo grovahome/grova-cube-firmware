@@ -1057,6 +1057,11 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  const mqttStatus=d.mqtt?.settings_ok===false?'Konfiguration nicht verfügbar':
   d.mqtt_connected?'Verbunden':d.mqtt?.configured===false?'Deaktiviert':'Getrennt';
  row(el('system'),'MQTT',mqttStatus);
+ const mqttTiming=mqttConnectTiming(d.mqtt);
+ if(mqttTiming){
+  row(el('system'),'MQTT-Verbindungsversuch (zuletzt / Maximum)',
+   measure(mqttTiming.last_connect_ms,'ms')+' / '+measure(mqttTiming.max_connect_ms,'ms'));
+ }
  if(d.reset_reason)row(el('system'),'Letzte Neustartursache',resetLabels[d.reset_reason]||'Unbekannt');
  const fingerprint=firmwareFingerprint(d);
  if(fingerprint)row(el('system'),'Firmware-Fingerabdruck (ELF SHA-256)',fingerprint);
@@ -2220,6 +2225,11 @@ function firmwareFingerprint(d){
  const value=d.firmware_elf_sha256;
  return typeof value==='string'&&value.length===64&&!/[^0-9a-f]/i.test(value)?value:null;
 }
+function mqttConnectTiming(mqtt){
+ const last=mqtt?.last_connect_ms,max=mqtt?.max_connect_ms;
+ if(!Number.isSafeInteger(last)||!Number.isSafeInteger(max)||last<0||max<last)return null;
+ return {last_connect_ms:last,max_connect_ms:max};
+}
 function downloadDiagnostics(){
  if(!connected||!state)return;
  const fields=['firmware_version','firmware_build_env','firmware_build_date','firmware_build_time',
@@ -2252,6 +2262,8 @@ function downloadDiagnostics(){
  if(typeof virtualSettingsOk==='boolean')snapshot.virtual_sensor_settings_ok=virtualSettingsOk;
  const mqttSettingsOk=state.mqtt?.settings_ok;
  if(typeof mqttSettingsOk==='boolean')snapshot.mqtt_settings_ok=mqttSettingsOk;
+ const mqttTiming=mqttConnectTiming(state.mqtt);
+ if(mqttTiming)snapshot.mqtt_connect=mqttTiming;
  if(Number.isFinite(state.loop_timing?.last_us)&&Number.isFinite(state.loop_timing?.max_us)){
   snapshot.loop_timing={last_us:state.loop_timing.last_us,max_us:state.loop_timing.max_us};
   const peaks=loopStagePeaks(state.loop_timing);

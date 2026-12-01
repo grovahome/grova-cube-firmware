@@ -839,6 +839,8 @@ After the first MQTT connection attempt, status includes
 calls to the MQTT library's connect method, including hostname lookup,
 TCP setup and broker handshake as applicable. Failed attempts count.
 The maximum covers attempts since boot.
+The System view displays both durations in milliseconds. Downloaded
+diagnostics preserve the two numbers in `mqtt_connect` when available.
 The `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
 when available. When `virtual_sensors.settings_ok` is explicitly false, a
 central warning links to the System diagnostics. The operation banner

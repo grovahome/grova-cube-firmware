@@ -1,5 +1,16 @@
 # Software validation
 
+## MQTT connect timing in System diagnostics
+
+The mocked System view displayed 0 ms for the latest MQTT connection
+attempt and 125 ms for the maximum. The diagnostics download preserved
+both numbers and omitted the MQTT configuration object. Missing timings
+omitted the row and export fields.
+
+The `grova_founder_s3` build passed (124,592 bytes of RAM and 1,382,897
+bytes of flash). Embedded JavaScript syntax and all ten mocked browser
+suites passed. No OTA or broker timing measurements.
+
 ## Application consistency in the first-flash package
 
 The offline verifier now compares the standalone application with the

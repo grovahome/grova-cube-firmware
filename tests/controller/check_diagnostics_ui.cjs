@@ -133,6 +133,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(ruleExport.wifi_rssi_dbm,-62);
   assert.equal(ruleExport.mqtt_settings_ok,false);
   assert.equal(ruleExport.mqtt,undefined);
+  assert.equal(ruleExport.mqtt_connect,undefined);
   assert.equal(ruleExport.minimum_free_loop_stack,768);
   assert.equal(ruleExport.firmware_elf_sha256,fingerprint);
   for(const [key,bytes] of Object.entries(psram))assert.equal(ruleExport[key],bytes);
@@ -166,8 +167,20 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(withoutPsramExport.mqtt_settings_ok,true);
   assert.equal(withoutPsramExport.minimum_free_loop_stack,undefined);
   assert.equal(withoutPsramExport.firmware_elf_sha256,undefined);
+  d.mqtt={...d.mqtt,configured:true,last_connect_ms:0,max_connect_ms:125};
+  await page.evaluate(()=>refresh());
+  assert.match(await system.textContent(),/MQTT-Verbindungsversuch \(zuletzt \/ Maximum\)0 ms \/ 125 ms/);
+  const [withMqttTiming]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const timingExport=JSON.parse(fs.readFileSync(await withMqttTiming.path(),'utf8'));
+  assert.deepEqual(timingExport.mqtt_connect,{last_connect_ms:0,max_connect_ms:125});
+  assert.equal(timingExport.mqtt,undefined);
+  delete d.mqtt.last_connect_ms;
+  delete d.mqtt.max_connect_ms;
   delete d.firmware_elf_sha256;
   await page.evaluate(()=>refresh());
+  assert.doesNotMatch(await system.textContent(),/MQTT-Verbindungsversuch/);
   assert.equal(await system.getByText('Firmware-Fingerabdruck (ELF SHA-256)',{exact:true}).count(),0);
   for(const key of Object.keys(psram))assert.equal(withoutPsramExport[key],undefined);
   assert.match(await page.locator('#system').textContent(),/Ungültige physische Regelquellen2/);
