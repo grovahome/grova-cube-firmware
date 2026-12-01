@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reject invalid JSON string escapes and unpaired Unicode surrogates in portable profile previews and validation.
+
 - Require standard JSON number syntax in portable profile previews.
 
 - Reject unescaped control characters in portable profile JSON strings.

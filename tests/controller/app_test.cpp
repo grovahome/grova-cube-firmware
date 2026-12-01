@@ -2179,6 +2179,15 @@ int main(int argc, char** argv) {
     auto escapedControls = descriptionProfile;
     escapedControls.insert(descriptionStart + 1, R"(\b\f\n\r\t)");
     checkEncodedProfile(escapedControls, 200);
+    for (const char* invalid : {R"(\uD800)", R"(\uDFFF)", R"(\uD800\u0041)",
+                                R"(\uD800\uDBFF)", R"(\uD800\\uDC00)", R"(\u12x4)", R"(\')"}) {
+      auto invalidEscape = descriptionProfile;
+      invalidEscape.insert(descriptionStart + 1, invalid);
+      checkEncodedProfile(invalidEscape, 400);
+    }
+    auto validEscapes = descriptionProfile;
+    validEscapes.insert(descriptionStart + 1, R"(\uD83C\uDF31\ud800\udc00\uDBFF\uDFFF\u0041\/\\uD800)");
+    checkEncodedProfile(validEscapes, 200);
     const auto targetNumber = targetPosition + sizeof("\"target\":") - 1;
     for (const char* invalid : {"+25", "025", "-025", ".5", "25.", "25e", "25e+", "25e-", "2+5"}) {
       std::string numberProfile = encodedProfile.c_str();

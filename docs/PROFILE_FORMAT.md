@@ -72,6 +72,8 @@ Each preview accepts a single JSON object followed by optional JSON whitespace.
 Object keys and string values must use double quotes. Control characters
 U+0000–U+001F inside strings must be escaped. Numbers follow JSON syntax,
 including the digit requirements for fractions and exponents.
+String escapes follow JSON syntax. A UTF-16 surrogate escape must be part
+of a high–low pair.
 Duplicate keys are rejected throughout the request, including inside rules and mappings.
 The nested profile in an import request must also fit the 12 KiB limit
 when measured in its compact JSON representation.
@@ -105,6 +107,6 @@ python tests/controller/profile_format_test.py
 
 The validator checks JSON Schema and role references, the fallback and pulse
 rules for each device capability, and the 12 KiB file limit. It rejects
-duplicate JSON keys and non-finite numbers. A passing result verifies the
-portable package. Board-specific compatibility and safe activation require
-the controller and its local output checks.
+duplicate JSON keys, non-finite numbers and unpaired Unicode surrogates.
+A passing result verifies the portable package. Board-specific compatibility
+and safe activation require the controller and its local output checks.

@@ -53,20 +53,63 @@ const char* jsonNumberEnd(const char* cursor, const char* end) {
   return cursor;
 }
 
+int readHexQuad(const char*& cursor, const char* end) {
+  if (end - cursor < 4) return -1;
+  int value = 0;
+  for (unsigned i = 0; i < 4; ++i) {
+    const char byte = *cursor++;
+    int digit;
+    if (asciiDigit(byte)) digit = byte - '0';
+    else if (byte >= 'a' && byte <= 'f') digit = byte - 'a' + 10;
+    else if (byte >= 'A' && byte <= 'F') digit = byte - 'A' + 10;
+    else return -1;
+    value = value * 16 + digit;
+  }
+  return value;
+}
+
+const char* jsonEscapeEnd(const char* cursor, const char* end) {
+  if (++cursor == end) return nullptr;
+  switch (*cursor++) {
+    case '"':
+    case '\\':
+    case '/':
+    case 'b':
+    case 'f':
+    case 'n':
+    case 'r':
+    case 't':
+      return cursor;
+    case 'u':
+      break;
+    default:
+      return nullptr;
+  }
+  const int unit = readHexQuad(cursor, end);
+  if (unit < 0 || (unit >= 0xDC00 && unit <= 0xDFFF)) return nullptr;
+  if (unit < 0xD800 || unit > 0xDBFF) return cursor;
+  if (end - cursor < 2 || cursor[0] != '\\' || cursor[1] != 'u') return nullptr;
+  cursor += 2;
+  const int low = readHexQuad(cursor, end);
+  return low >= 0xDC00 && low <= 0xDFFF ? cursor : nullptr;
+}
+
 class ProfileRequestReader {
  public:
   explicit ProfileRequestReader(const String& body)
-      : current_(body.c_str()), end_(current_ + body.length()), numberEnd_(current_) {}
+      : current_(body.c_str()), end_(current_ + body.length()), checkedThrough_(current_) {}
 
   int read() {
     if (current_ == end_) return -1;
-    if (current_ < numberEnd_) return static_cast<uint8_t>(*current_++);
+    if (current_ < checkedThrough_) return static_cast<uint8_t>(*current_++);
     const char byte = *current_;
     if (inString_) {
       if (static_cast<uint8_t>(byte) < 0x20) return -1;
-      if (escaped_) escaped_ = false;
-      else if (byte == '\\') escaped_ = true;
-      else if (byte == '"') {
+      if (byte == '\\') {
+        const char* escapeEnd = jsonEscapeEnd(current_, end_);
+        if (!escapeEnd) return -1;
+        checkedThrough_ = escapeEnd;
+      } else if (byte == '"') {
         inString_ = false;
         afterString_ = true;
       }
@@ -77,7 +120,7 @@ class ProfileRequestReader {
       if (asciiDigit(byte) || byte == '-' || byte == '+' || byte == '.') {
         const char* numberEnd = jsonNumberEnd(current_, end_);
         if (!numberEnd) return -1;
-        numberEnd_ = numberEnd;
+        checkedThrough_ = numberEnd;
       }
       afterString_ = false;
       inString_ = byte == '"';
@@ -98,11 +141,10 @@ class ProfileRequestReader {
  private:
   const char* current_;
   const char* end_;
-  const char* numberEnd_;
+  const char* checkedThrough_;
   size_t memberCount_ = 0;
   bool inString_ = false;
   bool afterString_ = false;
-  bool escaped_ = false;
 };
 
 size_t countObjectMembers(JsonVariantConst value) {

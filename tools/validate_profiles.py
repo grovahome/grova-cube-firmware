@@ -33,8 +33,13 @@ def load_profile(path):
         raw = file.read(MAX_PROFILE_BYTES + 1)
     if len(raw) > MAX_PROFILE_BYTES:
         raise ValueError(f"Profile exceeds {MAX_PROFILE_BYTES} bytes")
-    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
-                      parse_float=finite_float, parse_constant=finite_float)
+    profile = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
+                         parse_float=finite_float, parse_constant=finite_float)
+    try:
+        json.dumps(profile, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError("Unpaired Unicode surrogate in profile") from error
+    return profile
 
 
 def validate_profile(profile, validator):

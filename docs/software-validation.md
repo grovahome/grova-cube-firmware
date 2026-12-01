@@ -1,5 +1,19 @@
 # Software validation
 
+## String escapes in portable profiles
+
+Founder host tests and the host package validator reproduced acceptance
+of a lone surrogate before the change. Both previews now return 400 for
+lone or mismatched surrogate escapes, malformed hexadecimal escapes and
+the non-JSON apostrophe escape. Valid surrogate pairs at both ends of the
+supplementary range, a plain apostrophe and standard escapes passed. The
+package validator rejects lone surrogates in keys and values and decodes
+a valid pair to one Unicode character.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,377,785
+bytes of flash). Founder host tests, six profile format tests, the example
+validator and the backup and profile import browser suite passed. No OTA.
+
 ## Number syntax in profile previews
 
 The Founder host regression reproduced acceptance of a leading plus sign

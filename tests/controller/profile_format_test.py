@@ -53,6 +53,19 @@ class ProfileFormatTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         load_profile(sample)
 
+    def test_require_valid_json_escapes_and_paired_surrogates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "profile.json"
+            for text in (r'{"value":"\uD800"}', r'{"value":"\uDC00"}',
+                         r'{"\uD800":"value"}', r'{"value":"\uD800\u0041"}',
+                         r"""{"value":"\'"}"""):
+                with self.subTest(text=text):
+                    sample.write_text(text, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        load_profile(sample)
+            sample.write_text(r'{"value":"\uD83C\uDF31"}', encoding="utf-8")
+            self.assertEqual(load_profile(sample), {"value": "\U0001f331"})
+
 
 if __name__ == "__main__":
     unittest.main()
