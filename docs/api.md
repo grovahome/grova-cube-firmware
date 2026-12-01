@@ -73,7 +73,10 @@ unit which is added to the right reading. Two valid samples more than
 two seconds apart yield unknown.
 
 The response reports `condition.result` and `gated_demand_percent` (zero
-when false and null when unknown). This preview expression is ephemeral.
+when false and null when unknown). This preview expression is ephemeral. Use **Bedingungen für die Simulation**
+in the wizard review to build and test groups visually. The wizard combines
+two operands per AND or OR group; nest groups for additional conditions.
+The expression applies to current or simulated inputs.
 
 Set `replay_minutes` to an integer from 1 to 60 instead of supplying
 `test_readings` to replay retained raw captures. `history_replay.frames`

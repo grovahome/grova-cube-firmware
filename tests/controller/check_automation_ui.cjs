@@ -19,6 +19,9 @@ const {chromium}=require(args['--playwright']||'playwright');
     assert.equal(req.method(),'POST');
     const draft=req.postDataJSON();
     previews.push(draft);
+    if(draft.condition)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
+     automation_status:{reason:'TARGET_CONTROL',demand_percent:42,winning_rule:0},
+     condition:{result:'FALSE',gated_demand_percent:0}}});
     if(draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      history_replay:{minutes:draft.replay_minutes,interval_s:30,frames:[
       {uptime_ms:10000,epoch_s:null,demand_percent:35,winning_rule:1,missing_mask:1},
@@ -187,6 +190,19 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(!pendingPreview.includes('Zielbereich erreicht'));
   assert(pendingPreview.includes('Vorschau mit Testmesswerten'));
   assert.deepEqual(previews.at(-1).test_readings,[null,35.5]);
+  const conditions=page.locator('#draftConditions');
+  await page.setViewportSize({width:390,height:900});
+  await conditions.locator('summary').click();
+  await page.locator('#draftConditionEnabled').selectOption('on');
+  const operators=conditions.locator('.simulation-condition-op');
+  await operators.nth(0).selectOption('and');
+  await operators.nth(2).selectOption('not');
+  await operators.nth(3).selectOption('is_valid');
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.locator('#wizardReview').getByRole('button',{name:'Entwurf simulieren'}).click();
+  await page.waitForFunction(()=>document.querySelector('#wizardReview [role=status]')?.textContent.includes('Bedingung: nicht erfüllt'));
+  assert.match(await previewResult.innerText(),/Anforderung mit Bedingung: 0 %/);
+  assert.deepEqual(previews.at(-1).condition,{op:'and',args:[{op:'above_target',rule:0},{op:'not',args:[{op:'is_valid',rule:0}]}]});
   await page.locator('#draftReplayMinutes').selectOption('15');
   assert(await page.locator('#draftReading1').isHidden());
   await page.locator('#wizardReview').getByRole('button',{name:'Entwurf simulieren'}).click();
@@ -196,6 +212,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#wizardReview ol').innerText(),/35 % · Messwerte fehlen, Ersatzverhalten.*42 % · Regel 1/s);
   assert.equal(previews.at(-1).replay_minutes,15);
   assert(!('test_readings' in previews.at(-1)));
+  assert(!('condition' in previews.at(-1)));
   assert.equal(packets.length,writesBeforePreview);
   await page.locator('#wizardCancel').click();
   await page.reload();await idle();await manage('FAN1');assert.equal(await rules.nth(1).locator('.rule-target').inputValue(),'24');assert.equal(await page.locator('#port_FAN1_role').inputValue(),'exhaust');

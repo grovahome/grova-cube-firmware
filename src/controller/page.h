@@ -41,6 +41,7 @@ body[data-wizard-step="details"] .identity-field,body[data-wizard-step="details"
 body[data-wizard-step="review"] #equipmentEditor,body[data-wizard-step="port"] #equipmentEditor{display:none}
 body[data-wizard-step="identity"] #wizardIdentityHint:not(:empty){display:block}
 body[data-wizard-quick="true"][data-wizard-step="mode"] .identity-field{display:block}#wizardIdentityHint{display:none}#wizardReview dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:9px}
+#draftConditions .simulation-condition{min-width:0;margin-inline:0;padding-inline:.5rem}#draftConditions select{max-width:100%}
 #wizardReview dd{margin:0;overflow-wrap:anywhere}#wizardReview dt{color:var(--muted)}
 #wizardError{color:light-dark(#a1232d,#ffadb2);margin:8px 0}#wizardError:empty{display:none}
 #wizardActions{margin-top:15px}.plan-slot{border:1px solid var(--line);border-radius:10px;padding:10px}
@@ -1574,6 +1575,95 @@ function loopStagePeaks(timing){
 function unitLabel(unit){return unit==='C'?'°C':unit==='pp'?'Prozentpunkte':unit;}
 function measure(value,unit=''){return value===null||value===undefined?'Kein gültiger Messwert':Number(value).toLocaleString('de-DE',{maximumFractionDigits:2})+(unit?' '+unitLabel(unit):'');}
 function demandText(value,e,p){if(value===null||value===undefined)return 'Nicht ausgewertet';return p?.timed?(value?'Begrenzter Impuls':'Kein Impuls'):['pwm','0_10v'].includes(p?.connection)?value+' %':value?'Ein':'Aus';}
+function simulationConditionEditor(parent,rules,clear){
+ const panel=document.createElement('details'),title=document.createElement('summary');
+ panel.id='draftConditions';
+ title.textContent='Bedingungen für die Simulation';
+ panel.append(title);
+ parent.append(panel);
+ const enabled=selectField(panel,'draftConditionEnabled','Bedingungen',[
+  ['off','Ohne zusätzliche Bedingung'],['on','Bedingung ausprobieren']
+ ],'off');
+ const tree=document.createElement('div');
+ tree.hidden=true;
+ panel.append(tree);
+ const names=new Map(sensorOptions(true));
+ const options=rules.map((rule,i)=>[String(i),'Regel '+(i+1)+' · '+
+  (names.get(rule.source+'|'+rule.signal)||(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source))]);
+ const groups=[['and','UND'],['or','ODER'],['not','NICHT']];
+ const comparisons=[['gt','Größer als'],['ge','Größer oder gleich'],['lt','Kleiner als'],
+  ['le','Kleiner oder gleich'],['eq','Gleich'],['ne','Ungleich']];
+ const leaves=[['above_target','Über dem Sollwert'],['below_target','Unter dem Sollwert'],
+  ['is_valid','Messwert gültig'],['is_invalid','Messwert ungültig'],...comparisons,
+  ['within','Innerhalb eines Bereichs'],['outside','Außerhalb eines Bereichs']];
+ function buildNode(parent,depth,caption){
+  const box=document.createElement('fieldset'),legend=document.createElement('legend'),args=document.createElement('div');
+  legend.textContent=caption;
+  box.className='simulation-condition';
+  box.append(legend);
+  parent.append(box);
+  const operator=selectField(box,'','Operator',depth<4?[...leaves,...groups]:leaves,'above_target');
+  operator.className='simulation-condition-op';
+  box.append(args);
+  let read;
+  function update(){
+   args.replaceChildren();
+   const op=operator.value;
+   if(groups.some(([value])=>value===op)){
+    const children=[buildNode(args,depth+1,'Erste Bedingung')];
+    if(op!=='not')children.push(buildNode(args,depth+1,'Zweite Bedingung'));
+    read=()=>({op,args:children.map(child=>child())});
+    return;
+   }
+   const input=selectField(args,'','Messwert',options,'0');
+   input.onchange=clear;
+   const operand=()=>({op,rule:Number(input.value)});
+   read=operand;
+   const numeric=(host,label,initial='')=>numberField(host,'',label,initial,-1e9,1e9,'any');
+   const valueOf=field=>{
+    if(!field.value||!field.reportValidity())throw Error('Gib einen gültigen Zahlenwert für die Bedingung ein.');
+    return field.valueAsNumber;
+   };
+   if(op==='within'||op==='outside'){
+    const lower=numeric(args,'Untergrenze'),upper=numeric(args,'Obergrenze');
+    read=()=>{
+     const low=valueOf(lower),high=valueOf(upper);
+     if(low>high)throw Error('Die Untergrenze muss kleiner oder gleich der Obergrenze sein.');
+     return {...operand(),lower:low,upper:high};
+    };
+   }else if(comparisons.some(([value])=>value===op)){
+    const mode=selectField(args,'','Vergleichen mit',[['constant','Zahl'],['signal','Anderer Messwert']],'constant');
+    const right=document.createElement('div');
+    args.append(right);
+    function updateRight(){
+     right.replaceChildren();
+     if(mode.value==='constant'){
+      const value=numeric(right,'Vergleichswert');
+      read=()=>({...operand(),value:valueOf(value)});
+     }else{
+      const candidates=options.filter(([i])=>i!==input.value&&rules[i].signal===rules[input.value].signal);
+      const other=selectField(right,'','Zweiter Messwert',candidates,candidates[0]?.[0]);
+      other.onchange=clear;
+      const offset=numeric(right,'Offset zum zweiten Messwert','0');
+      read=()=>{
+       if(!other.value)throw Error('Wähle eine weitere Regel mit derselben Messgröße.');
+       return {...operand(),right_rule:Number(other.value),offset:valueOf(offset)};
+      };
+     }
+    }
+    mode.onchange=input.onchange=()=>{updateRight();clear();};
+    updateRight();
+   }
+  }
+  operator.onchange=()=>{update();clear();};
+  update();
+  return ()=>read();
+ }
+ const read=buildNode(tree,1,'Bedingung');
+ enabled.onchange=()=>{tree.hidden=enabled.value==='off';clear();};
+ tree.addEventListener('input',clear);
+ return {panel,read:()=>enabled.value==='on'?read():null};
+}
 function automationPreviewPanel(parent,slot,device,profile,configuration){
  const result=document.createElement('p');
  result.className='sub';
@@ -1585,6 +1675,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   ['30','Verlauf · 30 Minuten'],['60','Verlauf · 60 Minuten']
  ],'0'):null;
  const rules=device.automation?.rules||[];
+ const condition=configuration&&rules.length?simulationConditionEditor(parent,rules,()=>{result.textContent='';}):null;
  if(configuration&&rules.length){
   const details=document.createElement('details'),summary=document.createElement('summary'),hint=document.createElement('p');
   summary.textContent='Optionale Testmesswerte';
@@ -1603,6 +1694,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   parent.append(details);
   mode.onchange=()=>{
    details.hidden=Number(mode.value)>0;
+   if(condition)condition.panel.hidden=details.hidden;
    result.textContent='';
    replay.replaceChildren();
   };
@@ -1617,9 +1709,17 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    if(testReadings.some(input=>input&&!input.reportValidity()))return;
    const values=testReadings.map(input=>input?.value?input.valueAsNumber:null);
    if(values.some(value=>value!==null))draft.test_readings=values;
+   try{
+    const expression=condition?.read();
+    if(expression)draft.condition=expression;
+   }catch(e){
+    result.textContent=e.message;
+    return;
+   }
   }
   replay.replaceChildren();
   if(mode)mode.disabled=true;
+  if(condition)condition.panel.inert=true;
   run.disabled=true;
   for(const input of inputs.values())input.disabled=true;
   result.textContent='Vorschau wird berechnet …';
@@ -1658,12 +1758,21 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    result.textContent='Berechnete Anforderung: '+demandText(status.demand_percent,device,profile)+winner+' · '+reason+
     (data.has_test_readings?'. Vorschau mit Testmesswerten.':'. Vorschau anhand aktueller Messwerte.')+
     ' Ausgänge bleiben unverändert.';
+   if(draft.condition){
+    const group=data.condition,labels={TRUE:'erfüllt',FALSE:'nicht erfüllt',UNKNOWN:'unbekannt'};
+    if(!labels[group?.result])throw Error('Condition unavailable');
+    result.textContent+=' Bedingung: '+labels[group.result]+'.';
+    if(Number.isFinite(group.gated_demand_percent)){
+     result.textContent+=' Anforderung mit Bedingung: '+demandText(group.gated_demand_percent,device,profile)+'.';
+    }
+   }
   }catch(e){
    result.textContent='Vorschau momentan nicht verfügbar.';
   }finally{
    run.disabled=false;
    for(const input of inputs.values())input.disabled=false;
    if(mode)mode.disabled=false;
+   if(condition)condition.panel.inert=false;
   }
  });
  parent.append(result);
