@@ -284,29 +284,53 @@ namespace {
 enum class Truth { Invalid, Unknown, False, True };
 enum class Comparison { Gt, Ge, Lt, Le, Eq, Ne };
 Truth truth(bool value) { return value ? Truth::True : Truth::False; }
+double comparisonTolerance(double left, double right) {
+  return 1e-6 * fmax(1.0, fmax(fabs(left), fabs(right)));
+}
+
+Truth rangeCondition(JsonObjectConst expression, const Config& config, const Decision& decision,
+                     bool within) {
+  if (expression.size() != 4 || !expression["rule"].is<unsigned>() ||
+      !number(expression["lower"]) || !number(expression["upper"])) return Truth::Invalid;
+  const unsigned rule = expression["rule"];
+  const double lower = expression["lower"].as<float>(), upper = expression["upper"].as<float>();
+  if (rule >= config.count || lower > upper) return Truth::Invalid;
+  const auto input = decision.rules[rule].input;
+  if (quality(input) != grovaSignal::Quality::Valid) return Truth::Unknown;
+  const double value = input.value;
+  const bool inside = value >= lower - comparisonTolerance(value, lower) &&
+                      value <= upper + comparisonTolerance(value, upper);
+  return truth(inside == within);
+}
 
 Truth compareCondition(JsonObjectConst expression, const Config& config, const Decision& decision,
                        Comparison op) {
-  if (expression.size() != 3 || !expression["rule"].is<unsigned>()) return Truth::Invalid;
+  if (!expression["rule"].is<unsigned>()) return Truth::Invalid;
   const unsigned left = expression["rule"];
   if (left >= config.count) return Truth::Invalid;
   const auto input = decision.rules[left].input;
-  float rightValue;
+  double rightValue;
   if (expression["right_rule"].is<unsigned>()) {
+    const bool hasOffset = expression.size() == 4 && number(expression["offset"]);
+    if (expression.size() != 3 && !hasOffset) return Truth::Invalid;
+    const double offset = hasOffset ? expression["offset"].as<float>() : 0;
+    if (fabs(offset) > 1e9) return Truth::Invalid;
     const unsigned right = expression["right_rule"];
     if (right >= config.count || config.rules[right].signal != config.rules[left].signal) {
       return Truth::Invalid;
     }
     const auto other = decision.rules[right].input;
     if (quality(other) != grovaSignal::Quality::Valid) return Truth::Unknown;
-    rightValue = other.value;
+    const uint32_t skew = input.ageMs > other.ageMs ? input.ageMs - other.ageMs : other.ageMs - input.ageMs;
+    if (skew > founderVirtualClimate::MaxInputSkewMs) return Truth::Unknown;
+    rightValue = double(other.value) + offset;
   } else {
-    if (!number(expression["value"])) return Truth::Invalid;
+    if (expression.size() != 3 || !number(expression["value"])) return Truth::Invalid;
     rightValue = expression["value"].as<float>();
   }
   if (quality(input) != grovaSignal::Quality::Valid) return Truth::Unknown;
   const double delta = double(input.value) - rightValue;
-  const double epsilon = 1e-6 * fmax(1.0, fmax(fabs(double(input.value)), fabs(double(rightValue))));
+  const double epsilon = comparisonTolerance(input.value, rightValue);
   switch (op) {
     case Comparison::Gt: return truth(delta > epsilon);
     case Comparison::Ge: return truth(delta >= -epsilon);
@@ -327,6 +351,8 @@ Truth evaluateCondition(JsonObjectConst expression, const Config& config, const 
   for (unsigned n = 0; n < sizeof(comparisons) / sizeof(comparisons[0]); ++n) {
     if (!strcmp(op, comparisons[n])) return compareCondition(expression, config, decision, Comparison(n));
   }
+  const bool within = !strcmp(op, "within");
+  if (within || !strcmp(op, "outside")) return rangeCondition(expression, config, decision, within);
   const bool validInput = !strcmp(op, "is_valid");
   if (validInput || !strcmp(op, "is_invalid")) {
     if (expression.size() != 2 || !expression["rule"].is<unsigned>()) return Truth::Invalid;

@@ -1745,6 +1745,10 @@ int main(int argc, char** argv) {
     assert(truth(R"({"op":"lt","rule":0,"value":27})") == "TRUE");
     assert(truth(R"({"op":"le","rule":0,"value":25})") == "FALSE");
     assert(truth(R"({"op":"ne","rule":0,"value":25})") == "TRUE");
+    assert(truth(R"({"op":"within","rule":0,"lower":26,"upper":30})") == "TRUE");
+    assert(truth(R"({"op":"outside","rule":0,"lower":27,"upper":30})") == "TRUE");
+    assert(truth(R"({"op":"within","rule":0,"lower":30,"upper":27})").empty());
+    assert(truth(R"({"op":"outside","rule":1,"lower":20,"upper":30})") == "UNKNOWN");
     assert(truth(R"({"op":"is_valid","rule":0})") == "TRUE");
     assert(truth(R"({"op":"is_invalid","rule":1})") == "TRUE");
     assert(truth(R"({"op":"gt","rule":0,"right_rule":1})") == "UNKNOWN");
@@ -1754,6 +1758,12 @@ int main(int argc, char** argv) {
     tie.rules[1].input = {25, true, 0};
     assert(truth(R"({"op":"gt","rule":0,"right_rule":1})") == "TRUE");
     assert(truth(R"({"op":"gt","rule":0,"right_rule":1,"value":25})").empty());
+    assert(truth(R"({"op":"eq","rule":0,"right_rule":1,"offset":1})") == "TRUE");
+    assert(truth(R"({"op":"gt","rule":0,"right_rule":1,"offset":2})") == "FALSE");
+    tie.rules[1].input.ageMs = 2000;
+    assert(truth(R"({"op":"gt","rule":0,"right_rule":1})") == "TRUE");
+    tie.rules[1].input.ageMs++;
+    assert(truth(R"({"op":"gt","rule":0,"right_rule":1})") == "UNKNOWN");
     tie.rules[1].input = tie.rules[0].input;
     tie.reason = "ABOVE_MAXIMUM";
     tieJson.clear();

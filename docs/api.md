@@ -66,7 +66,11 @@ The operators `gt`, `ge`, `lt`, `le`, `eq` and `ne` take the left
 `right_rule` with the same measurement quantity. For numeric comparisons,
 differences within one part per million of the greater magnitude (with
 a minimum absolute tolerance of 0.000001) count as equal. `is_valid`
-and `is_invalid` test whether a rule input is usable.
+and `is_invalid` test whether a rule input is usable. `within` and
+`outside` take a `rule` plus inclusive numeric `lower` and `upper` bounds.
+A sensor-to-sensor comparison accepts an optional `offset` in the shared
+unit which is added to the right reading. Two valid samples more than
+two seconds apart yield unknown.
 
 The response reports `condition.result` and `gated_demand_percent` (zero
 when false and null when unknown). This preview expression is ephemeral.

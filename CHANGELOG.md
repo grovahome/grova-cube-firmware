@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Add numeric ranges and offsets to draft conditions and reject time-misaligned sensor pairs.
+
 - Compare draft rule readings against constants or another sensor of the same quantity.
 
 - Evaluate nested AND, OR and NOT conditions in draft automation previews.
