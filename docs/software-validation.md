@@ -1,5 +1,13 @@
 # Software validation
 
+## Wi-Fi setup browser test synchronization
+
+[GitHub Actions run 109](https://github.com/grovahome/grova-cube-firmware/actions/runs/46650173183)
+passed all firmware builds and host tests. The Wi-Fi browser test sometimes
+checked for the rejected login before the page had processed the status update.
+The test now waits for the rendered trial status and lets the wizard's polling
+deliver both the simulated rejection and the successful retry.
+
 ## Confirmed profile save rejection
 
 The browser fixture rejected a paused profile write after setting Pause
