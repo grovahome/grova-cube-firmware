@@ -52,7 +52,10 @@ allows **Anwendungsprofil prüfen** in Settings to show available choices
 and let users try role mappings. These selections remain in the browser.
 The [import preview API](api.md#profile-import-preview) can resolve submitted
 bindings to a device configuration and validate that candidate without
-applying it. The browser apply workflow remains pending.
+applying it. In Settings, **Änderungen prüfen** shows affected devices,
+resolved rules, fallback values and profile notes. **Aktuelle Konfiguration
+sichern** downloads the current equipment backup. Applying the reviewed
+draft remains pending.
 
 ## Host validation
 

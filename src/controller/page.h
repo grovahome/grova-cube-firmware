@@ -2263,12 +2263,54 @@ function renderProfileBindings(parent,status,profile,report,controller){
    const select=selectField(section,'profile-role-'+id,label+' · '+(role.required?'Pflicht':'Optional'),
     [['',options.length?'Auswählen':'Keine passenden Kandidaten'],...options],'');
    select.disabled=!options.length;
-   select.onchange=summarize;
-   selections.push({select,required:role.required,isSensor,hasCandidates:options.length>0});
+   select.onchange=()=>{
+    selectionGeneration++;
+    review.replaceChildren();
+    summarize();
+   };
+   selections.push({id,select,required:role.required,isSensor,hasCandidates:options.length>0});
   }
  }
+ const review=document.createElement('div');
+ let selectionGeneration=0,requesting=false;
+ const validate=button(parent,'Änderungen prüfen',async()=>{
+  const generation=++selectionGeneration;
+  requesting=true;
+  review.replaceChildren();
+  summarize();
+  status.textContent='Lokale Regeln werden geprüft …';
+  const payload={profile,expected_revision:report.equipment_revision,sensor_bindings:{},device_bindings:{}};
+  for(const {id,select,isSensor} of selections){
+   if(select.value==='')continue;
+   if(isSensor)payload.sensor_bindings[id]=select.value;
+   else payload.device_bindings[id]=Number(select.value);
+  }
+  try{
+   const {response,data}=await apiRequest('/api/v1/profiles/import/preview',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
+   });
+   if(generation!==selectionGeneration||!validate.isConnected||
+      !connected||state?.cube_id!==controller||state.equipment_revision!==report.equipment_revision)return;
+   if(!response.ok||data.equipment_revision!==report.equipment_revision||!Array.isArray(data.changes)){
+    throw Error(data.message||'Änderungen konnten nicht geprüft werden.');
+   }
+   renderProfileChanges(review,profile,data);
+  }catch(e){
+   if(generation===selectionGeneration&&validate.isConnected){
+    const error=document.createElement('p');error.className='notice';error.textContent=e.message;
+    review.replaceChildren(error);
+   }
+  }finally{
+   requesting=false;
+   if(validate.isConnected)summarize();
+  }
+ });
+ validate.id='applicationProfileValidate';
+ parent.append(review);
  function summarize(){
+  validate.disabled=true;
   if(!connected||state?.cube_id!==controller||state.equipment_revision!==report.equipment_revision){
+   review.replaceChildren();
    for(const item of selections)item.select.disabled=true;
    status.textContent='Der Gerätestand hat sich geändert. Wähle die Datei erneut.';
    return;
@@ -2280,11 +2322,49 @@ function renderProfileBindings(parent,status,profile,report,controller){
   if(missing)status.textContent=missing+' Pflichtrollen ohne passenden Kandidaten.';
   else if(open)status.textContent=open+' Pflichtrollen warten auf Zuordnung.';
   else if(new Set(devices).size!==devices.length)status.textContent='Ein Gerät kann nur einer Profilrolle zugeordnet werden.';
-  else status.textContent='Alle Pflichtrollen zugeordnet. Die Auswahl dient der Vorschau.';
+  else{
+   status.textContent='Alle Pflichtrollen zugeordnet. Prüfe jetzt die geplanten Änderungen.';
+   validate.disabled=requesting;
+  }
  }
  parent.hidden=false;
  refreshProfileBindingStatus=summarize;
  summarize();
+}
+function renderProfileChanges(parent,profile,preview){
+ const title=document.createElement('h4');
+ title.textContent='Geplante Änderungen';
+ parent.append(title);
+ const changes=document.createElement('ul');
+ for(const change of preview.changes){
+  const device=change.slot>=5?preview.configuration?.fan_ports?.[change.slot-5]:
+   preview.configuration?.equipment?.find(row=>row.id==='dev'+(change.slot+1));
+  const item=document.createElement('li'),heading=document.createElement('strong');
+  heading.textContent=change.name+' · '+change.rule_count+' Sensorregeln';
+  item.append(heading);
+  const details=document.createElement('ul');
+  for(const rule of device?.automation?.rules||[]){
+   const row=document.createElement('li');
+   row.textContent=(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source)+
+    ' · Sollwert '+measure(rule.target)+' · '+(rule.direction==='raise'?'erhöhen':'senken');
+   details.append(row);
+  }
+  const fallback=document.createElement('p');
+  fallback.className='sub';
+  fallback.textContent='Bei fehlendem Messwert: '+measure(device?.automation?.fallback_percent,'%');
+  item.append(details,fallback);
+  changes.append(item);
+ }
+ parent.append(changes);
+ if(Array.isArray(profile.safety_notes)&&profile.safety_notes.length){
+  const notes=document.createElement('ul');
+  for(const note of profile.safety_notes){
+   if(typeof note!=='string')continue;
+   const row=document.createElement('li');row.textContent=note;notes.append(row);
+  }
+  parent.append(notes);
+ }
+ button(parent,'Aktuelle Konfiguration sichern',downloadConfiguration);
 }
 async function previewConfiguration(file){const generation=++backupLoadSerial;el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;backupRevision=-1;gateControls();if(!file){el('backupPreview').textContent='Noch keine Sicherung ausgewählt.';return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||![1,2,3,4,5].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');backupDraft=b;backupRevision=state.equipment_revision;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name,(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name,'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;backupRevision=-1;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
 async function restoreConfiguration(){if(!backupDraft||!connected||busy||pendingEquipment)return;if(backupRevision!==state.equipment_revision){el('message').textContent='Belegung wurde geändert. Sicherung erneut auswählen.';return;}pendingEquipment={expected:backupRevision,uncertain:false};const saved=await send({cmd:'restore_equipment',expected_revision:backupRevision,backup:backupDraft});if(saved){backupDraft=null;el('backupFile').value='';el('backupPreview').textContent='Wiederhergestellt. Betrieb bleibt pausiert; Zuordnungen prüfen und bei Bedarf fortsetzen.';}else if(lastCommandUncertain){pendingEquipment.uncertain=true;}else{pendingEquipment=null;await refresh();}gateControls();}

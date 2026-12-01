@@ -25,6 +25,18 @@ const {chromium}=require(args['--playwright']||'playwright');
      air_temperature:{required:true,candidates:[{source:'SHT4x@ch0/0x44',quality:'OK'}]}
     },device_roles:{exhaust_fan:{required:true,candidates:compatibleProfile?[{slot:5,name:'Abluft'}]:[]}}}});
    }
+   if(req.url().endsWith('/api/v1/profiles/import/preview')){
+    assert.equal(req.method(),'POST');
+    const payload=req.postDataJSON();
+    assert.deepEqual(payload.sensor_bindings,{air_temperature:'SHT4x@ch0/0x44'});
+    assert.deepEqual(payload.device_bindings,{exhaust_fan:5});
+    assert.equal(payload.expected_revision,d.equipment_revision);
+    return route.fulfill({json:{equipment_revision:d.equipment_revision,
+     changes:[{role:'exhaust_fan',slot:5,name:'Abluft',rule_count:1}],
+     configuration:{fan_ports:[{automation:{fallback_percent:0,rules:[
+      {source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',target:25,direction:'lower'}
+     ]}}]}}});
+   }
    if(req.url().endsWith('/api/v1/virtual-sensors/configuration'))return route.fulfill({json:virtualBackup});
    if(req.url().endsWith('/api/v1/configuration'))return route.fulfill({json:backup});if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
@@ -62,6 +74,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#profile-role-exhaust_fan').selectOption('5');
   assert.match(await page.locator('#applicationProfileStatus').innerText(),/Alle Pflichtrollen zugeordnet/);
   assert.equal(profileRequests,2);
+  await page.locator('#applicationProfileValidate').click();
+  await page.getByText('Geplante Änderungen',{exact:true}).waitFor();
+  assert.match(await page.locator('#applicationProfileBindings').innerText(),/Abluft.*Temperatur.*Sollwert 25/s);
+  const [profileBackup]=await Promise.all([page.waitForEvent('download'),
+   page.getByRole('button',{name:'Aktuelle Konfiguration sichern',exact:true}).click()]);
+  const savedBeforeProfile=JSON.parse(fs.readFileSync(await profileBackup.path(),'utf8'));
+  assert.equal(savedBeforeProfile.format,'grova-core-equipment');
   assert.equal(packets.length,0);
   const choose=async value=>{await page.locator('#backupFile').setInputFiles({name:'grova-backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});await page.waitForFunction(()=>!el('backupPreview').textContent.startsWith('Sicherung wird geprüft'));};
   await choose({...backup,hardware_profile:'wrong'});assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);assert((await page.locator('#backupPreview').innerText()).includes('Nicht geladen'));assert.equal(packets.length,0);
