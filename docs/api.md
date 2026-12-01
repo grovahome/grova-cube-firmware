@@ -68,7 +68,10 @@ Slots 0–4 represent equipment entries and 5–6 native fans. The response
 includes the slot, equipment revision, timed-device flag and standard
 rule diagnostics. It omits the execution block because the preview
 calculates demand without checking operational interlocks or applying it.
-The request does not update outputs, live rule state, or persistence.
+Saved-rule preview leaves the live rule state untouched. Neither preview
+route writes outputs, records events, advances timed runs or changes the
+stored configuration. The same rules apply to test readings, historical
+replay and rejected requests.
 In the Devices view, **Gespeicherte Regeln simulieren** shows the current
 demand and winning rule for an automatic device. It works while paused.
 Invalid slots return 400, the setup network returns 403, and slots without

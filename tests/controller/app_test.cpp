@@ -45,7 +45,9 @@ unsigned long millis() {
   return nowMs;
 }
 static int gpio[49] = {};
+static unsigned outputDriverWrites = 0;
 void digitalWrite(int pin, int value) {
+  ++outputDriverWrites;
   gpio[pin] = value;
 }
 void pinMode(int, int) {}
@@ -54,7 +56,7 @@ double ledcSetup(int, double f, int) {
   return failOutputInit ? 0 : f;
 }
 void ledcAttachPin(int, int) {}
-void ledcWrite(int, int) {}
+void ledcWrite(int, int) { ++outputDriverWrites; }
 void neopixelWrite(int, int, int, int) {}
 extern const char GROVA_BUILD_DATE[] = "test", GROVA_BUILD_TIME[] = "test";
 bool wifiOTA_requiresSetup() {
@@ -179,21 +181,24 @@ const char* fan_getReasonName(int) {
   return "REST";
 }
 void fan_preinit() {}
-void fan_forceOff() {}
+void fan_forceOff() { ++outputDriverWrites; }
 bool fanPolicy_settingsReady() {
   return true;
 }
 static int manualFans[2] = {};
 static bool failFanSave = false;
 bool fan_setDemand(int fan, int percent) {
+  ++outputDriverWrites;
   manualFans[fan - 1] = percent;
   return true;
 }
 bool fan_setManual(int fan, int percent, bool) {
+  ++outputDriverWrites;
   manualFans[fan - 1] = percent;
   return !failFanSave;
 }
 bool fan_setAuto(int, bool) {
+  ++outputDriverWrites;
   return true;
 }
 bool fanPolicy_applyJson(const String&, String&) {
@@ -1986,14 +1991,35 @@ int main(int argc, char** argv) {
     assert(diagnostic["fan_ports"][0]["automation_status"]["execution_block"].as<std::string>() ==
            "NONE");
     assert(founderOutputs::applied(3) == 50);
+    const auto checkPreview = [&](auto request, int expectedCode) {
+      const String beforeStatus = founderApp::status();
+      const auto beforeNvs = testNvs::data;
+      const unsigned beforeDriverWrites = outputDriverWrites;
+      unsigned nvsWrites = 0;
+      testNvs::afterWrite = [&](const std::string&) { ++nvsWrites; };
+      const int code = request();
+      testNvs::afterWrite = {};
+      assert(code == expectedCode);
+      assert(outputDriverWrites == beforeDriverWrites);
+      assert(nvsWrites == 0 && testNvs::data == beforeNvs);
+      // Includes output duties, the equipment revision, the event ring and the timed run state.
+      assert(founderApp::status() == beforeStatus.c_str());
+    };
     String preview;
-    assert(founderEquipment::previewAutomation(5, preview) == 200);
+    const auto checkSavedPreview = [&](unsigned slot, int expectedCode) {
+      checkPreview([&] { return founderEquipment::previewAutomation(slot, preview); }, expectedCode);
+    };
+    checkSavedPreview(5, 200);
     JsonDocument simulated;
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["simulation"].as<bool>() && simulated["slot"].as<unsigned>() == 5);
     assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 50);
     assert(simulated["automation_status"]["execution_block"].isNull());
-    assert(founderEquipment::previewAutomation(6, preview) == 404);
+    checkSavedPreview(0, 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["timed"].as<bool>());
+    assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 100);
+    checkSavedPreview(6, 404);
     JsonDocument draft, proposed;
     assert(!deserializeJson(proposed, cfg));
     const uint32_t revision = founderEquipment::localRevision();
@@ -2002,8 +2028,11 @@ int main(int argc, char** argv) {
     draft["slot"] = 5;
     draft["configuration"].set(proposed.as<JsonObject>());
     String draftBody;
+    const auto checkDraftPreview = [&](int expectedCode) {
+      checkPreview([&] { return founderEquipment::previewAutomationDraft(draftBody, preview); }, expectedCode);
+    };
     serializeJson(draft, draftBody);
-    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 200);
+    checkDraftPreview(200);
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 0);
     assert(founderEquipment::localRevision() == revision);
@@ -2011,7 +2040,7 @@ int main(int argc, char** argv) {
     readings.add(35);
     draftBody = "";
     serializeJson(draft, draftBody);
-    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 200);
+    checkDraftPreview(200);
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["has_test_readings"].as<bool>());
     assert(simulated["automation_status"]["rules"][0]["value"].as<float>() == 35);
@@ -2022,7 +2051,7 @@ int main(int argc, char** argv) {
     draft["condition"].set(expression.as<JsonObjectConst>());
     draftBody = "";
     serializeJson(draft, draftBody);
-    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 200);
+    checkDraftPreview(200);
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["condition"]["result"].as<std::string>() == "TRUE");
     assert(simulated["condition"]["gated_demand_percent"].as<unsigned>() == 100);
@@ -2036,7 +2065,7 @@ int main(int argc, char** argv) {
     readings[0] = 20;
     draftBody = "";
     serializeJson(draft, draftBody);
-    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 200);
+    checkDraftPreview(200);
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["condition"]["result"].as<std::string>() == "FALSE");
     const auto falseVerdicts = simulated["condition"]["nodes"].as<JsonArrayConst>();
@@ -2044,18 +2073,18 @@ int main(int argc, char** argv) {
     draft["condition"]["args"][0]["rule"] = 6;
     draftBody = "";
     serializeJson(draft, draftBody);
-    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 400);
+    checkDraftPreview(400);
     draft.remove("condition");
     readings[0] = "35";
     draftBody = "";
     serializeJson(draft, draftBody);
-    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 400);
+    checkDraftPreview(400);
     draft.remove("test_readings");
     draft["replay_minutes"] = 5;
     draft["condition"].set(expression.as<JsonObjectConst>());
     draftBody = "";
     serializeJson(draft, draftBody);
-    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 200);
+    checkDraftPreview(200);
     assert(!deserializeJson(simulated, preview.c_str()));
     const auto frames = simulated["history_replay"]["frames"].as<JsonArrayConst>();
     assert(frames.size() > 0);
@@ -2066,7 +2095,7 @@ int main(int argc, char** argv) {
     historicalRule["target"] = 20;
     draftBody = "";
     serializeJson(draft, draftBody);
-    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 200);
+    checkDraftPreview(200);
     assert(!deserializeJson(simulated, preview.c_str()));
     const auto loadedFrames = simulated["history_replay"]["frames"].as<JsonArrayConst>();
     assert(loadedFrames[loadedFrames.size() - 1]["demand_percent"].as<unsigned>() == 100);
@@ -2075,7 +2104,7 @@ int main(int argc, char** argv) {
     historicalRule["source"] = "missing-sensor";
     draftBody = "";
     serializeJson(draft, draftBody);
-    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 200);
+    checkDraftPreview(200);
     assert(!deserializeJson(simulated, preview.c_str()));
     const auto missingFrames = simulated["history_replay"]["frames"].as<JsonArrayConst>();
     assert(missingFrames[missingFrames.size() - 1]["missing_mask"].as<unsigned>() == 1);
@@ -2085,8 +2114,8 @@ int main(int argc, char** argv) {
     draft["configuration"]["expected_revision"] = revision + 1;
     draftBody = "";
     serializeJson(draft, draftBody);
-    assert(founderEquipment::previewAutomationDraft(draftBody, preview) == 400);
-    assert(founderEquipment::previewAutomation(5, preview) == 200);
+    checkDraftPreview(400);
+    checkSavedPreview(5, 200);
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 50);
     assert(founderOutputs::applied(3) == 50);

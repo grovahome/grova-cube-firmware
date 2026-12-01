@@ -1,5 +1,26 @@
 # Software validation
 
+## Automation preview isolation acceptance
+
+The Founder host suite instrumented digital, PWM and fan driver writes
+and NVS writes around each production preview call. It compared the
+complete status before and after, including outputs, timed-run state,
+equipment revision and the event ring. Saved automatic fan and timed
+pump previews, live-input drafts, synthetic readings, missing input,
+historical replay and rejected requests left both status and storage
+unchanged and made no driver or storage writes.
+
+The mocked automation and diagnostics browser suites passed. On the paused
+`founder-dev.20261201.87` board, test readings of 35 and 20 °C produced
+100% and 0% simulated demand. A five-minute replay returned ten captures.
+The read-only checks matched equipment revision 16, the equipment payload,
+the event log, Pause and all seven reported zero duties before and after.
+Earlier live wizard checks cover [draft preview](#automation-draft-preview-checkpoint)
+and [historical replay](#historical-automation-preview-checkpoint).
+
+This test and documentation change used no new firmware build or OTA.
+The 24-hour soak remains deferred.
+
 ## Founder diagnostics export acceptance
 
 A mocked malformed status reproduced a download error. The corrected
