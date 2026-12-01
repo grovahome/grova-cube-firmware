@@ -13,6 +13,20 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Live chart controls checkpoint
+
+Built and installed `founder-dev.20261201.76` via ArduinoOTA.
+Application SHA-256:
+`774b7ca2b638e58c5b16148eb3609448dc7b03af181d0022815fbe1ab0271f08`.
+After reboot the same board was healthy, paused, and OTA ready, with
+equipment revision 14 retained and all output setpoints at zero.
+A read-only, touch-enabled 390 px browser session compared live SHT4x
+and SCD41 temperature in the one-minute window. It opened individual
+capture details, set a browser-local 15–30 °C target, and downloaded
+two captures with both series in the CSV. No page errors or controller
+writes occurred. Electrical output behavior and long-duration retention
+were outside the scope of this checkpoint.
+
 ## Live comparison and event overlay checkpoint
 
 Built and installed `founder-dev.20261201.75` via ArduinoOTA.
