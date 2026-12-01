@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Record and summarize PSRAM counters in the bench soak tool.
+
 - Show free PSRAM, its low-water mark and the largest free block in status and diagnostics.
 
 - Stop building profile candidate lists early when they would exceed the 12 KiB response limit.

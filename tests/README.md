@@ -24,6 +24,9 @@ The host runners require a C++17 compiler (`g++` by default). For Zig use
 `--node /path/to/node`. The runners create temporary executables and do not contact
 or control a board. Fake Arduino/sensor/storage headers are test adapters, not firmware.
 
+Run `python tests/controller/record_soak_test.py` for the bench recorder's
+simulated status and offline report tests. This suite uses the Python standard library.
+
 Install the pinned browser dependency with `npm ci`, then install Chromium with
 `npx playwright install chromium`. Run the browser suites through the shared runner:
 

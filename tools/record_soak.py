@@ -24,6 +24,9 @@ def summarize(path):
 
     heaps = numeric_values("free_heap")
     blocks = numeric_values("largest_free_heap_block")
+    psram = numeric_values("free_psram")
+    psram_low_water = numeric_values("minimum_free_psram")
+    psram_blocks = numeric_values("largest_free_psram_block")
     sensors = numeric_values("valid_sensor_count")
     loop_peak = max(
         (row["loop_timing"] for row in samples if row.get("loop_timing")),
@@ -58,6 +61,11 @@ def summarize(path):
         "free_heap_last_bytes": heaps[-1] if heaps else None,
         "free_heap_min_bytes": min(heaps, default=None),
         "largest_free_block_min_bytes": min(blocks, default=None),
+        "free_psram_first_bytes": psram[0] if psram else None,
+        "free_psram_last_bytes": psram[-1] if psram else None,
+        "free_psram_min_bytes": min(psram, default=None),
+        "psram_low_water_min_bytes": min(psram_low_water, default=None),
+        "largest_free_psram_block_min_bytes": min(psram_blocks, default=None),
         "valid_sensors_min": min(sensors, default=None),
         "loop_peak": loop_peak,
         "max_stage_us": stage_peaks,
@@ -132,6 +140,9 @@ def main():
                        reset_reason=status.get("reset_reason"), free_heap=status.get("free_heap"),
                        minimum_free_heap=status.get("minimum_free_heap"),
                        largest_free_heap_block=status.get("largest_free_heap_block"),
+                       free_psram=status.get("free_psram"),
+                       minimum_free_psram=status.get("minimum_free_psram"),
+                       largest_free_psram_block=status.get("largest_free_psram_block"),
                        loop_timing=status.get("loop_timing"),
                        valid_sensor_count=sum(any(signal["valid"] for signal in device["signals"])
                                               for device in status["devices"]))

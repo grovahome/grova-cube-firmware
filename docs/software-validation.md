@@ -1,5 +1,14 @@
 # Software validation
 
+## PSRAM in bench recorder reports
+
+Two offline recorder tests passed on Python 3.11 and 3.14. A mocked run
+logged PSRAM samples with populated fields, missing values and zero bytes.
+Its summary preserved the first, last and minimum sampled free bytes and
+the minimum low-water and largest-block values. An older log without
+PSRAM fields still passed the status checks and reported `null` for the new
+aggregates. The tests used simulated status and time. No board run or OTA.
+
 ## PSRAM diagnostics
 
 Founder host status tests verified configured total, current free, minimum
@@ -257,7 +266,10 @@ output state during it still need bench acceptance.
 Run `python tools/record_soak.py http://<controller> --version <firmware> --output <new.jsonl>`
 against a paused bench controller. Defaults are 24 hours and one status
 request per minute. The JSON Lines log records completed duration, API
-failures, uptime discontinuities, heap, loop timing and valid sensor count.
+failures, uptime discontinuities, heap, PSRAM when available, loop timing
+and valid sensor count. The report includes the first, last and minimum
+sampled free PSRAM and the minima for the PSRAM low-water mark and largest
+free block. A `null` aggregate means the log contains no value for it.
 A controller identity/version change, a released Pause or a nonzero output
 setpoint aborts the run. The recorder uses status GETs and saves reports
 locally. Run `python tools/record_soak.py --report <run.jsonl>` to summarize a
