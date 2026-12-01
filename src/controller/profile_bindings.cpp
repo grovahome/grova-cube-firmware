@@ -83,19 +83,19 @@ bool validProfileVersion(JsonString version) {
   return true;
 }
 
-bool validSafetyNote(JsonVariantConst value) {
-  const auto note = value.as<JsonString>();
-  if (!note.size() || note.size() > 1600) return false;
+bool validProfileText(JsonVariantConst value, size_t maxCharacters) {
+  const auto text = value.as<JsonString>();
+  if (!text.size() || text.size() > 4 * maxCharacters) return false;
 
-  const auto* bytes = reinterpret_cast<const uint8_t*>(note.c_str());
+  const auto* bytes = reinterpret_cast<const uint8_t*>(text.c_str());
   size_t characters = 0;
-  for (size_t i = 0; i < note.size();) {
-    if (++characters > 400) return false;
+  for (size_t i = 0; i < text.size();) {
+    if (++characters > maxCharacters) return false;
     const uint8_t lead = bytes[i++];
     if (lead < 0x80) continue;
     if (lead < 0xC2 || lead > 0xF4) return false;
     const size_t remaining = lead < 0xE0 ? 1 : lead < 0xF0 ? 2 : 3;
-    if (note.size() - i < remaining) return false;
+    if (text.size() - i < remaining) return false;
     // Exclude overlong encodings, surrogates and code points above U+10FFFF.
     const uint8_t first = bytes[i];
     if ((lead == 0xE0 && first < 0xA0) || (lead == 0xED && first > 0x9F) ||
@@ -169,12 +169,19 @@ int previewBindings(const String& body, String& output) {
       !validProfileVersion(profile["version"].as<JsonString>())) {
     return failure(output, 400, "Invalid portable profile ID or version");
   }
+  const auto minimumFirmware = profile["minimum_firmware_version"].as<JsonVariantConst>();
+  if (!validProfileText(profile["name"], 80) || !validProfileText(profile["description"], 1000) ||
+      !validProfileText(profile["category"], 48) || !validProfileText(profile["author"], 100) ||
+      !validProfileText(profile["license"], 40) ||
+      (!minimumFirmware.isUnbound() && !validProfileText(minimumFirmware, 64))) {
+    return failure(output, 400, "Invalid portable profile metadata");
+  }
   const auto safetyNotes = profile["safety_notes"].as<JsonArrayConst>();
   if (!safetyNotes.size() || safetyNotes.size() > 8) {
     return failure(output, 400, "Profile must contain one to eight safety notes");
   }
   for (const auto note : safetyNotes) {
-    if (!validSafetyNote(note)) {
+    if (!validProfileText(note, 400)) {
       return failure(output, 400, "Profile safety notes require 1 to 400 UTF-8 characters each");
     }
   }

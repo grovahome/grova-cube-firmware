@@ -21,6 +21,7 @@
 #include "controller/outputs.h"
 #include "controller/virtual_climate.h"
 #include "controller/virtual_sensors.h"
+#include "firmware_info.h"
 #include "modules/fan.h"
 #include "modules/fan_policy.h"
 #include "modules/rest_mode.h"
@@ -1699,6 +1700,8 @@ int main(int argc, char** argv) {
         R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"pump","name":"Water","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"mode":"automatic","automation":{"pulse_ms":500,"cooldown_s":60,"rules":[{"source":"test-sensor","signal":"climate.humidity_pct","direction":"raise","target":60,"band":10,"hysteresis":1,"delay_s":0}]}},{"id":"dev2","profile":"light_0_10v","name":"Light","output":"0_10V_OUT_1","mode":"automatic","automation":{"rules":[{"source":"test-sensor","signal":"light.lux","direction":"raise","target":1000,"band":1000,"hysteresis":10,"delay_s":0}]}}],"fan_ports":[{"enabled":true,"name":"Climate","mode":"automatic","fan_role":"exhaust","automation":{"rules":[{"source":"test-sensor","signal":"climate.temperature_c","direction":"lower","target":24,"band":4,"hysteresis":0.5,"delay_s":0,"maximum":30,"above_percent":100}]}},{"enabled":true,"name":"Circulation","mode":"scheduled","fan_role":"circulation","plan":{"enabled":true,"slots":[],"interval":{"anchor_minute":0,"every_minutes":180,"duration_minutes":10,"percent":40}}}]})";
     const char* profile = R"({"format":"grova-application-profile","schema_version":1,
       "id":"test-fan","version":"1.0.0",
+      "name":"Test fan","description":"Test ventilation rule.","category":"example",
+      "author":"GROVA","license":"GPL-3.0-only",
       "safety_notes":["Check the configured fallback."],
       "sensor_roles":{"air":{"label":"Air","quantity":"climate.temperature_c","required":true}},
       "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}}})";
@@ -2042,6 +2045,8 @@ int main(int argc, char** argv) {
     assert(!deserializeJson(import, R"({
        "profile":{"format":"grova-application-profile","schema_version":1,
          "id":"test-fan","version":"1.0.0",
+         "name":"Test fan","description":"Test ventilation rule.","category":"example",
+         "author":"GROVA","license":"GPL-3.0-only",
          "safety_notes":["Check the configured fallback."],
          "sensor_roles":{"air":{"label":"Air","quantity":"climate.temperature_c","required":true}},
          "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}},
@@ -2121,6 +2126,42 @@ int main(int argc, char** argv) {
     portable["version"] = "01.02.003-rc.A-1";
     checkProfilePreviews(200);
     portable["version"] = "1.0.0";
+
+    for (const auto& field : std::initializer_list<std::pair<const char*, size_t>>{
+             {"name", 80}, {"description", 1000}, {"category", 48},
+             {"author", 100}, {"license", 40}}) {
+      const auto original = portable[field.first].as<std::string>();
+      portable.remove(field.first);
+      checkProfilePreviews(400);
+      portable[field.first].set(nullptr);
+      checkProfilePreviews(400);
+      portable[field.first] = "";
+      checkProfilePreviews(400);
+      portable[field.first] = std::string(field.second + 1, 'a');
+      checkProfilePreviews(400);
+      portable[field.first] = std::string(field.second, 'a');
+      checkProfilePreviews(200);
+      portable[field.first] = original;
+    }
+    portable["name"] = std::string("\xFC", 1);
+    checkProfilePreviews(400);
+    portable["name"] = "Test fan";
+    portable["minimum_firmware_version"].set(nullptr);
+    checkProfilePreviews(400);
+    portable["minimum_firmware_version"] = "";
+    checkProfilePreviews(400);
+    portable["minimum_firmware_version"] = std::string(65, 'a');
+    checkProfilePreviews(400);
+    portable["minimum_firmware_version"] = std::string(64, 'a');
+    {
+      String package;
+      serializeJson(portable, package);
+      assert(founderProfile::previewBindings(package, bindings) == 200);
+      assert(previewProfile() == 400);
+    }
+    portable["minimum_firmware_version"] = GROVA_FIRMWARE_VERSION;
+    checkProfilePreviews(200);
+    portable.remove("minimum_firmware_version");
 
     portable.remove("safety_notes");
     checkProfilePreviews(400);

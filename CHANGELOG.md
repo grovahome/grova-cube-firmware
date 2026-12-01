@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Check required profile text fields and the optional firmware requirement before showing a profile preview.
+
 - Validate the required portable profile ID and version in both profile previews.
 
 - Reject portable profiles with missing or invalid safety notes before showing role candidates or an import draft.

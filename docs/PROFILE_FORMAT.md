@@ -55,6 +55,10 @@ at most 400 Unicode code points each, encoded as valid UTF-8.
 Both also require a lowercase profile ID of up to 48 characters and a
 profile version of up to 40 characters with three numeric components
 and an optional suffix as defined in schema 1.
+The name, description, category, author and license are required UTF-8
+strings with the length limits from the schema. If supplied,
+`minimum_firmware_version` must be a nonempty UTF-8 string of at most 64
+Unicode code points. The import preview also requires an exact firmware match.
 The [import preview API](api.md#profile-import-preview) can resolve submitted
 bindings to a device configuration and validate that candidate without
 applying it. It checks the portable rules and capability-specific fallback

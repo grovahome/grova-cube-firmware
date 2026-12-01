@@ -156,7 +156,9 @@ exists, the editor guards ordering and identity of referenced rules. The review 
 
 `POST /api/v1/profiles/bindings/preview` accepts a portable
 `grova-application-profile` JSON document of up to 12 KiB. It validates
-role declarations and the schema 1 profile ID and version. It requires one to eight valid UTF-8 safety notes,
+role declarations, schema 1 profile ID and version, and the required
+profile text fields. It checks the shape of the optional firmware
+requirement and requires one to eight valid UTF-8 safety notes,
 each containing 1 to 400 Unicode code points. Invalid notes return 400
 from either profile preview. The binding preview returns matching
 detected sensor sources (with quality) and existing equipment slots by

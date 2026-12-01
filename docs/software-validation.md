@@ -1,5 +1,18 @@
 # Software validation
 
+## Portable profile text metadata
+
+HUB-004 validates the required name, description, category, author and
+license in both previews. Founder host tests covered absence, null, empty
+text, invalid UTF-8 and both sides of the schema length boundaries. The
+optional firmware requirement was tested as absent, null, empty, overlong,
+well-formed but incompatible, and an exact match. Invalid input produced
+no import draft. Equipment backup, revision and Pause were unchanged.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,375,977
+bytes of flash). The five profile format tests, example profile validator,
+embedded JavaScript syntax and all ten mocked browser suites passed. No OTA.
+
 ## Portable profile identity and version
 
 HUB-004 checks the required profile ID and version in both controller
