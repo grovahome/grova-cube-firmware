@@ -86,7 +86,7 @@ within flash. Partition ranges must be disjoint. They may touch at a boundary.
 Every declared partition must have a nonzero size and fit within the
 Founder's 16 MiB flash. A partition may end exactly at the flash limit.
 Each binary must also fit within that capacity.
-Consult the package README before use.
+Consult the package README and the [release trust boundaries](architecture.md#firmware-release-trust-boundaries) before use.
 Do not erase flash or reuse the merged first-flash image for ordinary updates
 of a configured board: that would discard provisioning data.
 

@@ -1,5 +1,17 @@
 # Software validation
 
+## Firmware release trust review
+
+Compared the documented first-flash and OTA guarantees with the package
+verifier, Founder Wi-Fi coordinator and locally installed ArduinoOTA and
+Update sources. The package manifest is unsigned. The coordinator sets
+no OTA password and the framework applies the sender's transfer MD5.
+The board record distinguishes automatic USB entry from unqualified manual
+BOOT/RESET recovery. The architecture now records the production release
+decisions and hardware acceptance still needed.
+
+Documentation only. No new build, OTA or board test.
+
 ## First-flash bootloader consistency
 
 The previous verifier accepted a changed bootloader payload, flash

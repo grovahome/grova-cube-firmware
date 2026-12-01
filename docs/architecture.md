@@ -67,6 +67,22 @@ source ID and requires explicit remapping. A same-model replacement at the
 same address and port inherits the position-based ID. Serial-backed module
 identity is tracked separately in the roadmap.
 
+## Firmware release trust boundaries
+
+| Path | Development use and checks |
+| --- | --- |
+| Founder first-flash package | Assemble from a trusted checkout or obtain the package from a trusted source. The offline verifier checks target metadata, image headers, artifact SHA-256 values and agreement between the merged image and the standalone components. The manifest travels with the binaries and is unsigned, so the source of the package supplies publisher trust. Use the merged image only for first flash on a blank Founder S3. |
+| USB development and recovery | Identify the physical board and use the matching PlatformIO environment. The USB path allows locally built images. Automatic USB boot entry and manual BOOT/RESET are separate recovery paths. The [bench record](board-bringup.md#1-power-and-boot) tracks manual recovery qualification. |
+| ArduinoOTA on the development LAN | Use a trusted development network. GROVA configures no OTA password. The framework checks the transfer against the sender's MD5, which provides a transfer integrity check. The application inhibits outputs when OTA starts. Verify the intended board and paused configuration before sending an application image. After reboot, check identity, the expected build and the same equipment revision. |
+
+Production release acceptance needs an independently trusted publisher key,
+signed metadata binding the image digest to board profile and release
+version, and an authorized recovery and key rotation path. Device-side
+verification before activation is a separate acceptance gate. The choice
+of key custody, revocation and recovery owners is open. Secure Boot and flash
+encryption qualification require a dedicated board and a tested USB recovery
+procedure before any irreversible configuration change.
+
 ## Output authority on the ESP32-S3
 
 | Condition | Authority over the output | What happens on release |
