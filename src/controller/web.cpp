@@ -141,6 +141,20 @@ void begin() {
     const int code = founderProfile::previewBindings(server.arg("plain"), output);
     server.send(code, "application/json", output);
   });
+  server.on("/api/v1/profiles/import/preview", HTTP_POST, []() {
+    server.sendHeader("Cache-Control", "no-store");
+    if (wifiWeb_setupRequest(server)) {
+      server.send(403, "application/json", "{\"message\":\"Setup network\"}");
+      return;
+    }
+    if (server.header("Content-Type").indexOf("application/json") != 0) {
+      server.send(415, "application/json", "{\"message\":\"Use application/json\"}");
+      return;
+    }
+    String output;
+    const int code = founderProfile::previewImport(server.arg("plain"), output);
+    server.send(code, "application/json", output);
+  });
   server.on("/api/v1/status", HTTP_GET, status);
   server.on("/api/status", HTTP_GET, status);
   server.on("/api/v1/control", HTTP_POST, []() {

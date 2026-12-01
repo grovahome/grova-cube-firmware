@@ -50,7 +50,9 @@ The [binding preview API](api.md#profile-role-candidates) identifies
 recognized sources and assigned devices that fit each declared role. It
 allows **Anwendungsprofil prüfen** in Settings to show available choices
 and let users try role mappings. These selections remain in the browser.
-The importer and its final validation are still pending.
+The [import preview API](api.md#profile-import-preview) can resolve submitted
+bindings to a device configuration and validate that candidate without
+applying it. The browser apply workflow remains pending.
 
 ## Host validation
 

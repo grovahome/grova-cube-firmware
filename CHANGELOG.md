@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Resolve portable role bindings into a validated local rule draft without saving.
+
 - Preview local role selections for a portable profile file in Settings.
 
 - Preview controller sensor sources and assigned devices that match portable profile roles.

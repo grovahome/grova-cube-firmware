@@ -1,6 +1,9 @@
 #include "controller/profile_bindings.h"
 
 #include <ArduinoJson.h>
+#include <initializer_list>
+
+#include "firmware_info.h"
 
 #include "controller/app.h"
 #include "controller/equipment.h"
@@ -9,6 +12,7 @@ namespace founderProfile {
 namespace {
 constexpr size_t MaxProfileBytes = 12 * 1024;
 constexpr unsigned MaxSensorRoles = 16;
+constexpr size_t MaxImportBytes = 14 * 1024;
 constexpr const char* Quantities[] = {
     "climate.temperature_c", "climate.humidity_pct", "climate.co2_ppm", "climate.pressure_hpa",
     "light.lux", "climate.air_vpd_kpa", "climate.dew_point_c", "climate.absolute_humidity_g_m3"};
@@ -19,6 +23,15 @@ int failure(String& output, int code, const char* text) {
   output = "";
   serializeJson(error, output);
   return code;
+}
+
+bool allowedKeys(JsonObjectConst object, std::initializer_list<const char*> keys) {
+  for (const auto item : object) {
+    bool allowed = false;
+    for (const char* key : keys) allowed |= item.key() == key;
+    if (!allowed) return false;
+  }
+  return true;
 }
 
 bool roleId(const char* value) {
@@ -136,6 +149,168 @@ int previewBindings(const String& body, String& output) {
   output = "";
   if (result.overflowed() || !expected || expected > MaxProfileBytes || serializeJson(result, output) != expected) {
     return failure(output, 503, "Profile binding preview unavailable");
+  }
+  return 200;
+}
+
+int previewImport(const String& body, String& output) {
+  if (body.length() > MaxImportBytes) return failure(output, 413, "Profile request exceeds size limit");
+  JsonDocument request;
+  if (deserializeJson(request, body) || !request["profile"].is<JsonObjectConst>() ||
+      !request["sensor_bindings"].is<JsonObjectConst>() || !request["device_bindings"].is<JsonObjectConst>() ||
+      !request["expected_revision"].is<uint32_t>()) {
+    return failure(output, 400, "Invalid profile import request");
+  }
+  if (request["expected_revision"].as<uint32_t>() != founderEquipment::localRevision()) {
+    return failure(output, 409, "Equipment changed; review the bindings again");
+  }
+  const auto profile = request["profile"].as<JsonObjectConst>();
+  if (!allowedKeys(profile, {"format", "schema_version", "id", "name", "description", "category",
+                            "author", "license", "version", "minimum_firmware_version",
+                            "sensor_roles", "device_roles", "automation", "safety_notes"}) ||
+      !profile["automation"].is<JsonObjectConst>() || profile["automation"].size() > founderEquipment::LocalDeviceCount) {
+    return failure(output, 400, "Unsupported profile fields or automation shape");
+  }
+  if (!profile["minimum_firmware_version"].isNull() &&
+      profile["minimum_firmware_version"] != GROVA_FIRMWARE_VERSION) {
+    return failure(output, 400, "Profile firmware requirement could not be verified");
+  }
+  JsonDocument candidates;
+  {
+    String encoded, reply;
+    if (!serializeJson(profile, encoded) || encoded.length() != measureJson(profile)) {
+      return failure(output, 503, "Profile preview unavailable");
+    }
+    const int code = previewBindings(encoded, reply);
+    if (code != 200) {
+      output = reply;
+      return code;
+    }
+    if (deserializeJson(candidates, reply)) return failure(output, 503, "Role candidates unavailable");
+  }
+  const auto sensors = request["sensor_bindings"].as<JsonObjectConst>();
+  const auto devices = request["device_bindings"].as<JsonObjectConst>();
+  if (sensors.size() > MaxSensorRoles || devices.size() > founderEquipment::LocalDeviceCount) {
+    return failure(output, 400, "Too many role bindings");
+  }
+  for (const auto item : sensors) {
+    const auto role = candidates["sensor_roles"][item.key()].as<JsonObjectConst>();
+    bool matched = false;
+    for (const auto choice : role["candidates"].as<JsonArrayConst>()) matched |= choice["source"] == item.value();
+    if (!item.value().is<const char*>() || !matched) return failure(output, 400, "Sensor binding is not available");
+  }
+  unsigned occupied = 0;
+  for (const auto item : devices) {
+    const auto role = candidates["device_roles"][item.key()].as<JsonObjectConst>();
+    const unsigned slot = item.value().as<unsigned>();
+    bool matched = false;
+    for (const auto choice : role["candidates"].as<JsonArrayConst>()) matched |= choice["slot"] == item.value();
+    if (!item.value().is<unsigned>() || slot >= founderEquipment::LocalDeviceCount ||
+        !matched || (occupied & (1U << slot))) {
+      return failure(output, 400, "Device binding is incompatible or duplicated");
+    }
+    occupied |= 1U << slot;
+  }
+  for (const auto role : profile["sensor_roles"].as<JsonObjectConst>()) {
+    if (role.value()["required"].as<bool>() && sensors[role.key()].isNull()) {
+      return failure(output, 400, "A required sensor role is unassigned");
+    }
+  }
+  for (const auto role : profile["device_roles"].as<JsonObjectConst>()) {
+    if (role.value()["required"].as<bool>() && devices[role.key()].isNull()) {
+      return failure(output, 400, "A required device role is unassigned");
+    }
+  }
+
+  JsonDocument snapshot;
+  {
+    String backup;
+    if (!founderEquipment::backup(backup) || deserializeJson(snapshot, backup)) {
+      return failure(output, 503, "Local equipment configuration unavailable");
+    }
+  }
+  auto configuration = snapshot["configuration"].as<JsonObject>();
+  configuration["expected_revision"] = request["expected_revision"];
+  configuration["start_plans"] = false;
+  JsonDocument result;
+  auto changes = result["changes"].to<JsonArray>();
+  for (const auto item : profile["automation"].as<JsonObjectConst>()) {
+    const auto automation = item.value().as<JsonObjectConst>();
+    auto deviceRole = profile["device_roles"][item.key()];
+    const auto binding = devices[item.key()];
+    if (deviceRole.isNull() || automation.isNull() ||
+        !allowedKeys(automation, {"rules", "fallback_percent", "demand_policy", "pulse_ms", "cooldown_s"}) ||
+        !automation["rules"].is<JsonArrayConst>() || !automation["rules"].size() ||
+        automation["rules"].size() > 6 || !automation["fallback_percent"].is<unsigned>()) {
+      return failure(output, 400, "Invalid portable automation");
+    }
+    const bool timed = deviceRole["capability"] == "timed_pulse";
+    if (timed && (automation["fallback_percent"].as<unsigned>() != 0 ||
+                  !automation["pulse_ms"].is<unsigned>() || !automation["cooldown_s"].is<unsigned>())) {
+      return failure(output, 400, "Timed automation needs explicit pulse protection");
+    }
+
+    JsonDocument translated;
+    auto config = translated.to<JsonObject>();
+    config.set(automation);
+    auto rules = config["rules"].as<JsonArray>();
+    for (JsonObject rule : rules) {
+      if (rule.isNull() || rule.size() != 6 ||
+          !allowedKeys(rule, {"sensor_role", "direction", "target", "band", "hysteresis", "delay_s"}) ||
+          !rule["sensor_role"].is<const char*>() || !rule["direction"].is<const char*>() ||
+          !rule["target"].is<float>() || !rule["band"].is<float>() || !rule["hysteresis"].is<float>() ||
+          !rule["delay_s"].is<unsigned>()) {
+        return failure(output, 400, "Invalid portable sensor rule");
+      }
+      const char* sensor = rule["sensor_role"];
+      if (profile["sensor_roles"][sensor].isNull() || (!binding.isNull() && sensors[sensor].isNull())) {
+        return failure(output, 400, "A rule references an unknown or unassigned sensor role");
+      }
+      rule["source"] = sensors[sensor];
+      rule["signal"] = profile["sensor_roles"][sensor]["quantity"];
+      rule.remove("sensor_role");
+    }
+    if (translated.overflowed()) return failure(output, 503, "Translated rule unavailable");
+    if (binding.isNull()) continue;
+
+    const unsigned slot = binding;
+    JsonObject row;
+    if (slot >= 5) {
+      row = configuration["fan_ports"][slot - 5].as<JsonObject>();
+    } else {
+      char id[5];
+      snprintf(id, sizeof(id), "dev%u", slot + 1);
+      for (JsonObject device : configuration["equipment"].as<JsonArray>()) {
+        if (device["id"] == id) {
+          row = device;
+          break;
+        }
+      }
+    }
+    if (row.isNull() || row["mode"] != "manual" || row["automation"]["rules"].size()) {
+      return failure(output, 400, "Profile preview requires a manual device without existing rules");
+    }
+    auto change = changes.add<JsonObject>();
+    change["role"] = item.key();
+    change["slot"] = slot;
+    change["name"] = row["name"];
+    change["rule_count"] = rules.size();
+    row["mode"] = "automatic";
+    row["automation"].set(config);
+  }
+  String message;
+  if (snapshot.overflowed() || result.overflowed()) return failure(output, 503, "Profile preview unavailable");
+  if (!changes.size()) return failure(output, 400, "Profile does not configure a bound device");
+  if (!founderEquipment::configure(configuration, message, true)) {
+    return failure(output, 400, message.length() ? message.c_str() : "Local rule validation failed");
+  }
+  result["equipment_revision"] = request["expected_revision"];
+  result["configuration"].set(configuration);
+  const size_t expected = measureJson(result);
+  output = "";
+  if (result.overflowed() || !expected || expected > founderEquipment::BackupMaxBytes ||
+      serializeJson(result, output) != expected) {
+    return failure(output, 503, "Profile preview unavailable");
   }
   return 200;
 }

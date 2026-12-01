@@ -2033,6 +2033,34 @@ int main(int argc, char** argv) {
     assert(statusJson()["fan_ports"][0]["fan_role"].as<std::string>() == "exhaust");
     assert(run(cfg));
     assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":true,"name":"Bench fan","mode":"manual"},{"enabled":false,"name":"Unused","mode":"manual"}]})"));
+    founderDevices::signalCatalog = R"("devices":[
+       {"source":"SHT4x@ch0/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]}])";
+    JsonDocument import;
+    assert(!deserializeJson(import, R"({
+       "profile":{"format":"grova-application-profile","schema_version":1,
+         "sensor_roles":{"air":{"label":"Air","quantity":"climate.temperature_c","required":true}},
+         "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}},
+         "automation":{"fan":{"fallback_percent":0,"rules":[{"sensor_role":"air","direction":"lower",
+           "target":25,"band":5,"hysteresis":0.5,"delay_s":0}]}}},
+       "sensor_bindings":{"air":"SHT4x@ch0/0x44"},"device_bindings":{"fan":5}})"));
+    const uint32_t importRevision = founderEquipment::localRevision();
+    import["expected_revision"] = importRevision;
+    request = "";
+    serializeJson(import, request);
+    assert(founderProfile::previewImport(request, preview) == 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    const auto plannedRule = simulated["configuration"]["fan_ports"][0]["automation"]["rules"][0];
+    assert(plannedRule["signal"].as<std::string>() == "climate.temperature_c");
+    assert(plannedRule["source"].as<std::string>() == "SHT4x@ch0/0x44");
+    assert(simulated["configuration"]["start_plans"].as<bool>() == false);
+    assert(restMode_isEnabled() && founderEquipment::localRevision() == importRevision);
+    assert(statusJson()["fan_ports"][0]["mode"].as<std::string>() == "manual");
+    import["expected_revision"] = importRevision + 1;
+    request = "";
+    serializeJson(import, request);
+    assert(founderProfile::previewImport(request, preview) == 409);
+    founderDevices::signalCatalog = previousCatalog;
     JsonDocument advanced;
     assert(!deserializeJson(advanced, cfg));
     auto fan = advanced["fan_ports"][0]["automation"].as<JsonObject>();

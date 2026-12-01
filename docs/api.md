@@ -164,6 +164,21 @@ The request does not bind roles, validate automation for the selected
 hardware, apply settings, or change operating state. The setup network
 cannot invoke it. Validate the full package with the host profile validator.
 
+### Profile import preview
+
+`POST /api/v1/profiles/import/preview` accepts a `profile` plus
+`expected_revision`, `sensor_bindings` (role to source ID), and
+`device_bindings` (role to equipment slot). It rechecks candidates,
+required roles and unique equipment assignments, resolves sensor roles,
+and runs the regular device configuration validator. A stale revision
+returns 409. The request is limited to 14 KiB including mappings.
+
+The current preview can add sensor rules to assigned manual devices
+with no existing rules. It returns changes and a proposed configuration
+with `start_plans: false`. The preview does not save settings. Use the
+host validator for full package metadata and schema checks. If a minimum
+firmware string is supplied, the preview accepts an exact match only.
+
 ### Event snapshot
 
 `GET /api/v1/events` returns `event_log` with the same fields and
