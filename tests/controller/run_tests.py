@@ -63,6 +63,12 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     plan_snapshot=Path(temp)/'plan-nvs.bin'
     for mode in ['--plan-integration','--plan-local','--plan-interlocks','--plan-clock-step','--plan-save','--plan-load','--plan-no-intent-load','--plan-corrupt-intent-load','--plan-paused-save','--plan-paused-load','--plan-release-fail-save','--plan-release-fail-load','--plan-corrupt','--plan-history-save','--plan-history-load','--plan-reserved-save','--plan-reserved-load','--plan-journal-faults','--plan-history-stop','--plan-journal-migration']:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)
+    ota_snapshot = Path(temp) / 'ota-nvs.bin'
+    subprocess.run([str(api_binary), '--plan-save', str(ota_snapshot)], cwd=root, check=True)
+    for scenario in ['accept', 'settings', 'driver', 'rest', 'confirm', 'state']:
+        subprocess.run([str(api_binary), '--ota-boot-' + scenario, str(ota_snapshot)], cwd=root, check=True)
+    print('Founder pending OTA boot: local acceptance, durable Pause and failure interlocks passed')
+
     for mode in ['--fan-integration','--fan-save','--fan-load','--auto-integration','--auto-save','--auto-load','--backup-integration','--backup-save','--backup-load']:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)
     print('Blank boot, unavailable/corrupt storage and fresh-process restart passed')

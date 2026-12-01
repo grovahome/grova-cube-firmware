@@ -6,6 +6,7 @@
 namespace founderApp {
 void bootSafetyBegin(const char* resetReason);
 void settingsBegin();
+void finishBootAcceptance();
 void loop();
 enum class LoopStage { WifiOta, Sensors, Clock, DisplayInput, Web, Serial, Mqtt, Control, Count };
 void recordLoopStage(LoopStage stage, uint32_t durationUs);

@@ -17,6 +17,10 @@
 #include "modules/signal_registry.h"
 #include "modules/time_sync.h"
 #include "modules/wifi_ota.h"
+extern "C" bool verifyRollbackLater() {
+  return true;  // The Founder application confirms only after local initialization.
+}
+
 void setup() {
   founderApp::bootSafetyBegin(founderEvents::resetReasonName());  // Force GPIOs off and require release after every reboot.
   Serial.begin(115200);
@@ -36,6 +40,7 @@ void setup() {
   founderOutputs::interlock(true, wifiOTA_requiresSetup());
   founderNetwork::begin();
   founderWeb::begin();
+  founderApp::finishBootAcceptance();
   Serial.println("GROVA Founder application / Rest / configurable devices");
 }
 void loop() {

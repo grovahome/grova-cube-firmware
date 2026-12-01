@@ -2118,7 +2118,7 @@ function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=
   const details=failed.length?' · '+failed.join(', '):'';
   entries.push({text:'Board prüfen · Einstellungen oder Speicher prüfen'+details,system:true});
  }else if(d.warning&&d.warning!=='OK'){
-  const warning={OUTPUT_INIT:'Ausgangstreiber nicht bereit',FAN_FAULT:'Drehzahlfehler',RESUME_FAILED:'Automatischer Wiederanlauf fehlgeschlagen'}[d.warning];
+  const warning={OUTPUT_INIT:'Ausgangstreiber nicht bereit',FAN_FAULT:'Drehzahlfehler',RESUME_FAILED:'Automatischer Wiederanlauf fehlgeschlagen',OTA_BOOT:'Firmware-Start konnte nicht bestätigt werden'}[d.warning];
   entries.push({text:'Board prüfen · '+(warning||d.warning)});
  }
  return entries;

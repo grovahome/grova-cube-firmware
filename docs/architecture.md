@@ -91,7 +91,7 @@ hook for a pending image. That hook defaults to true, so the SDK can mark a
 new image valid before GROVA initializes settings, outputs or local services.
 The SDK state in status describes that bootloader record.
 
-The first application-managed acceptance step uses these gates:
+Founder now overrides `verifyRollbackLater()` and applies these gates:
 
 | Startup state | Action |
 | --- | --- |

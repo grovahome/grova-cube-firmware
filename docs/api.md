@@ -800,9 +800,12 @@ Status includes `firmware_ota.running_slot` when the running image is in
 `ota_0` or `ota_1`. `firmware_ota.state` reports the SDK's boot metadata as
 `new`, `pending_verify`, `valid`, `invalid`, `aborted` or `undefined`.
 `not_recorded` means the SDK found no metadata for that slot. `unavailable`
-means it returned a different error or an unknown state. Arduino can mark
-a pending image valid before the GROVA application starts. The reported
-`valid` state describes boot metadata.
+means it returned a different error or an unknown state. The SDK state
+describes boot metadata. When Founder handles a pending image, the separate
+`firmware_ota.acceptance` field reports `pending`, `accepted`,
+`state_unavailable`, `safety_failed` or `confirmation_failed`. Normal boots
+omit that field. Acceptance failures retain Pause and the driver inhibit
+and report the `OTA_BOOT` software warning.
 
 The `uptime_s` field uses the monotonic 64-bit timer and continues past the
 32-bit millisecond rollover. It resets after reboot.

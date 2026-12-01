@@ -50,6 +50,8 @@ inline constexpr esp_partition_t fakeFactoryApp{ESP_PARTITION_SUBTYPE_APP_FACTOR
 inline const esp_partition_t* runningPartition = &fakeOta0;
 inline esp_ota_img_states_t runningState = ESP_OTA_IMG_UNDEFINED;
 inline int runningStateResult = ESP_ERR_NOT_FOUND;
+inline int confirmResult = ESP_OK;
+inline unsigned confirmCalls = 0;
 
 inline const esp_partition_t* esp_ota_get_running_partition() {
   return runningPartition;
@@ -59,4 +61,10 @@ inline int esp_ota_get_state_partition(const esp_partition_t* partition, esp_ota
   if (partition != runningPartition) return ESP_ERR_NOT_SUPPORTED;
   if (runningStateResult == ESP_OK) *state = runningState;
   return runningStateResult;
+}
+
+inline int esp_ota_mark_app_valid_cancel_rollback() {
+  ++confirmCalls;
+  if (confirmResult == ESP_OK) runningState = ESP_OTA_IMG_VALID;
+  return confirmResult;
 }

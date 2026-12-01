@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Confirm pending Founder OTA builds only after local settings, output drivers and boot Pause are ready.
+
 - Report the running Founder OTA slot and its SDK boot state in the status API.
 
 - Verify a standalone Founder OTA application offline and match its embedded ELF fingerprint to the running board.

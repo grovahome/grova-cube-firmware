@@ -328,6 +328,8 @@ founderAutomation::Reading readSignal(SignalId id, const char* source) {
 }
 }  // namespace founderDevices
 int main(int argc, char** argv) {
+  const char* mode = argc > 1 ? argv[1] : "";
+  const bool otaBootTest = strncmp(mode, "--ota-boot-", 11) == 0;
   if (argc > 2 &&
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
@@ -358,6 +360,19 @@ int main(int argc, char** argv) {
   if (argc > 1 && !strcmp(argv[1], "--app-storage-failure")) {
     testNvs::failBegin = "founder-app";
   }
+  if (otaBootTest) {
+    assert(argc == 3);
+    loadNvs(argv[2]);  // Existing equipment and a durable release.
+    runningPartition = &fakeOta1;
+    runningState = ESP_OTA_IMG_PENDING_VERIFY;
+    runningStateResult = ESP_OK;
+    clockReady = false;
+    if (!strcmp(mode, "--ota-boot-settings")) testNvs::failBegin = "founder-devices";
+    if (!strcmp(mode, "--ota-boot-driver")) failOutputInit = true;
+    if (!strcmp(mode, "--ota-boot-rest")) testNvs::failKey = "vgrow-rest/enabled";
+    if (!strcmp(mode, "--ota-boot-confirm")) confirmResult = ESP_ERR_NOT_SUPPORTED;
+    if (!strcmp(mode, "--ota-boot-state")) runningStateResult = ESP_ERR_NOT_SUPPORTED;
+  }
   for (const char* reason : {"PANIC", "BROWNOUT", "INTERRUPT_WATCHDOG", "TASK_WATCHDOG", "WATCHDOG"}) {
     assert(!founderEvents::resetAllowsScheduleResume(reason));
   }
@@ -368,6 +383,38 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (otaBootTest) {
+    const bool accepted = !strcmp(mode, "--ota-boot-accept");
+    const bool confirmFailed = !strcmp(mode, "--ota-boot-confirm");
+    const bool stateFailed = !strcmp(mode, "--ota-boot-state");
+    assert(!confirmCalls && restMode_isEnabled());
+    assert(!founderApp::setRest(false));
+    founderApp::finishBootAcceptance();
+    founderApp::finishBootAcceptance();
+    assert(confirmCalls == unsigned(accepted || confirmFailed));
+    const auto boot = statusJson();
+    assert(boot["firmware_ota"]["acceptance"] ==
+           (accepted ? "accepted" : confirmFailed ? "confirmation_failed" :
+            stateFailed ? "state_unavailable" : "safety_failed"));
+    assert(boot["firmware_ota"]["state"] ==
+           (accepted ? "valid" : stateFailed ? "unavailable" : "pending_verify"));
+    assert(boot["healthy"] == accepted && boot["warning"] == (accepted ? "OK" : "OTA_BOOT"));
+    assert(founderOutputs::inhibited() == !accepted);
+    if (!strcmp(mode, "--ota-boot-rest")) {
+      assert(!accepted);
+    } else {
+      Preferences persisted;
+      assert(persisted.begin("vgrow-rest", true) && persisted.getBool("enabled", false));
+    }
+    clockReady = true;
+    founderApp::loop();
+    assert(restMode_isEnabled());
+    for (unsigned i = 0; i < 5; ++i) assert(founderOutputs::applied(i) == 0);
+    assert(founderApp::setRest(false) == accepted);
+    return 0;
+  }
+  founderApp::finishBootAcceptance();
+  assert(!confirmCalls);
   if (argc > 1 && !strcmp(argv[1], "--co2-comparison")) {
     constexpr auto climate = "SHT4x@ch0/0x44";
     constexpr auto local = "SCD41@ch1/0x62";

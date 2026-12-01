@@ -85,6 +85,48 @@ void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t st
   }
 }
 static bool resumePlans = false, resumeFailed = false, intentActive = false, bootReleased = false;
+
+enum class BootAcceptance { Normal, Pending, Accepted, StateUnavailable, SafetyFailed, ConfirmationFailed };
+static BootAcceptance bootAcceptance = BootAcceptance::Normal;
+
+static bool isFounderOtaSlot(const esp_partition_t* partition) {
+  return partition && (partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ||
+                       partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1);
+}
+
+static BootAcceptance inspectBootAcceptance() {
+  const auto* partition = esp_ota_get_running_partition();
+  if (!partition) return BootAcceptance::StateUnavailable;
+  if (!isFounderOtaSlot(partition)) return BootAcceptance::Normal;
+  esp_ota_img_states_t state;
+  const auto result = esp_ota_get_state_partition(partition, &state);
+  if (result == ESP_ERR_NOT_FOUND) return BootAcceptance::Normal;
+  if (result != ESP_OK) return BootAcceptance::StateUnavailable;
+  switch (state) {
+    case ESP_OTA_IMG_VALID:
+    case ESP_OTA_IMG_UNDEFINED:
+      return BootAcceptance::Normal;
+    case ESP_OTA_IMG_PENDING_VERIFY:
+      return BootAcceptance::Pending;
+    default:
+      return BootAcceptance::StateUnavailable;
+  }
+}
+
+static bool bootAcceptanceBlocksOperation() {
+  return bootAcceptance != BootAcceptance::Normal && bootAcceptance != BootAcceptance::Accepted;
+}
+
+static const char* bootAcceptanceStatus() {
+  switch (bootAcceptance) {
+    case BootAcceptance::Pending: return "pending";
+    case BootAcceptance::Accepted: return "accepted";
+    case BootAcceptance::StateUnavailable: return "state_unavailable";
+    case BootAcceptance::SafetyFailed: return "safety_failed";
+    case BootAcceptance::ConfirmationFailed: return "confirmation_failed";
+    default: return nullptr;
+  }
+}
 static constexpr uint32_t IntentRun = 0x47525631, IntentPause = 0x50415553;
 static bool saveOperationIntent(bool paused) {
   const uint32_t marker = paused ? IntentPause : IntentRun;
@@ -99,15 +141,34 @@ void bootSafetyBegin(const char* resetReason) {
   Preferences bootState;
   const bool previouslyReleased =
       bootState.begin("vgrow-rest", true) && !bootState.getBool("enabled", true);
-  const bool faultReset = !founderEvents::resetAllowsScheduleResume(resetReason);
-  bootReleased = previouslyReleased && !faultReset;
+  bootAcceptance = inspectBootAcceptance();
+  const bool requirePause = bootAcceptanceBlocksOperation() ||
+                            !founderEvents::resetAllowsScheduleResume(resetReason);
+  bootReleased = previouslyReleased && !requirePause;
   resumePlans = intentActive = false;
-  // Persist a fault pause only if it revokes a previously recorded release.
-  resumeFailed = !restMode_setEnabled(true, previouslyReleased && faultReset);
+  // Persist Pause only when a blocked boot must revoke a recorded release.
+  resumeFailed = !restMode_setEnabled(true, previouslyReleased && requirePause);
 }
 static bool allSettingsReady() {
   return settingsReady && founderEquipment::settingsReady() && restMode_settingsReady() &&
          time_settingsReady() && fanPolicy_settingsReady() && wifiOTA_storageReady();
+}
+
+void finishBootAcceptance() {
+  if (bootAcceptance == BootAcceptance::Pending) {
+    if (resumeFailed || !restMode_isEnabled() || !allSettingsReady() || !founderOutputs::ready()) {
+      bootAcceptance = BootAcceptance::SafetyFailed;
+    } else if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
+      bootAcceptance = BootAcceptance::Accepted;
+    } else {
+      bootAcceptance = BootAcceptance::ConfirmationFailed;
+    }
+  }
+  if (bootAcceptanceBlocksOperation()) {
+    restMode_setEnabled(true, false);
+    founderOutputs::inhibit();
+    fan_forceOff();
+  }
 }
 
 static bool validTargets(const Targets& t) {
@@ -156,7 +217,8 @@ const char* deviceId() {
 }
 bool setRest(bool enabled) {
   resumePlans = false;
-  if (!enabled && (wifiOTA_requiresSetup() || wifiOTA_isTesting() || founderOutputs::inhibited() ||
+  if (!enabled && (bootAcceptanceBlocksOperation() || wifiOTA_requiresSetup() ||
+                   wifiOTA_isTesting() || founderOutputs::inhibited() ||
                    !allSettingsReady() || !founderOutputs::ready())) {
     return false;
   }
@@ -200,7 +262,8 @@ void loop() {
   founderHistory::loop();
 }
 bool hasFault() {
-  return resumeFailed || !allSettingsReady() || !founderOutputs::ready() || fan_hasTachoFault();
+  return bootAcceptanceBlocksOperation() || resumeFailed || !allSettingsReady() ||
+         !founderOutputs::ready() || fan_hasTachoFault();
 }
 struct ClimatePreview {
   const char* temperatureSource = nullptr;
@@ -273,13 +336,15 @@ String status() {
     }
     j["firmware_elf_sha256"] = elfSha256;
   }
-  if (const auto* partition = esp_ota_get_running_partition()) {
-    if (partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ||
-        partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1) {
-      auto ota = j["firmware_ota"].to<JsonObject>();
+  const auto* partition = esp_ota_get_running_partition();
+  const char* acceptance = bootAcceptanceStatus();
+  if (isFounderOtaSlot(partition) || acceptance) {
+    auto ota = j["firmware_ota"].to<JsonObject>();
+    if (isFounderOtaSlot(partition)) {
       ota["running_slot"] = partition->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0 ? "ota_0" : "ota_1";
       ota["state"] = otaPartitionState(partition);
     }
+    if (acceptance) ota["acceptance"] = acceptance;
   }
   j["hardware_profile"] = GROVA_BOARD_PROFILE_ID;
   j["uptime_s"] = uint64_t(esp_timer_get_time()) / 1000000;
@@ -309,11 +374,12 @@ String status() {
     j["largest_free_psram_block"] = ESP.getMaxAllocPsram();
   }
   bool settingsOk = allSettingsReady();
-  j["warning"] = resumeFailed               ? "RESUME_FAILED"
-                 : !settingsOk              ? "SETTINGS"
-                 : !founderOutputs::ready() ? "OUTPUT_INIT"
-                 : fan_hasTachoFault()      ? "FAN_FAULT"
-                                            : "OK";
+  j["warning"] = bootAcceptanceBlocksOperation() ? "OTA_BOOT"
+                 : resumeFailed                  ? "RESUME_FAILED"
+                 : !settingsOk                   ? "SETTINGS"
+                 : !founderOutputs::ready()      ? "OUTPUT_INIT"
+                 : fan_hasTachoFault()           ? "FAN_FAULT"
+                                                 : "OK";
   j["settings_ok"] = settingsOk;
   auto checks = j["settings_checks"].to<JsonObject>();
   checks["application"] = settingsReady;

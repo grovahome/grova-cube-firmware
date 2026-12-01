@@ -206,6 +206,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>refresh());
   assert.equal(await page.locator('#warningList p').innerText(),'Board prüfen · Einstellungen oder Speicher prüfen');
   d.settings_checks=previousChecks;
+  d.warning='OTA_BOOT';
+  d.healthy=false;
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#warningList').innerText(),/Firmware-Start konnte nicht bestätigt werden/);
+  d.healthy=true;
   d.warning='OK';
   d.fan_ports[0].mode='manual';await page.evaluate(()=>refresh());assert(!(await page.locator('#sensorList').textContent()).includes('Verwendet in Automatikregeln'));assert.equal(await page.locator('#diagnosis_FAN1').count(),0);assert.equal(await page.locator('#warningPanel').isVisible(),false);
   d.devices=[

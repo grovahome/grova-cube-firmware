@@ -1,5 +1,32 @@
 # Software validation
 
+## Founder application OTA boot acceptance
+
+The Founder host suite confirmed a pending image after local startup
+without a valid time source. It refused on equipment storage failure,
+output driver failure, a failed durable Pause write, an SDK confirmation
+error and an unreadable SDK state. The prior release did not resume.
+Failure kept outputs inhibited. Repeated finish calls did not repeat
+SDK confirmation. The mocked browser displayed the OTA boot warning.
+
+The `grova_founder_s3` build passed (124,600 bytes of RAM and 1,383,965
+bytes of flash). Embedded JavaScript syntax, the standalone application
+check and the linked Founder rollback hook were verified.
+
+The paused `grova-core-7C4FADB7F060` moved from
+`founder-dev.20261201.85` in `ota_1` to
+`founder-dev.20261201.86` in `ota_0` via application-only ArduinoOTA.
+A status GET at six seconds uptime returned `valid` and `accepted`.
+Board identity, profile, OTA readiness, health, Pause, revision 16,
+the equipment configuration payload and seven reported zero duties
+matched the expected state.
+
+- Application SHA-256 `d041a2162cc47b506ed2acd1071ee2ecfe97956a0ad06bfd29c38380018aa947`
+- Matching image and running ELF SHA-256 `a91495d7a756f8f75ab0571a2a63ecd106dbed6a8db83a3af40f0aa77e67a113`
+
+Failure-triggered rollback and electrical output behavior still require
+physical qualification. See [boot acceptance](architecture.md#founder-ota-boot-acceptance).
+
 ## Founder OTA acceptance design review
 
 Reviewed the pinned Arduino `initArduino()` implementation and the Founder
