@@ -1,5 +1,17 @@
 # Software validation
 
+## Scheduled pump after a backward clock step
+
+The Founder host suite moved the wall clock back an hour during a 500 ms
+scheduled pulse. The simulated GPIO stayed high at 499 monotonic
+milliseconds. The timer callback turned it off at 500 ms before the
+next application loop, which recorded a completed 500 ms command.
+Visiting the same scheduled minute again kept the output off. The next
+scheduled minute started its own pulse.
+
+All Founder host tests passed. This test-only change used no build, OTA
+or electrical timing measurements.
+
 ## MQTT connection timing in bench reports
 
 The offline fixture supplied populated, zero and absent MQTT timings.

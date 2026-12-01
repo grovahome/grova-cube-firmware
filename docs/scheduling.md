@@ -89,6 +89,8 @@ absent. Do not select a generic switch to bypass timed pump protections.
   midnight/all-day windows, duplicate events and duration limits.
 - Production app/output tests: time unavailable, automatic light start/stop,
   durable global pause, invalid edits, missing/corrupt ledger and write failure.
+- A simulated backward wall-clock step during a pulse preserves its
+  monotonic cutoff and prevents a replay when the scheduled minute repeats.
 - Separate host processes with shared NVS bytes: restart during a reserved pump
   pulse never replays it; next scheduled event runs; paused system stays paused.
 - Browser workflow: fixed 12-V port → light → two periods → save → reload,

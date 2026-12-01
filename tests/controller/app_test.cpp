@@ -2761,6 +2761,45 @@ int main(int argc, char** argv) {
       std::cout << "Scheduled pump: ownership, setup, Pause, no replay and OTA latch passed\n";
       return 0;
     }
+    if (!strcmp(argv[1], "--plan-clock-step")) {
+      constexpr unsigned pumpChannel = 1;
+      const auto pumpPin = founder::OUTPUTS[pumpChannel].pin;
+      minuteOfDay = 450;
+      assert(run(config));
+      nowMs = 600000;
+      minuteOfDay = 480;
+      founderApp::loop();
+      assert(gpio[pumpPin] == HIGH && founderOutputs::remainingMs(pumpChannel) == 500);
+
+      testEpoch -= 3600;
+      minuteOfDay -= 60;
+      nowMs += 499;
+      testTimer::fire();
+      founderApp::loop();
+      assert(gpio[pumpPin] == HIGH && founderOutputs::remainingMs(pumpChannel) == 1);
+
+      ++nowMs;
+      testTimer::fire();
+      assert(gpio[pumpPin] == LOW);
+      founderApp::loop();
+      const auto completed = statusJson();
+      const auto run = completed["equipment"][1]["last_run"];
+      assert(run["state"] == "COMPLETED" && run["command_elapsed_ms"] == 500);
+
+      testEpoch += 3600;
+      minuteOfDay = 480;
+      founderApp::loop();
+      assert(gpio[pumpPin] == LOW);
+      assert(statusJson()["equipment"][1]["last_run"]["state"] == "COMPLETED");
+      ++minuteOfDay;
+      testEpoch += 60;
+      nowMs += 60000;
+      founderApp::loop();
+      assert(gpio[pumpPin] == HIGH);
+      assert(statusJson()["equipment"][1]["last_run"]["scheduled_minute"] == 481);
+      std::cout << "Scheduled pump: monotonic cutoff and no replay after a wall-clock step passed\n";
+      return 0;
+    }
     if (!strcmp(argv[1], "--plan-reserved-load")) {
       auto status = statusJson();
       auto r = status["equipment"][1]["last_run"];
