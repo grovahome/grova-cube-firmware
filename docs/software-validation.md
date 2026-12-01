@@ -1,5 +1,19 @@
 # Software validation
 
+## Missing profile save reply
+
+The mocked browser dropped the reply after saving a reviewed profile and,
+in a second run, after persisting Pause without saving the equipment.
+Both attempts downloaded an equipment backup and issued exactly one paused
+save. Settings held the missing-reply message through a failed status request.
+The regular poll then showed the reported revision and Pause. The revision
+advanced only after the simulated save. Both cases cleared the apply action.
+The regression timed out on the missing-reply status before the UI change.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,380,445
+bytes of flash). Founder host tests, embedded JavaScript syntax and all ten
+mocked browser suites passed. No OTA or electrical measurements.
+
 ## Wi-Fi setup browser test synchronization
 
 [GitHub Actions run 109](https://github.com/grovahome/grova-cube-firmware/actions/runs/46650173183)

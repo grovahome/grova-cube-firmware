@@ -102,6 +102,13 @@ If the controller saves Pause and the subsequent configuration write
 fails, the original configuration is retained and operation stays paused.
 After a confirmed save rejection, Settings requests fresh controller status
 and displays the rejection. Another attempt requires a new review.
+If the save reply is lost, Settings clears the reviewed draft and waits
+for fresh status. It reports whether the same controller returned a changed
+or unchanged equipment revision. A changed revision prompts the user to
+verify the saved rules before resuming operation. The operation banner
+shows the Pause state reported by the controller. The browser sends no
+repeat command. A new attempt starts by selecting the file and reviewing
+the draft again.
 The downloaded equipment backup is available for a paused restore.
 
 ## Host validation

@@ -1025,7 +1025,10 @@ function gateControls(){el('downloadDiagnostics').disabled=!connected||!state;ga
  el('wizardNext').disabled=!connected||!state?.settings_ok||busy||equipmentSaving||!!pendingEquipment||conflict;
  for(const id of ['wizardBack','wizardCancel','wizardRemove'])el(id).disabled=busy||equipmentSaving||!!pendingEquipment;
  if(wizard&&conflict&&!pendingEquipment)el('wizardError').textContent='Belegung wurde auf dem Core geändert. Brich den Entwurf ab und öffne das Gerät erneut.';el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;el('restoreConfiguration').disabled=!connected||busy||!!pendingEquipment||!backupDraft||backupRevision!==state?.equipment_revision;}
-async function refresh(){if(statusBusy)return false;statusBusy=true;try{const wasConnected=connected;const {response:r,data:d}=await apiRequest('/api/v1/status',{cache:'no-store'});if(!r.ok)throw Error('Status nicht erreichbar');const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s);
+async function refresh(){if(statusBusy)return false;statusBusy=true;
+ // Only a status request started after the missing reply can resolve it.
+ const profileSave=pendingProfileSave;
+ try{const wasConnected=connected;const {response:r,data:d}=await apiRequest('/api/v1/status',{cache:'no-store'});if(!r.ok)throw Error('Status nicht erreichbar');const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s);
  if(restarted){
   seenOverviewSignals.clear();
   rememberedPhysicalSensors.clear();
@@ -1041,6 +1044,10 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;try{const wa
   loadDashboardCards(d.cube_id);
  }
  state=d;connected=true;refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
+ if(profileSave&&profileSave===pendingProfileSave){
+  pendingProfileSave=null;
+  profileSave(d);
+ }
  el('connection').textContent=d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Board bereit':'Board prüfen';el('rest').textContent=d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';el('lockState').textContent=d.rest_mode.enabled?'Ausgänge pausiert':'Ausgänge freigegeben';el('operationState').dataset.paused=String(d.rest_mode.enabled);el('lockHelp').textContent=d.rest_mode.enabled?'Betrieb pausiert. Einstellungen bleiben gespeichert; zum Fortsetzen freigeben.':d.equipment.some(e=>e.plan?.enabled||e.mode==='automatic')?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':d.fan_ports?.some(f=>f.enabled&&(f.plan?.enabled||f.mode==='automatic'))?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':'Manuelle Bedienung freigegeben.';
  renderNextAction(d);renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
@@ -2214,7 +2221,7 @@ function downloadDiagnostics(){
  downloadJson(snapshot,'grova-diagnose.json');
 }
 async function downloadConfiguration(){if(!connected||busy)return;try{const {response:r,data:b}=await apiRequest('/api/v1/configuration',{cache:'no-store'});if(!r.ok||b.format!=='grova-core-equipment')throw Error(b.message||'Sicherung nicht verfügbar.');downloadJson(b,'grova-geraete-regeln.json');el('message').textContent='Konfiguration heruntergeladen. Auf dem Core wurde nichts gespeichert.';}catch(e){el('message').textContent=e.message;}}
-let profilePreviewGeneration=0,refreshProfileBindingStatus=null;
+let profilePreviewGeneration=0,refreshProfileBindingStatus=null,pendingProfileSave=null;
 async function previewApplicationProfile(file){
  const generation=++profilePreviewGeneration,status=el('applicationProfileStatus'),bindings=el('applicationProfileBindings');
  refreshProfileBindingStatus=null;
@@ -2342,9 +2349,9 @@ function renderProfileBindings(parent,status,profile,report,controller){
      downloadJson(backup,'grova-geraete-vor-profilimport.json');
      const saved=await send({...checked.data.configuration,cmd:'configure_equipment',
       expected_revision:report.equipment_revision,start_plans:false,pause_before_save:true});
-     if(!saved){
+     if(!saved&&!lastCommandUncertain){
       const message=el('message').textContent;
-      if(!lastCommandUncertain)await refresh();
+      await refresh();
       throw Error(message);
      }
      if(validate.isConnected){
@@ -2352,7 +2359,20 @@ function renderProfileBindings(parent,status,profile,report,controller){
       parent.replaceChildren();
       parent.hidden=true;
       el('applicationProfileFile').value='';
-      status.textContent='Profil übernommen. Prüfe die Geräte und wähle „Betrieb fortsetzen“, wenn du bereit bist.';
+      if(saved){
+       status.textContent='Profil übernommen. Prüfe die Geräte und wähle „Betrieb fortsetzen“, wenn du bereit bist.';
+      }else{
+       const fileGeneration=profilePreviewGeneration,missingReply=el('message').textContent;
+       status.textContent='Antwort fehlt. Gerätestand wird neu abgefragt.';
+       pendingProfileSave=d=>{
+        const revision=d.equipment_revision;
+        const outcome=d.cube_id!==controller?'Ein anderer Core antwortet. Der Importstatus ist unbekannt.'
+         :revision===report.equipment_revision?'Unveränderte Geräterevision '+revision+'. Prüfe die Änderungen vor einem neuen Versuch.'
+         :'Neue Geräterevision '+revision+'. Prüfe die gespeicherten Geräte und Regeln, bevor du den Betrieb fortsetzt.';
+        if(fileGeneration===profilePreviewGeneration)status.textContent=outcome;
+        if(el('message').textContent===missingReply)el('message').textContent=outcome;
+       };
+      }
      }
     }catch(e){
      if(validate.isConnected){

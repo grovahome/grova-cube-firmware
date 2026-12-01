@@ -6,7 +6,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[];
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
- let profileRequests=0,compatibleProfile=false,profileTarget=25,backupUnavailable=false;
+ let profileRequests=0,compatibleProfile=false,profileTarget=25,backupUnavailable=false,statusUnavailable=false;
  let writeMode='';const backup={format:'grova-core-equipment',version:1,hardware_profile:d.hardware_profile,firmware_version:'test',configuration:{schema:1,revision:17,equipment:[{id:'dev1',profile:'light_switch',name:'Regallicht',output:'OUT12_1',voltage:12,mode:'scheduled',plan:{enabled:true,slots:[{start_minute:480,end_minute:1200,percent:100}]}}],fan_ports:d.fan_ports}};
  d.virtual_sensors={settings_ok:true,backup_restore_available:true,revision:2,capacity:8,items:[]};
  const virtualBackup={format:'grova-virtual-climate',version:1,controller:d.cube_id.slice('grova-core-'.length),
@@ -51,7 +51,10 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(backupUnavailable)return route.fulfill({status:503,json:{message:'Backup unavailable'}});
     return route.fulfill({json:{...backup,configuration:{...backup.configuration,revision:d.equipment_revision}}});
    }
-   if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
+   if(req.url().endsWith('/api/v1/status')){
+    if(statusUnavailable)return route.fulfill({status:503,json:{message:'Status unavailable'}});
+    return route.fulfill({json:d});
+   }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);if(p.cmd==='restore_equipment'){assert.equal(p.expected_revision,d.equipment_revision);d.rest_mode.enabled=true;if(writeMode==='reject')return route.fulfill({json:{ok:false,message:'Speichern fehlgeschlagen'}});d.equipment=p.backup.configuration.equipment.map(e=>({...e,applied_percent:0,requested_percent:0,startup_remaining_ms:0,remaining_ms:0,max_runtime_ms:0,reason:'REST'}));d.fan_ports=p.backup.configuration.fan_ports;d.equipment_revision++;if(writeMode==='drop-ack')return route.abort();return route.fulfill({json:{ok:true,message:'Restored and paused'}});}
     if(p.cmd==='restore_virtual_sensors'){
@@ -67,10 +70,12 @@ const {chromium}=require(args['--playwright']||'playwright');
       assert.equal(p.start_plans,false);
       d.rest_mode.enabled=true;
       if(writeMode==='reject')return route.fulfill({status:400,json:{ok:false,message:'Profil konnte nicht gespeichert werden.'}});
+      if(writeMode==='drop-before-save')return route.abort();
      }
      d.equipment=p.equipment.map(e=>({...e,max_runtime_ms:e.max_runtime_ms||0,startup_remaining_ms:0,remaining_ms:0,requested_percent:0,applied_percent:0,reason:e.plan.enabled?'SCHEDULE':'REST'}));
      d.fan_ports=p.fan_ports;d.equipment_revision++;if(p.start_plans)d.rest_mode.enabled=false;
      for(const o of d.outputs)o.assigned=d.equipment.some(e=>e.output===o.id||e.power_output===o.id);
+     if(p.pause_before_save&&writeMode==='drop-ack')return route.abort();
     }
     return route.fulfill({json:{ok:true,message:'Saved'}});
    }
@@ -241,6 +246,40 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(d.fan_ports[0].automation.rules[0].target,26);
   assert.equal(d.rest_mode.enabled,true);
   assert.equal(d.equipment_revision,revision+1);
+  for(const mode of ['drop-ack','drop-before-save']){
+   await selectProfile();
+   await page.evaluate(()=>{window.suppressStatusPoll=true;});
+   await idle();
+   const previousRevision=d.equipment_revision,previousWrites=packets.length;
+   profileTarget++;
+   await reviewProfile();
+   writeMode=mode;
+   statusUnavailable=true;
+   const [backupBeforeLostReply]=await Promise.all([page.waitForEvent('download'),applyProfile.click()]);
+   assert.equal(backupBeforeLostReply.suggestedFilename(),importBackupName);
+   const status=page.locator('#applicationProfileStatus');
+   await page.waitForFunction(()=>el('applicationProfileStatus').textContent==='Antwort fehlt. Gerätestand wird neu abgefragt.',null,{timeout:7000});
+   await page.evaluate(()=>refresh());
+   assert.equal(await status.innerText(),'Antwort fehlt. Gerätestand wird neu abgefragt.');
+   assert.equal(await applyProfile.count(),0);
+   assert.equal(packets.length,previousWrites+1);
+   assert.equal(packets.at(-1).expected_revision,previousRevision);
+   assert.equal(packets.at(-1).pause_before_save,true);
+   assert.equal(packets.at(-1).start_plans,false);
+   const changed=mode==='drop-ack';
+   assert.equal(d.equipment_revision,previousRevision+Number(changed));
+   if(changed)assert.equal(d.fan_ports[0].automation.rules[0].target,profileTarget);
+   writeMode='';
+   statusUnavailable=false;
+   await page.evaluate(()=>{window.suppressStatusPoll=false;});
+   await page.waitForFunction(({revision,changed})=>{
+    const text=el('applicationProfileStatus').textContent;
+    return text.includes((changed?'Neue Geräterevision ':'Unveränderte Geräterevision ')+revision+'.');
+   },{revision:d.equipment_revision,changed});
+   assert.equal(await page.locator('#operationState').getAttribute('data-paused'),'true');
+   assert.equal(await applyProfile.count(),0);
+   assert.equal(packets.length,previousWrites+1);
+  }
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('Backup UI passed: secret-free JSON download, validated preview, canceled and backed-up paused profile import, explicit paused restore, live revision guard, failed write, lost ACK without replay and mobile');
  }finally{await browser.close();}
