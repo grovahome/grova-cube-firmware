@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Choose highest, lowest or first active rule for normal automatic demand.
+
 - Add and remove sibling conditions inside UND and ODER groups in the device wizard.
 
 - Show individual condition results in automation previews.

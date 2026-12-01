@@ -2049,6 +2049,15 @@ int main(int argc, char** argv) {
     assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
     assert(reloaded.condition.count == 1);
     assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    fan["demand_policy"] = "priority";
+    advanced["start_plans"] = false;
+    request = "";
+    serializeJson(advanced, request);
+    assert(run(request.c_str()));
+    assert(founderEquipment::backup(backup));
+    assert(!deserializeJson(exported, backup.c_str()));
+    assert(exported["configuration"]["schema"].as<unsigned>() == 3);
+    assert(exported["configuration"]["fan_ports"][0]["automation"]["demand_policy"].as<std::string>() == "priority");
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
     assert(run(cfg));
     minuteOfDay++;

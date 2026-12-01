@@ -50,6 +50,17 @@ int main() {
   hum = 74;
   d = evaluate(c, s, 2001, true, read);
   assert(d.percent == 90 && d.winner == 1);
+  Config combined = c;
+  combined.demandPolicy = DemandPolicy::Lowest;
+  State combinedState = s;
+  assert(evaluate(combined, combinedState, 2001, true, read).percent == 50);
+  combined.demandPolicy = DemandPolicy::Priority;
+  assert(evaluate(combined, combinedState, 2001, true, read).winner == 0);
+  temp = 24;
+  assert(evaluate(combined, combinedState, 2001, true, read).winner == 1);
+  combined.demandPolicy = DemandPolicy::Lowest;
+  assert(evaluate(combined, combinedState, 2001, true, read).percent == 0);
+  temp = 26;
   temp = 35;
   hum = 80;
   evaluate(c, s, 3000, true, read);

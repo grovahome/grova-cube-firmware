@@ -54,12 +54,14 @@ struct Condition {
   ConditionNode nodes[MaxNodes];
   uint8_t count = 0;
 };
+enum class DemandPolicy : uint8_t { Highest, Lowest, Priority };
 struct Config {
   uint8_t count = 0, fallbackPercent = 0;
   uint16_t pulseMs = 1000;
   uint32_t cooldownSeconds = 3600;
   Rule rules[MaxRules];
   Condition condition;
+  DemandPolicy demandPolicy = DemandPolicy::Highest;
 };
 struct Reading {
   Reading(float sample = 0, bool usable = false, uint32_t age = UINT32_MAX)
@@ -215,10 +217,16 @@ Decision evaluate(const Config& c, State& state, uint32_t now, bool analog, Read
     if (overrideWinner >= 0) {
       continue;
     }
-    if (demand > result.percent) {
+    bool select = false;
+    switch (c.demandPolicy) {
+      case DemandPolicy::Highest: select = demand > result.percent; break;
+      case DemandPolicy::Lowest: select = result.winner < 0 || demand < result.percent; break;
+      case DemandPolicy::Priority: select = result.winner < 0 && demand > 0; break;
+    }
+    if (select) {
       result.percent = demand;
       result.winner = n;
-      result.reason = "TARGET_CONTROL";
+      result.reason = demand ? "TARGET_CONTROL" : "TARGET_REACHED";
     }
   }
   return result;

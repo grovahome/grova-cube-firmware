@@ -568,7 +568,7 @@ void begin() {
     if (configOk) {
       bytes[size] = 0;
       configOk = !deserializeJson(root, bytes.get()) && root["schema"].is<unsigned>() &&
-                 (root["schema"] == 1 || root["schema"] == 2) && root["revision"].is<uint32_t>() &&
+                 (root["schema"] == 1 || root["schema"] == 2 || root["schema"] == 3) && root["revision"].is<uint32_t>() &&
                  parse(root.as<JsonObjectConst>(), initial, error) &&
                  parseFans(root.as<JsonObjectConst>(), initialFans, error);
     }
@@ -678,7 +678,11 @@ bool settingsReady() {
 static void serializeConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
                                    uint32_t version, String& bytes) {
   JsonDocument root;
-  root["schema"] = 1;
+  unsigned schema = 1;
+  const auto requireSchema = [&](const founderAutomation::Config& config) {
+    if (config.demandPolicy != founderAutomation::DemandPolicy::Highest) schema = 3;
+    else if (schema == 1 && config.condition.count) schema = 2;
+  };
   root["revision"] = version;
   auto fans = root["fan_ports"].to<JsonArray>();
   for (const auto& fan : nextFans) {
@@ -688,7 +692,7 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
     row["mode"] = fan.automatic ? "automatic" : fan.plan.enabled ? "scheduled" : "manual";
     row["automation_ready"] = fan.automation.count > 0;
     appendAutomation(row, fan.automation, fan.role, true, false);
-    if (fan.automation.condition.count) root["schema"] = 2;
+    requireSchema(fan.automation);
     Device temporary;
     temporary.profile = profile("fan_0_10v");
     temporary.plan = fan.plan;
@@ -705,7 +709,7 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
       row["name"] = next[i].name;
       row["output"] = channels()[next[i].output].id;
       row["mode"] = next[i].automatic ? "automatic" : next[i].plan.enabled ? "scheduled" : "manual";
-      if (next[i].automation.condition.count) root["schema"] = 2;
+      requireSchema(next[i].automation);
       appendAutomation(
           row, next[i].automation, next[i].role,
           next[i].profile->kind == Kind::SwitchedFan || next[i].profile->kind == Kind::AnalogFan,
@@ -723,6 +727,7 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
       }
     }
   }
+  root["schema"] = schema;
   bytes = "";
   if (!root.overflowed() && serializeJson(root, bytes) == measureJson(root)) return;
   bytes = "";
@@ -768,7 +773,7 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
       !b["version"].is<unsigned>() || b["version"].as<unsigned>() != 1 ||
       !b["hardware_profile"].is<const char*>() ||
       strcmp(b["hardware_profile"], GROVA_BOARD_PROFILE_ID) || !c.is<JsonObjectConst>() ||
-      !c["schema"].is<unsigned>() || (c["schema"] != 1 && c["schema"] != 2) ||
+      !c["schema"].is<unsigned>() || (c["schema"] != 1 && c["schema"] != 2 && c["schema"] != 3) ||
       !c["fan_ports"].is<JsonArrayConst>()) {
     message = "Invalid backup format, version or hardware profile";
     return false;

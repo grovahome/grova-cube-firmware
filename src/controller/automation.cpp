@@ -49,6 +49,13 @@ bool knowsNamedSignal(unsigned signal, const char* source) {
 static bool number(JsonVariantConst v) {
   return v.is<float>() && isfinite(v.as<float>());
 }
+static const char* demandPolicyName(DemandPolicy policy) {
+  switch (policy) {
+    case DemandPolicy::Lowest: return "lowest";
+    case DemandPolicy::Priority: return "priority";
+    default: return "highest";
+  }
+}
 bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsigned maxRuntime,
            String& error, bool allowClimateSignals) {
   if (value.isNull()) {
@@ -63,6 +70,13 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
   if (!value.is<JsonObjectConst>() || !value["rules"].is<JsonArrayConst>() ||
       value["rules"].size() > MaxRules) {
     return fail();
+  }
+  if (!value["demand_policy"].isNull()) {
+    if (!value["demand_policy"].is<const char*>()) return fail();
+    const char* policy = value["demand_policy"];
+    if (!strcmp(policy, "lowest")) next.demandPolicy = DemandPolicy::Lowest;
+    else if (!strcmp(policy, "priority")) next.demandPolicy = DemandPolicy::Priority;
+    else if (strcmp(policy, "highest")) return fail();
   }
   if (!value["fallback_percent"].isNull()) {
     if (!value["fallback_percent"].is<unsigned>() ||
@@ -182,6 +196,7 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
 void append(JsonObject row, const Config& c) {
   auto a = row["automation"].to<JsonObject>();
   a["fallback_percent"] = c.fallbackPercent;
+  if (c.demandPolicy != DemandPolicy::Highest) a["demand_policy"] = demandPolicyName(c.demandPolicy);
   if (c.condition.count) appendCondition(a["condition"].to<JsonObject>(), c.condition);
   auto rules = a["rules"].to<JsonArray>();
   for (unsigned n = 0; n < c.count; ++n) {
@@ -213,6 +228,7 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
   r["reason"] = d.reason;
   if (d.conditionEvaluated && !block) r["condition_result"] = conditionLabel(d.conditionResult);
   r["demand_percent"] = d.percent;
+  r["demand_policy"] = demandPolicyName(config.demandPolicy);
   r["winning_rule"] = d.winner;
   r["warning_mask"] = d.warnings;
   r["execution_block"] = block ? block : (!d.evaluated ? "WAIT_EVALUATION" : "NONE");
@@ -285,7 +301,11 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
                        : sample.action >= 0 || !strcmp(d.reason, "BELOW_MINIMUM") ||
                                !strcmp(d.reason, "ABOVE_MAXIMUM")
                            ? "LOWER_PRIORITY"
+                       : sample.normalPercent && (d.conditionEvaluated && d.conditionResult != ConditionResult::True)
+                           ? d.reason
                        : sample.normalPercent && sample.normalPercent == d.percent ? "SAME_DEMAND"
+                       : sample.normalPercent && config.demandPolicy == DemandPolicy::Lowest ? "HIGHER_DEMAND"
+                       : sample.normalPercent && config.demandPolicy == DemandPolicy::Priority ? "NORMAL_PRIORITY"
                        : sample.normalPercent ? "LOWER_DEMAND"
                                               : "TARGET_REACHED";
   }

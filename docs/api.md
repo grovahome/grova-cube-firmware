@@ -114,6 +114,13 @@ with years from 2000 to 9999. Invalid dates and reversed ranges are
 rejected. A missing local date yields unknown. In the wizard select
 **Datumsbereich** and enter the first and last days.
 
+Automatic configurations accept `automation.demand_policy`: `highest`
+(default), `lowest` (including zero), or `priority` (the first nonzero
+normal demand in rule order). Ties follow rule order. Missing input and
+explicit limit actions retain precedence. A non-default policy upgrades
+stored configurations to schema 3 so earlier firmware rejects the file
+instead of silently assuming highest demand.
+
 ### Saved automation conditions
 
 A validated condition can be included as `automation.condition` in the
