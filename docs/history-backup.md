@@ -15,6 +15,12 @@ and unit. The first line is solid and the comparison is dashed. Both use the
 same axes and have separate latest, minimum and maximum values below the chart.
 The time-window and target-range controls apply to **Messreihe**.
 
+Open **Ereignisse im Diagramm** to show dotted markers for retained controller
+events inside the plotted window. Events align by monotonic uptime, even if
+the clock was unset or adjusted. The list gives the recorded local time where
+available and otherwise shows the offset from the left edge of the chart.
+Markers reflect the bounded event log and can overlap.
+
 The fixed RAM ring has 120 captures, at most one per 30 seconds, about one hour.
 There is no synthetic backfill. Timestamps retain UTC only when valid; plotting
 uses monotonic capture order and handles millis wrap. At most 64 series, including

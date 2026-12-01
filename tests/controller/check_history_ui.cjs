@@ -119,6 +119,30 @@ const {chromium}=require(args['--playwright']||'playwright');
    try{drawHistory();return segments;}finally{ctx.lineTo=lineTo;}
   });
   assert.deepEqual(comparisonLines,[[],[],[],[],[],[5,4],[5,4]],'Primary gap stays open and the second series has two dashed segments');
+  await page.evaluate(()=>{
+   state.event_log={overwritten:1,events:[
+    {uptime_ms:61000,type:'AFTER_WINDOW'},
+    {uptime_ms:45000,type:'INPUT_RECOVERED',epoch_s:1794556790},
+    {uptime_ms:15000,type:'INPUT_LOST'},
+    {uptime_ms:4294967000,type:'BEFORE_WINDOW'}
+   ]};
+  });
+  await page.locator('#trendEvents summary').click();
+  const eventItems=page.locator('#trendEventList li');
+  await eventItems.last().waitFor();
+  const labels=await eventItems.allTextContents();
+  assert.equal(labels.length,2);
+  assert.match(labels[0],/15 s ab Diagrammbeginn.*nicht verfügbar/);
+  assert.match(labels[1],/wieder verfügbar/);
+  const markerPositions=await page.evaluate(()=>{
+   const ctx=el('trendCanvas').getContext('2d'),original=ctx.lineTo;
+   const positions=[];
+   ctx.lineTo=function(x,y){if(this.getLineDash()[0]===2)positions.push(x);return original.call(this,x,y);};
+   try{drawHistory();return positions;}finally{ctx.lineTo=original;}
+  });
+  assert.equal(markerPositions.length,2);
+  assert(markerPositions[0]<markerPositions[1]);
+  await page.locator('#trendEvents summary').click();
   await page.evaluate(()=>refreshHistory());
   assert.equal(await compare.inputValue(),secondTemperature);
   await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.air_vpd_kpa');

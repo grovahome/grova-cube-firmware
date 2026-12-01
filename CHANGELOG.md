@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Overlay recent controller events on the live history chart using monotonic capture time.
+
 - Compare two live history series of the same measurement on a shared scale with separate summaries and gaps for missing values.
 
 - Add or remove exact-source dashboard cards directly from physical and virtual sensor readings.
