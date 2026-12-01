@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Enter optional simulated readings directly in the device wizard review.
+
 - Support synthetic readings in the automation draft preview API.
 
 - Explain pending rule delays in automation previews.

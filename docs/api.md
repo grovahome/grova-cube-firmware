@@ -53,6 +53,8 @@ in the rule's native unit. A null entry uses the current cached reading.
 Repeated references to the same signal share the simulated reading and
 conflicting values are rejected. The response sets `has_test_readings`
 when any substitution is applied. Values are limited to ±1e9.
+In the device wizard review, **Optionale Testmesswerte** provides one input
+per distinct rule signal. Leave a field empty to use the controller reading.
 
 ### Event snapshot
 

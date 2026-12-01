@@ -1578,14 +1578,39 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
  const result=document.createElement('p');
  result.className='sub';
  result.setAttribute('role','status');
+ const inputs=new Map();
+ const rules=device.automation?.rules||[];
+ if(configuration&&rules.length){
+  const details=document.createElement('details'),summary=document.createElement('summary'),hint=document.createElement('p');
+  summary.textContent='Optionale Testmesswerte';
+  hint.className='sub';
+  hint.textContent='Leere Felder verwenden aktuelle Messwerte. Eingaben gelten nur für die Simulation.';
+  details.append(summary,hint);
+  const labels=new Map(sensorOptions(true));
+  for(const rule of rules){
+   const key=rule.source+'|'+rule.signal;
+   if(inputs.has(key))continue;
+   const label=labels.get(key)||(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source);
+   const input=numberField(details,'draftReading'+inputs.size,label,'',-1e9,1e9,'any');
+   input.addEventListener('input',()=>{result.textContent='';});
+   inputs.set(key,input);
+  }
+  parent.append(details);
+ }
  const run=button(parent,configuration?'Entwurf simulieren':'Gespeicherte Regeln simulieren',async()=>{
   const before=state;
+  const testReadings=rules.map(rule=>inputs.get(rule.source+'|'+rule.signal));
+  if(testReadings.some(input=>input&&!input.reportValidity()))return;
+  const values=testReadings.map(input=>input?.value?input.valueAsNumber:null);
+  const draft={slot,configuration};
+  if(values.some(value=>value!==null))draft.test_readings=values;
   run.disabled=true;
+  for(const input of inputs.values())input.disabled=true;
   result.textContent='Vorschau wird berechnet …';
   try{
    const path='/api/v1/automation/preview';
    const {response,data}=await (configuration
-    ?apiRequest(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slot,configuration})})
+    ?apiRequest(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft)})
     :apiRequest(path+'?slot='+slot,{cache:'no-store'}));
    if(!response.ok&&configuration&&response.status===400&&typeof data.message==='string'){
     result.textContent='Entwurf konnte nicht simuliert werden. '+data.message;
@@ -1608,11 +1633,13 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
     ?pending.join(' · ')
     :[automationText({...device,automation_status:status}),...pending].join(' · ');
    result.textContent='Berechnete Anforderung: '+demandText(status.demand_percent,device,profile)+winner+' · '+reason+
-    '. Vorschau anhand aktueller Messwerte. Ausgänge bleiben unverändert.';
+    (data.has_test_readings?'. Vorschau mit Testmesswerten.':'. Vorschau anhand aktueller Messwerte.')+
+    ' Ausgänge bleiben unverändert.';
   }catch(e){
    result.textContent='Vorschau momentan nicht verfügbar.';
   }finally{
    run.disabled=false;
+   for(const input of inputs.values())input.disabled=false;
   }
  });
  parent.append(result);
