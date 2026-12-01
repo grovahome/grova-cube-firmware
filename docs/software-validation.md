@@ -1,5 +1,16 @@
 # Software validation
 
+## Duplicate keys in profile preview requests
+
+Founder host tests verified 400 for an escaped duplicate profile ID, a
+duplicate key inside a rule, and a duplicate mapping field in the import
+wrapper. Valid text containing colons, escaped quotes and backslashes
+passed both previews.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,377,209
+bytes of flash). Profile format, example validation, embedded JavaScript
+syntax and all ten mocked browser suites passed. No OTA.
+
 ## Profile preview document reuse
 
 The import preview passes its parsed profile to the same validator and

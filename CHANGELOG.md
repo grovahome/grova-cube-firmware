@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reject duplicate JSON fields in portable profile previews.
+
 - Reject extra data after the JSON object sent to either profile preview.
 
 - Reject unknown import request fields and enforce schema-specific JSON nesting limits for portable profiles.

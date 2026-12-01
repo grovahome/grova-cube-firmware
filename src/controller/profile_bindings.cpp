@@ -24,7 +24,22 @@ class ProfileRequestReader {
   explicit ProfileRequestReader(const String& body)
       : current_(body.c_str()), end_(current_ + body.length()) {}
 
-  int read() { return current_ == end_ ? -1 : static_cast<uint8_t>(*current_++); }
+  int read() {
+    if (current_ == end_) return -1;
+    const char byte = *current_++;
+    if (quote_) {
+      if (escaped_) escaped_ = false;
+      else if (byte == '\\') escaped_ = true;
+      else if (byte == quote_) quote_ = 0;
+    } else if (byte == '"' || byte == '\'') {
+      quote_ = byte;
+    } else if (byte == ':') {
+      ++memberCount_;
+    }
+    return static_cast<uint8_t>(byte);
+  }
+
+  size_t memberCount() const { return memberCount_; }
 
   bool onlyWhitespaceRemains() const {
     for (const char* byte = current_; byte != end_; ++byte) {
@@ -36,12 +51,30 @@ class ProfileRequestReader {
  private:
   const char* current_;
   const char* end_;
+  size_t memberCount_ = 0;
+  char quote_ = 0;
+  bool escaped_ = false;
 };
+
+size_t countObjectMembers(JsonVariantConst value) {
+  if (value.is<JsonObjectConst>()) {
+    const auto object = value.as<JsonObjectConst>();
+    size_t count = object.size();
+    for (const auto member : object) count += countObjectMembers(member.value());
+    return count;
+  }
+  size_t count = 0;
+  for (const auto item : value.as<JsonArrayConst>()) count += countObjectMembers(item);
+  return count;
+}
 
 bool readProfileRequest(const String& body, JsonDocument& document, uint8_t depth) {
   ProfileRequestReader reader(body);
+  // ArduinoJson merges duplicate keys. Count member separators outside strings
+  // while reading and compare with the parsed tree, whose depth is bounded.
   return !deserializeJson(document, reader, DeserializationOption::NestingLimit(depth)) &&
-         document.is<JsonObjectConst>() && reader.onlyWhitespaceRemains();
+         document.is<JsonObjectConst>() && reader.onlyWhitespaceRemains() &&
+         reader.memberCount() == countObjectMembers(document.as<JsonVariantConst>());
 }
 
 int failure(String& output, int code, const char* text) {
