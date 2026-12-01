@@ -834,6 +834,11 @@ the six documented boolean fields inside `settings_checks`. The separate
 MQTT settings can be unavailable while local control remains available.
 The System view distinguishes this failure from configured but disconnected
 MQTT and from MQTT with no broker configured.
+After the first MQTT connection attempt, status includes
+`mqtt.last_connect_ms` and `mqtt.max_connect_ms`. They measure completed
+calls to the MQTT library's connect method, including hostname lookup,
+TCP setup and broker handshake as applicable. Failed attempts count.
+The maximum covers attempts since boot.
 The `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
 when available. When `virtual_sensors.settings_ok` is explicitly false, a
 central warning links to the System diagnostics. The operation banner

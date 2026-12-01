@@ -1,5 +1,16 @@
 # Software validation
 
+## MQTT connection attempt timing
+
+The Founder host adapter advanced its clock by 17 ms for a successful
+connection, 125 ms for a failed connection and 25 ms for recovery.
+The status showed each latest value and retained 125 ms as the maximum.
+Both fields were absent before the first attempt.
+
+The `grova_founder_s3` build passed (124,592 bytes of RAM and 1,382,337
+bytes of flash). All Founder host tests passed. The durations came from
+the simulated clock. No OTA, network or control-loop timing measurements.
+
 ## Optional MQTT settings diagnostics
 
 Founder host fixtures covered a blank MQTT namespace, a truncated record

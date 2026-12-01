@@ -44,6 +44,7 @@ int main(int argc, char** argv) {
   assert(status()["settings_ok"].is<bool>());
   assert(status()["settings_ok"].as<bool>() == scenario.empty());
   assert(status()["configured"] == false);
+  assert(status()["last_connect_ms"].isUnbound() && status()["max_connect_ms"].isUnbound());
   assert(testMqtt::transportTimeoutSeconds == 1);
   assert(testMqtt::protocolTimeoutSeconds == 1);
   founderNetwork::loop();
@@ -104,7 +105,26 @@ int main(int argc, char** argv) {
   founderNetwork::loop();
   assert(!founderNetwork::connected());
   uptime = 60000;
+  testMqtt::onConnect = [] { uptime += 17; };
   founderNetwork::loop();
   assert(founderNetwork::connected() && testMqtt::bufferBytes == 32768);
+  assert(status()["last_connect_ms"] == 17 && status()["max_connect_ms"] == 17);
+
+  wifiConnected = false;
+  founderNetwork::loop();
+  wifiConnected = true;
+  uptime = 90000;
+  testMqtt::connectSucceeds = false;
+  testMqtt::onConnect = [] { uptime += 125; };
+  founderNetwork::loop();
+  assert(!founderNetwork::connected());
+  assert(status()["last_connect_ms"] == 125 && status()["max_connect_ms"] == 125);
+
+  uptime = 120000;
+  testMqtt::connectSucceeds = true;
+  testMqtt::onConnect = [] { uptime += 25; };
+  founderNetwork::loop();
+  assert(founderNetwork::connected());
+  assert(status()["last_connect_ms"] == 25 && status()["max_connect_ms"] == 125);
   std::cout << "Founder MQTT: controller topic, cadence, non-retained snapshot and reconnect passed\n";
 }

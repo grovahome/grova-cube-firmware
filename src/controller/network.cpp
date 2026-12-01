@@ -22,6 +22,8 @@ static PubSubClient mqtt(transport);
 static constexpr uint16_t FullPacketBufferBytes = 32768;
 static String base;
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
+static bool connectAttempted = false;
+static uint32_t lastConnectMs = 0, maxConnectMs = 0;
 static bool text(const char* value, size_t max) {
   if (!value || strlen(value) > max) {
     return false;
@@ -117,8 +119,13 @@ void loop() {
     if (mqtt.getBufferSize() != FullPacketBufferBytes && !mqtt.setBufferSize(FullPacketBufferBytes)) {
       return;
     }
-    if (mqtt.connect(founderApp::deviceId(), config.user, config.password,
-                     (base + "/availability").c_str(), 1, true, "offline")) {
+    const uint32_t connectStarted = millis();
+    const bool connected = mqtt.connect(founderApp::deviceId(), config.user, config.password,
+                                        (base + "/availability").c_str(), 1, true, "offline");
+    connectAttempted = true;
+    lastConnectMs = uint32_t(millis()) - connectStarted;
+    if (lastConnectMs > maxConnectMs) maxConnectMs = lastConnectMs;
+    if (connected) {
       mqtt.subscribe((base + "/command").c_str(), 0);
       mqtt.publish((base + "/availability").c_str(), "online", true);
       lastTelemetry = millis() - 10000;
@@ -147,5 +154,9 @@ void appendConfig(JsonObject j) {
   j["configured"] = *config.host != 0;
   j["settings_ok"] = configurationOk;
   j["connected"] = connected();
+  if (connectAttempted) {
+    j["last_connect_ms"] = lastConnectMs;
+    j["max_connect_ms"] = maxConnectMs;
+  }
 }
 }  // namespace founderNetwork

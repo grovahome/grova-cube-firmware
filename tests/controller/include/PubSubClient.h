@@ -19,6 +19,8 @@ struct Packet {
 };
 inline std::vector<Packet> published;
 inline bool connected = false;
+inline bool connectSucceeds = true;
+inline void (*onConnect)() = nullptr;
 inline uint32_t transportTimeoutSeconds = 0;
 inline uint16_t protocolTimeoutSeconds = 0;
 inline uint16_t bufferBytes = MQTT_MAX_PACKET_SIZE;
@@ -44,7 +46,8 @@ class PubSubClient {
   void setCallback(void (*)(char*, byte*, unsigned)) {}
   bool connected() const { return testMqtt::connected; }
   bool connect(const char*, const char*, const char*, const char*, uint8_t, bool, const char*) {
-    return testMqtt::connected = true;
+    if (testMqtt::onConnect) testMqtt::onConnect();
+    return testMqtt::connected = testMqtt::connectSucceeds;
   }
   void disconnect() { testMqtt::connected = false; }
   void subscribe(const char*, uint8_t) {}
