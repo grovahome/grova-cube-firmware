@@ -1,5 +1,18 @@
 # Software validation
 
+## Profile file encoding in Settings
+
+The mocked browser regression showed that a file with a malformed multibyte
+sequence reached the role preview before strict decoding was added. Settings
+now rejects malformed UTF-8 and a UTF-8 byte order mark before sending a
+preview request. A valid file with an umlaut, a literal U+FFFD replacement
+character and a supplementary character reached the preview and displayed its
+profile name unchanged. The backup, cancellation and paused save checks passed.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,378,153
+bytes of flash). Founder host tests, six profile format tests, the example
+validator, embedded JavaScript syntax and all ten browser suites passed. No OTA.
+
 ## String escapes in portable profiles
 
 Founder host tests and the host package validator reproduced acceptance

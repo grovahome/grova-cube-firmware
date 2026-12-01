@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report invalid UTF-8 or a byte order mark before sending a portable profile from Settings.
+
 - Reject invalid JSON string escapes and unpaired Unicode surrogates in portable profile previews and validation.
 
 - Require standard JSON number syntax in portable profile previews.

@@ -13,6 +13,9 @@ restores with operation paused.
 
 ## Portable profile schema 1
 
+Save profile files as UTF-8 without a byte order mark (BOM). Settings reports
+invalid encoding before requesting role candidates.
+
 The format discriminator is `grova-application-profile`. The [JSON
 schema](../profiles/schema.json) specifies identity, version and license,
 description, sensor and device roles, simple automatic rules and safety

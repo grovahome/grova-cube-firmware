@@ -2219,8 +2219,15 @@ async function previewApplicationProfile(file){
  status.textContent='Profilrollen werden geprüft …';
  try{
   if(file.size>12288)throw Error('Profildatei ist zu groß (maximal 12 KiB).');
-  const raw=await file.text();
+  const bytes=await file.arrayBuffer();
   if(generation!==profilePreviewGeneration)return;
+  const encodingError='Speichere die Profildatei als gültiges UTF-8 ohne BOM.';
+  let raw;
+  try{
+   // Preserve a leading BOM so it can be rejected consistently with the controller.
+   raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+  }catch{throw Error(encodingError);}
+  if(raw.startsWith('\uFEFF'))throw Error(encodingError);
   const profile=JSON.parse(raw);
   if(profile?.format!=='grova-application-profile'||profile.schema_version!==1){
    throw Error('Wähle eine portable GROVA-Profildatei mit Schema 1.');
