@@ -72,3 +72,7 @@ independently of the application loop.
 They guard against regressions such as repeated watering after restart, losing a
 saved pause, accepting invalid configuration, selecting the wrong sensor or ignoring
 an output cutoff. Passing tests do not replace physical sensor, electrical or load tests.
+
+The backup browser suite also holds a status response that started before a
+profile save. After the save reply is lost, this older response must leave the
+import outcome pending until a new status request returns.

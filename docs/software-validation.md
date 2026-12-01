@@ -1,5 +1,18 @@
 # Software validation
 
+## In-flight status before a lost profile reply
+
+The backup browser suite held a successful status response with the original
+equipment revision while the simulated controller saved the profile and
+dropped its acknowledgement. The browser applied the older status to its
+general state and kept the import outcome pending. A new request eventually
+reported the updated revision and Pause, with exactly one save command.
+Serving a temporary script without the request-time check made the test
+fail by reporting the old revision as the outcome.
+
+The mocked backup and profile import suite passed. The change covers tests
+and documentation. No build, OTA or board tests.
+
 ## Keyboard focus from rule warnings
 
 The mocked browser pressed Enter on a central warning while viewing

@@ -253,12 +253,36 @@ const {chromium}=require(args['--playwright']||'playwright');
    const previousRevision=d.equipment_revision,previousWrites=packets.length;
    profileTarget++;
    await reviewProfile();
+   const changed=mode==='drop-ack';
+   const {promise:staleStatusReady,resolve:markStaleStatusReady}=Promise.withResolvers();
+   const {promise:holdStaleStatus,resolve:releaseStaleStatus}=Promise.withResolvers();
+   let staleRefresh;
+   if(changed){
+    await page.route('http://grova.test/api/v1/status',async route=>{
+     const snapshot=structuredClone(d);
+     markStaleStatusReady();
+     await holdStaleStatus;
+     await route.fulfill({json:snapshot});
+    },{times:1});
+    staleRefresh=await page.evaluateHandle(()=>({finished:refresh()}));
+    await staleStatusReady;
+   }
    writeMode=mode;
    statusUnavailable=true;
-   const [backupBeforeLostReply]=await Promise.all([page.waitForEvent('download'),applyProfile.click()]);
-   assert.equal(backupBeforeLostReply.suggestedFilename(),importBackupName);
    const status=page.locator('#applicationProfileStatus');
-   await page.waitForFunction(()=>el('applicationProfileStatus').textContent==='Antwort fehlt. Gerätestand wird neu abgefragt.',null,{timeout:7000});
+   try{
+    const [backupBeforeLostReply]=await Promise.all([page.waitForEvent('download'),applyProfile.click()]);
+    assert.equal(backupBeforeLostReply.suggestedFilename(),importBackupName);
+    await page.waitForFunction(()=>el('applicationProfileStatus').textContent==='Antwort fehlt. Gerätestand wird neu abgefragt.',null,{timeout:7000});
+   }finally{
+    releaseStaleStatus();
+   }
+   if(staleRefresh){
+    await staleRefresh.evaluate(({finished})=>finished);
+    await staleRefresh.dispose();
+    assert.equal(await page.evaluate(()=>state.equipment_revision),previousRevision);
+    assert.equal(await status.innerText(),'Antwort fehlt. Gerätestand wird neu abgefragt.');
+   }
    await page.evaluate(()=>refresh());
    assert.equal(await status.innerText(),'Antwort fehlt. Gerätestand wird neu abgefragt.');
    assert.equal(await applyProfile.count(),0);
@@ -266,7 +290,6 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert.equal(packets.at(-1).expected_revision,previousRevision);
    assert.equal(packets.at(-1).pause_before_save,true);
    assert.equal(packets.at(-1).start_plans,false);
-   const changed=mode==='drop-ack';
    assert.equal(d.equipment_revision,previousRevision+Number(changed));
    if(changed)assert.equal(d.fan_ports[0].automation.rules[0].target,profileTarget);
    writeMode='';
