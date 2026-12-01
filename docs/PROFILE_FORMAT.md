@@ -65,6 +65,9 @@ code points. Role identifiers, quantities and capabilities match the
 schema values in full.
 Both previews also validate portable rule structure, declared role
 references, value ranges and pulse settings before returning candidates.
+The binding preview accepts up to 12 KiB and five JSON object or array
+levels. The import request allows up to 14 KiB and one additional wrapper
+level for the four documented request fields.
 The [import preview API](api.md#profile-import-preview) can resolve submitted
 bindings to a device configuration and validate that candidate without
 applying it. It checks the portable rules and capability-specific fallback

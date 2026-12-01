@@ -155,7 +155,8 @@ exists, the editor guards ordering and identity of referenced rules. The review 
 ### Profile role candidates
 
 `POST /api/v1/profiles/bindings/preview` accepts a portable
-`grova-application-profile` JSON document of up to 12 KiB. It validates
+`grova-application-profile` JSON document of up to 12 KiB and five nested
+object or array levels. It validates
 the allowed top-level fields, automation object shape, role declarations,
 schema 1 profile ID and version, and the required
 profile text fields. It checks the shape of the optional firmware
@@ -181,7 +182,8 @@ automation options, rule ranges and sensor role references even for
 unassigned optional devices. A valid unassigned entry is skipped.
 Invalid portable automation returns 400. Bound rules are resolved and
 checked by the regular device configuration validator. A stale revision
-returns 409. The request is limited to 14 KiB including mappings.
+returns 409. The request is limited to 14 KiB and six nested object or
+array levels including the wrapper. Unknown request fields return 400.
 
 The current preview can add sensor rules to assigned manual devices
 with no existing rules. It returns changes and a proposed configuration

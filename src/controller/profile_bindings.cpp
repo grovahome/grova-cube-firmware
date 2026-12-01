@@ -13,6 +13,8 @@ namespace {
 constexpr size_t MaxProfileBytes = 12 * 1024;
 constexpr unsigned MaxSensorRoles = 16;
 constexpr size_t MaxImportBytes = 14 * 1024;
+constexpr uint8_t MaxProfileDepth = 5;
+constexpr uint8_t MaxImportDepth = MaxProfileDepth + 1;
 constexpr const char* Quantities[] = {
     "climate.temperature_c", "climate.humidity_pct", "climate.co2_ppm", "climate.pressure_hpa",
     "light.lux", "climate.air_vpd_kpa", "climate.dew_point_c", "climate.absolute_humidity_g_m3"};
@@ -188,7 +190,8 @@ void appendCandidates(JsonArray target, JsonArrayConst devices, const char* quan
 int previewBindings(const String& body, String& output) {
   if (body.length() > MaxProfileBytes) return failure(output, 413, "Profile exceeds size limit");
   JsonDocument profile;
-  if (deserializeJson(profile, body) || profile["format"] != "grova-application-profile" ||
+  if (deserializeJson(profile, body, DeserializationOption::NestingLimit(MaxProfileDepth)) ||
+      profile["format"] != "grova-application-profile" ||
       !profile["schema_version"].is<unsigned>() || profile["schema_version"].as<unsigned>() != 1 ||
       !profile["sensor_roles"].is<JsonObjectConst>() || !profile["device_roles"].is<JsonObjectConst>()) {
     return failure(output, 400, "Invalid portable profile role declarations");
@@ -295,7 +298,9 @@ int previewBindings(const String& body, String& output) {
 int previewImport(const String& body, String& output) {
   if (body.length() > MaxImportBytes) return failure(output, 413, "Profile request exceeds size limit");
   JsonDocument request;
-  if (deserializeJson(request, body) || !request["profile"].is<JsonObjectConst>() ||
+  if (deserializeJson(request, body, DeserializationOption::NestingLimit(MaxImportDepth)) ||
+      !allowedKeys(request.as<JsonObjectConst>(), {"profile", "sensor_bindings", "device_bindings", "expected_revision"}) ||
+      !request["profile"].is<JsonObjectConst>() ||
       !request["sensor_bindings"].is<JsonObjectConst>() || !request["device_bindings"].is<JsonObjectConst>() ||
       !request["expected_revision"].is<uint32_t>()) {
     return failure(output, 400, "Invalid profile import request");

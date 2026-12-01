@@ -1,5 +1,16 @@
 # Software validation
 
+## Portable profile request limits
+
+Founder host tests accepted an otherwise valid request at exactly 12 KiB
+for binding preview and 14 KiB for import preview. One extra byte returned
+413. The deepest supported rule structure passed. A nested target and
+an import wrapper with an undeclared `start_plans` field returned 400.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,376,265
+bytes of flash). Profile format, example validation, embedded JavaScript
+syntax and the simulated backup and paused import flow passed. No OTA.
+
 ## Portable automation in both previews
 
 Founder host tests exercised invalid portable options and rules through

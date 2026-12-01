@@ -2099,6 +2099,27 @@ int main(int argc, char** argv) {
         assert(simulated["configuration"].isUnbound());
       }
     };
+    String encodedProfile;
+    serializeJson(portable, encodedProfile);
+    std::string sizedProfile = encodedProfile.c_str();
+    sizedProfile.resize(12 * 1024, ' ');
+    assert(founderProfile::previewBindings(sizedProfile.c_str(), bindings) == 200);
+    sizedProfile.push_back(' ');
+    assert(founderProfile::previewBindings(sizedProfile.c_str(), bindings) == 413);
+    assert(previewProfile() == 200);
+    std::string sizedRequest = request.c_str();
+    sizedRequest.resize(14 * 1024, ' ');
+    assert(founderProfile::previewImport(sizedRequest.c_str(), preview) == 200);
+    sizedRequest.push_back(' ');
+    assert(founderProfile::previewImport(sizedRequest.c_str(), preview) == 413);
+    import["start_plans"] = true;
+    assert(previewProfile() == 400);
+    import.remove("start_plans");
+    auto deepTarget = rule["target"].to<JsonArray>();
+    deepTarget.add(25);
+    checkProfilePreviews(400);
+    rule["target"] = 25;
+
     portable.remove("id");
     checkProfilePreviews(400);
     for (const char* invalid : {"", "1fan", "Fan", "test_fan", "test fan"}) {

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reject unknown import request fields and enforce schema-specific JSON nesting limits for portable profiles.
+
 - Report invalid portable automation when first opening a profile for role selection.
 
 - Reject unsupported profile fields and invalid role labels before showing binding candidates.
