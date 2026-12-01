@@ -43,6 +43,59 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.locator('#equipment article').count(),0);assert.equal(await page.locator('#fanCard1').isVisible(),false);assert.equal(await page.locator('#emptyEquipment').isVisible(),true);
   assert.equal(await page.locator('#lockState').innerText(),'Ausgänge pausiert');assert.equal(packets.length,0);
   assert.equal(await page.locator('#nextAction').innerText(),'Zeitpläne pausiert.');
+  // Shared safety summaries and keyboard navigation belong to every view.
+  const originalWarning=d.warning;
+  d.warning='SETTINGS';
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>state?.warning==='SETTINGS');
+  const operation=page.locator('#operationState'),warnings=page.locator('#warningPanel');
+  const views=['overview','manage','sensors','settings'];
+  for(const width of [320,390,1180]){
+   await page.setViewportSize({width,height:844});
+   await page.locator('#nav-overview').focus();
+   for(const [index,view] of views.entries()){
+    const nav=page.locator('#nav-'+view);
+    if(index)await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'nav-'+view);
+    await page.keyboard.press(index%2?'Space':'Enter');
+    assert.equal(await nav.getAttribute('aria-current'),'page');
+    assert.equal(await page.locator('nav [aria-current="page"]').count(),1);
+    for(const name of views)assert.equal(await page.locator('#view-'+name).isVisible(),name===view);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'nav-'+view);
+    assert.equal(await operation.getAttribute('data-paused'),'true');
+    assert.match(await operation.innerText(),/Ausgänge pausiert/);
+    assert.match(await warnings.innerText(),/Einstellungen oder Speicher prüfen/);
+    assert(await page.evaluate(()=>{
+     const banners=['operationState','warningPanel'].map(id=>document.getElementById(id).getBoundingClientRect());
+     return banners.every(rect=>rect.width>0&&rect.left>=0&&rect.right<=innerWidth&&rect.top>=0&&rect.bottom<=innerHeight)
+      &&document.documentElement.scrollWidth<=innerWidth;
+    }));
+   }
+  }
+  await page.setViewportSize({width:320,height:844});
+  await page.locator('#nav-sensors').press('Enter');
+  await warnings.getByRole('button',{name:'Zur Systemdiagnose'}).press('Enter');
+  assert.equal(await page.locator('#nav-settings').getAttribute('aria-current'),'page');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'system');
+  await page.evaluate(()=>refresh());await idle();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'system');
+
+  offline=true;
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>!connected);
+  await page.locator('#nav-overview').press('Enter');
+  assert.equal(await page.locator('#nav-overview').getAttribute('aria-current'),'page');
+  assert.match(await operation.innerText(),/Ausgangszustand unbekannt/);
+  assert.match(await warnings.innerText(),/Warnungsstand unbekannt/);
+  assert.equal(await page.locator('#rest').isDisabled(),true);
+  offline=false;d.warning=originalWarning;
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>connected&&state?.warning!=='SETTINGS');
+  assert.equal(await operation.getAttribute('data-paused'),'true');
+  assert.equal(await warnings.isHidden(),true);
+  assert.equal(packets.length,0);
+  await page.setViewportSize({width:1180,height:1000});
+
   const clock=d.time_synced;
   d.time_synced=true;d.rest_mode.enabled=false;
   d.next_action={name:'Grow Light',minute:1080,tomorrow:false,percent:100,pulse:false,variable:false};

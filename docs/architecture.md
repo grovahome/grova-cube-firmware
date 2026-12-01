@@ -185,6 +185,17 @@ channels 2/3; fan channels remain 0/1 at 25 kHz / 8-bit. The voltage shown is a
 setpoint, not a measurement. These are general manual channels: no pump role,
 automatic pump schedule or independent timed pump cutoff is assigned to them.
 
+### Web navigation and shared status
+
+The Founder web app has Overview, Devices, Sensors and System views.
+The output safety banner and active warnings sit above the selected view.
+The main navigation marks the active view. A settings warning opens
+System diagnostics and focuses its content.
+
+If the board becomes unreachable, the banners mark the current output
+and warning states unknown. The release control stays disabled until a
+status response arrives. Changing views only affects browser navigation.
+
 ## I2C devices
 
 Native candidates currently ported from the previous line: SHT4x at 0x44/0x45

@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder navigation and shared banners
+
+The mocked Founder UI suite used Tab, Enter and Space to move through
+Overview, Devices, Sensors and System at 320, 390 and 1180 pixels. It
+verified one current navigation item, one visible view, retained
+keyboard focus and visible Pause and settings-warning banners without
+horizontal overflow.
+
+The warning action opened System diagnostics and focused its content.
+The next status refresh retained focus. An offline view switch retained
+the unknown output and warning states and disabled release. Reconnect
+restored the current Pause state and cleared the resolved warning.
+This sequence sent no control requests.
+
+The UI and diagnostics browser suites passed. This test and
+documentation change used no new firmware build, OTA or board test.
+
 ## Automation preview isolation acceptance
 
 The Founder host suite instrumented digital, PWM and fan driver writes
