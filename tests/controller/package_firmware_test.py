@@ -28,10 +28,15 @@ def application_image(chip_id):
     return bytes(header)
 
 
-def partition_table(offset=0x10000, size=0x640000, subtype=0x10, valid_checksum=True):
+def data_partition(offset, size):
+    return struct.pack("<HBBII16sI", 0x50aa, 1, 2, offset, size, b"data", 0)
+
+
+def partition_table(offset=0x10000, size=0x640000, subtype=0x10, valid_checksum=True, before=(), after=()):
     entry = struct.pack("<HBBII16sI", 0x50aa, 0, subtype, offset, size, b"app0", 0)
-    checksum = hashlib.md5(entry, usedforsecurity=False).digest() if valid_checksum else bytes(16)
-    return (entry + b"\xeb\xeb" + b"\xff" * 14 + checksum).ljust(0xc00, b"\xff")
+    entries = b"".join((*before, entry, *after))
+    checksum = hashlib.md5(entries, usedforsecurity=False).digest() if valid_checksum else bytes(16)
+    return (entries + b"\xeb\xeb" + b"\xff" * 14 + checksum).ljust(0xc00, b"\xff")
 
 
 class PackageFirmwareTest(unittest.TestCase):
@@ -201,6 +206,25 @@ class PackageFirmwareTest(unittest.TestCase):
         result = self.verify()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Merged partition table differs", result.stderr)
+
+    def test_accepts_partitions_adjacent_to_ota0(self):
+        self.replace_partition_table(partition_table(
+            before=(data_partition(0xe000, 0x2000),),
+            after=(data_partition(0x650000, 0x1000),)))
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_partitions_overlapping_ota0(self):
+        for before, after in (
+            ((data_partition(0xe000, 0x2001),), ()),
+            ((), (data_partition(0x64ffff, 0x1000),)),
+            ((data_partition(0x20000, 0x1000),), ()),
+        ):
+            with self.subTest(before=before, after=after):
+                self.replace_partition_table(partition_table(before=before, after=after))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ota_0 overlaps another partition", result.stderr)
 
 
 if __name__ == "__main__":

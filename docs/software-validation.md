@@ -1,5 +1,16 @@
 # Software validation
 
+## First-flash ota_0 overlap
+
+The previous verifier accepted a one-byte overlap at either end of
+`ota_0` and a data partition contained within the unused part of the
+app slot. The new check rejects all three cases. Partitions touching
+the slot boundaries still pass.
+
+All 15 package tests passed on Python 3.11 and 3.14. A package assembled
+from the existing Founder S3 build also passed. No firmware changes,
+OTA or board tests.
+
 ## First-flash application partition fit
 
 The verifier compares the merged partition table with `partitions.bin`
