@@ -13,4 +13,5 @@ void append(JsonObject row, const Config& config);
 void appendDecision(JsonObject row, const Decision& decision, const Config& config,
                     const char* block = nullptr);
 Reading read(unsigned signal, const char* source);
+const char* previewCondition(JsonObjectConst expression, const Config& config, const Decision& decision);
 }  // namespace founderAutomation

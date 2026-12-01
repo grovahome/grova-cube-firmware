@@ -794,7 +794,7 @@ static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Conf
 
 static int writeAutomationPreview(unsigned slot, const founderAutomation::Config& config,
                                   founderAutomation::State simulationState, bool analog, bool timed,
-                                  String& output, JsonArrayConst inputs = {}) {
+                                  String& output, JsonArrayConst inputs = {}, JsonObjectConst expression = {}) {
   for (unsigned i = 0; i < inputs.size(); ++i) {
     const auto value = inputs[i];
     if (value.isNull()) continue;
@@ -830,6 +830,17 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
   for (const auto value : inputs) {
     if (!value.isNull()) document["has_test_readings"] = true;
   }
+  if (!expression.isNull()) {
+    const char* truth = founderAutomation::previewCondition(expression, config, decision);
+    if (!truth) {
+      output = "Invalid preview condition";
+      return 400;
+    }
+    auto condition = row["condition"].to<JsonObject>();
+    condition["result"] = truth;
+    if (!strcmp(truth, "UNKNOWN")) condition["gated_demand_percent"] = nullptr;
+    else condition["gated_demand_percent"] = !strcmp(truth, "TRUE") ? decision.percent : 0;
+  }
   founderAutomation::appendDecision(row, decision, config);
   // This is a demand preview. Operational interlocks are not evaluated.
   document["automation_status"].as<JsonObject>().remove("execution_block");
@@ -843,7 +854,8 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
 }
 
 static bool processConfiguration(JsonObjectConst request, String& message, bool validateOnly,
-                                 bool restoringBackup, int previewSlot, JsonArrayConst inputs = {}, unsigned replayMinutes = 0) {
+                                 bool restoringBackup, int previewSlot, JsonArrayConst inputs = {}, unsigned replayMinutes = 0,
+                                 JsonObjectConst expression = {}) {
   if (!storage || (!validateOnly && !restMode_isEnabled())) {
     message = "Device assignment requires Rest and available storage";
     return false;
@@ -936,7 +948,7 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
         message = "Provide one test reading or null per rule";
         return false;
       }
-      return writeAutomationPreview(slot, config, {}, analog, timed, message, inputs) == 200;
+      return writeAutomationPreview(slot, config, {}, analog, timed, message, inputs, expression) == 200;
     };
     if (slot < Count) {
       const auto& d = next[slot];
@@ -1049,15 +1061,18 @@ int previewAutomationDraft(const String& body, String& output) {
   } else if (deserializeJson(request, body) || !request["slot"].is<unsigned>() ||
              request["slot"].as<unsigned>() >= LocalDeviceCount ||
              !request["configuration"]["expected_revision"].is<uint32_t>() ||
-             (!request["test_readings"].isNull() && !request["test_readings"].is<JsonArrayConst>())) {
+             (!request["test_readings"].isNull() && !request["test_readings"].is<JsonArrayConst>()) ||
+             (!request["condition"].isNull() && !request["condition"].is<JsonObjectConst>())) {
     message = "Invalid preview draft";
   } else if (!request["replay_minutes"].isNull() &&
              (!request["replay_minutes"].is<unsigned>() || request["replay_minutes"].as<unsigned>() < 1 ||
-              request["replay_minutes"].as<unsigned>() > 60 || !request["test_readings"].isNull())) {
-    message = "Replay requires a 1 to 60 minute window without test readings";
+              request["replay_minutes"].as<unsigned>() > 60 || !request["test_readings"].isNull() ||
+              !request["condition"].isNull())) {
+    message = "Replay requires a 1 to 60 minute window without test readings or conditions";
   } else if (processConfiguration(request["configuration"].as<JsonObjectConst>(), message, true,
                                   false, request["slot"].as<unsigned>(),
-                                  request["test_readings"].as<JsonArrayConst>(), request["replay_minutes"].as<unsigned>())) {
+                                  request["test_readings"].as<JsonArrayConst>(), request["replay_minutes"].as<unsigned>(),
+                                  request["condition"].as<JsonObjectConst>())) {
     output = message;
     return 200;
   }

@@ -56,6 +56,14 @@ when any substitution is applied. Values are limited to ±1e9.
 In the device wizard review, **Optionale Testmesswerte** provides one input
 per distinct rule signal. Leave a field empty to use the controller reading.
 
+A single preview may also supply `condition`, a bounded expression for
+testing combinations before saving. Nodes use `op`: `and`/`or` take at
+least two `args`, `not` takes one, and `above_target`/`below_target`
+take a zero-based `rule` index. Limits are four levels and 15 nodes.
+A missing input yields unknown unless another operand determines the group.
+The response reports `condition.result` and `gated_demand_percent` (zero
+when false and null when unknown). This preview expression is ephemeral.
+
 Set `replay_minutes` to an integer from 1 to 60 instead of supplying
 `test_readings` to replay retained raw captures. `history_replay.frames`
 contains uptime, optional UTC time, demand, zero-based winning rule (-1

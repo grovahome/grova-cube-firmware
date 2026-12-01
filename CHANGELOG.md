@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Evaluate nested AND, OR and NOT conditions in draft automation previews.
+
 - Simulate a device rule draft with recorded measurements directly in the wizard review.
 
 - Replay retained raw measurements against a draft rule configuration through the preview API.

@@ -280,6 +280,54 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
                                               : "TARGET_REACHED";
   }
 }
+namespace {
+enum class Truth { Invalid, Unknown, False, True };
+Truth evaluateCondition(JsonObjectConst expression, const Config& config, const Decision& decision,
+                        unsigned depth, unsigned& remaining) {
+  if (!remaining || depth > 4 || !expression["op"].is<const char*>()) return Truth::Invalid;
+  --remaining;
+  const char* op = expression["op"];
+  const bool above = !strcmp(op, "above_target");
+  if (above || !strcmp(op, "below_target")) {
+    if (expression.size() != 2 || !expression["rule"].is<unsigned>()) return Truth::Invalid;
+    const unsigned rule = expression["rule"];
+    if (rule >= config.count) return Truth::Invalid;
+    const auto input = decision.rules[rule].input;
+    if (quality(input) != grovaSignal::Quality::Valid) return Truth::Unknown;
+    const float target = config.rules[rule].target;
+    return (above ? input.value > target : input.value < target) ? Truth::True : Truth::False;
+  }
+  const bool all = !strcmp(op, "and"), any = !strcmp(op, "or"), negate = !strcmp(op, "not");
+  const auto children = expression["args"].as<JsonArrayConst>();
+  if (expression.size() != 2 || (!all && !any && !negate) ||
+      (negate ? children.size() != 1 : children.size() < 2)) return Truth::Invalid;
+  bool unknown = false, decisive = false;
+  for (const auto child : children) {
+    const auto value = evaluateCondition(child.as<JsonObjectConst>(), config, decision, depth + 1, remaining);
+    if (value == Truth::Invalid) return Truth::Invalid;
+    if (negate) {
+      if (value == Truth::Unknown) return value;
+      return value == Truth::True ? Truth::False : Truth::True;
+    }
+    decisive |= all ? value == Truth::False : value == Truth::True;
+    unknown |= value == Truth::Unknown;
+  }
+  if (decisive) return all ? Truth::False : Truth::True;
+  if (unknown) return Truth::Unknown;
+  return all ? Truth::True : Truth::False;
+}
+}  // namespace
+
+const char* previewCondition(JsonObjectConst expression, const Config& config, const Decision& decision) {
+  unsigned remaining = 15;
+  switch (evaluateCondition(expression, config, decision, 1, remaining)) {
+    case Truth::True: return "TRUE";
+    case Truth::False: return "FALSE";
+    case Truth::Unknown: return "UNKNOWN";
+    default: return nullptr;
+  }
+}
+
 Reading read(unsigned id, const char* source) {
   if (isVirtualQuantity(id) && founderVirtualSensors::isNamedSource(source)) {
     return founderVirtualSensors::readSignal(source, virtualQuantity(id));
