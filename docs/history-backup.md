@@ -14,6 +14,9 @@ under **Vergleichsreihe**. The menu lists other sources with the same measuremen
 and unit. The first line is solid and the comparison is dashed. Both use the
 same axes and have separate latest, minimum and maximum values below the chart.
 The time-window and target-range controls apply to **Messreihe**.
+**Live-Verlauf als CSV** downloads the displayed raw samples for the selected
+series. Column headers identify the source, signal and unit. Missing values
+and unknown UTC timestamps stay empty. Uptime is relative to controller boot.
 
 Open **Ereignisse im Diagramm** to show dotted markers for retained controller
 events inside the plotted window. Events align by monotonic uptime, even if

@@ -112,6 +112,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(await compare.locator('option').evaluateAll(options=>options.map(option=>option.value)),['',secondTemperature]);
   await compare.selectOption(secondTemperature);
   assert.match(await page.locator('#trendSummary').innerText(),/durchgezogen.*26 °C.*gestrichelt.*32 °C/);
+  const [liveDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#trendCsv').click()]);
+  assert.equal(liveDownload.suggestedFilename(),'grova-verlauf-live.csv');
+  assert.equal(fs.readFileSync(await liveDownload.path(),'utf8'),
+   'uptime_ms,epoch_s,value:SHT4x@ch0/0x44|climate.temperature_c [C],value:SHT4x@ch1/0x44|climate.temperature_c [C]\r\n'+
+   '0,,24,30\r\n30000,,,31\r\n60000,'+d.epoch_s+',26,32\r\n');
   const comparisonLines=await page.evaluate(()=>{
    const ctx=el('trendCanvas').getContext('2d'),lineTo=ctx.lineTo;
    const segments=[];
