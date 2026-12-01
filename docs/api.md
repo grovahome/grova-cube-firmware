@@ -93,6 +93,18 @@ In the wizard review, select a **Verlauf** period under **Messwerte für
 die Simulation**. The result shows capture coverage and demand and allows
 inspection of each capture, including missing inputs and the winning rule.
 
+### Saved automation conditions
+
+A validated condition can be included as `automation.condition` in the
+normal equipment configuration. A false or unknown condition blocks
+normal demand only. Configured limit actions and missing-input fallback
+retain priority, and all requests still pass through existing output
+interlocks. Diagnostics report the configured condition result when the
+rule evaluation is available. The controller persists configurations with
+conditions as schema 2; schema 1 remains supported. Firmware that only
+supports schema 1 rejects schema 2 instead of ignoring the condition.
+The web editor preserves saved expressions and guards rule ordering.
+
 ### Event snapshot
 
 `GET /api/v1/events` returns `event_log` with the same fields and

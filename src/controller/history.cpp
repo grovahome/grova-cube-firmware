@@ -122,7 +122,8 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
       }
       return {};
     };
-    const auto result = founderAutomation::evaluate(config, simulation, stamp.uptime, analog, read);
+    auto result = founderAutomation::evaluate(config, simulation, stamp.uptime, analog, read);
+    founderAutomation::applyConfiguredCondition(config, result);
     auto frame = frames.add<JsonObject>();
     frame["uptime_ms"] = stamp.uptime;
     if (stamp.epoch) frame["epoch_s"] = stamp.epoch;
@@ -130,6 +131,7 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
     frame["demand_percent"] = result.percent;
     frame["winning_rule"] = result.winner;
     frame["missing_mask"] = result.missingMask;
+    if (result.conditionEvaluated) frame["configured_condition_result"] = founderAutomation::conditionLabel(result.conditionResult);
     if (condition.count) {
       const auto truth = founderAutomation::evaluateCondition(condition, config, result);
       frame["condition_result"] = founderAutomation::conditionLabel(truth);

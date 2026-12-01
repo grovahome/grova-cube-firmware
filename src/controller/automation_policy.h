@@ -40,11 +40,26 @@ struct Rule {
   int16_t belowPercent = -1, abovePercent = -1;
   uint16_t delaySeconds = 5;
 };
+enum class ConditionOp : uint8_t {
+  Gt, Ge, Lt, Le, Eq, Ne, Within, Outside, Valid, Invalid, AboveTarget, BelowTarget, And, Or, Not
+};
+enum class ConditionResult : uint8_t { False, True, Unknown };
+struct ConditionNode {
+  ConditionOp op{};
+  uint8_t rule = 0, rightRule = MaxRules, end = 0;
+  float value = 0, upper = 0;
+};
+struct Condition {
+  static constexpr unsigned MaxNodes = 15;
+  ConditionNode nodes[MaxNodes];
+  uint8_t count = 0;
+};
 struct Config {
   uint8_t count = 0, fallbackPercent = 0;
   uint16_t pulseMs = 1000;
   uint32_t cooldownSeconds = 3600;
   Rule rules[MaxRules];
+  Condition condition;
 };
 struct Reading {
   Reading(float sample = 0, bool usable = false, uint32_t age = UINT32_MAX)
@@ -75,6 +90,8 @@ struct Decision {
   uint32_t evaluatedAt = 0;
   uint8_t missingMask = 0;
   bool evaluated = false;
+  bool conditionEvaluated = false;
+  ConditionResult conditionResult = ConditionResult::Unknown;
   unsigned percent = 0;
   int winner = -1;
   uint16_t warnings = 0;

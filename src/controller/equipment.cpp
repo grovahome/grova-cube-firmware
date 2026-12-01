@@ -568,7 +568,7 @@ void begin() {
     if (configOk) {
       bytes[size] = 0;
       configOk = !deserializeJson(root, bytes.get()) && root["schema"].is<unsigned>() &&
-                 root["schema"].as<unsigned>() == 1 && root["revision"].is<uint32_t>() &&
+                 (root["schema"] == 1 || root["schema"] == 2) && root["revision"].is<uint32_t>() &&
                  parse(root.as<JsonObjectConst>(), initial, error) &&
                  parseFans(root.as<JsonObjectConst>(), initialFans, error);
     }
@@ -688,6 +688,7 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
     row["mode"] = fan.automatic ? "automatic" : fan.plan.enabled ? "scheduled" : "manual";
     row["automation_ready"] = fan.automation.count > 0;
     appendAutomation(row, fan.automation, fan.role, true, false);
+    if (fan.automation.condition.count) root["schema"] = 2;
     Device temporary;
     temporary.profile = profile("fan_0_10v");
     temporary.plan = fan.plan;
@@ -704,6 +705,7 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
       row["name"] = next[i].name;
       row["output"] = channels()[next[i].output].id;
       row["mode"] = next[i].automatic ? "automatic" : next[i].plan.enabled ? "scheduled" : "manual";
+      if (next[i].automation.condition.count) root["schema"] = 2;
       appendAutomation(
           row, next[i].automation, next[i].role,
           next[i].profile->kind == Kind::SwitchedFan || next[i].profile->kind == Kind::AnalogFan,
@@ -721,7 +723,9 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
       }
     }
   }
-  serializeJson(root, bytes);
+  bytes = "";
+  if (!root.overflowed() && serializeJson(root, bytes) == measureJson(root)) return;
+  bytes = "";
 }
 bool backup(String& output) {
   if (!storage || !configOk) {
@@ -764,7 +768,7 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
       !b["version"].is<unsigned>() || b["version"].as<unsigned>() != 1 ||
       !b["hardware_profile"].is<const char*>() ||
       strcmp(b["hardware_profile"], GROVA_BOARD_PROFILE_ID) || !c.is<JsonObjectConst>() ||
-      !c["schema"].is<unsigned>() || c["schema"].as<unsigned>() != 1 ||
+      !c["schema"].is<unsigned>() || (c["schema"] != 1 && c["schema"] != 2) ||
       !c["fan_ports"].is<JsonArrayConst>()) {
     message = "Invalid backup format, version or hardware profile";
     return false;
@@ -819,7 +823,8 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
     }
     return founderAutomation::read(signal, source);
   };
-  const auto decision = founderAutomation::evaluate(config, simulationState, millis(), analog, read);
+  auto decision = founderAutomation::evaluate(config, simulationState, millis(), analog, read);
+  founderAutomation::applyConfiguredCondition(config, decision);
   JsonDocument document;
   auto row = document.to<JsonObject>();
   document["slot"] = slot;
@@ -923,7 +928,7 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
   }
   String bytes;
   serializeConfiguration(next, nextFans, revision + 1, bytes);
-  if (bytes.length() > founderAutomation::ConfigMaxBytes) {
+  if (!bytes.length() || bytes.length() > founderAutomation::ConfigMaxBytes) {
     message = "Device configuration exceeds storage limit";
     return false;
   }
@@ -1317,6 +1322,7 @@ void loop() {
       if (fan.automatic) {
         fanDecision[n] = founderAutomation::evaluate(fan.automation, fanAutomationState[n],
                                                      millis(), true, founderAutomation::read);
+        founderAutomation::applyConfiguredCondition(fan.automation, fanDecision[n]);
         value = allowed ? fanDecision[n].percent : 0;
       } else {
         value = fan.plan.enabled
@@ -1345,7 +1351,7 @@ void loop() {
     if (baselineChanged) {
       String bytes;
       serializeConfiguration(devices, fanPorts, revision, bytes);
-      if (bytes.length() > founderAutomation::ConfigMaxBytes ||
+      if (!bytes.length() || bytes.length() > founderAutomation::ConfigMaxBytes ||
           settings.putBytes("configuration", bytes.c_str(), bytes.length()) != bytes.length()) {
         plansOk = false;
         stopAll();
@@ -1378,6 +1384,7 @@ void loop() {
       deviceDecision[i] =
           founderAutomation::evaluate(d.automation, deviceAutomationState[i], millis(),
                                       d.profile->analog, founderAutomation::read);
+      founderAutomation::applyConfiguredCondition(d.automation, deviceDecision[i]);
       sensorDemand = deviceDecision[i].percent;
       if (d.profile->timed && !sensorDemand) {
         drive(i, 0);

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Persist opt-in condition groups and gate normal automatic demand while preserving limit actions and fallback.
+
 - Evaluate optional nested draft conditions at every historical capture.
 
 - Build and test nested conditions visually in the device wizard simulation.

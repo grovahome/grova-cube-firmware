@@ -169,11 +169,17 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
       return fail();
     }
   }
+  if (!value["condition"].isNull() &&
+      !parseCondition(value["condition"].as<JsonObjectConst>(), next, next.condition)) {
+    error = "Invalid saved automation condition";
+    return false;
+  }
   return valid(next, analog, pulse, maxRuntime) || fail();
 }
 void append(JsonObject row, const Config& c) {
   auto a = row["automation"].to<JsonObject>();
   a["fallback_percent"] = c.fallbackPercent;
+  if (c.condition.count) appendCondition(a["condition"].to<JsonObject>(), c.condition);
   auto rules = a["rules"].to<JsonArray>();
   for (unsigned n = 0; n < c.count; ++n) {
     const auto& r = c.rules[n];
@@ -202,6 +208,7 @@ void append(JsonObject row, const Config& c) {
 void appendDecision(JsonObject row, const Decision& d, const Config& config, const char* block) {
   auto r = row["automation_status"].to<JsonObject>();
   r["reason"] = d.reason;
+  if (d.conditionEvaluated && !block) r["condition_result"] = conditionLabel(d.conditionResult);
   r["demand_percent"] = d.percent;
   r["winning_rule"] = d.winner;
   r["warning_mask"] = d.warnings;
@@ -441,6 +448,17 @@ const char* conditionLabel(ConditionResult result) {
     case ConditionResult::False: return "FALSE";
     default: return "UNKNOWN";
   }
+}
+
+void applyConfiguredCondition(const Config& config, Decision& decision) {
+  if (!config.condition.count) return;
+  decision.conditionEvaluated = true;
+  decision.conditionResult = evaluateCondition(config.condition, config, decision);
+  if (decision.conditionResult == ConditionResult::True || decision.missingMask ||
+      (decision.winner >= 0 && decision.rules[decision.winner].action >= 0)) return;
+  decision.percent = 0;
+  decision.winner = -1;
+  decision.reason = decision.conditionResult == ConditionResult::False ? "CONDITION_FALSE" : "CONDITION_UNKNOWN";
 }
 
 const char* previewCondition(JsonObjectConst expression, const Config& config, const Decision& decision) {
