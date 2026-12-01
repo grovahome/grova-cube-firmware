@@ -794,15 +794,42 @@ static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Conf
 
 static int writeAutomationPreview(unsigned slot, const founderAutomation::Config& config,
                                   founderAutomation::State simulationState, bool analog, bool timed,
-                                  String& output) {
-  const auto decision = founderAutomation::evaluate(config, simulationState, millis(),
-                                                    analog, founderAutomation::read);
+                                  String& output, JsonArrayConst inputs = {}) {
+  for (unsigned i = 0; i < inputs.size(); ++i) {
+    const auto value = inputs[i];
+    if (value.isNull()) continue;
+    if (!value.is<float>() || !isfinite(value.as<float>()) || fabsf(value.as<float>()) > 1e9f) {
+      output = "Invalid test reading";
+      return 400;
+    }
+    for (unsigned j = 0; j < i; ++j) {
+      if (!inputs[j].isNull() && config.rules[i].signal == config.rules[j].signal &&
+          !strcmp(config.rules[i].source, config.rules[j].source) &&
+          value.as<float>() != inputs[j].as<float>()) {
+        output = "Conflicting test readings for one signal";
+        return 400;
+      }
+    }
+  }
+  const auto read = [&](unsigned signal, const char* source) -> founderAutomation::Reading {
+    for (unsigned i = 0; i < inputs.size(); ++i) {
+      if (!inputs[i].isNull() && config.rules[i].signal == signal && !strcmp(config.rules[i].source, source)) {
+        return {inputs[i].as<float>(), true, 0};
+      }
+    }
+    return founderAutomation::read(signal, source);
+  };
+  const auto decision = founderAutomation::evaluate(config, simulationState, millis(), analog, read);
   JsonDocument document;
   auto row = document.to<JsonObject>();
   document["slot"] = slot;
   document["simulation"] = true;
   document["equipment_revision"] = revision;
   document["timed"] = timed;
+  document["has_test_readings"] = false;
+  for (const auto value : inputs) {
+    if (!value.isNull()) document["has_test_readings"] = true;
+  }
   founderAutomation::appendDecision(row, decision, config);
   // This is a demand preview. Operational interlocks are not evaluated.
   document["automation_status"].as<JsonObject>().remove("execution_block");
@@ -816,7 +843,7 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
 }
 
 static bool processConfiguration(JsonObjectConst request, String& message, bool validateOnly,
-                                 bool restoringBackup, int previewSlot) {
+                                 bool restoringBackup, int previewSlot, JsonArrayConst inputs = {}) {
   if (!storage || (!validateOnly && !restMode_isEnabled())) {
     message = "Device assignment requires Rest and available storage";
     return false;
@@ -888,15 +915,22 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
   }
   if (previewSlot >= 0) {
     const unsigned slot = unsigned(previewSlot);
+    const auto evaluateDraft = [&](const founderAutomation::Config& config, bool analog, bool timed) {
+      if (!inputs.isNull() && inputs.size() != config.count) {
+        message = "Provide one test reading or null per rule";
+        return false;
+      }
+      return writeAutomationPreview(slot, config, {}, analog, timed, message, inputs) == 200;
+    };
     if (slot < Count) {
       const auto& d = next[slot];
       if (d.profile && d.automatic) {
-        return writeAutomationPreview(slot, d.automation, {}, d.profile->analog, d.profile->timed, message) == 200;
+        return evaluateDraft(d.automation, d.profile->analog, d.profile->timed);
       }
     } else {
       const auto& f = nextFans[slot - Count];
       if (f.enabled && f.automatic) {
-        return writeAutomationPreview(slot, f.automation, {}, true, false, message) == 200;
+        return evaluateDraft(f.automation, true, false);
       }
     }
     message = "No automatic device in the draft slot";
@@ -998,10 +1032,12 @@ int previewAutomationDraft(const String& body, String& output) {
     code = 413;
   } else if (deserializeJson(request, body) || !request["slot"].is<unsigned>() ||
              request["slot"].as<unsigned>() >= LocalDeviceCount ||
-             !request["configuration"]["expected_revision"].is<uint32_t>()) {
+             !request["configuration"]["expected_revision"].is<uint32_t>() ||
+             (!request["test_readings"].isNull() && !request["test_readings"].is<JsonArrayConst>())) {
     message = "Invalid preview draft";
   } else if (processConfiguration(request["configuration"].as<JsonObjectConst>(), message, true,
-                                  false, request["slot"].as<unsigned>())) {
+                                  false, request["slot"].as<unsigned>(),
+                                  request["test_readings"].as<JsonArrayConst>())) {
     output = message;
     return 200;
   }

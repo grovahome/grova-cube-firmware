@@ -47,6 +47,13 @@ pending delay. The UI identifies the waiting rule and its remaining delay at the
 command outputs. Invalid or stale drafts return 400; oversized bodies
 return 413. The setup network is denied.
 
+The optional `test_readings` array has one entry per selected device rule
+in priority order. A finite JSON number supplies a fresh simulated reading
+in the rule's native unit. A null entry uses the current cached reading.
+Repeated references to the same signal share the simulated reading and
+conflicting values are rejected. The response sets `has_test_readings`
+when any substitution is applied. Values are limited to ±1e9.
+
 ### Event snapshot
 
 `GET /api/v1/events` returns `event_log` with the same fields and

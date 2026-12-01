@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Support synthetic readings in the automation draft preview API.
+
 - Explain pending rule delays in automation previews.
 
 - Simulate an unsaved automatic rule from the device wizard review before committing settings.
