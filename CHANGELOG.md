@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show the saved automation preview on automatic device and fan cards.
+
 - Add a read-only API preview for saved automatic rule demand.
 
 - Display the primary series analysis target range as a band on the live chart.

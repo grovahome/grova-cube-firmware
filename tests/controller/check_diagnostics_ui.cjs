@@ -10,8 +10,14 @@ const {chromium}=require(args['--playwright']||'playwright');
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
+  let previewRevision=null;
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
+   if(req.url().endsWith('/api/v1/automation/preview?slot=5')){
+    assert.equal(req.method(),'GET');
+    return route.fulfill({json:{simulation:true,slot:5,equipment_revision:previewRevision??d.equipment_revision,
+     automation_status:{reason:'ABOVE_MAXIMUM',demand_percent:100,winning_rule:0}}});
+   }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
     if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;
@@ -68,6 +74,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   status.reason='SENSOR_MISSING';status.demand_percent=35;status.rules[0]={...status.rules[0],input_state:'MISSING',value:null,age_ms:null,observed_limit:'NONE',active_limit:'NONE',normal_demand_percent:null,requested_percent:null,decision:'MISSING'};status.rules[1]={...status.rules[1],input_state:'STALE',value:null,age_ms:14000,observed_limit:'NONE',active_limit:'NONE',normal_demand_percent:null,requested_percent:null,decision:'STALE'};await page.evaluate(()=>refresh());text=await panel.innerText();assert(text.includes('Kein gültiger Messwert')&&text.includes('14 s'));assert((await page.locator('#warningList').innerText()).includes('Ersatzverhalten: 35 %'));assert.equal(await page.locator('#warningList>div').count(),2);
   // Paused diagnostics use fresh readings while controller requests are explicitly unavailable.
   d.rest_mode.enabled=true;status.execution_block='REST';status.rules[0]={...status.rules[0],input_state:'OK',value:32,age_ms:100,observed_limit:'ABOVE_MAXIMUM',decision:'REST'};await page.evaluate(()=>refresh());assert((await panel.innerText()).includes('Betrieb pausiert'));assert((await panel.innerText()).includes('Nicht ausgewertet'));
+  const previewButton=page.getByRole('button',{name:'Gespeicherte Regeln simulieren',exact:true});
+  const previewResult=page.locator('#fanCard1 [role=status]');
+  await previewButton.click();
+  await page.waitForFunction(()=>document.querySelector('#fanCard1 [role=status]')?.textContent&&!document.querySelector('#fanCard1 [role=status]').textContent.includes('berechnet …'));
+  assert.match(await previewResult.innerText(),/Berechnete Anforderung: 100 %.*Priorität 1.*über Maximum/);
+  assert.equal(packets.length,0);
+  previewRevision=d.equipment_revision-1;
+  await previewButton.click();
+  await page.waitForFunction(()=>document.querySelector('#fanCard1 [role=status]')?.textContent.includes('Gerätestand hat sich geändert'));
   const marginSignal='climate.dew_point_margin_k';
   d.equipment_revision++;
   const marginSource='virtual/000000000000/2';

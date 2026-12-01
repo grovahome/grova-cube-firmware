@@ -33,6 +33,8 @@ includes the slot, equipment revision, timed-device flag and standard
 rule diagnostics. It omits the execution block because the preview
 calculates demand without checking operational interlocks or applying it.
 The request does not update outputs, live rule state, or persistence.
+In the Devices view, **Gespeicherte Regeln simulieren** shows the current
+demand and winning rule for an automatic device. It works while paused.
 Invalid slots return 400, the setup network returns 403, and slots without
 automatic equipment return 404. The response is not cached.
 
