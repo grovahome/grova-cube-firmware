@@ -64,8 +64,13 @@ bool wifiOTA_isTesting() {
 bool wifiOTA_otaReady() {
   return true;
 }
+static bool stationConnected = true;
 bool wifiOTA_isConnected() {
-  return true;
+  return stationConnected;
+}
+static int stationRssi = 0;
+int wifiOTA_signalStrengthDbm() {
+  return stationRssi;
 }
 const char* wifiOTA_getIP() {
   return "127.0.0.1";
@@ -3044,6 +3049,13 @@ int main(int argc, char** argv) {
       assert(!f["enabled"].as<bool>());
     }
     if (!strcmp(argv[1], "--blank")) {
+      assert(j["wifi_rssi_dbm"].isUnbound());
+      stationRssi = -62;
+      assert(statusJson()["wifi_rssi_dbm"] == -62);
+      stationConnected = false;
+      assert(statusJson()["wifi_rssi_dbm"].isUnbound());
+      stationConnected = true;
+      stationRssi = 0;
       assert(j["psram_bytes"] == 8388608 && j["free_psram"] == 6291456);
       assert(j["minimum_free_psram"] == 5242880 && j["largest_free_psram_block"] == 4194304);
       ESP.psramBytes = 0;

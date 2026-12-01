@@ -1095,6 +1095,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;try{const wa
   ['largest_free_psram_block','Größter freier PSRAM-Block']]){
   if(Number.isFinite(d[key]))row(el('system'),label,measure(d[key]/1024,'KiB'));
  }
+ if(Number.isFinite(d.wifi_rssi_dbm))row(el('system'),'WLAN-Signalstärke',measure(d.wifi_rssi_dbm,'dBm'));
  el('devices').textContent=JSON.stringify(d.devices,null,2);gateControls();if((!wasConnected||restarted)&&currentView==='overview')refreshHistory();
  }catch(e){showOffline();return false;}finally{statusBusy=false;}}
 function selectField(parent,id,label,options,value){const l=document.createElement('label');l.textContent=label;const input=document.createElement('select');input.id=id;for(const [v,text] of options){const o=document.createElement('option');o.value=v;o.textContent=text;input.append(o);}input.value=value??'';input.onchange=()=>{equipmentDirty=true;};l.append(input);parent.append(l);return input;}
@@ -2184,7 +2185,7 @@ function downloadDiagnostics(){
   'hardware_profile','uptime_s','reset_reason','free_heap','minimum_free_heap','largest_free_heap_block',
   'flash_bytes','psram_bytes','free_psram','minimum_free_psram','largest_free_psram_block',
   'healthy','warning','settings_ok','outputs_ready','equipment_settings_ok',
-  'oled_present','mux_present','time_synced','time_source','wifi_connected','mqtt_connected'];
+  'oled_present','mux_present','time_synced','time_source','wifi_connected','wifi_rssi_dbm','mqtt_connected'];
  const snapshot={format:'grova-diagnostics',version:1,paused:state.rest_mode?.enabled===true};
  for(const key of fields){
   const value=state[key];

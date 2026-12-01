@@ -288,7 +288,10 @@ String status() {
   j["display"]["rotation"] = founderDisplay::rotation();
   j["display"]["offset"] = founderDisplay::offset();
   j["healthy"] = !hasFault();
-  j["wifi_connected"] = wifiOTA_isConnected();
+  const bool wifiConnected = wifiOTA_isConnected();
+  j["wifi_connected"] = wifiConnected;
+  const int wifiSignal = wifiConnected ? wifiOTA_signalStrengthDbm() : 0;
+  if (wifiSignal < 0) j["wifi_rssi_dbm"] = wifiSignal;
   j["ota_ready"] = wifiOTA_otaReady();
   j["ip"] = wifiOTA_getIP();
   j["mqtt_connected"] = founderNetwork::connected();

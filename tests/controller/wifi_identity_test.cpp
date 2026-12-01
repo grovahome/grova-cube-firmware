@@ -17,6 +17,7 @@ int main() {
   wifiOTA_begin();
   restMode_begin();
   assert(!wifiOTA_otaReady());
+  assert(wifiOTA_signalStrengthDbm() == 0);
   assert(strlen(wifiOTA_setupPassword()) == 8);
   std::string first = wifiOTA_setupSSID();
   assert(first == "GROVA-CCBBAA332211");
@@ -33,6 +34,13 @@ int main() {
   assert(!wifiOTA_requiresSetup());
   assert(ArduinoOTA.hostname == second);
   assert(wifiOTA_otaReady());
+  WiFi.stationRssi = -62;
+  assert(wifiOTA_signalStrengthDbm() == -62);
+  WiFi.gotIp = false;
+  assert(wifiOTA_signalStrengthDbm() == 0);
+  WiFi.gotIp = true;
+  WiFi.stationRssi = 0;
+  assert(wifiOTA_signalStrengthDbm() == 0);
   assert(wifiOTA_setupCloseDelayMs() == 5000);
   assert(wifiOTA_setupActive());
   now += 4999; wifiOTA_loop(); assert(wifiOTA_setupActive());

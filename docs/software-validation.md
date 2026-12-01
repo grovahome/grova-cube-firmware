@@ -1,5 +1,18 @@
 # Software validation
 
+## WLAN signal strength diagnostics
+
+The Founder Wi-Fi host case covered a station with IP and a -62 dBm
+reading, loss of IP and an unavailable SDK reading. The status host case
+verified that the reading is optional and omitted while disconnected.
+The mocked browser rendered the value in dBm, exported the signed number
+and omitted it after the field disappeared.
+
+The `grova_founder_s3` build used 124,584 bytes of RAM and 1,379,277 bytes of
+flash. The `grova_core_v1` build used 56,216 bytes of RAM and 1,039,245 bytes
+of flash. Both builds, Founder and shared host suites, embedded JavaScript
+syntax and all ten browser suites passed. No OTA or board radio measurements.
+
 ## Bench recorder output-state gate
 
 The mocked recorder previously completed when a paused status reported

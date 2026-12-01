@@ -198,6 +198,11 @@ void wifiOTA_loop() {
 
 bool wifiOTA_otaReady() { return otaReady && !needsSetup && !trial && wifiOTA_isConnected(); }
 bool wifiOTA_isConnected() { return WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(WiFi.localIP()) != 0; }
+int wifiOTA_signalStrengthDbm() {
+  if (!wifiOTA_isConnected()) return 0;
+  const int rssi = WiFi.RSSI();
+  return rssi < 0 ? rssi : 0;
+}
 const char* wifiOTA_getIP() { return ipText.c_str(); }
 bool wifiOTA_setupActive() { return apOpen; }
 unsigned wifiOTA_setupCloseDelayMs() {

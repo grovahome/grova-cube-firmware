@@ -4,6 +4,8 @@ void wifiOTA_begin();
 void wifiOTA_loop();
 
 bool wifiOTA_isConnected();
+// Returns the negative station RSSI in dBm, or zero when unavailable.
+int wifiOTA_signalStrengthDbm();
 // Coordinator has initialized OTA and is servicing it on a validated WLAN.
 bool wifiOTA_otaReady();
 const char* wifiOTA_getIP();

@@ -24,6 +24,13 @@ See [architecture](architecture.md#api-and-mqtt), [command freshness](command-sa
 [automation](automation.md) and [history and backup](history-backup.md) for the
 current command and data contracts.
 
+### WLAN diagnostics
+
+Founder status includes `wifi_rssi_dbm` when the WLAN station has an IP
+address and the radio reports a negative signal-strength reading. System
+displays the value in dBm and includes it in the diagnostics download.
+When the link or reading is unavailable, the field is omitted.
+
 ### Automation demand preview
 
 `GET /api/v1/automation/preview?slot=5` evaluates the saved automatic

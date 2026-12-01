@@ -13,7 +13,7 @@ struct IPAddress {
   String toString() const { return value ? "192.168.1.97" : "0.0.0.0"; }
 };
 struct FakeWiFi {
-  int link = 0, scan = -2, beginCalls = 0;
+  int link = 0, scan = -2, beginCalls = 0, stationRssi = -65;
   std::function<void()> beginHook;
   bool ap = false, apFailure = false, gotIp = true;
   std::string target, targetPassword;
@@ -27,6 +27,7 @@ struct FakeWiFi {
   int status() { return link; }
   String SSID() { return String(target.c_str()); }
   String SSID(int) { return "evil\"\\\n<svg>"; }
+  int RSSI() { return stationRssi; }
   int RSSI(int) { return -65; }
   int encryptionType(int) { return 1; }
   void disconnect(bool, bool) { link = 0; }

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show the Founder controller's WLAN signal strength in status and diagnostics when available.
+
 - Abort bench recordings when any of the five auxiliary outputs or two PWM fans fails to report zero duty.
 
 - Record and summarize PSRAM counters in the bench soak tool.
