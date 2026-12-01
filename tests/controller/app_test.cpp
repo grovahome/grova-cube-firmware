@@ -2314,6 +2314,63 @@ int main(int argc, char** argv) {
     request = "";
     serializeJson(import, request);
     assert(founderProfile::previewImport(request, preview) == 409);
+    import["expected_revision"] = importRevision;
+    assert(previewProfile() == 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    auto pausedSave = simulated["configuration"].as<JsonObject>();
+    pausedSave["cmd"] = "configure_equipment";
+    pausedSave["pause_before_save"] = true;
+    const auto submitPausedSave = [&] {
+      String packet;
+      serializeJson(pausedSave, packet);
+      return run(packet.c_str());
+    };
+
+    assert(founderApp::setRest(false));
+    assert(founderEquipment::setLocalLevel(5, 37));
+    founderApp::loop();
+    assert(manualFans[0] == 37);
+    pausedSave["start_plans"] = true;
+    assert(!submitPausedSave());
+    assert(!restMode_isEnabled() && manualFans[0] == 37);
+    pausedSave["start_plans"] = false;
+
+    const auto configBeforeSave = testNvs::data.at("founder-devices/configuration");
+    testNvs::failKey = "founder-devices/configuration";
+    assert(!submitPausedSave());
+    testNvs::failKey = "";
+    assert(restMode_isEnabled() && manualFans[0] == 0);
+    assert(founderEquipment::localRevision() == importRevision);
+    assert(testNvs::data.at("founder-devices/configuration") == configBeforeSave);
+    assert(statusJson()["fan_ports"][0]["mode"] == "manual");
+
+    assert(submitPausedSave());
+    assert(founderEquipment::localRevision() == importRevision + 1);
+    founderApp::loop();
+    assert(restMode_isEnabled() && manualFans[0] == 0);
+    assert(statusJson()["fan_ports"][0]["mode"] == "automatic");
+    assert(!submitPausedSave());  // The successful save consumed the reviewed revision.
+    assert(founderEquipment::localRevision() == importRevision + 1);
+
+    JsonDocument restoreProfileBackup;
+    restoreProfileBackup["cmd"] = "restore_equipment";
+    restoreProfileBackup["expected_revision"] = importRevision + 1;
+    JsonDocument originalEquipment;
+    assert(!deserializeJson(originalEquipment, beforeImport.c_str()));
+    restoreProfileBackup["backup"].set(originalEquipment.as<JsonObjectConst>());
+    request = "";
+    serializeJson(restoreProfileBackup, request);
+    assert(run(request.c_str()));
+    assert(founderEquipment::localRevision() == importRevision + 2);
+    assert(restMode_isEnabled() && manualFans[0] == 0);
+    String restoredEquipment;
+    assert(founderEquipment::backup(restoredEquipment));
+    assert(!deserializeJson(simulated, restoredEquipment.c_str()));
+    simulated["configuration"].as<JsonObject>().remove("revision");
+    originalEquipment["configuration"].as<JsonObject>().remove("revision");
+    assert(simulated["configuration"].as<JsonObjectConst>() ==
+           originalEquipment["configuration"].as<JsonObjectConst>());
+
     founderDevices::signalCatalog = previousCatalog;
     JsonDocument advanced;
     assert(!deserializeJson(advanced, cfg));

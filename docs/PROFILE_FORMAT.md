@@ -82,6 +82,9 @@ rechecks the reviewed draft, downloads an equipment backup for the current
 revision and asks the controller to save while paused. Review the device
 assignments before explicitly choosing **Betrieb fortsetzen**. If the draft
 has changed or the backup cannot be fetched, no save is attempted.
+If the controller saves Pause and the subsequent configuration write
+fails, the original configuration is retained and operation stays paused.
+The downloaded equipment backup is available for a paused restore.
 
 ## Host validation
 

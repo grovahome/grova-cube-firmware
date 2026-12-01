@@ -1,5 +1,19 @@
 # Software validation
 
+## Paused profile save and rollback
+
+The Founder host suite submitted a resolved profile draft through the
+production app command dispatcher. A paused save with a start flag was
+rejected while the simulated fan stayed at 37%. An injected equipment
+storage write failure left operation paused, brought the simulated fan to
+zero and preserved the equipment bytes and revision. A retry succeeded
+while paused. Replaying the old revision was rejected. The production
+restore command restored the previous equipment configuration with a new
+revision, retained Pause and kept the simulated fan at zero.
+
+All ten mocked browser suites passed, including the backup and paused
+import flow. This test-only slice used no board or OTA.
+
 ## Single JSON object per profile preview
 
 Founder host tests passed for both preview endpoints. A second object,
