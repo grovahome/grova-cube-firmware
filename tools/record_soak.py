@@ -121,6 +121,7 @@ def main():
     expected_equipment_revision = None
     expected_elf_sha256 = None
     baseline_uptime = None
+    previous_uptime = None
     restarts_or_stalls = 0
     failures = 0
     samples = 0
@@ -169,10 +170,11 @@ def main():
                     raise ValueError("invalid uptime")
                 if baseline_uptime is None:
                     baseline_uptime = uptime - elapsed
-                elif uptime < baseline_uptime + elapsed - 5:
+                elif uptime < previous_uptime or uptime < baseline_uptime + elapsed - 5:
                     restarts_or_stalls += 1
                     baseline_uptime = uptime - elapsed
                     record(type="uptime_discontinuity", elapsed_s=round(elapsed, 2), uptime_s=uptime)
+                previous_uptime = uptime
                 if status["healthy"] is not True:
                     failures += 1
                 samples += 1

@@ -147,6 +147,24 @@ class RecordSoakTest(unittest.TestCase):
             self.assertEqual(rows[-1]["reason"], "equipment_revision_changed")
             self.assertFalse(record_soak.summarize(path)["status_checks_passed"])
 
+    def test_detects_uptime_going_backwards_within_tolerance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for uptimes, discontinuities in (((100, 99, 100), 1), ((100, 100, 101), 0)):
+                with self.subTest(uptimes=uptimes):
+                    path = Path(directory) / f"uptime-{discontinuities}.jsonl"
+                    statuses = [{**PAUSED_STATUS, "uptime_s": uptime} for uptime in uptimes]
+                    result, requests, rows = self.record_statuses(path, statuses)
+                    self.assertEqual(result, discontinuities)
+                    self.assertEqual(requests, 3)
+                    markers = [row for row in rows if row["type"] == "uptime_discontinuity"]
+                    self.assertEqual(len(markers), discontinuities)
+                    if discontinuities:
+                        self.assertEqual(markers[0]["uptime_s"], 99)
+                    summary = record_soak.summarize(path)
+                    self.assertTrue(summary["complete"])
+                    self.assertEqual(summary["uptime_discontinuities"], discontinuities)
+                    self.assertEqual(summary["status_checks_passed"], discontinuities == 0)
+
     def test_aborts_when_revision_is_missing_or_invalid(self):
         with tempfile.TemporaryDirectory() as directory:
             for index, change in enumerate(({}, {"equipment_revision": False},

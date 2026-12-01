@@ -1,5 +1,15 @@
 # Software validation
 
+## Bench recorder uptime regression
+
+The simulated recorder previously accepted uptime readings of 100, 99
+and 100 seconds. It now records the drop as one discontinuity and exits
+unsuccessfully after retaining the samples. Equal readings followed by a
+rise still pass within the existing five-second progress tolerance.
+
+All eight offline recorder tests passed on Python 3.11 and 3.14. No firmware
+change, OTA or physical soak.
+
 ## Bench recorder firmware fingerprint
 
 The Founder host status fixture returned the simulated full ELF fingerprint.
@@ -403,7 +413,8 @@ All five auxiliary outputs and both PWM fans must report numeric zero for
 their current applied percentages. A missing or nonzero value aborts the
 run. The recorder uses status GETs and saves reports
 locally. Run `python tools/record_soak.py --report <run.jsonl>` to summarize a
-running or completed file without contacting the board. A pass requires the
+running or completed file without contacting the board. Any decrease in
+reported uptime records a discontinuity. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
