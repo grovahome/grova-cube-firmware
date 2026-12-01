@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Select a shorter live history window for the chart, event markers and CSV export.
+
 - Export the visible live history series as CSV, with missing values left empty.
 
 - Overlay recent controller events on the live history chart using monotonic capture time.

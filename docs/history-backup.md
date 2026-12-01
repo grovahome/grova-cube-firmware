@@ -38,7 +38,7 @@ a reserved response String, avoiding a full 64x120 ArduinoJson DOM. The history
 contains no Preferences, filesystem or flash writes and resets on reboot/OTA.
 
 In the overview, use **Auswertungszeitraum** for a 1-, 5-, 15-, 30- or 60-minute
-summary of the selected series. The chart still shows the retained history.
+summary of the selected series. **Diagrammzeitraum** independently selects the most recent 1, 5, 15, 30 or 60 minutes ending at the latest retained capture. The chart, event markers and live CSV use that selection.
 GROVA displays the mean, minimum, maximum, median, standard deviation,
 signed change, change per minute and the number of valid samples. Missing samples stay out of the calculation. Incomplete or
 stale windows show a message instead of a result. See the
