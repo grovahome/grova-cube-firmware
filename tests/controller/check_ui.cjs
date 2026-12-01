@@ -31,6 +31,8 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    if(req.url().endsWith('/api/v1/history'))return route.fulfill({json:{capacity:120,interval_s:30,samples:Array.from({length:historyRestart?0:11},(_,i)=>({uptime_ms:i*30000+(i>=5?6000:0)})),series:[
     {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.humidity_pct',unit:'%',values:Array.from({length:11},(_,i)=>48-i/5)},
+    {kind:'sensor',source:'virtual/000000000000/1',signal:'climate.air_vpd_kpa',unit:'kPa',values:[]},
+    {kind:'sensor',source:'virtual/000000000000/2',signal:'climate.air_vpd_kpa',unit:'kPa',values:[]},
     {kind:'sensor',source:'SHT4x@ch3/0x44',signal:'climate.temperature_c',values:[]},
     {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.temperature_c',unit:'C',values:Array.from({length:11},(_,i)=>historyGap&&i===5?null:22+i/10)}
    ]}});
@@ -260,6 +262,32 @@ const {chromium}=require(args['--playwright']||'playwright');
   await resetCards.click();
   assert.equal(await sourceSelect.inputValue(),'');
   assert.match(await pinnedCard.innerText(),/24,1 °C/);
+  d.virtual_sensors.items=[
+   {id:1,name:'Regal oben',source:'virtual/000000000000/1',signals:[{id:'climate.air_vpd_kpa',unit:'kPa',value:1.2,quality:'OK'}]},
+   {id:2,name:'Regal unten',source:'virtual/000000000000/2',signals:[{id:'climate.air_vpd_kpa',unit:'kPa',value:0.8,quality:'OK'}]}
+  ];
+  await page.evaluate(()=>refresh());
+  const virtualChoice=page.getByRole('checkbox',{name:'Regal unten · Luft-VPD',exact:true});
+  assert(!(await virtualChoice.isChecked()));
+  await virtualChoice.check();
+  const virtualCard=metrics.filter({has:page.getByRole('heading',{name:'Regal unten · Luft-VPD',exact:true})});
+  assert.match(await virtualCard.innerText(),/0,8 kPa/);
+  await virtualCard.getByRole('link',{name:'Verlauf: Regal unten · Luft-VPD'}).click();
+  assert.equal(await page.locator('#trendSeries').inputValue(),'virtual/000000000000/2|climate.air_vpd_kpa');
+  assert.equal(await metrics.getByRole('heading',{name:'Regal oben · Luft-VPD',exact:true}).count(),0);
+  await page.reload();
+  await virtualCard.waitFor();
+  d.virtual_sensors.items[1].signals[0].quality='MISSING';
+  await page.evaluate(()=>refresh());
+  assert.match(await virtualCard.innerText(),/Kein aktueller Messwert/);
+  d.signals=[];
+  await page.reload();
+  await virtualCard.waitFor();
+  await page.locator('#dashboardSettings summary').click();
+  await virtualChoice.uncheck();
+  assert.equal(await metrics.count(),0);
+  assert.match(await page.locator('#signals').innerText(),/Keine Messwertkarte sichtbar/);
+  assert(await page.locator('#dashboardSettings').isVisible());
   if(args['--preview']){const preview=await browser.newPage();preview.on('pageerror',e=>errors.push(e.message));await preview.setContent(fs.readFileSync(args['--preview'],'utf8'));await preview.waitForSelector('#emptyEquipment');assert((await preview.locator('body').innerText()).includes('KEINE HARDWARE'));await preview.locator('select[onchange="previewPreset(this.value)"]').selectOption('example');await preview.waitForFunction(()=>state?.equipment.length===2);await preview.locator('select[onchange="previewPreset(this.value)"]').selectOption('blank');await preview.waitForFunction(()=>state?.equipment.length===0);await preview.close();}
   assert.deepEqual(errors,[]);console.log('Browser acceptance passed: empty boot, fixed ports, profile limits, draft retention, version conflict, lost ACK, write failure, stale status, timeout, removal/reload, map and mobile layout');
  }finally{await browser.close();}

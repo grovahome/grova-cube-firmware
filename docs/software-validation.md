@@ -13,6 +13,18 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Named virtual dashboard cards
+
+Built and installed `founder-dev.20261201.72` via ArduinoOTA.
+Application SHA-256:
+`27baf41bc88ac9479078efe4841979814b2bda506d893019549ac5733ebff0f5`.
+The bench controller reported healthy and paused at equipment revision 14.
+Playwright verified opt-in, reload persistence and a 390 px layout against
+the live page. The browser supplied a named test series using the board's
+actual climate VPD reading. No controller writes occurred. Independent
+named sources, history selection and unavailable measurements were covered
+by the simulated browser regression.
+
 ## Fixed dashboard measurement source
 
 Built and installed `founder-dev.20261130.71` via ArduinoOTA.
