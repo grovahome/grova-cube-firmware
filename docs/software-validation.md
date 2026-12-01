@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder OTA acceptance design review
+
+Reviewed the pinned Arduino `initArduino()` implementation and the Founder
+startup order. Arduino can mark a pending image valid before GROVA setup.
+The documented gate waits for critical local initialization and a safe
+Pause before the first operator-input or control loop. The review also
+identified that the OLED output-test path is available while normally
+paused, so refusal must retain the separate driver inhibit.
+
+Documentation only. No new build, OTA or recovery test.
+
 ## Founder OTA slot and boot state
 
 The Founder host suite checked both slot names, all SDK states, missing

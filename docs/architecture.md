@@ -83,6 +83,32 @@ of key custody, revocation and recovery owners is open. Secure Boot and flash
 encryption qualification require a dedicated board and a tested USB recovery
 procedure before any irreversible configuration change.
 
+## Founder OTA boot acceptance
+
+The pinned Arduino core calls the weak `verifyRollbackLater()` hook during
+`initArduino()`. Its default is false. It then calls the weak `verifyOta()`
+hook for a pending image. That hook defaults to true, so the SDK can mark a
+new image valid before GROVA initializes settings, outputs or local services.
+The SDK state in status describes that bootloader record.
+
+The first application-managed acceptance step uses these gates:
+
+| Startup state | Action |
+| --- | --- |
+| Running slot has no pending boot record | Use the normal boot and schedule recovery path. |
+| Running slot is pending | Start with all outputs inhibited by the existing boot and Rest policies. Suppress saved auto-resume and revoke a previously stored release before calling the acceptance function. A regular paused bench update keeps the existing configuration and Pause. |
+| Critical local initialization completed | Require the existing application, equipment, Pause, clock, fan and WLAN storage checks, the output drivers, and successful boot Pause. Evaluate at the end of `setup()`, before the first control, HTTP, MQTT, serial or OLED input loop. Only then ask the SDK to mark the slot valid. |
+| Critical check or SDK acknowledgement fails | Keep runtime Pause and latch the driver inhibit. Preserve the pending SDK boot state for bench diagnosis, and report the acceptance failure separately. Any controlled retry or reboot requires a known recovery image and measured recovery. |
+
+The application must remain usable offline. Access-point setup, optional
+sensors, a broker, an external time source and remote diagnostics are outside
+this acceptance gate. Explicit release after accepted boot uses the existing
+operator workflow. Separate qualification is required for fallback into the
+previous application, with config readability on both versions, a verified
+local recovery path and no attached loads. Preserve readable configuration
+through the pending boot. Releases requiring irreversible migration need
+their own migration and recovery procedure before rollout.
+
 ## Output authority on the ESP32-S3
 
 | Condition | Authority over the output | What happens on release |
