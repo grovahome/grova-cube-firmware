@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Preview local role selections for a portable profile file in Settings.
+
 - Preview controller sensor sources and assigned devices that match portable profile roles.
 
 - Define and validate the first portable application profile schema with a role-based ventilation example.

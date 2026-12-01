@@ -48,7 +48,9 @@ definitions and dashboard presets remain future extensions.
 
 The [binding preview API](api.md#profile-role-candidates) identifies
 recognized sources and assigned devices that fit each declared role. It
-allows the importer to show available choices before asking for a mapping.
+allows **Anwendungsprofil prüfen** in Settings to show available choices
+and let users try role mappings. These selections remain in the browser.
+The importer and its final validation are still pending.
 
 ## Host validation
 

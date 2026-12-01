@@ -6,6 +6,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[];
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
+ let profileRequests=0,compatibleProfile=false;
  let writeMode='';const backup={format:'grova-core-equipment',version:1,hardware_profile:d.hardware_profile,firmware_version:'test',configuration:{schema:1,revision:17,equipment:[{id:'dev1',profile:'light_switch',name:'Regallicht',output:'OUT12_1',voltage:12,mode:'scheduled',plan:{enabled:true,slots:[{start_minute:480,end_minute:1200,percent:100}]}}],fan_ports:d.fan_ports}};
  d.virtual_sensors={settings_ok:true,backup_restore_available:true,revision:2,capacity:8,items:[]};
  const virtualBackup={format:'grova-virtual-climate',version:1,controller:d.cube_id.slice('grova-core-'.length),
@@ -16,6 +17,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();
+   if(req.url().endsWith('/api/v1/profiles/bindings/preview')){
+    assert.equal(req.method(),'POST');
+    assert.equal(req.postDataJSON().format,'grova-application-profile');
+    profileRequests++;
+    return route.fulfill({json:{equipment_revision:d.equipment_revision,sensor_roles:{
+     air_temperature:{required:true,candidates:[{source:'SHT4x@ch0/0x44',quality:'OK'}]}
+    },device_roles:{exhaust_fan:{required:true,candidates:compatibleProfile?[{slot:5,name:'Abluft'}]:[]}}}});
+   }
    if(req.url().endsWith('/api/v1/virtual-sensors/configuration'))return route.fulfill({json:virtualBackup});
    if(req.url().endsWith('/api/v1/configuration'))return route.fulfill({json:backup});if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
@@ -40,11 +49,25 @@ const {chromium}=require(args['--playwright']||'playwright');
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   await page.locator('#nav-settings').click();const downloadPromise=page.waitForEvent('download');await page.locator('#exportConfiguration').click();const download=await downloadPromise,saved=JSON.parse(fs.readFileSync(await download.path(),'utf8'));assert.equal(saved.format,'grova-core-equipment');assert.equal(packets.length,0);
+  const profilePath='profiles/examples/temperature-ventilation.json';
+  await page.locator('#applicationProfileFile').setInputFiles(profilePath);
+  await page.waitForFunction(()=>el('applicationProfileStatus').textContent.includes('ohne passenden Kandidaten'));
+  assert(await page.locator('#profile-role-exhaust_fan').isDisabled());
+  assert.equal(packets.length,0);
+  compatibleProfile=true;
+  await page.locator('#applicationProfileFile').setInputFiles([]);
+  await page.locator('#applicationProfileFile').setInputFiles(profilePath);
+  await page.waitForFunction(()=>el('applicationProfileStatus').textContent.includes('2 Pflichtrollen warten'));
+  await page.locator('#profile-role-air_temperature').selectOption('SHT4x@ch0/0x44');
+  await page.locator('#profile-role-exhaust_fan').selectOption('5');
+  assert.match(await page.locator('#applicationProfileStatus').innerText(),/Alle Pflichtrollen zugeordnet/);
+  assert.equal(profileRequests,2);
+  assert.equal(packets.length,0);
   const choose=async value=>{await page.locator('#backupFile').setInputFiles({name:'grova-backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});await page.waitForFunction(()=>!el('backupPreview').textContent.startsWith('Sicherung wird geprüft'));};
   await choose({...backup,hardware_profile:'wrong'});assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);assert((await page.locator('#backupPreview').innerText()).includes('Nicht geladen'));assert.equal(packets.length,0);
   await choose({...backup,configuration:{...backup.configuration,equipment:[null]}});assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);assert.equal(packets.length,0);
   await choose(backup);assert((await page.locator('#backupPreview').innerText()).includes('1 Geräte'));await page.locator('#backupDetails summary').click();assert((await page.locator('#backupItems').innerText()).includes('Regallicht'));assert.equal(await page.locator('#restoreConfiguration').isDisabled(),false);
-  d.rest_mode.enabled=false;await page.evaluate(()=>refresh());await page.locator('#restoreConfiguration').click();await idle();assert.equal(packets.length,1);assert.equal(packets[0].cmd,'restore_equipment');assert.equal(packets[0].expected_revision,0);assert.equal(d.rest_mode.enabled,true);assert.equal(d.equipment[0].applied_percent,0);assert((await page.locator('#backupPreview').innerText()).includes('Wiederhergestellt'));assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);
+  d.rest_mode.enabled=false;await page.evaluate(()=>refresh());await page.locator('#restoreConfiguration').click();await idle();assert.equal(packets.length,1);assert.equal(packets[0].cmd,'restore_equipment');assert.equal(packets[0].expected_revision,0);assert.equal(d.rest_mode.enabled,true);assert.equal(d.equipment[0].applied_percent,0);assert((await page.locator('#backupPreview').innerText()).includes('Wiederhergestellt'));assert.match(await page.locator('#applicationProfileStatus').innerText(),/Gerätestand hat sich geändert/);assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);
   await choose(backup);d.equipment_revision++;await page.evaluate(()=>refresh());assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);await page.evaluate(()=>restoreConfiguration());assert.equal(packets.length,1);
   await choose(backup);writeMode='reject';const name=d.equipment[0].name;await page.locator('#restoreConfiguration').click();await idle();assert.equal(d.equipment[0].name,name);assert((await page.locator('#message').innerText()).includes('fehlgeschlagen'));assert.equal(await page.locator('#restoreConfiguration').isDisabled(),false);
   writeMode='drop-ack';await page.locator('#restoreConfiguration').click();await page.waitForFunction(()=>!busy);writeMode='';await page.evaluate(()=>refresh());assert.equal(packets.filter(p=>p.cmd==='restore_equipment').length,3);assert.equal(d.rest_mode.enabled,true);assert.equal(await page.evaluate(()=>pendingEquipment),null);

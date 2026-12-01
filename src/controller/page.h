@@ -229,6 +229,11 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <section id="view-settings" aria-label="Einstellungen" hidden><div class="heading"><h2>System</h2></div><div class="settings stack">
 <section class="card"><h3>WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi">WLAN einrichten oder wechseln →</a></section>
 <section class="card"><h3>Uhrzeit</h3><div id="clock"></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button></section>
+<section class="card"><h3>Anwendungsprofil prüfen</h3>
+<p class="sub">Datei auswählen und Sensoren und Geräte den Profilrollen zuordnen.</p>
+<label>Profildatei<input id="applicationProfileFile" type="file" accept=".json,application/json" onchange="previewApplicationProfile(this.files[0])"></label>
+<p id="applicationProfileStatus" role="status">Noch kein Profil ausgewählt.</p>
+<div id="applicationProfileBindings" hidden></div></section>
 <section class="card"><h3>Geräte und Regeln sichern</h3><p class="sub">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()">Konfiguration herunterladen</button><label>Sicherung auswählen<input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary>Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled>Ausgewählte Sicherung wiederherstellen</button></section>
 <details class="card" id="virtualBackupPanel" hidden>
 <summary>Virtuelle Klimasensoren sichern</summary>
@@ -279,7 +284,7 @@ async function apiRequest(url,options={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  try{const response=await fetch(url,{...options,signal:controller.signal});const data=await response.json();return {response,data};}finally{clearTimeout(timer);}
 }
-function showOffline(){connected=false;
+function showOffline(){connected=false;refreshProfileBindingStatus?.();
  const sensorNotice=el('sensorConnectionNotice');
  sensorNotice.textContent=el('sensorList').childElementCount?
   'Verbindung unterbrochen. Messwerte, Alter und Zuordnungen zeigen den zuletzt empfangenen Stand.':
@@ -1035,7 +1040,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;try{const wa
   loadHistoryTargets(d.cube_id);
   loadDashboardCards(d.cube_id);
  }
- state=d;connected=true;el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
+ state=d;connected=true;refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
  el('connection').textContent=d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Board bereit':'Board prüfen';el('rest').textContent=d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';el('lockState').textContent=d.rest_mode.enabled?'Ausgänge pausiert':'Ausgänge freigegeben';el('operationState').dataset.paused=String(d.rest_mode.enabled);el('lockHelp').textContent=d.rest_mode.enabled?'Betrieb pausiert. Einstellungen bleiben gespeichert; zum Fortsetzen freigeben.':d.equipment.some(e=>e.plan?.enabled||e.mode==='automatic')?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':d.fan_ports?.some(f=>f.enabled&&(f.plan?.enabled||f.mode==='automatic'))?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':'Manuelle Bedienung freigegeben.';
  renderNextAction(d);renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
@@ -2203,6 +2208,84 @@ function downloadDiagnostics(){
  downloadJson(snapshot,'grova-diagnose.json');
 }
 async function downloadConfiguration(){if(!connected||busy)return;try{const {response:r,data:b}=await apiRequest('/api/v1/configuration',{cache:'no-store'});if(!r.ok||b.format!=='grova-core-equipment')throw Error(b.message||'Sicherung nicht verfügbar.');downloadJson(b,'grova-geraete-regeln.json');el('message').textContent='Konfiguration heruntergeladen. Auf dem Core wurde nichts gespeichert.';}catch(e){el('message').textContent=e.message;}}
+let profilePreviewGeneration=0,refreshProfileBindingStatus=null;
+async function previewApplicationProfile(file){
+ const generation=++profilePreviewGeneration,status=el('applicationProfileStatus'),bindings=el('applicationProfileBindings');
+ refreshProfileBindingStatus=null;
+ bindings.replaceChildren();
+ bindings.hidden=true;
+ if(!file){status.textContent='Noch kein Profil ausgewählt.';return;}
+ if(!connected){status.textContent='Verbinde dich mit dem Core, um Rollen zu prüfen.';return;}
+ status.textContent='Profilrollen werden geprüft …';
+ try{
+  if(file.size>12288)throw Error('Profildatei ist zu groß (maximal 12 KiB).');
+  const raw=await file.text();
+  if(generation!==profilePreviewGeneration)return;
+  const profile=JSON.parse(raw);
+  if(profile?.format!=='grova-application-profile'||profile.schema_version!==1){
+   throw Error('Wähle eine portable GROVA-Profildatei mit Schema 1.');
+  }
+  const controller=state.cube_id;
+  const {response,data}=await apiRequest('/api/v1/profiles/bindings/preview',{
+   method:'POST',headers:{'Content-Type':'application/json'},body:raw
+  });
+  if(generation!==profilePreviewGeneration)return;
+  if(!response.ok)throw Error(data.message||'Rollen konnten nicht geprüft werden.');
+  if(!connected||controller!==state?.cube_id||data.equipment_revision!==state.equipment_revision){
+   throw Error('Der Gerätestand hat sich geändert. Wähle die Datei erneut.');
+  }
+  renderProfileBindings(bindings,status,profile,data,controller);
+ }catch(e){
+  if(generation===profilePreviewGeneration)status.textContent='Profil nicht geladen. '+e.message;
+ }
+}
+function renderProfileBindings(parent,status,profile,report,controller){
+ const title=document.createElement('h4'),description=document.createElement('p');
+ title.textContent=typeof profile.name==='string'?profile.name:'Anwendungsprofil';
+ description.textContent=typeof profile.description==='string'?profile.description:'';
+ description.className='sub';
+ parent.append(title,description);
+ const selections=[];
+ const groups=[
+  ['Sensorrollen',report.sensor_roles,profile.sensor_roles,true],
+  ['Geräterollen',report.device_roles,profile.device_roles,false]
+ ];
+ for(const [heading,roles,declared,isSensor] of groups){
+  const section=document.createElement('fieldset'),legend=document.createElement('legend');
+  legend.textContent=heading;
+  section.append(legend);
+  parent.append(section);
+  for(const [id,role] of Object.entries(roles||{})){
+   const label=declared?.[id]?.label||id;
+   const options=role.candidates.map(candidate=>isSensor
+    ?[candidate.source,displaySignalSource(candidate.source)+' · '+(candidate.quality==='OK'?'Aktuell':diagnosticLabels[candidate.quality]||candidate.quality)]
+    :[String(candidate.slot),candidate.name]);
+   const select=selectField(section,'profile-role-'+id,label+' · '+(role.required?'Pflicht':'Optional'),
+    [['',options.length?'Auswählen':'Keine passenden Kandidaten'],...options],'');
+   select.disabled=!options.length;
+   select.onchange=summarize;
+   selections.push({select,required:role.required,isSensor,hasCandidates:options.length>0});
+  }
+ }
+ function summarize(){
+  if(!connected||state?.cube_id!==controller||state.equipment_revision!==report.equipment_revision){
+   for(const item of selections)item.select.disabled=true;
+   status.textContent='Der Gerätestand hat sich geändert. Wähle die Datei erneut.';
+   return;
+  }
+  for(const item of selections)item.select.disabled=!item.hasCandidates;
+  const missing=selections.filter(item=>item.required&&item.select.disabled).length;
+  const open=selections.filter(item=>item.required&&!item.select.disabled&&!item.select.value).length;
+  const devices=selections.filter(item=>!item.isSensor&&item.select.value).map(item=>item.select.value);
+  if(missing)status.textContent=missing+' Pflichtrollen ohne passenden Kandidaten.';
+  else if(open)status.textContent=open+' Pflichtrollen warten auf Zuordnung.';
+  else if(new Set(devices).size!==devices.length)status.textContent='Ein Gerät kann nur einer Profilrolle zugeordnet werden.';
+  else status.textContent='Alle Pflichtrollen zugeordnet. Die Auswahl dient der Vorschau.';
+ }
+ parent.hidden=false;
+ refreshProfileBindingStatus=summarize;
+ summarize();
+}
 async function previewConfiguration(file){const generation=++backupLoadSerial;el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;backupRevision=-1;gateControls();if(!file){el('backupPreview').textContent='Noch keine Sicherung ausgewählt.';return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||![1,2,3,4,5].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');backupDraft=b;backupRevision=state.equipment_revision;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name,(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name,'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;backupRevision=-1;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
 async function restoreConfiguration(){if(!backupDraft||!connected||busy||pendingEquipment)return;if(backupRevision!==state.equipment_revision){el('message').textContent='Belegung wurde geändert. Sicherung erneut auswählen.';return;}pendingEquipment={expected:backupRevision,uncertain:false};const saved=await send({cmd:'restore_equipment',expected_revision:backupRevision,backup:backupDraft});if(saved){backupDraft=null;el('backupFile').value='';el('backupPreview').textContent='Wiederhergestellt. Betrieb bleibt pausiert; Zuordnungen prüfen und bei Bedarf fortsetzen.';}else if(lastCommandUncertain){pendingEquipment.uncertain=true;}else{pendingEquipment=null;await refresh();}gateControls();}
 function seriesLabel(s){if(s.kind==='sensor')return (signalNames[s.signal]||s.signal)+' · '+displaySignalSource(s.source);const port=state?.output_capabilities?.find(c=>c.id===s.source);return (port?portLabel(port):s.source==='FAN1'?'PWM-Lüfter 1':s.source==='FAN2'?'PWM-Lüfter 2':s.source)+' · Ansteuerung';}
