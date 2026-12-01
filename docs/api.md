@@ -65,6 +65,9 @@ than twice the capture interval. A missing series or sample remains missing,
 with the normal rule fallback. Replay approximates the behavior at capture
 times. It does not resolve transitions between captures, enforce actuator
 interlocks, or simulate actual pump runs.
+In the wizard review, select a **Verlauf** period under **Messwerte für
+die Simulation**. The result shows capture coverage and demand and allows
+inspection of each capture, including missing inputs and the winning rule.
 
 ### Event snapshot
 

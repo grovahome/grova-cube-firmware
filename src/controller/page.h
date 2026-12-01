@@ -1579,6 +1579,11 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
  result.className='sub';
  result.setAttribute('role','status');
  const inputs=new Map();
+ const replay=document.createElement('div');
+ const mode=configuration?selectField(parent,'draftReplayMinutes','Messwerte für die Simulation',[
+  ['0','Aktuell oder Testwerte'],['5','Verlauf · 5 Minuten'],['15','Verlauf · 15 Minuten'],
+  ['30','Verlauf · 30 Minuten'],['60','Verlauf · 60 Minuten']
+ ],'0'):null;
  const rules=device.automation?.rules||[];
  if(configuration&&rules.length){
   const details=document.createElement('details'),summary=document.createElement('summary'),hint=document.createElement('p');
@@ -1596,14 +1601,25 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
    inputs.set(key,input);
   }
   parent.append(details);
+  mode.onchange=()=>{
+   details.hidden=Number(mode.value)>0;
+   result.textContent='';
+   replay.replaceChildren();
+  };
  }
  const run=button(parent,configuration?'Entwurf simulieren':'Gespeicherte Regeln simulieren',async()=>{
   const before=state;
-  const testReadings=rules.map(rule=>inputs.get(rule.source+'|'+rule.signal));
-  if(testReadings.some(input=>input&&!input.reportValidity()))return;
-  const values=testReadings.map(input=>input?.value?input.valueAsNumber:null);
-  const draft={slot,configuration};
-  if(values.some(value=>value!==null))draft.test_readings=values;
+  const minutes=Number(mode?.value)||0,draft={slot,configuration};
+  if(minutes){
+   draft.replay_minutes=minutes;
+  }else{
+   const testReadings=rules.map(rule=>inputs.get(rule.source+'|'+rule.signal));
+   if(testReadings.some(input=>input&&!input.reportValidity()))return;
+   const values=testReadings.map(input=>input?.value?input.valueAsNumber:null);
+   if(values.some(value=>value!==null))draft.test_readings=values;
+  }
+  replay.replaceChildren();
+  if(mode)mode.disabled=true;
   run.disabled=true;
   for(const input of inputs.values())input.disabled=true;
   result.textContent='Vorschau wird berechnet …';
@@ -1616,7 +1632,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
     result.textContent='Entwurf konnte nicht simuliert werden. '+data.message;
     return;
    }
-   if(!response.ok||data.simulation!==true||data.slot!==slot||!Number.isFinite(data.automation_status?.demand_percent)){
+   if(!response.ok||data.simulation!==true||data.slot!==slot){
     throw Error('Preview unavailable');
    }
    if(state?.cube_id!==before?.cube_id||state?.uptime_s<before?.uptime_s||
@@ -1624,7 +1640,14 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
     result.textContent='Gerätestand hat sich geändert. Starte die Vorschau erneut.';
     return;
    }
+   if(minutes){
+    const report=data.history_replay;
+    if(report?.minutes!==minutes||!Array.isArray(report.frames))throw Error('Replay unavailable');
+    result.textContent=renderAutomationReplay(replay,report,profile);
+    return;
+   }
    const status=data.automation_status;
+   if(!Number.isFinite(status?.demand_percent))throw Error('Preview unavailable');
    const winner=Number.isInteger(status.winning_rule)&&status.winning_rule>=0?' · Priorität '+(status.winning_rule+1):'';
    const pending=(status.rules||[]).flatMap((rule,index)=>Number.isFinite(rule.pending_ms)&&rule.pending_ms>0
     ?['Regel '+(index+1)+' wartet noch '+measure(rule.pending_ms/1000,'s')]
@@ -1640,9 +1663,35 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   }finally{
    run.disabled=false;
    for(const input of inputs.values())input.disabled=false;
+   if(mode)mode.disabled=false;
   }
  });
  parent.append(result);
+ if(configuration)parent.append(replay);
+}
+function renderAutomationReplay(container,report,profile){
+ const frames=report.frames;
+ if(!frames.length)return 'Im gewählten Zeitraum sind keine Messpunkte gespeichert.';
+ const missing=frames.filter(frame=>frame.missing_mask).length;
+ const calls=frames.filter(frame=>frame.demand_percent>0).length;
+ const details=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ol');
+ summary.textContent='Ergebnisse pro Messpunkt';
+ for(const frame of frames){
+  const row=document.createElement('li');
+  const time=frame.epoch_s?new Date(frame.epoch_s*1000).toLocaleTimeString('de-DE',{
+   timeZone:state?.schedule_timezone||'Europe/Berlin'
+  }):measure(frame.uptime_ms/1000,'s')+' seit Start';
+  const reason=frame.missing_mask?' · Messwerte fehlen, Ersatzverhalten':
+   frame.winning_rule>=0?' · Regel '+(frame.winning_rule+1):'';
+  const demand=profile?.timed?(frame.demand_percent>0?'Impuls angefordert':'Kein Impuls angefordert'):
+   demandText(frame.demand_percent,null,profile);
+  row.textContent=time+' · '+demand+reason;
+  list.append(row);
+ }
+ details.append(summary,list);
+ container.append(details);
+ return frames.length+' Messpunkte · '+calls+' mit Anforderung · '+missing+
+  ' mit fehlenden Eingängen. Simulation im '+report.interval_s+'-Sekunden-Raster.';
 }
 function diagnosticShell(parent,id){const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');details.id='diagnosis_'+id;summary.textContent='Regeldiagnose';content.id='diagnosisContent_'+id;details.append(summary,content);parent.append(details);}
 function renderDiagnostics(e,id,p,applied){const content=el('diagnosisContent_'+id);if(!content)return;content.replaceChildren();const status=e.automation_status||{},block=status.execution_block||'NONE',headline=document.createElement('p');headline.className='notice';headline.textContent=(block!=='NONE'?(diagnosticLabels[block]||block):'Aktuelle Regelentscheidung')+' · Ansteuerung: '+demandText(applied,e,p);content.append(headline);
