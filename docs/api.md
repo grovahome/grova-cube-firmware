@@ -24,6 +24,18 @@ See [architecture](architecture.md#api-and-mqtt), [command freshness](command-sa
 [automation](automation.md) and [history and backup](history-backup.md) for the
 current command and data contracts.
 
+### Automation demand preview
+
+`GET /api/v1/automation/preview?slot=5` evaluates the saved automatic
+rules against current cached readings using a copy of the rule state.
+Slots 0–4 represent equipment entries and 5–6 native fans. The response
+includes the slot, equipment revision, timed-device flag and standard
+rule diagnostics. It omits the execution block because the preview
+calculates demand without checking operational interlocks or applying it.
+The request does not update outputs, live rule state, or persistence.
+Invalid slots return 400, the setup network returns 403, and slots without
+automatic equipment return 404. The response is not cached.
+
 ### Event snapshot
 
 `GET /api/v1/events` returns `event_log` with the same fields and

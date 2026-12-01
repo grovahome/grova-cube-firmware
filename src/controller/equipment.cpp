@@ -1081,6 +1081,36 @@ bool localDevice(unsigned index, LocalDevice& out) {
   return true;
 }
 
+int previewAutomation(unsigned slot, String& output) {
+  LocalDevice device{};
+  if (!localDevice(slot, device) || device.mode != LocalMode::Sensor) {
+    output = "{\"message\":\"No automatic device in this slot\"}";
+    return 404;
+  }
+  const bool fan = slot >= Count;
+  const unsigned index = fan ? slot - Count : slot;
+  const auto& config = fan ? fanPorts[index].automation : devices[index].automation;
+  auto simulationState = fan ? fanAutomationState[index] : deviceAutomationState[index];
+  const auto decision = founderAutomation::evaluate(config, simulationState, millis(),
+                                                    device.variable, founderAutomation::read);
+  JsonDocument document;
+  auto row = document.to<JsonObject>();
+  document["slot"] = slot;
+  document["simulation"] = true;
+  document["equipment_revision"] = revision;
+  document["timed"] = device.timed;
+  founderAutomation::appendDecision(row, decision, config);
+  // This is a demand preview. Operational interlocks are not evaluated.
+  document["automation_status"].as<JsonObject>().remove("execution_block");
+  output = "";
+  const auto written = serializeJson(document, output);
+  if (document.overflowed() || !written || written != measureJson(document)) {
+    output = "{\"message\":\"Automation preview unavailable\"}";
+    return 503;
+  }
+  return 200;
+}
+
 bool setLocalLevel(unsigned index, unsigned percent) {
   LocalDevice device{};
   if (!manualAllowed() || !localDevice(index, device) || device.timed ||

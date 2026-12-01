@@ -1741,6 +1741,15 @@ int main(int argc, char** argv) {
     assert(diagnostic["fan_ports"][0]["automation_status"]["execution_block"].as<std::string>() ==
            "NONE");
     assert(founderOutputs::applied(3) == 50);
+    String preview;
+    assert(founderEquipment::previewAutomation(5, preview) == 200);
+    JsonDocument simulated;
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["simulation"].as<bool>() && simulated["slot"].as<unsigned>() == 5);
+    assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 50);
+    assert(simulated["automation_status"]["execution_block"].isNull());
+    assert(founderEquipment::previewAutomation(6, preview) == 404);
+    assert(founderOutputs::applied(3) == 50);
     if (loading) {
       assert(founderOutputs::applied(1) == 0);
       return 0;

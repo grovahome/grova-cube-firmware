@@ -97,6 +97,21 @@ void begin() {
       server.send(503, "application/json", "{\"message\":\"Signal snapshot unavailable\"}");
     }
   });
+  server.on("/api/v1/automation/preview", HTTP_GET, []() {
+    server.sendHeader("Cache-Control", "no-store");
+    if (wifiWeb_setupRequest(server)) {
+      server.send(403, "application/json", "{\"message\":\"Setup network\"}");
+      return;
+    }
+    const auto slot = server.arg("slot");
+    if (slot.length() != 1 || slot[0] < '0' || unsigned(slot[0] - '0') >= founderEquipment::LocalDeviceCount) {
+      server.send(400, "application/json", "{\"message\":\"Invalid equipment slot\"}");
+      return;
+    }
+    String output;
+    const int code = founderEquipment::previewAutomation(unsigned(slot[0] - '0'), output);
+    server.send(code, "application/json", output);
+  });
   server.on("/api/v1/status", HTTP_GET, status);
   server.on("/api/status", HTTP_GET, status);
   server.on("/api/v1/control", HTTP_POST, []() {
