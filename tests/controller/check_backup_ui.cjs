@@ -15,6 +15,12 @@ const {chromium}=require(args['--playwright']||'playwright');
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
+  await page.addInitScript(()=>{
+   const schedule=window.setInterval.bind(window);
+   // Observe explicit status refreshes without a background poll racing the save response.
+   window.setInterval=(callback,delay,...args)=>callback.name==='refresh'
+    ?schedule(()=>{if(!window.suppressStatusPoll)callback();},delay,...args):schedule(callback,delay,...args);
+  });
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();
    if(req.url().endsWith('/api/v1/profiles/bindings/preview')){
@@ -60,6 +66,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      if(p.pause_before_save){
       assert.equal(p.start_plans,false);
       d.rest_mode.enabled=true;
+      if(writeMode==='reject')return route.fulfill({status:400,json:{ok:false,message:'Profil konnte nicht gespeichert werden.'}});
      }
      d.equipment=p.equipment.map(e=>({...e,max_runtime_ms:e.max_runtime_ms||0,startup_remaining_ms:0,remaining_ms:0,requested_percent:0,applied_percent:0,reason:e.plan.enabled?'SCHEDULE':'REST'}));
      d.fan_ports=p.fan_ports;d.equipment_revision++;if(p.start_plans)d.rest_mode.enabled=false;
@@ -205,14 +212,30 @@ const {chromium}=require(args['--playwright']||'playwright');
   }
   await selectProfile();
   await reviewProfile();
+  const importBackupName='grova-geraete-vor-profilimport.json';
+  await page.evaluate(()=>{window.suppressStatusPoll=true;});
+  await idle();
+  writeMode='reject';
+  const [beforeRejectedImport]=await Promise.all([page.waitForEvent('download'),applyProfile.click()]);
+  assert.equal(beforeRejectedImport.suggestedFilename(),importBackupName);
+  await page.locator('#applicationProfileBindings').getByText('Profil konnte nicht gespeichert werden.',{exact:true}).waitFor();
+  await idle();
+  assert.equal(packets.length,beforeApply+1);
+  assert.equal(packets.at(-1).cmd,'configure_equipment');
+  assert.equal(d.equipment_revision,revision);
+  assert.equal(await page.locator('#operationState').getAttribute('data-paused'),'true');
+  assert.equal(await applyProfile.count(),0);
+  await page.evaluate(()=>{window.suppressStatusPoll=false;});
+  writeMode='';
+  await reviewProfile();
   const [beforeProfileImport]=await Promise.all([page.waitForEvent('download'),applyProfile.click()]);
-  assert.equal(beforeProfileImport.suggestedFilename(),'grova-geraete-vor-profilimport.json');
-  assert.deepEqual(importDownloads,['grova-geraete-vor-profilimport.json']);
+  assert.equal(beforeProfileImport.suggestedFilename(),importBackupName);
+  assert.deepEqual(importDownloads,[importBackupName,importBackupName]);
   const preImportBackup=JSON.parse(fs.readFileSync(await beforeProfileImport.path(),'utf8'));
   assert.equal(preImportBackup.configuration.revision,revision);
   await page.waitForFunction(()=>el('applicationProfileStatus').textContent.startsWith('Profil übernommen.'));
   await idle();
-  assert.equal(packets.length,beforeApply+1);
+  assert.equal(packets.length,beforeApply+2);
   assert.equal(packets.at(-1).cmd,'configure_equipment');
   assert.equal(packets.at(-1).pause_before_save,true);
   assert.equal(d.fan_ports[0].automation.rules[0].target,26);

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Refresh the controller's Pause status after it rejects a portable profile save.
+
 - Show the Founder controller's WLAN signal strength in status and diagnostics when available.
 
 - Abort bench recordings when any of the five auxiliary outputs or two PWM fans fails to report zero duty.

@@ -2342,7 +2342,11 @@ function renderProfileBindings(parent,status,profile,report,controller){
      downloadJson(backup,'grova-geraete-vor-profilimport.json');
      const saved=await send({...checked.data.configuration,cmd:'configure_equipment',
       expected_revision:report.equipment_revision,start_plans:false,pause_before_save:true});
-     if(!saved)throw Error(el('message').textContent);
+     if(!saved){
+      const message=el('message').textContent;
+      if(!lastCommandUncertain)await refresh();
+      throw Error(message);
+     }
      if(validate.isConnected){
       refreshProfileBindingStatus=null;
       parent.replaceChildren();

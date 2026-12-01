@@ -1,5 +1,18 @@
 # Software validation
 
+## Confirmed profile save rejection
+
+The browser fixture rejected a paused profile write after setting Pause
+and kept the equipment revision unchanged. With background polling held,
+the old UI continued to show a running controller. Settings now requests
+status after the confirmed rejection and displays the reported Pause state
+and the save error. The backup was downloaded, exactly one save command was
+sent, and the apply action required a new review. A reviewed retry succeeded.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,379,373
+bytes of flash). Founder host tests, embedded JavaScript syntax and all ten
+mocked browser suites passed. No OTA or electrical measurements.
+
 ## WLAN signal strength diagnostics
 
 The Founder Wi-Fi host case covered a station with IP and a -62 dBm

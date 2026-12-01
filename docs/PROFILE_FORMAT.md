@@ -100,6 +100,8 @@ Replacing or clearing the file while the backup request is pending cancels
 that import. A replacement file requires a new review before it can be applied.
 If the controller saves Pause and the subsequent configuration write
 fails, the original configuration is retained and operation stays paused.
+After a confirmed save rejection, Settings requests fresh controller status
+and displays the rejection. Another attempt requires a new review.
 The downloaded equipment backup is available for a paused restore.
 
 ## Host validation
