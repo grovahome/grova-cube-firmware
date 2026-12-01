@@ -63,6 +63,28 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["psram_low_water_min_bytes"], 0)
         self.assertEqual(summary["largest_free_psram_block_min_bytes"], 0)
 
+    def test_preserves_heap_and_loop_stack_low_water_marks(self):
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100, "free_heap": 1000,
+             "minimum_free_heap": 900, "minimum_free_loop_stack": 800},
+            {**PAUSED_STATUS, "uptime_s": 101, "free_heap": 1100},
+            {**PAUSED_STATUS, "uptime_s": 102, "free_heap": 1200,
+             "minimum_free_heap": 700, "minimum_free_loop_stack": 0},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "memory.jsonl"
+            result, requests, rows = self.record_statuses(path, statuses)
+            self.assertEqual(result, 0)
+            self.assertEqual(requests, 3)
+            self.assertEqual([row["minimum_free_loop_stack"] for row in rows
+                              if row["type"] == "sample"], [800, None, 0])
+            summary = record_soak.summarize(path)
+
+        self.assertTrue(summary["status_checks_passed"])
+        self.assertEqual(summary["free_heap_min_bytes"], 1000)
+        self.assertEqual(summary["heap_low_water_min_bytes"], 700)
+        self.assertEqual(summary["loop_stack_low_water_min_bytes"], 0)
+
     def test_summarizes_existing_logs_without_psram_fields(self):
         rows = [
             {"type": "start", "firmware": "prior-build", "duration_s": 1, "interval_s": 1},
@@ -77,6 +99,8 @@ class RecordSoakTest(unittest.TestCase):
         self.assertTrue(summary["status_checks_passed"])
         self.assertIsNone(summary["equipment_revision"])
         self.assertEqual(summary["free_heap_min_bytes"], 12345)
+        self.assertIsNone(summary["heap_low_water_min_bytes"])
+        self.assertIsNone(summary["loop_stack_low_water_min_bytes"])
         for key in ("free_psram_first_bytes", "free_psram_last_bytes", "free_psram_min_bytes",
                     "psram_low_water_min_bytes", "largest_free_psram_block_min_bytes"):
             self.assertIsNone(summary[key])

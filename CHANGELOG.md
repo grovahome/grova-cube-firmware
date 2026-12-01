@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Include the internal-heap and main-loop stack low-water marks in bench reports.
+
 - Show the Founder main loop's minimum free stack in status and diagnostics.
 
 - Abort bench recordings if the equipment revision changes or becomes unavailable.

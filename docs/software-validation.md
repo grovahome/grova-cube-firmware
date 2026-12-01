@@ -1,5 +1,16 @@
 # Software validation
 
+## Heap and stack low-water marks in bench reports
+
+The offline recorder logged a loop stack low-water mark, a missing value
+and zero from three simulated samples. Its report retained the zero-byte
+minimum and used the controller's reported internal-heap low-water mark
+independently of the lowest sampled free heap. Older logs with neither
+low-water field produced null values for the new report fields.
+
+All six offline recorder tests passed on Python 3.11 and 3.14. No firmware
+change, OTA or hardware measurements.
+
 ## Founder loop stack diagnostics
 
 The Founder host status fixture reported 4,096 bytes and then zero for the
@@ -363,7 +374,9 @@ Run `python tools/record_soak.py http://<controller> --version <firmware> --outp
 against a paused bench controller. Defaults are 24 hours and one status
 request per minute. The JSON Lines log records completed duration, API
 failures, uptime discontinuities, heap, PSRAM when available, loop timing
-and valid sensor count. The report includes the first, last and minimum
+and valid sensor count. It also retains the controller's internal-heap
+and loop-stack low-water marks, reported as `heap_low_water_min_bytes`
+and `loop_stack_low_water_min_bytes`. The report includes the first, last and minimum
 sampled free PSRAM and the minima for the PSRAM low-water mark and largest
 free block. A `null` aggregate means the log contains no value for it.
 A controller identity/version change or a released Pause aborts the run.

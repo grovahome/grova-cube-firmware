@@ -23,6 +23,8 @@ def summarize(path):
         return [row[key] for row in samples if isinstance(row.get(key), (int, float))]
 
     heaps = numeric_values("free_heap")
+    heap_low_water = numeric_values("minimum_free_heap")
+    loop_stack_low_water = numeric_values("minimum_free_loop_stack")
     blocks = numeric_values("largest_free_heap_block")
     psram = numeric_values("free_psram")
     psram_low_water = numeric_values("minimum_free_psram")
@@ -61,6 +63,8 @@ def summarize(path):
         "free_heap_first_bytes": heaps[0] if heaps else None,
         "free_heap_last_bytes": heaps[-1] if heaps else None,
         "free_heap_min_bytes": min(heaps, default=None),
+        "heap_low_water_min_bytes": min(heap_low_water, default=None),
+        "loop_stack_low_water_min_bytes": min(loop_stack_low_water, default=None),
         "largest_free_block_min_bytes": min(blocks, default=None),
         "free_psram_first_bytes": psram[0] if psram else None,
         "free_psram_last_bytes": psram[-1] if psram else None,
@@ -164,6 +168,7 @@ def main():
                        healthy=status["healthy"], warning=status["warning"],
                        reset_reason=status.get("reset_reason"), free_heap=status.get("free_heap"),
                        minimum_free_heap=status.get("minimum_free_heap"),
+                       minimum_free_loop_stack=status.get("minimum_free_loop_stack"),
                        largest_free_heap_block=status.get("largest_free_heap_block"),
                        free_psram=status.get("free_psram"),
                        minimum_free_psram=status.get("minimum_free_psram"),
