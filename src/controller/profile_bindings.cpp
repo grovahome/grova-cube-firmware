@@ -19,6 +19,10 @@ constexpr const char* Quantities[] = {
     "climate.temperature_c", "climate.humidity_pct", "climate.co2_ppm", "climate.pressure_hpa",
     "light.lux", "climate.air_vpd_kpa", "climate.dew_point_c", "climate.absolute_humidity_g_m3"};
 
+bool jsonWhitespace(char byte) {
+  return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n';
+}
+
 class ProfileRequestReader {
  public:
   explicit ProfileRequestReader(const String& body)
@@ -26,16 +30,22 @@ class ProfileRequestReader {
 
   int read() {
     if (current_ == end_) return -1;
-    const char byte = *current_++;
-    if (quote_) {
+    const char byte = *current_;
+    if (inString_) {
       if (escaped_) escaped_ = false;
       else if (byte == '\\') escaped_ = true;
-      else if (byte == quote_) quote_ = 0;
-    } else if (byte == '"' || byte == '\'') {
-      quote_ = byte;
-    } else if (byte == ':') {
-      ++memberCount_;
+      else if (byte == '"') {
+        inString_ = false;
+        afterString_ = true;
+      }
+    } else if (!jsonWhitespace(byte)) {
+      // Keep invalid bytes unread so the trailing-byte check also rejects them.
+      if (byte == '\'' || (byte == ':' && !afterString_)) return -1;
+      if (byte == ':') ++memberCount_;
+      afterString_ = false;
+      inString_ = byte == '"';
     }
+    ++current_;
     return static_cast<uint8_t>(byte);
   }
 
@@ -43,7 +53,7 @@ class ProfileRequestReader {
 
   bool onlyWhitespaceRemains() const {
     for (const char* byte = current_; byte != end_; ++byte) {
-      if (*byte != ' ' && *byte != '\t' && *byte != '\r' && *byte != '\n') return false;
+      if (!jsonWhitespace(*byte)) return false;
     }
     return true;
   }
@@ -52,7 +62,8 @@ class ProfileRequestReader {
   const char* current_;
   const char* end_;
   size_t memberCount_ = 0;
-  char quote_ = 0;
+  bool inString_ = false;
+  bool afterString_ = false;
   bool escaped_ = false;
 };
 

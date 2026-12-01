@@ -156,9 +156,9 @@ exists, the editor guards ordering and identity of referenced rules. The review 
 
 `POST /api/v1/profiles/bindings/preview` accepts a portable
 `grova-application-profile` JSON document of up to 12 KiB and five nested
-object or array levels. Both previews accept only JSON whitespace after
-the closing brace of the request and reject duplicate keys throughout the
-request. The binding preview validates
+object or array levels. Both previews require double-quoted keys and string
+values, accept only JSON whitespace after the closing brace, and reject
+duplicate keys throughout the request. The binding preview validates
 the allowed top-level fields, automation object shape, role declarations,
 schema 1 profile ID and version, and the required
 profile text fields. It checks the shape of the optional firmware

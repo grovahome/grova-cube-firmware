@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Require double-quoted object keys and string values in portable profile previews.
+
 - Reject duplicate JSON fields in portable profile previews.
 
 - Reject extra data after the JSON object sent to either profile preview.

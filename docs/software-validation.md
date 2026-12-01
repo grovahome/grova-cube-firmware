@@ -1,5 +1,19 @@
 # Software validation
 
+## JSON quoting in profile previews
+
+The new Founder host case reproduced acceptance of a single-quoted key
+before the change. Both preview endpoints now return 400 for single-quoted
+keys, unquoted keys and single-quoted string values. The import wrapper
+also rejects an unquoted key. Standard whitespace before the key separator
+and double-quoted text with an apostrophe, escaped quotes, colons and
+backslashes still pass. Rejected profile requests produce no import draft.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,377,205
+bytes of flash). Founder host tests, the example profile validator, five
+profile format tests, embedded JavaScript syntax and ten browser suites
+passed. No OTA.
+
 ## Canceling profile import during backup
 
 The browser suite held the equipment backup response while the user either

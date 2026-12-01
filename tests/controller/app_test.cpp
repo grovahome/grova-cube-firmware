@@ -2129,7 +2129,33 @@ int main(int argc, char** argv) {
     assert(profilePosition != std::string::npos);
     nestedDuplicate.replace(profilePosition, encodedProfile.length(), duplicateRule);
     assert(founderProfile::previewImport(nestedDuplicate.c_str(), preview) == 400);
-    portable["description"] = "Keep \"notes: one\" in the path C:\\profiles.";
+    for (const auto& [token, replacement] : std::initializer_list<std::pair<std::string, const char*>>{
+             {"\"id\"", "'id'"}, {"\"id\"", "id "}, {"\"test-fan\"", "'test-fan'"}}) {
+      std::string nonJsonProfile = encodedProfile.c_str();
+      const auto position = nonJsonProfile.find(token);
+      assert(position != std::string::npos);
+      nonJsonProfile.replace(position, token.size(), replacement);
+      auto nonJsonImport = importBody;
+      nonJsonImport.replace(profilePosition, encodedProfile.length(), nonJsonProfile);
+      assert(founderProfile::previewBindings(nonJsonProfile.c_str(), bindings) == 400);
+      assert(founderProfile::previewImport(nonJsonImport.c_str(), preview) == 400);
+      assert(!deserializeJson(simulated, preview.c_str()));
+      assert(simulated["configuration"].isUnbound());
+    }
+    auto nonJsonWrapper = importBody;
+    const auto wrapperKey = nonJsonWrapper.find("\"device_bindings\"");
+    assert(wrapperKey != std::string::npos);
+    nonJsonWrapper.replace(wrapperKey, sizeof("\"device_bindings\"") - 1, "device_bindings");
+    assert(founderProfile::previewImport(nonJsonWrapper.c_str(), preview) == 400);
+    std::string spacedKeyProfile = encodedProfile.c_str();
+    const auto idSeparator = spacedKeyProfile.find("\"id\":");
+    assert(idSeparator != std::string::npos);
+    spacedKeyProfile.insert(idSeparator + sizeof("\"id\"") - 1, " \t\r\n");
+    auto spacedKeyImport = importBody;
+    spacedKeyImport.replace(profilePosition, encodedProfile.length(), spacedKeyProfile);
+    assert(founderProfile::previewBindings(spacedKeyProfile.c_str(), bindings) == 200);
+    assert(founderProfile::previewImport(spacedKeyImport.c_str(), preview) == 200);
+    portable["description"] = "Keep \"fan's notes: one\" in the path C:\\profiles.";
     checkProfilePreviews(200);
     portable["description"] = "Test ventilation rule.";
     std::string sizedProfile = encodedProfile.c_str();
