@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Require the current equipment revision for a save that also sets Pause.
+
 - Mark a bench run unsuccessful whenever the reported controller uptime decreases.
 
 - Expose the running firmware's ELF fingerprint and detect a change during bench recordings.

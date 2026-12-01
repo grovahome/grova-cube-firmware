@@ -518,6 +518,9 @@ bool command(const String& body, String& response, bool remote) {
       if (j["start_plans"] | false) {
         return result(response, false, "A paused save cannot start plans");
       }
+      if (!j["expected_revision"].is<uint32_t>()) {
+        return result(response, false, "A paused save requires the current equipment revision");
+      }
       if (!founderEquipment::configure(j.as<JsonObjectConst>(), message, true)) {
         return result(response, false, message.c_str());
       }

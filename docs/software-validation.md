@@ -1,5 +1,18 @@
 # Software validation
 
+## Revision guard for paused saves
+
+The Founder host test reproduced a successful pause-and-save command
+without a revision. The dispatcher now rejects missing, null, boolean
+and stale revisions before pausing or writing equipment. The host scenario
+kept the simulated fan at 37%, with unchanged Pause, equipment revision
+and stored bytes. A valid revision still exercised the storage-failure
+and successful-save paths.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,380,793
+bytes of flash). Founder host tests and the mocked backup and profile import
+browser suite passed. No OTA or physical output measurements.
+
 ## Bench recorder uptime regression
 
 The simulated recorder previously accepted uptime readings of 100, 99

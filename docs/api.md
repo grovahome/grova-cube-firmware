@@ -209,8 +209,10 @@ host validator for full package metadata and schema checks.
 The Settings workflow rechecks the preview and downloads the matching
 equipment backup before sending the configuration to `POST /api/v1/control`
 with `cmd: "configure_equipment"`, `expected_revision` and
-`pause_before_save: true`. The controller validates, persists Pause and
-then saves the configuration. Combining this option with
+`pause_before_save: true`. The expected revision must be a current
+unsigned 32-bit equipment revision. A missing, invalid or stale revision
+is rejected before changing Pause or equipment. The controller validates,
+persists Pause and then saves the configuration. Combining this option with
 `start_plans: true` is rejected. A save failure after Pause leaves
 operation paused.
 

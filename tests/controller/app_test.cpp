@@ -2479,6 +2479,23 @@ int main(int argc, char** argv) {
     pausedSave["start_plans"] = false;
 
     const auto configBeforeSave = testNvs::data.at("founder-devices/configuration");
+    const auto storageBeforeRejectedSave = testNvs::data;
+    const auto expectRejectedRevision = [&] {
+      assert(!submitPausedSave());
+      assert(!restMode_isEnabled() && manualFans[0] == 37);
+      assert(founderEquipment::localRevision() == importRevision);
+      assert(testNvs::data == storageBeforeRejectedSave);
+    };
+    pausedSave.remove("expected_revision");
+    expectRejectedRevision();
+    pausedSave["expected_revision"].set(nullptr);
+    expectRejectedRevision();
+    pausedSave["expected_revision"] = true;
+    expectRejectedRevision();
+    pausedSave["expected_revision"] = importRevision + 1;
+    expectRejectedRevision();
+    pausedSave["expected_revision"] = importRevision;
+
     testNvs::failKey = "founder-devices/configuration";
     assert(!submitPausedSave());
     testNvs::failKey = "";
