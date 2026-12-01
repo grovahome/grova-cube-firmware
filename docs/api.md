@@ -152,6 +152,18 @@ expression or include it in **Pausiert speichern**. Existing expressions
 are prefilled and can be removed explicitly. While a saved expression
 exists, the editor guards ordering and identity of referenced rules. The review also displays a plain-language expression as the condition is edited.
 
+### Profile role candidates
+
+`POST /api/v1/profiles/bindings/preview` accepts a portable
+`grova-application-profile` JSON document of up to 12 KiB. It validates
+role declarations and returns matching detected sensor sources (with
+quality) and existing equipment slots by declared capability. The
+response contains `equipment_revision` and `missing_required_candidates`.
+An empty candidate list for an optional role does not set that flag.
+The request does not bind roles, validate automation for the selected
+hardware, apply settings, or change operating state. The setup network
+cannot invoke it. Validate the full package with the host profile validator.
+
 ### Event snapshot
 
 `GET /api/v1/events` returns `event_log` with the same fields and

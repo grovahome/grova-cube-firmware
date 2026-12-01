@@ -16,6 +16,7 @@
 #include "controller/equipment.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
+#include "controller/profile_bindings.h"
 #include "controller/network.h"
 #include "controller/outputs.h"
 #include "controller/virtual_climate.h"
@@ -123,8 +124,9 @@ void forEachSignal(MeasurementVisitor visitor) {
   }
 }
 
+static const char* signalCatalog = "\"devices\":[]";
 void appendJson(String& j) {
-  j += "\"devices\":[]";
+  j += signalCatalog;
 }
 }  // namespace founderDevices
 namespace founderNetwork {
@@ -1695,6 +1697,9 @@ int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--auto-", 7)) {
     const char* cfg =
         R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"pump","name":"Water","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"mode":"automatic","automation":{"pulse_ms":500,"cooldown_s":60,"rules":[{"source":"test-sensor","signal":"climate.humidity_pct","direction":"raise","target":60,"band":10,"hysteresis":1,"delay_s":0}]}},{"id":"dev2","profile":"light_0_10v","name":"Light","output":"0_10V_OUT_1","mode":"automatic","automation":{"rules":[{"source":"test-sensor","signal":"light.lux","direction":"raise","target":1000,"band":1000,"hysteresis":10,"delay_s":0}]}}],"fan_ports":[{"enabled":true,"name":"Climate","mode":"automatic","fan_role":"exhaust","automation":{"rules":[{"source":"test-sensor","signal":"climate.temperature_c","direction":"lower","target":24,"band":4,"hysteresis":0.5,"delay_s":0,"maximum":30,"above_percent":100}]}},{"enabled":true,"name":"Circulation","mode":"scheduled","fan_role":"circulation","plan":{"enabled":true,"slots":[],"interval":{"anchor_minute":0,"every_minutes":180,"duration_minutes":10,"percent":40}}}]})";
+    const char* profile = R"({"format":"grova-application-profile","schema_version":1,
+      "sensor_roles":{"air":{"label":"Air","quantity":"climate.temperature_c","required":true}},
+      "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}}})";
     bool loading = !strcmp(argv[1], "--auto-load");
     if (!loading) {
       assert(run(cfg));
@@ -1711,6 +1716,25 @@ int main(int argc, char** argv) {
     founderApp::loop();
     assert(!restMode_isEnabled());
     assert(manualFans[0] == 50 && manualFans[1] == 40);
+    String bindings;
+    assert(founderProfile::previewBindings(profile, bindings) == 200);
+    JsonDocument unavailable;
+    assert(!deserializeJson(unavailable, bindings.c_str()));
+    assert(unavailable["missing_required_candidates"].as<bool>());
+    const auto previousCatalog = founderDevices::signalCatalog;
+    founderDevices::signalCatalog = R"("devices":[
+       {"source":"SHT4x@ch0/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]},
+       {"source":"VEML7700@ch2/0x10","signals":[{"id":"light.lux","quality":"OK"}]}])";
+    assert(founderProfile::previewBindings(profile, bindings) == 200);
+    founderDevices::signalCatalog = previousCatalog;
+    JsonDocument availableBindings;
+    assert(!deserializeJson(availableBindings, bindings.c_str()));
+    assert(availableBindings["device_roles"]["fan"]["candidates"].size() == 3);
+    assert(!availableBindings["missing_required_candidates"].as<bool>());
+    assert(availableBindings["sensor_roles"]["air"]["candidates"].size() == 1);
+    assert(availableBindings["sensor_roles"]["air"]["candidates"][0]["source"].as<std::string>() == "SHT4x@ch0/0x44");
+    assert(availableBindings["equipment_revision"].as<unsigned>() == founderEquipment::localRevision());
+    assert(founderProfile::previewBindings("{}", bindings) == 400);
     founderAutomation::Config tieConfig;
     tieConfig.count = 2;
     founderAutomation::Decision tie;

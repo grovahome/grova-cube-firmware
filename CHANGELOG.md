@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Preview controller sensor sources and assigned devices that match portable profile roles.
+
 - Define and validate the first portable application profile schema with a role-based ventilation example.
 
 - Optionally filter small curve input changes and limit the curve demand rate.

@@ -44,6 +44,12 @@ definitions and dashboard presets remain future extensions.
 - Migrate older schema revisions deliberately. Preserve existing v1 equipment
   backup semantics and exclude credentials from portable exports.
 
+## Controller role preview
+
+The [binding preview API](api.md#profile-role-candidates) identifies
+recognized sources and assigned devices that fit each declared role. It
+allows the importer to show available choices before asking for a mapping.
+
 ## Host validation
 
 ```sh
