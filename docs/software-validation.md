@@ -1,5 +1,19 @@
 # Software validation
 
+## Profile firmware compatibility
+
+The Founder host regression reproduced the old asymmetry: a valid but
+unmatched firmware requirement returned role candidates and then failed
+import preview. Both previews now return 400 for a mismatch before building
+candidates. Omitting the requirement or stating the running version passed.
+Null, empty and oversized declarations still fail. The host test verified
+that the rejected import returned no configuration draft.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,380,353
+bytes of flash). Founder host tests, the portable example and all six
+profile format tests passed, as did the mocked backup and profile import
+browser suite. No OTA or board tests.
+
 ## Missing profile save reply
 
 The mocked browser dropped the reply after saving a reviewed profile and,

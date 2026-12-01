@@ -368,6 +368,9 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
       (!minimumFirmware.isUnbound() && !validProfileText(minimumFirmware, 64))) {
     return failure(output, 400, "Invalid portable profile metadata");
   }
+  if (!minimumFirmware.isUnbound() && minimumFirmware != GROVA_FIRMWARE_VERSION) {
+    return failure(output, 400, "Profile firmware requirement could not be verified");
+  }
   const auto safetyNotes = profile["safety_notes"].as<JsonArrayConst>();
   if (!safetyNotes.size() || safetyNotes.size() > 8) {
     return failure(output, 400, "Profile must contain one to eight safety notes");
@@ -488,10 +491,6 @@ int previewImport(const String& body, String& output) {
     return failure(output, 409, "Equipment changed; review the bindings again");
   }
   const auto profile = request["profile"].as<JsonObjectConst>();
-  if (!profile["minimum_firmware_version"].isNull() &&
-      profile["minimum_firmware_version"] != GROVA_FIRMWARE_VERSION) {
-    return failure(output, 400, "Profile firmware requirement could not be verified");
-  }
   if (measureJson(profile) > MaxProfileBytes) return failure(output, 413, "Profile exceeds size limit");
   JsonDocument candidates;
   const int code = buildBindingCandidates(profile, candidates, output);

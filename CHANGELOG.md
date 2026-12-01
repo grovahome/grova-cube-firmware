@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reject incompatible portable profiles before showing role candidates.
+
 - After a missing profile save reply, show the equipment revision reported on reconnect and require a new review before another import attempt.
 
 - Refresh the controller's Pause status after it rejects a portable profile save.

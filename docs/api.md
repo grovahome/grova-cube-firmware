@@ -169,8 +169,10 @@ They accept only JSON whitespace after the closing brace and reject duplicate
 keys throughout the request. The binding preview validates
 the allowed top-level fields, automation object shape, role declarations,
 schema 1 profile ID and version, and the required
-profile text fields. It checks the shape of the optional firmware
-requirement and requires one to eight valid UTF-8 safety notes,
+profile text fields. Both previews return 400 if the optional
+`minimum_firmware_version` fails to match the running firmware version
+exactly. Candidate construction starts only after this check. Both
+previews require one to eight valid UTF-8 safety notes,
 each containing 1 to 400 Unicode code points. Invalid notes return 400
 from either profile preview. The binding preview returns matching
 detected sensor sources (with quality) and existing equipment slots by
@@ -202,8 +204,7 @@ The compact JSON representation of the nested profile is limited to
 The current preview can add sensor rules to assigned manual devices
 with no existing rules. It returns changes and a proposed configuration
 with `start_plans: false`. The preview does not save settings. Use the
-host validator for full package metadata and schema checks. If a minimum
-firmware string is supplied, the preview accepts an exact match only.
+host validator for full package metadata and schema checks.
 
 The Settings workflow rechecks the preview and downloads the matching
 equipment backup before sending the configuration to `POST /api/v1/control`

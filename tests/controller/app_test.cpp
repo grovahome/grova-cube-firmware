@@ -2329,15 +2329,12 @@ int main(int argc, char** argv) {
     portable["minimum_firmware_version"] = std::string(65, 'a');
     checkProfilePreviews(400);
     portable["minimum_firmware_version"] = std::string(64, 'a');
-    {
-      String package;
-      serializeJson(portable, package);
-      assert(founderProfile::previewBindings(package, bindings) == 200);
-      assert(previewProfile() == 400);
-    }
+    checkProfilePreviews(400);
+    assert(std::string(bindings.c_str()).find("Profile firmware requirement could not be verified") != std::string::npos);
     portable["minimum_firmware_version"] = GROVA_FIRMWARE_VERSION;
     checkProfilePreviews(200);
     portable.remove("minimum_firmware_version");
+    checkProfilePreviews(200);
 
     portable["unrecognized_field"] = true;
     checkProfilePreviews(400);

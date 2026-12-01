@@ -61,7 +61,9 @@ and an optional suffix as defined in schema 1.
 The name, description, category, author and license are required UTF-8
 strings with the length limits from the schema. If supplied,
 `minimum_firmware_version` must be a nonempty UTF-8 string of at most 64
-Unicode code points. The import preview also requires an exact firmware match.
+Unicode code points. Both controller previews require an exact firmware
+version match when the field is present. An incompatible profile is rejected
+before the controller builds role candidates.
 Both previews reject unknown top-level fields and require an automation
 object with up to seven entries. Role labels contain 1 to 80 Unicode
 code points. Role identifiers, quantities and capabilities match the
