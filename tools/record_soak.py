@@ -46,6 +46,7 @@ def summarize(path):
     discontinuities = sum(row["type"] == "uptime_discontinuity" for row in rows)
     return {
         "firmware": start["firmware"],
+        "equipment_revision": samples[0].get("equipment_revision") if samples else None,
         "requested_duration_s": start["duration_s"],
         "interval_s": start["interval_s"],
         "recorded_duration_s": last.get("elapsed_s", 0),
@@ -112,6 +113,7 @@ def main():
     url = args.origin.rstrip("/") + "/api/v1/status"
     started = time.monotonic()
     expected_identity = None
+    expected_equipment_revision = None
     baseline_uptime = None
     restarts_or_stalls = 0
     failures = 0
@@ -135,6 +137,16 @@ def main():
                         not reports_all_outputs_off(status)):
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="controller_state_changed")
                     return 2
+                equipment_revision = status.get("equipment_revision")
+                if type(equipment_revision) is not int or not 0 <= equipment_revision < 2**32:
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="equipment_revision_unavailable")
+                    return 2
+                if expected_equipment_revision is None:
+                    expected_equipment_revision = equipment_revision
+                elif equipment_revision != expected_equipment_revision:
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="equipment_revision_changed",
+                           expected_revision=expected_equipment_revision, equipment_revision=equipment_revision)
+                    return 2
                 uptime = status["uptime_s"]
                 if not isinstance(uptime, int) or uptime < 0:
                     raise ValueError("invalid uptime")
@@ -148,6 +160,7 @@ def main():
                     failures += 1
                 samples += 1
                 record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime,
+                       equipment_revision=equipment_revision,
                        healthy=status["healthy"], warning=status["warning"],
                        reset_reason=status.get("reset_reason"), free_heap=status.get("free_heap"),
                        minimum_free_heap=status.get("minimum_free_heap"),

@@ -11,6 +11,7 @@ import record_soak
 
 PAUSED_STATUS = {
     "cube_id": "test-controller", "firmware_version": "test-build",
+    "equipment_revision": 0,
     "rest_mode": {"enabled": True}, "outputs": [{"percent": 0}] * 5,
     "fan1": {"current_pct": 0}, "fan2": {"current_pct": 0},
     "healthy": True, "warning": "OK", "devices": [],
@@ -55,6 +56,7 @@ class RecordSoakTest(unittest.TestCase):
             summary = record_soak.summarize(path)
 
         self.assertTrue(summary["status_checks_passed"])
+        self.assertEqual(summary["equipment_revision"], 0)
         self.assertEqual(summary["free_psram_first_bytes"], 6000)
         self.assertEqual(summary["free_psram_last_bytes"], 0)
         self.assertEqual(summary["free_psram_min_bytes"], 0)
@@ -73,10 +75,42 @@ class RecordSoakTest(unittest.TestCase):
             summary = record_soak.summarize(path)
 
         self.assertTrue(summary["status_checks_passed"])
+        self.assertIsNone(summary["equipment_revision"])
         self.assertEqual(summary["free_heap_min_bytes"], 12345)
         for key in ("free_psram_first_bytes", "free_psram_last_bytes", "free_psram_min_bytes",
                     "psram_low_water_min_bytes", "largest_free_psram_block_min_bytes"):
             self.assertIsNone(summary[key])
+
+    def test_aborts_when_paused_equipment_revision_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "changed.jsonl"
+            result, requests, rows = self.record_statuses(path, [
+                {**PAUSED_STATUS, "uptime_s": 100},
+                {**PAUSED_STATUS, "uptime_s": 101, "equipment_revision": 1},
+            ])
+            self.assertEqual(result, 2)
+            self.assertEqual(requests, 2)
+            self.assertEqual([row["type"] for row in rows], ["start", "sample", "aborted"])
+            self.assertEqual(rows[1]["equipment_revision"], 0)
+            self.assertEqual(rows[-1]["reason"], "equipment_revision_changed")
+            self.assertFalse(record_soak.summarize(path)["status_checks_passed"])
+
+    def test_aborts_when_revision_is_missing_or_invalid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for index, change in enumerate(({}, {"equipment_revision": False},
+                                           {"equipment_revision": -1},
+                                           {"equipment_revision": 2**32})):
+                with self.subTest(change=change):
+                    path = Path(directory) / f"invalid-{index}.jsonl"
+                    status = {**PAUSED_STATUS, "uptime_s": 100}
+                    del status["equipment_revision"]
+                    result, requests, rows = self.record_statuses(path, [
+                        {**status, **change}, {**PAUSED_STATUS, "uptime_s": 101},
+                    ])
+                    self.assertEqual(result, 2)
+                    self.assertEqual(requests, 1)
+                    self.assertEqual([row["type"] for row in rows], ["start", "aborted"])
+                    self.assertEqual(rows[-1]["reason"], "equipment_revision_unavailable")
 
     def test_aborts_when_output_duty_is_nonzero_or_unavailable(self):
         paused = {**PAUSED_STATUS, "uptime_s": 100}

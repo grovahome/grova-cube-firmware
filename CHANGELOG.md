@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Abort bench recordings if the equipment revision changes or becomes unavailable.
+
 - Reject incompatible portable profiles before showing role candidates.
 
 - After a missing profile save reply, show the equipment revision reported on reconnect and require a new review before another import attempt.

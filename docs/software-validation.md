@@ -1,5 +1,17 @@
 # Software validation
 
+## Bench recorder equipment revision
+
+The simulated recorder previously completed despite a revision change from
+0 to 1 while Pause and all seven zero-duty readings held. It now stops
+before sampling the changed configuration and logs both revisions.
+Missing, boolean and out-of-range revisions also abort. A stable revision
+of zero permits recording and appears in the summary. Older logs continue
+to summarize with a null revision.
+
+All five offline recorder tests passed on Python 3.11 and 3.14. This
+recorder-only change used no firmware build, OTA or physical soak.
+
 ## Profile firmware compatibility
 
 The Founder host regression reproduced the old asymmetry: a valid but
@@ -343,6 +355,8 @@ and valid sensor count. The report includes the first, last and minimum
 sampled free PSRAM and the minima for the PSRAM low-water mark and largest
 free block. A `null` aggregate means the log contains no value for it.
 A controller identity/version change or a released Pause aborts the run.
+The equipment revision must be a stable unsigned 32-bit integer throughout
+the run. The report includes the revision of the sampled configuration.
 All five auxiliary outputs and both PWM fans must report numeric zero for
 their current applied percentages. A missing or nonzero value aborts the
 run. The recorder uses status GETs and saves reports
