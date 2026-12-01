@@ -13,6 +13,19 @@ running or completed file without contacting the board. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
+## Automation draft preview checkpoint
+
+Built and installed `founder-dev.20261201.77` via ArduinoOTA.
+Application SHA-256:
+`e5d2f034259eb5350014a56b0c158552e9ef472968bf2012cf3d91b44f2229b5`.
+A touch-enabled 390 px browser session drafted a FAN1 rule using live
+SHT4x temperature (about 22 °C). A 10 °C target returned 0% with a
+pending five-second delay and 100% with no delay. A 35 °C target
+returned 0% without a delay. Only the preview route accepted POST.
+The board remained paused and unassigned at revision 14 with zero
+output setpoints. Host and all ten browser suites passed before the
+version-only build. Saved-rule previews were covered by software tests.
+
 ## Live chart controls checkpoint
 
 Built and installed `founder-dev.20261201.76` via ArduinoOTA.
