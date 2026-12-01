@@ -124,7 +124,7 @@ supports schema 1 rejects schema 2 instead of ignoring the condition.
 In the wizard review, **Zusätzliche Bedingungen** can test a temporary
 expression or include it in **Pausiert speichern**. Existing expressions
 are prefilled and can be removed explicitly. While a saved expression
-exists, the editor guards ordering and identity of referenced rules.
+exists, the editor guards ordering and identity of referenced rules. The review also displays a plain-language expression as the condition is edited.
 
 ### Event snapshot
 

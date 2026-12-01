@@ -1599,12 +1599,15 @@ function simulationConditionEditor(parent,rules,clear,initial){
  hint.className='sub';
  hint.textContent='Eine gespeicherte Bedingung begrenzt die normale Automatik. Grenzwertaktionen und Ersatzverhalten behalten Vorrang.';
  panel.append(hint);
- const tree=document.createElement('div');
- tree.hidden=enabled.value==='off';
- panel.append(tree);
+ const tree=document.createElement('div'),description=document.createElement('p');
+ description.id='draftConditionText';
+ description.className='notice';
+ tree.hidden=description.hidden=enabled.value==='off';
+ panel.append(tree,description);
  const names=new Map(sensorOptions(true));
  const options=rules.map((rule,i)=>[String(i),'Regel '+(i+1)+' · '+
   (names.get(rule.source+'|'+rule.signal)||(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source))]);
+ const daysOfWeek=['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
  const groups=[['and','UND'],['or','ODER'],['not','NICHT']];
  const comparisons=[['gt','Größer als'],['ge','Größer oder gleich'],['lt','Kleiner als'],
   ['le','Kleiner oder gleich'],['eq','Gleich'],['ne','Ungleich']];
@@ -1636,7 +1639,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
     const end=inputField(args,'','Letzter Tag',formatted(original.end_date),'date');
     for(const input of [start,end]){input.min='2000-01-01';input.max='9999-12-31';input.required=true;}
     read=()=>{
-     if(!start.reportValidity()||!end.reportValidity()||start.value>end.value)throw Error('Wähle einen gültigen Datumsbereich.');
+     if(!start.validity.valid||!end.validity.valid||start.value>end.value)throw Error('Wähle einen gültigen Datumsbereich.');
      return {op,start_date:Number(start.value.replaceAll('-','')),end_date:Number(end.value.replaceAll('-',''))};
     };
     return;
@@ -1648,7 +1651,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
     dayLegend.textContent='Starttage';
     weekdays.append(dayLegend);
     args.append(weekdays);
-    const days=['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'].map((name,index)=>{
+    const days=daysOfWeek.map((name,index)=>{
      const label=document.createElement('label'),input=document.createElement('input');
      input.type='checkbox';
      input.checked=Boolean((original.weekdays??127)&(1<<index));
@@ -1668,12 +1671,12 @@ function simulationConditionEditor(parent,rules,clear,initial){
     return;
    }
    const input=selectField(args,'','Messwert',options,String(original.rule??0));
-   input.onchange=clear;
+   input.onchange=changed;
    const operand=()=>({op,rule:Number(input.value)});
    read=operand;
    const numeric=(host,label,initial='')=>numberField(host,'',label,initial,-1e9,1e9,'any');
    const valueOf=field=>{
-    if(!field.value||!field.reportValidity())throw Error('Gib einen gültigen Zahlenwert für die Bedingung ein.');
+    if(!field.value||!field.validity.valid)throw Error('Gib einen gültigen Zahlenwert für die Bedingung ein.');
     return field.valueAsNumber;
    };
    if(op==='within'||op==='outside'){
@@ -1695,7 +1698,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
      }else{
       const candidates=options.filter(([i])=>(i!==input.value||i===String(operandValue.right_rule))&&rules[i].signal===rules[input.value].signal);
       const other=selectField(right,'','Zweiter Messwert',candidates,operandValue.right_rule===undefined?candidates[0]?.[0]:String(operandValue.right_rule));
-      other.onchange=clear;
+      other.onchange=changed;
       const offset=numeric(right,'Offset zum zweiten Messwert',operandValue.offset??'0');
       read=()=>{
        if(!other.value)throw Error('Wähle eine weitere Regel mit derselben Messgröße.');
@@ -1703,17 +1706,49 @@ function simulationConditionEditor(parent,rules,clear,initial){
       };
      }
     }
-    mode.onchange=input.onchange=()=>{updateRight();clear();};
+    mode.onchange=input.onchange=()=>{updateRight();changed();};
     updateRight(original);
    }
   }
-  operator.onchange=()=>{update();clear();};
+  operator.onchange=()=>{update();changed();};
   update(saved);
   return ()=>read();
  }
  const read=buildNode(tree,1,'Bedingung',initial);
- enabled.onchange=()=>{tree.hidden=enabled.value==='off';clear();};
- tree.addEventListener('input',clear);
+ const operatorLabels=new Map([...leaves,...groups]);
+ function ruleLabel(index){
+  const rule=rules[index];
+  return 'Regel '+(index+1)+' ('+(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source)+')';
+ }
+ function describe(node){
+  if(node.op==='and'||node.op==='or')return '('+node.args.map(describe).join(' '+operatorLabels.get(node.op)+' ')+')';
+  if(node.op==='not')return 'NICHT ('+describe(node.args[0])+')';
+  if(node.op==='time_window'){
+   const days=daysOfWeek.filter((day,index)=>(node.weekdays??127)&(1<<index));
+   return (days.length===7?'Täglich':days.join(', '))+' '+timeText(node.start_minute)+'–'+timeText(node.end_minute)+
+    (node.end_minute<node.start_minute?' am Folgetag':'');
+  }
+  if(node.op==='date_range'){
+   const dateText=value=>String(value).replace(/^(\d{4})(\d{2})(\d{2})$/,'$3.$2.$1');
+   return 'Vom '+dateText(node.start_date)+' bis '+dateText(node.end_date);
+  }
+  const label=ruleLabel(node.rule)+' '+operatorLabels.get(node.op).toLocaleLowerCase('de-DE');
+  if(node.op==='within'||node.op==='outside')return label+' von '+measure(node.lower)+' bis '+measure(node.upper);
+  if(node.right_rule!==undefined)return label+' '+ruleLabel(node.right_rule)+
+   (node.offset?' '+(node.offset>0?'+':'−')+' '+measure(Math.abs(node.offset)):'');
+  return node.value===undefined?label:label+' '+measure(node.value);
+ }
+ function changed(){
+  tree.hidden=description.hidden=enabled.value==='off';
+  if(!description.hidden){
+   try{description.textContent='Bedingung: '+describe(read());}
+   catch(e){description.textContent=e.message;}
+  }
+  clear();
+ }
+ enabled.onchange=changed;
+ tree.addEventListener('input',changed);
+ changed();
  return {panel,mode:()=>enabled.value,read};
 }
 function automationPreviewPanel(parent,slot,device,profile,configuration){
