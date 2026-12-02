@@ -1,5 +1,28 @@
 # Software validation
 
+## Interrupted OTA bench preparation
+
+Read-only checks confirmed both Founder boards on .87 in `ota_1`, in
+Pause with seven zero reported outputs. Their ELF fingerprints and
+equipment digests matched the .87 checkpoint at revisions 16 and 0.
+COM7 enumerated with hardware serial `7C:4F:AD:B7:F0:60`, matching the
+.115 board. The .118 board stayed reserved for later soak work.
+
+The existing .88 application passed the standalone image verifier.
+A separate Founder S3 recovery build from commit `266eae0` (.87)
+compiled and passed the verifier. The local Git-ignored copy was
+rechecked after copying.
+
+- .88 application SHA-256 `0a12fb37e24e314e1f1a63dfd0c6bcd4a13b4096512f7782edf654ac473bea60`
+- Rebuilt .87 application SHA-256 `68a321dcfaacb3145b375aa2870f107a348d4a44e79b53285b63072c302187d8`
+- Rebuilt .87 ELF SHA-256 `3b20a732779655e3e88def564c8bb1a3f7e50b6818eb4e87f681f45fa4ab9e4d`
+
+The .87 rebuild has a different ELF fingerprint from the installed .87
+image. USB recovery entry and physical load disconnection were not
+verified. No board reset, flash or transfer interruption was performed.
+The [bench procedure](board-bringup.md#interrupted-ota-bench-check) is
+ready for later hardware qualification.
+
 ## Founder OTA transfer error status
 
 The Founder Wi-Fi host fixture invoked all five ArduinoOTA error callbacks.

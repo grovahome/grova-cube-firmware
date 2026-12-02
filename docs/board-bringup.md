@@ -133,6 +133,42 @@ fields. A routine later reboot can omit application acceptance, so use
 the slot and fingerprint checks for those boots. The update procedure
 requires a trusted image source and separate electrical output validation.
 
+### Interrupted OTA bench check
+
+The candidate for the supervised failure test is the Founder board at
+`192.168.1.115` (`grova-core-7C4FADB7F060`). Windows enumerated its USB
+serial interface as COM7 with the matching hardware serial number.
+Keep the separate soak board out of this test.
+
+The local recovery application is
+`dist/ota-recovery/founder-dev.20261201.87/firmware.bin`. It was built from
+`266eae0e789ee950280043ff4ef44f60e9082951` and passed the standalone
+application verifier. It has its own ELF fingerprint. See the
+[artifact and preflight record](software-validation.md#interrupted-ota-bench-preparation).
+USB enumeration confirms the board association. Recovery entry and
+physical load disconnection remain pending for the failure test.
+
+Once the local recovery path and disconnected loads have been verified:
+
+1. Establish a healthy paused baseline on a build that reports
+   `ota_last_error`, starting with .88. Record board identity, active
+   slot, boot state, uptime, ELF fingerprint and equipment digest.
+2. Start a verified application-only transfer and interrupt the host
+   transfer after data begins and before completion. Keep controller
+   power stable and retain the sender log to establish the interruption.
+3. Read status before any reboot. Check for the expected receive or end
+   error, the same running slot and ELF fingerprint, no restart, Pause,
+   seven zero reported duties and an unchanged equipment digest. Record
+   any electrical observations separately. A transfer that completed
+   before the interruption is inconclusive.
+4. After a normal recovery boot, repeat the read-only slot, image and
+   configuration checks. If local recovery is required, use the verified
+   application through the qualified USB path and preserve NVS. A
+   first-flash image is intended for a blank board.
+
+This scenario covers an incomplete transfer. A boot-time rollback of
+a fully written image has its own acceptance check.
+
 ## 3. OLED and Wi-Fi
 
 Use the dedicated system OLED connector (root bus, SDA GPIO8/SCL GPIO9), not a
