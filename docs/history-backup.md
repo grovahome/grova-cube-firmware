@@ -57,6 +57,10 @@ target range from the summary. The live chart shades the visible part of
 the primary series target band. Targets entirely outside the current scale
 are named under the chart. The scale remains based on plotted measurements.
 
+Only adjacent valid captures at most 45 seconds apart contribute to the
+inside and outside times. Those durations and the unknown time add up to
+the selected window. See the [acceptance checks](software-validation.md#history-aggregate-and-target-range-acceptance).
+
 For a light series, the short-window summary also displays illuminance
 exposure in lx·h, alongside observed and unknown time. It requires adjacent
 valid measurements for at least half the selected window. Missing intervals

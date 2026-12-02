@@ -1,5 +1,16 @@
 # Software validation
 
+## History aggregate and target range acceptance
+
+The Founder host suite checked daily, weekly and monthly aggregates with
+missing values, and short-window dwell with clipped boundaries, irregular
+intervals, missing readings and uptime wrap. Captures more than 45 seconds
+apart contributed no dwell. The production summary tests verified unknown
+time and rejected invalid target bounds. The mocked history browser suite
+verified separate inside, outside and unknown durations and the chart gap.
+Both suites passed. This acceptance of existing behavior used no firmware
+build, board test or OTA.
+
 ## Founder PWM port test stall regression
 
 The Founder controller host regression withheld tachometer pulses during a
