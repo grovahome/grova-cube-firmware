@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder clock-loss configuration candidates
+
+The production fixture identifies the sensor-only PWM fan as a candidate.
+The mixed calendar condition and timed pump are ineligible, and the
+scheduled fan has no automatic decision. The fixture verifies that the
+existing clock-loss block applies to all affected outputs. The Founder
+host suite passed.
+
 ## Founder OLED home clock snapshot
 
 The display fixture checks the unsynchronized clock placeholder. A

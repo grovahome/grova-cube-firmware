@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Identify Founder automatic configurations that can be evaluated independently of the calendar.
+
 - Use one calendar snapshot for the Founder OLED home clock and next action.
 
 - Report completed and aborted Founder I²C root scans and the age of the last complete inventory.

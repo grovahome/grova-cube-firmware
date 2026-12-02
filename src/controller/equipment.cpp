@@ -1068,9 +1068,21 @@ static bool drive(unsigned i, float value) {
   }
   return true;
 }
+static const char* operationBlock() {
+  if (founderOutputs::inhibited()) return "OTA";
+  if (wifiOTA_requiresSetup() || wifiOTA_isTesting()) return "SETUP";
+  if (restMode_isEnabled()) return "REST";
+  if (!settingsReady()) return "STORAGE";
+  if (!founderOutputs::ready()) return "OUTPUT_INIT";
+  return nullptr;
+}
+
 static bool manualAllowed() {
-  return settingsReady() && !restMode_isEnabled() && !wifiOTA_requiresSetup() &&
-         !wifiOTA_isTesting() && !founderOutputs::inhibited() && founderOutputs::ready();
+  return !operationBlock();
+}
+
+static bool clockLossCandidate(const founderAutomation::Config& config, bool timed) {
+  return !timed && config.count && !founderAutomation::conditionRequiresCalendar(config.condition);
 }
 
 static bool setAssignedLevel(unsigned i, float percent) {
@@ -1547,25 +1559,8 @@ void stopAll() {
   }
 }
 static const char* automationBlock(bool clockReady) {
-  if (founderOutputs::inhibited()) {
-    return "OTA";
-  }
-  if (wifiOTA_requiresSetup() || wifiOTA_isTesting()) {
-    return "SETUP";
-  }
-  if (restMode_isEnabled()) {
-    return "REST";
-  }
-  if (!settingsReady()) {
-    return "STORAGE";
-  }
-  if (!founderOutputs::ready()) {
-    return "OUTPUT_INIT";
-  }
-  if (!clockReady) {
-    return "WAIT_TIME";
-  }
-  return nullptr;
+  if (const char* block = operationBlock()) return block;
+  return clockReady ? nullptr : "WAIT_TIME";
 }
 void recordEvents() {
   founderEvents::operation(restMode_isEnabled());
@@ -1633,6 +1628,7 @@ bool appendJson(String& out, uint32_t epoch) {
         block = "TACHO_FAULT";
       }
       founderAutomation::appendDecision(row, fanDecision[n], fan.automation, block);
+      row["automation_status"]["clock_loss_candidate"] = clockLossCandidate(fan.automation, false);
     }
     Device temporary;
     temporary.profile = profile("fan_0_10v");
@@ -1713,6 +1709,8 @@ bool appendJson(String& out, uint32_t epoch) {
           block = "STARTUP_LOCK";
         }
         founderAutomation::appendDecision(row, deviceDecision[i], d.automation, block);
+        row["automation_status"]["clock_loss_candidate"] =
+            clockLossCandidate(d.automation, d.profile->timed);
         if (d.profile->timed) {
           const uint32_t at = planLedger.last[i].recordedAt;
           const uint32_t elapsed = epoch >= at ? epoch - at : 0;

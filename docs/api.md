@@ -38,6 +38,9 @@ Control and the three POST previews require an `application/json` media
 type and a request body matching a positive `Content-Length`. Command and
 preview fields come from the body. Missing or inconsistent body lengths
 return 400.
+For an automatic device or PWM fan, `automation_status.clock_loss_candidate`
+indicates configured sensor rules on a continuous output with no calendar
+condition. `execution_block` reports the current operating gate.
 Normal LAN operation assumes a trusted network. The setup portal has separate
 provisioning protection. Do not expose the controller API directly to the internet.
 

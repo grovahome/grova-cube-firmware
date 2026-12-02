@@ -2369,6 +2369,10 @@ int main(int argc, char** argv) {
       assert(blocked["equipment"][1]["automation_status"]["execution_block"] == "WAIT_TIME");
       assert(blocked["fan_ports"][0]["automation_status"]["condition_requires_calendar"] == false);
       assert(blocked["equipment"][1]["automation_status"]["condition_requires_calendar"] == true);
+      assert(blocked["fan_ports"][0]["automation_status"]["clock_loss_candidate"] == true);
+      assert(blocked["equipment"][1]["automation_status"]["clock_loss_candidate"] == false);
+      assert(blocked["equipment"][0]["automation_status"]["clock_loss_candidate"] == false);
+      assert(blocked["fan_ports"][1]["automation_status"].isUnbound());
       assert(blocked["equipment"][0]["last_run"]["state"] == "INTERRUPTED");
 
       nowMs += founderAutomation::InputMaxAgeMs;
