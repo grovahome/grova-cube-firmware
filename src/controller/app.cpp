@@ -621,10 +621,39 @@ static bool result(String& r, bool ok, const char* message) {
   serializeJson(j, r);
   return ok;
 }
+
+struct CommandJsonInput {
+  const char* next;
+  const char* end;
+
+  int read() {
+    return next == end ? -1 : static_cast<unsigned char>(*next++);
+  }
+
+  size_t readBytes(char* buffer, size_t length) {
+    length = std::min(length, static_cast<size_t>(end - next));
+    if (length) memcpy(buffer, next, length);
+    next += length;
+    return length;
+  }
+
+  bool onlyWhitespaceRemains() const {
+    for (const char* p = next; p != end; ++p) {
+      if (*p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') return false;
+    }
+    return true;
+  }
+};
+
 bool command(const String& body, String& response, bool remote) {
   response = "";
+  const char* data = body.c_str();
+  if (!data || !body.length() || body.length() > founderEquipment::BackupMaxBytes) {
+    return result(response, false, "Invalid command JSON");
+  }
+  CommandJsonInput input{data, data + body.length()};
   JsonDocument j;
-  if (body.length() > founderEquipment::BackupMaxBytes || deserializeJson(j, body) ||
+  if (deserializeJson(j, input) || !input.onlyWhitespaceRemains() ||
       !j.is<JsonObject>() || !j["cmd"].is<const char*>()) {
     return result(response, false, "Invalid command JSON");
   }

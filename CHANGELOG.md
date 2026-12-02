@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reject extra data after a Founder command object.
+
 - Copy inbound Founder MQTT commands as a complete bounded payload before parsing.
 
 - Reverify Founder RTC backup settings after a confirmed loss of the RTC address.

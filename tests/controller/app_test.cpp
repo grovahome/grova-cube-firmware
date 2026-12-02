@@ -4082,12 +4082,25 @@ int main(int argc, char** argv) {
   assert(!run(packet, true));
   assert(founderApp::setRest(true));
   float previous = getTargetTemp();
+  constexpr char targetCommand[] = R"({"cmd":"set_targets","temperature_c":30,"humidity_pct":60})";
+  const auto settingsBeforeTrailing = testNvs::data;
+  for (const auto* suffix : {" {}", "\n[]", " extra"}) {
+    String request(targetCommand);
+    request += suffix;
+    assert(!run(request.c_str()));
+  }
+  String withZero(targetCommand), response;
+  assert(withZero.concat('\0'));
+  assert(!founderApp::command(withZero, response));
+  assert(getTargetTemp() == previous && testNvs::data == settingsBeforeTrailing);
   testNvs::failWrites = true;
   assert(!run(R"({"cmd":"set_targets","temperature_c":30,"humidity_pct":60})"));
   assert(getTargetTemp() == previous);
   assert(!founderApp::setRest(false));
   testNvs::failWrites = false;
-  assert(run(R"({"cmd":"set_targets","temperature_c":30,"humidity_pct":60})"));
+  String withSpace(targetCommand);
+  withSpace += " \r\n\t";
+  assert(run(withSpace.c_str()));
   assert(getTargetTemp() == 30);
   signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 22, "test");
   JsonDocument status;

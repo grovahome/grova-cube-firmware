@@ -1,5 +1,12 @@
 # Software validation
 
+## Founder command body completion
+
+The shared command parser rejects a second object, an array, text and a
+zero byte after the command object. The fixture confirms that none
+changes the settings or writes NVS. JSON whitespace after the object
+is accepted. The Founder host suite passed.
+
 ## Founder MQTT command payload copy
 
 The network fixture injects a copy failure and checks that command
