@@ -3,10 +3,14 @@
 from collections import Counter
 from pathlib import Path
 import re
+import sys
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from record_soak import HISTORY_PATHS, SNAPSHOT_PATHS, STATUS_PATH
+
 ROUTE_SOURCES = ("src/controller/web.cpp", "src/modules/wifi_web.cpp")
 PATH = r"/[a-zA-Z0-9_./~-]*"
 METHOD = r"[A-Z]+"
@@ -83,6 +87,14 @@ class FounderHttpRoutesTest(unittest.TestCase):
         documented = documented_routes((ROOT / "docs/api.md").read_text(encoding="utf-8"))
         differences = route_differences(registered, documented)
         self.assertFalse(differences, "\n" + "\n".join(differences))
+
+    def test_bench_request_paths_are_documented_founder_gets(self):
+        documented = set(documented_routes((ROOT / "docs/api.md").read_text(encoding="utf-8")))
+        paths = (STATUS_PATH, *HISTORY_PATHS.values(), *SNAPSHOT_PATHS.values())
+        self.assertEqual(len(paths), len(set(paths)))
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertIn(("GET", path), documented)
 
     def test_reports_both_directions_and_duplicates(self):
         registered = [("GET", "/api/status"), ("POST", "/api/v1/wifi")] * 2

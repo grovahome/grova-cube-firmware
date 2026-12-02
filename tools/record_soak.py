@@ -13,7 +13,15 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
 
-HISTORY_ROUTES = ("live", "daily", "weekly", "monthly", "summary")
+STATUS_PATH = "/api/v1/status"
+HISTORY_PATHS = {
+    "live": "/api/v1/history",
+    "daily": "/api/v1/history/daily",
+    "weekly": "/api/v1/history/weekly",
+    "monthly": "/api/v1/history/monthly",
+    "summary": "/api/v1/history/summary",
+}
+HISTORY_ROUTES = tuple(HISTORY_PATHS)
 PREVIEW_ROUTES = ("automation_saved", "automation_draft", "profile_bindings", "profile_import")
 SNAPSHOT_PATHS = {
     "events": "/api/v1/events",
@@ -31,7 +39,6 @@ MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_s
                                "telemetry_publish_failures")
 CUTOFF_TIMING_FIELDS = ("deadline_count", "last_lag_us", "max_lag_us")
 UINT32_MAX = (1 << 32) - 1
-HISTORY_PATH = "/api/v1/history"
 WORKLOAD_MIN_INTERVAL_S = 5
 WORKLOAD_MAX_BODY = 1024 * 1024
 STATUS_MAX_BODY = 1024 * 1024
@@ -468,9 +475,9 @@ def main():
         source, signal = args.history_series
         series_query = "?" + urlencode({"source": source, "signal": signal})
     base_url = args.origin.rstrip("/")
-    url = base_url + "/api/v1/status"
+    url = base_url + STATUS_PATH
     workload = [
-        ("history_request", route, HISTORY_PATH + (f"/{route}{series_query}" if route != "live" else ""))
+        ("history_request", route, HISTORY_PATHS[route] + (series_query if route != "live" else ""))
         for route in history_routes
     ]
     workload.extend(("snapshot_request", route, SNAPSHOT_PATHS[route]) for route in snapshot_routes)

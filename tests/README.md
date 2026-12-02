@@ -29,6 +29,8 @@ The HTTP route test uses the Python standard library. It compares the
 [Founder route table](../docs/api.md#current-founder-esp32-s3-api) with the
 explicit `server.on` registrations in the Founder application and shared Wi-Fi
 module and reports missing, stale and duplicate method/path pairs.
+It also verifies that the bench recorder's status, history and snapshot
+paths are distinct documented Founder GET routes.
 
 Run `python tests/controller/check_ota_test.py` for the mocked Founder OTA
 status checks. It sends no requests to a controller.

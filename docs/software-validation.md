@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder bench route contract
+
+The CI route checker compares the bench recorder's status, history and
+snapshot workload paths against documented Founder GET routes. All five
+route tests and 31 recorder tests passed.
+
+The final software checkpoint `founder-dev.20261202.145` passed all
+three PlatformIO builds, both host suites, ten browser suites, embedded
+JavaScript and portable profile checks, and offline Founder image and
+first-flash package verification. The legacy pump bench suite compiled.
+Physical evidence remains at the recorded bench checkpoints.
+
 ## Founder bench identity and uptime validation
 
 The simulated recorder rejects absent, empty and malformed identities

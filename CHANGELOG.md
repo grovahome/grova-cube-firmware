@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Check the Founder bench recorder's read-only routes against the documented HTTP API in CI.
+
 - Document the evidence needed to accept Founder memory, soak and timed cutoff behavior on hardware.
 
 - Validate controller identity and integer uptime before accepting Founder bench samples.
