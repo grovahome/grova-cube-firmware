@@ -41,6 +41,12 @@ return 400.
 For an automatic device or PWM fan, `automation_status.clock_loss_candidate`
 indicates configured sensor rules on a continuous output with no calendar
 condition. `execution_block` reports the current operating gate.
+The optional `continue_on_clock_loss` boolean belongs to an equipment or
+PWM fan row. Only enabled continuous automatic outputs with sensor
+rules and no calendar predicate can set it to true. An absent
+setting defaults to false. Configuration and backup files with an
+enabled setting use equipment schema 6. The clock-loss execution gate
+in build .127 still requires calendar time.
 Normal LAN operation assumes a trusted network. The setup portal has separate
 provisioning protection. Do not expose the controller API directly to the internet.
 

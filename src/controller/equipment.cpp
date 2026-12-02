@@ -22,6 +22,8 @@
 #include "modules/time_sync.h"
 #include "modules/wifi_ota.h"
 namespace founderEquipment {
+static constexpr unsigned MaxConfigurationSchema = 6;
+static constexpr char ContinueOnClockLoss[] = "continue_on_clock_loss";
 struct Device {
   const Profile* profile = nullptr;
   char name[40] = {};
@@ -29,6 +31,7 @@ struct Device {
   unsigned voltage = 0, maxRuntime = 0;
   founderSchedule::Plan plan;
   bool automatic = false;
+  bool continueOnClockLoss = false;
   uint8_t role = 0;
   founderAutomation::Config automation;
 };
@@ -38,6 +41,7 @@ struct FanPort {
   bool enabled = false;
   char name[40] = {};
   bool automatic = false;
+  bool continueOnClockLoss = false;
   uint8_t role = 0;
   founderAutomation::Config automation;
   founderSchedule::Plan plan;
@@ -93,6 +97,27 @@ static bool parseMode(JsonVariantConst value, bool& automatic, String& error) {
   }
   automatic = !strcmp(value, "automatic");
   return true;
+}
+static bool clockLossCandidate(const founderAutomation::Config& config, bool timed) {
+  return !timed && config.count && !founderAutomation::conditionRequiresCalendar(config.condition);
+}
+
+static bool parseClockLoss(JsonVariantConst value, bool candidate, bool& enabled, String& error) {
+  if (!value.isNull() && !value.is<bool>()) {
+    error = "Invalid clock-loss setting";
+    return false;
+  }
+  enabled = value | false;
+  if (enabled && !candidate) {
+    error = "Clock-loss operation requires an enabled continuous sensor configuration without calendar conditions";
+    return false;
+  }
+  return true;
+}
+
+static bool supportedConfigurationSchema(JsonVariantConst value) {
+  const unsigned schema = value | 0U;
+  return value.is<unsigned>() && schema >= 1 && schema <= MaxConfigurationSchema;
 }
 struct WorkingConfiguration {
   Device devices[Count];
@@ -152,6 +177,9 @@ static bool parseFans(JsonObjectConst root, FanPort (&next)[2], String& error) {
       error = "Automatic fans cannot use a manual daily plan";
       return false;
     }
+    if (!parseClockLoss(row[ContinueOnClockLoss],
+                        next[i].enabled && next[i].automatic && clockLossCandidate(next[i].automation, false),
+                        next[i].continueOnClockLoss, error)) return false;
   }
   return true;
 }
@@ -474,6 +502,9 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
       error = "Automatic fans cannot use a manual daily plan";
       return false;
     }
+    if (!parseClockLoss(row[ContinueOnClockLoss],
+                        device.automatic && clockLossCandidate(device.automation, p->timed),
+                        device.continueOnClockLoss, error)) return false;
     used[out] = true;
     slots[i] = true;
     if (!row["power_output"].isNull()) {
@@ -570,8 +601,8 @@ void begin() {
                settings.getBytes("configuration", bytes.get(), size) == size;
     if (configOk) {
       bytes[size] = 0;
-      configOk = !deserializeJson(root, bytes.get()) && root["schema"].is<unsigned>() &&
-                 (root["schema"] == 1 || root["schema"] == 2 || root["schema"] == 3 || root["schema"] == 4 || root["schema"] == 5) && root["revision"].is<uint32_t>() &&
+      configOk = !deserializeJson(root, bytes.get()) && supportedConfigurationSchema(root["schema"]) &&
+                 root["revision"].is<uint32_t>() &&
                  parse(root.as<JsonObjectConst>(), initial, error) &&
                  parseFans(root.as<JsonObjectConst>(), initialFans, error);
     }
@@ -682,6 +713,12 @@ static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&
                                    uint32_t version, String& bytes) {
   JsonDocument root;
   unsigned schema = 1;
+  bool clockLossConfigured = false;
+  const auto addClockLoss = [&](JsonObject row, bool enabled) {
+    if (!enabled) return;
+    clockLossConfigured = true;
+    row[ContinueOnClockLoss] = true;
+  };
   const auto requireSchema = [&](const founderAutomation::Config& config) {
     for (unsigned n = 0; n < config.count; ++n) {
       const auto& rule = config.rules[n];
@@ -699,6 +736,7 @@ static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&
     row["name"] = fan.name;
     row["mode"] = fan.automatic ? "automatic" : fan.plan.enabled ? "scheduled" : "manual";
     row["automation_ready"] = fan.automation.count > 0;
+    addClockLoss(row, fan.continueOnClockLoss);
     appendAutomation(row, fan.automation, fan.role, true, false);
     requireSchema(fan.automation);
     Device temporary;
@@ -717,6 +755,7 @@ static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&
       row["name"] = next[i].name;
       row["output"] = channels()[next[i].output].id;
       row["mode"] = next[i].automatic ? "automatic" : next[i].plan.enabled ? "scheduled" : "manual";
+      addClockLoss(row, next[i].continueOnClockLoss);
       requireSchema(next[i].automation);
       appendAutomation(
           row, next[i].automation, next[i].role,
@@ -735,7 +774,7 @@ static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&
       }
     }
   }
-  root["schema"] = schema;
+  root["schema"] = clockLossConfigured ? MaxConfigurationSchema : schema;
   return founderJson::writeBoundedObject(bytes, root, founderAutomation::ConfigMaxBytes);
 }
 bool backup(String& output) {
@@ -777,7 +816,7 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
       !b["version"].is<unsigned>() || b["version"].as<unsigned>() != 1 ||
       !b["hardware_profile"].is<const char*>() ||
       strcmp(b["hardware_profile"], GROVA_BOARD_PROFILE_ID) || !c.is<JsonObjectConst>() ||
-      !c["schema"].is<unsigned>() || (c["schema"] != 1 && c["schema"] != 2 && c["schema"] != 3 && c["schema"] != 4 && c["schema"] != 5) ||
+      !supportedConfigurationSchema(c["schema"]) ||
       !c["fan_ports"].is<JsonArrayConst>()) {
     message = "Invalid backup format, version or hardware profile";
     return false;
@@ -1079,10 +1118,6 @@ static const char* operationBlock() {
 
 static bool manualAllowed() {
   return !operationBlock();
-}
-
-static bool clockLossCandidate(const founderAutomation::Config& config, bool timed) {
-  return !timed && config.count && !founderAutomation::conditionRequiresCalendar(config.condition);
 }
 
 static bool setAssignedLevel(unsigned i, float percent) {
@@ -1616,6 +1651,7 @@ bool appendJson(String& out, uint32_t epoch) {
     row["name"] = fan.name;
     row["override_remaining_s"] = (overrideRemaining(Count + (&fan - fanPorts)) + 999) / 1000;
     row["mode"] = fan.automatic ? "automatic" : fan.plan.enabled ? "scheduled" : "manual";
+    if (fan.continueOnClockLoss) row[ContinueOnClockLoss] = true;
     row["automation_ready"] = fan.automation.count > 0;
     appendAutomation(row, fan.automation, fan.role, true, false);
     if (fan.automatic) {
@@ -1699,6 +1735,7 @@ bool appendJson(String& out, uint32_t epoch) {
       row["profile"] = d.profile->id;
       row["output"] = channels()[d.output].id;
       row["mode"] = d.automatic ? "automatic" : d.plan.enabled ? "scheduled" : "manual";
+      if (d.continueOnClockLoss) row[ContinueOnClockLoss] = true;
       row["automation_ready"] = d.automation.count > 0;
       appendAutomation(row, d.automation, d.role,
                        d.profile->kind == Kind::SwitchedFan || d.profile->kind == Kind::AnalogFan,

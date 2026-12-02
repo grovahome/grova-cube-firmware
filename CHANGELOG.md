@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Validate and preserve explicit per-output Founder clock-loss settings in equipment configuration and backups.
+
 - Identify Founder automatic configurations that can be evaluated independently of the calendar.
 
 - Use one calendar snapshot for the Founder OLED home clock and next action.

@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder clock-loss opt-in storage
+
+The configuration fixture rejects opt-in on the timed pump, a scheduled
+fan and a calendar-dependent rule. Invalid types and ineligible settings
+leave NVS and the configuration revision intact. Opt-in for continuous
+automatic PWM and analog outputs survives a reload and a schema 6 backup
+restore. The restore leaves operation paused. The Founder host suite,
+HTTP route check and ten browser suites passed.
+
 ## Founder clock-loss configuration candidates
 
 The production fixture identifies the sensor-only PWM fan as a candidate.

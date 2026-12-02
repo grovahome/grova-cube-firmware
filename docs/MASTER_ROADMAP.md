@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **NET-003 (P0)** diagnostic candidates have configured sensor rules on a continuous output without a calendar condition. Manual and automatic paths share the hard operating gate.
-- The Founder host suite passed. See [validation](software-validation.md#founder-clock-loss-configuration-candidates).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.126`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · NET-003 (P0)** validate and persist an explicit per-output clock-loss opt-in in equipment settings and backups.
+- **NET-003 (P0)** an explicit clock-loss opt-in is validated and persisted in schema 6 for eligible automatic outputs.
+- The Founder host suite and HTTP route check passed. See [validation](software-validation.md#founder-clock-loss-opt-in-storage).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.127`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · NET-003 (P0)** apply the opt-in only after observing a valid clock in the same uninterrupted release, with fallback and all safety gates tested.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

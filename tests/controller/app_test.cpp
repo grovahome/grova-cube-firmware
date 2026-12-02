@@ -2322,6 +2322,77 @@ int main(int argc, char** argv) {
       "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}}})";
     bool loading = !strcmp(argv[1], "--auto-load");
     const bool clockLoss = !strcmp(mode, "--auto-clock-loss");
+    if (!strcmp(mode, "--auto-clock-loss-config")) {
+      constexpr char Flag[] = "continue_on_clock_loss";
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      config.remove("start_plans");
+      auto pump = config["equipment"][0];
+      auto light = config["equipment"][1];
+      auto fan = config["fan_ports"][0];
+      auto scheduled = config["fan_ports"][1];
+      pump["automation"]["rules"][0]["source"] = "SHT4x@ch0/0x44";
+      auto lightRule = light["automation"]["rules"][0];
+      lightRule["signal"] = "climate.temperature_c";
+      lightRule["source"] = "SHT4x@ch0/0x44";
+      lightRule["target"] = 24;
+      lightRule["band"] = 4;
+      lightRule["hysteresis"] = 0.5;
+      fan["automation"]["rules"][0]["source"] = "SHT4x@ch0/0x44";
+      const auto save = [&] {
+        String body;
+        serializeJson(config, body);
+        return run(body.c_str());
+      };
+      const auto storedBefore = testNvs::data;
+      const auto revisionBefore = founderEquipment::localRevision();
+      pump[Flag] = true;
+      assert(!save());
+      pump.remove(Flag);
+      scheduled[Flag] = true;
+      assert(!save());
+      scheduled.remove(Flag);
+      fan[Flag] = "true";
+      assert(!save());
+      fan[Flag] = true;
+      JsonDocument condition;
+      assert(!deserializeJson(condition, R"({"op":"time_window","start_minute":0,"end_minute":1})"));
+      fan["automation"]["condition"].set(condition.as<JsonObjectConst>());
+      assert(!save());
+      fan["automation"].remove("condition");
+      assert(testNvs::data == storedBefore && founderEquipment::localRevision() == revisionBefore);
+
+      light[Flag] = true;
+      assert(save());
+      assert(restMode_isEnabled());
+      String exported;
+      assert(founderEquipment::backup(exported));
+      JsonDocument backup;
+      assert(!deserializeJson(backup, exported));
+      const auto payload = backup["configuration"];
+      assert(payload["schema"] == 6 && payload["fan_ports"][0][Flag] == true &&
+             payload["equipment"][1][Flag] == true);
+      founderEquipment::begin();
+      assert(founderEquipment::settingsReady());
+      const auto loaded = statusJson();
+      assert(loaded["fan_ports"][0][Flag] == true && loaded["equipment"][1][Flag] == true);
+      assert(loaded["equipment"][0][Flag].isUnbound() && loaded["fan_ports"][1][Flag].isUnbound());
+      fan.remove(Flag);
+      light.remove(Flag);
+      assert(save());
+      JsonDocument restore;
+      restore["cmd"] = "restore_equipment";
+      restore["expected_revision"] = founderEquipment::localRevision();
+      restore["backup"].set(backup.as<JsonObjectConst>());
+      String request;
+      serializeJson(restore, request);
+      assert(run(request.c_str()));
+      const auto restored = statusJson();
+      assert(restMode_isEnabled() && restored["fan_ports"][0][Flag] == true &&
+             restored["equipment"][1][Flag] == true);
+      std::cout << "Clock-loss opt-in validates, reloads and restores while paused\n";
+      return 0;
+    }
     if (clockLoss) {
       JsonDocument config, expression;
       assert(!deserializeJson(config, cfg));
