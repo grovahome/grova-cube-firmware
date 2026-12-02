@@ -147,5 +147,32 @@ int main(int argc, char** argv) {
   uptime += 10000;
   founderNetwork::loop();
   assert(packets.size() == afterReconnect + 3 && packets[afterReconnect + 1].topic == packets[1].topic);
+
+  wifiConnected = false;
+  founderNetwork::loop();
+  wifiConnected = true;
+  const auto beforeSetupFailures = packets.size();
+  testMqtt::onConnect = nullptr;
+  testMqtt::onService = [] { assert(false); };
+  testMqtt::subscribeSucceeds = false;
+  uptime = 150000;
+  founderNetwork::loop();
+  assert(!founderNetwork::connected() && testMqtt::transportStops == 1);
+  assert(status()["session_setup_failures"] == 1 && packets.size() == beforeSetupFailures);
+  testMqtt::subscribeSucceeds = true;
+  testMqtt::publishSucceeds = false;
+  uptime = 179999;
+  founderNetwork::loop();
+  assert(testMqtt::transportStops == 1 && packets.size() == beforeSetupFailures);
+  uptime = 180000;
+  founderNetwork::loop();
+  assert(!founderNetwork::connected() && testMqtt::transportStops == 2);
+  assert(status()["session_setup_failures"] == 2 && packets.size() == beforeSetupFailures);
+  testMqtt::publishSucceeds = true;
+  testMqtt::onService = nullptr;
+  uptime = 210000;
+  founderNetwork::loop();
+  assert(founderNetwork::connected() && testMqtt::transportStops == 2);
+  assert(status()["session_setup_failures"] == 2 && packets.size() == beforeSetupFailures + 3);
   std::cout << "Founder MQTT: controller topic, cadence, non-retained snapshot and reconnect passed\n";
 }

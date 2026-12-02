@@ -20,6 +20,9 @@ struct Packet {
 inline std::vector<Packet> published;
 inline bool connected = false;
 inline bool connectSucceeds = true;
+inline bool subscribeSucceeds = true;
+inline bool publishSucceeds = true;
+inline unsigned transportStops = 0;
 inline void (*onConnect)() = nullptr;
 inline void (*onService)() = nullptr;
 inline uint32_t transportTimeoutSeconds = 0;
@@ -31,6 +34,10 @@ inline bool denyBufferGrowth = false;
 class WiFiClient {
  public:
   void setTimeout(uint32_t seconds) { testMqtt::transportTimeoutSeconds = seconds; }
+  void stop() {
+    ++testMqtt::transportStops;
+    testMqtt::connected = false;
+  }
 };
 
 class PubSubClient {
@@ -51,9 +58,10 @@ class PubSubClient {
     return testMqtt::connected = testMqtt::connectSucceeds;
   }
   void disconnect() { testMqtt::connected = false; }
-  void subscribe(const char*, uint8_t) {}
+  bool subscribe(const char*, uint8_t) { return testMqtt::subscribeSucceeds; }
   void loop() { if (testMqtt::onService) testMqtt::onService(); }
   bool publish(const char* topic, const char* payload, bool retained) {
+    if (!testMqtt::publishSucceeds) return false;
     testMqtt::published.push_back({topic, payload, retained});
     return true;
   }

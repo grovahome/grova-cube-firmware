@@ -743,6 +743,10 @@ library's loop, including synchronous command callbacks. The maximum covers
 calls since boot. The soak recorder includes these two fields in each sample
 and reports the largest observed maximum separately from the connection
 peak and the overall MQTT loop-stage peak.
+`mqtt.session_setup_failures` counts failed writes of the command
+subscription or retained online message after connecting. The controller
+closes that connection without sending MQTT DISCONNECT and retries at
+the normal interval. This leaves the broker's offline Will armed.
 The `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
 when available. When `virtual_sensors.settings_ok` is explicitly false, a
 central warning links to the System diagnostics. The operation banner

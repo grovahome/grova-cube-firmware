@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **PERF-002 (P0)** Founder status and the soak recorder measure time in connected MQTT service calls separately from connection attempts.
-- The Founder host suite and 22 recorder tests passed. See [validation](software-validation.md#founder-mqtt-service-timing).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.116`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · MQTT-003 (P1)** handle short MQTT writes during session setup, close the failed transport and retry with the existing cadence.
+- **MQTT-003 (P1)** a failed subscription or online availability write closes the transport and uses the normal retry interval.
+- The Founder host suite passed. See [validation](software-validation.md#founder-mqtt-session-setup-write-failures).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.117`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · CORE-003 (P0)** retain the durable reservation time across a backward clock correction during a timed start.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

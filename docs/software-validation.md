@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder MQTT session setup write failures
+
+The network fixture injects a failed subscription write and a failed
+availability write on successive connection attempts. Each failure closes
+the transport and increments the setup counter. Service and telemetry wait
+for a successful attempt at the existing retry interval. The Founder host
+suite passed.
+
 ## Founder MQTT service timing
 
 The network fixture injects independent delays into connection attempts

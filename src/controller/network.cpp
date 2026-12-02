@@ -25,6 +25,7 @@ static String base;
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
 static bool connectAttempted = false;
 static uint32_t lastConnectMs = 0, maxConnectMs = 0;
+static uint32_t sessionSetupFailures = 0;
 static bool serviced = false;
 static uint32_t lastServiceUs = 0, maxServiceUs = 0;
 static bool text(const char* value, size_t max) {
@@ -128,11 +129,14 @@ void loop() {
     connectAttempted = true;
     lastConnectMs = uint32_t(millis()) - connectStarted;
     if (lastConnectMs > maxConnectMs) maxConnectMs = lastConnectMs;
-    if (connected) {
-      mqtt.subscribe((base + "/command").c_str(), 0);
-      mqtt.publish((base + "/availability").c_str(), "online", true);
-      lastTelemetry = millis() - 10000;
+    if (!connected) return;
+    if (!mqtt.subscribe((base + "/command").c_str(), 0) ||
+        !mqtt.publish((base + "/availability").c_str(), "online", true)) {
+      ++sessionSetupFailures;
+      transport.stop();  // Leave the broker's offline Will armed.
+      return;
     }
+    lastTelemetry = millis() - 10000;
   }
   if (!mqtt.connected()) return;
   const int64_t serviceStarted = esp_timer_get_time();
@@ -165,6 +169,7 @@ void appendConfig(JsonObject j) {
   if (connectAttempted) {
     j["last_connect_ms"] = lastConnectMs;
     j["max_connect_ms"] = maxConnectMs;
+    j["session_setup_failures"] = sessionSetupFailures;
   }
   if (serviced) {
     j["last_service_us"] = lastServiceUs;
