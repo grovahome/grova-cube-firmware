@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **PERF-001 (P0)** bounded history metadata and summaries use the checked JSON object writer. HTTP history memory errors are served directly from program memory.
-- Both host suites, route checks, Founder build and offline image verification passed. See [validation](software-validation.md#checked-founder-history-metadata-writes).
+- **TEST-005 (P0)** the host runner briefly retries Windows access and sharing errors when deleting executed test binaries. A persistent error still fails the run.
+- The real Windows host suite passed. Fault injection confirmed transient recovery and persistent error propagation. See [validation](software-validation.md#windows-host-test-cleanup).
 - Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.101`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · TEST-005 (P0)** retry transient Windows sharing or access errors during test executable cleanup in the [host runner](../tests/host/run_tests.py). Preserve failing tests and persistent cleanup errors.
+- **Next · CFG-001 (P0)** require complete bounded JSON before returning an equipment or virtual-sensor backup. Reuse the [checked object writer](../src/controller/json_response.h) and cover both [HTTP endpoints](../src/controller/web.cpp) with injected final-write failures.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

@@ -1,5 +1,14 @@
 # Software validation
 
+## Windows host test cleanup
+
+The Windows host runner twice passed the test executables and then hit an
+access error while removing `wifi_web_tests.exe`. It now retries temporary
+cleanup for Windows access and sharing errors. A fault injection passed
+after one sharing violation and propagated an error after persistent
+locking. An unrelated permission error propagated immediately. The full
+Windows host suite passed with the cleanup change.
+
 ## Checked Founder history metadata writes
 
 History metadata and summaries use the same checked buffered JSON writer
