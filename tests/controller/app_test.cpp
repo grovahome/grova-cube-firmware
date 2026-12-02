@@ -5252,6 +5252,8 @@ int main(int argc, char** argv) {
   JsonDocument uptimeReport;
   assert(!deserializeJson(uptimeReport, founderApp::status()));
   assert(uptimeReport["uptime_s"] == 4294979);
+  const std::string bootSession = uptimeReport["boot_session_id"] | "";
+  assert(bootSession.size() == 16 && bootSession.find_first_not_of("0123456789abcdef") == std::string::npos);
   simulatedTimerOffsetUs = 0;
   using founderApp::LoopStage;
   founderApp::recordLoopStage(LoopStage::Web, 250);
@@ -5277,8 +5279,10 @@ int main(int argc, char** argv) {
   assert(frame["max_render_us"] == 301);
   assert(frame["max_flush_us"] == 800);
   checkHistoryHttpTiming();
+  assert(statusJson()["boot_session_id"] == bootSession.c_str());
   assert(restMode_setEnabled(false, true));
   founderApp::bootSafetyBegin("BROWNOUT");
+  assert(statusJson()["boot_session_id"] != bootSession.c_str());
   assert(restMode_isEnabled());
   Preferences storedPause;
   assert(storedPause.begin("vgrow-rest", true) && storedPause.getBool("enabled", false));

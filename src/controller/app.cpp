@@ -2,6 +2,7 @@
 
 #include <Preferences.h>
 #include <esp_ota_ops.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -35,6 +36,7 @@
 #include "modules/time_sync.h"
 #include "modules/wifi_ota.h"
 static Preferences prefs;
+static char bootSessionId[17]{};
 static bool settingsReady = false;
 struct Targets {
   uint32_t version = 1;
@@ -230,6 +232,13 @@ static bool saveOperationIntent(bool paused) {
 void bootSafetyBegin(const char* resetReason) {
   founderOutputs::preinit();
   fan_preinit();
+  uint8_t sessionBytes[8];
+  esp_fill_random(sessionBytes, sizeof(sessionBytes));
+  constexpr char Hex[] = "0123456789abcdef";
+  for (size_t i = 0; i < sizeof(sessionBytes); ++i) {
+    bootSessionId[2 * i] = Hex[sessionBytes[i] >> 4];
+    bootSessionId[2 * i + 1] = Hex[sessionBytes[i] & 0xf];
+  }
   restMode_begin();
   resumeFailed = false;
   Preferences bootState;
@@ -442,6 +451,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }
   j["hardware_profile"] = GROVA_BOARD_PROFILE_ID;
   j["uptime_s"] = uint64_t(esp_timer_get_time()) / 1000000;
+  if (*bootSessionId) j["boot_session_id"] = bootSessionId;
   j["free_heap"] = ESP.getFreeHeap();
   // HTTP status, serial status and MQTT telemetry run on the Founder loop task.
   j["minimum_free_loop_stack"] = uxTaskGetStackHighWaterMark(nullptr);

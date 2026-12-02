@@ -3,11 +3,11 @@
 ## Übergabe für den nächsten Chat
 
 - **PERF-001 (P0)** rechecked the existing `outputs` write-failure handling from `f5e0eb8`. Both aliases return a complete HTTP 503 and recover on the next request. [Validation](software-validation.md#founder-outputs-status-memory-failure)
-- **HUB-004 (P0)** both profile previews reject malformed raw UTF-8 during request validation. [Validation](software-validation.md#founder-profile-request-utf-8)
 - **PERF-003 (P0)** soak reports include timed digital expiry counts and lag with an optional offline limit. [Validation](software-validation.md#founder-cutoff-lag-in-soak-reports)
 - **PERF-003 (P0)** snapshot downloads and history reads share a bounded optional paused-bench workload. [Validation](software-validation.md#founder-snapshot-download-bench-workload)
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.143`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · PERF-003 (P0)** expose a per-boot session identifier in Founder status to distinguish restarts even when sampled uptime keeps increasing.
+- **PERF-003 (P0)** Founder status reports an identifier that stays fixed within a boot. [Validation](software-validation.md#founder-boot-session-identifier)
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.144`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · PERF-003 (P0)** have the paused-bench recorder verify the boot identifier throughout each run.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

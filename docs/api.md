@@ -695,6 +695,10 @@ is unavailable.
 The System view and diagnostics download include the full fingerprint when
 the status supplies a valid value.
 
+`boot_session_id` contains 16 lowercase hexadecimal digits generated
+at boot. It stays constant across status reads during that boot and is
+omitted from the System diagnostics download.
+
 Status includes `firmware_ota.running_slot` when the running image is in
 `ota_0` or `ota_1`. `firmware_ota.state` reports the SDK's boot metadata as
 `new`, `pending_verify`, `valid`, `invalid`, `aborted` or `undefined`.

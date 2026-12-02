@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Add a per-boot correlation ID to Founder status.
+
 - Rotate Founder snapshot downloads with history reads during optional paused-bench workloads.
 
 - Preserve Founder timed digital deadline lag in bench reports and support an offline acceptance limit.

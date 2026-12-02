@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder boot session identifier
+
+The Founder host fixture verifies the 16-digit lowercase hexadecimal
+format, stability across status requests and a changed identifier
+after simulated boot initialization. The browser export fixture
+confirms the identifier is omitted from diagnostic downloads. The
+Founder host suite, ten browser suites, route and JavaScript checks,
+all three PlatformIO builds, and offline image and package verification
+passed for the software checkpoint `founder-dev.20261202.144`.
+
 ## Founder snapshot download bench workload
 
 The simulated paused recorder rotates live history and the four

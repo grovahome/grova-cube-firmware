@@ -140,7 +140,8 @@ const {chromium}=require(args['--playwright']||'playwright');
    page.waitForEvent('download'),page.evaluate(()=>{
     const current=state;
     const privateText='private-ssid@192.0.2.8';
-    state={cube_id:privateText,ip:privateText,firmware_version:privateText.repeat(1024),
+    state={cube_id:privateText,ip:privateText,boot_session_id:'1234567890abcdef',
+     firmware_version:privateText.repeat(1024),
      firmware_build_env:'grova_founder_s3',hardware_profile:'grova_founder_s3',
      firmware_build_date:'Dec  1 2026',firmware_build_time:'22:15:07',
      warning:privateText,time_source:'rtc',reset_reason:'SOFTWARE',
