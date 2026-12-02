@@ -44,8 +44,11 @@ contains no Preferences, filesystem or flash writes and resets on reboot/OTA.
 In the overview, use **Auswertungszeitraum** for a 1-, 5-, 15-, 30- or 60-minute
 summary of the selected series. **Diagrammzeitraum** independently selects the most recent 1, 5, 15, 30 or 60 minutes ending at the latest retained capture. The chart, event markers and live CSV use that selection.
 GROVA displays the mean, minimum, maximum, median, standard deviation,
-signed change, change per minute and the number of valid samples. Missing samples stay out of the calculation. Incomplete or
-stale windows show a message instead of a result. See the
+signed change, change per minute and the number of valid samples. **Linearer
+Trend** shows the fitted rate across all valid points in the selected window.
+It requires at least three valid points and the same coverage and freshness as
+the endpoint change. Incomplete or stale windows show an unavailable trend
+with the valid point count. See the
 [history summary API](api.md#history-window-summary) for the validity rules.
 
 Enter both bounds under **Zeit im Zielbereich** and select **Zielbereich

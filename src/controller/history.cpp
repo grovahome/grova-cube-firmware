@@ -342,6 +342,7 @@ int summaryJson(const String& source, const String& signal, const String& minute
   add("standard_deviation", stats.standardDeviation);
   add("change", stats.change);
   add("rate_per_minute", stats.ratePerMinute);
+  add("trend_per_minute", stats.trendPerMinute);
   add("change_span_s", stats.changeSpanMs ? stats.changeSpanMs / 1000.0 : NAN);
   const bool light = selected->metric == SIGNAL_LIGHT_LUX;
   const double dwellLow = withTarget ? low : threshold;

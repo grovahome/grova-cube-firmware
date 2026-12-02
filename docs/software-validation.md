@@ -1,5 +1,22 @@
 # Software validation
 
+## Linear history trend
+
+The Founder host suite checked a rising series with gaps and uptime wrap, a
+falling series with 31-second capture spacing, and a series with a single
+interior spike. It checked unavailable results for incomplete windows and
+invalid endpoints. The production summary API returned the expected slope
+for a five-minute series and null for a two-point window or stale recorder.
+
+The embedded JavaScript syntax and all ten mocked browser suites passed.
+The history suite checked a signed rate with coverage, the sparse and
+stale messages, and continued display of the endpoint rate. The Founder
+HTTP route check passed.
+
+The `grova_founder_s3` build passed (124,608 bytes of RAM and 1,386,221 bytes
+of flash). The standalone application passed offline image verification.
+No board test or OTA was performed.
+
 ## History aggregate and target range acceptance
 
 The Founder host suite checked daily, weekly and monthly aggregates with

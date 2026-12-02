@@ -19,7 +19,7 @@ struct Summary {
   unsigned valid = 0, expected = 0;
   bool completeWindow = false;
   double minimum = NAN, maximum = NAN, mean = NAN, median = NAN, standardDeviation = NAN, change = NAN;
-  double ratePerMinute = NAN;
+  double ratePerMinute = NAN, trendPerMinute = NAN;
   uint32_t changeSpanMs = 0;
 };
 
@@ -114,6 +114,7 @@ class Recorder {
     result.completeWindow = uint32_t(latest - stamps[position(0)].uptime) >= window - IntervalMs;
     float ordered[Capacity];
     double mean = 0, squaredDeviation = 0;
+    double meanTime = 0, timeSquaredDeviation = 0, timeValueCovariance = 0;
     float oldestValid = NAN;
     uint32_t oldestValidAge = 0;
     for (unsigned n = 0; n < count; ++n) {
@@ -132,6 +133,12 @@ class Recorder {
       const double delta = double(value) - mean;
       mean += delta / result.valid;
       squaredDeviation += delta * (double(value) - mean);
+      // Fit against actual capture times, relative to the newest capture.
+      const double time = -double(age) / 60000.0;
+      const double timeDelta = time - meanTime;
+      meanTime += timeDelta / result.valid;
+      timeSquaredDeviation += timeDelta * (time - meanTime);
+      timeValueCovariance += timeDelta * (double(value) - mean);
     }
     if (result.completeWindow && result.valid * 5 >= result.expected * 4) {
       std::sort(ordered, ordered + result.valid);
@@ -147,6 +154,9 @@ class Recorder {
         result.change = double(newest) - oldestValid;
         result.changeSpanMs = oldestValidAge;
         result.ratePerMinute = result.change * 60000.0 / oldestValidAge;
+        if (result.valid >= 3 && timeSquaredDeviation > 0) {
+          result.trendPerMinute = timeValueCovariance / timeSquaredDeviation;
+        }
       }
     }
     return result;

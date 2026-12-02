@@ -42,11 +42,13 @@ int main() {
   assert(stats.completeWindow && stats.valid == 8 && stats.expected == 10);
   assert(stats.minimum == 21 && stats.maximum == 30 && stats.change == 9);
   assert(stats.changeSpanMs == 270000 && stats.ratePerMinute == 2);
+  assert(fabs(stats.trendPerMinute - 2) < 0.00001);
   assert(fabs(stats.mean - 206.0 / 8) < 0.00001);
   assert(stats.median == 26 && fabs(stats.standardDeviation - sqrt(604.0 / 64)) < 0.00001);
   stats = h.summarize(h.series[0], 3 * fiveMinutes);
   assert(!stats.completeWindow && isnan(stats.mean) && isnan(stats.change));
   assert(isnan(stats.median) && isnan(stats.standardDeviation) && isnan(stats.ratePerMinute));
+  assert(isnan(stats.trendPerMinute));
   assert(h.start(base + 11 * IntervalMs, 0));
   stats = h.summarize(h.series[0], fiveMinutes);
   assert(stats.valid == 7 && isnan(stats.mean) && isnan(stats.change));
@@ -59,6 +61,7 @@ int main() {
   h.series[0].values[h.position(6)] = 26;
   stats = h.summarize(h.series[0], fiveMinutes);
   assert(stats.valid == 9 && stats.minimum == 23 && isnan(stats.change) && isnan(stats.ratePerMinute));
+  assert(isnan(stats.trendPerMinute));
   h.begin();
   for (unsigned n = 0; n < 125; ++n) {
     assert(h.start(n * IntervalMs, 0));
@@ -77,6 +80,15 @@ int main() {
   stats = h.summarize(h.series[0], 60000);
   assert(stats.expected == 2 && stats.change == -2 && stats.changeSpanMs == 31000);
   assert(fabs(stats.ratePerMinute - (-120000.0 / 31000)) < 0.00001);
+  assert(isnan(stats.trendPerMinute));  // Two valid points only give an endpoint rate.
+  h.begin();
+  for (unsigned n = 1; n <= 10; ++n) {
+    const uint32_t time = n * 31000;
+    assert(h.start(time, 0));
+    h.put("falling", 0, 80.0f - time / 10000.0f);
+  }
+  stats = h.summarize(h.series[0], fiveMinutes);
+  assert(stats.valid == 10 && fabs(stats.trendPerMinute + 6) < 0.00001);
   h.begin();
   assert(h.start(UINT32_MAX - 10000, 123)); h.put("range", 0, 10);
   assert(h.start(19999, 0)); h.put("range", 0, 20);
@@ -115,6 +127,8 @@ int main() {
   stats = h.summarize(h.series[0], fiveMinutes);
   assert(stats.valid == 10 && stats.median == 1000000.0 && fabs(stats.mean - 1000001.0) < 0.00001);
   assert(fabs(stats.standardDeviation - 3.0) < 0.00001);
+  assert(stats.ratePerMinute == 0);
+  assert(fabs(stats.trendPerMinute - 20.0 / 33.0) < 0.00001);
   for (unsigned n = 6; n <= 10; ++n) h.series[0].values[h.position(n)] = 1000002.0f;
   stats = h.summarize(h.series[0], fiveMinutes);
   assert(stats.median == 1000001.0 && fabs(stats.standardDeviation - 1.0) < 0.00001);

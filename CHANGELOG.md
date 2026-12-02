@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show a linear trend in the Founder history overview when the selected window has sufficient current measurements.
+
 - Report the last ArduinoOTA transfer error in the Founder status API.
 
 - Verify the expected OTA slot and application boot acceptance in the read-only Founder update check.

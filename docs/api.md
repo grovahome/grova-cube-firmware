@@ -535,7 +535,8 @@ from the history response. Valid windows are 1, 5, 15, 30 or 60 minutes. The
 response includes `source`, `signal`, `unit`, `window_min`,
 `samples_valid`, `samples_expected`, `complete_window`, `current`,
 `latest_uptime_ms`, `minimum`, `maximum`, `mean`, `median`,
-`standard_deviation`, `change`, `change_span_s` and `rate_per_minute`. The median is the middle valid sample
+`standard_deviation`, `change`, `change_span_s`, `rate_per_minute` and
+`trend_per_minute`. The median is the middle valid sample
 or the average of the middle two. Standard deviation uses the population
 definition (divisor equals the number of valid points) and the series unit.
 
@@ -550,6 +551,12 @@ window start. The change span is the elapsed time between those two points.
 The rate expresses that same signed change per minute using the measured
 elapsed time. Unavailable results are null. Invalid selections return 400,
 and series absent from the retained history return 404.
+
+`trend_per_minute` is the least-squares slope through all valid captures at
+their measured uptimes, in the series unit per minute. It uses the same
+freshness, coverage and endpoint requirements as `change` and needs at least
+three valid points. A regular one-minute window has two points, so its linear
+trend is null. A flat fitted trend is zero.
 
 Optional query parameters `lower` and `upper` select a target range in
 the series unit. Pass both as finite decimal numbers with `lower <= upper`.

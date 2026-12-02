@@ -11,7 +11,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   humidity_source:'SHT4x@ch1/0x44',air_vpd_kpa:1.3,dew_point_c:9.2,absolute_humidity_g_m3:9.1
  }]};
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
- let historyRequests=0,historyError=false,windowReady=false;let history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples:[{uptime_ms:0,epoch_s:null},{uptime_ms:30000,epoch_s:null},{uptime_ms:60000,epoch_s:d.epoch_s}],series:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[24,null,26]},{source:'SHT4x@ch1/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[30,31,32]},{source:'SHT4x@ch0/0x44',signal:'climate.air_vpd_kpa',kind:'sensor',unit:'kPa',values:[1.15,null,1.25]},{source:'FAN1',signal:'actuation.percent',kind:'output',unit:'%',values:[0,40,70]}]};
+ let historyRequests=0,historyError=false,windowReady=false,windowCurrent=true;let history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples:[{uptime_ms:0,epoch_s:null},{uptime_ms:30000,epoch_s:null},{uptime_ms:60000,epoch_s:d.epoch_s}],series:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[24,null,26]},{source:'SHT4x@ch1/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[30,31,32]},{source:'SHT4x@ch0/0x44',signal:'climate.air_vpd_kpa',kind:'sensor',unit:'kPa',values:[1.15,null,1.25]},{source:'FAN1',signal:'actuation.percent',kind:'output',unit:'%',values:[0,40,70]}]};
  history.series.push({source:namedSource,signal:'climate.dew_point_c',kind:'sensor',unit:'C',values:[9,null,9.2]},
   {source:namedSource,signal:'climate.wet_bulb_estimated_c',kind:'sensor',unit:'C',values:[13.7,null,14.5]});
  history.series.push({source:'VEML7700@ch2/0x10',signal:'light.lux',kind:'sensor',unit:'lx',values:[120,240,null]});
@@ -37,12 +37,14 @@ const {chromium}=require(args['--playwright']||'playwright');
     ]}});
    }
    if(url.pathname==='/api/v1/history/summary'){
-    const params=url.searchParams;
+    const params=url.searchParams,minutes=Number(params.get('minutes'));
     return route.fulfill({json:{source:params.get('source'),signal:params.get('signal'),
-     window_min:Number(params.get('minutes')),unit:'C',
-     samples_valid:windowReady?2*Number(params.get('minutes')):2,samples_expected:2*Number(params.get('minutes')),
+     window_min:minutes,unit:'C',
+     samples_valid:windowReady?(minutes===5?8:2*minutes):2,samples_expected:2*minutes,
      minimum:windowReady?24:null,maximum:windowReady?26:null,mean:windowReady?25:null,
-     change:windowReady?2:null,rate_per_minute:windowReady?.5:null,change_span_s:windowReady?240:null,current:true,median:windowReady?24.5:null,standard_deviation:windowReady?.7:null,
+     change:windowReady?2:null,rate_per_minute:windowReady?.5:null,change_span_s:windowReady?240:null,
+     trend_per_minute:windowReady&&windowCurrent&&minutes>1?-.25:null,current:windowCurrent,
+     median:windowReady?24.5:null,standard_deviation:windowReady?.7:null,
      ...(params.get('signal')==='light.lux'?{light_exposure:{
       lux_hours:params.get('minutes')==='1'?1.5:null,observed_s:30,
       unknown_s:Number(params.get('minutes'))*60-30,
@@ -73,6 +75,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   await page.waitForFunction(()=>!!historyData&&!historyBusy);assert.equal(historyRequests,1);assert.equal(await page.locator('#trendHistory').evaluate(node=>node.open),true);
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('fehlen noch Messpunkte'));
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/Trend nicht verfügbar/);
   windowReady=true;
   await page.getByLabel('Auswertungszeitraum').selectOption('5');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel 25 °C'));
@@ -80,10 +83,16 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(windowSummary.includes('Änderung +2 °C')&&windowSummary.includes('Median 24,5 °C'));
   assert(windowSummary.includes('Standardabweichung 0,7 °C'));
   assert(windowSummary.includes('+0,5 °C/min über 4 min'));
+  assert(windowSummary.includes('Linearer Trend -0,25 °C/min · 8 von 10 gültigen Messpunkten'));
+  windowCurrent=false;
+  await page.evaluate(()=>refreshHistorySummary());
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/zu alt.*Trend nicht verfügbar.*8 von 10/);
+  windowCurrent=true;
   await page.getByLabel('Auswertungszeitraum').selectOption('60');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('120 von 120'));
   await page.getByLabel('Auswertungszeitraum').selectOption('1');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('2 von 2'));
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/Trend nicht verfügbar.*2 von 2/);
   await page.locator('#trendSeries').selectOption('VEML7700@ch2/0x10|light.lux');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('1,5 lx·h'));
   await page.getByLabel('Lichtschwelle (lx)').fill('180');
