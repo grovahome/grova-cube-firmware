@@ -791,6 +791,11 @@ since-boot maxima and include failed flush attempts. A skipped frame leaves
 the last values and peaks as they were. The object is omitted before the
 first attempt.
 
+A regular OLED flush sends at most two changed display pages per loop.
+A later loop can continue the same canvas. Such a continuation reports
+`last_render_us: 0`. `last_flush_ok` indicates whether the latest pass
+encountered a write error. It can be true while pages remain to be sent.
+
 `history_http_timing` reports the most recent response and independent
 peaks since boot for each requested history route. Its keys are `live`,
 `daily`, `weekly`, `monthly` and `summary`. A route is omitted until it

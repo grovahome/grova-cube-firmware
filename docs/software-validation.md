@@ -1,5 +1,44 @@
 # Software validation
 
+## Founder OLED page budget
+
+The production driver and display fixtures passed for 16 × 64-byte and
+8 × 128-byte page layouts. The tests checked the two-page limit, continuation
+without rendering again, zero writes for an unchanged canvas and a complete
+refresh after an injected write failure. They also checked that runtime
+initialization clears the display in bounded passes before powering it on,
+and exercised hot-plug, wake and the local menus. Both host suites and the
+HTTP route checks passed. The Founder application build passed (124,768
+bytes RAM and 1,401,245 bytes flash), the standalone image verified offline
+and the separate Founder bring-up build passed.
+
+On 2 December 2026, application-only ArduinoOTA updated
+`grova-core-7C4FADB7F060` from `founder-dev.20261202.89` in `ota_1` to
+`founder-dev.20261202.90` in `ota_0`. The board reported SDK state `valid`
+and application status `accepted`. Before and after the update it reported
+the Founder profile, OTA readiness, Pause, seven zero duties and revision 16.
+The equipment payload digest matched, including after the recording.
+
+- Application SHA-256 `207ab5d72a715084fed0d41ad686b7c43eb6488ac44e78c3a41488d48cc81e92`
+- Matching image and running ELF SHA-256 `aed45b7b7c08e904bd1a0562cde060b8cfcc170a0a58e45d3733076430cb5190`
+
+The detected SH1107 produced 11 healthy samples in a 10.08 s paused
+status recording with successful flush results, no errors and no uptime
+discontinuities. Observed since-boot peaks on the same board were:
+
+| Firmware | OLED flush (µs) | Regular `display_input` stage (µs) | `web` stage (µs) |
+| --- | ---: | ---: | ---: |
+| `.89` | 87,482 | 89,422 | 40,632 |
+| `.90` | 16,254 | 13,252 | 38,831 |
+
+The OLED flush counter includes the initial synchronous welcome frame.
+The stage peaks cover regular loop passes. The local `.90` recording is
+`.cache/perf002-oled-budget-90.jsonl` (SHA-256
+`cdb461845cbef3f641d0f56b90e6628651b514ef65999bed8fb832191e506fe8`).
+Visual checks of partially updated frames and electrical cutoff under load
+remain open. The page cap bounds the transfer work per pass. Bus fault timing
+still depends on controller timeouts and needs bench validation.
+
 ## Founder OLED frame timing
 
 Both host suites passed. The production display fixture injected separate

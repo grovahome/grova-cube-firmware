@@ -21,6 +21,10 @@ action with **Heute** (today) or **Morgen** (tomorrow).
 
 Press the knob to open the main menu.
 
+Large screen updates may appear in sections. During regular operation the
+controller sends up to two changed OLED pages per main-loop pass. On wake,
+the panel lights after the new screen has finished transferring.
+
 | Menu | Use it to |
 | --- | --- |
 | **Climate** | Check the active sensor and its age. Turn for the calculated climate and pages for named virtual sensors. Press to go back. |

@@ -58,7 +58,8 @@ static const Panel* findPanel(const char* name) {
   return nullptr;
 }
 static bool ready = false;
-static bool powerOnPending = false;
+static bool preparing = false, powerOnPending = false, framePending = false;
+static constexpr unsigned PagesPerLoop = 2;
 static uint32_t preparedAt = 0;
 static uint8_t activeAddress = 0;
 static founderBoot::Sequence welcome;
@@ -142,6 +143,7 @@ static bool apply(unsigned rotation, unsigned offset, const Panel* selected) {
   rotate = rotation;
   rowOffset = offset;
   oled.setRotation(rotate);
+  preparing = framePending = false;
   powerOnPending = false;
   ready = false;
   lastInputAt = millis();
@@ -157,6 +159,7 @@ bool selectController(const char* name) {
   return selected && apply(rotate, selected->defaultOffset, selected);
 }
 void begin() {
+  preparing = framePending = false;
   powerOnPending = false;
   ready = false;
   activeAddress = 0;
@@ -942,12 +945,22 @@ static void saver(uint32_t idleMs) {
 }
 
 void loop(bool synchronousBoot) {
+  using Flush = GrovaSSD1317::Flush;
   const bool displayWasReady = ready;
   founderOutputTest::loop();
   updateClimate();
   const bool setup = wifiOTA_setupActive();
   if (setup) {
     lastInputAt = millis();
+  }
+  if (preparing) {
+    founderBus::Scope bus;
+    if (!bus) return;
+    const Flush result = oled.flush(PagesPerLoop);
+    preparing = result == Flush::Pending;
+    powerOnPending = result == Flush::Complete;
+    if (powerOnPending) preparedAt = millis();
+    return;
   }
   if (powerOnPending && millis() - preparedAt >= GrovaSSD1317::PowerOnDelayMs) {
     founderBus::Scope bus;
@@ -964,14 +977,14 @@ void loop(bool synchronousBoot) {
         if (synchronousBoot) {
           ready = oled.begin(activeAddress, rowOffset, panel->profile);
         } else {
-          powerOnPending = oled.prepare(activeAddress, rowOffset, panel->profile);
-          preparedAt = millis();
+          preparing = oled.prepare(activeAddress, rowOffset, panel->profile);
         }
       }
     }
   }
   if (ready && !displayWasReady) {
     panelOff = false;
+    framePending = false;
     brightnessPending = brightness != 2;
     welcome.found(millis());
   }
@@ -981,19 +994,22 @@ void loop(bool synchronousBoot) {
   const bool showingWelcome = welcome.active(now);
   const uint32_t interval = showingWelcome ? founderBoot::FrameMs :
                             lastFrameWelcome ? 0 : idle ? 250 : 500;
-  if (!ready || (screenOff && panelOff) || (now - drawAt < interval && !panelOff)) {
+  if (!ready || (screenOff && panelOff) ||
+      (!framePending && now - drawAt < interval && !panelOff)) {
     return;
   }
-  drawAt = now;
+  if (!framePending) drawAt = now;
   founderBus::Scope bus;
   if (!bus || !founderBus::probe(activeAddress)) {
     founderOutputTest::stop();
     if (bus) {
       ready = false;
+      framePending = false;
     }
     return;
   }
   if (screenOff) {
+    framePending = false;
     panelOff = oled.setPower(false);
     ready = panelOff;
     founderOutputTest::stop();
@@ -1003,50 +1019,56 @@ void loop(bool synchronousBoot) {
   if (brightnessPending) {
     if (!oled.setContrast(brightness)) {
       ready = false;
+      framePending = false;
       founderOutputTest::stop();
       return;
     }
     brightnessPending = false;
   }
   const uint32_t renderStarted = esp_timer_get_time();
-  oled.clearDisplay();
-  lastFrameWelcome = showingWelcome;
-  if (showingWelcome) {
-    founderBoot::draw(oled, welcome.elapsed(now), LeftInset);
-  } else if (idle) {
-    saver(now - lastInputAt - IdleTimeoutMs);
-  } else if (setup) {
-    setupScreen();
-  } else {
-    switch (screen) {
-      case Screen::Home: home(); break;
-      case Screen::Menu: menu(); break;
-      case Screen::Detail: detail(); break;
-      case Screen::Operation: operation(); break;
-      case Screen::ConfirmOperation: operationReview(); break;
-      case Screen::Devices: deviceList(); break;
-      case Screen::Device: deviceScreen(); break;
-      case Screen::Settings:
-        list("Settings", settingsItems, 4, subSelection);
-        footer("Turn/Press");
-        break;
-      case Screen::Brightness: brightnessScreen(); break;
-      case Screen::Service: {
-        static constexpr const char* narrow[] = {"Back", "Out Test", "Outputs", "Fans"};
-        list("Service", oled.width() >= 128 ? serviceItems : narrow, 4, subSelection);
-        footer("Turn/Press");
-        break;
+  if (!framePending) {
+    oled.clearDisplay();
+    lastFrameWelcome = showingWelcome;
+    if (showingWelcome) {
+      founderBoot::draw(oled, welcome.elapsed(now), LeftInset);
+    } else if (idle) {
+      saver(now - lastInputAt - IdleTimeoutMs);
+    } else if (setup) {
+      setupScreen();
+    } else {
+      switch (screen) {
+        case Screen::Home: home(); break;
+        case Screen::Menu: menu(); break;
+        case Screen::Detail: detail(); break;
+        case Screen::Operation: operation(); break;
+        case Screen::ConfirmOperation: operationReview(); break;
+        case Screen::Devices: deviceList(); break;
+        case Screen::Device: deviceScreen(); break;
+        case Screen::Settings:
+          list("Settings", settingsItems, 4, subSelection);
+          footer("Turn/Press");
+          break;
+        case Screen::Brightness: brightnessScreen(); break;
+        case Screen::Service: {
+          static constexpr const char* narrow[] = {"Back", "Out Test", "Outputs", "Fans"};
+          list("Service", oled.width() >= 128 ? serviceItems : narrow, 4, subSelection);
+          footer("Turn/Press");
+          break;
+        }
+        case Screen::IdleSettings: idleSettings(); break;
+        case Screen::TestPorts: testPorts(); break;
+        case Screen::TestLevel: testLevel(); break;
       }
-      case Screen::IdleSettings: idleSettings(); break;
-      case Screen::TestPorts: testPorts(); break;
-      case Screen::TestLevel: testLevel(); break;
     }
   }
   const uint32_t flushStarted = esp_timer_get_time();
-  const bool flushed = oled.display();
-  founderApp::recordOledFrame(flushStarted - renderStarted,
-                            uint32_t(esp_timer_get_time()) - flushStarted, flushed);
-  if (!flushed || (panelOff && !oled.setPower(true))) {
+  const Flush result = synchronousBoot ? (oled.display() ? Flush::Complete : Flush::Failed)
+                                       : oled.flush(PagesPerLoop);
+  founderApp::recordOledFrame(framePending ? 0 : flushStarted - renderStarted,
+                            uint32_t(esp_timer_get_time()) - flushStarted, result != Flush::Failed);
+  framePending = result == Flush::Pending;
+  if (framePending) return;
+  if (result == Flush::Failed || (panelOff && !oled.setPower(true))) {
     ready = false;
     founderOutputTest::stop();
   }

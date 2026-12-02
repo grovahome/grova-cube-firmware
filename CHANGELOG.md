@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Limit Founder OLED frame writes to two changed pages per regular main-loop pass.
+
 - Report OLED canvas rendering and frame flush timings separately in Founder status.
 
 - Add an optional read-only history workload for paused bench recordings.

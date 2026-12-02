@@ -213,7 +213,47 @@ int getHour() {
 int getMinute() {
   return 0;
 }
+static void checkPageBudget(GrovaOledProfile profile, unsigned pages, unsigned columns) {
+  using Flush = GrovaSSD1317::Flush;
+  TwoWire bus;
+  GrovaSSD1317 panel(bus);
+  assert(panel.begin(0x3C, 0, profile));
+  panel.fillScreen(1);
+  auto bytes = bus.oledBytes;
+  assert(panel.flush(2) == Flush::Pending);
+  assert(bus.oledBytes - bytes == 2 * columns);
+  bus.failOledData = true;
+  bytes = bus.oledBytes;
+  assert(panel.flush(2) == Flush::Failed);
+  assert(bus.oledBytes == bytes);
+  bus.failOledData = false;
+  for (unsigned page = 2; page <= pages; page += 2) {
+    bytes = bus.oledBytes;
+    assert(panel.flush(2) == (page == pages ? Flush::Complete : Flush::Pending));
+    assert(bus.oledBytes - bytes == 2 * columns);
+  }
+  bytes = bus.oledBytes;
+  assert(panel.flush(2) == Flush::Complete && bus.oledBytes == bytes);
+}
+
+static void clearPreparedPanel(unsigned columns) {
+  for (unsigned sent = 0; sent < 1024; sent += 2 * columns) {
+    const auto bytes = Wire.oledBytes;
+    founderDisplay::loop();
+    assert(Wire.oledBytes - bytes == 2 * columns);
+    assert(!Wire.oledPowered && !founderDisplay::present());
+  }
+}
+
+static void waitForText() {
+  for (unsigned step = 0; step < 8 && testGraphics::lines.empty(); ++step) {
+    founderDisplay::loop();
+  }
+}
+
 int main() {
+  checkPageBudget(GrovaOledProfile::Sh1107, 16, 64);
+  checkPageBudget(GrovaOledProfile::Ssd1317, 8, 128);
   {
     GrovaSSD1317 panel;
     assert(panel.begin(0x3C, 96, GrovaOledProfile::Sh1107));
@@ -258,6 +298,16 @@ int main() {
   assert(founderApp::measuredFrames == 2 && founderApp::measuredFlushOk);
   assert(founderApp::measuredRenderUs == 23);
   assert(founderApp::measuredFlushUs == 37 * (Wire.oledDataWrites - writes));
+  now += 1300;
+  founderDisplay::loop();
+  unsigned slices = 0;
+  for (unsigned step = 0; step < 4; ++step) {
+    const auto before = Wire.oledDataWrites;
+    founderDisplay::loop();
+    assert(Wire.oledDataWrites - before <= 4);  // Two 128-byte pages, two chunks each.
+    slices += Wire.oledDataWrites > before;
+  }
+  assert(slices > 0 && founderApp::measuredRenderUs == 0);
   now += founderBoot::DurationMs;
   founderDisplay::loop();
   assert(testGraphics::lines.find("GROVA Wi-Fi Setup") != std::string::npos);
@@ -273,6 +323,7 @@ int main() {
   const auto hotPlugAt = now;
   founderDisplay::loop();
   assert(now == hotPlugAt && !founderDisplay::present());
+  clearPreparedPanel(128);
   now += 99;
   founderDisplay::loop();
   assert(!founderDisplay::present());
@@ -287,22 +338,24 @@ int main() {
   founderDisplay::navigate(1, false);
   founderDisplay::loop();
   assert(testGraphics::lines.find("Press: Menu") != std::string::npos);
-  auto finishReconfiguration = [] {
-    const auto startedAt = now;
-    founderDisplay::loop();
-    assert(now == startedAt && !founderDisplay::present());
+  auto completeStartup = [] {
+    clearPreparedPanel(std::string(founderDisplay::controller()) == "SH1107" ? 64 : 128);
     now += GrovaSSD1317::PowerOnDelayMs;
     founderDisplay::loop();
     assert(founderDisplay::present());
   };
-  auto check = [](int turn, bool pressed, const char* expected) {
+  auto finishReconfiguration = [&] {
+    const auto startedAt = now;
+    founderDisplay::loop();
+    assert(now == startedAt && !founderDisplay::present());
+    completeStartup();
+  };
+  auto check = [&](int turn, bool pressed, const char* expected) {
     testGraphics::lines.clear();
     founderDisplay::navigate(turn, pressed);
     founderDisplay::loop();
-    if (!founderDisplay::present()) {
-      now += GrovaSSD1317::PowerOnDelayMs;
-      founderDisplay::loop();
-    }
+    if (!founderDisplay::present()) completeStartup();
+    waitForText();
     if (testGraphics::lines.find(expected) == std::string::npos) {
       std::cerr << "Expected OLED text: " << expected << "\nFrame: " << testGraphics::lines << "\n";
       assert(false);
@@ -321,6 +374,7 @@ int main() {
   testGraphics::lines.clear();
   founderDisplay::navigate(0, false, true);
   founderDisplay::loop();
+  waitForText();
   assert(testGraphics::lines.find("Press: Menu") != std::string::npos);
   assert(founderDisplay::configure(1, 80));
   testGraphics::textCalls = 0;
@@ -367,6 +421,7 @@ int main() {
   now += 4500;
   testGraphics::lines.clear();
   founderDisplay::loop();
+  waitForText();
   assert(testGraphics::lines.find("Last 4s") != std::string::npos);
   assert(testGraphics::lines.find("Air VPD") != std::string::npos);
   assert(testGraphics::lines.find("1.25 kPa") != std::string::npos);
@@ -419,6 +474,7 @@ int main() {
   now += 500;
   testGraphics::lines.clear();
   founderDisplay::loop();
+  waitForText();
   assert(testGraphics::lines.find("Offline ") != std::string::npos);
   founderDisplay::navigate(0, false, true);
   check(0, false, "Sensor offline");
@@ -434,6 +490,7 @@ int main() {
   founderDisplay::loop();
   assert(Wire.oledBytes == sleepingBytes);
   check(0, true, "Press: Menu");  // First input wakes without opening the menu.
+  for (unsigned step = 0; step < 7 && !Wire.oledPowered; ++step) founderDisplay::loop();
   assert(Wire.oledPowered);
   check(0, true, "Climate");
   check(3, true, "Settings");

@@ -27,8 +27,9 @@ class GrovaSSD1317 : public GFXcanvas1 {
  public:
   explicit GrovaSSD1317(TwoWire& bus = Wire) : GFXcanvas1(128, 64), bus_(bus) {}
   static constexpr unsigned PowerOnDelayMs = 100;
+  enum class Flush { Complete, Pending, Failed };
   bool begin(uint8_t address, uint8_t offset = 80, GrovaOledProfile profile = GrovaOledProfile::Ssd1317) {
-    if (!prepare(address, offset, profile)) return false;
+    if (!prepare(address, offset, profile) || !display()) return false;
     delay(PowerOnDelayMs);
     return setPower(true);
   }
@@ -43,7 +44,7 @@ class GrovaSSD1317 : public GFXcanvas1 {
       return false;
     }
     fillScreen(0);
-    return display();
+    return true;
   }
   bool setPower(bool on) {
     const uint8_t instruction = on ? 0xAF : 0xAE;
@@ -60,8 +61,11 @@ class GrovaSSD1317 : public GFXcanvas1 {
     fillScreen(0);
   }
   bool display() {
+    return flush(16) == Flush::Complete;
+  }
+  Flush flush(unsigned pagesRemaining) {
     if (!getBuffer()) {
-      return false;
+      return Flush::Failed;
     }
     const bool portrait = profile_ == GrovaOledProfile::Sh1107;
     const int pages = portrait ? 16 : 8;
@@ -79,11 +83,12 @@ class GrovaSSD1317 : public GFXcanvas1 {
         if (start == end) continue;
         while (data[end - 1] == previous[end - 1]) --end;
       }
+      if (!pagesRemaining) return Flush::Pending;
       const uint8_t position[] = {uint8_t(0xB0 | page), uint8_t(start & 0x0F),
                                   uint8_t(0x10 | (start >> 4))};
       if (!command(position, sizeof(position))) {
         validPages_ = 0;
-        return false;
+        return Flush::Failed;
       }
       // Reserve one byte for the OLED control byte on each Wire transaction.
 #if defined(I2C_BUFFER_LENGTH) && I2C_BUFFER_LENGTH >= 65
@@ -99,13 +104,14 @@ class GrovaSSD1317 : public GFXcanvas1 {
         }
         if (bus_.endTransmission() != 0) {
           validPages_ = 0;
-          return false;
+          return Flush::Failed;
         }
       }
       memcpy(previous, data, columns);
       validPages_ |= bit;
+      --pagesRemaining;
     }
-    return true;
+    return Flush::Complete;
   }
 
  private:

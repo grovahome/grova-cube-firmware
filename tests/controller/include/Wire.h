@@ -53,6 +53,9 @@ struct FakeWire {
       }
       if (tx.size() == 2 && tx[0] == 0x00 && (tx[1] == 0xAE || tx[1] == 0xAF)) {
         oledPowered = tx[1] == 0xAF;
+      } else if (tx.size() > 4 && tx[0] == 0x00 &&
+                 (tx[1] == 0xAE || (tx[1] == 0xFD && tx[3] == 0xAE))) {
+        oledPowered = false;
       }
       if (tx.size() == 3 && tx[0] == 0x00 && tx[1] == 0x81) {
         oledContrast = tx[2];
