@@ -14,12 +14,14 @@ void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t st
 void recordOledFrame(uint32_t renderUs, uint32_t flushUs, bool flushOk);
 enum class HistoryRoute { Live, Daily, Weekly, Monthly, Summary, Count };
 enum class PreviewRoute { AutomationSaved, AutomationDraft, ProfileBindings, ProfileImport, Count };
+enum class SnapshotRoute { Events, Signals, EquipmentConfig, VirtualSensorConfig, Count };
 struct HttpResponseSample {
   unsigned status;
   uint32_t bytes, buildUs, sendUs;
 };
 void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response);
 void recordPreviewHttp(PreviewRoute route, const HttpResponseSample& response);
+void recordSnapshotHttp(SnapshotRoute route, const HttpResponseSample& response);
 void recordStatusHttp(const HttpResponseSample& response);
 void recordControlHttp(const HttpResponseSample& response, bool usedFallback);
 constexpr char StatusMemoryError[] = R"({"error":"STATUS_MEMORY"})";

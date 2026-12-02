@@ -15,6 +15,7 @@ namespace founderWeb {
 static WebServer server(80);
 using founderApp::HistoryRoute;
 using founderApp::PreviewRoute;
+using founderApp::SnapshotRoute;
 
 static bool hasJsonMediaType() {
   const String header = server.header("Content-Type");
@@ -70,6 +71,15 @@ static void sendHistory(HistoryRoute route, Build build) {
 static void sendHistoryTier(HistoryRoute route, int (*build)(const String&, const String&, String&)) {
   const String source = server.arg("source"), signal = server.arg("signal");
   sendHistory(route, [&](String& output) { return build(source, signal, output); });
+}
+
+static void sendSnapshot(SnapshotRoute route, bool (*build)(String&), const char* unavailableBody) {
+  server.sendHeader("Cache-Control", "no-store");
+  founderApp::recordSnapshotHttp(route, sendTimedJson([&](String& output) {
+    if (build(output)) return 200;
+    output = static_cast<const char*>(nullptr);
+    return 503;
+  }, unavailableBody));
 }
 
 static constexpr char AutomationUnavailable[] = R"({"message":"Automation preview unavailable"})";
@@ -130,46 +140,25 @@ void begin() {
     });
   });
   server.on("/api/v1/configuration", HTTP_GET, []() {
-    String output;
-    server.sendHeader("Cache-Control", "no-store");
-    if (founderEquipment::backup(output)) {
-      server.send(200, "application/json", output);
-    } else {
-      server.send_P(503, "application/json", R"({"ok":false,"message":"Configuration unavailable"})");
-    }
+    sendSnapshot(SnapshotRoute::EquipmentConfig, founderEquipment::backup,
+                 R"({"ok":false,"message":"Configuration unavailable"})");
   });
   server.on("/api/v1/virtual-sensors/configuration", HTTP_GET, []() {
-    server.sendHeader("Cache-Control", "no-store");
     if (wifiWeb_setupRequest(server)) {
+      server.sendHeader("Cache-Control", "no-store");
       server.send(403, "application/json", "{\"ok\":false,\"message\":\"Setup network\"}");
       return;
     }
-    String output;
-    if (founderVirtualSensors::backup(output)) {
-      server.send(200, "application/json", output);
-    } else {
-      server.send_P(503, "application/json", R"({"ok":false,"message":"Configuration unavailable"})");
-    }
+    sendSnapshot(SnapshotRoute::VirtualSensorConfig, founderVirtualSensors::backup,
+                 R"({"ok":false,"message":"Configuration unavailable"})");
   });
   server.on("/api/v1/events", HTTP_GET, []() {
-    String output;
-    const bool ok = founderEvents::snapshot(output);
-    server.sendHeader("Cache-Control", "no-store");
-    if (ok) {
-      server.send(200, "application/json", output);
-    } else {
-      server.send_P(503, "application/json", R"({"message":"Event log unavailable"})");
-    }
+    sendSnapshot(SnapshotRoute::Events, founderEvents::snapshot,
+                 R"({"message":"Event log unavailable"})");
   });
   server.on("/api/v1/signals", HTTP_GET, []() {
-    String output;
-    const bool ok = founderApp::signalsStatus(output);
-    server.sendHeader("Cache-Control", "no-store");
-    if (ok) {
-      server.send(200, "application/json", output);
-    } else {
-      server.send_P(503, "application/json", R"({"message":"Signal snapshot unavailable"})");
-    }
+    sendSnapshot(SnapshotRoute::Signals, founderApp::signalsStatus,
+                 R"({"message":"Signal snapshot unavailable"})");
   });
   server.on("/api/v1/automation/preview", HTTP_GET, []() {
     server.sendHeader("Cache-Control", "no-store");

@@ -39,7 +39,8 @@
 #include "modules/time_sync.h"
 #include "modules/wifi_web.h"
 void wifiWeb_register(WebServer&) {}
-bool wifiWeb_setupRequest(WebServer&) { return false; }
+static bool webSetupNetwork = false;
+bool wifiWeb_setupRequest(WebServer&) { return webSetupNetwork; }
 void wifiWeb_page(WebServer&) {}
 static bool setup = false, testing = false, clockReady = true;
 static unsigned long nowMs = 1000;
@@ -999,6 +1000,64 @@ static void checkPreviewHttpTiming(WebServer& server) {
   std::cout << "Preview HTTP timing passed: four routes, preflight, timer wrap, phases and failure peaks\n";
 }
 
+static void checkSnapshotHttpTiming(WebServer& server) {
+  assert(statusJson()["snapshot_http_timing"].isUnbound());
+  webSetupNetwork = true;
+  server.request("/api/v1/virtual-sensors/configuration", HTTP_GET);
+  webSetupNetwork = false;
+  assert(server.code == 403 && server.responseHeaders.at("Cache-Control") == "no-store");
+  assert(statusJson()["snapshot_http_timing"].isUnbound());
+
+  const auto originalOffset = simulatedTimerOffsetUs;
+  simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 910;
+  testWeb::afterHeader = [] { simulatedTimerOffsetUs += 900; };
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 100; };
+  testString::afterConcat = [] { simulatedTimerOffsetUs += 20; };
+  const char* routes[] = {"/api/v1/events", "/api/v1/signals", "/api/v1/configuration",
+                          "/api/v1/virtual-sensors/configuration"};
+  const char* keys[] = {"events", "signals", "equipment_configuration", "virtual_sensor_configuration"};
+  uint32_t eventBuild = 0, eventBytes = 0;
+  for (unsigned i = 0; i < 4; ++i) {
+    const auto start = esp_timer_get_time();
+    server.request(routes[i], HTTP_GET);
+    const auto build = esp_timer_get_time() - start - 1000;
+    if (server.code != 200 || build <= 10) {
+      std::cerr << routes[i] << " returned " << server.code << " after " << build << " build us\n";
+    }
+    assert(server.code == 200 && server.body.length() && build > 10);
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    testString::afterConcat = nullptr;
+    const auto report = statusJson();
+    const auto timing = report["snapshot_http_timing"][keys[i]];
+    assert(report["snapshot_http_timing"].size() == i + 1);
+    assert(timing["last_status"] == 200 && timing["last_bytes"] == server.body.length());
+    assert(timing["last_build_us"] == build && timing["last_send_us"] == 100);
+    assert(timing["response_count"] == 1 && timing["unavailable_count"] == 0);
+    if (i == 0) {
+      eventBuild = build;
+      eventBytes = server.body.length();
+    }
+    testString::afterConcat = [] { simulatedTimerOffsetUs += 20; };
+  }
+  testString::afterConcat = nullptr;
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 700; };
+  testString::appendLimit = 0;
+  server.request(routes[0], HTTP_GET);
+  testString::appendLimit = testString::NoLimit;
+  testWeb::afterHeader = testWeb::afterSend = nullptr;
+  simulatedTimerOffsetUs = originalOffset;
+  assert(server.code == 503 && server.usedSendP && server.body == R"({"message":"Event log unavailable"})");
+  const auto recovered = statusJson();
+  const auto events = recovered["snapshot_http_timing"]["events"];
+  assert(events["last_status"] == 503 && events["last_bytes"] == server.body.length());
+  assert(events["last_build_us"] == 0 && events["last_send_us"] == 700);
+  assert(events["max_build_us"] == eventBuild && events["max_send_us"] == 700);
+  assert(events["max_bytes"] == std::max<size_t>(eventBytes, server.body.length()));
+  assert(events["response_count"] == 2 && events["unavailable_count"] == 1);
+  assert(recovered["snapshot_http_timing"]["signals"]["max_send_us"] == 100);
+  std::cout << "Snapshot HTTP timing passed: four independent routes, wrap, preflight and failure\n";
+}
+
 static void checkHistoryHttpTiming() {
   founderWeb::begin();
   assert(testWeb::started);
@@ -1203,6 +1262,12 @@ int main(int argc, char** argv) {
   }
   if (!strcmp(mode, "--status-capacity")) {
     checkStatusCapacity();
+    return 0;
+  }
+  if (!strcmp(mode, "--snapshot-http-timing")) {
+    founderWeb::begin();
+    assert(testWeb::started);
+    checkSnapshotHttpTiming(*testWeb::started);
     return 0;
   }
   if (argc > 1 && !strcmp(argv[1], "--co2-comparison")) {

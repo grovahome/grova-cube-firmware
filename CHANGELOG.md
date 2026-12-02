@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report separate Founder HTTP timing and size peaks for event, signal and configuration downloads.
+
 - Retain Founder MQTT status timing peaks and publish failure deltas in bench reports.
 
 - Measure Founder MQTT status construction and transport send independently of broker session service.

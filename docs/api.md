@@ -889,6 +889,11 @@ preview builder. Setup-network, media-type, body-framing and slot-syntax
 rejections occur before measurement. The reported status and bytes include
 builder errors and the complete HTTP 503 fallback body.
 
+`snapshot_http_timing` uses the same fields for `events`, `signals`,
+`equipment_configuration` and `virtual_sensor_configuration`. The
+setup-network rejection for the virtual-sensor download occurs before
+measurement. HTTP 503 replies count the complete fallback body.
+
 `status_http_timing` uses the same fields for the shared
 `GET /api/v1/status` and `GET /api/status` handler. Each reply includes
 the previous completed HTTP status response and peaks through that response.

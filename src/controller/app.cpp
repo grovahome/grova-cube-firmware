@@ -86,6 +86,11 @@ static constexpr const char* PreviewRouteNames[] = {
 };
 static_assert(sizeof(PreviewRouteNames) / sizeof(*PreviewRouteNames) == unsigned(PreviewRoute::Count),
               "Each preview route needs a name");
+static constexpr const char* SnapshotRouteNames[] = {
+  "events", "signals", "equipment_configuration", "virtual_sensor_configuration"
+};
+static_assert(sizeof(SnapshotRouteNames) / sizeof(*SnapshotRouteNames) == unsigned(SnapshotRoute::Count),
+              "Each snapshot route needs a name");
 struct HttpResponseTiming {
   HttpResponseSample last{};
   uint32_t maxBytes = 0, maxBuildUs = 0, maxSendUs = 0;
@@ -114,6 +119,7 @@ struct HttpResponseTiming {
 };
 static HttpResponseTiming historyHttpTiming[unsigned(HistoryRoute::Count)];
 static HttpResponseTiming previewHttpTiming[unsigned(PreviewRoute::Count)];
+static HttpResponseTiming snapshotHttpTiming[unsigned(SnapshotRoute::Count)];
 static HttpResponseTiming statusHttpTiming;
 static HttpResponseTiming controlHttpTiming;
 static uint32_t controlHttpFallbacks = 0;
@@ -124,6 +130,20 @@ void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response) {
 
 void recordPreviewHttp(PreviewRoute route, const HttpResponseSample& response) {
   previewHttpTiming[unsigned(route)].record(response);
+}
+
+void recordSnapshotHttp(SnapshotRoute route, const HttpResponseSample& response) {
+  snapshotHttpTiming[unsigned(route)].record(response);
+}
+
+template<size_t Count>
+static void appendRouteTimings(JsonDocument& status, const char* group,
+                               const char* const (&names)[Count],
+                               const HttpResponseTiming (&routes)[Count]) {
+  for (size_t i = 0; i < Count; ++i) {
+    const auto& timing = routes[i];
+    if (timing.last.status) timing.write(status[group][names[i]].template to<JsonObject>());
+  }
 }
 
 void recordStatusHttp(const HttpResponseSample& response) {
@@ -441,21 +461,12 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     frame["max_render_us"] = oledFrameTiming.maxRenderUs;
     frame["max_flush_us"] = oledFrameTiming.maxFlushUs;
   }
-  for (unsigned i = 0; i < unsigned(HistoryRoute::Count); ++i) {
-    const auto& timing = historyHttpTiming[i];
-    if (timing.last.status) {
-      timing.write(j["history_http_timing"][HistoryRouteNames[i]].to<JsonObject>());
-    }
-  }
+  appendRouteTimings(j, "history_http_timing", HistoryRouteNames, historyHttpTiming);
   if (statusHttpTiming.last.status) {
     statusHttpTiming.write(j["status_http_timing"].to<JsonObject>());
   }
-  for (unsigned i = 0; i < unsigned(PreviewRoute::Count); ++i) {
-    const auto& timing = previewHttpTiming[i];
-    if (timing.last.status) {
-      timing.write(j["preview_http_timing"][PreviewRouteNames[i]].to<JsonObject>());
-    }
-  }
+  appendRouteTimings(j, "preview_http_timing", PreviewRouteNames, previewHttpTiming);
+  appendRouteTimings(j, "snapshot_http_timing", SnapshotRouteNames, snapshotHttpTiming);
   if (controlHttpTiming.last.status) {
     auto timing = j["control_http_timing"].to<JsonObject>();
     controlHttpTiming.write(timing);

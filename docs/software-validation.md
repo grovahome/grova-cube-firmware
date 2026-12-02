@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder HTTP snapshot download timing
+
+The host fixture serves the event, signal and both configuration
+downloads through their registered handlers. It injects independent
+build, header and send delays across the microsecond timer wrap.
+The event fallback counts the complete HTTP 503 body and only changes
+that route's counter and send peak. The setup-network rejection of
+virtual-sensor configuration leaves the download timing unchanged.
+
+The Founder host suite, route and JavaScript checks, Founder build
+`founder-dev.20261202.138`, and offline image and package verification
+passed. Physical timings remain open.
+
 ## Founder MQTT status timing in soak reports
 
 The simulated recorder preserves MQTT status build time, payload size,
