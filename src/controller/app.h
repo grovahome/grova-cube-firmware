@@ -19,6 +19,7 @@ struct HttpResponseSample {
 };
 void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response);
 void recordStatusHttp(const HttpResponseSample& response);
+void recordControlHttp(const HttpResponseSample& response, bool usedFallback);
 constexpr char StatusMemoryError[] = R"({"error":"STATUS_MEMORY"})";
 // An empty result indicates failure to construct the status snapshot.
 String status();

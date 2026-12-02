@@ -225,15 +225,19 @@ void begin() {
     }
     String body, response;
     if (!readJsonBody(body)) return;
+    const uint32_t buildStart = esp_timer_get_time();
     const bool ok = founderApp::command(body, response);
-    const int status = ok ? 200 : 400;
-    if (response.length()) {
-      server.send(status, "application/json", response);
-    } else {
-      server.send_P(status, "application/json",
-                    ok ? R"({"ok":true,"message":"Command accepted"})"
-                       : R"({"ok":false,"message":"Command rejected"})");
-    }
+    const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
+    const unsigned status = ok ? 200 : 400;
+    const bool usedFallback = !response.length();
+    const char* fallback = ok ? R"({"ok":true,"message":"Command accepted"})"
+                              : R"({"ok":false,"message":"Command rejected"})";
+    const uint32_t bytes = usedFallback ? strlen(fallback) : response.length();
+    const uint32_t sendStart = esp_timer_get_time();
+    if (usedFallback) server.send_P(status, "application/json", fallback);
+    else server.send(status, "application/json", response);
+    founderApp::recordControlHttp({status, bytes, buildUs, uint32_t(esp_timer_get_time()) - sendStart},
+                                  usedFallback);
   });
   server.onNotFound([]() {
     if (wifiWeb_setupRequest(server) && server.method() == HTTP_GET) {

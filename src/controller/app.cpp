@@ -109,6 +109,8 @@ struct HttpResponseTiming {
 };
 static HttpResponseTiming historyHttpTiming[unsigned(HistoryRoute::Count)];
 static HttpResponseTiming statusHttpTiming;
+static HttpResponseTiming controlHttpTiming;
+static uint32_t controlHttpFallbacks = 0;
 
 void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response) {
   historyHttpTiming[unsigned(route)].record(response);
@@ -116,6 +118,11 @@ void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response) {
 
 void recordStatusHttp(const HttpResponseSample& response) {
   statusHttpTiming.record(response);
+}
+
+void recordControlHttp(const HttpResponseSample& response, bool usedFallback) {
+  controlHttpTiming.record(response);
+  if (usedFallback && controlHttpFallbacks != UINT32_MAX) ++controlHttpFallbacks;
 }
 
 void recordLoopStage(LoopStage stage, uint32_t durationUs) {
@@ -432,6 +439,11 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }
   if (statusHttpTiming.last.status) {
     statusHttpTiming.write(j["status_http_timing"].to<JsonObject>());
+  }
+  if (controlHttpTiming.last.status) {
+    auto timing = j["control_http_timing"].to<JsonObject>();
+    controlHttpTiming.write(timing);
+    timing["fallback_count"] = controlHttpFallbacks;
   }
   j["reset_reason"] = founderEvents::resetReasonName();
 #ifdef ARDUINO_ARCH_ESP32

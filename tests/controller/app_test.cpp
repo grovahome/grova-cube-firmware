@@ -777,6 +777,13 @@ static void checkJsonBodyFraming(WebServer& server) {
 }
 
 static void checkControlAcknowledgments(WebServer& server) {
+  assert(statusJson()["control_http_timing"].isUnbound());
+  const auto originalOffset = simulatedTimerOffsetUs;
+  simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+  testNvs::afterWrite = [](const std::string& key) {
+    if (key == "founder-app/targets") simulatedTimerOffsetUs += 80;
+  };
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 30; };
   server.requestHeaders["Content-Type"] = "application/json";
   server.setRequestBody(R"({"cmd":"set_targets","temperature_c":27,"humidity_pct":63})");
   testString::appendLimit = 1;
@@ -784,6 +791,9 @@ static void checkControlAcknowledgments(WebServer& server) {
   assert(server.code == 200 && server.usedSendP);
   assert(server.body == R"({"ok":true,"message":"Command accepted"})");
   assert(getTargetTemp() == 27 && getTargetHum() == 63);
+  const auto firstBytes = server.body.length();
+  testNvs::afterWrite = {};
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 44; };
 
   server.setRequestBody(R"({"cmd":"set_targets","temperature_c":26,"humidity_pct":54})");
   testNvs::failKey = "founder-app/targets";
@@ -791,13 +801,31 @@ static void checkControlAcknowledgments(WebServer& server) {
   assert(server.code == 400 && server.usedSendP);
   assert(server.body == R"({"ok":false,"message":"Command rejected"})");
   assert(getTargetTemp() == 27 && getTargetHum() == 63);
+  const auto secondBytes = server.body.length();
   testNvs::failKey.clear();
   testString::appendLimit = testString::NoLimit;
+  testWeb::afterSend = nullptr;
+
+  const auto fallbackReport = statusJson();
+  const auto fallbacks = fallbackReport["control_http_timing"];
+  assert(fallbacks["last_status"] == 400 && fallbacks["last_bytes"] == secondBytes);
+  assert(fallbacks["response_count"] == 2 && fallbacks["fallback_count"] == 2);
+  assert(fallbacks["last_build_us"] == 0 && fallbacks["max_build_us"] == 80);
+  assert(fallbacks["last_send_us"] == 44 && fallbacks["max_send_us"] == 44);
+  assert(fallbacks["max_bytes"] == std::max(firstBytes, secondBytes));
 
   server.request("/api/v1/control", HTTP_POST);
   JsonDocument ack;
   assert(server.code == 200 && !server.usedSendP && !deserializeJson(ack, server.body));
   assert(ack["ok"] == true && getTargetTemp() == 26 && getTargetHum() == 54);
+  server.requestHeaders["Content-Type"] = "text/plain";
+  server.request("/api/v1/control", HTTP_POST);
+  assert(server.code == 415);
+  const auto finalReport = statusJson();
+  const auto timing = finalReport["control_http_timing"];
+  assert(timing["last_status"] == 200 && timing["response_count"] == 3 && timing["fallback_count"] == 2);
+  assert(timing["max_build_us"] == 80 && timing["max_send_us"] == 44);
+  simulatedTimerOffsetUs = originalOffset;
   std::cout << "Founder control acknowledgments preserve committed and rejected outcomes under memory pressure\n";
 }
 

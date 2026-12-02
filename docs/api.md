@@ -36,6 +36,11 @@ The command parser accepts one JSON object followed by optional JSON
 whitespace.
 If detail construction fails, the response preserves its original
 HTTP status and `ok` value using a fixed JSON acknowledgment.
+After the first dispatched command, `control_http_timing` reports
+processing and send duration in microseconds, response bytes and HTTP
+status. It also reports peaks, the response count and
+`fallback_count` since boot. Processing includes command validation,
+operation and acknowledgment construction after the body checks.
 Control and the three POST previews require an `application/json` media
 type and a request body matching a positive `Content-Length`. Command and
 preview fields come from the body. Missing or inconsistent body lengths

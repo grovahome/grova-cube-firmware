@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **PERF-001 / MQTT-003** MQTT acknowledgments preserve the command outcome and identify build and write failures in status.
-- The Founder host suite passed. See [validation](software-validation.md#founder-mqtt-acknowledgment-construction-and-writes).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.131`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · PERF-002 (P0)** record command processing, acknowledgment send time and fallback counts for the HTTP control route.
+- **PERF-002 (P0)** status reports HTTP control processing and send timing, response bytes and acknowledgment fallback counts.
+- The Founder host suite and HTTP route check passed. See [validation](software-validation.md#founder-http-control-timing).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.132`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · PERF-003 (P0)** retain HTTP control timing and fallback deltas in the read-only bench recorder.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder HTTP control timing
+
+The control fixture crosses the 32-bit microsecond boundary while
+injecting delays into a preferences write and the response send. The
+status report preserves independent processing and send peaks and
+counts both fixed acknowledgments. A rejected media type leaves the
+dispatched command counters intact. The Founder host suite and HTTP
+route check passed.
+
 ## Founder MQTT acknowledgment construction and writes
 
 The network fixture covers accepted and rejected outcomes with no
