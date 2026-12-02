@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Detect Founder reboots in paused-bench recordings using the active boot session ID.
+
 - Add a per-boot correlation ID to Founder status.
 
 - Rotate Founder snapshot downloads with history reads during optional paused-bench workloads.

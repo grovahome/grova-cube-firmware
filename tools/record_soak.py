@@ -303,6 +303,7 @@ def summarize_rows(start, rows):
     return {
         "firmware": start["firmware"],
         "firmware_elf_sha256": first_sample.get("firmware_elf_sha256"),
+        "boot_session_id": first_sample.get("boot_session_id"),
         "equipment_revision": first_sample.get("equipment_revision"),
         "requested_duration_s": start["duration_s"],
         "interval_s": start["interval_s"],
@@ -466,6 +467,7 @@ def main():
     expected_identity = None
     expected_equipment_revision = None
     expected_elf_sha256 = None
+    expected_boot_session_id = None
     baseline_uptime = None
     previous_uptime = None
     restarts_or_stalls = 0
@@ -501,15 +503,25 @@ def main():
                         record(type="aborted", elapsed_s=round(elapsed, 2), reason="invalid_firmware_build")
                         return 2
                     elf_sha256 = elf_sha256.lower()
+                boot_session_id = status.get("boot_session_id")
+                if "boot_session_id" in status and (not isinstance(boot_session_id, str) or
+                        len(boot_session_id) != 16 or
+                        any(char not in "0123456789abcdef" for char in boot_session_id)):
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="invalid_boot_session")
+                    return 2
                 if expected_equipment_revision is None:
                     expected_equipment_revision = equipment_revision
                     expected_elf_sha256 = elf_sha256
+                    expected_boot_session_id = boot_session_id
                 elif equipment_revision != expected_equipment_revision:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="equipment_revision_changed",
                            expected_revision=expected_equipment_revision, equipment_revision=equipment_revision)
                     return 2
                 if elf_sha256 != expected_elf_sha256:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="firmware_build_changed")
+                    return 2
+                if boot_session_id != expected_boot_session_id:
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="boot_session_changed")
                     return 2
                 uptime = status["uptime_s"]
                 if not isinstance(uptime, int) or uptime < 0:
@@ -530,6 +542,7 @@ def main():
                 record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime,
                        equipment_revision=equipment_revision,
                        firmware_elf_sha256=elf_sha256,
+                       boot_session_id=boot_session_id,
                        healthy=status["healthy"], warning=status["warning"],
                        reset_reason=status.get("reset_reason"), free_heap=status.get("free_heap"),
                        minimum_free_heap=status.get("minimum_free_heap"),

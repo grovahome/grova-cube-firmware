@@ -315,6 +315,29 @@ class RecordSoakTest(unittest.TestCase):
                 output.write(',"elapsed_s":5}\n')
             self.assertTrue(record_soak.summarize(path)["status_checks_passed"])
 
+    def test_detects_boot_changes_even_with_increasing_sampled_uptime(self):
+        session = "1234567890abcdef"
+        first = {**PAUSED_STATUS, "uptime_s": 100, "boot_session_id": session}
+        for name, value, reason in (
+            ("same", session, None), ("restarted", "abcdef1234567890", "boot_session_changed"),
+            ("missing", None, "boot_session_changed"), ("malformed", "missing", "invalid_boot_session"),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "boot-session.jsonl"
+                final = {**first, "uptime_s": 101}
+                if value is None:
+                    del final["boot_session_id"]
+                else:
+                    final["boot_session_id"] = value
+                result, requests, rows = self.record_statuses(path, [first, final])
+                report = record_soak.summarize(path)
+                self.assertEqual(result, 2 if reason else 0)
+                self.assertEqual(requests, 2)
+                self.assertEqual(rows[1]["boot_session_id"], session)
+                self.assertEqual(report["boot_session_id"], session)
+                self.assertEqual(report["status_checks_passed"], reason is None)
+                self.assertEqual(rows[-1].get("reason"), reason)
+
     def test_detects_different_builds_with_the_same_version(self):
         first = {**PAUSED_STATUS, "uptime_s": 100, "firmware_elf_sha256": ELF_SHA256}
         second = {**first, "uptime_s": 101}

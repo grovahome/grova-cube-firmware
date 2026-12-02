@@ -698,6 +698,9 @@ the status supplies a valid value.
 `boot_session_id` contains 16 lowercase hexadecimal digits generated
 at boot. It stays constant across status reads during that boot and is
 omitted from the System diagnostics download.
+The soak recorder checks this identifier when available and aborts
+if it changes or disappears. Older firmware continues to use the
+recorded uptime checks.
 
 Status includes `firmware_ota.running_slot` when the running image is in
 `ota_0` or `ota_1`. `firmware_ota.state` reports the SDK's boot metadata as

@@ -1,5 +1,12 @@
 # Software validation
 
+## Founder boot session in soak reports
+
+The simulated recorder accepts a stable boot ID and rejects malformed,
+changed or disappearing IDs even if uptime increases. Responses from
+older firmware without the optional field still use uptime checks.
+All 29 recorder tests passed.
+
 ## Founder boot session identifier
 
 The Founder host fixture verifies the 16-digit lowercase hexadecimal
