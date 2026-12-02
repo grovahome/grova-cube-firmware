@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show the last completed local calendar week with valid-data coverage in the 30-day history view.
+
 - Compare the two most recent completed local days and show the change in average only when both days have enough usable history.
 
 - Show yesterday's local calendar-day measurement summary with valid-data coverage in the seven-day history view.

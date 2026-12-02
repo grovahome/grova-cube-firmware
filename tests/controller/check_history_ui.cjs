@@ -7,6 +7,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  const namedSource='virtual/000000000000/1';
  let calendarReady=true,calendarSamples=1700,previousSamples=1500;
+ let calendarWeekReady=true,calendarWeekSamples=11000;
  d.virtual_sensors={settings_ok:true,capacity:8,revision:1,items:[{
   id:1,source:namedSource,name:'Nordfenster',temperature_source:'SHT4x@ch0/0x44',
   humidity_source:'SHT4x@ch1/0x44',air_vpd_kpa:1.3,dew_point_c:9.2,absolute_humidity_g_m3:9.1
@@ -38,7 +39,11 @@ const {chromium}=require(args['--playwright']||'playwright');
        mean:calendarSamples>=1440?23:null,mean_delta:calendarSamples>=1440&&previousSamples>=1500?2:null,
        previous_day:{start_epoch_s:d.epoch_s-176400,samples_valid:previousSamples,samples_expected:3000,
         minimum:previousSamples>=1500?19:null,maximum:previousSamples>=1500?23:null,
-        mean:previousSamples>=1500?21:null}}:null}:{}),buckets:[
+        mean:previousSamples>=1500?21:null}}:null}:{}),
+     ...(monthly?{calendar_last_week:calendarWeekReady?
+      {start_epoch_s:1792965600,end_epoch_s:1793574000,samples_valid:calendarWeekSamples,
+       samples_expected:20280,minimum:calendarWeekSamples>=10140?19:null,
+       maximum:calendarWeekSamples>=10140?27:null,mean:calendarWeekSamples>=10140?24:null}:null}:{}),buckets:[
      {uptime_ms:0,epoch_s:null,captures:monthly?120:weekly?60:10,valid:monthly?108:weekly?54:9,minimum:21,maximum:23,mean:22},
      {uptime_ms:monthly?3600000:weekly?1800000:300000,epoch_s:null,captures:2,valid:0,minimum:null,maximum:null,mean:null}
     ]}});
@@ -361,6 +366,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>el('dailyBuckets').innerText.includes('108 / 120')&&!el('dailyHistoryTable').hidden);
   assert((await page.locator('#bucketSummary').innerText()).includes('108 / 10080 benötigt'));
   assert.equal(await page.locator('#calendarYesterday').innerText(),'');
+  assert.match(await page.locator('#calendarWeek').innerText(),/Letzte Kalenderwoche.*bis.*11000 von 20280.*Mittel 24 °C/);
+  calendarWeekSamples=500;
+  await page.evaluate(()=>loadDailySeries());
+  assert.match(await page.locator('#calendarWeek').innerText(),/500 von 20280.*Zu wenig Daten für Wochenwerte/);
+  calendarWeekReady=false;
+  await page.evaluate(()=>loadDailySeries());
+  assert.match(await page.locator('#calendarWeek').innerText(),/Steuerungsuhr nicht verfügbar/);
   const downloadReady=page.waitForEvent('download');
   await page.locator('#historyCsv').click();
   const download=await downloadReady;

@@ -123,6 +123,12 @@ the rolling history can still be read.
 data coverage. The change in mean is shown only when both days meet the
 minimum coverage. For percentage series, the change is in percentage points.
 
+In **Bis zu 30 Tage**, **Letzte Kalenderwoche** summarizes the previous
+completed local Monday-to-Monday week. Its coverage includes the full
+calendar week, including an hour gained or lost at a daylight-saving
+transition. The report uses eligible completed hourly buckets and shows
+minimum, maximum and mean once at least half of the expected data is valid.
+
 Each tier stores up to 64 series and reads the same 30-second captures.
 The API indicates whether all captures in a bucket agree on its calendar
 timestamp. Rolling summaries use uptime and retain valid measurements

@@ -1,5 +1,20 @@
 # Software validation
 
+## Completed calendar-week report
+
+The Founder host suite checked the production month-tier response for a
+completed Monday-to-Monday week crossing New Year. At the next Monday's
+midnight and a day later, the reported week remained the same and excluded
+samples from the new week. A missing controller clock produced a null
+report. Hourly bucket fixtures covered 167-, 168- and 169-hour weeks,
+including excluded boundary buckets and inconsistent timestamps.
+
+The mocked history browser suite checked the period label and valid coverage,
+available statistics, insufficient coverage and missing clock states. All ten
+mocked browser suites, embedded JavaScript syntax and the HTTP route check
+passed. The `grova_founder_s3` build and offline image verification passed.
+No board test or OTA was performed.
+
 ## Completed calendar-day comparison
 
 The Founder host suite verified the consecutive local midnight boundaries,

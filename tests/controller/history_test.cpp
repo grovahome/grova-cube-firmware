@@ -314,6 +314,22 @@ int main() {
   assert(monthly.series[0].buckets[monthly.position(0)].mean == 100);
   assert(!strcmp(monthly.series[1].source, "overflow"));
   assert(monthly.series[1].buckets[monthly.position(MonthlyCapacity - 1)].mean == 99);
+  for (const uint32_t civilHours : {167U, 168U, 169U}) {
+    h.begin();
+    monthly.reset();
+    constexpr uint32_t WeekStart = 1800000000;
+    constexpr uint32_t HourSeconds = MonthlyIntervalMs / 1000;
+    for (unsigned n = 0; n <= civilHours + 1; ++n) {
+      assert(h.start(n * MonthlyIntervalMs, WeekStart - 1800 + n * HourSeconds));
+      h.put("week-report", 0, float(n));
+      monthly.capture(h);
+    }
+    monthly.stamps[monthly.position(2)].timeConsistent = false;
+    const auto week = monthly.summarizeCalendar(monthly.series[0], WeekStart, WeekStart + civilHours * HourSeconds,
+                                                h.stamps[h.current]);
+    assert(week.buckets == civilHours - 2 && week.valid == civilHours - 2);
+    assert(week.minimum == 1 && week.maximum == civilHours - 1);
+  }
   std::cout << "Monthly history: gaps, rollover, capacity and expired series reuse passed\n";
   std::cout << "Weekly history: raw sample weighting, missing measurements and bounded retention passed\n";
   std::cout << "Daily history: min/max/mean and counts, gaps, uptime wrap and series rollover passed\n";

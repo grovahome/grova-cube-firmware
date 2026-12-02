@@ -510,6 +510,13 @@ including on the transition to or from daylight saving time.
 `calendar_yesterday.mean_delta` is yesterday's mean minus the previous
 day's mean in the series unit. It is null if either mean is unavailable.
 
+The monthly per-series response includes `calendar_last_week` with the
+same coverage and statistics fields as a single calendar day. It spans
+the last completed Monday-to-Monday week in the controller's local time.
+Only completed hourly buckets entirely within that week and consistent
+with the controller clock count. Expected samples follow the actual
+length of the week. The report is null without usable controller time.
+
 `GET /api/v1/history/monthly` uses the same catalog and per-series contract,
 with up to 720 hourly buckets.
 

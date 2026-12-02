@@ -152,8 +152,8 @@ static const char* metricUnit(unsigned metric) {
 }
 
 template<unsigned Count, uint32_t Interval>
-static double appendCalendarDay(JsonObject report, const BucketRecorder<Count, Interval>& tier,
-                                const BucketSeries<Count>& selected, uint32_t start, uint32_t end, Stamp now) {
+static double appendCalendarPeriod(JsonObject report, const BucketRecorder<Count, Interval>& tier,
+                                   const BucketSeries<Count>& selected, uint32_t start, uint32_t end, Stamp now) {
   const auto stats = tier.summarizeCalendar(selected, start, end, now);
   const auto expected = (end - start) / (IntervalMs / 1000);
   report["start_epoch_s"] = start;
@@ -173,42 +173,61 @@ static double appendCalendarDay(JsonObject report, const BucketRecorder<Count, I
   return NAN;
 }
 
+static bool localMidnight(Stamp& now, tm& midnight) {
+  now.uptime = millis();
+  now.epoch = getEpochSeconds();
+  if (!isTimeSynced() || !now.epoch) return false;
+  const time_t epoch = now.epoch;
+#ifdef _WIN32
+  if (localtime_s(&midnight, &epoch)) return false;
+#else
+  if (!localtime_r(&epoch, &midnight)) return false;
+#endif
+  midnight.tm_hour = midnight.tm_min = midnight.tm_sec = 0;
+  return true;
+}
+
+static time_t shiftMidnight(tm& midnight, int days) {
+  midnight.tm_mday += days;
+  midnight.tm_isdst = -1;
+  return mktime(&midnight);
+}
+
 template<unsigned Count, uint32_t Interval>
 static void appendYesterday(JsonObject report, const BucketRecorder<Count, Interval>& tier,
                             const BucketSeries<Count>& selected) {
   Stamp now;
-  now.uptime = millis();
-  now.epoch = getEpochSeconds();
-  if (!isTimeSynced() || !now.epoch) return;
-  const time_t epoch = now.epoch;
   tm midnight{};
-#ifdef _WIN32
-  if (localtime_s(&midnight, &epoch)) return;
-#else
-  if (!localtime_r(&epoch, &midnight)) return;
-#endif
-  midnight.tm_hour = midnight.tm_min = midnight.tm_sec = 0;
-  midnight.tm_isdst = -1;
-  const time_t end = mktime(&midnight);
-  --midnight.tm_mday;
-  midnight.tm_isdst = -1;
-  const time_t start = mktime(&midnight);
-  if (start <= 0 || start >= end || end > epoch) return;
+  if (!localMidnight(now, midnight)) return;
+  const time_t end = shiftMidnight(midnight, 0);
+  const time_t start = shiftMidnight(midnight, -1);
+  if (start <= 0 || start >= end || end > time_t(now.epoch)) return;
 
-  const double yesterdayMean = appendCalendarDay(report, tier, selected, start, end, now);
-  --midnight.tm_mday;
-  midnight.tm_isdst = -1;
-  const time_t before = mktime(&midnight);
+  const double yesterdayMean = appendCalendarPeriod(report, tier, selected, start, end, now);
+  const time_t before = shiftMidnight(midnight, -1);
   report["mean_delta"] = nullptr;
   if (before <= 0 || before >= start) {
     report["previous_day"] = nullptr;
     return;
   }
-  const double previousMean = appendCalendarDay(
+  const double previousMean = appendCalendarPeriod(
       report["previous_day"].to<JsonObject>(), tier, selected, before, start, now);
   if (isfinite(yesterdayMean) && isfinite(previousMean)) {
     report["mean_delta"] = yesterdayMean - previousMean;
   }
+}
+
+template<unsigned Count, uint32_t Interval>
+static void appendLastWeek(JsonObject report, const BucketRecorder<Count, Interval>& tier,
+                           const BucketSeries<Count>& selected) {
+  Stamp now;
+  tm midnight{};
+  if (!localMidnight(now, midnight)) return;
+  const int daysSinceMonday = (midnight.tm_wday + 6) % 7;
+  const time_t end = shiftMidnight(midnight, -daysSinceMonday);
+  const time_t start = shiftMidnight(midnight, -7);
+  if (start <= 0 || start >= end || end > time_t(now.epoch)) return;
+  appendCalendarPeriod(report, tier, selected, start, end, now);
 }
 
 template<unsigned Count, uint32_t Interval>
@@ -282,6 +301,10 @@ static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
       auto yesterday = meta["calendar_yesterday"].to<JsonObject>();
       appendYesterday(yesterday, *tier, *selected);
       if (!yesterday.size()) meta["calendar_yesterday"] = nullptr;
+    } else if (Interval == MonthlyIntervalMs) {
+      auto week = meta["calendar_last_week"].to<JsonObject>();
+      appendLastWeek(week, *tier, *selected);
+      if (!week.size()) meta["calendar_last_week"] = nullptr;
     }
   } else {
     output = unavailableError;

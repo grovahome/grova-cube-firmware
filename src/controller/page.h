@@ -129,6 +129,7 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <p class="sub" id="bucketSummary" role="status"></p>
 <p class="sub" id="calendarYesterday" role="status"></p>
 <p class="sub" id="calendarComparison" role="status"></p>
+<p class="sub" id="calendarWeek" role="status"></p>
 <button type="button" id="historyCsv" hidden>Messreihe als CSV herunterladen</button>
 <div style="max-height:24rem;overflow:auto"><table id="dailyHistoryTable" hidden>
 <caption id="dailyHistoryCaption"></caption><thead><tr><th>Zeit</th><th>Mittel</th><th>Min</th><th>Max</th><th>Gültig</th></tr></thead>
@@ -2969,6 +2970,7 @@ async function refreshDailyHistory(){
  el('bucketSummary').textContent='';
  el('calendarYesterday').textContent='';
  el('calendarComparison').textContent='';
+ el('calendarWeek').textContent='';
  el('historyCsv').hidden=true;
  el('historyCsv').onclick=null;
  status.textContent='Verlauf wird geladen …';
@@ -2990,11 +2992,12 @@ async function refreshDailyHistory(){
   if(serial===dailyRequest){status.textContent='Verlauf nicht verfügbar.';el('dailyHistoryTable').hidden=true;}
  }
 }
-function calendarDayText(label,day,unit){
- const date=new Date(day.start_epoch_s*1000).toLocaleDateString('de-DE',{timeZone:state?.schedule_timezone||'Europe/Berlin'});
- let text=label+' ('+date+') · '+day.samples_valid+' von '+day.samples_expected+' gültigen Messpunkten';
- text+=Number.isFinite(day.mean)?' · Mittel '+measure(day.mean,unit)+' · Min '+measure(day.minimum,unit)
-  +' · Max '+measure(day.maximum,unit):' · Zu wenig Daten für Tageswerte';
+function calendarPeriodText(label,period,unit,includeEnd=false){
+ const date=epoch=>new Date(epoch*1000).toLocaleDateString('de-DE',{timeZone:state?.schedule_timezone||'Europe/Berlin'});
+ const dates=date(period.start_epoch_s)+(includeEnd?' bis '+date(period.end_epoch_s-1):'');
+ let text=label+' ('+dates+') · '+period.samples_valid+' von '+period.samples_expected+' gültigen Messpunkten';
+ text+=Number.isFinite(period.mean)?' · Mittel '+measure(period.mean,unit)+' · Min '+measure(period.minimum,unit)
+  +' · Max '+measure(period.maximum,unit):' · Zu wenig Daten für '+(includeEnd?'Wochenwerte':'Tageswerte');
  return text;
 }
 async function loadDailySeries(){
@@ -3004,6 +3007,7 @@ async function loadDailySeries(){
  el('bucketSummary').textContent='';
  el('calendarYesterday').textContent='';
  el('calendarComparison').textContent='';
+ el('calendarWeek').textContent='';
  el('historyCsv').hidden=true;
  el('historyCsv').onclick=null;
  if(!series||!connected)return;
@@ -3033,15 +3037,20 @@ async function loadDailySeries(){
   el('bucketSummary').textContent=bucketSummaryText(data.summary,series.unit);
   if(el('historyTier').value==='weekly'&&data.calendar_yesterday!==undefined){
    const day=data.calendar_yesterday;
-   el('calendarYesterday').textContent=day?calendarDayText('Gestern',day,series.unit)
+   el('calendarYesterday').textContent=day?calendarPeriodText('Gestern',day,series.unit)
     :'Gestern · Steuerungsuhr nicht verfügbar';
    if(day?.previous_day){
     const delta=day.mean_delta;
     const deltaUnit=series.unit==='%'?'Prozentpunkte':series.unit;
-    el('calendarComparison').textContent=calendarDayText('Vorgestern',day.previous_day,series.unit)
+    el('calendarComparison').textContent=calendarPeriodText('Vorgestern',day.previous_day,series.unit)
      +(Number.isFinite(delta)?' · Mittelwertänderung gestern: '+(delta>0?'+':'')+measure(delta,deltaUnit)
       :' · Vergleich nicht verfügbar');
    }
+  }
+  if(el('historyTier').value==='monthly'&&data.calendar_last_week!==undefined){
+   const week=data.calendar_last_week;
+   el('calendarWeek').textContent=week?calendarPeriodText('Letzte Kalenderwoche',week,series.unit,true)
+    :'Letzte Kalenderwoche · Steuerungsuhr nicht verfügbar';
   }
   el('dailyHistoryCaption').textContent=seriesLabel(series);
   table.hidden=!data.buckets.length;
