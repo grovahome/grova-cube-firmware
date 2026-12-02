@@ -26,6 +26,7 @@
 #include "controller/profile_bindings.h"
 #include "controller/network.h"
 #include "controller/outputs.h"
+#include "controller/schedule_policy.h"
 #include "controller/virtual_climate.h"
 #include "controller/virtual_sensors.h"
 #include "controller/web.h"
@@ -103,10 +104,12 @@ bool isTimeSynced() {
   return clockReady;
 }
 static unsigned long testEpoch = 1800000000;
+static unsigned calendarReads = 0;
 unsigned long getEpochSeconds() {
   return testEpoch;
 }
 founderClock::CalendarTime founderClock::calendar() {
+  ++calendarReads;
   if (!clockReady) return {};
   auto value = calendarAt(testEpoch);
   value.minute = minuteOfDay;
@@ -3403,7 +3406,18 @@ int main(int argc, char** argv) {
       constexpr unsigned pumpChannel = 1;
       const auto pumpPin = founder::OUTPUTS[pumpChannel].pin;
       minuteOfDay = 450;
+      const unsigned reads = calendarReads;
       assert(run(config));
+      assert(calendarReads == reads + 1);
+      const auto& saved = testNvs::data.at("founder-devices/configuration");
+      JsonDocument baseline;
+      assert(!deserializeJson(baseline, saved.data(), saved.size()));
+      assert(baseline["equipment"][1]["plan"]["since_token"] == founderSchedule::token(getDateKey(), 450));
+      const auto action = founderEquipment::nextAction();
+      assert(calendarReads == reads + 2 && action.minute == 480 && action.minutesUntil == 30);
+      clockReady = false;
+      assert(!founderEquipment::nextAction().name);
+      clockReady = true;
       nowMs = 600000;
       minuteOfDay = 480;
       founderApp::loop();

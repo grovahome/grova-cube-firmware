@@ -932,6 +932,7 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
   for (const auto& device : next) {
     if (device.profile && !validateRuleReferences(device.automation)) return false;
   }
+  const auto calendar = founderClock::calendar();
   for (unsigned i = 0; i < Count; ++i) {
     if (!next[i].profile || !next[i].profile->timed) {
       continue;
@@ -948,8 +949,8 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     }
     next[i].plan.sinceToken =
         unchanged ? old.plan.sinceToken
-                  : (isTimeSynced() && getDateKey() >= 0
-                         ? founderSchedule::token(getDateKey(), getHour() * 60 + getMinute())
+                  : (calendar.epoch && calendar.dayKey >= 0
+                         ? founderSchedule::token(calendar.dayKey, calendar.minute)
                          : UINT32_MAX);
   }
   String bytes;
@@ -1304,8 +1305,10 @@ bool cancelLocalOverride(unsigned index) {
 
 NextAction nextAction() {
   NextAction result;
-  if (!manualAllowed() || !isTimeSynced()) return result;
-  const unsigned minute = getHour() * 60 + getMinute();
+  if (!manualAllowed()) return result;
+  const auto calendar = founderClock::calendar();
+  if (!calendar.epoch) return result;
+  const unsigned minute = calendar.minute;
   auto consider = [&](const founderSchedule::Plan& plan, const char* name, bool timed, bool variable,
                       unsigned wait) {
     auto change = founderSchedule::nextChange(plan, minute, timed, wait);

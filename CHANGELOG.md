@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Use one calendar sample when saving timed schedule baselines and when selecting the next scheduled action.
+
 - Use one wall-clock sample per Founder equipment pass for local schedule and rule time.
 
 - Report observed Founder HTTP response and 503 counter changes in offline bench logs.

@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder baseline and next-action calendar snapshots
+
+Host fixtures confirm one clock sample for a configuration save and one
+for a next-action lookup. The stored pump baseline matches the sampled
+calendar, and the preview is unavailable without valid time. Existing
+backward-clock-step tests still verify the monotonic cutoff and the
+durable no-replay guard.
+
+Founder host suite, route checks, the Founder build for
+`founder-dev.20261202.108` and offline image verification passed.
+
 ## Founder equipment calendar snapshot
 
 The equipment pass now uses one epoch for its local calendar, timed
@@ -1703,7 +1714,7 @@ summarizes independent build-time, send-call and body-size peaks in
 `status_http_peaks_since_boot`. The status aliases share these counters.
 When response counts are available, `status_http_counts` and
 `history_http_counts` contain first and last observations, sample counts and
-deltas. The delta is absent when there is only one observation, a count
+deltas. The delta is `null` when there is only one observation, a count
 decreased or a count saturated. These deltas span the observed counter
 snapshots, which can include requests made by other clients.
 Each sample also retains available `history_http_timing` rows for `live`,
