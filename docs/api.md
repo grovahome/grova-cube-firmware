@@ -870,6 +870,14 @@ A later loop can continue the same canvas. Such a continuation reports
 `last_render_us: 0`. `last_flush_ok` indicates whether the latest pass
 encountered a write error. It can be true while pages remain to be sent.
 
+`timed_digital_cutoff` appears after the independent timer first expires
+a timed digital output. `deadline_count` counts expired channels since
+boot. `last_lag_us` is the greatest delay between an armed deadline and its
+observation by the interrupt handler in the latest expiry tick.
+`max_lag_us` is the peak since boot. Manual stops do not count. The lag
+describes firmware timing. Electrical cutoff latency requires an external
+measurement.
+
 `history_http_timing` reports the most recent response and independent
 peaks since boot for each requested history route. Its keys are `live`,
 `daily`, `weekly`, `monthly` and `summary`. A route is omitted until it

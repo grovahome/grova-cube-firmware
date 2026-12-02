@@ -3955,6 +3955,7 @@ int main(int argc, char** argv) {
       JsonDocument inFlight;
       assert(server.code == 200 && !deserializeJson(inFlight, server.body));
       assert(inFlight["equipment"][1]["last_run"]["state"] == "STARTED");
+      assert(inFlight["timed_digital_cutoff"].isUnbound());
       assert(gpio[pumpPin] == LOW && testNvs::data.at("founder-devices/plan-ledger") == startedLedger);
 
       founderApp::loop();
@@ -3962,6 +3963,9 @@ int main(int argc, char** argv) {
       const auto run = recovered["equipment"][1]["last_run"];
       assert(run["state"] == "COMPLETED" && run["command_elapsed_ms"] == 500);
       assert(recovered["status_http_timing"]["last_send_us"] == 1500000);
+      assert(recovered["timed_digital_cutoff"]["deadline_count"] == 1);
+      assert(recovered["timed_digital_cutoff"]["last_lag_us"] == 0);
+      assert(recovered["timed_digital_cutoff"]["max_lag_us"] == 0);
       const auto completedLedger = testNvs::data.at("founder-devices/plan-ledger");
       assert(completedLedger != startedLedger);
       founderApp::loop();

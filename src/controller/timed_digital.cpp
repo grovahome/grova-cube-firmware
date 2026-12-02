@@ -15,16 +15,28 @@ struct State {
   int64_t deadline = 0;
 };
 static State channels[3];
+static DRAM_ATTR CutoffTiming timing;
 static bool initialized = false, available = false;
 static bool IRAM_ATTR cutoff(void*) {
   portENTER_CRITICAL_ISR(&lock);
   const int64_t now = esp_timer_get_time();
+  int64_t earliestDeadline = now;
+  unsigned expired = 0;
   for (unsigned i = 0; i < 3; ++i) {
     if (channels[i].on && channels[i].deadline && now >= channels[i].deadline) {
       REG_WRITE(GPIO_OUT_W1TC_REG, masks[i]);
+      if (channels[i].deadline < earliestDeadline) earliestDeadline = channels[i].deadline;
+      ++expired;
       channels[i].on = false;
       channels[i].deadline = 0;
     }
+  }
+  if (expired) {
+    const int64_t lag = now - earliestDeadline;
+    timing.lastLagUs = lag > UINT32_MAX ? UINT32_MAX : uint32_t(lag);
+    if (timing.lastLagUs > timing.maxLagUs) timing.maxLagUs = timing.lastLagUs;
+    const uint32_t remaining = UINT32_MAX - timing.deadlineCount;
+    timing.deadlineCount += expired < remaining ? expired : remaining;
   }
   portEXIT_CRITICAL_ISR(&lock);
   return false;
@@ -112,5 +124,11 @@ unsigned remainingMs(unsigned i) {
   int64_t remaining = channels[i].deadline ? channels[i].deadline - esp_timer_get_time() : 0;
   portEXIT_CRITICAL(&lock);
   return remaining > 0 ? unsigned((remaining + 999) / 1000) : 0;
+}
+CutoffTiming cutoffTiming() {
+  portENTER_CRITICAL(&lock);
+  const auto snapshot = timing;
+  portEXIT_CRITICAL(&lock);
+  return snapshot;
 }
 }  // namespace founderDigital

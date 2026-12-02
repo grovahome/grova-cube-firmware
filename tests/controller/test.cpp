@@ -14,6 +14,7 @@
 #include "controller/clock.h"
 #include "controller/output_policy.h"
 #include "controller/outputs.h"
+#include "controller/timed_digital.h"
 #include "controller/rtc.h"
 #include "controller/rtc_codec.h"
 #include "modules/signal_registry.h"
@@ -227,11 +228,29 @@ int main(int argc, char**) {
   assert(founderOutputs::startTest(1, 100, 10000));
   founderOutputs::interlock(true, false);
   assert(pins[5] == 1 && pins[4] == 0);
+  assert(founderDigital::cutoffTiming().deadlineCount == 0);
   nowMs += 10000;
   testTimer::fire();
   assert(pins[5] == 0);
+  const auto exact = founderDigital::cutoffTiming();
+  assert(exact.deadlineCount == 1 && exact.lastLagUs == 0 && exact.maxLagUs == 0);
   nowMs -= 10000;
   founderOutputs::stopTest();
+  assert(founderDigital::pulse(0, 2) && founderDigital::pulse(2, 3));
+  ++nowMs;
+  testTimer::fire();
+  assert(pins[4] == 1 && pins[6] == 1 && founderDigital::cutoffTiming().deadlineCount == 1);
+  nowMs += 4;
+  testTimer::fire();
+  const auto late = founderDigital::cutoffTiming();
+  assert(pins[4] == 0 && pins[6] == 0);
+  assert(late.deadlineCount == 3 && late.lastLagUs == 3000 && late.maxLagUs == 3000);
+  assert(founderDigital::pulse(0, 2));
+  founderDigital::set(0, false);
+  nowMs += 2;
+  testTimer::fire();
+  assert(founderDigital::cutoffTiming().deadlineCount == 3);
+  nowMs -= 7;
   assert(founderOutputs::startTest(3, 50, 10000));
   founderOutputs::interlock(true, false);
   assert(pwm[2] == 2048 && pwm[3] == 0);

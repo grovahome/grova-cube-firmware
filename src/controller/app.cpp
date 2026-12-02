@@ -23,6 +23,7 @@
 #include "controller/network.h"
 #include "controller/outputs.h"
 #include "controller/rtc.h"
+#include "controller/timed_digital.h"
 #include "controller/virtual_climate.h"
 #include "controller/virtual_sensors.h"
 #include "modules/command_deadline.h"
@@ -453,6 +454,13 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     stagePeaks[LoopStageNames[i]] = maxStageDurations[i];
   }
   j["loop_timing"]["max_loop_stage_us"] = maxLoopStageUs;
+  const auto cutoff = founderDigital::cutoffTiming();
+  if (cutoff.deadlineCount) {
+    auto row = j["timed_digital_cutoff"].to<JsonObject>();
+    row["deadline_count"] = cutoff.deadlineCount;
+    row["last_lag_us"] = cutoff.lastLagUs;
+    row["max_lag_us"] = cutoff.maxLagUs;
+  }
   if (oledFrameTiming.measured) {
     auto frame = j["loop_timing"]["oled_frame"].to<JsonObject>();
     frame["last_render_us"] = oledFrameTiming.renderUs;

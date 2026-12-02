@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report timed digital deadline counts and timer-observed cutoff lag in Founder status.
+
 - Show Founder MQTT status build and send times and failure counts in System diagnostics and the bounded download.
 
 - Retain Founder snapshot download timing peaks and response count deltas in bench reports.

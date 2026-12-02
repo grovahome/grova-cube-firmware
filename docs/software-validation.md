@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder timed digital deadline lag
+
+The driver fixture covers an exact deadline and two outputs expiring on
+one delayed tick. The interrupt clears both outputs and counts them
+separately. The latest and peak lag are 3,000 µs for that tick, and a
+manual stop leaves the count unchanged. During a simulated blocked
+status send, the next status after the cutoff reports one expiration
+with zero lag. These fixtures exercise the software clock and GPIO
+adapter. The Founder host suite, build `founder-dev.20261202.140`, and
+offline image and package verification passed. The application ELF
+places the callback in IRAM and the counters in DRAM. Its callback
+calls remain limited to clock and critical-section functions. Physical
+cutoff and jitter measurements remain open.
+
 ## Founder MQTT status in System diagnostics
 
 The browser fixture checks localized build and send timings, a send
