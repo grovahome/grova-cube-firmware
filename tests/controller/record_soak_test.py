@@ -304,10 +304,12 @@ class RecordSoakTest(unittest.TestCase):
                         self.assertEqual([row["type"] for row in rows], ["start", "sample", "aborted"])
                         self.assertEqual(rows[-1]["reason"], abort_reason)
 
-    def test_records_mqtt_attempt_timings_when_present(self):
+    def test_records_mqtt_connection_and_service_timings_when_present(self):
         statuses = [
-            {**PAUSED_STATUS, "uptime_s": 100, "mqtt": {"last_connect_ms": 0, "max_connect_ms": 0}},
-            {**PAUSED_STATUS, "uptime_s": 101, "mqtt": {"last_connect_ms": 20, "max_connect_ms": 125}},
+            {**PAUSED_STATUS, "uptime_s": 100, "mqtt": {"last_connect_ms": 0, "max_connect_ms": 0,
+                                                      "last_service_us": 0, "max_service_us": 1200}},
+            {**PAUSED_STATUS, "uptime_s": 101, "mqtt": {"last_connect_ms": 20, "max_connect_ms": 125,
+                                                      "last_service_us": 9, "max_service_us": 2400}},
             {**PAUSED_STATUS, "uptime_s": 102},
         ]
         with tempfile.TemporaryDirectory() as directory:
@@ -318,8 +320,11 @@ class RecordSoakTest(unittest.TestCase):
             samples = [row for row in rows if row["type"] == "sample"]
             self.assertEqual([row["mqtt_last_connect_ms"] for row in samples], [0, 20, None])
             self.assertEqual([row["mqtt_max_connect_ms"] for row in samples], [0, 125, None])
+            self.assertEqual([row["mqtt_last_service_us"] for row in samples], [0, 9, None])
+            self.assertEqual([row["mqtt_max_service_us"] for row in samples], [1200, 2400, None])
             summary = record_soak.summarize(path)
         self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 125)
+        self.assertEqual(summary["mqtt_service_peak_since_boot_us"], 2400)
 
     def test_records_status_http_timings_and_reports_independent_peaks(self):
         first = {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,
@@ -431,6 +436,7 @@ class RecordSoakTest(unittest.TestCase):
         self.assertIsNone(summary["heap_low_water_min_bytes"])
         self.assertIsNone(summary["loop_stack_low_water_min_bytes"])
         self.assertIsNone(summary["mqtt_connect_peak_since_boot_ms"])
+        self.assertIsNone(summary["mqtt_service_peak_since_boot_us"])
         self.assertEqual(summary["history_http_peaks_since_boot"], {})
         for key in ("free_psram_first_bytes", "free_psram_last_bytes", "free_psram_min_bytes",
                     "psram_low_water_min_bytes", "largest_free_psram_block_min_bytes"):

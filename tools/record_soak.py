@@ -176,7 +176,7 @@ def summarize_rows(start, rows):
     unhealthy_samples = history_errors = 0
     previous_elapsed = max_sample_gap = None
     first_levels, last_levels, minima = {}, {}, {}
-    mqtt_peak = loop_peak = None
+    mqtt_connect_peak = mqtt_service_peak = loop_peak = None
     stage_peaks = {}
     status_peaks = {}
     history_peaks = {}
@@ -207,9 +207,12 @@ def summarize_rows(start, rows):
                 if key in ("free_heap", "free_psram"):
                     first_levels.setdefault(key, value)
                     last_levels[key] = value
-        mqtt = row.get("mqtt_max_connect_ms")
-        if type(mqtt) is int and mqtt >= 0:
-            mqtt_peak = mqtt if mqtt_peak is None else max(mqtt_peak, mqtt)
+        mqtt_connect = row.get("mqtt_max_connect_ms")
+        if type(mqtt_connect) is int and mqtt_connect >= 0:
+            mqtt_connect_peak = mqtt_connect if mqtt_connect_peak is None else max(mqtt_connect_peak, mqtt_connect)
+        mqtt_service = row.get("mqtt_max_service_us")
+        if type(mqtt_service) is int and mqtt_service >= 0:
+            mqtt_service_peak = mqtt_service if mqtt_service_peak is None else max(mqtt_service_peak, mqtt_service)
 
         loop = row.get("loop_timing") or {}
         if loop and (loop_peak is None or loop.get("max_us", 0) > loop_peak.get("max_us", 0)):
@@ -253,7 +256,8 @@ def summarize_rows(start, rows):
         **{summary_key: minima.get(key) for key, summary_key in SAMPLE_MINIMUMS.items()},
         "loop_peak": loop_peak,
         "max_stage_us": stage_peaks,
-        "mqtt_connect_peak_since_boot_ms": mqtt_peak,
+        "mqtt_connect_peak_since_boot_ms": mqtt_connect_peak,
+        "mqtt_service_peak_since_boot_us": mqtt_service_peak,
         "status_http_peaks_since_boot": status_peaks,
         "history_http_peaks_since_boot": history_peaks,
         "status_http_counts": status_counts.summarize(),
@@ -437,6 +441,8 @@ def main():
                        loop_timing=status.get("loop_timing"),
                        mqtt_last_connect_ms=mqtt_status.get("last_connect_ms"),
                        mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),
+                       mqtt_last_service_us=mqtt_status.get("last_service_us"),
+                       mqtt_max_service_us=mqtt_status.get("max_service_us"),
                        status_http_timing=http_timing(status.get("status_http_timing")),
                        history_http_timing=history_timings(status.get("history_http_timing")),
                        valid_sensor_count=sum(any(signal["valid"] for signal in device["signals"])

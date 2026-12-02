@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **CORE-004 (P0)** a failed I²C root probe aborts the scan and preserves the last complete address inventory.
-- The Founder host suite passed. See [validation](software-validation.md#founder-i2c-root-scan-transport-failures).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.115`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · PERF-002 (P0)** measure the MQTT service phase independently of connection attempts and telemetry construction.
+- **PERF-002 (P0)** Founder status and the soak recorder measure time in connected MQTT service calls separately from connection attempts.
+- The Founder host suite and 22 recorder tests passed. See [validation](software-validation.md#founder-mqtt-service-timing).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.116`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · MQTT-003 (P1)** handle short MQTT writes during session setup, close the failed transport and retry with the existing cadence.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

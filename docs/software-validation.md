@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder MQTT service timing
+
+The network fixture injects independent delays into connection attempts
+and connected service calls, including a timer crossing the 32-bit
+microsecond boundary. A failed connection updates its own measurements
+and leaves the previous service sample intact. The soak fixture checks
+independent maxima, zero-duration samples and missing values on older
+status responses. The Founder host suite and 22 soak tests passed.
+
 ## Founder I²C root scan transport failures
 
 The device fixture stages a root ACK, injects a timeout on the next

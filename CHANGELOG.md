@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report and record Founder MQTT service time independently of connection time.
+
 - Retain the last complete Founder I²C root inventory when a probe times out.
 
 - Require a complete framed body for Founder JSON control and POST preview requests.

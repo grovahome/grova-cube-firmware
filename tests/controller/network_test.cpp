@@ -1,5 +1,6 @@
 #include <Preferences.h>
 #include <PubSubClient.h>
+#include <esp_timer.h>
 #include <cassert>
 #include <iostream>
 
@@ -46,6 +47,7 @@ int main(int argc, char** argv) {
   assert(status()["settings_ok"].as<bool>() == scenario.empty());
   assert(status()["configured"] == false);
   assert(status()["last_connect_ms"].isUnbound() && status()["max_connect_ms"].isUnbound());
+  assert(status()["last_service_us"].isUnbound() && status()["max_service_us"].isUnbound());
   assert(testMqtt::transportTimeoutSeconds == 1);
   assert(testMqtt::protocolTimeoutSeconds == 1);
   founderNetwork::loop();
@@ -64,7 +66,11 @@ int main(int argc, char** argv) {
     return 0;
   }
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  simulatedTimerOffsetUs = UINT32_MAX - 20;
+  testMqtt::onService = [] { simulatedTimerOffsetUs += 52; };
   founderNetwork::loop();
+  assert(status()["last_service_us"] == 52 && status()["max_service_us"] == 52);
+  testMqtt::onService = nullptr;
   assert(testMqtt::bufferBytes == 32768);
   const auto& packets = testMqtt::published;
   assert(packets.size() == 3);
@@ -74,6 +80,7 @@ int main(int argc, char** argv) {
   assert(packets[2].payload == R"({"version":1,"items":[]})");
   uptime = 9999;
   founderNetwork::loop();
+  assert(status()["last_service_us"] == 0 && status()["max_service_us"] == 52);
   assert(packets.size() == 3);
   uptime = 10000;
   snapshotReady = false;
@@ -120,13 +127,17 @@ int main(int argc, char** argv) {
   founderNetwork::loop();
   assert(!founderNetwork::connected());
   assert(status()["last_connect_ms"] == 125 && status()["max_connect_ms"] == 125);
+  assert(status()["last_service_us"] == 0 && status()["max_service_us"] == 52);
 
   uptime = 120000;
   testMqtt::connectSucceeds = true;
   testMqtt::onConnect = [] { uptime += 25; };
+  testMqtt::onService = [] { simulatedTimerOffsetUs += 75; };
   founderNetwork::loop();
+  testMqtt::onService = nullptr;
   assert(founderNetwork::connected());
   assert(status()["last_connect_ms"] == 25 && status()["max_connect_ms"] == 125);
+  assert(status()["last_service_us"] == 75 && status()["max_service_us"] == 75);
   const auto afterReconnect = packets.size();
   statusReady = false;
   uptime += 10000;

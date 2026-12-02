@@ -737,6 +737,12 @@ TCP setup and broker handshake as applicable. Failed attempts count.
 The maximum covers attempts since boot.
 The System view displays both durations in milliseconds. Downloaded
 diagnostics preserve the two numbers in `mqtt_connect` when available.
+After the first call to service a connected session, `mqtt.last_service_us`
+and `mqtt.max_service_us` report elapsed microseconds inside the MQTT
+library's loop, including synchronous command callbacks. The maximum covers
+calls since boot. The soak recorder includes these two fields in each sample
+and reports the largest observed maximum separately from the connection
+peak and the overall MQTT loop-stage peak.
 The `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
 when available. When `virtual_sensors.settings_ok` is explicitly false, a
 central warning links to the System diagnostics. The operation banner

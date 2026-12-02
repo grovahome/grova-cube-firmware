@@ -3,6 +3,7 @@
 #include <Preferences.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
+#include <esp_timer.h>
 
 #include "controller/app.h"
 #include "controller/virtual_sensors.h"
@@ -24,6 +25,8 @@ static String base;
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
 static bool connectAttempted = false;
 static uint32_t lastConnectMs = 0, maxConnectMs = 0;
+static bool serviced = false;
+static uint32_t lastServiceUs = 0, maxServiceUs = 0;
 static bool text(const char* value, size_t max) {
   if (!value || strlen(value) > max) {
     return false;
@@ -131,7 +134,12 @@ void loop() {
       lastTelemetry = millis() - 10000;
     }
   }
+  if (!mqtt.connected()) return;
+  const int64_t serviceStarted = esp_timer_get_time();
   mqtt.loop();
+  serviced = true;
+  lastServiceUs = uint32_t(esp_timer_get_time() - serviceStarted);
+  if (lastServiceUs > maxServiceUs) maxServiceUs = lastServiceUs;
   if (mqtt.connected() && millis() - lastTelemetry >= 10000) {
     lastTelemetry = millis();
     {
@@ -157,6 +165,10 @@ void appendConfig(JsonObject j) {
   if (connectAttempted) {
     j["last_connect_ms"] = lastConnectMs;
     j["max_connect_ms"] = maxConnectMs;
+  }
+  if (serviced) {
+    j["last_service_us"] = lastServiceUs;
+    j["max_service_us"] = maxServiceUs;
   }
 }
 }  // namespace founderNetwork
