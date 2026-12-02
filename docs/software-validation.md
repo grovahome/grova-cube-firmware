@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder event snapshot row allocation
+
+The status and events routes share a buffered serializer that constructs
+one reusable event object. Its JSON slot pool holds the fields of one
+record even when the ring is full. The final response remains buffered
+so a failed write can return a complete HTTP 503.
+
+The Founder host suite passed with the original full-ring sizes and
+with mixed events that include escaped names, optional details and a
+configuration row without sensor fields. The embedded and standalone
+event objects matched, and the short-write fixtures confirmed HTTP 503
+and recovery. All ten browser suites, the three PlatformIO builds and
+offline image and package verification passed for
+`founder-dev.20261202.135`. Physical heap and runtime measurements remain
+open.
+
 ## Founder timed cutoff during HTTP send
 
 The registered status route starts sending a snapshot while the scheduled

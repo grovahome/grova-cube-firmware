@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Build Founder event snapshots with one reusable JSON row, including when the event ring is full.
+
 - Preserve Founder preview timings and HTTP response count deltas by route in bench reports.
 
 - Report independent response construction, send and size peaks for the four Founder preview routes.

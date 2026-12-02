@@ -392,6 +392,27 @@ static void checkStatusCapacity() {
   assert(restMode_isEnabled());
   std::cout << "Founder full equipment and event status: " << configBytes << " stored bytes, "
             << firstBytes << " and " << secondBytes << " HTTP body bytes\n";
+
+  founderAutomation::Config missing{};
+  missing.count = 1;
+  missing.fallbackPercent = 10;
+  missing.rules[0].signal = SIGNAL_CLIMATE_TEMPERATURE_C;
+  strcpy(missing.rules[0].source, "SHT4x@ch0/0x44");
+  constexpr char FanName[] = "Fan \"A\" \\";
+  founderEvents::observe(5, FanName, missing, true, false);
+  server.request("/api/v1/events", HTTP_GET);
+  JsonDocument standalone;
+  assert(server.code == 200 && !deserializeJson(standalone, server.body));
+  const auto snapshot = statusJson();
+  assert(standalone["event_log"].as<JsonObjectConst>() == snapshot["event_log"].as<JsonObjectConst>());
+  const auto mixed = standalone["event_log"]["events"];
+  assert(mixed.size() == founderEvents::Capacity);
+  assert(mixed[0]["type"] == "FALLBACK_REQUIRED" && mixed[0]["percent"] == 10);
+  assert(mixed[1]["type"] == "INPUT_LOST" && mixed[1]["priority"] == 1);
+  assert(mixed[1]["device"] == "FAN1" && mixed[1]["name"] == FanName);
+  assert(mixed[1]["value"].isNull() && mixed[1]["percent"].isUnbound());
+  assert(mixed[2]["type"] == "CONFIGURATION_SAVED" && mixed[2]["name"].isUnbound());
+  assert(mixed[2]["source"].isUnbound() && mixed[2]["input_state"].isUnbound());
 }
 
 static void saveNvs(const char* path) {
