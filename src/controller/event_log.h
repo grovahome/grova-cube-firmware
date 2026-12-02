@@ -11,5 +11,5 @@ void operation(bool paused);
 void observe(unsigned device, const char* name, const founderAutomation::Config& config,
              bool enabled, bool canRun);
 bool snapshot(String& output);
-void appendJson(String& out);
+bool appendJson(String& out);
 }  // namespace founderEvents

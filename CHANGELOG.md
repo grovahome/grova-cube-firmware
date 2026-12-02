@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Return complete HTTP 503 errors when the Founder event log cannot be written, including when it is part of status.
+
 - Include equipment serialization failures in the Founder's `STATUS_MEMORY` response and remove the temporary equipment JSON string.
 
 - Return complete HTTP 503 errors when the Founder status or signals device section cannot be written. Format device and output decimals without temporary heap strings.

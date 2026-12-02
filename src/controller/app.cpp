@@ -583,8 +583,7 @@ String status() {
   if (!out.concat(',') || !founderOutputs::appendJson(out)) return {};
   if (!out.concat(',') || !founderDevices::appendJson(out)) return {};
   if (!out.concat(',') || !founderEquipment::appendJson(out)) return {};
-  out += ',';
-  founderEvents::appendJson(out);
+  if (!out.concat(',') || !founderEvents::appendJson(out)) return {};
   out += ',';
   fanControl_appendJson(out);
   out += '}';

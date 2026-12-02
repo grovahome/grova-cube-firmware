@@ -105,7 +105,7 @@ void begin() {
     if (ok) {
       server.send(200, "application/json", output);
     } else {
-      server.send(503, "application/json", "{\"message\":\"Event log unavailable\"}");
+      server.send_P(503, "application/json", R"({"message":"Event log unavailable"})");
     }
   });
   server.on("/api/v1/signals", HTTP_GET, []() {

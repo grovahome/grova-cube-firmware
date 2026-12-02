@@ -2,12 +2,14 @@
 
 #include <ArduinoJson.h>
 #include <cstring>
+#include <utility>
 #ifdef ARDUINO_ARCH_ESP32
 #include <esp_system.h>
 #endif
 
 #include "controller/automation.h"
 #include "controller/event_log_policy.h"
+#include "controller/json_response.h"
 #include "modules/time_sync.h"
 namespace founderEvents {
 static Recorder recorder;
@@ -51,12 +53,11 @@ void observe(unsigned device, const char* name, const founderAutomation::Config&
   recorder.observe(device, name, config, enabled, canRun, millis(), epoch(),
                    founderAutomation::read);
 }
-bool snapshot(String& output) {
+static void buildSnapshot(JsonDocument& root) {
   static const char* types[] = {
       "BOOT",          "CONFIGURATION_SAVED", "PAUSED",          "RELEASED",
       "INPUT_LOST",    "INPUT_RECOVERED",     "BELOW_MINIMUM",   "ABOVE_MAXIMUM",
       "LIMIT_CLEARED", "FALLBACK_REQUIRED",   "FALLBACK_ACTIVE", "FALLBACK_ENDED"};
-  JsonDocument root;
   auto log = root["event_log"].to<JsonObject>();
   log["volatile"] = true;
   log["capacity"] = Capacity;
@@ -107,19 +108,21 @@ bool snapshot(String& output) {
       row["revision"] = e.revision;
     }
   }
-  if (root.overflowed()) return false;
-  const size_t size = measureJson(root);
-  output = "";
-  return output.reserve(size) && serializeJson(root, output) == size;
 }
 
-void appendJson(String& out) {
-  String json;
-  if (!snapshot(json)) {
-    out += "\"event_log\":null";
-    return;
-  }
-  json.remove(json.length() - 1);
-  out += json.c_str() + 1;
+bool snapshot(String& output) {
+  JsonDocument root;
+  buildSnapshot(root);
+  String complete;
+  if (root.overflowed() || !complete.reserve(measureJson(root)) ||
+      !founderJson::appendObject(complete, root)) return false;
+  output = std::move(complete);
+  return true;
+}
+
+bool appendJson(String& out) {
+  JsonDocument root;
+  buildSnapshot(root);
+  return founderJson::appendObject(out, root, founderJson::ObjectLayout::Members);
 }
 }  // namespace founderEvents

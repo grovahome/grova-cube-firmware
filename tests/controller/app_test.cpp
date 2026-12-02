@@ -515,11 +515,7 @@ static void checkStatusHttpTiming(WebServer& server) {
   std::cout << "Status HTTP timing passed: both aliases, previous response, timer wrap, phases and peaks\n";
 }
 
-static void checkHistoryHttpTiming() {
-  founderWeb::begin();
-  assert(testWeb::started);
-  auto& server = *testWeb::started;
-  checkStatusHttpTiming(server);
+static void checkStatusWriteFailures(WebServer& server) {
   for (const auto* path : {"/api/v1/status", "/api/status"}) {
     // Exercise the first buffered write and a failure after two complete chunks.
     testString::appendLimit = !strcmp(path, "/api/v1/status") ? 0 : 128;
@@ -616,6 +612,41 @@ static void checkHistoryHttpTiming() {
   }
   std::cout << "Equipment status failure: document overflow, first/middle/final write and HTTP recovery\n";
 
+  String events;
+  assert(founderEvents::snapshot(events));
+  String failed;
+  testString::appendLimit = events.length() - 1;
+  assert(!founderEvents::snapshot(failed));
+  testString::appendLimit = testString::NoLimit;
+  assert(failed.length() == 0);
+
+  for (const auto* path : {"/api/v1/status", "/api/status", "/api/v1/events"}) {
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char FirstField[] = "\"event_log\":";
+      const size_t opening = size && data[0] == '{' ? 1 : 0;
+      return size >= opening + sizeof(FirstField) - 1 &&
+             !memcmp(data + opening, FirstField, sizeof(FirstField) - 1);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503);
+    assert(server.body == (!strcmp(path, "/api/v1/events") ? R"({"message":"Event log unavailable"})"
+                                                          : R"({"error":"STATUS_MEMORY"})"));
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    assert(recovered["event_log"]["events"].is<JsonArray>());
+  }
+  std::cout << "Event log write failure: final flush, 503 and recovery on events and status routes\n";
+}
+
+static void checkHistoryHttpTiming() {
+  founderWeb::begin();
+  assert(testWeb::started);
+  auto& server = *testWeb::started;
+  checkStatusHttpTiming(server);
+  checkStatusWriteFailures(server);
   JsonDocument report;
   server.request("/api/v1/status", HTTP_GET);
   assert(server.code == 200 && !deserializeJson(report, server.body));

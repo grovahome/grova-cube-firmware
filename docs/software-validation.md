@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder event log write failures
+
+The app fixture denies the final buffered write of the standalone snapshot
+and verifies that the partial snapshot is discarded. A denied event log
+write returns HTTP 503 with the documented JSON on both status aliases and
+the events route. The following request returns a complete event log.
+
+Both host suites, the HTTP route checks, the `grova_founder_s3` build for
+`founder-dev.20261202.97` and offline application verification passed.
+Physical memory pressure remains open.
+
 ## Founder equipment status write failures
 
 The shared JSON writer rejects an overflowed document built with a denied
