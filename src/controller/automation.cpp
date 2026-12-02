@@ -1,7 +1,6 @@
 #include "controller/automation.h"
 
-#include <time.h>
-
+#include "controller/clock.h"
 #include "controller/devices.h"
 #include "controller/rtc_codec.h"
 #include "controller/virtual_climate.h"
@@ -568,16 +567,9 @@ ConditionResult evaluateCondition(const Condition& condition, const Config& conf
 }
 
 ConditionTime conditionTimeAt(uint32_t epoch) {
-  if (!epoch) return {};
-  const time_t stamp = epoch;
-  tm local{};
-#ifdef _WIN32
-  if (localtime_s(&local, &stamp)) return {};
-#else
-  if (!localtime_r(&stamp, &local)) return {};
-#endif
-  const unsigned date = unsigned((local.tm_year + 1900) * 10000 + (local.tm_mon + 1) * 100 + local.tm_mday);
-  return {local.tm_hour * 60 + local.tm_min, (local.tm_wday + 6) % 7, date};
+  const auto calendar = founderClock::calendarAt(epoch);
+  if (!calendar.epoch) return {};
+  return {int(calendar.minute), calendar.weekday, calendar.date};
 }
 
 const char* conditionLabel(ConditionResult result) {

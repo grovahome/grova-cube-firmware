@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder equipment calendar snapshot
+
+The equipment pass now uses one epoch for its local calendar, timed
+schedule selection, sensor pulse cooldown and reservation timestamp.
+The physical pulse still uses the independent monotonic cutoff. The host
+calendar fixture crosses midnight and New Year and verifies minute, weekday
+and both calendar date representations. The application fixtures cover
+clock loss, backward clock steps, pump cutoff and no replay.
+
+Founder host suite, route checks, the Founder build for
+`founder-dev.20261202.107` and offline application verification passed.
+
 ## Founder bench HTTP counter windows
 
 All 22 recorder fixtures passed. The report keeps the first and last valid

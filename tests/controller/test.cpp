@@ -2,6 +2,7 @@
 #include <driver/timer.h>
 
 #include <cassert>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 
@@ -9,6 +10,7 @@
 #include "drivers/ssd1317.h"
 #include "drivers/ssd1317_protocol.h"
 #include "controller/i2c_bus.h"
+#include "controller/clock.h"
 #include "controller/output_policy.h"
 #include "controller/outputs.h"
 #include "controller/rtc.h"
@@ -37,7 +39,26 @@ void ledcWrite(int ch, int v) {
   pwm[ch] = v;
 }
 void neopixelWrite(int, int, int, int) {}
+
+static void checkCalendarSnapshot() {
+#ifdef _WIN32
+  assert(_putenv_s("TZ", "UTC0") == 0);
+  _tzset();
+#else
+  assert(setenv("TZ", "UTC0", 1) == 0);
+  tzset();
+#endif
+  const auto before = founderClock::calendarAt(1704067199);
+  const auto after = founderClock::calendarAt(1704067200);
+  assert(before.epoch + 1 == after.epoch);
+  assert(before.minute == 1439 && before.dayKey == 2023364 && before.date == 20231231 && before.weekday == 6);
+  assert(after.minute == 0 && after.dayKey == 2024000 && after.date == 20240101 && after.weekday == 0);
+  const auto unknown = founderClock::calendarAt(0);
+  assert(!unknown.epoch && unknown.minute == 1440 && unknown.dayKey == -1);
+}
+
 int main(int argc, char**) {
+  checkCalendarSnapshot();
   if (argc > 1) {
     testTimer::fail = true;
     founderOutputs::preinit();

@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "config.h"
+#include "controller/clock.h"
 #include "controller/rtc.h"
 #include "modules/time_sync.h"
 static Preferences settings;
@@ -12,6 +13,7 @@ static bool enabled = true, settingsOk = false, valid = false, readOk = false, w
             bootRtc = false;
 static volatile bool ntpReceived = false;
 static bool ntpKnown = false;
+static constexpr time_t EarliestValidTime = 1704067200;
 static uint32_t lastProbe = 0, lastWrite = 0;
 static void synced(timeval*) {
   ntpReceived = true;
@@ -78,7 +80,13 @@ static tm local() {
   return t;
 }
 bool isTimeSynced() {
-  return (bootRtc || ntpKnown) && time(nullptr) >= 1704067200;
+  return (bootRtc || ntpKnown) && time(nullptr) >= EarliestValidTime;
+}
+founderClock::CalendarTime founderClock::calendar() {
+  if (!bootRtc && !ntpKnown) return {};
+  const time_t now = time(nullptr);
+  if (now < EarliestValidTime || uint64_t(now) > UINT32_MAX) return {};
+  return calendarAt(uint32_t(now));
 }
 int getHour() {
   return isTimeSynced() ? local().tm_hour : 0;

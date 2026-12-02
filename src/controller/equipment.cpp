@@ -9,6 +9,7 @@
 
 #include "firmware_info.h"
 #include "controller/automation.h"
+#include "controller/clock.h"
 #include "controller/virtual_sensors.h"
 #include "controller/device_profiles.h"
 #include "controller/event_log.h"
@@ -1336,14 +1337,16 @@ NextAction nextAction() {
 }
 
 void loop() {
-  const bool allowed = manualAllowed() && isTimeSynced();
+  const auto calendar = founderClock::calendar();
+  const bool allowed = manualAllowed() && calendar.epoch;
   for (unsigned i = 0; i < LocalDeviceCount; ++i) {
     if (!allowed || !overrideRemaining(i)) overrides[i] = {};
   }
-  const unsigned minute = unsigned(getHour() * 60 + getMinute());
-  const int date = getDateKey();
-  const auto localTime = allowed ? founderAutomation::conditionTimeAt(getEpochSeconds())
-                                 : founderAutomation::ConditionTime{};
+  const unsigned minute = calendar.minute;
+  const int date = calendar.dayKey;
+  const auto localTime = allowed
+      ? founderAutomation::ConditionTime(int(minute), calendar.weekday, calendar.date)
+      : founderAutomation::ConditionTime{};
   for (unsigned n = 0; n < 2; ++n) {
     const auto& fan = fanPorts[n];
     unsigned value = 0;
@@ -1444,8 +1447,8 @@ void loop() {
       continue;
     }
     if (sensor && (!sensorDemand || (planLedger.last[i].recordedAt &&
-                                     (getEpochSeconds() < planLedger.last[i].recordedAt ||
-                                      getEpochSeconds() - planLedger.last[i].recordedAt <
+                                     (calendar.epoch < planLedger.last[i].recordedAt ||
+                                      calendar.epoch - planLedger.last[i].recordedAt <
                                           d.automation.cooldownSeconds)))) {
       continue;
     }
@@ -1475,7 +1478,7 @@ void loop() {
     record.requestedMs = slot.runtimeMs;
     record.output = d.output;
     strcpy(record.name, d.name);
-    record.recordedAt = getEpochSeconds();
+    record.recordedAt = calendar.epoch;
     const bool eligible = sensor || due.ageMinutes <= d.plan.catchUpMinutes;
     record.state = unsigned(eligible ? RunState::Reserved : RunState::Skipped);
     // Consume only the latest occurrence; never replay a queue of missed doses.

@@ -16,6 +16,7 @@
 
 #include "boards/grova_core_s3.h"
 #include "controller/automation.h"
+#include "controller/clock.h"
 #include "controller/device_profiles.h"
 #include "controller/devices.h"
 #include "controller/equipment.h"
@@ -104,6 +105,13 @@ bool isTimeSynced() {
 static unsigned long testEpoch = 1800000000;
 unsigned long getEpochSeconds() {
   return testEpoch;
+}
+founderClock::CalendarTime founderClock::calendar() {
+  if (!clockReady) return {};
+  auto value = calendarAt(testEpoch);
+  value.minute = minuteOfDay;
+  value.dayKey = getDateKey();
+  return value;
 }
 bool rtc_isEnabled() {
   return true;
