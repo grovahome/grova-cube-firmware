@@ -1075,6 +1075,18 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   row(el('system'),'MQTT-Verbindungsversuch (zuletzt / Maximum)',
    measure(mqttTiming.last_connect_ms,'ms')+' / '+measure(mqttTiming.max_connect_ms,'ms'));
  }
+ const telemetry=mqttTelemetryDiagnostics(d.mqtt);
+ if(telemetry){
+  const milliseconds=us=>us===undefined?'—':measure(us/1000,'ms');
+  if(telemetry.max_build_us!==undefined)row(el('system'),'MQTT-Statusaufbau (zuletzt / Maximum)',
+   milliseconds(telemetry.last_build_us)+' / '+milliseconds(telemetry.max_build_us));
+  if(telemetry.max_send_us!==undefined)row(el('system'),'MQTT-Statusversand (zuletzt / Maximum)',
+   milliseconds(telemetry.last_send_us)+' / '+milliseconds(telemetry.max_send_us));
+  const failures=[telemetry.telemetry_build_failures,telemetry.telemetry_oversize_skips,
+   telemetry.telemetry_publish_failures];
+  if(failures.some(value=>value>0))row(el('system'),'MQTT-Statusfehler (Aufbau / Größe / Versand)',
+   failures.map(value=>value??'—').join(' / '));
+ }
  if(d.reset_reason)row(el('system'),'Letzte Neustartursache',resetLabels[d.reset_reason]||'Unbekannt');
  const fingerprint=firmwareFingerprint(d);
  if(fingerprint)row(el('system'),'Firmware-Fingerabdruck (ELF SHA-256)',fingerprint);
@@ -2280,6 +2292,21 @@ function mqttConnectTiming(mqtt){
  if(!Number.isSafeInteger(last)||!Number.isSafeInteger(max)||last<0||max<last)return null;
  return {last_connect_ms:last,max_connect_ms:max};
 }
+function mqttTelemetryDiagnostics(mqtt){
+ const values={};
+ const counter=value=>Number.isInteger(value)&&value>=0&&value<=0xffffffff;
+ const timing=mqtt?.telemetry_timing;
+ for(const [lastKey,maxKey] of [['last_build_us','max_build_us'],['last_send_us','max_send_us'],['last_bytes','max_bytes']]){
+  const last=timing?.[lastKey],max=timing?.[maxKey];
+  if(!counter(max)||(counter(last)&&last>max))continue;
+  values[maxKey]=max;
+  if(counter(last))values[lastKey]=last;
+ }
+ for(const key of ['telemetry_build_failures','telemetry_oversize_skips','telemetry_publish_failures']){
+  if(counter(mqtt?.[key]))values[key]=mqtt[key];
+ }
+ return Object.keys(values).length?values:null;
+}
 function downloadDiagnostics(){
  if(!connected||!state)return;
  const snapshot={format:'grova-diagnostics',version:1,paused:state.rest_mode?.enabled===true};
@@ -2326,6 +2353,8 @@ function downloadDiagnostics(){
  if(typeof mqttSettingsOk==='boolean')snapshot.mqtt_settings_ok=mqttSettingsOk;
  const mqttTiming=mqttConnectTiming(state.mqtt);
  if(mqttTiming)snapshot.mqtt_connect=mqttTiming;
+ const mqttTelemetry=mqttTelemetryDiagnostics(state.mqtt);
+ if(mqttTelemetry)snapshot.mqtt_telemetry=mqttTelemetry;
  if(counter(state.loop_timing?.last_us)&&counter(state.loop_timing?.max_us)&&
     state.loop_timing.max_us>=state.loop_timing.last_us){
   snapshot.loop_timing={last_us:state.loop_timing.last_us,max_us:state.loop_timing.max_us};

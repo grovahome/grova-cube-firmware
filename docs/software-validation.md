@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder MQTT status in System diagnostics
+
+The browser fixture checks localized build and send timings, a send
+peak on a skipped cycle and the three MQTT status failure counts.
+The diagnostics download retains typed measurements and skips malformed
+values, unexpected fields and broker credentials. Older status responses
+continue to work without MQTT status timing. The ten browser suites,
+JavaScript and route checks and Founder build `founder-dev.20261202.139`
+passed.
+
 ## Founder HTTP snapshot download timing in soak reports
 
 The simulated recorder retains timings only for the four documented

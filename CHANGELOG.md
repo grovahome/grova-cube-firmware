@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show Founder MQTT status build and send times and failure counts in System diagnostics and the bounded download.
+
 - Retain Founder snapshot download timing peaks and response count deltas in bench reports.
 
 - Report separate Founder HTTP timing and size peaks for event, signal and configuration downloads.

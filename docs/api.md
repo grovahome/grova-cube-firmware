@@ -792,6 +792,10 @@ publish call and is omitted on cycles without a publish call.
 transport failures and the maxima cover the current boot.
 The bench recorder preserves these timings and the three failure
 counters. The offline report summarizes their observed peaks and deltas.
+System diagnostics show the latest and peak build and send times in
+milliseconds and the three failure counts when failures occur. The
+bounded download includes available unsigned timings, payload sizes and
+failure counters under `mqtt_telemetry`.
 
 `i2c_root_scan` reports completed scans, failures acquiring an isolated
 root scope and transport failures during a probe. All three counters
