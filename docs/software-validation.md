@@ -1,5 +1,15 @@
 # Software validation
 
+## History HTTP timing in bench recordings
+
+All ten recorder tests passed with mocked status responses. The history
+test checked a 503 after a successful live response, independent maxima
+for build time, send time and body size, zero timings in the monthly route,
+and omission of unrecognized or malformed rows. The legacy JSON Lines
+fixture still reports status and memory with an empty history peak object.
+This change affected the host recorder and report. Real board timings and
+cutoff latency remain open.
+
 ## History HTTP timing
 
 The Founder host fixture exercised the five production history HTTP
@@ -1231,6 +1241,13 @@ can still be recorded using the required version label.
 Available MQTT timing samples retain the last connection attempt and the
 maximum since controller boot. The report summarizes that maximum as
 `mqtt_connect_peak_since_boot_ms`.
+Each sample also retains available `history_http_timing` rows for `live`,
+`daily`, `weekly`, `monthly` and `summary`, including the last HTTP status
+and the latest and peak counters. The offline report aggregates the largest
+observed `max_build_us`, `max_send_us` and `max_bytes` independently for
+each route under `history_http_peaks_since_boot`. The counters can reflect
+requests made before recording began. Logs without usable timings produce
+an empty peak object. See the [status API](api.md) for counter semantics.
 The equipment revision must be a stable unsigned 32-bit integer throughout
 the run. The report includes the revision of the sampled configuration.
 All five auxiliary outputs and both PWM fans must report numeric zero for

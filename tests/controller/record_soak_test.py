@@ -129,6 +129,37 @@ class RecordSoakTest(unittest.TestCase):
             summary = record_soak.summarize(path)
         self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 125)
 
+    def test_records_history_routes_and_reports_independent_peaks(self):
+        live = {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,
+                "max_build_us": 90, "max_send_us": 20, "max_bytes": 500}
+        live_error = {**live, "last_status": 503, "last_build_us": 2, "last_send_us": 120,
+                      "last_bytes": 28, "max_send_us": 120}
+        monthly = {**live, "last_build_us": 0, "last_send_us": 0,
+                   "max_build_us": 0, "max_send_us": 0}
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100, "history_http_timing": {
+                "live": {**live, "extra": 123}, "unknown": live, "daily": True,
+                "weekly": {**live, "max_bytes": False}, "summary": {"last_status": 200},
+            }},
+            {**PAUSED_STATUS, "uptime_s": 101, "history_http_timing": {"live": live_error}},
+            {**PAUSED_STATUS, "uptime_s": 102, "history_http_timing": {"monthly": monthly}},
+            {**PAUSED_STATUS, "uptime_s": 103},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "history.jsonl"
+            result, requests, rows = self.record_statuses(path, statuses)
+            self.assertEqual(result, 0)
+            self.assertEqual(requests, 4)
+            self.assertEqual([row["history_http_timing"] for row in rows if row["type"] == "sample"],
+                             [{"live": live}, {"live": live_error}, {"monthly": monthly}, {}])
+            summary = record_soak.summarize(path)
+
+        self.assertTrue(summary["status_checks_passed"])
+        self.assertEqual(summary["history_http_peaks_since_boot"], {
+            "live": {"max_build_us": 90, "max_send_us": 120, "max_bytes": 500},
+            "monthly": {"max_build_us": 0, "max_send_us": 0, "max_bytes": 500},
+        })
+
     def test_summarizes_existing_logs_without_psram_fields(self):
         rows = [
             {"type": "start", "firmware": "prior-build", "duration_s": 1, "interval_s": 1},
@@ -147,6 +178,7 @@ class RecordSoakTest(unittest.TestCase):
         self.assertIsNone(summary["heap_low_water_min_bytes"])
         self.assertIsNone(summary["loop_stack_low_water_min_bytes"])
         self.assertIsNone(summary["mqtt_connect_peak_since_boot_ms"])
+        self.assertEqual(summary["history_http_peaks_since_boot"], {})
         for key in ("free_psram_first_bytes", "free_psram_last_bytes", "free_psram_min_bytes",
                     "psram_low_water_min_bytes", "largest_free_psram_block_min_bytes"):
             self.assertIsNone(summary[key])

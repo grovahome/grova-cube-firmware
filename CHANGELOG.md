@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Record per-route history HTTP timings on a paused test bench and summarize independent build, send and response size peaks offline.
+
 - Report build time, HTTP send call duration and body size for each Founder history route.
 
 - Bound live and aggregate history response buffers. Return HTTP 503 when the requested history cannot be serialized completely.

@@ -11,6 +11,27 @@ from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 
+HISTORY_ROUTES = ("live", "daily", "weekly", "monthly", "summary")
+HISTORY_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
+HISTORY_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *HISTORY_PEAK_FIELDS)
+
+
+def history_timings(value):
+    timings = {}
+    if not isinstance(value, dict):
+        return timings
+    for route in HISTORY_ROUTES:
+        row = value.get(route)
+        if not isinstance(row, dict):
+            continue
+        status = row.get("last_status")
+        counters = {field: row.get(field) for field in HISTORY_TIMING_FIELDS}
+        if (type(status) is int and 100 <= status <= 599 and
+                all(type(count) is int and 0 <= count < 2**32 for count in counters.values())):
+            timings[route] = {"last_status": status, **counters}
+    return timings
+
+
 def summarize(path):
     with path.open(encoding="utf-8") as source:
         rows = [json.loads(line) for line in source if line.endswith("\n")]
@@ -36,9 +57,14 @@ def summarize(path):
         key=lambda item: item.get("max_us", 0), default=None,
     )
     stage_peaks = {}
+    history_peaks = {}
     for row in samples:
         for stage, duration in (row.get("loop_timing") or {}).get("max_stage_us", {}).items():
             stage_peaks[stage] = max(stage_peaks.get(stage, 0), duration)
+        for route, timing in history_timings(row.get("history_http_timing")).items():
+            peaks = history_peaks.setdefault(route, {})
+            for field in HISTORY_PEAK_FIELDS:
+                peaks[field] = max(peaks.get(field, 0), timing[field])
     max_sample_gap = max(
         (new["elapsed_s"] - old["elapsed_s"] for old, new in zip(samples, samples[1:])),
         default=None,
@@ -77,6 +103,7 @@ def summarize(path):
         "loop_peak": loop_peak,
         "max_stage_us": stage_peaks,
         "mqtt_connect_peak_since_boot_ms": max(mqtt_connect_peaks, default=None),
+        "history_http_peaks_since_boot": history_peaks,
     }
 
 
@@ -197,6 +224,7 @@ def main():
                        loop_timing=status.get("loop_timing"),
                        mqtt_last_connect_ms=mqtt_status.get("last_connect_ms"),
                        mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),
+                       history_http_timing=history_timings(status.get("history_http_timing")),
                        valid_sensor_count=sum(any(signal["valid"] for signal in device["signals"])
                                               for device in status["devices"]))
             except (URLError, TimeoutError, ValueError, KeyError, TypeError) as error:
