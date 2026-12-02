@@ -3,8 +3,10 @@
 #include <Preferences.h>
 #include <stddef.h>
 #include <esp_system.h>
+#include <utility>
 
 #include "controller/equipment.h"
+#include "controller/json_response.h"
 #include "controller/virtual_climate.h"
 
 namespace founderVirtualSensors {
@@ -944,9 +946,8 @@ void appendStatus(JsonObject status) {
   appendSnapshot(status["virtual_sensors"].to<JsonObject>(), true);
 }
 
-bool telemetry(String& output) {
+bool appendTelemetry(String& output) {
   constexpr size_t MaxPayloadBytes = 16 * 1024;
-  output = "";
   JsonDocument root;
   auto snapshot = root.to<JsonObject>();
   snapshot["version"] = 1;
@@ -955,8 +956,15 @@ bool telemetry(String& output) {
     return false;
   }
   const size_t length = measureJson(root);
-  return length <= MaxPayloadBytes && output.reserve(length) &&
-         serializeJson(root, output) == length;
+  return length <= MaxPayloadBytes && output.reserve(output.length() + length) &&
+         founderJson::appendObject(output, root);
+}
+
+bool telemetry(String& output) {
+  String snapshot;
+  if (!appendTelemetry(snapshot)) return false;
+  output = std::move(snapshot);
+  return true;
 }
 
 bool backup(String& output) {

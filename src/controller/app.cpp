@@ -6,6 +6,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <algorithm>
+#include <utility>
 
 #include "boards/grova_core_s3.h"
 #include "device_identity.h"
@@ -590,14 +591,12 @@ String status() {
   return out;
 }
 bool signalsStatus(String& output) {
-  String virtualSnapshot;
-  if (!founderVirtualSensors::telemetry(virtualSnapshot)) return false;
-  output = "";
-  if (!output.concat('{') || !founderDevices::appendJson(output)) return false;
-  constexpr char VirtualField[] = ",\"virtual_sensors\":";
-  const size_t size = output.length() + sizeof(VirtualField) - 1 + virtualSnapshot.length() + 1;
-  return output.reserve(size) && output.concat(VirtualField) &&
-         output.concat(virtualSnapshot) && output.concat('}');
+  String snapshot;
+  if (!snapshot.concat('{') || !founderDevices::appendJson(snapshot) ||
+      !snapshot.concat(",\"virtual_sensors\":") ||
+      !founderVirtualSensors::appendTelemetry(snapshot) || !snapshot.concat('}')) return false;
+  output = std::move(snapshot);
+  return true;
 }
 
 static bool result(String& r, bool ok, const char* message) {

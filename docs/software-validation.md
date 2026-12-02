@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder compact signal snapshot write failures
+
+The compact telemetry fixture denies the final buffered write and verifies
+that the caller keeps its previous output. The signals route returns the
+documented 503 on a virtual snapshot write failure. Its next successful
+response contains the same compact snapshot as the MQTT builder. The
+16 KiB compact payload limit still applies.
+
+Both host suites, route checks, the `grova_founder_s3` build for
+`founder-dev.20261202.99` and offline image verification passed.
+Physical memory pressure remains open.
+
 ## Founder fan status write failures
 
 The production fan writer rejects every too-short append limit with the

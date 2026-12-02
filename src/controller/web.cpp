@@ -115,7 +115,7 @@ void begin() {
     if (ok) {
       server.send(200, "application/json", output);
     } else {
-      server.send(503, "application/json", "{\"message\":\"Signal snapshot unavailable\"}");
+      server.send_P(503, "application/json", R"({"message":"Signal snapshot unavailable"})");
     }
   });
   server.on("/api/v1/automation/preview", HTTP_GET, []() {

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Verify completion of compact virtual-signal JSON and write it directly into the Founder signals response.
+
 - Reject incomplete fan sections in Founder and V1 HTTP status and V1 configuration responses. Check the closing brace in Founder status.
 
 - Return complete HTTP 503 errors when the Founder event log cannot be written, including when it is part of status.

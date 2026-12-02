@@ -579,6 +579,26 @@ static void checkStatusWriteFailures(WebServer& server) {
   }
   std::cout << "Device section write failure: 503 and recovery on status and signals routes\n";
 
+  String telemetry;
+  assert(founderVirtualSensors::telemetry(telemetry));
+  String unchanged("previous");
+  testString::appendLimit = telemetry.length() - 1;
+  assert(!founderVirtualSensors::telemetry(unchanged) && unchanged == "previous");
+  testString::appendLimit = testString::NoLimit;
+  testString::rejectConcat = [](const char* data, size_t size) {
+    constexpr char Prefix[] = "{\"version\":1,";
+    return size >= sizeof(Prefix) - 1 && !memcmp(data, Prefix, sizeof(Prefix) - 1);
+  };
+  server.request("/api/v1/signals", HTTP_GET);
+  testString::rejectConcat = nullptr;
+  assert(server.code == 503 && server.body == R"({"message":"Signal snapshot unavailable"})");
+  server.request("/api/v1/signals", HTTP_GET);
+  JsonDocument compact, recoveredSignals;
+  assert(!deserializeJson(compact, telemetry));
+  assert(server.code == 200 && !deserializeJson(recoveredSignals, server.body));
+  assert(compact.as<JsonVariantConst>() == recoveredSignals["virtual_sensors"].as<JsonVariantConst>());
+  std::cout << "Compact signal write failure: final flush and HTTP failure, recovery matches telemetry\n";
+
   struct DeniedAllocator : ArduinoJson::Allocator {
     void* allocate(size_t) override { return nullptr; }
     void deallocate(void*) override {}
