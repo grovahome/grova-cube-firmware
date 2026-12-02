@@ -1,5 +1,17 @@
 # Software validation
 
+## Checked Founder configuration exports
+
+The equipment and virtual-sensor export fixtures deny each response's final
+buffer write. Each route returns HTTP 503 and the complete `Configuration
+unavailable` JSON. The next request returns the original complete export.
+An oversize document is rejected before any reservation and the same
+document succeeds at its exact size limit. The configured outputs and NVS
+snapshot were unchanged by the export checks.
+
+Both host suites, route checks, the `grova_founder_s3` build for
+`founder-dev.20261202.102` and offline image verification passed.
+
 ## Windows host test cleanup
 
 The Windows host runner twice passed the test executables and then hit an

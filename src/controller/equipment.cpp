@@ -767,9 +767,7 @@ bool backup(String& output) {
     root["created_at_s"] = nullptr;
   }
   root["configuration"].set(config.as<JsonObject>());
-  output = "";
-  serializeJson(root, output);
-  return !root.overflowed() && output.length() <= BackupMaxBytes;
+  return founderJson::writeBoundedObject(output, root, BackupMaxBytes);
 }
 bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) {
   const auto b = request["backup"];

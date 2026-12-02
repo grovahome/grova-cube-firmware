@@ -1019,8 +1019,7 @@ bool backup(String& output) {
       appendDrying(item, stored.drying[i]);
     }
   }
-  output = "";
-  return !root.overflowed() && serializeJson(root, output) == measureJson(root);
+  return founderJson::writeBoundedObject(output, root, founderEquipment::BackupMaxBytes);
 }
 
 bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) {

@@ -83,8 +83,7 @@ void begin() {
     if (founderEquipment::backup(output)) {
       server.send(200, "application/json", output);
     } else {
-      server.send(503, "application/json",
-                  "{\"ok\":false,\"message\":\"Configuration unavailable\"}");
+      server.send_P(503, "application/json", R"({"ok":false,"message":"Configuration unavailable"})");
     }
   });
   server.on("/api/v1/virtual-sensors/configuration", HTTP_GET, []() {
@@ -97,7 +96,7 @@ void begin() {
     if (founderVirtualSensors::backup(output)) {
       server.send(200, "application/json", output);
     } else {
-      server.send(503, "application/json", "{\"ok\":false,\"message\":\"Configuration unavailable\"}");
+      server.send_P(503, "application/json", R"({"ok":false,"message":"Configuration unavailable"})");
     }
   });
   server.on("/api/v1/events", HTTP_GET, []() {

@@ -65,4 +65,14 @@ inline bool appendObject(String& output, const JsonDocument& document,
   return true;
 }
 
+inline bool writeBoundedObject(String& output, const JsonDocument& document, size_t maximumBytes) {
+  if (document.overflowed()) return false;
+  const size_t length = measureJson(document);
+  if (length > maximumBytes) return false;
+  output = "";
+  if (output.reserve(length) && appendObject(output, document)) return true;
+  output = static_cast<const char*>(nullptr);
+  return false;
+}
+
 }  // namespace founderJson

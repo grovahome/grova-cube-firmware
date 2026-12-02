@@ -751,6 +751,33 @@ static void checkHistoryHttpTiming() {
   std::cout << "History HTTP timing passed: production routes, timer wrap, phases, bytes and error peaks\n";
 }
 
+static void checkBackupHttpWriteFailures(WebServer& server) {
+  for (const auto* path : {"/api/v1/configuration", "/api/v1/virtual-sensors/configuration"}) {
+    server.request(path, HTTP_GET);
+    JsonDocument backup;
+    assert(server.code == 200 && !deserializeJson(backup, server.body));
+    const String complete = server.body;
+    testString::appendLimit = complete.length() - 1;
+    server.request(path, HTTP_GET);
+    testString::appendLimit = testString::NoLimit;
+    assert(server.code == 503 && server.usedSendP);
+    assert(server.body == R"({"ok":false,"message":"Configuration unavailable"})");
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    server.request(path, HTTP_GET);
+    assert(server.code == 200 && server.body == complete.c_str());
+  }
+
+  JsonDocument bounded;
+  bounded["value"] = "test";
+  String response;
+  const size_t length = measureJson(bounded);
+  testString::largestReserve = 0;
+  assert(!founderJson::writeBoundedObject(response, bounded, length - 1));
+  assert(testString::largestReserve == 0);
+  assert(founderJson::writeBoundedObject(response, bounded, length) && response.length() == length);
+  std::cout << "Backup writes: 503 on both routes, complete recovery and size checked before reserve\n";
+}
+
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
   const bool otaBootTest = strncmp(mode, "--ota-boot-", 11) == 0;
@@ -2090,6 +2117,11 @@ int main(int argc, char** argv) {
     const auto before = testNvs::data;
     String file;
     assert(founderEquipment::backup(file));
+    if (!strcmp(mode, "--backup-integration")) {
+      founderWeb::begin();
+      assert(testWeb::started);
+      checkBackupHttpWriteFailures(*testWeb::started);
+    }
     assert(before == testNvs::data && founderOutputs::applied(3) == 60);
     JsonDocument b;
     assert(!deserializeJson(b, file));
