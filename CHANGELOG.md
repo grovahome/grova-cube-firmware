@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Check complete bounded profile previews and send a fixed error if the normal JSON error cannot be built.
+
 - Verify the full equipment configuration before saving it or a timed schedule baseline to NVS.
 
 - Reject incomplete or oversized Founder equipment and virtual-sensor exports before presenting them as backups.

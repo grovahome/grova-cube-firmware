@@ -1,5 +1,17 @@
 # Software validation
 
+## Checked Founder profile previews
+
+Both profile preview routes returned complete HTTP 503 errors when their
+final buffer write was denied. Denying all writes also denied the normal
+error builder, so the endpoints used a fixed JSON body from program
+memory. Both recovered with the original response on the next request.
+The equipment revision and NVS contents remained unchanged. Existing
+48-source and 12 KiB candidate-limit coverage passed.
+
+Founder host suite, route checks, the Founder build for
+`founder-dev.20261202.104` and offline application verification passed.
+
 ## Checked Founder configuration persistence
 
 A denied final configuration write leaves the previous NVS bytes, revision

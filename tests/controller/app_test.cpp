@@ -2695,6 +2695,36 @@ int main(int argc, char** argv) {
     serializeJson(portable, encodedProfile);
     assert(previewProfile() == 200);
     const std::string importBody = request.c_str();
+    {
+      founderWeb::begin();
+      assert(testWeb::started);
+      auto& server = *testWeb::started;
+      server.requestHeaders["Content-Type"] = "application/json";
+      const auto stored = testNvs::data;
+      const auto check = [&](const char* path, const String& input, const char* error) {
+        server.arguments["plain"] = input;
+        server.request(path, HTTP_POST);
+        JsonDocument complete;
+        assert(server.code == 200 && !deserializeJson(complete, server.body));
+        const String expected = server.body;
+        for (const size_t limit : {expected.length() - 1, size_t(0)}) {
+          testString::appendLimit = limit;
+          server.request(path, HTTP_POST);
+          testString::appendLimit = testString::NoLimit;
+          assert(server.code == 503 && server.body == error);
+          if (!limit) assert(server.usedSendP);
+          assert(server.responseHeaders.at("Cache-Control") == "no-store");
+        }
+        server.request(path, HTTP_POST);
+        assert(server.code == 200 && server.body == expected.c_str());
+      };
+      check("/api/v1/profiles/bindings/preview", encodedProfile,
+            R"({"message":"Profile binding preview unavailable"})");
+      check("/api/v1/profiles/import/preview", request,
+            R"({"message":"Profile preview unavailable"})");
+      assert(testNvs::data == stored && founderEquipment::localRevision() == importRevision);
+      std::cout << "Profile preview writes: 503 for incomplete success and unavailable error bodies\n";
+    }
     for (const char* trailing : {"{}", "false", "garbage", "\v", " \t\r\n{}"}) {
       const auto invalidProfile = std::string(encodedProfile.c_str()) + trailing;
       const auto invalidImport = importBody + trailing;

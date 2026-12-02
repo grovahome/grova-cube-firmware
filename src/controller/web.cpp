@@ -160,7 +160,8 @@ void begin() {
     }
     String output;
     const int code = founderProfile::previewBindings(server.arg("plain"), output);
-    server.send(code, "application/json", output);
+    if (output.length()) server.send(code, "application/json", output);
+    else server.send_P(503, "application/json", R"({"message":"Profile binding preview unavailable"})");
   });
   server.on("/api/v1/profiles/import/preview", HTTP_POST, []() {
     server.sendHeader("Cache-Control", "no-store");
@@ -174,7 +175,8 @@ void begin() {
     }
     String output;
     const int code = founderProfile::previewImport(server.arg("plain"), output);
-    server.send(code, "application/json", output);
+    if (output.length()) server.send(code, "application/json", output);
+    else server.send_P(503, "application/json", R"({"message":"Profile preview unavailable"})");
   });
   server.on("/api/v1/status", HTTP_GET, status);
   server.on("/api/status", HTTP_GET, status);

@@ -7,6 +7,7 @@
 
 #include "controller/app.h"
 #include "controller/equipment.h"
+#include "controller/json_response.h"
 
 namespace founderProfile {
 namespace {
@@ -171,9 +172,9 @@ bool readProfileRequest(const String& body, JsonDocument& document, uint8_t dept
 int failure(String& output, int code, const char* text) {
   JsonDocument error;
   error["message"] = text;
-  output = "";
-  serializeJson(error, output);
-  return code;
+  if (founderJson::writeBoundedObject(output, error, MaxProfileBytes)) return code;
+  output = static_cast<const char*>(nullptr);
+  return 503;
 }
 
 bool allowedKeys(JsonObjectConst object, std::initializer_list<const char*> keys) {
@@ -469,9 +470,7 @@ int previewBindings(const String& body, String& output) {
   JsonDocument result;
   const int code = buildBindingCandidates(profile.as<JsonObjectConst>(), result, output);
   if (code != 200) return code;
-  const size_t expected = measureJson(result);
-  output = "";
-  if (serializeJson(result, output) != expected) {
+  if (!founderJson::writeBoundedObject(output, result, MaxProfileBytes)) {
     return failure(output, 503, "Profile binding preview unavailable");
   }
   return 200;
@@ -595,10 +594,7 @@ int previewImport(const String& body, String& output) {
   }
   result["equipment_revision"] = request["expected_revision"];
   result["configuration"].set(configuration);
-  const size_t expected = measureJson(result);
-  output = "";
-  if (result.overflowed() || !expected || expected > founderEquipment::BackupMaxBytes ||
-      serializeJson(result, output) != expected) {
+  if (!founderJson::writeBoundedObject(output, result, founderEquipment::BackupMaxBytes)) {
     return failure(output, 503, "Profile preview unavailable");
   }
   return 200;
