@@ -927,6 +927,9 @@ Repeated `--snapshot-route` options exercise those downloads in a bench
 workload. Snapshot and history probes share one additional GET per
 sample interval. The recording retains status, size and errors without
 storing the downloaded documents.
+Bench reports also include client-observed status and per-route read
+peaks in milliseconds. These include network wait and body reads and
+are separate from the controller's response timings.
 
 `status_http_timing` uses the same fields for the shared
 `GET /api/v1/status` and `GET /api/status` handler. Each reply includes

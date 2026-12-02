@@ -90,7 +90,7 @@ class RecordSoakTest(unittest.TestCase):
         self.assertTrue(report["status_checks_passed"])
         self.assertEqual(report["history_workload"], {
             "routes": ["live", "monthly", "summary"], "series": ["sensor/a?", "air.temp"],
-            "requests": 3, "errors": 0,
+            "requests": 3, "errors": 0, "read_peaks_ms": {"live": 0, "monthly": 0, "summary": 0},
         })
 
     def test_snapshot_workload_shares_cadence_and_records_only_size_and_status(self):
@@ -125,9 +125,26 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual([row.get("bytes") for row in snapshots], [21, 21, None, 21])
         self.assertEqual(report["snapshot_workload"], {
             "routes": list(record_soak.SNAPSHOT_ROUTES), "requests": 4, "errors": 1,
+            "read_peaks_ms": dict.fromkeys(record_soak.SNAPSHOT_ROUTES, 0),
         })
         self.assertEqual(report["history_workload"]["requests"], 1)
         self.assertTrue(report["status_checks_passed"])
+
+    def test_report_keeps_client_read_peaks_separate_from_server_timings(self):
+        start = {"firmware": "test-build", "duration_s": 5, "interval_s": 5}
+        report = record_soak.summarize_rows(start, [
+            {"type": "sample", "elapsed_s": 0, "healthy": True, "read_ms": 220},
+            {"type": "history_request", "route": "live", "read_ms": 1200},
+            {"type": "snapshot_request", "route": "events", "read_ms": 310},
+            {"type": "snapshot_request", "route": "events", "read_ms": 400, "error": "http_status"},
+            {"type": "snapshot_request", "route": "unknown", "read_ms": 9999},
+            {"type": "sample", "elapsed_s": 5, "healthy": True, "read_ms": True},
+            {"type": "finished", "elapsed_s": 5},
+        ])
+        self.assertEqual(report["status_read_peak_ms"], 220)
+        self.assertEqual(report["history_workload"]["read_peaks_ms"], {"live": 1200})
+        self.assertEqual(report["snapshot_workload"]["read_peaks_ms"], {"events": 400})
+        self.assertEqual(report["snapshot_http_peaks_since_boot"], {})
 
     def test_history_workload_records_errors_and_aborts_on_state_change(self):
         with tempfile.TemporaryDirectory() as directory:

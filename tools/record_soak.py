@@ -219,6 +219,9 @@ def summarize_rows(start, rows):
     first_sample = None
     unhealthy_samples = 0
     workload_errors = Counter()
+    workload_routes = {"history_request": HISTORY_ROUTES, "snapshot_request": SNAPSHOT_ROUTES}
+    workload_read_peaks = {kind: {} for kind in workload_routes}
+    status_read_peak = None
     previous_elapsed = max_sample_gap = None
     first_levels, last_levels, minima = {}, {}, {}
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
@@ -237,10 +240,18 @@ def summarize_rows(start, rows):
         last = row
         kind = row["type"]
         counts[kind] += 1
-        if kind in ("history_request", "snapshot_request"):
+        read_ms = row.get("read_ms")
+        has_read_time = type(read_ms) is int and read_ms >= 0
+        if kind in workload_routes:
             workload_errors[kind] += "error" in row
+            route = row.get("route")
+            if has_read_time and route in workload_routes[kind]:
+                peaks = workload_read_peaks[kind]
+                peaks[route] = max(peaks.get(route, 0), read_ms)
         if kind != "sample":
             continue
+        if has_read_time:
+            status_read_peak = read_ms if status_read_peak is None else max(status_read_peak, read_ms)
 
         if first_sample is None:
             first_sample = row
@@ -317,6 +328,7 @@ def summarize_rows(start, rows):
         "unhealthy_samples": unhealthy_samples,
         "uptime_discontinuities": discontinuities,
         "max_sample_gap_s": round(max_sample_gap, 2) if max_sample_gap is not None else None,
+        "status_read_peak_ms": status_read_peak,
         "free_heap_first_bytes": first_levels.get("free_heap"),
         "free_heap_last_bytes": last_levels.get("free_heap"),
         "free_psram_first_bytes": first_levels.get("free_psram"),
@@ -345,11 +357,13 @@ def summarize_rows(start, rows):
             "series": start.get("history_series"),
             "requests": counts["history_request"],
             "errors": workload_errors["history_request"],
+            "read_peaks_ms": workload_read_peaks["history_request"],
         },
         "snapshot_workload": {
             "routes": start.get("snapshot_routes", []),
             "requests": counts["snapshot_request"],
             "errors": workload_errors["snapshot_request"],
+            "read_peaks_ms": workload_read_peaks["snapshot_request"],
         },
     }
 
@@ -481,9 +495,11 @@ def main():
         record(type="start", firmware=args.version, duration_s=args.duration, interval_s=args.interval,
                history_routes=history_routes, history_series=args.history_series, snapshot_routes=snapshot_routes)
         while True:
-            elapsed = time.monotonic() - started
+            status_started = time.monotonic()
+            elapsed = status_started - started
             try:
                 status = read_status(get, url)
+                status_read_ms = round((time.monotonic() - status_started) * 1000)
                 identity = status["cube_id"]
                 if expected_identity is None:
                     expected_identity = identity
@@ -539,7 +555,7 @@ def main():
                 mqtt_status = status.get("mqtt")
                 if not isinstance(mqtt_status, dict):
                     mqtt_status = {}
-                record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime,
+                record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime, read_ms=status_read_ms,
                        equipment_revision=equipment_revision,
                        firmware_elf_sha256=elf_sha256,
                        boot_session_id=boot_session_id,
@@ -576,15 +592,17 @@ def main():
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="initial_status_unavailable")
                     return 2
             else:
-                workload_elapsed = time.monotonic() - started
+                workload_started = time.monotonic()
+                workload_elapsed = workload_started - started
                 if (workload and status["healthy"] is True and not restarts_or_stalls and
                         next_workload_at <= workload_elapsed < args.duration):
                     kind, route, path = workload[workload_index % len(workload)]
                     workload_index += 1
                     next_workload_at = workload_elapsed + args.interval
                     outcome = probe_workload(get, base_url + path)
+                    read_ms = round((time.monotonic() - workload_started) * 1000)
                     failures += int("error" in outcome)
-                    record(type=kind, elapsed_s=round(workload_elapsed, 2), route=route, **outcome)
+                    record(type=kind, elapsed_s=round(workload_elapsed, 2), route=route, read_ms=read_ms, **outcome)
 
             elapsed_now = time.monotonic() - started
             if elapsed >= args.duration:

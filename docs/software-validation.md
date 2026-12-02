@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder bench client read timing
+
+The recorder measures status body reads and optional workload reads
+with the client's monotonic clock. The offline report keeps their
+peaks separate from device measurements. Simulated reports verify
+route isolation, error durations and omission of malformed or absent
+timings. All 30 recorder tests passed.
+
 ## Founder equipment status JSON lifetime
 
 The status builder releases the temporary ArduinoJson allocation

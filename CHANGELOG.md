@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Measure client-observed status and workload read peaks separately from device timings in bench reports.
+
 - Release temporary Founder status JSON allocations between fan, catalog and equipment groups.
 
 - Detect Founder reboots in paused-bench recordings using the active boot session ID.
