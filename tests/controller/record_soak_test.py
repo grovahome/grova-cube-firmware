@@ -326,6 +326,38 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 125)
         self.assertEqual(summary["mqtt_service_peak_since_boot_us"], 2400)
 
+    def test_records_mqtt_telemetry_timing_and_failure_deltas(self):
+        skipped = {"last_build_us": 40, "max_build_us": 40, "last_bytes": 35000, "max_bytes": 35000}
+        sent = {**skipped, "last_build_us": 9, "last_bytes": 400, "last_send_us": 13, "max_send_us": 13}
+        first = {"telemetry_build_failures": 1, "telemetry_oversize_skips": 2,
+                 "telemetry_publish_failures": 0}
+        last = {**first, "telemetry_oversize_skips": 3, "telemetry_publish_failures": 2}
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100, "mqtt": {**first, "telemetry_timing": skipped}},
+            {**PAUSED_STATUS, "uptime_s": 101, "mqtt": {
+                **first, "telemetry_oversize_skips": True, "telemetry_timing": {**skipped, "last_bytes": True}}},
+            {**PAUSED_STATUS, "uptime_s": 102, "mqtt": {"max_service_us": 20}},
+            {**PAUSED_STATUS, "uptime_s": 103, "mqtt": {
+                **last, "telemetry_timing": sent, "max_service_us": 22}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mqtt-telemetry.jsonl"
+            result, requests, rows = self.record_statuses(path, statuses)
+            summary = record_soak.summarize(path)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(requests, 4)
+        samples = [row for row in rows if row["type"] == "sample"]
+        self.assertEqual([row["mqtt_telemetry_timing"] for row in samples], [skipped, None, None, sent])
+        self.assertEqual([row["mqtt_telemetry_counts"] for row in samples], [first, None, None, last])
+        self.assertEqual(summary["mqtt_telemetry_peaks_since_boot"],
+                         {"max_build_us": 40, "max_send_us": 13, "max_bytes": 35000})
+        self.assertEqual(summary["mqtt_service_peak_since_boot_us"], 22)
+        counts = summary["mqtt_telemetry_counts"]
+        self.assertEqual(counts["samples"], 2)
+        self.assertEqual(counts["delta"], {"telemetry_build_failures": 0, "telemetry_oversize_skips": 1,
+                                          "telemetry_publish_failures": 2})
+
     def test_records_status_http_timings_and_reports_independent_peaks(self):
         first = {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,
                  "max_build_us": 90, "max_send_us": 20, "max_bytes": 500}

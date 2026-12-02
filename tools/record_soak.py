@@ -15,10 +15,13 @@ from urllib.request import HTTPRedirectHandler, build_opener
 
 HISTORY_ROUTES = ("live", "daily", "weekly", "monthly", "summary")
 PREVIEW_ROUTES = ("automation_saved", "automation_draft", "profile_bindings", "profile_import")
-HTTP_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
-HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *HTTP_PEAK_FIELDS)
+TIMING_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
+HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *TIMING_PEAK_FIELDS)
 HTTP_COUNT_FIELDS = ("response_count", "unavailable_count")
 CONTROL_COUNT_FIELDS = ("response_count", "fallback_count")
+MQTT_TELEMETRY_REQUIRED_FIELDS = ("last_build_us", "max_build_us", "last_bytes", "max_bytes")
+MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_skips",
+                               "telemetry_publish_failures")
 UINT32_MAX = (1 << 32) - 1
 HISTORY_PATH = "/api/v1/history"
 HISTORY_MIN_INTERVAL_S = 5
@@ -103,15 +106,22 @@ def probe_history(get, url):
         return {"status": status, "error": type(error).__name__}
 
 
+def uint32_fields(row, fields):
+    if not isinstance(row, dict):
+        return {}
+    values = {field: row.get(field) for field in fields}
+    return {field: value for field, value in values.items()
+            if type(value) is int and 0 <= value <= UINT32_MAX}
+
+
 def http_timing(row, count_fields=HTTP_COUNT_FIELDS):
     if not isinstance(row, dict):
         return None
     status = row.get("last_status")
-    counters = {field: row.get(field) for field in HTTP_TIMING_FIELDS}
-    if (type(status) is int and 100 <= status <= 599 and
-            all(type(count) is int and 0 <= count <= UINT32_MAX for count in counters.values())):
-        counts = {field: row.get(field) for field in count_fields}
-        if (all(type(count) is int and 0 <= count <= UINT32_MAX for count in counts.values()) and
+    counters = uint32_fields(row, HTTP_TIMING_FIELDS)
+    if type(status) is int and 100 <= status <= 599 and len(counters) == len(HTTP_TIMING_FIELDS):
+        counts = uint32_fields(row, count_fields)
+        if (len(counts) == len(count_fields) and
                 all(count <= counts["response_count"] for count in counts.values())):
             counters.update(counts)
         return {"last_status": status, **counters}
@@ -129,22 +139,37 @@ def route_timings(value, routes):
     return timings
 
 
-def update_http_peaks(peaks, timing):
-    for field in HTTP_PEAK_FIELDS:
-        peaks[field] = max(peaks.get(field, 0), timing[field])
+def mqtt_telemetry_timing(row):
+    timing = uint32_fields(row, MQTT_TELEMETRY_REQUIRED_FIELDS + ("last_send_us", "max_send_us"))
+    if not all(field in timing for field in MQTT_TELEMETRY_REQUIRED_FIELDS):
+        return None
+    if "max_send_us" not in timing:
+        timing.pop("last_send_us", None)
+    return timing
 
 
-class HttpCountWindow:
+def mqtt_telemetry_counts(row):
+    counts = uint32_fields(row, MQTT_TELEMETRY_COUNT_FIELDS)
+    return counts if len(counts) == len(MQTT_TELEMETRY_COUNT_FIELDS) else None
+
+
+def update_timing_peaks(peaks, timing):
+    for field in TIMING_PEAK_FIELDS:
+        if field in timing:
+            peaks[field] = max(peaks.get(field, 0), timing[field])
+
+
+class CountWindow:
     def __init__(self, fields=HTTP_COUNT_FIELDS):
         self.fields = fields
         self.first = self.last = None
         self.samples = 0
         self.decreased = False
 
-    def record(self, timing):
-        if "response_count" not in timing:
+    def record(self, counters):
+        if not counters or not all(field in counters for field in self.fields):
             return
-        current = {field: timing[field] for field in self.fields}
+        current = {field: counters[field] for field in self.fields}
         if self.first is None:
             self.first = current
         elif any(current[field] < self.last[field] for field in self.fields):
@@ -183,8 +208,10 @@ def summarize_rows(start, rows):
     stage_peaks = {}
     status_peaks = {}
     control_peaks = {}
-    status_counts = HttpCountWindow()
-    control_counts = HttpCountWindow(CONTROL_COUNT_FIELDS)
+    status_counts = CountWindow()
+    control_counts = CountWindow(CONTROL_COUNT_FIELDS)
+    mqtt_publish_peaks = {}
+    mqtt_publish_counts = CountWindow(MQTT_TELEMETRY_COUNT_FIELDS)
     route_groups = {"history": HISTORY_ROUTES, "preview": PREVIEW_ROUTES}
     route_peaks = {group: {} for group in route_groups}
     route_counts = {group: {} for group in route_groups}
@@ -219,6 +246,10 @@ def summarize_rows(start, rows):
         mqtt_service = row.get("mqtt_max_service_us")
         if type(mqtt_service) is int and mqtt_service >= 0:
             mqtt_service_peak = mqtt_service if mqtt_service_peak is None else max(mqtt_service_peak, mqtt_service)
+        mqtt_publish_timing = mqtt_telemetry_timing(row.get("mqtt_telemetry_timing"))
+        if mqtt_publish_timing is not None:
+            update_timing_peaks(mqtt_publish_peaks, mqtt_publish_timing)
+        mqtt_publish_counts.record(mqtt_telemetry_counts(row.get("mqtt_telemetry_counts")))
 
         loop = row.get("loop_timing") or {}
         if loop and (loop_peak is None or loop.get("max_us", 0) > loop_peak.get("max_us", 0)):
@@ -227,20 +258,20 @@ def summarize_rows(start, rows):
             stage_peaks[stage] = max(stage_peaks.get(stage, 0), duration)
         status_timing = http_timing(row.get("status_http_timing"))
         if status_timing is not None:
-            update_http_peaks(status_peaks, status_timing)
+            update_timing_peaks(status_peaks, status_timing)
             status_counts.record(status_timing)
         control_timing = http_timing(row.get("control_http_timing"), CONTROL_COUNT_FIELDS)
         if control_timing is not None:
-            update_http_peaks(control_peaks, control_timing)
+            update_timing_peaks(control_peaks, control_timing)
             control_counts.record(control_timing)
         for group, routes in route_groups.items():
             timings = route_timings(row.get(f"{group}_http_timing"), routes)
             for route, timing in timings.items():
-                update_http_peaks(route_peaks[group].setdefault(route, {}), timing)
+                update_timing_peaks(route_peaks[group].setdefault(route, {}), timing)
                 if "response_count" in timing:
                     windows = route_counts[group]
                     if route not in windows:
-                        windows[route] = HttpCountWindow()
+                        windows[route] = CountWindow()
                     windows[route].record(timing)
     first_sample = first_sample or {}
     complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
@@ -271,6 +302,8 @@ def summarize_rows(start, rows):
         "max_stage_us": stage_peaks,
         "mqtt_connect_peak_since_boot_ms": mqtt_connect_peak,
         "mqtt_service_peak_since_boot_us": mqtt_service_peak,
+        "mqtt_telemetry_peaks_since_boot": mqtt_publish_peaks,
+        "mqtt_telemetry_counts": mqtt_publish_counts.summarize(),
         "status_http_peaks_since_boot": status_peaks,
         "control_http_peaks_since_boot": control_peaks,
         "history_http_peaks_since_boot": route_peaks["history"],
@@ -460,6 +493,8 @@ def main():
                        mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),
                        mqtt_last_service_us=mqtt_status.get("last_service_us"),
                        mqtt_max_service_us=mqtt_status.get("max_service_us"),
+                       mqtt_telemetry_timing=mqtt_telemetry_timing(mqtt_status.get("telemetry_timing")),
+                       mqtt_telemetry_counts=mqtt_telemetry_counts(mqtt_status),
                        status_http_timing=http_timing(status.get("status_http_timing")),
                        control_http_timing=http_timing(status.get("control_http_timing"), CONTROL_COUNT_FIELDS),
                        history_http_timing=route_timings(status.get("history_http_timing"), HISTORY_ROUTES),

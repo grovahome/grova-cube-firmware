@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder MQTT status timing in soak reports
+
+The simulated recorder preserves MQTT status build time, payload size,
+available send time and failure counters. The offline report calculates
+peaks independently of connected-session service and reports observed
+changes in construction, oversize and transport failures. The fixture
+covers missing fields on older firmware and rejects invalid values.
+All 25 recorder tests passed.
+
 ## Founder MQTT status timing
 
 The MQTT fixture injects independent delays into snapshot construction

@@ -790,6 +790,8 @@ exceeds the MQTT packet limit. `last_send_us` covers the synchronous
 publish call and is omitted on cycles without a publish call.
 `max_send_us` is available after the first call. Send times include
 transport failures and the maxima cover the current boot.
+The bench recorder preserves these timings and the three failure
+counters. The offline report summarizes their observed peaks and deltas.
 
 `i2c_root_scan` reports completed scans, failures acquiring an isolated
 root scope and transport failures during a probe. All three counters
