@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder control body limit before copy
+
+The HTTP fixture submits a padded command one byte above the 16 KiB
+limit. The handler returns the existing HTTP 400 JSON using zero
+body-argument reads. Settings and dispatch counters stay unchanged,
+and the same command ID at exactly 16 KiB reaches the command handler
+and updates the test settings. The Founder host suite, route and
+JavaScript checks, Founder build `founder-dev.20261202.142`, and
+offline image and package verification passed.
+
 ## Founder preview body limits before copy
 
 The Founder HTTP fixture sends the exact existing body limit to each

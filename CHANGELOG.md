@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Enforce the Founder control body limit before copying an oversized request from the HTTP server.
+
 - Reject oversized Founder preview bodies before copying them into application memory.
 
 - Report timed digital deadline counts and timer-observed cutoff lag in Founder status.

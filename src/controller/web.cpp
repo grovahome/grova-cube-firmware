@@ -46,6 +46,13 @@ static bool readJsonBody(String& body) {
   return false;
 }
 
+static bool rejectOversizedJsonBody(size_t maxBytes, int status, const char* error) {
+  const int length = server.clientContentLength();
+  if (length <= 0 || static_cast<size_t>(length) <= maxBytes) return false;
+  server.send_P(status, "application/json", error);
+  return true;
+}
+
 template<class Build>
 static founderApp::HttpResponseSample sendTimedJson(Build build, const char* unavailableBody = nullptr) {
   String output;
@@ -97,10 +104,7 @@ static void sendPostPreview(PreviewRoute route, int (*build)(const String&, Stri
     server.send(415, "application/json", R"({"message":"Use application/json"})");
     return;
   }
-  if (server.clientContentLength() > static_cast<int>(maxBodyBytes)) {
-    server.send_P(413, "application/json", oversizedBody);
-    return;
-  }
+  if (rejectOversizedJsonBody(maxBodyBytes, 413, oversizedBody)) return;
   String body;
   if (!readJsonBody(body)) return;
   founderApp::recordPreviewHttp(route, sendTimedJson([&](String& output) {
@@ -210,6 +214,8 @@ void begin() {
       server.send(415, "application/json", "{\"ok\":false,\"message\":\"Use application/json\"}");
       return;
     }
+    if (rejectOversizedJsonBody(founderEquipment::BackupMaxBytes, 400,
+                                R"({"ok":false,"message":"Invalid command JSON"})")) return;
     String body, response;
     if (!readJsonBody(body)) return;
     const uint32_t buildStart = esp_timer_get_time();

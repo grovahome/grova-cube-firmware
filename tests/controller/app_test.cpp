@@ -936,6 +936,24 @@ static void checkControlAcknowledgments(WebServer& server) {
   assert(timing["max_build_us"] == 80 && timing["max_send_us"] == 44);
   simulatedTimerOffsetUs = originalOffset;
   std::cout << "Founder control acknowledgments preserve committed and rejected outcomes under memory pressure\n";
+
+  server.requestHeaders["Content-Type"] = "application/json";
+  std::string command = R"({"cmd":"set_targets","temperature_c":28,"humidity_pct":60,"cmd_id":"body-limit"})";
+  command.resize(founderEquipment::BackupMaxBytes, ' ');
+  const auto before = testNvs::data;
+  server.setRequestBody((command + " ").c_str());
+  server.request("/api/v1/control", HTTP_POST);
+  assert(server.code == 400 && server.usedSendP && server.indexedArgumentReads == 0);
+  assert(server.body == R"({"ok":false,"message":"Invalid command JSON"})");
+  assert(testNvs::data == before && getTargetTemp() == 26 && getTargetHum() == 54);
+  assert(statusJson()["control_http_timing"]["response_count"] == 3);
+
+  server.setRequestBody(command.c_str());
+  server.request("/api/v1/control", HTTP_POST);
+  assert(server.code == 200 && server.indexedArgumentReads == 1);
+  assert(getTargetTemp() == 28 && getTargetHum() == 60);
+  assert(statusJson()["control_http_timing"]["response_count"] == 4);
+  std::cout << "Control body limit passed: exact capacity and 400 before the application copy\n";
 }
 
 static void checkPreviewHttpTiming(WebServer& server) {
