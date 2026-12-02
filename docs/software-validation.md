@@ -1,5 +1,39 @@
 # Software validation
 
+## Founder status HTTP timing
+
+Both host suites and the HTTP route checks passed. The production HTTP
+fixture exercised both status aliases across the 32-bit microsecond
+boundary. It checked that the first reply omits the counters, each
+subsequent reply describes the previous response and the three peaks are
+independent. Simulated cache-header setup was excluded. A direct status
+serialization left the HTTP counters alone. The same timing path passed
+the five history route regressions, including a 503 retaining earlier peaks.
+
+The `grova_founder_s3` build passed (124,792 bytes of RAM and 1,401,513
+bytes of flash). Offline application verification passed. On 2 December
+2026 application-only ArduinoOTA updated `grova-core-7C4FADB7F060` from
+`founder-dev.20261202.90` in `ota_0` to `founder-dev.20261202.91` in
+`ota_1`. The new build matched the image and reported SDK state `valid`
+and application acceptance `accepted`. Founder profile, OTA readiness,
+Pause, seven zero duties, revision 16 and the equipment payload digest
+were verified before and after OTA. The same post-check passed after
+the measurement.
+
+- Application SHA-256 `50db8a568edc21d67e589f6d53bfbb9dc9a5a57698e46e71148e5c25fb2bbb06`
+- Matching image and running ELF SHA-256 `421ec8c9be714aa0e187655b82e86dff362e2c6e22c5762653a7192b7d1e1616`
+
+Twelve paused GETs alternated between the two aliases at roughly
+one-second intervals. All returned HTTP 200 and matching Content-Length.
+All eleven consecutive pairs matched the previous response size, and
+the sampled status remained healthy without an uptime decrease. The
+largest observed build time was 17,871 µs, send-call time was 20,629 µs
+and body size was 13,849 bytes. The `web` stage peak since boot was
+41,710 µs. The phase peaks are independent. The run used one LAN client
+and did not measure slow clients, maximum configurations or electrical
+cutoff latency. Local recording `.cache/perf002-status-http-91.jsonl`
+has SHA-256 `45571c7c59a2c110201f9b2fbe56ddc1fe9ae17c72ccc2469a2d2e0add90bd64`.
+
 ## Founder OLED page budget
 
 The production driver and display fixtures passed for 16 × 64-byte and

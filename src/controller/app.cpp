@@ -78,23 +78,36 @@ static struct {
 static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "monthly", "summary"};
 static_assert(sizeof(HistoryRouteNames) / sizeof(*HistoryRouteNames) == unsigned(HistoryRoute::Count),
               "Each history route needs a name");
-struct HistoryHttpTiming {
-  unsigned status = 0;
-  uint32_t bytes = 0, buildUs = 0, sendUs = 0;
+struct HttpResponseTiming {
+  HttpResponseSample last{};
   uint32_t maxBytes = 0, maxBuildUs = 0, maxSendUs = 0;
-};
-static HistoryHttpTiming historyHttpTiming[unsigned(HistoryRoute::Count)];
 
-void recordHistoryHttp(HistoryRoute route, unsigned status, uint32_t bytes,
-                       uint32_t buildUs, uint32_t sendUs) {
-  auto& timing = historyHttpTiming[unsigned(route)];
-  timing.status = status;
-  timing.bytes = bytes;
-  timing.buildUs = buildUs;
-  timing.sendUs = sendUs;
-  timing.maxBytes = std::max(timing.maxBytes, bytes);
-  timing.maxBuildUs = std::max(timing.maxBuildUs, buildUs);
-  timing.maxSendUs = std::max(timing.maxSendUs, sendUs);
+  void record(const HttpResponseSample& response) {
+    last = response;
+    maxBytes = std::max(maxBytes, response.bytes);
+    maxBuildUs = std::max(maxBuildUs, response.buildUs);
+    maxSendUs = std::max(maxSendUs, response.sendUs);
+  }
+
+  void write(JsonObject row) const {
+    row["last_status"] = last.status;
+    row["last_bytes"] = last.bytes;
+    row["last_build_us"] = last.buildUs;
+    row["last_send_us"] = last.sendUs;
+    row["max_bytes"] = maxBytes;
+    row["max_build_us"] = maxBuildUs;
+    row["max_send_us"] = maxSendUs;
+  }
+};
+static HttpResponseTiming historyHttpTiming[unsigned(HistoryRoute::Count)];
+static HttpResponseTiming statusHttpTiming;
+
+void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response) {
+  historyHttpTiming[unsigned(route)].record(response);
+}
+
+void recordStatusHttp(const HttpResponseSample& response) {
+  statusHttpTiming.record(response);
 }
 
 void recordLoopStage(LoopStage stage, uint32_t durationUs) {
@@ -405,15 +418,12 @@ String status() {
   }
   for (unsigned i = 0; i < unsigned(HistoryRoute::Count); ++i) {
     const auto& timing = historyHttpTiming[i];
-    if (!timing.status) continue;
-    auto row = j["history_http_timing"][HistoryRouteNames[i]].to<JsonObject>();
-    row["last_status"] = timing.status;
-    row["last_bytes"] = timing.bytes;
-    row["last_build_us"] = timing.buildUs;
-    row["last_send_us"] = timing.sendUs;
-    row["max_bytes"] = timing.maxBytes;
-    row["max_build_us"] = timing.maxBuildUs;
-    row["max_send_us"] = timing.maxSendUs;
+    if (timing.last.status) {
+      timing.write(j["history_http_timing"][HistoryRouteNames[i]].to<JsonObject>());
+    }
+  }
+  if (statusHttpTiming.last.status) {
+    statusHttpTiming.write(j["status_http_timing"].to<JsonObject>());
   }
   j["reset_reason"] = founderEvents::resetReasonName();
 #ifdef ARDUINO_ARCH_ESP32

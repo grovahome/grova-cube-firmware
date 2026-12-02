@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report status JSON build time, HTTP send-call duration and response size separately on Founder.
+
 - Limit Founder OLED frame writes to two changed pages per regular main-loop pass.
 
 - Report OLED canvas rendering and frame flush timings separately in Founder status.

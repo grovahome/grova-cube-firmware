@@ -16,16 +16,21 @@ static WebServer server(80);
 using founderApp::HistoryRoute;
 
 template<class Build>
-static void sendHistory(HistoryRoute route, Build build) {
+static founderApp::HttpResponseSample sendTimedJson(Build build) {
   String output;
   const uint32_t buildStart = esp_timer_get_time();
-  const int status = build(output);
+  const unsigned status = build(output);
   const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
   server.sendHeader("Cache-Control", "no-store");
   const uint32_t sendStart = esp_timer_get_time();
   server.send(status, "application/json", output);
   const uint32_t sendUs = uint32_t(esp_timer_get_time()) - sendStart;
-  founderApp::recordHistoryHttp(route, status, output.length(), buildUs, sendUs);
+  return {status, uint32_t(output.length()), buildUs, sendUs};
+}
+
+template<class Build>
+static void sendHistory(HistoryRoute route, Build build) {
+  founderApp::recordHistoryHttp(route, sendTimedJson(build));
 }
 
 static void sendHistoryTier(HistoryRoute route, int (*build)(const String&, const String&, String&)) {
@@ -42,8 +47,10 @@ void begin() {
     }
   });
   auto status = []() {
-    server.sendHeader("Cache-Control", "no-store");
-    server.send(200, "application/json", founderApp::status());
+    founderApp::recordStatusHttp(sendTimedJson([](String& output) {
+      output = founderApp::status();
+      return 200;
+    }));
   };
   server.on("/api/v1/history", HTTP_GET, []() {
     sendHistory(HistoryRoute::Live, founderHistory::liveJson);

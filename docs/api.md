@@ -809,6 +809,15 @@ HTTP header formatting and socket writes and can include waiting. It measures
 time on the controller through return from the call. Body bytes describe the
 JSON passed to the HTTP server. Request parsing and any network time after the
 send call are outside these counters.
+
+`status_http_timing` uses the same seven fields for the shared
+`GET /api/v1/status` and `GET /api/status` handler. Each reply includes
+the previous completed HTTP status response and peaks through that response.
+The first reply after boot omits the object. Serial and MQTT status
+generation can read these counters without updating them. As with history,
+`last_send_us` covers the synchronous server call and measures elapsed
+time until that call returns.
+
 ## Legacy V1 API reference
 
 

@@ -433,10 +433,57 @@ static String readLiveHistory() {
   return output;
 }
 
+static void checkStatusHttpTiming(WebServer& server) {
+  const auto originalOffset = simulatedTimerOffsetUs;
+  simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+  testString::afterConcat = [] { simulatedTimerOffsetUs += 20; };
+  testWeb::afterHeader = [] { simulatedTimerOffsetUs += 900; };
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 100; };
+  const auto firstStart = esp_timer_get_time();
+  server.request("/api/v1/status", HTTP_GET);
+  const auto firstBuild = esp_timer_get_time() - firstStart - 1000;
+  const auto firstBytes = server.body.length();
+  assert(firstBuild > 10 && firstBytes > 0 && server.code == 200);
+  assert(server.responseHeaders.at("Cache-Control") == "no-store");
+  JsonDocument report;
+  assert(!deserializeJson(report, server.body));
+  assert(report["status_http_timing"].isUnbound());
+
+  testString::afterConcat = [] { simulatedTimerOffsetUs += 1; };
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 700; };
+  const auto secondStart = esp_timer_get_time();
+  server.request("/api/status", HTTP_GET);
+  const auto secondBuild = esp_timer_get_time() - secondStart - 1600;
+  const auto secondBytes = server.body.length();
+  assert(secondBuild > 0 && secondBuild < firstBuild && server.code == 200);
+  assert(secondBytes > firstBytes);
+  assert(server.responseHeaders.at("Cache-Control") == "no-store");
+  assert(!deserializeJson(report, server.body));
+  assert(report["status_http_timing"]["last_status"] == 200);
+  assert(report["status_http_timing"]["last_bytes"] == firstBytes);
+  assert(report["status_http_timing"]["last_build_us"] == firstBuild);
+  assert(report["status_http_timing"]["last_send_us"] == 100);
+
+  testString::afterConcat = nullptr;
+  testWeb::afterHeader = testWeb::afterSend = nullptr;
+  founderApp::status();  // Serial or MQTT can generate status between HTTP replies.
+  server.request("/api/v1/status", HTTP_GET);
+  assert(server.code == 200 && !deserializeJson(report, server.body));
+  const auto timing = report["status_http_timing"];
+  assert(timing["last_status"] == 200 && timing["last_bytes"] == secondBytes);
+  assert(timing["last_build_us"] == secondBuild && timing["last_send_us"] == 700);
+  assert(timing["max_build_us"] == firstBuild && timing["max_send_us"] == 700);
+  assert(timing["max_bytes"] == secondBytes);
+  assert(report["history_http_timing"].isUnbound());
+  simulatedTimerOffsetUs = originalOffset;
+  std::cout << "Status HTTP timing passed: both aliases, previous response, timer wrap, phases and peaks\n";
+}
+
 static void checkHistoryHttpTiming() {
   founderWeb::begin();
   assert(testWeb::started);
   auto& server = *testWeb::started;
+  checkStatusHttpTiming(server);
   JsonDocument report;
   server.request("/api/v1/status", HTTP_GET);
   assert(server.code == 200 && !deserializeJson(report, server.body));
