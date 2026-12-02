@@ -6,6 +6,7 @@
 #include <esp_heap_caps.h>
 #endif
 #include <stdlib.h>
+#include <time.h>
 
 #include "controller/automation.h"
 #include "controller/device_profiles.h"
@@ -151,6 +152,46 @@ static const char* metricUnit(unsigned metric) {
 }
 
 template<unsigned Count, uint32_t Interval>
+static void appendYesterday(JsonObject report, const BucketRecorder<Count, Interval>& tier,
+                            const BucketSeries<Count>& selected) {
+  Stamp now;
+  now.uptime = millis();
+  now.epoch = getEpochSeconds();
+  if (!isTimeSynced() || !now.epoch) return;
+  const time_t epoch = now.epoch;
+  tm midnight{};
+#ifdef _WIN32
+  if (localtime_s(&midnight, &epoch)) return;
+#else
+  if (!localtime_r(&epoch, &midnight)) return;
+#endif
+  midnight.tm_hour = midnight.tm_min = midnight.tm_sec = 0;
+  midnight.tm_isdst = -1;
+  const time_t end = mktime(&midnight);
+  --midnight.tm_mday;
+  midnight.tm_isdst = -1;
+  const time_t start = mktime(&midnight);
+  if (start <= 0 || start >= end || end > epoch) return;
+
+  const auto stats = tier.summarizeCalendar(selected, uint32_t(start), uint32_t(end), now);
+  const auto expected = uint32_t(end - start) / (IntervalMs / 1000);
+  report["start_epoch_s"] = start;
+  report["end_epoch_s"] = end;
+  report["samples_expected"] = expected;
+  report["samples_valid"] = stats.valid;
+  report["buckets_used"] = stats.buckets;
+  if (stats.valid && stats.valid * 2 >= expected) {
+    report["minimum"] = stats.minimum;
+    report["maximum"] = stats.maximum;
+    report["mean"] = stats.mean;
+  } else {
+    report["minimum"] = nullptr;
+    report["maximum"] = nullptr;
+    report["mean"] = nullptr;
+  }
+}
+
+template<unsigned Count, uint32_t Interval>
 static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
                              const String& source, const String& signal, String& output,
                              const char* unavailableError) {
@@ -216,6 +257,11 @@ static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
       summary["minimum"] = nullptr;
       summary["maximum"] = nullptr;
       summary["mean"] = nullptr;
+    }
+    if (Interval == WeeklyIntervalMs) {
+      auto yesterday = meta["calendar_yesterday"].to<JsonObject>();
+      appendYesterday(yesterday, *tier, *selected);
+      if (!yesterday.size()) meta["calendar_yesterday"] = nullptr;
     }
   } else {
     output = unavailableError;

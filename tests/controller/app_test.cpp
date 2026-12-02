@@ -8,6 +8,7 @@
 
 #include <cassert>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <iostream>
 
@@ -3676,6 +3677,30 @@ int main(int argc, char** argv) {
   assert(buckets[1]["time_consistent"] == false && buckets[1]["epoch_s"] == savedEpoch + 300);
   assert(buckets[2]["time_consistent"] == false && buckets[2]["epoch_s"].isNull());
   assert(buckets[3]["time_consistent"] == true);
+  founderHistory::begin();
+  const std::time_t reference = savedEpoch;
+  auto localMidnight = *std::localtime(&reference);
+  localMidnight.tm_hour = localMidnight.tm_min = localMidnight.tm_sec = 0;
+  localMidnight.tm_isdst = -1;
+  const auto today = uint32_t(std::mktime(&localMidnight));
+  --localMidnight.tm_mday;
+  localMidnight.tm_isdst = -1;
+  const auto yesterday = uint32_t(std::mktime(&localMidnight));
+  for (uint32_t n = 0; n <= today - yesterday; n += 60) {
+    nowMs = clockTestStart + n * 1000;
+    testEpoch = yesterday + n;
+    founderHistory::loop();
+  }
+  assert(founderHistory::weeklyJson("FAN1", "actuation.percent", clockBuckets) == 200);
+  assert(!deserializeJson(clockReport, clockBuckets));
+  const auto calendar = clockReport["calendar_yesterday"];
+  assert(calendar["start_epoch_s"] == yesterday && calendar["end_epoch_s"] == today);
+  assert(calendar["samples_expected"] == (today - yesterday) / 30);
+  assert(calendar["samples_valid"] == (today - yesterday) / 60 && calendar["mean"] == 0);
+  clockReady = false;
+  assert(founderHistory::weeklyJson("FAN1", "actuation.percent", clockBuckets) == 200);
+  assert(!deserializeJson(clockReport, clockBuckets));
+  assert(!clockReport["calendar_yesterday"].isUnbound() && clockReport["calendar_yesterday"].isNull());
   testEpoch = savedEpoch;
   clockReady = savedClockReady;
   founderHistory::begin();

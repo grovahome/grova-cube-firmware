@@ -252,6 +252,26 @@ int main() {
   assert(weekly.count == WeeklyCapacity && !strcmp(weekly.series[0].source, "after-week"));
   assert(weekly.series[0].buckets[weekly.position(0)].valid == 0);
   assert(weekly.series[0].buckets[weekly.position(WeeklyCapacity - 1)].mean == 42);
+  for (const uint32_t civilHours : {23U, 24U, 25U}) {
+    h.begin();
+    weekly.reset();
+    constexpr uint32_t DayStart = 1800000000;
+    constexpr uint32_t BucketSeconds = WeeklyIntervalMs / 1000;
+    constexpr uint32_t InitialUptime = UINT32_MAX - 60000;
+    const uint32_t daySeconds = civilHours * 3600;
+    const unsigned bucketCount = daySeconds / BucketSeconds;
+    for (unsigned n = 0; n <= bucketCount + 1; ++n) {
+      assert(h.start(InitialUptime + n * WeeklyIntervalMs, DayStart - 900 + n * BucketSeconds));
+      h.put("calendar", 0, float(n));
+      weekly.capture(h);
+    }
+    weekly.stamps[weekly.position(2)].timeConsistent = false;
+    weekly.stamps[weekly.position(3)].time.epoch += 20;
+    const auto yesterday = weekly.summarizeCalendar(weekly.series[0], DayStart, DayStart + daySeconds,
+                                                   h.stamps[h.current]);
+    assert(yesterday.buckets == bucketCount - 3 && yesterday.valid == bucketCount - 3);
+    assert(yesterday.minimum == 1 && yesterday.maximum == bucketCount - 1);
+  }
   h.begin();
   static MonthlyRecorder monthly{};
   assert(h.start(0, 0)); h.put("probe", 0, 18); monthly.capture(h);

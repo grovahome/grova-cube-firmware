@@ -1,5 +1,19 @@
 # Software validation
 
+## Previous local calendar-day report
+
+Host fixtures exercised actual 23-, 24- and 25-hour UTC spans for a civil
+day, bucket boundaries crossing midnight, inconsistent or displaced UTC
+timestamps and uptime wrap. The production weekly response used local
+midnight boundaries, reported the expected sample count and returned null
+when the controller clock became unavailable.
+
+All ten mocked browser suites passed. The history suite also verified
+coverage, available statistics, withheld statistics at low coverage and
+missing controller time. Embedded JavaScript syntax and the Founder route
+check passed. The `grova_founder_s3` build and offline application
+verification passed. No OTA or board test was performed.
+
 ## Aggregate history clock consistency
 
 The Founder host suite checked initially unknown time, missing time during a

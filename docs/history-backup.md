@@ -112,6 +112,13 @@ shows the completed intervals. Once the window is full, the summary shows how
 many captures contributed valid readings. Statistics require at least half
 of the expected 30-second readings.
 
+In **Bis zu 7 Tage**, **Gestern** summarizes the last completed local
+calendar day for the selected series. Coverage is based on the actual length
+of that day. Half-hour segments with inconsistent timestamps or segments
+crossing midnight are excluded. Mean, minimum and maximum require at least
+half of the expected valid readings. With an unavailable controller clock,
+the rolling history can still be read.
+
 Each tier stores up to 64 series and reads the same 30-second captures.
 The API indicates whether all captures in a bucket agree on its calendar
 timestamp. Rolling summaries use uptime and retain valid measurements

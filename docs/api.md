@@ -494,6 +494,16 @@ maximum and sample-weighted mean require a full elapsed window and valid
 readings for at least half of the expected 30-second samples.
 Gaps never count as zero.
 
+The weekly per-series response also includes `calendar_yesterday`. It is
+null without a usable controller clock. Otherwise it reports the previous
+local midnight boundaries as `start_epoch_s` and `end_epoch_s`, along with
+`buckets_used`, `samples_valid`, `samples_expected`, `minimum`, `maximum`
+and sample-weighted `mean`. The expected count follows the actual length
+of the calendar day, including clock changes at daylight-saving boundaries.
+Only completed buckets fully contained in the day and consistent with the
+current UTC/uptime relation contribute. Statistics are null below 50%
+coverage.
+
 `GET /api/v1/history/monthly` uses the same catalog and per-series contract,
 with up to 720 hourly buckets.
 

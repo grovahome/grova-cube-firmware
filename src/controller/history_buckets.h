@@ -38,6 +38,16 @@ struct BucketStamp {
   bool timeConsistent;
 };
 
+inline void accumulateBucket(BucketSummary& summary, double& total, const BucketStamp& stamp,
+                             const BucketValues& values) {
+  summary.captures += stamp.captures;
+  if (!values.valid) return;
+  summary.valid += values.valid;
+  summary.minimum = fminf(summary.minimum, values.minimum);
+  summary.maximum = fmaxf(summary.maximum, values.maximum);
+  total += double(values.mean) * values.valid;
+}
+
 template<unsigned BucketCount, uint32_t BucketIntervalMs>
 class BucketRecorder {
  public:
@@ -65,13 +75,30 @@ class BucketRecorder {
     double total = 0;
     for (unsigned n = end - result.buckets; n < end; ++n) {
       const unsigned slot = position(n);
-      result.captures += stamps[slot].captures;
-      const auto& values = selected.buckets[slot];
-      if (!values.valid) continue;
-      result.valid += values.valid;
-      result.minimum = fminf(result.minimum, values.minimum);
-      result.maximum = fmaxf(result.maximum, values.maximum);
-      total += double(values.mean) * values.valid;
+      accumulateBucket(result, total, stamps[slot], selected.buckets[slot]);
+    }
+    if (result.valid) result.mean = total / result.valid;
+    return result;
+  }
+
+  BucketSummary summarizeCalendar(const BucketSeries<BucketCount>& selected, uint32_t startEpoch,
+                                  uint32_t endEpoch, Stamp now) const {
+    BucketSummary result;
+    double total = 0;
+    // The newest bucket is still open. The others need corroborated wall time.
+    for (unsigned n = 0; n + 1 < count; ++n) {
+      const unsigned slot = position(n);
+      const auto& stamp = stamps[slot];
+      const uint32_t epoch = stamp.time.epoch;
+      if (!stamp.timeConsistent || epoch < startEpoch || epoch >= endEpoch ||
+          endEpoch - epoch < BucketIntervalMs / 1000) continue;
+      const auto ageSeconds = uint32_t(now.uptime - stamp.time.uptime) / 1000;
+      if (ageSeconds >= now.epoch) continue;
+      const auto expectedEpoch = now.epoch - ageSeconds;
+      const auto difference = expectedEpoch > epoch ? expectedEpoch - epoch : epoch - expectedEpoch;
+      if (difference > 1) continue;
+      ++result.buckets;
+      accumulateBucket(result, total, stamp, selected.buckets[slot]);
     }
     if (result.valid) result.mean = total / result.valid;
     return result;

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show yesterday's local calendar-day measurement summary with valid-data coverage in the seven-day history view.
+
 - Report whether each aggregate history bucket had consistent controller time for all its captures.
 
 - Show a five-minute air temperature estimate when recent history supports a stable linear extrapolation.

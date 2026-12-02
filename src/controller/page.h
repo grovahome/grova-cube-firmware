@@ -127,6 +127,7 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <label>Messreihe<select id="dailySeries" onchange="loadDailySeries()"></select></label>
 <p class="sub" id="dailyHistoryStatus" role="status"></p>
 <p class="sub" id="bucketSummary" role="status"></p>
+<p class="sub" id="calendarYesterday" role="status"></p>
 <button type="button" id="historyCsv" hidden>Messreihe als CSV herunterladen</button>
 <div style="max-height:24rem;overflow:auto"><table id="dailyHistoryTable" hidden>
 <caption id="dailyHistoryCaption"></caption><thead><tr><th>Zeit</th><th>Mittel</th><th>Min</th><th>Max</th><th>Gültig</th></tr></thead>
@@ -2965,6 +2966,7 @@ async function refreshDailyHistory(){
  if(!connected||currentView!=='overview'||!el('dailyHistory').open)return;
  const serial=++dailyRequest,status=el('dailyHistoryStatus');
  el('bucketSummary').textContent='';
+ el('calendarYesterday').textContent='';
  el('historyCsv').hidden=true;
  el('historyCsv').onclick=null;
  status.textContent='Verlauf wird geladen …';
@@ -2991,6 +2993,7 @@ async function loadDailySeries(){
  const series=dailyCatalog.find(item=>seriesKey(item)===el('dailySeries').value);
  table.hidden=true;
  el('bucketSummary').textContent='';
+ el('calendarYesterday').textContent='';
  el('historyCsv').hidden=true;
  el('historyCsv').onclick=null;
  if(!series||!connected)return;
@@ -3018,6 +3021,17 @@ async function loadDailySeries(){
   }
   body.replaceChildren(rows);
   el('bucketSummary').textContent=bucketSummaryText(data.summary,series.unit);
+  if(el('historyTier').value==='weekly'&&data.calendar_yesterday!==undefined){
+   const day=data.calendar_yesterday;
+   let text='Gestern · Steuerungsuhr nicht verfügbar';
+   if(day){
+    const date=new Date(day.start_epoch_s*1000).toLocaleDateString('de-DE',{timeZone:state?.schedule_timezone||'Europe/Berlin'});
+    text='Gestern ('+date+') · '+day.samples_valid+' von '+day.samples_expected+' gültigen Messpunkten';
+    text+=Number.isFinite(day.mean)?' · Mittel '+measure(day.mean,series.unit)+' · Min '+measure(day.minimum,series.unit)
+     +' · Max '+measure(day.maximum,series.unit):' · Zu wenig Daten für Tageswerte';
+   }
+   el('calendarYesterday').textContent=text;
+  }
   el('dailyHistoryCaption').textContent=seriesLabel(series);
   table.hidden=!data.buckets.length;
   const csv=el('historyCsv');
