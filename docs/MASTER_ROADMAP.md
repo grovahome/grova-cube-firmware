@@ -2,8 +2,8 @@
 
 ## Übergabe für den nächsten Chat
 
-- **PERF-003 (P0)** the bench recorder and OTA status check require each supported Founder auxiliary output ID exactly once and numeric zero on all seven outputs.
-- All recorder and OTA fixtures passed. The read-only check on the paused `.92` reference verified all seven reported outputs, revision 16 and the accepted `ota_0` slot. See [validation](software-validation.md#founder-bench-output-identity-checks).
+- **TEST-003 (P0)** the browser timeout fixture isolates the automatic status poll while exercising the simulated hung response, then verifies recovery and restores polling.
+- Local Chromium acceptance passed. The failed run and test correction are recorded in [validation](software-validation.md#founder-browser-status-timeout-check).
 - Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.100`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
 - **Next · PERF-003 (P0)** bound the paused recorder's status response body using the existing history workload checks for size, deadline and advertised length. Keep recorder requests on the selected controller origin. Start with [recorder](../tools/record_soak.py) and its [fixtures](../tests/controller/record_soak_test.py).
 

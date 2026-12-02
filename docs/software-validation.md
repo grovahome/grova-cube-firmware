@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder browser status timeout check
+
+In [PR run #269](https://github.com/grovahome/grova-cube-firmware/actions/runs/46863725605),
+all firmware builds and host suites passed. The browser suite found the
+status lock held at its separate assertion after a timeout. The fixture
+now pauses periodic polling for that scenario and samples the refresh
+result, connection and lock in one browser task. It verifies that
+activation remains disabled while offline and that a successful request
+reconnects before periodic polling resumes. All ten browser suites passed
+locally with Playwright Chromium.
+
 ## Founder bench output identity checks
 
 The recorder and OTA status fixtures reject duplicated, absent and unknown

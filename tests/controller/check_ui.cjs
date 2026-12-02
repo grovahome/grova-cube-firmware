@@ -9,6 +9,14 @@ const {chromium}=require(args['--playwright']||'playwright');
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1180,height:1000}});page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(()=>{
+   const schedule=window.setInterval.bind(window);
+   window.setInterval=(callback,delay,...args)=>{
+    const timer=schedule(callback,delay,...args);
+    if(callback.name==='refresh')window.testStatusPoll={timer,delay};
+    return timer;
+   };
+  });
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();
    if(req.url().endsWith('/api/v1/status')){
@@ -125,7 +133,21 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#port_OUT5_1_name').fill('Status fehlt');mode='ack-offline';await page.locator('#saveEquipment').click();await idle();assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Status fehlt');assert.equal(await page.locator('#discardEquipment').isDisabled(),true);
   offline=false;mode='';await page.evaluate(()=>refresh());assert.equal(await page.evaluate(()=>pendingEquipment),null);assert.equal(await page.locator('#discardEquipment').isDisabled(),false);
   // A bounded read timeout must release the poll lock and disable activation.
-  mode='hang-status';const started=Date.now();await page.evaluate(()=>refresh());assert(Date.now()-started<6500);assert.equal(await page.locator('#rest').isDisabled(),true);assert.equal(await page.evaluate(()=>statusBusy),false);mode='';await page.evaluate(()=>refresh());
+  const pollDelay=await page.evaluate(()=>{
+   const {timer,delay}=window.testStatusPoll;
+   clearInterval(timer);
+   return delay;
+  });
+  await idle();
+  mode='hang-status';const started=Date.now();
+  const timedOut=await page.evaluate(async()=>({refreshed:await refresh(),busy:statusBusy,connected}));
+  assert(Date.now()-started<6500,'Status timeout completed within its expected bound');
+  assert.deepEqual(timedOut,{refreshed:false,busy:false,connected:false});
+  assert.equal(await page.locator('#rest').isDisabled(),true);
+  mode='';
+  const recovered=await page.evaluate(async()=>{await refresh();return {busy:statusBusy,connected};});
+  assert.deepEqual(recovered,{busy:false,connected:true});
+  await page.evaluate(delay=>setInterval(refresh,delay),pollDelay);
   // Map navigation is read-only; unsupported interfaces remain placeholders.
   before=packets.length;await page.locator('#nav-overview').click();await page.locator('#controllerMap [data-connector="adc1"]').click();assert.match(await page.locator('#mapInfo').innerText(),/noch nicht in der Firmware verfügbar/);await page.locator('#controllerMap [data-connector="sensors"]').click();assert.equal(await page.locator('#sensorCard').isVisible(),true);assert.equal(packets.length,before);
   await page.locator('#nav-manage').click();await page.locator('#connectorSelect').selectOption('all');await page.locator('#port_OUT5_1_active').uncheck();await page.locator('#saveEquipment').click();await idle();assert.equal(d.equipment.length,0);
