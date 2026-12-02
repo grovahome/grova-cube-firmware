@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Check buffered history metadata and summary writes and serve the complete history memory error directly from program memory.
+
 - Bound status response reads in the Founder recorder and decline HTTP redirects.
 
 - Verify all five distinct Founder auxiliary output IDs in paused-bench checks.

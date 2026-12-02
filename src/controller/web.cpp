@@ -21,8 +21,10 @@ static founderApp::HttpResponseSample sendTimedJson(Build build, const char* una
   const uint32_t buildStart = esp_timer_get_time();
   const unsigned status = build(output);
   const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
-  const bool sendUnavailableBody = status == 503 && unavailableBody;
+  const bool sendUnavailableBody = status == 503 && unavailableBody &&
+                                   (!output.length() || output == unavailableBody);
   const uint32_t bytes = sendUnavailableBody ? strlen(unavailableBody) : output.length();
+  if (sendUnavailableBody) output = static_cast<const char*>(nullptr);
   server.sendHeader("Cache-Control", "no-store");
   const uint32_t sendStart = esp_timer_get_time();
   if (sendUnavailableBody) server.send_P(status, "application/json", unavailableBody);
@@ -33,7 +35,7 @@ static founderApp::HttpResponseSample sendTimedJson(Build build, const char* una
 
 template<class Build>
 static void sendHistory(HistoryRoute route, Build build) {
-  founderApp::recordHistoryHttp(route, sendTimedJson(build));
+  founderApp::recordHistoryHttp(route, sendTimedJson(build, founderHistory::HistoryMemoryError));
 }
 
 static void sendHistoryTier(HistoryRoute route, int (*build)(const String&, const String&, String&)) {

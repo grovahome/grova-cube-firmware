@@ -16,6 +16,7 @@ public:
   std::map<std::pair<std::string, int>, std::function<void()>> routes;
   std::map<std::string, String> arguments, requestHeaders, responseHeaders;
   int code = 0;
+  bool usedSendP = false;
   String body;
   uint32_t localAddress = 1;
   struct Client { uint32_t address; IPAddress localIP() { return {address}; } };
@@ -37,9 +38,13 @@ public:
     body = text;
     if (testWeb::afterSend) testWeb::afterSend();
   }
-  void send_P(int status, const char* type, const char* text) { send(status, type, text); }
+  void send_P(int status, const char* type, const char* text) {
+    usedSendP = true;
+    send(status, type, text);
+  }
   void request(const char* path, int method) {
     code = 0;
+    usedSendP = false;
     body = "";
     responseHeaders.clear();
     requestMethod = method;

@@ -1,5 +1,19 @@
 # Software validation
 
+## Checked Founder history metadata writes
+
+History metadata and summaries use the same checked buffered JSON writer
+as status. Buffer sources passed to ESP32 string concatenation have space
+for the terminating byte copied by the Arduino core. When a metadata
+write fails, the HTTP handler serves the full `HISTORY_MEMORY` body
+directly from program memory. Host injections covered an initial
+reservation failure and denied buffered writes in live and summary
+responses. Both recovered on the next request.
+
+Both host suites and route checks passed. The maximum live and monthly
+host responses remained within their existing caps. The Founder build for
+`founder-dev.20261202.101` and offline image verification passed.
+
 ## Bounded Founder recorder reads
 
 All 21 recorder fixtures and 14 OTA-check fixtures passed. The recorder

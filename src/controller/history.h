@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 namespace founderAutomation { struct Config; struct Condition; }
 namespace founderHistory {
+constexpr char HistoryMemoryError[] = R"({"error":"HISTORY_MEMORY"})";
 void begin();
 void loop();
 int liveJson(String& output);

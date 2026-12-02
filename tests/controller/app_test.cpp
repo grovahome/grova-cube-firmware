@@ -728,7 +728,7 @@ static void checkHistoryHttpTiming() {
   testString::reserveLimit = 64;
   testWeb::afterSend = [] { simulatedTimerOffsetUs += 100; };
   server.request("/api/v1/history", HTTP_GET);
-  assert(server.code == 503 && server.body == R"({"error":"HISTORY_MEMORY"})");
+  assert(server.code == 503 && server.usedSendP && server.body == R"({"error":"HISTORY_MEMORY"})");
   const auto errorBytes = server.body.length();
   testString::reserveLimit = testString::NoLimit;
   testWeb::afterSend = nullptr;
@@ -739,6 +739,14 @@ static void checkHistoryHttpTiming() {
   assert(live["last_build_us"] == 0 && live["last_send_us"] == 100);
   assert(live["max_build_us"] == liveBuild && live["max_send_us"] == 700 && live["max_bytes"] == liveBytes);
   assert(report["history_http_timing"].size() == 5);
+  for (const auto* path : {"/api/v1/history", "/api/v1/history/summary"}) {
+    testString::appendLimit = 64;
+    server.request(path, HTTP_GET);
+    testString::appendLimit = testString::NoLimit;
+    assert(server.code == 503 && server.usedSendP && server.body == R"({"error":"HISTORY_MEMORY"})");
+    server.request(path, HTTP_GET);
+    assert(server.code == 200 && !server.usedSendP && !deserializeJson(report, server.body));
+  }
   simulatedTimerOffsetUs = originalOffset;
   std::cout << "History HTTP timing passed: production routes, timer wrap, phases, bytes and error peaks\n";
 }

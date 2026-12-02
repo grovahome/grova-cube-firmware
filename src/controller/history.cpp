@@ -14,6 +14,7 @@
 #include "controller/devices.h"
 #include "controller/history_policy.h"
 #include "controller/history_buckets.h"
+#include "controller/json_response.h"
 #include "controller/outputs.h"
 #include "controller/virtual_climate.h"
 #include "controller/virtual_sensors.h"
@@ -29,7 +30,6 @@ static MonthlyRecorder* monthly = nullptr;
 static constexpr unsigned FirstVirtualMetric = SIGNAL_COUNT + 7;
 static constexpr size_t LiveResponseMaxBytes = 384 * 1024;
 static constexpr size_t BucketResponseMaxBytes = 192 * 1024;
-static constexpr char HistoryMemoryError[] = R"({"error":"HISTORY_MEMORY"})";
 
 // Keep the normal reservation small and grow in bounded steps for wide values.
 class HistoryResponse {
@@ -42,7 +42,10 @@ class HistoryResponse {
   bool ok() const { return ok_; }
 
   void operator+=(const char* value) { append(value, strlen(value)); }
-  void operator+=(char value) { append(&value, 1); }
+  void operator+=(char value) {
+    const char text[] = {value, '\0'};
+    append(text, 1);
+  }
   void operator+=(uint32_t value) {
     char digits[11];
     const int length = snprintf(digits, sizeof(digits), "%lu", static_cast<unsigned long>(value));
@@ -64,21 +67,12 @@ class HistoryResponse {
     const size_t length = measureJson(document);
     const size_t start = output_.length();
     if (document.overflowed() || !ensure(start + length + 1) ||
-        serializeJson(document, *this) != length || output_.length() != start + length) {
+        !founderJson::appendObject(output_, document) || output_.length() != start + length) {
       ok_ = false;
       return;
     }
     if (leaveOpen) output_.remove(output_.length() - 1);
   }
-  size_t write(uint8_t value) {
-    *this += char(value);
-    return ok_ ? 1 : 0;
-  }
-  size_t write(const uint8_t* data, size_t length) {
-    append(reinterpret_cast<const char*>(data), length);
-    return ok_ ? length : 0;
-  }
-
  private:
   String& output_;
   const size_t maximum_;
@@ -594,8 +588,9 @@ int summaryJson(const String& source, const String& signal, const String& minute
     target["unknown_s"] = (windowMs - dwell.observedMs) / 1000.0;
   }
   output = "";
-  if (report.overflowed() || serializeJson(report, output) != measureJson(report)) {
-    output = "{\"error\":\"HISTORY_MEMORY\"}";
+  if (report.overflowed() || !output.reserve(measureJson(report)) ||
+      !founderJson::appendObject(output, report)) {
+    output = HistoryMemoryError;
     return 503;
   }
   return 200;
