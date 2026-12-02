@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder bench memory floors
+
+All 18 recorder fixtures passed. A floor equal to the recorded minimum
+passes, while absent telemetry and values below the floor fail. A recording
+that aborted can still show the measured minima and returns a failure exit
+code when evaluated against a floor. On the `.92` reference file, 179,120 bytes
+of internal heap low-water and 2,276 bytes of loop stack low-water passed
+at those floors. An internal heap floor of 179,121 bytes failed. These
+thresholds exercised the CLI against known observations.
+
 ## Founder bench status timing recording
 
 All 15 recorder fixtures passed, including missing and malformed status
@@ -1569,6 +1579,15 @@ running or completed file without contacting the board. Any decrease in
 reported uptime records a discontinuity. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
+
+Add `--min-heap-low-water-bytes`, `--min-largest-heap-block-bytes`,
+`--min-loop-stack-low-water-bytes` or `--min-psram-low-water-bytes` to
+`--report` to check a minimum in bytes. The report includes the measured
+minimum and required floor for every selected metric. A floor check requires
+a recorded value. With any floor specified, the report exits with code 1
+for failed floors, an incomplete or unhealthy run, uptime discontinuities
+or requested history reads that failed. Standard offline reports remain
+available without thresholds.
 
 ### Short history workload
 

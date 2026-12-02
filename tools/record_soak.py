@@ -18,6 +18,12 @@ HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *HTTP_PEAK_
 HISTORY_PATH = "/api/v1/history"
 HISTORY_MIN_INTERVAL_S = 5
 HISTORY_MAX_BODY = 1024 * 1024
+MEMORY_FLOORS = {
+    "heap_low_water": "heap_low_water_min_bytes",
+    "largest_heap_block": "largest_free_block_min_bytes",
+    "loop_stack_low_water": "loop_stack_low_water_min_bytes",
+    "psram_low_water": "psram_low_water_min_bytes",
+}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -90,7 +96,7 @@ def summarize(path):
     samples = [row for row in rows if row["type"] == "sample"]
 
     def numeric_values(key):
-        return [row[key] for row in samples if isinstance(row.get(key), (int, float))]
+        return [row[key] for row in samples if type(row.get(key)) is int and row[key] >= 0]
 
     heaps = numeric_values("free_heap")
     heap_low_water = numeric_values("minimum_free_heap")
@@ -178,6 +184,18 @@ def reports_all_outputs_off(status):
     return all(type(value) in (int, float) and value == 0 for value in duty)
 
 
+def check_memory_floors(report, floors):
+    checks = {}
+    for name, required in floors.items():
+        measured = report[MEMORY_FLOORS[name]]
+        checks[name] = {
+            "measured_bytes": measured,
+            "required_min_bytes": required,
+            "passed": measured is not None and measured >= required,
+        }
+    return checks
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", nargs="?", help="Controller origin, such as http://192.168.1.115")
@@ -190,15 +208,32 @@ def main():
     parser.add_argument("--history-series", nargs=2, metavar=("SOURCE", "SIGNAL"),
                         help="Read one series from selected aggregate and summary routes")
     parser.add_argument("--report", type=Path, help="Summarize a JSON Lines file without contacting the board")
+    for name in MEMORY_FLOORS:
+        parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
+                            help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
     args = parser.parse_args()
+    floors = {name: getattr(args, f"min_{name}_bytes") for name in MEMORY_FLOORS}
+    floors = {name: value for name, value in floors.items() if value is not None}
+    if floors and not args.report:
+        parser.error("Memory floors require --report")
+    if any(value < 0 for value in floors.values()):
+        parser.error("Memory floors must be non-negative byte counts")
     if args.report:
         if args.origin or args.version or args.output or args.history_route or args.history_series:
             parser.error("--report does not take controller options")
         try:
-            print(json.dumps(summarize(args.report), indent=2))
+            report = summarize(args.report)
         except (OSError, ValueError, KeyError) as error:
             parser.error(str(error))
-        return 0
+        result = 0
+        if floors:
+            checks = check_memory_floors(report, floors)
+            report["memory_floor_checks"] = checks
+            report["memory_floors_passed"] = all(check["passed"] for check in checks.values())
+            result = int(not report["memory_floors_passed"] or not report["status_checks_passed"] or
+                         report["history_workload"]["errors"] > 0)
+        print(json.dumps(report, indent=2))
+        return result
     if not args.origin or not args.version or not args.output:
         parser.error("Recording requires origin, --version and --output")
     origin = urlsplit(args.origin)

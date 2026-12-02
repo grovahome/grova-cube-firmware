@@ -3,7 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from urllib.error import HTTPError
 from unittest.mock import patch
@@ -171,6 +171,59 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["free_heap_min_bytes"], 1000)
         self.assertEqual(summary["heap_low_water_min_bytes"], 700)
         self.assertEqual(summary["loop_stack_low_water_min_bytes"], 0)
+
+    def test_report_checks_configured_memory_floors(self):
+        first = {**PAUSED_STATUS, "uptime_s": 100, "minimum_free_heap": 700,
+                 "minimum_free_loop_stack": 0, "largest_free_heap_block": 1000,
+                 "minimum_free_psram": False}
+        last = {**first, "uptime_s": 101, "minimum_free_heap": 600, "largest_free_heap_block": 900}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "floors.jsonl"
+            self.record_statuses(path, [first, last])
+            base = ["record_soak.py", "--report", str(path)]
+            for args, expected_code, expected_checks in (
+                ([], 0, None),
+                (["--min-heap-low-water-bytes", "600", "--min-loop-stack-low-water-bytes", "0"], 0,
+                 {"heap_low_water": (600, 600, True), "loop_stack_low_water": (0, 0, True)}),
+                (["--min-largest-heap-block-bytes", "901", "--min-psram-low-water-bytes", "0"], 1,
+                 {"largest_heap_block": (900, 901, False), "psram_low_water": (None, 0, False)}),
+            ):
+                with (self.subTest(args=args), patch.object(sys, "argv", [*base, *args]),
+                      redirect_stdout(io.StringIO()) as stdout):
+                    self.assertEqual(record_soak.main(), expected_code)
+                report = json.loads(stdout.getvalue())
+                if expected_checks is None:
+                    self.assertNotIn("memory_floor_checks", report)
+                    continue
+                self.assertEqual(report["memory_floors_passed"], expected_code == 0)
+                self.assertEqual(report["memory_floor_checks"], {
+                    name: {"measured_bytes": measured, "required_min_bytes": required, "passed": passed}
+                    for name, (measured, required, passed) in expected_checks.items()
+                })
+
+    def test_memory_floors_require_completed_report(self):
+        status = {**PAUSED_STATUS, "uptime_s": 100, "minimum_free_heap": 700}
+        changed = {**status, "uptime_s": 101, "equipment_revision": 1}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "aborted.jsonl"
+            self.record_statuses(path, [status, changed])
+            args = ["record_soak.py", "--report", str(path), "--min-heap-low-water-bytes", "1"]
+            with (patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout):
+                self.assertEqual(record_soak.main(), 1)
+        report = json.loads(stdout.getvalue())
+        self.assertTrue(report["memory_floors_passed"])
+        self.assertFalse(report["status_checks_passed"])
+
+    def test_rejects_live_and_negative_memory_floors(self):
+        for args, message in (
+            (["--min-heap-low-water-bytes", "0"], "Memory floors require --report"),
+            (["--report", "unused", "--min-heap-low-water-bytes", "-1"], "non-negative byte counts"),
+        ):
+            with (self.subTest(args=args), patch.object(sys, "argv", ["record_soak.py", *args]),
+                  redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as result):
+                record_soak.main()
+            self.assertEqual(result.exception.code, 2)
+            self.assertIn(message, stderr.getvalue())
 
     def test_detects_different_builds_with_the_same_version(self):
         first = {**PAUSED_STATUS, "uptime_s": 100, "firmware_elf_sha256": ELF_SHA256}
