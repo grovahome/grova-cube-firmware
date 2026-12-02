@@ -350,6 +350,38 @@ class RecordSoakTest(unittest.TestCase):
                          {"max_build_us": 110, "max_send_us": 30, "max_bytes": 500})
         self.assertIsNone(summary["status_http_counts"])
 
+    def test_records_control_timing_and_fixed_acknowledgment_deltas(self):
+        first = {"last_status": 200, "last_build_us": 80, "last_send_us": 30, "last_bytes": 41,
+                 "max_build_us": 80, "max_send_us": 30, "max_bytes": 41,
+                 "response_count": 4, "fallback_count": 1}
+        last = {**first, "last_status": 400, "last_build_us": 10, "last_send_us": 44,
+                "last_bytes": 43, "max_send_us": 44, "max_bytes": 43,
+                "response_count": 7, "fallback_count": 2}
+        malformed = {**first, "fallback_count": 5}
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100, "control_http_timing": first},
+            {**PAUSED_STATUS, "uptime_s": 101, "control_http_timing": malformed},
+            {**PAUSED_STATUS, "uptime_s": 102},
+            {**PAUSED_STATUS, "uptime_s": 103, "control_http_timing": last},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "control-timing.jsonl"
+            result, requests, rows = self.record_statuses(path, statuses)
+            summary = record_soak.summarize(path)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(requests, 4)
+        samples = [row["control_http_timing"] for row in rows if row["type"] == "sample"]
+        self.assertEqual(samples[0], first)
+        self.assertNotIn("fallback_count", samples[1])
+        self.assertIsNone(samples[2])
+        self.assertEqual(samples[3], last)
+        self.assertEqual(summary["control_http_peaks_since_boot"],
+                         {"max_build_us": 80, "max_send_us": 44, "max_bytes": 43})
+        self.assertEqual(summary["control_http_counts"]["delta"], {"response_count": 3, "fallback_count": 1})
+        self.assertEqual(summary["control_http_counts"]["samples"], 2)
+        self.assertIsNone(summary["status_http_counts"])
+
     def test_reports_http_counter_windows_and_detects_unreliable_deltas(self):
         def timing(responses, unavailable):
             return {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Retain Founder HTTP control timing and acknowledgment fallback deltas in the bench recorder.
+
 - Report Founder HTTP control processing time, send time and acknowledgment fallback counts.
 
 - Preserve Founder MQTT command outcomes and count acknowledgment construction and transport failures.

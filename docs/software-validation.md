@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder HTTP control timing in soak reports
+
+The simulated recorder retains dispatch timings and fixed acknowledgment
+counts when available. The report computes the build, send and size
+peaks and the observed count deltas. The fixture covers a malformed
+fallback count and firmware responses without the optional timing
+object. All 23 recorder tests passed.
+
 ## Founder HTTP control timing
 
 The control fixture crosses the 32-bit microsecond boundary while
@@ -1917,6 +1925,10 @@ maximum since controller boot. The report summarizes that maximum as
 The recorder retains `status_http_timing` when available. The report
 summarizes independent build-time, send-call and body-size peaks in
 `status_http_peaks_since_boot`. The status aliases share these counters.
+The optional `control_http_timing` object supplies
+`control_http_peaks_since_boot` and `control_http_counts`, including the
+observed delta for fixed command acknowledgments. The recorder reads
+these measurements from status while polling the paused controller.
 When response counts are available, `status_http_counts` and
 `history_http_counts` contain first and last observations, sample counts and
 deltas. The delta is `null` when there is only one observation, a count

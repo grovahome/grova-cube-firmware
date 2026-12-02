@@ -17,6 +17,7 @@ HISTORY_ROUTES = ("live", "daily", "weekly", "monthly", "summary")
 HTTP_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
 HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *HTTP_PEAK_FIELDS)
 HTTP_COUNT_FIELDS = ("response_count", "unavailable_count")
+CONTROL_COUNT_FIELDS = ("response_count", "fallback_count")
 UINT32_MAX = (1 << 32) - 1
 HISTORY_PATH = "/api/v1/history"
 HISTORY_MIN_INTERVAL_S = 5
@@ -101,16 +102,16 @@ def probe_history(get, url):
         return {"status": status, "error": type(error).__name__}
 
 
-def http_timing(row):
+def http_timing(row, count_fields=HTTP_COUNT_FIELDS):
     if not isinstance(row, dict):
         return None
     status = row.get("last_status")
     counters = {field: row.get(field) for field in HTTP_TIMING_FIELDS}
     if (type(status) is int and 100 <= status <= 599 and
             all(type(count) is int and 0 <= count <= UINT32_MAX for count in counters.values())):
-        counts = {field: row.get(field) for field in HTTP_COUNT_FIELDS}
+        counts = {field: row.get(field) for field in count_fields}
         if (all(type(count) is int and 0 <= count <= UINT32_MAX for count in counts.values()) and
-                counts["unavailable_count"] <= counts["response_count"]):
+                all(count <= counts["response_count"] for count in counts.values())):
             counters.update(counts)
         return {"last_status": status, **counters}
     return None
@@ -133,7 +134,8 @@ def update_http_peaks(peaks, timing):
 
 
 class HttpCountWindow:
-    def __init__(self):
+    def __init__(self, fields=HTTP_COUNT_FIELDS):
+        self.fields = fields
         self.first = self.last = None
         self.samples = 0
         self.decreased = False
@@ -141,10 +143,10 @@ class HttpCountWindow:
     def record(self, timing):
         if "response_count" not in timing:
             return
-        current = {field: timing[field] for field in HTTP_COUNT_FIELDS}
+        current = {field: timing[field] for field in self.fields}
         if self.first is None:
             self.first = current
-        elif any(current[field] < self.last[field] for field in HTTP_COUNT_FIELDS):
+        elif any(current[field] < self.last[field] for field in self.fields):
             self.decreased = True
         self.last = current
         self.samples += 1
@@ -154,7 +156,7 @@ class HttpCountWindow:
             return None
         delta = None
         if self.samples > 1 and not self.decreased and UINT32_MAX not in self.last.values():
-            delta = {field: self.last[field] - self.first[field] for field in HTTP_COUNT_FIELDS}
+            delta = {field: self.last[field] - self.first[field] for field in self.fields}
         return {"first": self.first, "last": self.last, "samples": self.samples,
                 "decreased": self.decreased, "delta": delta}
 
@@ -179,8 +181,10 @@ def summarize_rows(start, rows):
     mqtt_connect_peak = mqtt_service_peak = loop_peak = None
     stage_peaks = {}
     status_peaks = {}
+    control_peaks = {}
     history_peaks = {}
     status_counts = HttpCountWindow()
+    control_counts = HttpCountWindow(CONTROL_COUNT_FIELDS)
     history_counts = {}
     for row in rows:
         last = row
@@ -223,6 +227,10 @@ def summarize_rows(start, rows):
         if status_timing is not None:
             update_http_peaks(status_peaks, status_timing)
             status_counts.record(status_timing)
+        control_timing = http_timing(row.get("control_http_timing"), CONTROL_COUNT_FIELDS)
+        if control_timing is not None:
+            update_http_peaks(control_peaks, control_timing)
+            control_counts.record(control_timing)
         for route, timing in history_timings(row.get("history_http_timing")).items():
             update_http_peaks(history_peaks.setdefault(route, {}), timing)
             if "response_count" in timing:
@@ -259,8 +267,10 @@ def summarize_rows(start, rows):
         "mqtt_connect_peak_since_boot_ms": mqtt_connect_peak,
         "mqtt_service_peak_since_boot_us": mqtt_service_peak,
         "status_http_peaks_since_boot": status_peaks,
+        "control_http_peaks_since_boot": control_peaks,
         "history_http_peaks_since_boot": history_peaks,
         "status_http_counts": status_counts.summarize(),
+        "control_http_counts": control_counts.summarize(),
         "history_http_counts": {route: window.summarize() for route, window in history_counts.items()},
         "history_workload": {
             "routes": start.get("history_routes", []),
@@ -444,6 +454,7 @@ def main():
                        mqtt_last_service_us=mqtt_status.get("last_service_us"),
                        mqtt_max_service_us=mqtt_status.get("max_service_us"),
                        status_http_timing=http_timing(status.get("status_http_timing")),
+                       control_http_timing=http_timing(status.get("control_http_timing"), CONTROL_COUNT_FIELDS),
                        history_http_timing=history_timings(status.get("history_http_timing")),
                        valid_sensor_count=sum(any(signal["valid"] for signal in device["signals"])
                                               for device in status["devices"]))

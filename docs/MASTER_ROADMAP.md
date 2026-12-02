@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **PERF-002 (P0)** status reports HTTP control processing and send timing, response bytes and acknowledgment fallback counts.
-- The Founder host suite and HTTP route check passed. See [validation](software-validation.md#founder-http-control-timing).
+- **PERF-003 (P0)** the paused-bench recorder retains HTTP control peaks and observed acknowledgment fallback deltas.
+- All 23 recorder tests passed. See [validation](software-validation.md#founder-http-control-timing-in-soak-reports).
 - Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.132`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · PERF-003 (P0)** retain HTTP control timing and fallback deltas in the read-only bench recorder.
+- **Next · CORE-006 (P0)** validate complete decoded command names and IDs before dispatch or duplicate tracking.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed
