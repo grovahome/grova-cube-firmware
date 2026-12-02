@@ -830,10 +830,73 @@ static void checkControlAcknowledgments(WebServer& server) {
   std::cout << "Founder control acknowledgments preserve committed and rejected outcomes under memory pressure\n";
 }
 
+static void checkPreviewHttpTiming(WebServer& server) {
+  assert(statusJson()["preview_http_timing"].isUnbound());
+  server.request("/api/v1/automation/preview", HTTP_GET);
+  assert(server.code == 400 && server.responseHeaders.at("Cache-Control") == "no-store");
+  server.request("/api/v1/automation/preview", HTTP_POST);
+  assert(server.code == 415 && server.responseHeaders.at("Cache-Control") == "no-store");
+  server.requestHeaders["Content-Type"] = "application/json";
+  server.request("/api/v1/automation/preview", HTTP_POST);
+  assert(server.code == 400 && statusJson()["preview_http_timing"].isUnbound());
+
+  const auto originalOffset = simulatedTimerOffsetUs;
+  testWeb::afterHeader = [] { simulatedTimerOffsetUs += 900; };
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 100; };
+  server.arguments = {{"slot", "0"}};
+  server.request("/api/v1/automation/preview", HTTP_GET);
+  assert(server.code == 404);
+  server.arguments.clear();
+  server.setRequestBody("{}");
+  server.request("/api/v1/automation/preview", HTTP_POST);
+  assert(server.code == 400);
+  server.request("/api/v1/profiles/import/preview", HTTP_POST);
+  assert(server.code == 400);
+
+  simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 910;
+  testString::afterConcat = [] { simulatedTimerOffsetUs += 20; };
+  const auto start = esp_timer_get_time();
+  server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
+  const auto build = esp_timer_get_time() - start - 1000;
+  const auto bytes = server.body.length();
+  assert(server.code == 400 && build > 10);
+
+  testString::afterConcat = nullptr;
+  testString::appendLimit = 0;
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 700; };
+  server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
+  assert(server.code == 503 && server.usedSendP);
+  assert(server.body == R"({"message":"Profile binding preview unavailable"})");
+  const auto fallbackBytes = server.body.length();
+  testString::appendLimit = testString::NoLimit;
+  testWeb::afterHeader = testWeb::afterSend = nullptr;
+  simulatedTimerOffsetUs = originalOffset;
+  server.requestHeaders.clear();
+  server.setRequestBody("");
+
+  const auto report = statusJson();
+  const auto timings = report["preview_http_timing"];
+  assert(timings.size() == 4);
+  for (const auto* key : {"automation_saved", "automation_draft", "profile_import"}) {
+    const auto timing = timings[key];
+    assert(timing["last_status"] == (!strcmp(key, "automation_saved") ? 404 : 400));
+    assert(timing["response_count"] == 1 && timing["unavailable_count"] == 0);
+    assert(timing["last_send_us"] == 100 && timing["max_send_us"] == 100);
+  }
+  const auto bindings = timings["profile_bindings"];
+  assert(bindings["last_status"] == 503 && bindings["last_bytes"] == fallbackBytes);
+  assert(bindings["last_build_us"] == 0 && bindings["last_send_us"] == 700);
+  assert(bindings["max_bytes"] == std::max(bytes, fallbackBytes));
+  assert(bindings["max_build_us"] == build && bindings["max_send_us"] == 700);
+  assert(bindings["response_count"] == 2 && bindings["unavailable_count"] == 1);
+  std::cout << "Preview HTTP timing passed: four routes, preflight, timer wrap, phases and failure peaks\n";
+}
+
 static void checkHistoryHttpTiming() {
   founderWeb::begin();
   assert(testWeb::started);
   auto& server = *testWeb::started;
+  checkPreviewHttpTiming(server);
   checkJsonMediaTypes(server);
   checkJsonBodyFraming(server);
   checkStatusHttpTiming(server);
@@ -2751,7 +2814,7 @@ int main(int argc, char** argv) {
     assert(diagnostic["fan_ports"][0]["automation_status"]["execution_block"].as<std::string>() ==
            "NONE");
     assert(founderOutputs::applied(3) == 50);
-    const auto checkPreview = [&](auto request, int expectedCode) {
+    const auto checkPreview = [&](auto request, int expectedCode, bool http = false) {
       const String beforeStatus = founderApp::status();
       const auto beforeNvs = testNvs::data;
       const unsigned beforeDriverWrites = outputDriverWrites;
@@ -2763,7 +2826,16 @@ int main(int argc, char** argv) {
       assert(outputDriverWrites == beforeDriverWrites);
       assert(nvsWrites == 0 && testNvs::data == beforeNvs);
       // Includes output duties, the equipment revision, the event ring and the timed run state.
-      assert(founderApp::status() == beforeStatus.c_str());
+      const String afterStatus = founderApp::status();
+      if (http) {
+        JsonDocument before, after;
+        assert(!deserializeJson(before, beforeStatus) && !deserializeJson(after, afterStatus));
+        before.remove("preview_http_timing");
+        after.remove("preview_http_timing");
+        assert(before.as<JsonObjectConst>() == after.as<JsonObjectConst>());
+      } else {
+        assert(afterStatus == beforeStatus.c_str());
+      }
     };
     String preview;
     const auto checkSavedPreview = [&](unsigned slot, int expectedCode) {
@@ -2784,7 +2856,7 @@ int main(int argc, char** argv) {
         previewServer.request("/api/v1/automation/preview", method);
         testString::rejectConcat = nullptr;
         return previewServer.code;
-      }, 503);
+      }, 503, true);
       assert(previewServer.body == error && previewServer.responseHeaders.at("Cache-Control") == "no-store");
     };
     checkSavedPreview(5, 200);

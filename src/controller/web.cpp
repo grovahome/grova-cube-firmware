@@ -14,6 +14,7 @@
 namespace founderWeb {
 static WebServer server(80);
 using founderApp::HistoryRoute;
+using founderApp::PreviewRoute;
 
 static bool hasJsonMediaType() {
   const String header = server.header("Content-Type");
@@ -53,7 +54,6 @@ static founderApp::HttpResponseSample sendTimedJson(Build build, const char* una
                                    (!output.length() || output == unavailableBody);
   const uint32_t bytes = sendUnavailableBody ? strlen(unavailableBody) : output.length();
   if (sendUnavailableBody) output = static_cast<const char*>(nullptr);
-  server.sendHeader("Cache-Control", "no-store");
   const uint32_t sendStart = esp_timer_get_time();
   if (sendUnavailableBody) server.send_P(status, "application/json", unavailableBody);
   else server.send(status, "application/json", output);
@@ -63,6 +63,7 @@ static founderApp::HttpResponseSample sendTimedJson(Build build, const char* una
 
 template<class Build>
 static void sendHistory(HistoryRoute route, Build build) {
+  server.sendHeader("Cache-Control", "no-store");
   founderApp::recordHistoryHttp(route, sendTimedJson(build, founderHistory::HistoryMemoryError));
 }
 
@@ -70,6 +71,28 @@ static void sendHistoryTier(HistoryRoute route, int (*build)(const String&, cons
   const String source = server.arg("source"), signal = server.arg("signal");
   sendHistory(route, [&](String& output) { return build(source, signal, output); });
 }
+
+static constexpr char AutomationUnavailable[] = R"({"message":"Automation preview unavailable"})";
+
+static void sendPostPreview(PreviewRoute route, int (*build)(const String&, String&),
+                            const char* unavailableBody) {
+  server.sendHeader("Cache-Control", "no-store");
+  if (wifiWeb_setupRequest(server)) {
+    server.send(403, "application/json", R"({"message":"Setup network"})");
+    return;
+  }
+  if (!hasJsonMediaType()) {
+    server.send(415, "application/json", R"({"message":"Use application/json"})");
+    return;
+  }
+  String body;
+  if (!readJsonBody(body)) return;
+  founderApp::recordPreviewHttp(route, sendTimedJson([&](String& output) {
+    const int code = build(body, output);
+    return output.length() ? code : 503;
+  }, unavailableBody));
+}
+
 void begin() {
   wifiWeb_register(server);
   server.on("/", HTTP_GET, []() {
@@ -80,6 +103,7 @@ void begin() {
     }
   });
   auto status = []() {
+    server.sendHeader("Cache-Control", "no-store");
     founderApp::recordStatusHttp(sendTimedJson([](String& output) {
       output = founderApp::status();
       return output.length() ? 200 : 503;
@@ -158,58 +182,23 @@ void begin() {
       server.send(400, "application/json", "{\"message\":\"Invalid equipment slot\"}");
       return;
     }
-    String output;
-    const int code = founderEquipment::previewAutomation(unsigned(slot[0] - '0'), output);
-    if (code != 503 && output.length()) server.send(code, "application/json", output);
-    else server.send_P(503, "application/json", R"({"message":"Automation preview unavailable"})");
+    founderApp::recordPreviewHttp(PreviewRoute::AutomationSaved, sendTimedJson([&](String& output) {
+      const int code = founderEquipment::previewAutomation(unsigned(slot[0] - '0'), output);
+      if (code == 503) output = static_cast<const char*>(nullptr);
+      return output.length() ? code : 503;
+    }, AutomationUnavailable));
   });
   server.on("/api/v1/automation/preview", HTTP_POST, []() {
-    server.sendHeader("Cache-Control", "no-store");
-    if (wifiWeb_setupRequest(server)) {
-      server.send(403, "application/json", "{\"message\":\"Setup network\"}");
-      return;
-    }
-    if (!hasJsonMediaType()) {
-      server.send(415, "application/json", "{\"message\":\"Use application/json\"}");
-      return;
-    }
-    String body, output;
-    if (!readJsonBody(body)) return;
-    const int code = founderEquipment::previewAutomationDraft(body, output);
-    if (output.length()) server.send(code, "application/json", output);
-    else server.send_P(503, "application/json", R"({"message":"Automation preview unavailable"})");
+    sendPostPreview(PreviewRoute::AutomationDraft, founderEquipment::previewAutomationDraft,
+                    AutomationUnavailable);
   });
   server.on("/api/v1/profiles/bindings/preview", HTTP_POST, []() {
-    server.sendHeader("Cache-Control", "no-store");
-    if (wifiWeb_setupRequest(server)) {
-      server.send(403, "application/json", "{\"message\":\"Setup network\"}");
-      return;
-    }
-    if (!hasJsonMediaType()) {
-      server.send(415, "application/json", "{\"message\":\"Use application/json\"}");
-      return;
-    }
-    String body, output;
-    if (!readJsonBody(body)) return;
-    const int code = founderProfile::previewBindings(body, output);
-    if (output.length()) server.send(code, "application/json", output);
-    else server.send_P(503, "application/json", R"({"message":"Profile binding preview unavailable"})");
+    sendPostPreview(PreviewRoute::ProfileBindings, founderProfile::previewBindings,
+                    R"({"message":"Profile binding preview unavailable"})");
   });
   server.on("/api/v1/profiles/import/preview", HTTP_POST, []() {
-    server.sendHeader("Cache-Control", "no-store");
-    if (wifiWeb_setupRequest(server)) {
-      server.send(403, "application/json", "{\"message\":\"Setup network\"}");
-      return;
-    }
-    if (!hasJsonMediaType()) {
-      server.send(415, "application/json", "{\"message\":\"Use application/json\"}");
-      return;
-    }
-    String body, output;
-    if (!readJsonBody(body)) return;
-    const int code = founderProfile::previewImport(body, output);
-    if (output.length()) server.send(code, "application/json", output);
-    else server.send_P(503, "application/json", R"({"message":"Profile preview unavailable"})");
+    sendPostPreview(PreviewRoute::ProfileImport, founderProfile::previewImport,
+                    R"({"message":"Profile preview unavailable"})");
   });
   server.on("/api/v1/status", HTTP_GET, status);
   server.on("/api/status", HTTP_GET, status);

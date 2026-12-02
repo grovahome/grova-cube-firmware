@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder HTTP preview timing
+
+The host fixture exercises the saved and draft automation previews,
+profile bindings and profile import through the registered HTTP handlers.
+It crosses the microsecond timer wrap, injects separate build, header and
+send delays, and verifies per-route peaks and the complete HTTP 503 fallback.
+Preflight rejections leave the preview counters untouched. The existing
+`outputs` short-write fixture also passed on both status aliases.
+
+Founder and legacy host suites, ten browser suites, the HTTP route and
+embedded JavaScript checks, the Founder build `founder-dev.20261202.134`,
+and offline image and first-flash package verification passed.
+Physical timing and memory samples remain open.
+
 ## Founder timed runs at Berlin daylight-saving transitions
 
 The host fixture supplies the Berlin schedule times around the skipped

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report independent response construction, send and size peaks for the four Founder preview routes.
+
 - Validate decoded Founder command names and IDs before dispatch or acknowledgment.
 
 - Retain Founder HTTP control timing and acknowledgment fallback deltas in the bench recorder.

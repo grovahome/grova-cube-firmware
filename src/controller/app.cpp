@@ -81,6 +81,11 @@ static struct {
 static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "monthly", "summary"};
 static_assert(sizeof(HistoryRouteNames) / sizeof(*HistoryRouteNames) == unsigned(HistoryRoute::Count),
               "Each history route needs a name");
+static constexpr const char* PreviewRouteNames[] = {
+  "automation_saved", "automation_draft", "profile_bindings", "profile_import"
+};
+static_assert(sizeof(PreviewRouteNames) / sizeof(*PreviewRouteNames) == unsigned(PreviewRoute::Count),
+              "Each preview route needs a name");
 struct HttpResponseTiming {
   HttpResponseSample last{};
   uint32_t maxBytes = 0, maxBuildUs = 0, maxSendUs = 0;
@@ -108,12 +113,17 @@ struct HttpResponseTiming {
   }
 };
 static HttpResponseTiming historyHttpTiming[unsigned(HistoryRoute::Count)];
+static HttpResponseTiming previewHttpTiming[unsigned(PreviewRoute::Count)];
 static HttpResponseTiming statusHttpTiming;
 static HttpResponseTiming controlHttpTiming;
 static uint32_t controlHttpFallbacks = 0;
 
 void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response) {
   historyHttpTiming[unsigned(route)].record(response);
+}
+
+void recordPreviewHttp(PreviewRoute route, const HttpResponseSample& response) {
+  previewHttpTiming[unsigned(route)].record(response);
 }
 
 void recordStatusHttp(const HttpResponseSample& response) {
@@ -439,6 +449,12 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }
   if (statusHttpTiming.last.status) {
     statusHttpTiming.write(j["status_http_timing"].to<JsonObject>());
+  }
+  for (unsigned i = 0; i < unsigned(PreviewRoute::Count); ++i) {
+    const auto& timing = previewHttpTiming[i];
+    if (timing.last.status) {
+      timing.write(j["preview_http_timing"][PreviewRouteNames[i]].to<JsonObject>());
+    }
   }
   if (controlHttpTiming.last.status) {
     auto timing = j["control_http_timing"].to<JsonObject>();

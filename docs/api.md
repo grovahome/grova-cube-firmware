@@ -864,6 +864,13 @@ time on the controller through return from the call. Body bytes describe the
 JSON passed to the HTTP server. Request parsing and any network time after the
 send call are outside these counters.
 
+`preview_http_timing` uses the same fields for `automation_saved`
+(automation GET), `automation_draft` (automation POST), `profile_bindings`
+and `profile_import`. Each row first appears after a request reaches its
+preview builder. Setup-network, media-type, body-framing and slot-syntax
+rejections occur before measurement. The reported status and bytes include
+builder errors and the complete HTTP 503 fallback body.
+
 `status_http_timing` uses the same fields for the shared
 `GET /api/v1/status` and `GET /api/status` handler. Each reply includes
 the previous completed HTTP status response and peaks through that response.
