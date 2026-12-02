@@ -225,6 +225,22 @@ class RecordSoakTest(unittest.TestCase):
             self.assertEqual(result.exception.code, 2)
             self.assertIn(message, stderr.getvalue())
 
+    def test_report_ignores_an_unterminated_record_while_open(self):
+        start = {"type": "start", "firmware": "test-build", "duration_s": 5, "interval_s": 5}
+        sample = {"type": "sample", "elapsed_s": 0, "healthy": True, "free_heap": 900}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "running.jsonl"
+            path.write_text(f'{json.dumps(start)}\n{json.dumps(sample)}\n{{"type":"finished"',
+                            encoding="utf-8")
+            running = record_soak.summarize(path)
+            self.assertFalse(running["complete"])
+            self.assertEqual(running["recorded_duration_s"], 0)
+            self.assertEqual(running["samples"], 1)
+            self.assertEqual(running["free_heap_min_bytes"], 900)
+            with path.open("a", encoding="utf-8") as output:
+                output.write(',"elapsed_s":5}\n')
+            self.assertTrue(record_soak.summarize(path)["status_checks_passed"])
+
     def test_detects_different_builds_with_the_same_version(self):
         first = {**PAUSED_STATUS, "uptime_s": 100, "firmware_elf_sha256": ELF_SHA256}
         second = {**first, "uptime_s": 101}

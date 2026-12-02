@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from http.client import HTTPException
 from pathlib import Path
@@ -23,6 +24,16 @@ MEMORY_FLOORS = {
     "largest_heap_block": "largest_free_block_min_bytes",
     "loop_stack_low_water": "loop_stack_low_water_min_bytes",
     "psram_low_water": "psram_low_water_min_bytes",
+}
+SAMPLE_MINIMUMS = {
+    "free_heap": "free_heap_min_bytes",
+    "minimum_free_heap": "heap_low_water_min_bytes",
+    "minimum_free_loop_stack": "loop_stack_low_water_min_bytes",
+    "largest_free_heap_block": "largest_free_block_min_bytes",
+    "free_psram": "free_psram_min_bytes",
+    "minimum_free_psram": "psram_low_water_min_bytes",
+    "largest_free_psram_block": "largest_free_psram_block_min_bytes",
+    "valid_sensor_count": "valid_sensors_min",
 }
 
 
@@ -89,85 +100,99 @@ def update_http_peaks(peaks, timing):
 
 def summarize(path):
     with path.open(encoding="utf-8") as source:
-        rows = [json.loads(line) for line in source if line.endswith("\n")]
-    if not rows or rows[0].get("type") != "start":
-        raise ValueError("Missing start record")
-    start, last = rows[0], rows[-1]
-    samples = [row for row in rows if row["type"] == "sample"]
+        # The recorder can still be appending the final line.
+        rows = (json.loads(line) for line in source if line.endswith("\n"))
+        start = next(rows, None)
+        if not start or start.get("type") != "start":
+            raise ValueError("Missing start record")
+        return summarize_rows(start, rows)
 
-    def numeric_values(key):
-        return [row[key] for row in samples if type(row.get(key)) is int and row[key] >= 0]
 
-    heaps = numeric_values("free_heap")
-    heap_low_water = numeric_values("minimum_free_heap")
-    loop_stack_low_water = numeric_values("minimum_free_loop_stack")
-    blocks = numeric_values("largest_free_heap_block")
-    psram = numeric_values("free_psram")
-    psram_low_water = numeric_values("minimum_free_psram")
-    psram_blocks = numeric_values("largest_free_psram_block")
-    sensors = numeric_values("valid_sensor_count")
-    mqtt_connect_peaks = numeric_values("mqtt_max_connect_ms")
-    loop_peak = max(
-        (row["loop_timing"] for row in samples if row.get("loop_timing")),
-        key=lambda item: item.get("max_us", 0), default=None,
-    )
+def summarize_rows(start, rows):
+    counts = Counter()
+    last = start
+    first_sample = None
+    unhealthy_samples = history_errors = 0
+    previous_elapsed = max_sample_gap = None
+    first_levels, last_levels, minima = {}, {}, {}
+    mqtt_peak = loop_peak = None
     stage_peaks = {}
     status_peaks = {}
     history_peaks = {}
-    for row in samples:
-        for stage, duration in (row.get("loop_timing") or {}).get("max_stage_us", {}).items():
+    for row in rows:
+        last = row
+        kind = row["type"]
+        counts[kind] += 1
+        if kind == "history_request":
+            history_errors += "error" in row
+        if kind != "sample":
+            continue
+
+        if first_sample is None:
+            first_sample = row
+        unhealthy_samples += row["healthy"] is not True
+        elapsed = row["elapsed_s"]
+        if previous_elapsed is not None:
+            gap = elapsed - previous_elapsed
+            max_sample_gap = gap if max_sample_gap is None else max(max_sample_gap, gap)
+        previous_elapsed = elapsed
+
+        for key in SAMPLE_MINIMUMS:
+            value = row.get(key)
+            if type(value) is int and value >= 0:
+                minima[key] = min(minima.get(key, value), value)
+                if key in ("free_heap", "free_psram"):
+                    first_levels.setdefault(key, value)
+                    last_levels[key] = value
+        mqtt = row.get("mqtt_max_connect_ms")
+        if type(mqtt) is int and mqtt >= 0:
+            mqtt_peak = mqtt if mqtt_peak is None else max(mqtt_peak, mqtt)
+
+        loop = row.get("loop_timing") or {}
+        if loop and (loop_peak is None or loop.get("max_us", 0) > loop_peak.get("max_us", 0)):
+            loop_peak = loop
+        for stage, duration in loop.get("max_stage_us", {}).items():
             stage_peaks[stage] = max(stage_peaks.get(stage, 0), duration)
         status_timing = http_timing(row.get("status_http_timing"))
         if status_timing is not None:
             update_http_peaks(status_peaks, status_timing)
         for route, timing in history_timings(row.get("history_http_timing")).items():
             update_http_peaks(history_peaks.setdefault(route, {}), timing)
-    max_sample_gap = max(
-        (new["elapsed_s"] - old["elapsed_s"] for old, new in zip(samples, samples[1:])),
-        default=None,
-    )
+    first_sample = first_sample or {}
     complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
-    errors = sum(row["type"] == "error" for row in rows)
-    history_requests = [row for row in rows if row["type"] == "history_request"]
-    unhealthy_samples = sum(row["healthy"] is not True for row in samples)
-    discontinuities = sum(row["type"] == "uptime_discontinuity" for row in rows)
+    errors = counts["error"]
+    discontinuities = counts["uptime_discontinuity"]
     return {
         "firmware": start["firmware"],
-        "firmware_elf_sha256": samples[0].get("firmware_elf_sha256") if samples else None,
-        "equipment_revision": samples[0].get("equipment_revision") if samples else None,
+        "firmware_elf_sha256": first_sample.get("firmware_elf_sha256"),
+        "equipment_revision": first_sample.get("equipment_revision"),
         "requested_duration_s": start["duration_s"],
         "interval_s": start["interval_s"],
         "recorded_duration_s": last.get("elapsed_s", 0),
         "complete": complete,
-        "status_checks_passed": complete and bool(samples) and not (errors or unhealthy_samples or discontinuities),
+        "status_checks_passed": complete and counts["sample"] > 0 and
+        not (errors or unhealthy_samples or discontinuities),
         "terminal_record": last["type"] if last["type"] in ("finished", "aborted") else None,
-        "samples": len(samples),
+        "samples": counts["sample"],
         "errors": errors,
         "unhealthy_samples": unhealthy_samples,
         "uptime_discontinuities": discontinuities,
         "max_sample_gap_s": round(max_sample_gap, 2) if max_sample_gap is not None else None,
-        "free_heap_first_bytes": heaps[0] if heaps else None,
-        "free_heap_last_bytes": heaps[-1] if heaps else None,
-        "free_heap_min_bytes": min(heaps, default=None),
-        "heap_low_water_min_bytes": min(heap_low_water, default=None),
-        "loop_stack_low_water_min_bytes": min(loop_stack_low_water, default=None),
-        "largest_free_block_min_bytes": min(blocks, default=None),
-        "free_psram_first_bytes": psram[0] if psram else None,
-        "free_psram_last_bytes": psram[-1] if psram else None,
-        "free_psram_min_bytes": min(psram, default=None),
-        "psram_low_water_min_bytes": min(psram_low_water, default=None),
-        "largest_free_psram_block_min_bytes": min(psram_blocks, default=None),
-        "valid_sensors_min": min(sensors, default=None),
+        "free_heap_first_bytes": first_levels.get("free_heap"),
+        "free_heap_last_bytes": last_levels.get("free_heap"),
+        "free_psram_first_bytes": first_levels.get("free_psram"),
+        "free_psram_last_bytes": last_levels.get("free_psram"),
+        **{summary_key: minima.get(key) for key, summary_key in SAMPLE_MINIMUMS.items()},
         "loop_peak": loop_peak,
         "max_stage_us": stage_peaks,
-        "mqtt_connect_peak_since_boot_ms": max(mqtt_connect_peaks, default=None),
+        "mqtt_connect_peak_since_boot_ms": mqtt_peak,
         "status_http_peaks_since_boot": status_peaks,
         "history_http_peaks_since_boot": history_peaks,
         "history_workload": {
             "routes": start.get("history_routes", []),
             "series": start.get("history_series"),
-            "requests": len(history_requests),
-            "errors": sum("error" in row for row in history_requests),
+            "requests": counts["history_request"],
+            "errors": history_errors,
         },
     }
 

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Summarize offline Founder bench logs in one pass with bounded sample retention.
+
 - Check configurable memory floors in offline Founder bench reports.
 
 - Include the Founder status response's build-time, send-call and size peaks in paused-bench reports.

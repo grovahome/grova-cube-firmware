@@ -1,5 +1,14 @@
 # Software validation
 
+## Streamed Founder bench reports
+
+All 19 recorder fixtures passed, including an offline report while the
+last JSON Lines record is still being written. A synthetic 30-day recording
+with 43,201 one-minute samples produced identical report values before and
+after the change. On this host, traced Python allocations peaked at
+83,281,883 bytes for the previous report and 161,263 bytes for the streamed
+report. The sample values and durations were simulated.
+
 ## Founder bench memory floors
 
 All 18 recorder fixtures passed. A floor equal to the recorded minimum
