@@ -118,9 +118,30 @@ their own migration and recovery procedure before rollout.
 | Explicit Pause or Stop all | The application disables normal output requests, immediately stops active outputs, clears overrides and persists Pause. The separately supervised OLED output test can run only when its own conditions are met. | Resume reevaluates the current schedule. A pump occurrence already reserved or started stays consumed. The configured catch-up policy applies to eligible missed occurrences. |
 | Released and ready | The equipment service accepts the assigned mode's request. A direct manual start cannot take over a scheduled pump. Only its owner can request a timed pulse through the generic driver. | The independent digital timer cuts off a pulse even while the application loop is stalled. |
 
-These are the current arbitration paths. The dedicated fan driver still applies
-its own tachometer and output limits. A latched emergency stop, configurable safe
-outputs and hardware reset/load measurements are tracked in the roadmap.
+### Founder PWM fan output authority
+
+This applies to FAN1 and FAN2 in `grova_founder_s3`. The shared
+[`fan_hw_driver.cpp`](../src/modules/fan_hw_driver.cpp) initializes the PWM and
+tachometer pins and owns LEDC channels 0 and 1. The generic output service owns
+the three switches and the two 0–10 V channels on LEDC 2 and 3. The Founder build
+includes the shared fan stack. Its web and local controls enter through the
+Founder application and equipment service.
+
+| Path | Owner and decision |
+| --- | --- |
+| Normal operation | HTTP and MQTT `set_fan_manual` pass through [the application command handler](../src/controller/app.cpp). The OLED device screen uses `setLocalLevel`. [Equipment](../src/controller/equipment.cpp) owns assignments and selects one request per fan from a manual setpoint, a daily plan or a sensor rule. A local override can temporarily replace a plan or rule for up to 15 minutes. Plans, rules and overrides require valid time. The sensor rule's configured fallback is part of its normal demand when the operating gates allow it. |
+| Normal request to PWM | Equipment hands the selected percentage to [`fan_setDemand`](../src/modules/fan.cpp), which updates the shared driver's RAM-only manual request on every pass, including zero when blocked. The driver's manual mode is the transport for Founder requests from all equipment modes. The shared arbiter checks tachometer fault and Rest before applying the ordinary running range. [`FanDevice`](../src/modules/fan_device.cpp) applies the cap, startup boost and ramp, monitors tachometer stall and writes through the hardware driver. |
+| OLED Output Test in Pause | The [OLED](../src/controller/display.cpp) requires a ready display and explicit encoder input. The [test service](../src/controller/output_test.cpp) owns one active port across all seven outputs. It requires Pause, ready auxiliary outputs and equipment settings, with the output inhibit clear and WLAN setup AP, setup requirement and connection trial all inactive. Native PWM ports can be tested with or without an equipment assignment. The fan service also requires an enabled hardware channel and a clear tachometer fault. |
+| Test request to PWM | The fan service gives the selected channel's test request directly to its existing `FanDevice`. For that channel, `fan_loop` services the test before ordinary arbitration, so normal requests have no effect while the test is active. The device still caps the request and applies startup boost, ramp and stall protection. The other fan follows ordinary Rest arbitration. |
+| Test completion and cancellation | The OLED stops the test on operator stop or exit and when it detects a display failure. The test service checks its ten-second deadline, continued availability and driver state in the main loop. The fan loop also drops the test when Rest is released or a tachometer fault is latched. The deadline for a PWM test is cooperative and depends on the loop continuing to run. |
+| Forced stop | Boot initializes both channels at zero. Failed OTA boot acceptance, explicit Pause or Stop all, and the ArduinoOTA start callback call `fan_forceOff`, which cancels a fan test and writes zero immediately to both channels. WLAN setup requirement or a connection trial forces Rest in the main loop. The test service also cancels during an active setup AP. Equipment's ordinary zero request applies to the normal path. For example, saving an assignment without toggling operation clears normal demand while a separate PWM Output Test can still run to its stop condition. |
+
+An encoder-requested Resume is blocked during a running test. A successful
+release through the application ends the special test path when the fan loop
+observes Rest released. Zero PWM describes the controller command. Verify
+actual fan stop, tachometer faults and stop latency with representative fans.
+See the [host coverage](software-validation.md#founder-pwm-output-authority-review)
+and [hardware checks](board-bringup.md#4-peripheral-checks).
 
 ## Initial setup and controls
 

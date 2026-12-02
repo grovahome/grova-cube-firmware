@@ -1,5 +1,26 @@
 # Software validation
 
+## Founder PWM output authority review
+
+Reviewed production call paths from the application and OLED through equipment,
+the port-test service, the shared fan stack and the LEDC driver. The
+[architecture record](architecture.md#founder-pwm-fan-output-authority)
+describes ownership of FAN1/FAN2, test precedence, cancellation and the
+cooperative ten-second PWM test deadline.
+
+Both host runners passed with Zig 0.13.0. The Founder application fixture
+checked setpoint requests for daily plans, local override and cancellation,
+clock loss, sensor fallback and Pause using a fan adapter. The OLED fixture
+ran the production port-test service against a simulated driver and checked
+Fan 2 selection, level changes, timeout and cancellation on a WLAN trial.
+The WLAN fixture checked that the registered OTA start callback invokes fan
+force-off and holds Pause and output inhibition after a transfer error.
+
+The shared fan arbitration and LEDC writes were reviewed in source. A
+combined regression with the production fan path, physical PWM/tachometer
+behavior and measured stop latency remain open. This documentation update
+required no firmware build or OTA. No board test was performed.
+
 ## Founder HTTP route CI check
 
 `python tests/controller/http_routes_test.py` passed four tests locally.
