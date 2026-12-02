@@ -128,10 +128,26 @@ their own migration and recovery procedure before rollout.
 | Sensor-controlled fans and equipment | Cached readings and freshness have their own validity checks. The equipment loop also requires a synchronized clock before applying sensor demand or fallback. Timed sensor pulses use the clock for cooldown and the occurrence token. |
 | Remote MQTT commands | The application requires a request ID and valid future expiry. It checks the expiry against a synchronized clock before dispatching the command. |
 
-For a future clock-independent mode, evaluate continuous sensor demand
-separately from schedules, date conditions, timed pulses and automatic
-recovery. The current output authority and freshness rules are the basis
-for the eligibility checks and for clock-loss and recovery tests.
+#### Continuous sensor demand during clock loss
+
+The clock-independent path is a candidate for previously released,
+non-timed equipment or PWM fans in automatic mode. Eligibility requires an
+assigned and enabled output, ready storage and drivers, a clear output
+inhibit and an evaluated sensor configuration. Rest, setup, OTA and the
+fan's tachometer fault still take precedence. Sensor age, rule delays and
+curve updates use monotonic time. Missing readings follow the configured
+sensor fallback only after the operation gates pass.
+
+Any time window, weekday filter or date range makes the entire configured
+condition calendar-dependent, even if another branch can evaluate true.
+Timed sensor pulses, schedules, local overrides and recovery of persisted
+run intent require the clock. A clock-independent path cannot release Rest
+or consume a schedule token. On clock recovery, reevaluate the current
+clock and readings, and preserve the timed run ledger's consumed tokens.
+
+The current firmware gates all automatic output demand on valid time.
+The host regression covers this gate for continuous demand, a mixed
+sensor and calendar condition, a running pulse and a daily schedule.
 
 ### Founder PWM fan output authority
 

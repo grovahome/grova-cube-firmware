@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder clock loss and recovery
+
+The Founder host suite ran the equipment controller with continuous PWM
+and analog demand, a mixed sensor and calendar condition, a periodic fan
+and an active sensor-triggered pump pulse. Losing the clock blocked the
+automatic outputs and recorded the pulse as interrupted. Recovering the
+clock with stale readings restored the periodic fan and the eligible
+sensor fallback. Fresh readings restored continuous demand. The pump
+occurrence stayed consumed during the same minute.
+
 ## Founder next-action midnight label
 
 The host fixture reports an 08:00 action as today at 07:30 and as tomorrow

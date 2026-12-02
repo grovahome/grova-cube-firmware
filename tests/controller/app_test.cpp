@@ -2248,7 +2248,17 @@ int main(int argc, char** argv) {
       "sensor_roles":{"air":{"label":"Air","quantity":"climate.temperature_c","required":true}},
       "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}}})";
     bool loading = !strcmp(argv[1], "--auto-load");
-    if (!loading) {
+    const bool clockLoss = !strcmp(mode, "--auto-clock-loss");
+    if (clockLoss) {
+      JsonDocument config, expression;
+      assert(!deserializeJson(config, cfg));
+      assert(!deserializeJson(expression, R"({"op":"or","args":[{"op":"lt","rule":0,"value":750},{"op":"time_window","start_minute":0,"end_minute":1}]})"));
+      config["equipment"][1]["automation"]["condition"].set(expression.as<JsonObjectConst>());
+      config["fan_ports"][0]["automation"]["fallback_percent"] = 25;
+      String body;
+      serializeJson(config, body);
+      assert(run(body.c_str()));
+    } else if (!loading) {
       assert(run(cfg));
     }
     nowMs = 600000;
@@ -2263,6 +2273,33 @@ int main(int argc, char** argv) {
     founderApp::loop();
     assert(!restMode_isEnabled());
     assert(manualFans[0] == 50 && manualFans[1] == 40);
+    if (clockLoss) {
+      assert(founderOutputs::applied(3) == 50 && founderOutputs::applied(1) == 100);
+      clockReady = false;
+      founderApp::loop();
+      const auto blocked = statusJson();
+      assert(manualFans[0] == 0 && manualFans[1] == 0);
+      assert(founderOutputs::applied(3) == 0 && founderOutputs::applied(1) == 0);
+      assert(blocked["fan_ports"][0]["automation_status"]["execution_block"] == "WAIT_TIME");
+      assert(blocked["equipment"][1]["automation_status"]["execution_block"] == "WAIT_TIME");
+      assert(blocked["equipment"][0]["last_run"]["state"] == "INTERRUPTED");
+
+      nowMs += founderAutomation::InputMaxAgeMs;
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 0);
+      clockReady = true;
+      founderApp::loop();
+      assert(manualFans[0] == 25 && manualFans[1] == 40);
+      assert(founderOutputs::applied(1) == 0 && founderOutputs::applied(3) == 0);
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 26, "test-sensor");
+      signalRegistry_publish(SIGNAL_LIGHT_LUX, 500, "test-sensor");
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
+      founderApp::loop();
+      assert(manualFans[0] == 50 && founderOutputs::applied(3) == 50);
+      assert(founderOutputs::applied(1) == 0);
+      std::cout << "Clock loss: outputs blocked and interrupted pulse not replayed on recovery\n";
+      return 0;
+    }
     String bindings;
     assert(founderProfile::previewBindings(profile, bindings) == 200);
     JsonDocument unavailable;

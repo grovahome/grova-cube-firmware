@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **NET-003 (P0)** the `next_action` minute and its `tomorrow` flag derive from the same calendar. The [control clock map](architecture.md#clock-requirements-for-founder-control) records the current requirements by path.
-- Founder host suite, route checks, Founder build and offline image verification passed. See [validation](software-validation.md#founder-next-action-midnight-label).
+- **NET-003 (P0)** the [continuous sensor eligibility contract](architecture.md#continuous-sensor-demand-during-clock-loss) specifies time-independent candidates and calendar-dependent cases. The current fail-closed behavior has an application regression.
+- The Founder host suite passed, including clock loss with active demand, a calendar condition, an interrupted pulse, and recovery with stale and fresh inputs. See [validation](software-validation.md#founder-clock-loss-and-recovery).
 - Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.109`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · NET-003 (P0)** specify and test the eligibility of continuous sensor demand during clock loss, including date conditions and recovery. Start with the [control clock map](architecture.md#clock-requirements-for-founder-control) and the current [equipment gate](../src/controller/equipment.cpp).
+- **Next · CORE-003 (P0)** turn an interrupted timed output off before persisting its journal entry on clock loss. Extend the [clock-loss fixture](../tests/controller/app_test.cpp) to verify the pin is already low when the journal is written.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed
