@@ -21,6 +21,7 @@
 #include "controller/devices.h"
 #include "controller/equipment.h"
 #include "controller/event_log.h"
+#include "controller/event_log_policy.h"
 #include "controller/history.h"
 #include "controller/json_response.h"
 #include "controller/profile_bindings.h"
@@ -308,6 +309,91 @@ static void checkStatusBufferReservation() {
   std::cout << "Status buffer: " << first.length() << " bytes, " << first.capacityGrowths()
             << " cold and " << repeated.capacityGrowths() << " repeated host capacity increases\n";
 }
+
+static void checkStatusCapacity() {
+  JsonDocument request;
+  request["cmd"] = "configure_equipment";
+  request["expected_revision"] = founderEquipment::localRevision();
+  const auto addAutomation = [](JsonObject row) {
+    row["mode"] = "automatic";
+    row["name"] = std::string(39, 'x');
+    auto rules = row["automation"]["rules"].to<JsonArray>();
+    for (unsigned n = 0; n < founderAutomation::MaxRules; ++n) {
+      auto rule = rules.add<JsonObject>();
+      rule["source"] = "SHT4x@ch0/0x44";
+      rule["signal"] = "climate.temperature_c";
+      rule["direction"] = "lower";
+      rule["target"] = 20 + n;
+      rule["band"] = 5;
+      rule["hysteresis"] = 0.5;
+      rule["delay_s"] = 0;
+    }
+  };
+  struct Assignment {
+    const char* output;
+    const char* profile;
+    unsigned voltage;
+  };
+  const Assignment assignments[] = {
+      {"OUT12_1", "light_switch", 12}, {"OUT5_1", "pump", 5},
+      {"OUT12_2", "fan_switch", 12}, {"0_10V_OUT_1", "light_0_10v", 0},
+      {"0_10V_OUT_2", "fan_0_10v", 0}
+  };
+  auto devices = request["equipment"].to<JsonArray>();
+  for (const auto& assignment : assignments) {
+    auto row = devices.add<JsonObject>();
+    row["id"] = "dev" + std::to_string(devices.size());
+    row["output"] = assignment.output;
+    row["profile"] = assignment.profile;
+    if (assignment.voltage) row["voltage"] = assignment.voltage;
+    addAutomation(row);
+  }
+  auto fans = request["fan_ports"].to<JsonArray>();
+  for (size_t n = devices.size(); n < founderEquipment::LocalDeviceCount; ++n) {
+    auto row = fans.add<JsonObject>();
+    row["enabled"] = true;
+    addAutomation(row);
+  }
+  String configuration;
+  serializeJson(request, configuration);
+  assert(restMode_isEnabled() && run(configuration.c_str()));
+  const auto configBytes = testNvs::data.at("founder-devices/configuration").size();
+  assert(configBytes <= founderAutomation::ConfigMaxBytes);
+  for (unsigned n = 0; n < founderEvents::Capacity; ++n) {
+    founderEvents::configuration(n + 1);
+  }
+
+  founderWeb::begin();
+  assert(testWeb::started);
+  auto& server = *testWeb::started;
+  server.request("/api/v1/status", HTTP_GET);
+  const auto firstBytes = server.body.length();
+  JsonDocument first, second;
+  assert(server.code == 200 && !deserializeJson(first, server.body));
+  server.request("/api/status", HTTP_GET);
+  const auto secondBytes = server.body.length();
+  assert(server.code == 200 && !deserializeJson(second, server.body));
+  assert(second["status_http_timing"]["last_bytes"] == firstBytes);
+  second.remove("status_http_timing");
+  assert(first.as<JsonObjectConst>() == second.as<JsonObjectConst>());
+
+  assert(first["equipment"].size() == devices.size() && first["fan_ports"].size() == fans.size());
+  for (const auto* key : {"equipment", "fan_ports"}) {
+    for (const auto row : first[key].as<JsonArrayConst>()) {
+      assert(row["automation"]["rules"].size() == founderAutomation::MaxRules);
+      assert(row["automation_status"]["rules"].size() == founderAutomation::MaxRules);
+    }
+  }
+  const auto events = first["event_log"]["events"];
+  assert(events.size() == founderEvents::Capacity);
+  assert(events[0]["revision"] == founderEvents::Capacity);
+  assert(events[founderEvents::Capacity - 1]["revision"] == 1);
+  assert(first["outputs"].size() == devices.size());
+  assert(restMode_isEnabled());
+  std::cout << "Founder full equipment and event status: " << configBytes << " stored bytes, "
+            << firstBytes << " and " << secondBytes << " HTTP body bytes\n";
+}
+
 static void saveNvs(const char* path) {
   std::ofstream file(path, std::ios::binary);
   assert(file);
@@ -1092,6 +1178,10 @@ int main(int argc, char** argv) {
   assert(!confirmCalls);
   if (!strcmp(mode, "--status-reservation")) {
     checkStatusBufferReservation();
+    return 0;
+  }
+  if (!strcmp(mode, "--status-capacity")) {
+    checkStatusCapacity();
     return 0;
   }
   if (argc > 1 && !strcmp(argv[1], "--co2-comparison")) {

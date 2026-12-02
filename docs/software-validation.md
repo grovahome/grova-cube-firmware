@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder full equipment status capacity
+
+The host fixture saves five auxiliary profiles and two PWM fans in Pause,
+with six temperature rules per slot and 39-character names. The persisted
+configuration occupies 7,211 bytes. A full ring contributes 64 configuration
+events. Both status aliases return HTTP 200 with equivalent equipment, event
+and output data. The observed bodies are 38,782 and 38,969 bytes, including
+the prior HTTP timing in the second reply. All 42 rules and diagnostic rows
+are present, and the complete Founder host suite passed.
+
+These sizes describe this configuration with the host sensor fixture.
+Sensor inventory, complex rules, runtime heap fragmentation and physical
+heap and stack margins remain to be measured.
+
 ## Founder preview timing in soak reports
 
 The simulated recorder retains independent preview route timings, and the
