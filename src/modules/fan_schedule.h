@@ -23,4 +23,5 @@ const FanScheduleConfig& fanSchedule_getConfig(int fan, int scheduleIndex);
 void fanSchedule_setConfig(int fan, int scheduleIndex, const FanScheduleConfig& config);
 int fanSchedule_getCount(int fan);
 FanScheduleDemand fanSchedule_evaluate(int fan);
-void fanSchedule_appendJson(String& json, int fan);
+class JsonAppender;
+void fanSchedule_appendJson(JsonAppender& json, int fan);

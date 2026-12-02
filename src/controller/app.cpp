@@ -584,9 +584,7 @@ String status() {
   if (!out.concat(',') || !founderDevices::appendJson(out)) return {};
   if (!out.concat(',') || !founderEquipment::appendJson(out)) return {};
   if (!out.concat(',') || !founderEvents::appendJson(out)) return {};
-  out += ',';
-  fanControl_appendJson(out);
-  out += '}';
+  if (!out.concat(',') || !fanControl_appendJson(out) || !out.concat('}')) return {};
   const size_t used = std::min(size_t(out.length()), MaxReservation);
   reserveHint = ((used + ReservationStep - 1) / ReservationStep) * ReservationStep;
   return out;

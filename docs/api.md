@@ -824,8 +824,8 @@ response size, rounded up to a KiB and capped at 32 KiB. The cap
 applies to the reservation. The response can grow beyond that size as
 needed, and if the reservation fails the buffer grows as it is written.
 
-If the root status object, `outputs`, `devices`, equipment fields or
-`event_log` cannot be written completely, both status aliases return HTTP 503 with
+If the status object or any appended section cannot be written completely,
+both status aliases return HTTP 503 with
 `{"error":"STATUS_MEMORY"}`. The serial `status` command prints the same JSON
 error. MQTT skips the failed status snapshot and can still publish the
 separate virtual-signals snapshot.
@@ -833,6 +833,9 @@ The HTTP timing counters include the status and body size of the error.
 
 ## Legacy V1 API reference
 
+The legacy `GET /api/status` and `GET /api/v1/config` routes return HTTP 503
+with `{"error":"STATUS_MEMORY"}` if the shared fan policy section cannot be
+written completely.
 
 The cube is designed to work locally first. HTTP APIs are available on the ESP web server when Wi-Fi is connected. MQTT is optional and can be used by a local server, app, automation layer, or future cloud bridge.
 

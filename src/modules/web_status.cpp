@@ -370,6 +370,13 @@ static void handleRoot() {
   server.send_P(200, "text/html", STATUS_PAGE);
 }
 
+static bool appendFanControlOrSendError(String& json) {
+  if (json.concat(',') && fanControl_appendJson(json)) return true;
+  json = static_cast<const char*>(nullptr);
+  server.send_P(503, "application/json", R"({"error":"STATUS_MEMORY"})");
+  return false;
+}
+
 static void handleStatus() {
   float temp = getTemp();
   float hum = getHum();
@@ -427,8 +434,7 @@ static void handleStatus() {
   json += "},";
 
   runtimeConfig_appendJson(json);
-  json += ",";
-  fanControl_appendJson(json);
+  if (!appendFanControlOrSendError(json)) return;
   json += ",";
   presetStore_appendSummaryJson(json);
   json += ",";
@@ -574,8 +580,7 @@ static void handleConfig() {
   json.reserve(700);
   json += "{";
   runtimeConfig_appendJson(json);
-  json += ",";
-  fanControl_appendJson(json);
+  if (!appendFanControlOrSendError(json)) return;
   json += "}";
   server.send(200, "application/json", json);
 }

@@ -232,8 +232,8 @@ int fanPolicy_extractFan(const String&) {
 bool fan_applyPolicyConfig(int) {
   return true;
 }
-void fanControl_appendJson(String& j) {
-  j += "\"fan_control\":{}";
+bool fanControl_appendJson(String& j) {
+  return j.concat("\"fan_control\":{}");
 }
 extern float getTargetTemp();
 static bool run(const char* body, bool remote = false) {
@@ -639,6 +639,26 @@ static void checkStatusWriteFailures(WebServer& server) {
     assert(recovered["event_log"]["events"].is<JsonArray>());
   }
   std::cout << "Event log write failure: final flush, 503 and recovery on events and status routes\n";
+
+  const String complete = founderApp::status();
+  assert(complete.length() && complete[complete.length() - 1] == '}');
+  testString::appendLimit = complete.length() - 1;
+  assert(founderApp::status().length() == 0);
+  testString::appendLimit = testString::NoLimit;
+  for (const auto* path : {"/api/v1/status", "/api/status"}) {
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char Field[] = "\"fan_control\":{}";
+      return size == sizeof(Field) - 1 && !memcmp(data, Field, size);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    assert(recovered["fan_control"].is<JsonObject>());
+  }
+  std::cout << "Fan status failure: final delimiter and both status aliases recover\n";
 }
 
 static void checkHistoryHttpTiming() {

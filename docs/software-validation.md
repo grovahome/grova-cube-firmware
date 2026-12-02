@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder fan status write failures
+
+The production fan writer rejects every too-short append limit with the
+default configuration for both fans, including nested rules, intervals and
+schedules. The status fixture checks rejection of the final JSON delimiter
+and confirms that both aliases return `STATUS_MEMORY` and recover after a
+fan section write failure.
+
+Both host suites, route checks, all three firmware builds and offline image
+verification for Founder `founder-dev.20261202.98` passed. The V1 firmware
+build verifies its two shared fan writer call sites. Physical memory pressure
+remains open.
+
 ## Founder event log write failures
 
 The app fixture denies the final buffered write of the standalone snapshot

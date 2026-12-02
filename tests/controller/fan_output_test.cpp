@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <ArduinoJson.h>
 
 #include <array>
 #include <cassert>
@@ -10,6 +11,7 @@
 #include "controller/outputs.h"
 #include "modules/climate.h"
 #include "modules/fan.h"
+#include "modules/fan_control.h"
 #include "modules/fan_policy.h"
 #include "modules/rest_mode.h"
 #include "modules/sensors.h"
@@ -152,6 +154,25 @@ int main() {
   founderOutputs::begin();
   founderOutputs::interlock(true, false);
   assert(pwmPins[0] == FAN_PWM && pwmPins[1] == FAN2_PWM);
+
+  String configuration("{");
+  assert(fanControl_appendJson(configuration));
+  for (size_t limit = 1; limit < configuration.length(); ++limit) {
+    String partial("{");
+    testString::appendLimit = limit;
+    assert(!fanControl_appendJson(partial));
+  }
+  testString::appendLimit = testString::NoLimit;
+  configuration += '}';
+  JsonDocument report;
+  assert(!deserializeJson(report, configuration.c_str()));
+  for (const auto* name : {"fan1", "fan2"}) {
+    const auto fan = report["fan_control"][name];
+    assert(fan["interval"]["period_ms"].is<unsigned long>());
+    assert(fan["schedules"].size() == 3 && fan["rules"].size() >= 2);
+    assert(fan["rules"][0]["fixed_target"].is<float>());
+  }
+  std::cout << "Fan status writer: both fans, nested sections and every short append limit passed\n";
 
   checkPausedFanTest(5, 0, FAN_TACHO);
   checkPausedFanTest(6, 1, FAN2_TACHO);
