@@ -313,6 +313,8 @@ Named virtual signals also have a compact snapshot topic documented in the
 Remote commands require `cmd_id` (max 47 chars), nonzero `expires_at_s` and a
 usable clock; expired or repeated IDs are rejected. Deduplication is bounded to
 16 RAM entries and does not promise durable exactly-once execution.
+A remote timed start may expire at most 60 seconds after the clock sample
+used to validate the deadline.
 The new MQTT packet does not claim compatibility with old automation controls;
 server hardware-profile/UI integration and Home Assistant discovery are pending.
 Broker transport and local control retain the LAN-only trust model of the

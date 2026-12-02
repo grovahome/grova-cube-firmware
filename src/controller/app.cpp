@@ -661,10 +661,11 @@ bool command(const String& body, String& response, bool remote) {
   if (j["expires_at_s"].isNull() == false && !j["expires_at_s"].is<uint32_t>()) {
     return result(response, false, "Invalid deadline");
   }
-  uint32_t expiry = j["expires_at_s"] | 0UL;
+  const uint32_t expiry = j["expires_at_s"] | 0UL;
+  const uint32_t commandEpoch = expiry ? founderClock::epoch() : 0;
   const char* request = j["cmd_id"] | "";
   if (strlen(request) > 47 || (remote && (!*request || !expiry)) ||
-      !commandDeadlineAllows(expiry, isTimeSynced(), getEpochSeconds())) {
+      !commandDeadlineAllows(expiry, commandEpoch != 0, commandEpoch)) {
     return result(response, false, "Missing or expired command deadline / identity");
   }
   if (!recent.accept(request)) {
@@ -741,7 +742,7 @@ bool command(const String& body, String& response, bool remote) {
     return result(response, ok, message.c_str());
   } else if (!strcmp(cmd, "set_device") || !strcmp(cmd, "run_device") ||
              !strcmp(cmd, "stop_device")) {
-    if (remote && !strcmp(cmd, "run_device") && expiry - getEpochSeconds() > 60) {
+    if (remote && !strcmp(cmd, "run_device") && expiry - commandEpoch > 60) {
       return result(response, false, "Timed command deadline must be within 60 seconds");
     }
     if (!strcmp(cmd, "stop_device") && founderEquipment::planEnabled(j["id"] | "")) {

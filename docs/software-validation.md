@@ -1,5 +1,12 @@
 # Software validation
 
+## Founder command deadline clock sample
+
+The command fixture still rejects a deadline at the current second and
+requests issued without a usable clock. A remote timed start with an
+expiry 61 seconds away is rejected, while the 60-second boundary passes
+with one validated clock sample. The Founder host suite passed.
+
 ## Founder command body completion
 
 The shared command parser rejects a second object, an array, text and a

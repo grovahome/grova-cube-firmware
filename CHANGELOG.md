@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Use the same validated Founder clock sample for expiry and the timed MQTT command limit.
+
 - Reject extra data after a Founder command object.
 
 - Copy inbound Founder MQTT commands as a complete bounded payload before parsing.

@@ -32,4 +32,5 @@ inline CalendarTime calendarAt(uint32_t epoch) {
 }
 
 CalendarTime calendar();
+uint32_t epoch();
 }  // namespace founderClock

@@ -79,14 +79,17 @@ static tm local() {
   localtime_r(&now, &t);
   return t;
 }
+uint32_t founderClock::epoch() {
+  if (!bootRtc && !ntpKnown) return 0;
+  const time_t now = time(nullptr);
+  if (now < EarliestValidTime || uint64_t(now) > UINT32_MAX) return 0;
+  return uint32_t(now);
+}
 bool isTimeSynced() {
-  return (bootRtc || ntpKnown) && time(nullptr) >= EarliestValidTime;
+  return founderClock::epoch() != 0;
 }
 founderClock::CalendarTime founderClock::calendar() {
-  if (!bootRtc && !ntpKnown) return {};
-  const time_t now = time(nullptr);
-  if (now < EarliestValidTime || uint64_t(now) > UINT32_MAX) return {};
-  return calendarAt(uint32_t(now));
+  return calendarAt(epoch());
 }
 int getHour() {
   return isTimeSynced() ? local().tm_hour : 0;
@@ -102,7 +105,7 @@ int getDateKey() {
   return isTimeSynced() ? (t.tm_year + 1900) * 1000 + t.tm_yday : -1;
 }
 unsigned long getEpochSeconds() {
-  return isTimeSynced() ? time(nullptr) : 0;
+  return founderClock::epoch();
 }
 unsigned long long getEpochMillis() {
   return uint64_t(getEpochSeconds()) * 1000;

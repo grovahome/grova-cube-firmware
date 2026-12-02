@@ -105,8 +105,13 @@ bool isTimeSynced() {
 }
 static unsigned long testEpoch = 1800000000;
 static unsigned calendarReads = 0;
+static unsigned commandEpochReads = 0;
 unsigned long getEpochSeconds() {
   return testEpoch;
+}
+uint32_t founderClock::epoch() {
+  ++commandEpochReads;
+  return clockReady ? testEpoch : 0;
 }
 founderClock::CalendarTime founderClock::calendar() {
   ++calendarReads;
@@ -4189,8 +4194,10 @@ int main(int argc, char** argv) {
   assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
   assert(founderOutputs::applied(1) == 0);
   const char* remotePulse =
-      R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"remote-pulse","cmd_id":"remote-pulse","expires_at_s":1800000010})";
+      R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"remote-pulse","cmd_id":"remote-pulse","expires_at_s":1800000060})";
+  const auto epochsBeforePulse = commandEpochReads;
   assert(run(remotePulse, true));
+  assert(commandEpochReads == epochsBeforePulse + 1);
   assert(!run(remotePulse, true));
   assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
   assert(run(R"({"cmd":"set_device","id":"dev2","percent":42})"));
