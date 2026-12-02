@@ -261,6 +261,7 @@ bool fanControl_appendJson(String& j) {
   return j.concat("\"fan_control\":{}");
 }
 extern float getTargetTemp();
+extern float getTargetHum();
 static bool run(const char* body, bool remote = false) {
   String response;
   return founderApp::command(body, response, remote);
@@ -775,6 +776,31 @@ static void checkJsonBodyFraming(WebServer& server) {
   std::cout << "Founder JSON body framing passed on control and all three POST previews\n";
 }
 
+static void checkControlAcknowledgments(WebServer& server) {
+  server.requestHeaders["Content-Type"] = "application/json";
+  server.setRequestBody(R"({"cmd":"set_targets","temperature_c":27,"humidity_pct":63})");
+  testString::appendLimit = 1;
+  server.request("/api/v1/control", HTTP_POST);
+  assert(server.code == 200 && server.usedSendP);
+  assert(server.body == R"({"ok":true,"message":"Command accepted"})");
+  assert(getTargetTemp() == 27 && getTargetHum() == 63);
+
+  server.setRequestBody(R"({"cmd":"set_targets","temperature_c":26,"humidity_pct":54})");
+  testNvs::failKey = "founder-app/targets";
+  server.request("/api/v1/control", HTTP_POST);
+  assert(server.code == 400 && server.usedSendP);
+  assert(server.body == R"({"ok":false,"message":"Command rejected"})");
+  assert(getTargetTemp() == 27 && getTargetHum() == 63);
+  testNvs::failKey.clear();
+  testString::appendLimit = testString::NoLimit;
+
+  server.request("/api/v1/control", HTTP_POST);
+  JsonDocument ack;
+  assert(server.code == 200 && !server.usedSendP && !deserializeJson(ack, server.body));
+  assert(ack["ok"] == true && getTargetTemp() == 26 && getTargetHum() == 54);
+  std::cout << "Founder control acknowledgments preserve committed and rejected outcomes under memory pressure\n";
+}
+
 static void checkHistoryHttpTiming() {
   founderWeb::begin();
   assert(testWeb::started);
@@ -934,6 +960,12 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (!strcmp(mode, "--control-ack-memory")) {
+    founderWeb::begin();
+    assert(testWeb::started);
+    checkControlAcknowledgments(*testWeb::started);
+    return 0;
+  }
   if (otaBootTest) {
     const bool accepted = !strcmp(mode, "--ota-boot-accept");
     const bool confirmFailed = !strcmp(mode, "--ota-boot-confirm");

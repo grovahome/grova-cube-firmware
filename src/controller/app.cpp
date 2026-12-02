@@ -626,7 +626,7 @@ static bool result(String& r, bool ok, const char* message) {
   JsonDocument j;
   j["ok"] = ok;
   j["message"] = message;
-  serializeJson(j, r);
+  founderJson::writeBoundedObject(r, j, 1024);
   return ok;
 }
 

@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **NET-003 / UI-005** the browser edits and displays clock-loss opt-in and rejects calendar predicates paired with the setting.
-- Browser acceptance and the route check passed. See [validation](software-validation.md#founder-browser-clock-loss-setting).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.129`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · PERF-001 (P0)** verify complete HTTP command acknowledgments and send a fixed acknowledgment preserving the result if detailed response construction fails.
+- **PERF-001 (P0)** HTTP control sends a complete fixed acknowledgment preserving the outcome if its detailed JSON cannot be written.
+- The Founder host suite passed. See [validation](software-validation.md#founder-http-command-acknowledgment-under-memory-pressure).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.130`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · PERF-001 / MQTT-003** verify complete MQTT command acknowledgments, preserve the outcome and track unsuccessful acknowledgment writes.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

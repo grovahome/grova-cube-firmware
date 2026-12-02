@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Preserve the HTTP command result when Founder cannot build the detailed acknowledgment.
+
 - Add the clock-loss setting and live indication to Founder browser automation controls.
 
 - Allow opted-in continuous sensor rules to keep regulating during clock loss in the same valid release.

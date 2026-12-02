@@ -225,8 +225,15 @@ void begin() {
     }
     String body, response;
     if (!readJsonBody(body)) return;
-    bool ok = founderApp::command(body, response);
-    server.send(ok ? 200 : 400, "application/json", response);
+    const bool ok = founderApp::command(body, response);
+    const int status = ok ? 200 : 400;
+    if (response.length()) {
+      server.send(status, "application/json", response);
+    } else {
+      server.send_P(status, "application/json",
+                    ok ? R"({"ok":true,"message":"Command accepted"})"
+                       : R"({"ok":false,"message":"Command rejected"})");
+    }
   });
   server.onNotFound([]() {
     if (wifiWeb_setupRequest(server) && server.method() == HTTP_GET) {

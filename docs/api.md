@@ -34,6 +34,8 @@ commands and 400 for rejected application requests. The controller rejects
 control on the setup interface with 403 and non-JSON content with 415.
 The command parser accepts one JSON object followed by optional JSON
 whitespace.
+If detail construction fails, the response preserves its original
+HTTP status and `ok` value using a fixed JSON acknowledgment.
 Control and the three POST previews require an `application/json` media
 type and a request body matching a positive `Content-Length`. Command and
 preview fields come from the body. Missing or inconsistent body lengths

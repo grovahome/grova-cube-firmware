@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder HTTP command acknowledgment under memory pressure
+
+The cold-boot HTTP fixture injects a short acknowledgment write after
+a committed target change and after a failed preferences write. The
+fixed response preserves HTTP 200 with `ok: true` and HTTP 400 with
+`ok: false` respectively. The latter leaves the targets intact. A
+subsequent request returns a complete detailed acknowledgment.
+The Founder host suite passed.
+
 ## Founder browser clock-loss setting
 
 The automation browser fixture checks the default off setting, save and
