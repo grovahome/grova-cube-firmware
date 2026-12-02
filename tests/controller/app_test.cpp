@@ -2612,10 +2612,19 @@ int main(int argc, char** argv) {
     }
     assert(!run(R"({"cmd":"set_device","id":"dev2","percent":90})"));
     signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    unsigned sensorInterrupts = 0;
+    testNvs::afterWrite = [&](const std::string& key) {
+      if (key == "founder-devices/plan-ledger") {
+        ++sensorInterrupts;
+        assert(founderOutputs::applied(1) == 0 && gpio[founder::OUTPUTS[1].pin] == LOW);
+      }
+    };
     founderApp::loop();
-    assert(founderOutputs::applied(1) == 0);
-    founderApp::loop();
+    assert(founderOutputs::applied(1) == 0 && sensorInterrupts == 1);
     assert(statusJson()["equipment"][0]["last_run"]["state"].as<std::string>() == "INTERRUPTED");
+    founderApp::loop();
+    testNvs::afterWrite = {};
+    assert(sensorInterrupts == 1);
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
     founderApp::loop();
     assert(founderOutputs::applied(1) == 0);

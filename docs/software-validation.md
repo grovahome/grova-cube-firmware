@@ -1,5 +1,12 @@
 # Software validation
 
+## Founder interruption on sensor loss
+
+The host fixture invalidates the input of an active automatic pump. The
+pin is low when the interruption journal entry is written in that same
+pass. The following pass performs no duplicate journal write. The Founder
+host suite, `.112` application build and offline image verification passed.
+
 ## Founder condition calendar dependence
 
 The host suite checks pure sensor conditions, an empty condition and a

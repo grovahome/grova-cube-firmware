@@ -1343,6 +1343,12 @@ NextAction nextAction() {
 void loop() {
   const auto calendar = founderClock::calendar();
   const bool allowed = manualAllowed() && calendar.epoch;
+  const auto finishOrPause = [](unsigned slot, RunState result) {
+    if (finishRun(slot, result)) return true;
+    stopAll();
+    restMode_setEnabled(true, true);
+    return false;
+  };
   for (unsigned i = 0; i < LocalDeviceCount; ++i) {
     if (!allowed || !overrideRemaining(i)) overrides[i] = {};
   }
@@ -1407,11 +1413,7 @@ void loop() {
         }
         const bool complete =
             allowed && !on && uint32_t(millis() - activeAt[i]) >= planLedger.last[i].requestedMs;
-        if (!finishRun(i, complete ? RunState::Completed : RunState::Interrupted)) {
-          stopAll();
-          restMode_setEnabled(true, true);
-          return;
-        }
+        if (!finishOrPause(i, complete ? RunState::Completed : RunState::Interrupted)) return;
       }
     }
     if (overrides[i].active) {
@@ -1429,6 +1431,7 @@ void loop() {
       if (d.profile->timed && !sensorDemand) {
         drive(i, 0);
         requested[i] = 0;
+        if (activeRuns[i] && !finishOrPause(i, RunState::Interrupted)) return;
       }
       if (!d.profile->timed) {
         drive(i, allowed ? sensorDemand : 0);

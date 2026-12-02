@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **NET-003 (P0)** automation diagnostics expose whether the configured condition contains a calendar-dependent node, including mixed Boolean expressions.
-- Founder host suite, route check, Founder build and offline image verification passed. See [validation](software-validation.md#founder-condition-calendar-dependence).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.111`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · CORE-003 (P0)** record a sensor-driven pulse interruption in the same pass that clears its output, after the pin has gone low. Add a journal-order test with a missing input.
+- **CORE-003 (P0)** losing sensor demand drives the timed output off and records its interruption in the same equipment pass.
+- The Founder host suite and offline Founder image verification passed. See [validation](software-validation.md#founder-interruption-on-sensor-loss).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.112`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · SEC-002 (P0)** validate the exact JSON media type consistently on the Founder control and preview routes. Cover case, optional whitespace and parameters, and reject look-alike media types before command parsing.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

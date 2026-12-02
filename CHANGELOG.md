@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Record a Founder sensor-driven pulse interruption in the equipment pass that turns the output off.
+
 - Identify calendar-dependent automation conditions in Founder diagnostics.
 
 - Switch an interrupted timed Founder output off before writing the interruption to NVS.
