@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder PWM port test regression
+
+The Founder controller host suite ran the production output-test service, fan
+arbiter, fan device and hardware driver against a simulated clock, LEDC calls
+and healthy tachometer pulses. It exercised FAN1 and FAN2 separately. Each
+test rejected a second start and kept its own demand despite nonzero normal
+requests for both fans. Only the selected channel wrote nonzero duty. The
+channel was active at 9,999 ms and received zero from the test service at
+10,000 ms. Later fan-loop updates in Pause kept all channels at zero.
+
+Both host runners passed with Zig 0.13.0. Temporary builds with the test routed
+always to FAN1 or with the deadline stop bypassed failed the expected
+assertions. The controller runner also executes the regression in CI.
+Tachometer fault injection and measurements of physical PWM, tachometer
+feedback and stop latency remain open. No firmware build, OTA or board test
+was performed.
+
 ## Founder PWM output authority review
 
 Reviewed production call paths from the application and OLED through equipment,
@@ -16,10 +33,11 @@ Fan 2 selection, level changes, timeout and cancellation on a WLAN trial.
 The WLAN fixture checked that the registered OTA start callback invokes fan
 force-off and holds Pause and output inhibition after a transfer error.
 
-The shared fan arbitration and LEDC writes were reviewed in source. A
-combined regression with the production fan path, physical PWM/tachometer
-behavior and measured stop latency remain open. This documentation update
-required no firmware build or OTA. No board test was performed.
+The review traced shared fan arbitration and LEDC writes in source. The
+[subsequent host regression](#founder-pwm-port-test-regression)
+exercises that path through the LEDC call. Physical PWM/tachometer behavior
+and measured stop latency remain open. No firmware build, OTA or board test
+was performed for the review.
 
 ## Founder HTTP route CI check
 

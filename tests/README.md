@@ -79,6 +79,11 @@ invokes the registered OTA start callback and checks driver inhibit, fan force-o
 and entry into Rest through test adapters. The existing timer test checks cutoff
 independently of the application loop.
 
+The Founder PWM port-test fixture runs the production test service and fan
+stack with simulated LEDC, clock and tachometer signals. For both fan ports it
+checks exclusive test ownership under competing normal requests and verifies
+that the test service writes zero at the cooperative ten-second deadline.
+
 ## Why retain these tests?
 
 They guard against regressions such as repeated watering after restart, losing a

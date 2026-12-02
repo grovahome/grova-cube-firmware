@@ -1,0 +1,115 @@
+#include <Arduino.h>
+
+#include <array>
+#include <cassert>
+#include <iostream>
+
+#include "config.h"
+#include "controller/equipment.h"
+#include "controller/output_test.h"
+#include "controller/outputs.h"
+#include "modules/climate.h"
+#include "modules/fan.h"
+#include "modules/fan_policy.h"
+#include "modules/rest_mode.h"
+#include "modules/sensors.h"
+#include "modules/time_sync.h"
+#include "modules/wifi_ota.h"
+
+static unsigned long nowMs = 1000;
+static int allowedPwmChannel = -1;
+static std::array<int, 4> pwm{};
+static std::array<int, 4> pwmPins{};
+static std::array<void (*)(), 49> tachoInterrupts{};
+
+unsigned long millis() { return nowMs; }
+void digitalWrite(int, int value) { assert(value == LOW); }
+void pinMode(int, int) {}
+void neopixelWrite(int, int, int, int) {}
+double ledcSetup(int, double frequency, int) { return frequency; }
+void ledcAttachPin(int pin, int channel) { pwmPins.at(channel) = pin; }
+void ledcWrite(int channel, int value) {
+  assert(value == 0 || channel == allowedPwmChannel);
+  pwm.at(channel) = value;
+}
+void attachInterrupt(int pin, void (*callback)(), int mode) {
+  assert(mode == FALLING);
+  tachoInterrupts.at(pin) = callback;
+}
+
+bool founderEquipment::settingsReady() { return true; }
+bool wifiOTA_requiresSetup() { return false; }
+bool wifiOTA_isTesting() { return false; }
+bool wifiOTA_setupActive() { return false; }
+bool sensors_hasFault() { return false; }
+float getTargetTemp() { return 24; }
+float getTargetHum() { return 55; }
+bool isTimeSynced() { return false; }
+int getHour() { return 0; }
+int getMinute() { return 0; }
+void fanPolicy_begin() {}
+bool fanPolicy_settingsReady() { return true; }
+uint32_t fanPolicy_schemaVersion() { return 1; }
+bool fanPolicy_setOperatingMode(int, FanOperatingMode, int) { return true; }
+
+static void checkPausedFanTest(unsigned port, int channel, int tachoPin) {
+  using namespace founderOutputTest;
+  constexpr unsigned long DeadlineMs = 10000;
+  constexpr int TestPercent = 40;
+  const auto pulse = tachoInterrupts.at(tachoPin);
+  assert(pulse);
+  assert((pwm == std::array<int, 4>{}));
+
+  allowedPwmChannel = channel;
+  const auto started = nowMs;
+  assert(start(port, TestPercent));
+  assert(remainingMs() == DeadlineMs);
+  assert(!start(port == 5 ? 6 : 5, TestPercent));
+
+  // Simulate healthy tachometer feedback so the test reaches its own deadline.
+  for (auto elapsed = FAN_RAMP_INTERVAL_MS; elapsed < DeadlineMs;
+       elapsed += FAN_RAMP_INTERVAL_MS) {
+    nowMs = started + elapsed;
+    for (int edge = 0; edge < 12; ++edge) {
+      pulse();
+    }
+    // Both channels receive competing normal requests while the test owns one.
+    assert(fan_setDemand(1, 80));
+    assert(fan_setDemand(2, 80));
+    loop();
+    fan_loop();
+    assert(running() && fan_testing());
+    assert((channel == 0 ? getFanTargetPercent() : getFan2TargetPercent()) == TestPercent);
+    assert(pwm.at(channel) > 0);
+  }
+
+  nowMs = started + DeadlineMs - 1;
+  loop();
+  fan_loop();
+  assert(running() && remainingMs() == 1 && pwm.at(channel) > 0);
+
+  ++nowMs;
+  allowedPwmChannel = -1;
+  loop();
+  assert(!running() && !fan_testing());
+  assert((pwm == std::array<int, 4>{}));
+
+  // With Pause still active, later fan updates must keep all PWM channels at zero.
+  nowMs += FAN_RAMP_INTERVAL_MS;
+  fan_loop();
+  assert((pwm == std::array<int, 4>{}));
+}
+
+int main() {
+  restMode_begin();
+  assert(restMode_setEnabled(true, false));
+  fan_begin();
+  founderOutputs::begin();
+  founderOutputs::interlock(true, false);
+  assert(pwmPins[0] == FAN_PWM && pwmPins[1] == FAN2_PWM);
+
+  checkPausedFanTest(5, 0, FAN_TACHO);
+  checkPausedFanTest(6, 1, FAN2_TACHO);
+
+  std::cout << "Founder PWM port tests: channel isolation, demand priority and deadline cutoff passed\n";
+}

@@ -8,8 +8,12 @@
 #define INPUT 0
 #define INPUT_PULLUP 2
 #define CHANGE 3
+#define FALLING 2
 int digitalRead(int);
 void attachInterrupt(int, void (*)(), int);
+inline int digitalPinToInterrupt(int pin) { return pin; }
+inline void noInterrupts() {}
+inline void interrupts() {}
 void digitalWrite(int, int);
 void pinMode(int, int);
 double ledcSetup(int, double, int);
@@ -50,6 +54,9 @@ void delay(unsigned long);
 template <class T>
 T constrain(T value, T low, T high) {
   return value < low ? low : value > high ? high : value;
+}
+inline long map(long value, long inMin, long inMax, long outMin, long outMax) {
+  return (value - inMin) * (outMax - outMin) / (inMax - inMin) + outMin;
 }
 
 #define IRAM_ATTR

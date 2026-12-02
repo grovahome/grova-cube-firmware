@@ -39,6 +39,21 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     display_command=[a.compiler]+(['c++'] if a.zig else [])
     subprocess.run(display_command+['-std=c++17','-Wall','-Wextra','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','-DGROVA_FOUNDER_APP=1','tests/controller/display_test.cpp','src/controller/display.cpp','src/controller/output_test.cpp','src/controller/i2c_bus.cpp','src/modules/signal_registry.cpp','-o',str(display_binary)],cwd=root,check=True)
     subprocess.run([str(display_binary)],cwd=root,check=True)
+    fan_output_binary = Path(temp) / 'fan_output_tests.exe'
+    subprocess.run(boot_command + [
+        '-std=c++17', '-Wall', '-Wextra', '-DGROVA_FOUNDER_APP=1',
+        '-Itests/controller/include', '-Itests/host/include', '-Isrc', '-Iinclude',
+        '-I.pio/libdeps/grova_founder_s3/ArduinoJson/src',
+        'tests/controller/fan_output_test.cpp', 'src/controller/output_test.cpp',
+        'src/controller/outputs.cpp', 'src/controller/timed_digital.cpp',
+        'src/modules/fan.cpp', 'src/modules/fan_arbiter.cpp', 'src/modules/fan_control.cpp',
+        'src/modules/fan_demand.cpp', 'src/modules/fan_device.cpp', 'src/modules/fan_hw_driver.cpp',
+        'src/modules/fan_interval.cpp', 'src/modules/fan_schedule.cpp',
+        'src/modules/rest_mode.cpp', 'src/modules/signal_registry.cpp',
+        '-o', str(fan_output_binary),
+    ], cwd=root, check=True)
+    subprocess.run([str(fan_output_binary)], cwd=root, check=True)
+
     binary=Path(temp)/'founder_tests.exe'
     command=[a.compiler]+(['c++'] if a.zig else [])
     command+=['-std=c++17','-Wall','-Wextra','-Itests/controller/include','-Isrc','-Iinclude','tests/controller/test.cpp','src/controller/i2c_bus.cpp','src/controller/rtc.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/signal_registry.cpp','-o',str(binary)]

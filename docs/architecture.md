@@ -140,7 +140,7 @@ An encoder-requested Resume is blocked during a running test. A successful
 release through the application ends the special test path when the fan loop
 observes Rest released. Zero PWM describes the controller command. Verify
 actual fan stop, tachometer faults and stop latency with representative fans.
-See the [host coverage](software-validation.md#founder-pwm-output-authority-review)
+See the [host coverage](software-validation.md#founder-pwm-port-test-regression)
 and [hardware checks](board-bringup.md#4-peripheral-checks).
 
 ## Initial setup and controls
