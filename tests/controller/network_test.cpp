@@ -13,6 +13,7 @@ static bool wifiConnected = true;
 static bool snapshotReady = true;
 static bool statusReady = true;
 static std::string statusBody = R"({"status":"ok"})";
+static uint32_t statusBuildDelayUs = 0;
 static bool commandDetailReady = true, commandAccepted = false;
 static std::vector<std::string> receivedCommands;
 unsigned long millis() { return uptime; }
@@ -22,7 +23,10 @@ bool wifiOTA_isTesting() { return false; }
 
 namespace founderApp {
 const char* deviceId() { return "grova-core-test"; }
-String status() { return statusReady ? statusBody.c_str() : ""; }
+String status() {
+  simulatedTimerOffsetUs += statusBuildDelayUs;
+  return statusReady ? statusBody.c_str() : "";
+}
 bool command(const String& body, String& response, bool remote) {
   assert(remote);
   receivedCommands.emplace_back(body.c_str(), body.length());
@@ -56,6 +60,7 @@ int main(int argc, char** argv) {
   assert(status()["configured"] == false);
   assert(status()["last_connect_ms"].isUnbound() && status()["max_connect_ms"].isUnbound());
   assert(status()["last_service_us"].isUnbound() && status()["max_service_us"].isUnbound());
+  assert(status()["telemetry_timing"].isUnbound());
   assert(testMqtt::transportTimeoutSeconds == 1);
   assert(testMqtt::protocolTimeoutSeconds == 1);
   founderNetwork::loop();
@@ -236,32 +241,58 @@ int main(int argc, char** argv) {
   statusBody.resize(statusPacketLimit, ' ');
   uptime = 240000;
   const auto beforeBoundary = packets.size();
+  simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+  statusBuildDelayUs = 80;
+  testMqtt::onPublish = [](const char* topic) {
+    if (!strcmp(topic, "grova/v1/cubes/grova-core-test/telemetry")) simulatedTimerOffsetUs += 30;
+  };
   founderNetwork::loop();
   const auto afterBoundary = packets.size();
   assert(afterBoundary == beforeBoundary + 3);
   assert(packets[afterBoundary - 2].topic == packets[1].topic);
   assert(packets[afterBoundary - 2].payload == statusBody);
   assert(status()["telemetry_oversize_skips"] == 0);
+  const auto boundaryReport = status();
+  const auto boundaryTiming = boundaryReport["telemetry_timing"];
+  assert(boundaryTiming["last_build_us"] == 80 && boundaryTiming["max_build_us"] == 80);
+  assert(boundaryTiming["last_send_us"] == 30 && boundaryTiming["max_send_us"] == 30);
+  assert(boundaryTiming["last_bytes"] == statusPacketLimit);
+  assert(boundaryReport["last_service_us"] == 0);
 
   statusBody += ' ';
+  statusBuildDelayUs = 25;
   uptime += 10000;
   founderNetwork::loop();
   assert(packets.size() == afterBoundary + 1 && packets.back().topic == packets[2].topic);
   assert(founderNetwork::connected() && status()["telemetry_oversize_skips"] == 1);
+  const auto oversizeReport = status();
+  const auto oversizeTiming = oversizeReport["telemetry_timing"];
+  assert(oversizeTiming["last_build_us"] == 25 && oversizeTiming["max_build_us"] == 80);
+  assert(oversizeTiming["last_send_us"].isUnbound() && oversizeTiming["max_send_us"] == 30);
+  assert(oversizeTiming["last_bytes"] == statusPacketLimit + 1);
 
   statusBody.resize(statusPacketLimit);
+  testMqtt::onPublish = [](const char* topic) {
+    if (!strcmp(topic, "grova/v1/cubes/grova-core-test/telemetry")) simulatedTimerOffsetUs += 70;
+  };
   testMqtt::publishSucceeds = false;
   uptime += 10000;
   founderNetwork::loop();
   assert(!founderNetwork::connected() && testMqtt::transportStops == 4);
   assert(packets.size() == afterBoundary + 1 && status()["telemetry_publish_failures"] == 1);
   assert(status()["telemetry_build_failures"] == 1 && status()["telemetry_oversize_skips"] == 1);
+  const auto failedReport = status();
+  const auto failedTiming = failedReport["telemetry_timing"];
+  assert(failedTiming["last_send_us"] == 70 && failedTiming["max_send_us"] == 70);
+  assert(failedTiming["max_bytes"] == statusPacketLimit + 1);
+  testMqtt::onPublish = nullptr;
   testMqtt::publishSucceeds = true;
   uptime += 10000;
   founderNetwork::loop();
   assert(founderNetwork::connected() && packets.size() == afterBoundary + 4);
   assert(packets[packets.size() - 2].topic == packets[1].topic);
   std::cout << "Founder MQTT status packet boundary, independent snapshot, failures and retry passed\n";
+  std::cout << "Founder MQTT status timing passed: build, publish, wrap and oversize skip\n";
   std::cout << "Founder MQTT acknowledgments retain outcome and count construction and transport failures\n";
   std::cout << "Founder MQTT: controller topic, cadence, non-retained snapshot and reconnect passed\n";
 }

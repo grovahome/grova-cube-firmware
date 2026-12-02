@@ -35,15 +35,30 @@ static uint32_t commandAckFailures = 0;
 static uint32_t telemetryBuildFailures = 0, telemetryOversizeSkips = 0, telemetryPublishFailures = 0;
 static bool serviced = false;
 static uint32_t lastServiceUs = 0, maxServiceUs = 0;
+static struct {
+  bool measured = false, sendMeasured = false, hasSendPeak = false;
+  uint32_t lastBuildUs = 0, maxBuildUs = 0;
+  uint32_t lastSendUs = 0, maxSendUs = 0;
+  uint32_t lastBytes = 0, maxBytes = 0;
+} telemetryTiming;
 
 static void countTelemetryFailure(uint32_t& count) {
   if (count != UINT32_MAX) ++count;
 }
 
 static void publishStatus() {
+  const int64_t buildStart = esp_timer_get_time();
   const String payload = founderApp::status();
   String topic = base;
-  if (!payload.length() || topic.length() != base.length() || !topic.concat("/telemetry")) {
+  const bool built = payload.length() && topic.length() == base.length() && topic.concat("/telemetry");
+  auto& timing = telemetryTiming;
+  timing.measured = true;
+  timing.sendMeasured = false;
+  timing.lastBuildUs = uint32_t(esp_timer_get_time() - buildStart);
+  timing.lastBytes = payload.length();
+  if (timing.lastBuildUs > timing.maxBuildUs) timing.maxBuildUs = timing.lastBuildUs;
+  if (timing.lastBytes > timing.maxBytes) timing.maxBytes = timing.lastBytes;
+  if (!built) {
     countTelemetryFailure(telemetryBuildFailures);
     return;
   }
@@ -52,7 +67,13 @@ static void publishStatus() {
     countTelemetryFailure(telemetryOversizeSkips);
     return;
   }
-  if (!mqtt.publish(topic.c_str(), payload.c_str(), false)) {
+  const int64_t sendStart = esp_timer_get_time();
+  const bool sent = mqtt.publish(topic.c_str(), payload.c_str(), false);
+  timing.sendMeasured = true;
+  timing.hasSendPeak = true;
+  timing.lastSendUs = uint32_t(esp_timer_get_time() - sendStart);
+  if (timing.lastSendUs > timing.maxSendUs) timing.maxSendUs = timing.lastSendUs;
+  if (!sent) {
     countTelemetryFailure(telemetryPublishFailures);
     transport.stop();
   }
@@ -206,6 +227,15 @@ void appendConfig(JsonObject j) {
   j["telemetry_build_failures"] = telemetryBuildFailures;
   j["telemetry_oversize_skips"] = telemetryOversizeSkips;
   j["telemetry_publish_failures"] = telemetryPublishFailures;
+  if (telemetryTiming.measured) {
+    auto timing = j["telemetry_timing"].to<JsonObject>();
+    timing["last_build_us"] = telemetryTiming.lastBuildUs;
+    timing["max_build_us"] = telemetryTiming.maxBuildUs;
+    timing["last_bytes"] = telemetryTiming.lastBytes;
+    timing["max_bytes"] = telemetryTiming.maxBytes;
+    if (telemetryTiming.sendMeasured) timing["last_send_us"] = telemetryTiming.lastSendUs;
+    if (telemetryTiming.hasSendPeak) timing["max_send_us"] = telemetryTiming.maxSendUs;
+  }
   if (connectAttempted) {
     j["last_connect_ms"] = lastConnectMs;
     j["max_connect_ms"] = maxConnectMs;

@@ -783,6 +783,14 @@ build or oversized snapshot still allows the separate virtual-signals
 publish. A failed in-budget publish closes the MQTT transport and retries
 at the next eligible connection attempt.
 
+`mqtt.telemetry_timing` appears after the first status publish cycle.
+Its `last_build_us` and `max_build_us` cover snapshot and topic construction.
+`last_bytes` and `max_bytes` count the status body, including a body that
+exceeds the MQTT packet limit. `last_send_us` covers the synchronous
+publish call and is omitted on cycles without a publish call.
+`max_send_us` is available after the first call. Send times include
+transport failures and the maxima cover the current boot.
+
 `i2c_root_scan` reports completed scans, failures acquiring an isolated
 root scope and transport failures during a probe. All three counters
 cover the current boot. `inventory_age_ms` measures elapsed time since

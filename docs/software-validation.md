@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder MQTT status timing
+
+The MQTT fixture injects independent delays into snapshot construction
+and the publish call across the 32-bit microsecond wrap. An oversized
+snapshot updates its measured bytes and build time and leaves the send
+peak intact. A failed in-budget publish records the send duration.
+Connected-session service timing remains independent.
+
+The Founder host suite, ten browser suites, route and JavaScript checks,
+Founder build `founder-dev.20261202.137` and offline image and package
+verification passed. Physical MQTT timing remains open.
+
 ## Founder MQTT status packet budget
 
 The production network loop sends a packet that fits the 32 KiB buffer

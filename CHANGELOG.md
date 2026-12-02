@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Measure Founder MQTT status construction and transport send independently of broker session service.
+
 - Report Founder MQTT status snapshot construction failures, packet-size skips and transport failures separately.
 
 - Build Founder event snapshots with one reusable JSON row, including when the event ring is full.
