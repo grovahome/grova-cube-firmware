@@ -1,5 +1,15 @@
 # Software validation
 
+## Read-only history workload
+
+All 14 recorder tests passed. Mocked status and history responses verified
+route rotation, encoded series selection, the five-second cadence, the
+final status sample, HTTP 503 recording, aborts on changed Pause or
+equipment revision, bounded response size and detection of a short body.
+A loopback HTTP server confirmed GET, complete body reads and rejection
+of a redirect without contacting its destination. This host-tool change
+had no OTA or board test. Real route timings and cutoff latency remain open.
+
 ## History HTTP timing in bench recordings
 
 All ten recorder tests passed with mocked status responses. The history
@@ -1258,6 +1268,30 @@ running or completed file without contacting the board. Any decrease in
 reported uptime records a discontinuity. A pass requires the
 terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
+
+### Short history workload
+
+Use a separate short recording to exercise history reads on a confirmed
+paused bench controller. For example, run:
+
+```text
+python tools/record_soak.py http://<controller> --version <firmware> --output <new.jsonl> --duration 60 --interval 5 --history-route live --history-route monthly --history-series <source> <signal>
+```
+
+Select the source and signal from the controller's history catalog. The
+recorder rotates through unique requested routes in order and starts at
+most one history GET per interval of at least five seconds. Each request
+follows a successful, healthy status sample. A final status read collects
+the last counters. With history enabled, the client rejects redirects,
+uses a five-second socket timeout and discards bodies in chunks with a
+1 MiB ceiling and an elapsed-time check during body reads.
+
+Without `--history-series`, aggregate routes exercise their catalogs. A
+series is required for `summary`, which uses the API's default window.
+The log stores each request's route, HTTP status and bytes read or error.
+The report includes workload request and error counts alongside the
+board's separate since-boot peaks. A history request failure makes the
+recorder exit nonzero and is counted separately from status checks.
 
 ## Curve and demand policy checkpoint
 

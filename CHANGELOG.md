@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Add an optional read-only history workload for paused bench recordings.
+
 - Record per-route history HTTP timings on a paused test bench and summarize independent build, send and response size peaks offline.
 
 - Report build time, HTTP send call duration and body size for each Founder history route.

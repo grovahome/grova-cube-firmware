@@ -5,15 +5,53 @@ import json
 import math
 import time
 from datetime import datetime, timezone
+from http.client import HTTPException
 from pathlib import Path
-from urllib.error import URLError
-from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, build_opener, urlopen
 
 
 HISTORY_ROUTES = ("live", "daily", "weekly", "monthly", "summary")
 HISTORY_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
 HISTORY_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *HISTORY_PEAK_FIELDS)
+HISTORY_PATH = "/api/v1/history"
+HISTORY_MIN_INTERVAL_S = 5
+HISTORY_MAX_BODY = 1024 * 1024
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def probe_history(get, url):
+    status = None
+    started = time.monotonic()
+    try:
+        with get(url, timeout=5) as response:
+            status = response.status
+            if status != 200:
+                return {"status": status, "error": "http_status"}
+            advertised_size = response.headers.get("Content-Length")
+            size = 0
+            while True:
+                chunk = response.read1(16384)
+                size += len(chunk)
+                if size > HISTORY_MAX_BODY:
+                    return {"status": status, "error": "body_limit"}
+                if time.monotonic() - started >= 10:
+                    return {"status": status, "error": "body_deadline"}
+                if not chunk:
+                    break
+            if advertised_size is not None and size != int(advertised_size):
+                return {"status": status, "error": "body_length"}
+            return {"status": status, "bytes": size}
+    except HTTPError as error:
+        error.close()
+        return {"status": error.code, "error": "http_status"}
+    except (OSError, HTTPException, ValueError) as error:
+        return {"status": status, "error": type(error).__name__}
 
 
 def history_timings(value):
@@ -71,6 +109,7 @@ def summarize(path):
     )
     complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
     errors = sum(row["type"] == "error" for row in rows)
+    history_requests = [row for row in rows if row["type"] == "history_request"]
     unhealthy_samples = sum(row["healthy"] is not True for row in samples)
     discontinuities = sum(row["type"] == "uptime_discontinuity" for row in rows)
     return {
@@ -104,6 +143,12 @@ def summarize(path):
         "max_stage_us": stage_peaks,
         "mqtt_connect_peak_since_boot_ms": max(mqtt_connect_peaks, default=None),
         "history_http_peaks_since_boot": history_peaks,
+        "history_workload": {
+            "routes": start.get("history_routes", []),
+            "series": start.get("history_series"),
+            "requests": len(history_requests),
+            "errors": sum("error" in row for row in history_requests),
+        },
     }
 
 
@@ -126,10 +171,14 @@ def main():
     parser.add_argument("--output", type=Path, help="New JSON Lines file")
     parser.add_argument("--duration", type=int, default=86400, help="Seconds to observe")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between reads")
+    parser.add_argument("--history-route", action="append", choices=HISTORY_ROUTES,
+                        help="Read one history route per interval, rotating through repeated options")
+    parser.add_argument("--history-series", nargs=2, metavar=("SOURCE", "SIGNAL"),
+                        help="Read one series from selected aggregate and summary routes")
     parser.add_argument("--report", type=Path, help="Summarize a JSON Lines file without contacting the board")
     args = parser.parse_args()
     if args.report:
-        if args.origin or args.version or args.output:
+        if args.origin or args.version or args.output or args.history_route or args.history_series:
             parser.error("--report does not take controller options")
         try:
             print(json.dumps(summarize(args.report), indent=2))
@@ -144,7 +193,26 @@ def main():
             origin.query or origin.fragment or not 1 <= args.interval <= args.duration):
         parser.error("Provide an HTTP origin and a positive interval no longer than the duration")
 
-    url = args.origin.rstrip("/") + "/api/v1/status"
+    history_routes = list(dict.fromkeys(args.history_route or []))
+    if history_routes and args.interval < HISTORY_MIN_INTERVAL_S:
+        parser.error(f"History workloads require an interval of at least {HISTORY_MIN_INTERVAL_S} seconds")
+    if "summary" in history_routes and not args.history_series:
+        parser.error("The summary workload requires --history-series SOURCE SIGNAL")
+    if args.history_series and not any(route != "live" for route in history_routes):
+        parser.error("--history-series requires an aggregate or summary route")
+    series_query = ""
+    if args.history_series:
+        source, signal = args.history_series
+        series_query = "?" + urlencode({"source": source, "signal": signal})
+    base_url = args.origin.rstrip("/")
+    url = base_url + "/api/v1/status"
+    history_urls = {
+        route: base_url + HISTORY_PATH + (f"/{route}{series_query}" if route != "live" else "")
+        for route in history_routes
+    }
+    get = build_opener(NoRedirect()).open if history_routes else urlopen
+    next_history_at = 0
+    history_index = 0
     started = time.monotonic()
     expected_identity = None
     expected_equipment_revision = None
@@ -159,11 +227,12 @@ def main():
         def record(**fields):
             output.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), **fields}) + "\n")
 
-        record(type="start", firmware=args.version, duration_s=args.duration, interval_s=args.interval)
+        record(type="start", firmware=args.version, duration_s=args.duration, interval_s=args.interval,
+               history_routes=history_routes, history_series=args.history_series)
         while True:
             elapsed = time.monotonic() - started
             try:
-                with urlopen(url, timeout=5) as response:
+                with get(url, timeout=5) as response:
                     status = json.load(response)
                 identity = status["cube_id"]
                 if expected_identity is None:
@@ -227,12 +296,23 @@ def main():
                        history_http_timing=history_timings(status.get("history_http_timing")),
                        valid_sensor_count=sum(any(signal["valid"] for signal in device["signals"])
                                               for device in status["devices"]))
-            except (URLError, TimeoutError, ValueError, KeyError, TypeError) as error:
+            except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
                 failures += 1
                 record(type="error", elapsed_s=round(elapsed, 2), reason=type(error).__name__)
                 if samples == 0:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="initial_status_unavailable")
                     return 2
+            else:
+                history_elapsed = time.monotonic() - started
+                if (history_routes and status["healthy"] is True and not restarts_or_stalls and
+                        next_history_at <= history_elapsed < args.duration):
+                    route = history_routes[history_index % len(history_routes)]
+                    history_index += 1
+                    next_history_at = history_elapsed + args.interval
+                    outcome = probe_history(get, history_urls[route])
+                    failures += int("error" in outcome)
+                    record(type="history_request", elapsed_s=round(history_elapsed, 2), route=route,
+                           **outcome)
 
             elapsed_now = time.monotonic() - started
             if elapsed >= args.duration:

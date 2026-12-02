@@ -3,7 +3,9 @@ import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -21,6 +23,11 @@ ELF_SHA256 = "12" * 32
 
 class RecordSoakTest(unittest.TestCase):
     def record_statuses(self, path, statuses):
+        responses = [io.StringIO(json.dumps(status)) for status in statuses]
+        result, requests, rows = self.record_responses(path, responses, len(statuses) - 1, 1)
+        return result, len(requests), rows
+
+    def record_responses(self, path, responses, duration, interval, history_options=()):
         elapsed = 0
 
         def advance(delay):
@@ -28,15 +35,94 @@ class RecordSoakTest(unittest.TestCase):
             elapsed += delay
 
         argv = ["record_soak.py", "http://grova.test", "--version", "test-build",
-                "--output", str(path), "--duration", str(len(statuses) - 1), "--interval", "1"]
-        responses = [io.StringIO(json.dumps(status)) for status in statuses]
+                "--output", str(path), "--duration", str(duration), "--interval", str(interval),
+                *history_options]
         with (patch.object(sys, "argv", argv),
               patch.object(record_soak, "urlopen", side_effect=responses) as get_status,
+              patch.object(record_soak, "build_opener") as opener,
               patch.object(record_soak.time, "monotonic", side_effect=lambda: elapsed),
               patch.object(record_soak.time, "sleep", side_effect=advance)):
+            opener.return_value.open = get_status
             result = record_soak.main()
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-        return result, get_status.call_count, rows
+        return result, get_status.call_args_list, rows
+
+    def test_history_workload_rotates_routes_and_keeps_final_status(self):
+        responses = []
+        for elapsed in (0, 5, 10, 12):
+            responses.append(io.StringIO(json.dumps({**PAUSED_STATUS, "uptime_s": 100 + elapsed})))
+            if elapsed < 12:
+                response = io.BytesIO(b"{}")
+                response.status = 200
+                response.headers = {"Content-Length": "2"}
+                responses.append(response)
+        options = ("--history-route", "live", "--history-route", "monthly", "--history-route", "summary",
+                   "--history-route", "live", "--history-series", "sensor/a?", "air.temp")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "workload.jsonl"
+            result, requests, rows = self.record_responses(path, responses, 12, 5, options)
+            report = record_soak.summarize(path)
+
+        self.assertEqual(result, 0)
+        self.assertEqual([request.args[0].removeprefix("http://grova.test") for request in requests], [
+            "/api/v1/status", "/api/v1/history", "/api/v1/status",
+            "/api/v1/history/monthly?source=sensor%2Fa%3F&signal=air.temp", "/api/v1/status",
+            "/api/v1/history/summary?source=sensor%2Fa%3F&signal=air.temp", "/api/v1/status",
+        ])
+        self.assertTrue(all(request.kwargs == {"timeout": 5} for request in requests))
+        reads = [row for row in rows if row["type"] == "history_request"]
+        self.assertEqual([row["elapsed_s"] for row in reads], [0, 5, 10])
+        self.assertEqual([row["bytes"] for row in reads], [2, 2, 2])
+        self.assertTrue(report["status_checks_passed"])
+        self.assertEqual(report["history_workload"], {
+            "routes": ["live", "monthly", "summary"], "series": ["sensor/a?", "air.temp"],
+            "requests": 3, "errors": 0,
+        })
+
+    def test_history_workload_records_errors_and_aborts_on_state_change(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for change, reason in (({"equipment_revision": 1}, "equipment_revision_changed"),
+                                   ({"rest_mode": {"enabled": False}}, "controller_state_changed")):
+                with self.subTest(change=change):
+                    path = Path(directory) / f"{reason}.jsonl"
+                    responses = [
+                        io.StringIO(json.dumps({**PAUSED_STATUS, "uptime_s": 100})),
+                        HTTPError("http://grova.test/api/v1/history", 503, "Unavailable", {}, None),
+                        io.StringIO(json.dumps({**PAUSED_STATUS, "uptime_s": 105, **change})),
+                    ]
+                    result, requests, rows = self.record_responses(path, responses, 10, 5,
+                                                                  ("--history-route", "live"))
+                    self.assertEqual(result, 2)
+                    self.assertEqual(len(requests), 3)
+                    self.assertEqual(rows[2]["status"], 503)
+                    self.assertEqual(rows[-1]["reason"], reason)
+                    self.assertEqual(record_soak.summarize(path)["history_workload"]["errors"], 1)
+
+    def test_history_probe_bounds_body_and_rejects_short_read(self):
+        for body, headers, error in ((b"1234", {}, "body_limit"),
+                                     (b"12", {"Content-Length": "3"}, "body_length")):
+            with self.subTest(error=error), patch.object(record_soak, "HISTORY_MAX_BODY", 3):
+                response = io.BytesIO(body)
+                response.status = 200
+                response.headers = headers
+                self.assertEqual(record_soak.probe_history(lambda *args, **kwargs: response, "unused"),
+                                 {"status": 200, "error": error})
+
+    def test_history_workload_rejects_invalid_options_before_opening_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "invalid.jsonl"
+            base = ["record_soak.py", "http://grova.test", "--version", "test-build",
+                    "--output", str(path), "--duration", "10"]
+            for options, message in (
+                (["--interval", "4", "--history-route", "live"], "at least 5 seconds"),
+                (["--interval", "5", "--history-route", "summary"], "requires --history-series"),
+            ):
+                with (self.subTest(options=options), patch.object(sys, "argv", [*base, *options]),
+                      redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as exit_code):
+                    record_soak.main()
+                self.assertEqual(exit_code.exception.code, 2)
+                self.assertIn(message, stderr.getvalue())
+                self.assertFalse(path.exists())
 
     def test_records_and_summarizes_psram_with_missing_and_zero_values(self):
         initial = {"free_psram": 6000, "minimum_free_psram": 5000, "largest_free_psram_block": 4000}
