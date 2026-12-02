@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **OTA-001 (P0)** prepared the interrupted-transfer bench check and an offline-verified local recovery image.
-- Live read-only .87 baselines and COM7 identity matched. Physical recovery and load isolation are unverified. See [validation](software-validation.md#interrupted-ota-bench-preparation).
-- Branch `codex/master-roadmap`. No OTA or interrupted transfer. The 24-hour soak remains deferred.
-- **Next · TEST-005 (P0)** add a CI check comparing the documented Founder HTTP routes with their registrations. Start with [API guide](api.md), [web routes](../src/controller/web.cpp) and [CI workflow](../.github/workflows/platformio.yml).
+- **TEST-005 (P0)** added a CI check for the 22 explicit Founder HTTP registrations and their documentation.
+- The route check, failure fixtures and embedded JavaScript syntax check passed locally. See [validation](software-validation.md#founder-http-route-ci-check).
+- Branch `codex/master-roadmap`. The route check has no board acceptance gate. OTA interruption still requires physical load isolation and verified manual USB recovery. The 24-hour soak remains deferred.
+- **Next · CORE-001 (P0)** trace Founder PWM fan requests and the paused port-test path down to the driver, and document who owns the output in each case. Start with [equipment](../src/controller/equipment.cpp), [output test](../src/controller/output_test.cpp) and [fan driver](../src/modules/fan.cpp).
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed
@@ -485,7 +485,7 @@ fallback build, configuration readable by both builds and disconnected loads.
 | TEST-002 | P0 | Partially implemented · H | Host app tests cover assignment, downtime, schedules, journaling, fallback and backups. A backward wall-clock step during a scheduled pump pulse preserves cutoff and no replay in the host harness. Cross-layer future paths absent. | TEST-001, VS-008, OTA-001 | keep actual application entry points under test and inject driver/storage failures | Outputs, API/history and event consequences agree on full scenario | source loss, time jump, restart, bad OTA and broker/router loss | Selected end-to-end checks on real S3 |
 | TEST-003 | P0 | Partially implemented | Ten mocked browser suites cover responsive UI, wizards, automation, history, events, diagnostics and backup. Lost profile save coverage includes a status reply that began before the command. Future workflows pending. | UI-012, UI-013 | add feature/slow-link/localization/accessibility coverage to existing suite | Assertions prove safe offline/error states and no unintended writes | mocked UI and network scenarios by feature | Real mobile smoke and accessibility checks |
 | TEST-004 | P0 | Partially implemented · H | Bring-up log, hardware docs and some USB/OTA/sensor checkpoints exist. Load, recovery and soak qualification open. | CORE-003, DIAG-002, PERF-002 | dated bench matrix with board ID, fitted components, instrumentation and limits | Real observations attached to version, separate from simulations | bench inspection, sensor/bus failures, reset, output and OTA under supervision | H2/U10, GPIO46, RTC retention, tacho, loads and long-run |
-| TEST-005 | P0 | Partially implemented | CI builds all three targets, compiles legacy pump bench tests, runs host/browser and JS checks. The Founder build also assembles and verifies a first-flash package. | TEST-001, CORE-006, HUB-001 | pin reproducibility where useful; add schema/profile/docs and defensive checks when artifacts exist | Changes verified automatically for supported variants; embedded compile labelled separately | CI workflow with success and failure fixtures | No board flashing by CI |
+| TEST-005 | P0 | Partially implemented | CI builds all three targets, compiles legacy pump bench tests, runs host/browser and JS checks. The Founder build also assembles and verifies a first-flash package. CI checks the [Founder HTTP route table](api.md#current-founder-esp32-s3-api) against the application and shared Wi-Fi registrations. The [route and failure checks](software-validation.md#founder-http-route-ci-check) passed locally. | TEST-001, CORE-006, HUB-001 | pin reproducibility where useful; add schema/profile/docs and defensive checks when artifacts exist | Changes verified automatically for supported variants; embedded compile labelled separately | CI workflow with success and failure fixtures | No board flashing by CI |
 
 ### Community and distributed systems
 

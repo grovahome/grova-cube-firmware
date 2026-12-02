@@ -21,6 +21,9 @@ jobs:
         with:
           python-version: "3.x"
 
+      - name: Check Founder HTTP route documentation
+        run: python tests/controller/http_routes_test.py
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

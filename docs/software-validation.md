@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder HTTP route CI check
+
+`python tests/controller/http_routes_test.py` passed four tests locally.
+The Founder API table matched all 22 explicit method/path registrations,
+including the status alias, both HTML pages and the shared Wi-Fi API. The
+fixtures detected undocumented and stale pairs, duplicate entries and
+unsupported registration forms. The extractor ignored comments and embedded
+page text. In temporary copies, removing the documented status alias, changing
+the registered Wi-Fi scan method and duplicating a documented route each made
+the command exit with code 1 and identify the affected pairs. The PlatformIO
+workflow runs the same command before the builds.
+
+`python tests/controller/check_web.py` passed the embedded JavaScript syntax
+check. The change concerns CI and documentation. No firmware build, OTA or
+board test was performed for this check.
+
 ## Interrupted OTA bench preparation
 
 Read-only checks confirmed both Founder boards on .87 in `ota_1`, in

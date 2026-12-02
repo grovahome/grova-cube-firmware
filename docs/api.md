@@ -7,7 +7,9 @@ the legacy V1 firmware.
 
 | Method and route | Purpose |
 | --- | --- |
-| `GET /api/v1/status` | System health, time, signals and sources, devices, outputs, automation and recent events. `GET /api/status` is an alias. |
+| `GET /` | Founder dashboard or the Wi-Fi setup page when requested through the setup interface. |
+| `GET /wifi` | Wi-Fi setup page. |
+| `GET /api/v1/status`, `GET /api/status` | System health, time, signals and sources, devices, outputs, automation and recent events. The second route is an alias. |
 | `GET /api/v1/signals` | Physical inventory and compact named virtual measurements. |
 | `GET /api/v1/events` | Bounded event log. |
 | `GET /api/v1/history` | Bounded RAM history with null gaps for missing readings. |
@@ -21,6 +23,11 @@ the legacy V1 firmware.
 | `POST /api/v1/profiles/import/preview` | Validate role selections and produce an equipment draft. |
 | `GET /api/v1/wifi`, `POST /api/v1/wifi`, `GET /api/v1/wifi/scan`, `POST /api/v1/wifi/scan` | Provisioning status, connection trial and scan. See the [setup contract](wifi-setup.md). |
 | `POST /api/v1/control` | JSON application commands for operation, assignments and settings. |
+
+CI compares the method and path entries in this table with the explicit route
+registrations in the Founder web application and shared Wi-Fi module. Update the
+table when a registration changes. The setup fallback for unmatched GET requests
+is handled separately by the server.
 
 Control accepts JSON, returns `ok` and `message`, and uses HTTP 200 for accepted
 commands and 400 for rejected application requests. The controller rejects

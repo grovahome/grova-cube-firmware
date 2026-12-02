@@ -17,12 +17,18 @@ From the repository root, after building the S3 target to install ArduinoJson:
 python tests/controller/run_tests.py
 python tests/host/run_tests.py
 python tests/controller/check_web.py
+python tests/controller/http_routes_test.py
 ```
 
 The host runners require a C++17 compiler (`g++` by default). For Zig use
 `--compiler /path/to/zig --zig`. The JavaScript check requires Node.js and accepts
 `--node /path/to/node`. The runners create temporary executables and do not contact
 or control a board. Fake Arduino/sensor/storage headers are test adapters, not firmware.
+
+The HTTP route test uses the Python standard library. It compares the
+[Founder route table](../docs/api.md#current-founder-esp32-s3-api) with the
+explicit `server.on` registrations in the Founder application and shared Wi-Fi
+module and reports missing, stale and duplicate method/path pairs.
 
 Run `python tests/controller/check_ota_test.py` for the mocked Founder OTA
 status checks. It sends no requests to a controller.
