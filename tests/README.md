@@ -83,6 +83,9 @@ The Founder PWM port-test fixture runs the production test service and fan
 stack with simulated LEDC, clock and tachometer signals. For both fan ports it
 checks exclusive test ownership under competing normal requests and verifies
 that the test service writes zero at the cooperative ten-second deadline.
+With tachometer pulses withheld, it checks the fault boundary, the fan
+device's immediate zero write and rejection of another test on the faulted
+channel.
 
 ## Why retain these tests?
 

@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder PWM port test stall regression
+
+The Founder controller host regression withheld tachometer pulses during a
+paused port test on each PWM channel. PWM stayed active one millisecond
+before the 8,000 ms stall delay elapsed. On the next simulated update, the
+production fan device latched the fault and wrote zero while time remained
+on the ten-second test. The test service then cleared the active port and
+rejected a new test on the faulted channel. The second channel could still
+start its own test after the first channel had latched its fault.
+
+Both host runners passed with Zig 0.13.0. Two temporary builds failed the
+expected assertions when the stall PWM write was removed or a start was
+allowed with a latched fault. No firmware build, board test or OTA was
+performed. Physical tachometer behavior and stop latency remain open.
+
 ## Founder PWM port test regression
 
 The Founder controller host suite ran the production output-test service, fan
@@ -13,9 +28,9 @@ channel was active at 9,999 ms and received zero from the test service at
 Both host runners passed with Zig 0.13.0. Temporary builds with the test routed
 always to FAN1 or with the deadline stop bypassed failed the expected
 assertions. The controller runner also executes the regression in CI.
-Tachometer fault injection and measurements of physical PWM, tachometer
-feedback and stop latency remain open. No firmware build, OTA or board test
-was performed.
+The [stall regression](#founder-pwm-port-test-stall-regression) adds simulated
+tachometer fault coverage. Measurements of physical PWM, tachometer feedback
+and stop latency remain open. No firmware build, OTA or board test was performed.
 
 ## Founder PWM output authority review
 

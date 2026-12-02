@@ -100,6 +100,51 @@ static void checkPausedFanTest(unsigned port, int channel, int tachoPin) {
   assert((pwm == std::array<int, 4>{}));
 }
 
+static void checkPausedFanStall(unsigned port, int channel, int fan) {
+  using namespace founderOutputTest;
+  constexpr int TestPercent = FAN_TACHO_MIN_CHECK_PERCENT + 10;
+  assert(!fan_getTachoFault(fan));
+  allowedPwmChannel = channel;
+  assert(start(port, TestPercent));
+
+  nowMs += FAN_RAMP_INTERVAL_MS;
+  fan_loop();  // The stall delay starts on the first fan update with spin demand.
+  assert(pwm.at(channel) > 0);
+  const auto faultAt = nowMs + FAN_TACHO_FAULT_DELAY_MS;
+
+  // Leave the tachometer silent and exercise the ordinary loop order.
+  while (nowMs + FAN_RAMP_INTERVAL_MS < faultAt) {
+    nowMs += FAN_RAMP_INTERVAL_MS;
+    loop();
+    fan_loop();
+    assert(running() && fan_testing() && !fan_getTachoFault(fan));
+    assert(pwm.at(channel) > 0);
+  }
+
+  nowMs = faultAt - 1;
+  loop();
+  fan_loop();
+  assert(running() && !fan_getTachoFault(fan) && pwm.at(channel) > 0);
+
+  ++nowMs;
+  loop();
+  assert(running() && remainingMs() > 0);
+  fan_loop();
+  assert(fan_getTachoFault(fan) && !fan_testing());
+  assert((pwm == std::array<int, 4>{}));
+
+  // The driver cuts PWM first. The service then clears the active port.
+  allowedPwmChannel = -1;
+  assert(running());
+  loop();
+  assert(!running() && available());
+  assert(fan_getTachoFault(fan) && !start(port, TestPercent));
+  nowMs += FAN_RAMP_INTERVAL_MS;
+  fan_loop();
+  assert(fan_getTachoFault(fan));
+  assert((pwm == std::array<int, 4>{}));
+}
+
 int main() {
   restMode_begin();
   assert(restMode_setEnabled(true, false));
@@ -110,6 +155,8 @@ int main() {
 
   checkPausedFanTest(5, 0, FAN_TACHO);
   checkPausedFanTest(6, 1, FAN2_TACHO);
+  checkPausedFanStall(5, 0, 1);
+  checkPausedFanStall(6, 1, 2);
 
-  std::cout << "Founder PWM port tests: channel isolation, demand priority and deadline cutoff passed\n";
+  std::cout << "Founder PWM port tests: isolation, deadline cutoff and latched stall cutoff passed\n";
 }
