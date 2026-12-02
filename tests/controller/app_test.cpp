@@ -4016,6 +4016,16 @@ int main(int argc, char** argv) {
   assert(loopReport["loop_timing"]["max_stage_us"]["web"] == 250);
   assert(loopReport["loop_timing"]["max_stage_us"]["mqtt"] == 60);
   assert(loopReport["loop_timing"]["max_loop_stage_us"] == 250);
+  assert(loopReport["loop_timing"]["oled_frame"].isNull());
+  founderApp::recordOledFrame(301, 500, true);
+  founderApp::recordOledFrame(25, 800, false);
+  const auto displayReport = statusJson();
+  const auto frame = displayReport["loop_timing"]["oled_frame"];
+  assert(frame["last_render_us"] == 25);
+  assert(frame["last_flush_us"] == 800);
+  assert(frame["last_flush_ok"] == false);
+  assert(frame["max_render_us"] == 301);
+  assert(frame["max_flush_us"] == 800);
   checkHistoryHttpTiming();
   assert(restMode_setEnabled(false, true));
   founderApp::bootSafetyBegin("BROWNOUT");

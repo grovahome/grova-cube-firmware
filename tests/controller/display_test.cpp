@@ -4,6 +4,7 @@
 #include <Adafruit_GFX.h>
 #include <Arduino.h>
 #include <Wire.h>
+#include <esp_timer.h>
 
 #include <cassert>
 #include <iostream>
@@ -42,6 +43,15 @@ const char* readClimatePage(unsigned index, grovaClimate::AirValues& values,
 }
 }
 namespace founderApp {
+static unsigned measuredFrames = 0;
+static uint32_t measuredRenderUs = 0, measuredFlushUs = 0;
+static bool measuredFlushOk = false;
+void recordOledFrame(uint32_t renderUs, uint32_t flushUs, bool flushOk) {
+  ++measuredFrames;
+  measuredRenderUs = renderUs;
+  measuredFlushUs = flushUs;
+  measuredFlushOk = flushOk;
+}
 grovaClimate::AirValues climatePreviewValues() { return preview; }
 bool setRest(bool enabled) {
   paused = enabled;
@@ -228,22 +238,36 @@ int main() {
   founderDisplay::loop(true);
   assert(founderDisplay::present());
   assert(testGraphics::textCalls == 0);
+  assert(founderApp::measuredFrames == 1 && founderApp::measuredFlushOk);
   const auto bytes = Wire.oledBytes;
+  const auto writes = Wire.oledDataWrites;
   now += 50;
   founderDisplay::loop();
   assert(Wire.oledBytes == bytes);
+  assert(founderApp::measuredFrames == 1);
   now += 50;
   founderDisplay::navigate(0, false);
+  simulatedTimerOffsetUs = int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+  testGraphics::onFillScreen = [] { simulatedTimerOffsetUs += 23; };
+  Wire.onOledDataWrite = [] { simulatedTimerOffsetUs += 37; };
   founderDisplay::loop();
+  testGraphics::onFillScreen = nullptr;
+  Wire.onOledDataWrite = nullptr;
+  simulatedTimerOffsetUs = 0;
   assert(Wire.oledBytes > bytes && testGraphics::textCalls == 0);
+  assert(founderApp::measuredFrames == 2 && founderApp::measuredFlushOk);
+  assert(founderApp::measuredRenderUs == 23);
+  assert(founderApp::measuredFlushUs == 37 * (Wire.oledDataWrites - writes));
   now += founderBoot::DurationMs;
   founderDisplay::loop();
   assert(testGraphics::lines.find("GROVA Wi-Fi Setup") != std::string::npos);
   testGraphics::textCalls = 0;
   Wire.oled = false;
+  const auto frames = founderApp::measuredFrames;
   now += 500;
   founderDisplay::loop();
   assert(!founderDisplay::present());
+  assert(founderApp::measuredFrames == frames);
   Wire.oled = true;
   now += 10000;
   const auto hotPlugAt = now;

@@ -1,5 +1,37 @@
 # Software validation
 
+## Founder OLED frame timing
+
+Both host suites passed. The production display fixture injected separate
+canvas and Wire delays across the 32-bit microsecond boundary. It checked
+both measured phases and verified that a throttled redraw and a missing
+OLED leave the recorded frame alone. The status fixture checked omission
+before the first attempt, independent peaks and a failed flush result.
+The HTTP route check and embedded JavaScript syntax check passed.
+
+The `grova_founder_s3` build passed (124,768 bytes of RAM and 1,401,005
+bytes of flash), and the standalone image passed offline verification.
+On 2 December 2026 ArduinoOTA updated `grova-core-7C4FADB7F060` from
+`founder-dev.20261201.88` in `ota_0` to `founder-dev.20261202.89` in
+`ota_1`. The read-only checks confirmed the Founder profile, OTA readiness,
+Pause, seven reported zero duties, equipment revision 16 and the same
+equipment payload digest. The new build matched the image and reported
+SDK state `valid` and application acceptance `accepted`.
+
+- Application SHA-256 `f5c1087dc8508576d61834133fe7ae780f7c8e0310fcce71835e5c427723d353`
+- Matching image and running ELF SHA-256 `d791ef06c38399056f1aeb82112ab029f55c8ed6d48034a1061bb46a867b8306`
+
+The board detected its SH1107. A paused recording ran for 10.14 s and
+returned 11 healthy samples with no errors or uptime discontinuities.
+All samples reported successful flushes, distinct latest timing pairs and
+nondecreasing peaks. The since-boot peaks were 1,899 µs for rendering,
+87,482 µs for the flush and 89,422 µs for the full `display_input` stage.
+The phase peaks are independent and may come from different loops. The
+flush includes page processing and I²C writes. No external cutoff or
+electrical timing was measured. The local recording is
+`.cache/perf002-oled-89.jsonl` (SHA-256
+`54f5ea79a53d8f01a13147adbff82e434adb61136743c93fd3063a711575c8b7`).
+
 ## Founder bench history workload
 
 On 2 December 2026, the `grova_founder_s3` build at `9737763` passed

@@ -4,6 +4,7 @@
 #include <Wire.h>
 #include <cstdio>
 #include <cstring>
+#include <esp_timer.h>
 
 #include "boards/grova_core_s3.h"
 #include "drivers/ssd1317.h"
@@ -1007,6 +1008,7 @@ void loop(bool synchronousBoot) {
     }
     brightnessPending = false;
   }
+  const uint32_t renderStarted = esp_timer_get_time();
   oled.clearDisplay();
   lastFrameWelcome = showingWelcome;
   if (showingWelcome) {
@@ -1040,7 +1042,11 @@ void loop(bool synchronousBoot) {
       case Screen::TestLevel: testLevel(); break;
     }
   }
-  if (!oled.display() || (panelOff && !oled.setPower(true))) {
+  const uint32_t flushStarted = esp_timer_get_time();
+  const bool flushed = oled.display();
+  founderApp::recordOledFrame(flushStarted - renderStarted,
+                            uint32_t(esp_timer_get_time()) - flushStarted, flushed);
+  if (!flushed || (panelOff && !oled.setPower(true))) {
     ready = false;
     founderOutputTest::stop();
   }

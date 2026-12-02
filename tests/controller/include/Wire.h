@@ -10,6 +10,7 @@ struct FakeWire {
   bool oled=true,failOledData=false;
   size_t oledBytes=0;
   unsigned oledDataWrites=0;
+  void (*onOledDataWrite)() = nullptr;
   std::array<uint8_t, 3> oledPosition{};
   bool oledPowered = true;
   uint8_t oledContrast = 0;
@@ -46,6 +47,7 @@ struct FakeWire {
       }
       if (!tx.empty() && tx[0] == 0x40) {
         if (tx.size() > I2C_BUFFER_LENGTH) return 1;
+        if (onOledDataWrite) onOledDataWrite();
         oledBytes += tx.size() - 1;
         ++oledDataWrites;
       }

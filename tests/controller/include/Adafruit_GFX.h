@@ -7,6 +7,7 @@
 namespace testGraphics {
 inline unsigned textCalls = 0;
 inline std::string lines;
+inline void (*onFillScreen)() = nullptr;
 }  // namespace testGraphics
 class GFXcanvas1 {
   std::array<uint8_t, 1024> pixels{};
@@ -21,6 +22,7 @@ class GFXcanvas1 {
     return pixels.data();
   }
   void fillScreen(int value) {
+    if (testGraphics::onFillScreen) testGraphics::onFillScreen();
     pixels.fill(value ? 255 : 0);
   }
   int width() const {

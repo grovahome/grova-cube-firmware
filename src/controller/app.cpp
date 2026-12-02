@@ -71,6 +71,10 @@ static constexpr const char* LoopStageNames[] = {
 static_assert(sizeof(LoopStageNames) / sizeof(*LoopStageNames) == unsigned(LoopStage::Count),
               "Each measured loop stage needs a name");
 static uint32_t maxStageDurations[unsigned(LoopStage::Count)] = {};
+static struct {
+  bool measured = false, flushOk = false;
+  uint32_t renderUs = 0, flushUs = 0, maxRenderUs = 0, maxFlushUs = 0;
+} oledFrameTiming;
 static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "monthly", "summary"};
 static_assert(sizeof(HistoryRouteNames) / sizeof(*HistoryRouteNames) == unsigned(HistoryRoute::Count),
               "Each history route needs a name");
@@ -96,6 +100,15 @@ void recordHistoryHttp(HistoryRoute route, unsigned status, uint32_t bytes,
 void recordLoopStage(LoopStage stage, uint32_t durationUs) {
   auto& peak = maxStageDurations[unsigned(stage)];
   if (durationUs > peak) peak = durationUs;
+}
+
+void recordOledFrame(uint32_t renderUs, uint32_t flushUs, bool flushOk) {
+  oledFrameTiming.measured = true;
+  oledFrameTiming.flushOk = flushOk;
+  oledFrameTiming.renderUs = renderUs;
+  oledFrameTiming.flushUs = flushUs;
+  oledFrameTiming.maxRenderUs = std::max(oledFrameTiming.maxRenderUs, renderUs);
+  oledFrameTiming.maxFlushUs = std::max(oledFrameTiming.maxFlushUs, flushUs);
 }
 
 void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t stageUs) {
@@ -382,6 +395,14 @@ String status() {
     stagePeaks[LoopStageNames[i]] = maxStageDurations[i];
   }
   j["loop_timing"]["max_loop_stage_us"] = maxLoopStageUs;
+  if (oledFrameTiming.measured) {
+    auto frame = j["loop_timing"]["oled_frame"].to<JsonObject>();
+    frame["last_render_us"] = oledFrameTiming.renderUs;
+    frame["last_flush_us"] = oledFrameTiming.flushUs;
+    frame["last_flush_ok"] = oledFrameTiming.flushOk;
+    frame["max_render_us"] = oledFrameTiming.maxRenderUs;
+    frame["max_flush_us"] = oledFrameTiming.maxFlushUs;
+  }
   for (unsigned i = 0; i < unsigned(HistoryRoute::Count); ++i) {
     const auto& timing = historyHttpTiming[i];
     if (!timing.status) continue;

@@ -781,6 +781,16 @@ including peaks outside the overall longest loop.
 The System view shows the section with the highest recorded peak. The
 diagnostic download preserves all recognized section peaks in microseconds.
 
+When the controller attempts an OLED frame flush, `loop_timing.oled_frame`
+reports `last_render_us`, `last_flush_us`, `last_flush_ok`, `max_render_us`
+and `max_flush_us`. Rendering covers clearing and drawing the canvas. The
+flush includes display page conversion, change detection and any I²C frame
+writes. The timings exclude separate bus acquisition, presence probes,
+initialization and power or contrast commands. Both peaks are independent
+since-boot maxima and include failed flush attempts. A skipped frame leaves
+the last values and peaks as they were. The object is omitted before the
+first attempt.
+
 `history_http_timing` reports the most recent response and independent
 peaks since boot for each requested history route. Its keys are `live`,
 `daily`, `weekly`, `monthly` and `summary`. A route is omitted until it
