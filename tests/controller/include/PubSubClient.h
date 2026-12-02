@@ -25,6 +25,7 @@ inline bool publishSucceeds = true;
 inline unsigned transportStops = 0;
 inline void (*onConnect)() = nullptr;
 inline void (*onService)() = nullptr;
+inline void (*onMessage)(char*, byte*, unsigned) = nullptr;
 inline uint32_t transportTimeoutSeconds = 0;
 inline uint16_t protocolTimeoutSeconds = 0;
 inline uint16_t bufferBytes = MQTT_MAX_PACKET_SIZE;
@@ -51,7 +52,7 @@ class PubSubClient {
   }
   uint16_t getBufferSize() const { return testMqtt::bufferBytes; }
   void setSocketTimeout(uint16_t seconds) { testMqtt::protocolTimeoutSeconds = seconds; }
-  void setCallback(void (*)(char*, byte*, unsigned)) {}
+  void setCallback(void (*callback)(char*, byte*, unsigned)) { testMqtt::onMessage = callback; }
   bool connected() const { return testMqtt::connected; }
   bool connect(const char*, const char*, const char*, const char*, uint8_t, bool, const char*) {
     if (testMqtt::onConnect) testMqtt::onConnect();

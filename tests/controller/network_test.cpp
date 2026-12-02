@@ -12,6 +12,7 @@ static uint32_t uptime = 0;
 static bool wifiConnected = true;
 static bool snapshotReady = true;
 static bool statusReady = true;
+static std::vector<std::string> receivedCommands;
 unsigned long millis() { return uptime; }
 bool wifiOTA_isConnected() { return wifiConnected; }
 bool wifiOTA_requiresSetup() { return false; }
@@ -20,7 +21,12 @@ bool wifiOTA_isTesting() { return false; }
 namespace founderApp {
 const char* deviceId() { return "grova-core-test"; }
 String status() { return statusReady ? R"({"status":"ok"})" : ""; }
-bool command(const String&, String&, bool) { return false; }
+bool command(const String& body, String& response, bool remote) {
+  assert(remote);
+  receivedCommands.emplace_back(body.c_str(), body.length());
+  response = R"({"ok":false,"message":"Test command"})";
+  return false;
+}
 }
 
 namespace founderVirtualSensors {
@@ -174,5 +180,27 @@ int main(int argc, char** argv) {
   founderNetwork::loop();
   assert(founderNetwork::connected() && testMqtt::transportStops == 2);
   assert(status()["session_setup_failures"] == 2 && packets.size() == beforeSetupFailures + 3);
+
+  const auto deliver = [](std::string payload) {
+    char topic[] = "grova/v1/cubes/grova-core-test/command";
+    assert(testMqtt::onMessage);
+    testMqtt::onMessage(topic, reinterpret_cast<byte*>(payload.data()), payload.size());
+  };
+  const std::string command = R"({"cmd":"unknown","cmd_id":"fixture"})";
+  const auto beforeCommands = packets.size();
+  testString::appendLimit = command.size() - 1;
+  deliver(command);
+  testString::appendLimit = testString::NoLimit;
+  deliver(command + std::string(1, '\0') + " ");
+  auto limit = command;
+  limit.resize(4096, ' ');
+  deliver(limit + " ");
+  assert(receivedCommands.empty() && packets.size() == beforeCommands);
+  deliver(limit);
+  assert(receivedCommands.size() == 1 && receivedCommands[0] == limit);
+  assert(packets.size() == beforeCommands + 1 && !packets.back().retained);
+  assert(packets.back().topic == "grova/v1/cubes/grova-core-test/ack");
+  JsonDocument ack;
+  assert(!deserializeJson(ack, packets.back().payload.c_str()) && ack["cmd_id"] == "fixture");
   std::cout << "Founder MQTT: controller topic, cadence, non-retained snapshot and reconnect passed\n";
 }

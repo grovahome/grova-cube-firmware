@@ -306,6 +306,8 @@ The device ID, setup SSID and OTA hostname use all six factory MAC bytes.
 The older low-24-bit suffix could select only shared manufacturer bytes; the
 S3 path now avoids that collision and does not impersonate Cube 001 or 002.
 The controller uses `grova/v1/cubes/<id>/{telemetry,command,ack,availability}`.
+The command callback accepts up to 4096 bytes. Payloads with embedded zero
+bytes or an unsuccessful full copy are dropped before command parsing.
 Named virtual signals also have a compact snapshot topic documented in the
 [Founder API reference](api.md#founder-mqtt-virtual-climate-signals).
 Remote commands require `cmd_id` (max 47 chars), nonzero `expires_at_s` and a

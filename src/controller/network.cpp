@@ -5,6 +5,8 @@
 #include <WiFi.h>
 #include <esp_timer.h>
 
+#include <cstring>
+
 #include "controller/app.h"
 #include "controller/virtual_sensors.h"
 #include "modules/wifi_ota.h"
@@ -21,6 +23,7 @@ static bool configurationOk = false;
 static WiFiClient transport;
 static PubSubClient mqtt(transport);
 static constexpr uint16_t FullPacketBufferBytes = 32768;
+static constexpr unsigned MaxCommandPayloadBytes = 4096;
 static String base;
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
 static bool connectAttempted = false;
@@ -57,14 +60,9 @@ void begin() {
   mqtt.setSocketTimeout(SocketTimeoutSeconds);
   transport.setTimeout(SocketTimeoutSeconds);
   mqtt.setCallback([](char*, byte* bytes, unsigned length) {
-    if (length > 4096) {
-      return;
-    }
+    if (length > MaxCommandPayloadBytes || (length && memchr(bytes, 0, length))) return;
     String body;
-    body.reserve(length);
-    for (unsigned i = 0; i < length; ++i) {
-      body += char(bytes[i]);
-    }
+    if (length && !body.concat(reinterpret_cast<const char*>(bytes), length)) return;
     String response;
     founderApp::command(body, response, true);
     JsonDocument answer, request;

@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **CORE-004 / NET-003 (P0)** a confirmed RTC address NACK invalidates the cached backup configuration and triggers the periodic configuration retry.
-- The Founder host suite passed. See [validation](software-validation.md#founder-rtc-backup-reconfiguration).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.120`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · MQTT-002 (P0)** require a complete bounded MQTT command copy before passing it to the shared command parser.
+- **MQTT-002 (P0)** inbound commands reach the parser only after a complete bounded payload copy.
+- The Founder host suite passed. See [validation](software-validation.md#founder-mqtt-command-payload-copy).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.121`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · CORE-006 (P0)** reject extra data after the command object before any operation or configuration change.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

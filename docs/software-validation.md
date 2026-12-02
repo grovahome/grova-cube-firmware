@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder MQTT command payload copy
+
+The network fixture injects a copy failure and checks that command
+dispatch and acknowledgment are skipped. An embedded zero byte and a
+4097-byte payload also skip dispatch. A 4096-byte payload reaches the
+shared handler in full and produces an acknowledgment with its command
+ID. The Founder host suite passed.
+
 ## Founder RTC backup reconfiguration
 
 The production driver fixture distinguishes an I²C timeout from an
