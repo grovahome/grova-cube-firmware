@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Switch an interrupted timed Founder output off before writing the interruption to NVS.
+
 - Derive the next scheduled action and its tomorrow label from the same calendar snapshot.
 
 - Use one calendar sample when saving timed schedule baselines and when selecting the next scheduled action.

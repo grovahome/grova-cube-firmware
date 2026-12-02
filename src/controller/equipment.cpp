@@ -1401,6 +1401,10 @@ void loop() {
     if (activeRuns[i]) {
       const bool on = d.profile && founderOutputs::applied(d.output) > 0;
       if (!allowed || !on) {
+        if (on) {
+          drive(i, 0);
+          requested[i] = 0;
+        }
         const bool complete =
             allowed && !on && uint32_t(millis() - activeAt[i]) >= planLedger.last[i].requestedMs;
         if (!finishRun(i, complete ? RunState::Completed : RunState::Interrupted)) {

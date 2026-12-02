@@ -2276,7 +2276,16 @@ int main(int argc, char** argv) {
     if (clockLoss) {
       assert(founderOutputs::applied(3) == 50 && founderOutputs::applied(1) == 100);
       clockReady = false;
+      unsigned interruptedWrites = 0;
+      testNvs::afterWrite = [&](const std::string& key) {
+        if (key == "founder-devices/plan-ledger") {
+          ++interruptedWrites;
+          assert(founderOutputs::applied(1) == 0 && gpio[founder::OUTPUTS[1].pin] == LOW);
+        }
+      };
       founderApp::loop();
+      testNvs::afterWrite = {};
+      assert(interruptedWrites == 1);
       const auto blocked = statusJson();
       assert(manualFans[0] == 0 && manualFans[1] == 0);
       assert(founderOutputs::applied(3) == 0 && founderOutputs::applied(1) == 0);

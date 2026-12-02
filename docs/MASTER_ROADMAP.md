@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **NET-003 (P0)** the [continuous sensor eligibility contract](architecture.md#continuous-sensor-demand-during-clock-loss) specifies time-independent candidates and calendar-dependent cases. The current fail-closed behavior has an application regression.
-- The Founder host suite passed, including clock loss with active demand, a calendar condition, an interrupted pulse, and recovery with stale and fresh inputs. See [validation](software-validation.md#founder-clock-loss-and-recovery).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.109`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · CORE-003 (P0)** turn an interrupted timed output off before persisting its journal entry on clock loss. Extend the [clock-loss fixture](../tests/controller/app_test.cpp) to verify the pin is already low when the journal is written.
+- **CORE-003 (P0)** an active timed output is driven off before the interrupt is written to the plan ledger.
+- Founder host suite, HTTP route check, Founder build and offline application verification passed. See [validation](software-validation.md#founder-clock-loss-and-recovery).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.110`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · NET-003 (P0)** classify calendar dependence for compiled automation conditions and expose it in the rule diagnostics. Include mixed Boolean trees and keep clock-loss output eligibility separate from the classification.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

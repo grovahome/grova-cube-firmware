@@ -10,6 +10,11 @@ clock with stale readings restored the periodic fan and the eligible
 sensor fallback. Fresh readings restored continuous demand. The pump
 occurrence stayed consumed during the same minute.
 
+On `founder-dev.20261202.110`, the host journal write hook observes
+both zero applied duty and a low pump pin when the interruption record
+is written. The Founder S3 build, route checks and offline application
+verification passed.
+
 ## Founder next-action midnight label
 
 The host fixture reports an 08:00 action as today at 07:30 and as tomorrow
