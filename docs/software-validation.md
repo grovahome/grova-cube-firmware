@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder profile request UTF-8
+
+Both preview fixtures reject stray continuation bytes, overlong
+encodings, raw surrogate encodings, code points above U+10FFFF and
+incomplete multibyte sequences before processing the profile.
+Boundary Unicode scalars and existing escaped strings pass. The
+request reader and the profile text-length validator share the same
+UTF-8 scalar check. The Founder host suite, portable profile schema
+and validator tests, Founder build `founder-dev.20261202.143`, and
+offline image verification passed.
+
 ## Founder control body limit before copy
 
 The HTTP fixture submits a padded command one byte above the 16 KiB

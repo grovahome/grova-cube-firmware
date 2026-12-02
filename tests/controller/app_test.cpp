@@ -3495,6 +3495,20 @@ int main(int argc, char** argv) {
     const std::string descriptionProfile = encodedProfile.c_str();
     const auto descriptionStart = descriptionProfile.find("\"Test ventilation rule.\"");
     assert(descriptionStart != std::string::npos);
+    for (const char* invalid : {"\x80", "\xC0\xAF", "\xE0\x9F\x80", "\xED\xA0\x80",
+                                "\xF0\x8F\xBF\xBF", "\xF4\x90\x80\x80", "\xF5\x80\x80\x80", "\xE2\x82"}) {
+      auto invalidUtf8 = descriptionProfile;
+      invalidUtf8.insert(descriptionStart + 1, invalid);
+      checkEncodedProfile(invalidUtf8, 400);
+      JsonDocument bindingError;
+      assert(!deserializeJson(bindingError, bindings));
+      assert(bindingError["message"] == "Invalid portable profile role declarations");
+      assert(simulated["message"] == "Invalid profile import request");
+    }
+    auto validUtf8 = descriptionProfile;
+    validUtf8.insert(descriptionStart + 1, "\xC2\x80\xDF\xBF\xE0\xA0\x80\xED\x9F\xBF"
+                                          "\xEE\x80\x80\xF0\x90\x80\x80\xF4\x8F\xBF\xBF");
+    checkEncodedProfile(validUtf8, 200);
     constexpr char Hex[] = "0123456789abcdef";
     for (unsigned code = 0; code < 0x20; ++code) {
       auto rawControl = descriptionProfile;

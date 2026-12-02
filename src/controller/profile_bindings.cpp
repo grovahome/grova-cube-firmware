@@ -93,6 +93,22 @@ const char* jsonEscapeEnd(const char* cursor, const char* end) {
   return low >= 0xDC00 && low <= 0xDFFF ? cursor : nullptr;
 }
 
+const char* utf8ScalarEnd(const char* cursor, const char* end) {
+  const auto lead = static_cast<uint8_t>(*cursor++);
+  if (lead < 0x80) return cursor;
+  if (lead < 0xC2 || lead > 0xF4) return nullptr;
+  const size_t remaining = lead < 0xE0 ? 1 : lead < 0xF0 ? 2 : 3;
+  if (size_t(end - cursor) < remaining) return nullptr;
+  // These leading bytes constrain the first continuation of a Unicode scalar.
+  const auto first = static_cast<uint8_t>(*cursor);
+  if ((lead == 0xE0 && first < 0xA0) || (lead == 0xED && first > 0x9F) ||
+      (lead == 0xF0 && first < 0x90) || (lead == 0xF4 && first > 0x8F)) return nullptr;
+  for (size_t offset = 0; offset < remaining; ++offset) {
+    if ((static_cast<uint8_t>(*cursor++) & 0xC0) != 0x80) return nullptr;
+  }
+  return cursor;
+}
+
 class ProfileRequestReader {
  public:
   explicit ProfileRequestReader(const String& body)
@@ -111,6 +127,10 @@ class ProfileRequestReader {
       } else if (byte == '"') {
         inString_ = false;
         afterString_ = true;
+      } else if (static_cast<uint8_t>(byte) >= 0x80) {
+        const char* scalarEnd = utf8ScalarEnd(current_, end_);
+        if (!scalarEnd) return -1;
+        checkedThrough_ = scalarEnd;
       }
     } else if (!jsonWhitespace(byte)) {
       // Keep invalid bytes unread so the trailing-byte check also rejects them.
@@ -231,22 +251,13 @@ bool validProfileText(JsonVariantConst value, size_t maxCharacters) {
   const auto text = value.as<JsonString>();
   if (!text.size() || text.size() > 4 * maxCharacters) return false;
 
-  const auto* bytes = reinterpret_cast<const uint8_t*>(text.c_str());
+  const char* cursor = text.c_str();
+  const char* const end = cursor + text.size();
   size_t characters = 0;
-  for (size_t i = 0; i < text.size();) {
+  while (cursor != end) {
     if (++characters > maxCharacters) return false;
-    const uint8_t lead = bytes[i++];
-    if (lead < 0x80) continue;
-    if (lead < 0xC2 || lead > 0xF4) return false;
-    const size_t remaining = lead < 0xE0 ? 1 : lead < 0xF0 ? 2 : 3;
-    if (text.size() - i < remaining) return false;
-    // Exclude overlong encodings, surrogates and code points above U+10FFFF.
-    const uint8_t first = bytes[i];
-    if ((lead == 0xE0 && first < 0xA0) || (lead == 0xED && first > 0x9F) ||
-        (lead == 0xF0 && first < 0x90) || (lead == 0xF4 && first > 0x8F)) return false;
-    for (size_t offset = 0; offset < remaining; ++offset) {
-      if ((bytes[i++] & 0xC0) != 0x80) return false;
-    }
+    cursor = utf8ScalarEnd(cursor, end);
+    if (!cursor) return false;
   }
   return true;
 }

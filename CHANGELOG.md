@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Validate raw UTF-8 in both Founder profile request readers.
+
 - Enforce the Founder control body limit before copying an oversized request from the HTTP server.
 
 - Reject oversized Founder preview bodies before copying them into application memory.
