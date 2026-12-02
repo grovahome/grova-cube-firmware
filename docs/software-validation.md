@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder JSON media types
+
+The production route fixture checks the control endpoint and three POST
+preview endpoints. The exact JSON type reaches body validation with
+mixed case, boundary whitespace, or parameters. Missing, unrelated and
+look-alike types return HTTP 415. The Founder host suite and HTTP route
+check passed.
+
 ## Founder interruption on sensor loss
 
 The host fixture invalidates the input of an active automatic pump. The

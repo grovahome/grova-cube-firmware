@@ -15,6 +15,22 @@ namespace founderWeb {
 static WebServer server(80);
 using founderApp::HistoryRoute;
 
+static bool hasJsonMediaType() {
+  const String header = server.header("Content-Type");
+  const char* value = header.c_str();
+  if (!value) return false;
+  while (*value == ' ' || *value == '\t') ++value;
+  constexpr char mediaType[] = "application/json";
+  for (size_t i = 0; i < sizeof(mediaType) - 1; ++i) {
+    char c = *value;
+    if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    if (c != mediaType[i]) return false;
+    ++value;
+  }
+  while (*value == ' ' || *value == '\t') ++value;
+  return *value == '\0' || *value == ';';
+}
+
 template<class Build>
 static founderApp::HttpResponseSample sendTimedJson(Build build, const char* unavailableBody = nullptr) {
   String output;
@@ -141,7 +157,7 @@ void begin() {
       server.send(403, "application/json", "{\"message\":\"Setup network\"}");
       return;
     }
-    if (server.header("Content-Type").indexOf("application/json") != 0) {
+    if (!hasJsonMediaType()) {
       server.send(415, "application/json", "{\"message\":\"Use application/json\"}");
       return;
     }
@@ -156,7 +172,7 @@ void begin() {
       server.send(403, "application/json", "{\"message\":\"Setup network\"}");
       return;
     }
-    if (server.header("Content-Type").indexOf("application/json") != 0) {
+    if (!hasJsonMediaType()) {
       server.send(415, "application/json", "{\"message\":\"Use application/json\"}");
       return;
     }
@@ -171,7 +187,7 @@ void begin() {
       server.send(403, "application/json", "{\"message\":\"Setup network\"}");
       return;
     }
-    if (server.header("Content-Type").indexOf("application/json") != 0) {
+    if (!hasJsonMediaType()) {
       server.send(415, "application/json", "{\"message\":\"Use application/json\"}");
       return;
     }
@@ -188,7 +204,7 @@ void begin() {
                   "{\"ok\":false,\"message\":\"Setup network: controls disabled\"}");
       return;
     }
-    if (server.header("Content-Type").indexOf("application/json") != 0) {
+    if (!hasJsonMediaType()) {
       server.send(415, "application/json", "{\"ok\":false,\"message\":\"Use application/json\"}");
       return;
     }

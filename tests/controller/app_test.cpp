@@ -703,10 +703,38 @@ static void checkStatusWriteFailures(WebServer& server) {
   std::cout << "Fan status failure: final delimiter and both status aliases recover\n";
 }
 
+static void checkJsonMediaTypes(WebServer& server) {
+  const char* const paths[] = {
+      "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
+      "/api/v1/profiles/import/preview"};
+  server.arguments = {{"plain", "{}"}};
+  for (const char* path : paths) {
+    server.requestHeaders.clear();
+    server.request(path, HTTP_POST);
+    assert(server.code == 415);
+    for (const auto* value : {"application/jsonp", "text/plain", "application/json text",
+                              "application/json, application/json", "application /json", "application/jso"}) {
+      server.requestHeaders["Content-Type"] = value;
+      server.request(path, HTTP_POST);
+      assert(server.code == 415);
+    }
+    for (const auto* value : {"application/json", "APPLICATION/JSON", "application/json; charset=utf-8",
+                              " \tApplication/Json \t; charset=UTF-8", "application/json \t"}) {
+      server.requestHeaders["Content-Type"] = value;
+      server.request(path, HTTP_POST);
+      assert(server.code == 400);
+    }
+  }
+  server.arguments.clear();
+  server.requestHeaders.clear();
+  std::cout << "Founder JSON media types passed on control and all three POST previews\n";
+}
+
 static void checkHistoryHttpTiming() {
   founderWeb::begin();
   assert(testWeb::started);
   auto& server = *testWeb::started;
+  checkJsonMediaTypes(server);
   checkStatusHttpTiming(server);
   checkStatusWriteFailures(server);
   JsonDocument report;
