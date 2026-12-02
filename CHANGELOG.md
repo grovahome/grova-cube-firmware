@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Document the evidence needed to accept Founder memory, soak and timed cutoff behavior on hardware.
+
 - Validate controller identity and integer uptime before accepting Founder bench samples.
 
 - Measure client-observed status and workload read peaks separately from device timings in bench reports.

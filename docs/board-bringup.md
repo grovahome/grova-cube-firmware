@@ -24,6 +24,26 @@ terminals/sensors describe historical checkpoints.
 See [software validation](software-validation.md) for the installed checkpoint and
 [current prototype photos](hardware/core-s3/photos/README.md) for assembly views.
 
+## Founder performance acceptance records
+
+The software checkpoint on 2 December 2026 is `founder-dev.20261202.145`.
+The recorded hardware checkpoints above remain the bench baseline.
+For each physical result, record the board ID and fitted assembly, running
+version, ELF fingerprint and OTA slot, equipment revision, supply and load
+conditions, instrumentation, achieved duration and applied limits.
+
+| Pending check | Evidence to attach | Existing evidence |
+| --- | --- | --- |
+| Status and download memory margin | Valid equipment and sensor inventory, response sizes, internal heap low-water mark, largest free heap block, PSRAM and loop stack before and during the recorded workload | Seven equipment slots, 42 rules, 64 events, and per-section HTTP 503 recovery passed on the host. [Validation](software-validation.md#founder-equipment-status-json-lifetime) |
+| Paused status, history and download soak | JSON Lines recording and offline report with the read rotation, sample interval, actual elapsed duration, boot continuity, HTTP errors and both client and controller timing | The recorded .92 run is a short reference point. The current pause checks, read rotation and restart detection have simulated coverage. [Validation](software-validation.md#founder-snapshot-download-bench-workload) |
+| Timed digital cutoff under delayed network work | External trace of the commanded interval and electrical cutoff, with corresponding firmware deadline count and lag, active HTTP or MQTT workload and recorded output state | Host tests cover the cutoff during a simulated 1.5-second status send and multiple deadlines on one delayed timer tick. [Validation](software-validation.md#founder-timed-digital-deadline-lag) |
+
+The paused recorder checks zero duty on all seven outputs. Timed output
+traces belong to a separate qualified bench run under the existing
+[power and boot](#1-power-and-boot) and [peripheral checks](#4-peripheral-checks).
+Record the firmware-observed lag with the electrical trace so both can
+be compared against the run's limits.
+
 ## Historical engineering record
 
 ### Founder PCB first start - 2026-11-12
