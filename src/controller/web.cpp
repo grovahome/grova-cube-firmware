@@ -16,16 +16,19 @@ static WebServer server(80);
 using founderApp::HistoryRoute;
 
 template<class Build>
-static founderApp::HttpResponseSample sendTimedJson(Build build) {
+static founderApp::HttpResponseSample sendTimedJson(Build build, const char* unavailableBody = nullptr) {
   String output;
   const uint32_t buildStart = esp_timer_get_time();
   const unsigned status = build(output);
   const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
+  const bool sendUnavailableBody = status == 503 && unavailableBody;
+  const uint32_t bytes = sendUnavailableBody ? strlen(unavailableBody) : output.length();
   server.sendHeader("Cache-Control", "no-store");
   const uint32_t sendStart = esp_timer_get_time();
-  server.send(status, "application/json", output);
+  if (sendUnavailableBody) server.send_P(status, "application/json", unavailableBody);
+  else server.send(status, "application/json", output);
   const uint32_t sendUs = uint32_t(esp_timer_get_time()) - sendStart;
-  return {status, uint32_t(output.length()), buildUs, sendUs};
+  return {status, bytes, buildUs, sendUs};
 }
 
 template<class Build>
@@ -49,8 +52,8 @@ void begin() {
   auto status = []() {
     founderApp::recordStatusHttp(sendTimedJson([](String& output) {
       output = founderApp::status();
-      return 200;
-    }));
+      return output.length() ? 200 : 503;
+    }, founderApp::StatusMemoryError));
   };
   server.on("/api/v1/history", HTTP_GET, []() {
     sendHistory(HistoryRoute::Live, founderHistory::liveJson);

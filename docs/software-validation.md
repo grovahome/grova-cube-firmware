@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder root status memory failure
+
+Both host suites and the HTTP route checks passed. The Founder HTTP
+fixture rejected the first buffered root write on `/api/v1/status` and
+a later buffered write on `/api/status`. Both returned HTTP 503 and the
+complete `STATUS_MEMORY` JSON. After each injection, the next request
+returned valid status and recorded the error response's code and body size
+in HTTP timing. The MQTT fixture skipped a failed status snapshot,
+published virtual signals independently and resumed status at the next
+interval. The status reservation fixture still verified byte-identical
+output and fallback after a denied reserve.
+
+The `grova_founder_s3` build for `founder-dev.20261202.93` and offline
+application verification passed. The tests inject application write failures
+in the host adapter. Physical heap pressure and failures in separately
+appended status sections remain open. This step used no board test or OTA.
+
 ## Founder status buffer reservation
 
 Both host suites and the HTTP route checks passed. In the status fixture,

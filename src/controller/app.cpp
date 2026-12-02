@@ -602,16 +602,18 @@ String status() {
     f["reason"] = fan_getReasonName(fan);
   }
   founderNetwork::appendConfig(j["mqtt"].to<JsonObject>());
+  if (j.overflowed()) return {};
   String out;
   constexpr size_t ReservationStep = 1024;
   constexpr size_t MaxReservation = 32 * ReservationStep;
   static size_t reserveHint = 0;
-  if (reserveHint && out.reserve(reserveHint)) {
+  if (reserveHint) out.reserve(reserveHint);
+  {
     StatusJsonWriter writer(out);
-    serializeJson(j, writer);
-    if (!writer.flush()) serializeJson(j, out);
-  } else {
-    serializeJson(j, out);
+    const size_t written = serializeJson(j, writer);
+    if (!writer.flush() || out.length() != written || written < 2 || out[written - 1] != '}') {
+      return {};
+    }
   }
   out.remove(out.length() - 1);
   out += ',';

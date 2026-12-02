@@ -136,7 +136,7 @@ void loop() {
     lastTelemetry = millis();
     {
       const String payload = founderApp::status();
-      mqtt.publish((base + "/telemetry").c_str(), payload.c_str(), false);
+      if (payload.length()) mqtt.publish((base + "/telemetry").c_str(), payload.c_str(), false);
     }
     String virtualSignals;
     if (mqtt.connected() && founderVirtualSensors::telemetry(virtualSignals)) {

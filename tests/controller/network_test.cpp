@@ -10,6 +10,7 @@
 static uint32_t uptime = 0;
 static bool wifiConnected = true;
 static bool snapshotReady = true;
+static bool statusReady = true;
 unsigned long millis() { return uptime; }
 bool wifiOTA_isConnected() { return wifiConnected; }
 bool wifiOTA_requiresSetup() { return false; }
@@ -17,7 +18,7 @@ bool wifiOTA_isTesting() { return false; }
 
 namespace founderApp {
 const char* deviceId() { return "grova-core-test"; }
-String status() { return R"({"status":"ok"})"; }
+String status() { return statusReady ? R"({"status":"ok"})" : ""; }
 bool command(const String&, String&, bool) { return false; }
 }
 
@@ -126,5 +127,14 @@ int main(int argc, char** argv) {
   founderNetwork::loop();
   assert(founderNetwork::connected());
   assert(status()["last_connect_ms"] == 25 && status()["max_connect_ms"] == 125);
+  const auto afterReconnect = packets.size();
+  statusReady = false;
+  uptime += 10000;
+  founderNetwork::loop();
+  assert(packets.size() == afterReconnect + 1 && packets.back().topic == packets[2].topic);
+  statusReady = true;
+  uptime += 10000;
+  founderNetwork::loop();
+  assert(packets.size() == afterReconnect + 3 && packets[afterReconnect + 1].topic == packets[1].topic);
   std::cout << "Founder MQTT: controller topic, cadence, non-retained snapshot and reconnect passed\n";
 }

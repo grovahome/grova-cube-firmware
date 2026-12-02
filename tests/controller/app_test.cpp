@@ -519,6 +519,23 @@ static void checkHistoryHttpTiming() {
   assert(testWeb::started);
   auto& server = *testWeb::started;
   checkStatusHttpTiming(server);
+  for (const auto* path : {"/api/v1/status", "/api/status"}) {
+    // Exercise the first buffered write and a failure after two complete chunks.
+    testString::appendLimit = !strcmp(path, "/api/v1/status") ? 0 : 128;
+    server.request(path, HTTP_GET);
+    testString::appendLimit = testString::NoLimit;
+    assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    const auto errorBytes = server.body.length();
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    const auto timing = recovered["status_http_timing"];
+    assert(timing["last_status"] == 503 && timing["last_bytes"] == errorBytes);
+    assert(timing["max_bytes"].as<unsigned>() > errorBytes);
+    assert(recovered["cube_id"].is<const char*>());
+  }
+  std::cout << "Status root write failure: 503 on both aliases, valid recovery and error timing\n";
   JsonDocument report;
   server.request("/api/v1/status", HTTP_GET);
   assert(server.code == 200 && !deserializeJson(report, server.body));

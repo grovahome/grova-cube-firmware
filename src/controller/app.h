@@ -19,6 +19,8 @@ struct HttpResponseSample {
 };
 void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response);
 void recordStatusHttp(const HttpResponseSample& response);
+constexpr char StatusMemoryError[] = R"({"error":"STATUS_MEMORY"})";
+// An empty result indicates failure to construct the root status object.
 String status();
 bool signalsStatus(String& output);
 bool command(const String& body, String& response, bool remote = false);
