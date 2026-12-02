@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report the last ArduinoOTA transfer error in the Founder status API.
+
 - Verify the expected OTA slot and application boot acceptance in the read-only Founder update check.
 
 - Bound the diagnostics download to 4 KiB and omit malformed or unrecognized status values.

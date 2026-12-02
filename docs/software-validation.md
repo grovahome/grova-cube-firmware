@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder OTA transfer error status
+
+The Founder Wi-Fi host fixture invoked all five ArduinoOTA error callbacks.
+Authentication and begin errors before start reported their codes without
+changing operation. Connection, receive and end errors after start left
+Pause, output inhibition, forced fan stop and saved settings intact. The
+last error was replaced by the next error and cleared at initialization.
+The status host fixture verified field omission before a failure and the
+reported code after a failure.
+
+The Founder and shared host suites and the `grova_founder_s3` build
+passed (124,608 bytes of RAM and 1,385,661 bytes of flash). No OTA was
+performed. Both boards remain on .87. Deliberate
+transfer interruption and rollback still need physical acceptance.
+
 ## Founder OTA slot and acceptance check
 
 Fourteen OTA checker tests passed on Python 3.11 and 3.14. They verify

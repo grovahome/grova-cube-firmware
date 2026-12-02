@@ -31,6 +31,7 @@ static bool wasConnected = false, scanned = false, apAttempted = false;
 static uint32_t apAttemptAt = 0;
 #if defined(GROVA_FOUNDER_APP)
 static constexpr unsigned SetupKeyLength = 8;
+static const char* lastOtaError = nullptr;
 #else
 static constexpr unsigned SetupKeyLength = 12;
 #endif
@@ -105,6 +106,7 @@ void wifiOTA_begin() {
   char suffix[13];
   grovaMacSuffix(ESP.getEfuseMac(), suffix);
   snprintf(setupName, sizeof(setupName), "GROVA-%s", suffix);
+  lastOtaError = nullptr;
 #else
   snprintf(setupName, sizeof(setupName), "GROVA-%06lX", static_cast<unsigned long>(ESP.getEfuseMac() & 0xffffff));
 #endif
@@ -167,6 +169,16 @@ void wifiOTA_loop() {
     if (!otaReady && !needsSetup) {
 #if defined(GROVA_FOUNDER_APP)
       ArduinoOTA.setHostname(setupName);
+      ArduinoOTA.onError([](ota_error_t reason) {
+        switch (reason) {
+          case OTA_AUTH_ERROR: lastOtaError = "AUTH"; break;
+          case OTA_BEGIN_ERROR: lastOtaError = "BEGIN"; break;
+          case OTA_CONNECT_ERROR: lastOtaError = "CONNECT"; break;
+          case OTA_RECEIVE_ERROR: lastOtaError = "RECEIVE"; break;
+          case OTA_END_ERROR: lastOtaError = "END"; break;
+          default: lastOtaError = "UNKNOWN"; break;
+        }
+      });
 #else
       ArduinoOTA.setHostname(OTA_HOSTNAME);
 #endif
@@ -196,6 +208,9 @@ void wifiOTA_loop() {
   wasConnected = online;
 }
 
+#if defined(GROVA_FOUNDER_APP)
+const char* wifiOTA_lastError() { return lastOtaError; }
+#endif
 bool wifiOTA_otaReady() { return otaReady && !needsSetup && !trial && wifiOTA_isConnected(); }
 bool wifiOTA_isConnected() { return WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(WiFi.localIP()) != 0; }
 int wifiOTA_signalStrengthDbm() {

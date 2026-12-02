@@ -595,6 +595,12 @@ describes boot metadata. When Founder handles a pending image, the separate
 omit that field. Acceptance failures retain Pause and the driver inhibit
 and report the `OTA_BOOT` software warning.
 
+`ota_last_error` reports the most recent ArduinoOTA error for this boot.
+Values are `AUTH`, `BEGIN`, `CONNECT`, `RECEIVE`, `END` and `UNKNOWN`.
+The field is absent before the first error. If OTA had already started,
+Pause and the output inhibit remain in effect after an error. The error
+record leaves transport readiness and boot acceptance fields independent.
+
 The `uptime_s` field uses the monotonic 64-bit timer and continues past the
 32-bit millisecond rollover. It resets after reboot.
 

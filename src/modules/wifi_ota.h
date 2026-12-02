@@ -8,6 +8,8 @@ bool wifiOTA_isConnected();
 int wifiOTA_signalStrengthDbm();
 // Coordinator has initialized OTA and is servicing it on a validated WLAN.
 bool wifiOTA_otaReady();
+// Founder only. Last ArduinoOTA error this boot, or nullptr before an error.
+const char* wifiOTA_lastError();
 const char* wifiOTA_getIP();
 bool wifiOTA_setupActive();
 unsigned wifiOTA_setupCloseDelayMs();

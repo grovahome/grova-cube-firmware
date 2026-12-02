@@ -399,6 +399,7 @@ String status() {
   const int wifiSignal = wifiConnected ? wifiOTA_signalStrengthDbm() : 0;
   if (wifiSignal < 0) j["wifi_rssi_dbm"] = wifiSignal;
   j["ota_ready"] = wifiOTA_otaReady();
+  if (const char* error = wifiOTA_lastError()) j["ota_last_error"] = error;
   j["ip"] = wifiOTA_getIP();
   j["mqtt_connected"] = founderNetwork::connected();
   j["time_synced"] = isTimeSynced();

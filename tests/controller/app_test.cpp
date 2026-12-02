@@ -68,6 +68,10 @@ bool wifiOTA_isTesting() {
 bool wifiOTA_otaReady() {
   return true;
 }
+static const char* otaLastError = nullptr;
+const char* wifiOTA_lastError() {
+  return otaLastError;
+}
 static bool stationConnected = true;
 bool wifiOTA_isConnected() {
   return stationConnected;
@@ -3264,6 +3268,10 @@ int main(int argc, char** argv) {
       assert(!f["enabled"].as<bool>());
     }
     if (!strcmp(argv[1], "--blank")) {
+      assert(j["ota_last_error"].isUnbound());
+      otaLastError = "RECEIVE";
+      assert(statusJson()["ota_last_error"] == "RECEIVE");
+      otaLastError = nullptr;
       assert(j["firmware_elf_sha256"] == fakeElfSha256);
       appDescription = nullptr;
       assert(statusJson()["firmware_elf_sha256"].isUnbound());
