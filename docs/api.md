@@ -916,6 +916,10 @@ setup-network rejection for the virtual-sensor download occurs before
 measurement. HTTP 503 replies count the complete fallback body.
 The soak recorder retains these per-route measurements and reports
 peaks and observed response and unavailable count deltas.
+Repeated `--snapshot-route` options exercise those downloads in a bench
+workload. Snapshot and history probes share one additional GET per
+sample interval. The recording retains status, size and errors without
+storing the downloaded documents.
 
 `status_http_timing` uses the same fields for the shared
 `GET /api/v1/status` and `GET /api/status` handler. Each reply includes

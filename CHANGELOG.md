@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Rotate Founder snapshot downloads with history reads during optional paused-bench workloads.
+
 - Preserve Founder timed digital deadline lag in bench reports and support an offline acceptance limit.
 
 - Validate raw UTF-8 in both Founder profile request readers.

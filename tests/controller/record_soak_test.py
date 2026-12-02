@@ -93,6 +93,42 @@ class RecordSoakTest(unittest.TestCase):
             "requests": 3, "errors": 0,
         })
 
+    def test_snapshot_workload_shares_cadence_and_records_only_size_and_status(self):
+        paths = ["/api/v1/history", "/api/v1/events", "/api/v1/signals", "/api/v1/configuration",
+                 "/api/v1/virtual-sensors/configuration"]
+        options = ("--history-route", "live", "--snapshot-route", "events", "--snapshot-route", "signals",
+                   "--snapshot-route", "equipment_configuration", "--snapshot-route",
+                   "virtual_sensor_configuration", "--snapshot-route", "events")
+        responses = []
+        for index, elapsed in enumerate((0, 5, 10, 15, 20, 22)):
+            responses.append(status_response({**PAUSED_STATUS, "uptime_s": 100 + elapsed,
+                                              "minimum_free_heap": 500}))
+            if elapsed < 22:
+                responses.append(HTTPError("http://grova.test" + paths[index], 503, "Unavailable", {}, None)
+                                 if index == 3 else mock_response(b'{"private":"fixture"}'))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "snapshot-workload.jsonl"
+            result, requests, rows = self.record_responses(path, responses, 22, 5, options)
+            report = record_soak.summarize(path)
+            self.assertNotIn('"private"', path.read_text(encoding="utf-8"))
+            args = ["record_soak.py", "--report", str(path), "--min-heap-low-water-bytes", "500"]
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()):
+                self.assertEqual(record_soak.main(), 1)
+
+        self.assertEqual(result, 1)
+        urls = [request.args[0].removeprefix("http://grova.test") for request in requests]
+        self.assertEqual(urls[::2], ["/api/v1/status"] * 6)
+        self.assertEqual(urls[1::2], paths)
+        snapshots = [row for row in rows if row["type"] == "snapshot_request"]
+        self.assertEqual([row["elapsed_s"] for row in snapshots], [5, 10, 15, 20])
+        self.assertEqual([row["status"] for row in snapshots], [200, 200, 503, 200])
+        self.assertEqual([row.get("bytes") for row in snapshots], [21, 21, None, 21])
+        self.assertEqual(report["snapshot_workload"], {
+            "routes": list(record_soak.SNAPSHOT_ROUTES), "requests": 4, "errors": 1,
+        })
+        self.assertEqual(report["history_workload"]["requests"], 1)
+        self.assertTrue(report["status_checks_passed"])
+
     def test_history_workload_records_errors_and_aborts_on_state_change(self):
         with tempfile.TemporaryDirectory() as directory:
             for change, reason in (({"equipment_revision": 1}, "equipment_revision_changed"),
@@ -112,14 +148,14 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(rows[-1]["reason"], reason)
                     self.assertEqual(record_soak.summarize(path)["history_workload"]["errors"], 1)
 
-    def test_history_probe_bounds_body_and_rejects_short_read(self):
+    def test_read_probe_bounds_body_and_rejects_short_read(self):
         for body, headers, error in ((b"1234", {}, "body_limit"),
                                      (b"12", {"Content-Length": "3"}, "body_length")):
-            with self.subTest(error=error), patch.object(record_soak, "HISTORY_MAX_BODY", 3):
+            with self.subTest(error=error), patch.object(record_soak, "WORKLOAD_MAX_BODY", 3):
                 response = io.BytesIO(body)
                 response.status = 200
                 response.headers = headers
-                self.assertEqual(record_soak.probe_history(lambda *args, **kwargs: response, "unused"),
+                self.assertEqual(record_soak.probe_workload(lambda *args, **kwargs: response, "unused"),
                                  {"status": 200, "error": error})
 
     def test_status_body_limits_and_short_read_abort_before_the_first_sample(self):
@@ -152,6 +188,7 @@ class RecordSoakTest(unittest.TestCase):
                     "--output", str(path), "--duration", "10"]
             for options, message in (
                 (["--interval", "4", "--history-route", "live"], "at least 5 seconds"),
+                (["--interval", "4", "--snapshot-route", "events"], "at least 5 seconds"),
                 (["--interval", "5", "--history-route", "summary"], "requires --history-series"),
             ):
                 with (self.subTest(options=options), patch.object(sys, "argv", [*base, *options]),

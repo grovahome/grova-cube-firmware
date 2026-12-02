@@ -15,7 +15,13 @@ from urllib.request import HTTPRedirectHandler, build_opener
 
 HISTORY_ROUTES = ("live", "daily", "weekly", "monthly", "summary")
 PREVIEW_ROUTES = ("automation_saved", "automation_draft", "profile_bindings", "profile_import")
-SNAPSHOT_ROUTES = ("events", "signals", "equipment_configuration", "virtual_sensor_configuration")
+SNAPSHOT_PATHS = {
+    "events": "/api/v1/events",
+    "signals": "/api/v1/signals",
+    "equipment_configuration": "/api/v1/configuration",
+    "virtual_sensor_configuration": "/api/v1/virtual-sensors/configuration",
+}
+SNAPSHOT_ROUTES = tuple(SNAPSHOT_PATHS)
 TIMING_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
 HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *TIMING_PEAK_FIELDS)
 HTTP_COUNT_FIELDS = ("response_count", "unavailable_count")
@@ -26,8 +32,8 @@ MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_s
 CUTOFF_TIMING_FIELDS = ("deadline_count", "last_lag_us", "max_lag_us")
 UINT32_MAX = (1 << 32) - 1
 HISTORY_PATH = "/api/v1/history"
-HISTORY_MIN_INTERVAL_S = 5
-HISTORY_MAX_BODY = 1024 * 1024
+WORKLOAD_MIN_INTERVAL_S = 5
+WORKLOAD_MAX_BODY = 1024 * 1024
 STATUS_MAX_BODY = 1024 * 1024
 HTTP_BODY_DEADLINE_S = 10
 FOUNDER_AUX_OUTPUT_IDS = frozenset(("OUT12_1", "OUT5_1", "OUT12_2", "0_10V_OUT_1", "0_10V_OUT_2"))
@@ -89,7 +95,7 @@ def read_status(get, url):
     return status
 
 
-def probe_history(get, url):
+def probe_workload(get, url):
     status = None
     started = time.monotonic()
     try:
@@ -97,7 +103,7 @@ def probe_history(get, url):
             status = response.status
             if status != 200:
                 return {"status": status, "error": "http_status"}
-            size = sum(len(chunk) for chunk in bounded_chunks(response, HISTORY_MAX_BODY, started))
+            size = sum(len(chunk) for chunk in bounded_chunks(response, WORKLOAD_MAX_BODY, started))
             return {"status": status, "bytes": size}
     except HTTPError as error:
         error.close()
@@ -211,7 +217,8 @@ def summarize_rows(start, rows):
     counts = Counter()
     last = start
     first_sample = None
-    unhealthy_samples = history_errors = 0
+    unhealthy_samples = 0
+    workload_errors = Counter()
     previous_elapsed = max_sample_gap = None
     first_levels, last_levels, minima = {}, {}, {}
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
@@ -230,8 +237,8 @@ def summarize_rows(start, rows):
         last = row
         kind = row["type"]
         counts[kind] += 1
-        if kind == "history_request":
-            history_errors += "error" in row
+        if kind in ("history_request", "snapshot_request"):
+            workload_errors[kind] += "error" in row
         if kind != "sample":
             continue
 
@@ -336,7 +343,12 @@ def summarize_rows(start, rows):
             "routes": start.get("history_routes", []),
             "series": start.get("history_series"),
             "requests": counts["history_request"],
-            "errors": history_errors,
+            "errors": workload_errors["history_request"],
+        },
+        "snapshot_workload": {
+            "routes": start.get("snapshot_routes", []),
+            "requests": counts["snapshot_request"],
+            "errors": workload_errors["snapshot_request"],
         },
     }
 
@@ -377,6 +389,8 @@ def main():
                         help="Read one history route per interval, rotating through repeated options")
     parser.add_argument("--history-series", nargs=2, metavar=("SOURCE", "SIGNAL"),
                         help="Read one series from selected aggregate and summary routes")
+    parser.add_argument("--snapshot-route", action="append", choices=SNAPSHOT_ROUTES,
+                        help="Rotate this download with other read-only workloads, one request per interval")
     parser.add_argument("--report", type=Path, help="Summarize a JSON Lines file without contacting the board")
     parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
                         help="Require a measured timed digital deadline lag within this limit in an offline report")
@@ -394,7 +408,7 @@ def main():
     if cutoff_limit is not None and (not args.report or cutoff_limit < 0):
         parser.error("Cutoff lag requires --report and a non-negative microsecond limit")
     if args.report:
-        if args.origin or args.version or args.output or args.history_route or args.history_series:
+        if args.origin or args.version or args.output or args.history_route or args.history_series or args.snapshot_route:
             parser.error("--report does not take controller options")
         try:
             report = summarize(args.report)
@@ -414,7 +428,8 @@ def main():
         if floors or cutoff_limit is not None:
             result = int(not report.get("memory_floors_passed", True) or
                          not report.get("cutoff_lag_check", {}).get("passed", True) or
-                         not report["status_checks_passed"] or report["history_workload"]["errors"] > 0)
+                         not report["status_checks_passed"] or report["history_workload"]["errors"] > 0 or
+                         report["snapshot_workload"]["errors"] > 0)
         print(json.dumps(report, indent=2))
         return result
     if not args.origin or not args.version or not args.output:
@@ -426,8 +441,9 @@ def main():
         parser.error("Provide an HTTP origin and a positive interval no longer than the duration")
 
     history_routes = list(dict.fromkeys(args.history_route or []))
-    if history_routes and args.interval < HISTORY_MIN_INTERVAL_S:
-        parser.error(f"History workloads require an interval of at least {HISTORY_MIN_INTERVAL_S} seconds")
+    snapshot_routes = list(dict.fromkeys(args.snapshot_route or []))
+    if (history_routes or snapshot_routes) and args.interval < WORKLOAD_MIN_INTERVAL_S:
+        parser.error(f"Read-only workloads require an interval of at least {WORKLOAD_MIN_INTERVAL_S} seconds")
     if "summary" in history_routes and not args.history_series:
         parser.error("The summary workload requires --history-series SOURCE SIGNAL")
     if args.history_series and not any(route != "live" for route in history_routes):
@@ -438,13 +454,14 @@ def main():
         series_query = "?" + urlencode({"source": source, "signal": signal})
     base_url = args.origin.rstrip("/")
     url = base_url + "/api/v1/status"
-    history_urls = {
-        route: base_url + HISTORY_PATH + (f"/{route}{series_query}" if route != "live" else "")
+    workload = [
+        ("history_request", route, HISTORY_PATH + (f"/{route}{series_query}" if route != "live" else ""))
         for route in history_routes
-    }
+    ]
+    workload.extend(("snapshot_request", route, SNAPSHOT_PATHS[route]) for route in snapshot_routes)
     get = build_opener(NoRedirect()).open
-    next_history_at = 0
-    history_index = 0
+    next_workload_at = 0
+    workload_index = 0
     started = time.monotonic()
     expected_identity = None
     expected_equipment_revision = None
@@ -460,7 +477,7 @@ def main():
             output.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), **fields}) + "\n")
 
         record(type="start", firmware=args.version, duration_s=args.duration, interval_s=args.interval,
-               history_routes=history_routes, history_series=args.history_series)
+               history_routes=history_routes, history_series=args.history_series, snapshot_routes=snapshot_routes)
         while True:
             elapsed = time.monotonic() - started
             try:
@@ -546,16 +563,15 @@ def main():
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="initial_status_unavailable")
                     return 2
             else:
-                history_elapsed = time.monotonic() - started
-                if (history_routes and status["healthy"] is True and not restarts_or_stalls and
-                        next_history_at <= history_elapsed < args.duration):
-                    route = history_routes[history_index % len(history_routes)]
-                    history_index += 1
-                    next_history_at = history_elapsed + args.interval
-                    outcome = probe_history(get, history_urls[route])
+                workload_elapsed = time.monotonic() - started
+                if (workload and status["healthy"] is True and not restarts_or_stalls and
+                        next_workload_at <= workload_elapsed < args.duration):
+                    kind, route, path = workload[workload_index % len(workload)]
+                    workload_index += 1
+                    next_workload_at = workload_elapsed + args.interval
+                    outcome = probe_workload(get, base_url + path)
                     failures += int("error" in outcome)
-                    record(type="history_request", elapsed_s=round(history_elapsed, 2), route=route,
-                           **outcome)
+                    record(type=kind, elapsed_s=round(workload_elapsed, 2), route=route, **outcome)
 
             elapsed_now = time.monotonic() - started
             if elapsed >= args.duration:

@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder snapshot download bench workload
+
+The simulated paused recorder rotates live history and the four
+snapshot downloads at one additional read per interval. It records
+the response status, byte count or error, keeps the final status
+sample and omits all download contents. The offline report separates
+snapshot workload errors from history and status. All 28 recorder
+tests passed.
+
 ## Founder cutoff lag in soak reports
 
 Simulated samples preserve cutoff counts and measured lag values.
