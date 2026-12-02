@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **CORE-006 (P0)** decoded command names and IDs are validated before dispatch or duplicate tracking.
-- The Founder host suite passed. See [validation](software-validation.md#founder-decoded-command-identity-validation).
+- **NET-003 / TEST-001** the timed-run ledger passes the Berlin spring catch-up boundary and rejects replay in the repeated autumn hour.
+- Founder and legacy host suites, all ten browser suites, the recorder and route checks, and offline Founder image and package verification passed. See [validation](software-validation.md#founder-timed-runs-at-berlin-daylight-saving-transitions).
 - Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.133`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · NET-003 / TEST-001** exercise the timed run ledger across the skipped and repeated Berlin schedule hour, including the catch-up boundary.
+- **Next · PERF-002 (P0)** measure automation and profile preview response construction and send time with separate per-route peaks.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

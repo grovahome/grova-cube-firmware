@@ -43,6 +43,7 @@ void wifiWeb_page(WebServer&) {}
 static bool setup = false, testing = false, clockReady = true;
 static unsigned long nowMs = 1000;
 static unsigned minuteOfDay = 8 * 60;
+static int simulatedDateKey = 2026001;
 int getHour() {
   return minuteOfDay / 60;
 }
@@ -50,7 +51,7 @@ int getMinute() {
   return minuteOfDay % 60;
 }
 int getDateKey() {
-  return 2026001;
+  return simulatedDateKey;
 }
 unsigned long millis() {
   return nowMs;
@@ -3677,6 +3678,63 @@ int main(int argc, char** argv) {
     }
     const char* config =
         R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Licht","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100},{"start_minute":600,"end_minute":660,"percent":100}]}},{"id":"dev2","profile":"pump","name":"Wasser","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"plan":{"enabled":true,"slots":[{"start_minute":480,"runtime_ms":500},{"start_minute":481,"runtime_ms":500},{"start_minute":482,"runtime_ms":500}]}}]})";
+    if (!strncmp(mode, "--plan-dst-", 11)) {
+      const bool gap = strcmp(mode, "--plan-dst-fold") != 0;
+      const bool catchUp = !strcmp(mode, "--plan-dst-catchup");
+      // Berlin starts at 01:59 in spring and at the first 02:29 in autumn.
+      simulatedDateKey = gap ? 2026087 : 2026297;
+      minuteOfDay = gap ? 119 : 149;
+      testEpoch = gap ? 1774745940 : 1792888140;
+      JsonDocument request;
+      assert(!deserializeJson(request, config));
+      auto plan = request["equipment"][1]["plan"];
+      plan["catch_up_minutes"] = catchUp ? 30 : gap ? 29 : 0;
+      auto slots = plan["slots"].to<JsonArray>();
+      auto slot = slots.add<JsonObject>();
+      slot["start_minute"] = 150;
+      slot["runtime_ms"] = 500;
+      String body;
+      serializeJson(request, body);
+      assert(run(body.c_str()) && !restMode_isEnabled());
+      const auto pumpPin = founder::OUTPUTS[1].pin;
+      nowMs = 600000;
+      founderApp::loop();
+      assert(gpio[pumpPin] == LOW);
+      assert(statusJson()["equipment"][1]["last_run"]["state"] == "NONE");
+
+      nowMs += 60000;
+      testEpoch += 60;
+      minuteOfDay = gap ? 180 : 150;
+      founderApp::loop();
+      const bool started = !gap || catchUp;
+      assert(gpio[pumpPin] == (started ? HIGH : LOW));
+      const auto occurrence = statusJson();
+      assert(occurrence["equipment"][1]["last_run"]["scheduled_minute"] == 150);
+      assert(occurrence["equipment"][1]["last_run"]["state"] == (started ? "STARTED" : "SKIPPED"));
+      if (started) {
+        nowMs += 500;
+        testTimer::fire();
+        founderApp::loop();
+        assert(gpio[pumpPin] == LOW);
+        assert(statusJson()["equipment"][1]["last_run"]["state"] == "COMPLETED");
+      }
+
+      const auto consumed = testNvs::data.at("founder-devices/plan-ledger");
+      if (!gap) {
+        nowMs += 1800000;
+        testEpoch = 1792890000;  // 02:00 after the clock goes back.
+        minuteOfDay = 120;
+        founderApp::loop();
+        assert(gpio[pumpPin] == LOW);
+        nowMs += 1800000;
+        testEpoch = 1792891800;  // The second 02:30.
+        minuteOfDay = 150;
+      }
+      founderApp::loop();
+      assert(gpio[pumpPin] == LOW && testNvs::data.at("founder-devices/plan-ledger") == consumed);
+      std::cout << "Berlin DST ledger passed: " << mode << "\n";
+      return 0;
+    }
     if (!strcmp(argv[1], "--plan-interlocks")) {
       constexpr unsigned pumpChannel = 1;
       const auto pumpPin = founder::OUTPUTS[pumpChannel].pin;

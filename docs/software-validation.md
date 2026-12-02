@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder timed runs at Berlin daylight-saving transitions
+
+The host fixture supplies the Berlin schedule times around the skipped
+and repeated hour. The 02:30 spring occurrence is recorded as skipped
+with a 29-minute catch-up limit and runs at 03:00 with a 30-minute limit.
+The first autumn 02:30 occurrence completes its monotonic 500 ms pulse.
+The second 02:30 leaves the output off and the durable ledger unchanged.
+The Founder and legacy host suites, ten browser suites, recorder and
+route checks, Founder application image and offline first-flash package
+verification passed at this software checkpoint.
+
 ## Founder decoded command identity validation
 
 The command fixture rejects embedded zero bytes in decoded names and
