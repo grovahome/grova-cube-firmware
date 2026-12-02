@@ -3697,6 +3697,26 @@ int main(int argc, char** argv) {
   assert(calendar["start_epoch_s"] == yesterday && calendar["end_epoch_s"] == today);
   assert(calendar["samples_expected"] == (today - yesterday) / 30);
   assert(calendar["samples_valid"] == (today - yesterday) / 60 && calendar["mean"] == 0);
+  assert(calendar["previous_day"]["samples_valid"] == 0 && calendar["mean_delta"].isNull());
+  --localMidnight.tm_mday;
+  localMidnight.tm_isdst = -1;
+  const auto twoDaysAgo = uint32_t(std::mktime(&localMidnight));
+  assert(calendar["previous_day"]["start_epoch_s"] == twoDaysAgo);
+  assert(calendar["previous_day"]["end_epoch_s"] == yesterday);
+
+  founderHistory::begin();
+  for (uint32_t n = 0; n <= today - twoDaysAgo; n += 60) {
+    nowMs = clockTestStart + n * 1000;
+    testEpoch = twoDaysAgo + n;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, testEpoch < yesterday ? 21 : 23, "calendar-probe");
+    founderHistory::loop();
+  }
+  assert(founderHistory::weeklyJson("calendar-probe", "climate.temperature_c", clockBuckets) == 200);
+  assert(!deserializeJson(clockReport, clockBuckets));
+  const auto comparison = clockReport["calendar_yesterday"];
+  assert(comparison["mean"] == 23 && comparison["previous_day"]["mean"] == 21);
+  assert(comparison["previous_day"]["samples_expected"] == (yesterday - twoDaysAgo) / 30);
+  assert(comparison["mean_delta"] == 2);
   clockReady = false;
   assert(founderHistory::weeklyJson("FAN1", "actuation.percent", clockBuckets) == 200);
   assert(!deserializeJson(clockReport, clockBuckets));

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Compare the two most recent completed local days and show the change in average only when both days have enough usable history.
+
 - Show yesterday's local calendar-day measurement summary with valid-data coverage in the seven-day history view.
 
 - Report whether each aggregate history bucket had consistent controller time for all its captures.

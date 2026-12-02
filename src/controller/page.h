@@ -128,6 +128,7 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <p class="sub" id="dailyHistoryStatus" role="status"></p>
 <p class="sub" id="bucketSummary" role="status"></p>
 <p class="sub" id="calendarYesterday" role="status"></p>
+<p class="sub" id="calendarComparison" role="status"></p>
 <button type="button" id="historyCsv" hidden>Messreihe als CSV herunterladen</button>
 <div style="max-height:24rem;overflow:auto"><table id="dailyHistoryTable" hidden>
 <caption id="dailyHistoryCaption"></caption><thead><tr><th>Zeit</th><th>Mittel</th><th>Min</th><th>Max</th><th>Gültig</th></tr></thead>
@@ -2967,6 +2968,7 @@ async function refreshDailyHistory(){
  const serial=++dailyRequest,status=el('dailyHistoryStatus');
  el('bucketSummary').textContent='';
  el('calendarYesterday').textContent='';
+ el('calendarComparison').textContent='';
  el('historyCsv').hidden=true;
  el('historyCsv').onclick=null;
  status.textContent='Verlauf wird geladen …';
@@ -2988,12 +2990,20 @@ async function refreshDailyHistory(){
   if(serial===dailyRequest){status.textContent='Verlauf nicht verfügbar.';el('dailyHistoryTable').hidden=true;}
  }
 }
+function calendarDayText(label,day,unit){
+ const date=new Date(day.start_epoch_s*1000).toLocaleDateString('de-DE',{timeZone:state?.schedule_timezone||'Europe/Berlin'});
+ let text=label+' ('+date+') · '+day.samples_valid+' von '+day.samples_expected+' gültigen Messpunkten';
+ text+=Number.isFinite(day.mean)?' · Mittel '+measure(day.mean,unit)+' · Min '+measure(day.minimum,unit)
+  +' · Max '+measure(day.maximum,unit):' · Zu wenig Daten für Tageswerte';
+ return text;
+}
 async function loadDailySeries(){
  const serial=++dailyRequest,status=el('dailyHistoryStatus'),table=el('dailyHistoryTable');
  const series=dailyCatalog.find(item=>seriesKey(item)===el('dailySeries').value);
  table.hidden=true;
  el('bucketSummary').textContent='';
  el('calendarYesterday').textContent='';
+ el('calendarComparison').textContent='';
  el('historyCsv').hidden=true;
  el('historyCsv').onclick=null;
  if(!series||!connected)return;
@@ -3023,14 +3033,15 @@ async function loadDailySeries(){
   el('bucketSummary').textContent=bucketSummaryText(data.summary,series.unit);
   if(el('historyTier').value==='weekly'&&data.calendar_yesterday!==undefined){
    const day=data.calendar_yesterday;
-   let text='Gestern · Steuerungsuhr nicht verfügbar';
-   if(day){
-    const date=new Date(day.start_epoch_s*1000).toLocaleDateString('de-DE',{timeZone:state?.schedule_timezone||'Europe/Berlin'});
-    text='Gestern ('+date+') · '+day.samples_valid+' von '+day.samples_expected+' gültigen Messpunkten';
-    text+=Number.isFinite(day.mean)?' · Mittel '+measure(day.mean,series.unit)+' · Min '+measure(day.minimum,series.unit)
-     +' · Max '+measure(day.maximum,series.unit):' · Zu wenig Daten für Tageswerte';
+   el('calendarYesterday').textContent=day?calendarDayText('Gestern',day,series.unit)
+    :'Gestern · Steuerungsuhr nicht verfügbar';
+   if(day?.previous_day){
+    const delta=day.mean_delta;
+    const deltaUnit=series.unit==='%'?'Prozentpunkte':series.unit;
+    el('calendarComparison').textContent=calendarDayText('Vorgestern',day.previous_day,series.unit)
+     +(Number.isFinite(delta)?' · Mittelwertänderung gestern: '+(delta>0?'+':'')+measure(delta,deltaUnit)
+      :' · Vergleich nicht verfügbar');
    }
-   el('calendarYesterday').textContent=text;
   }
   el('dailyHistoryCaption').textContent=seriesLabel(series);
   table.hidden=!data.buckets.length;

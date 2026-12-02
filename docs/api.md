@@ -504,6 +504,12 @@ Only completed buckets fully contained in the day and consistent with the
 current UTC/uptime relation contribute. Statistics are null below 50%
 coverage.
 
+`calendar_yesterday.previous_day` uses the same fields for the local
+calendar day before yesterday. Each day has its own expected count,
+including on the transition to or from daylight saving time.
+`calendar_yesterday.mean_delta` is yesterday's mean minus the previous
+day's mean in the series unit. It is null if either mean is unavailable.
+
 `GET /api/v1/history/monthly` uses the same catalog and per-series contract,
 with up to 720 hourly buckets.
 

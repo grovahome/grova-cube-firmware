@@ -6,7 +6,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[],summaryRequests=[];
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  const namedSource='virtual/000000000000/1';
- let calendarReady=true,calendarSamples=1700;
+ let calendarReady=true,calendarSamples=1700,previousSamples=1500;
  d.virtual_sensors={settings_ok:true,capacity:8,revision:1,items:[{
   id:1,source:namedSource,name:'Nordfenster',temperature_source:'SHT4x@ch0/0x44',
   humidity_source:'SHT4x@ch1/0x44',air_vpd_kpa:1.3,dew_point_c:9.2,absolute_humidity_g_m3:9.1
@@ -35,7 +35,10 @@ const {chromium}=require(args['--playwright']||'playwright');
     return route.fulfill({json:{...sensor,summary,...(weekly?{calendar_yesterday:calendarReady?
       {start_epoch_s:d.epoch_s-86400,samples_valid:calendarSamples,samples_expected:2880,
        minimum:calendarSamples>=1440?20:null,maximum:calendarSamples>=1440?26:null,
-       mean:calendarSamples>=1440?23:null}:null}:{}),buckets:[
+       mean:calendarSamples>=1440?23:null,mean_delta:calendarSamples>=1440&&previousSamples>=1500?2:null,
+       previous_day:{start_epoch_s:d.epoch_s-176400,samples_valid:previousSamples,samples_expected:3000,
+        minimum:previousSamples>=1500?19:null,maximum:previousSamples>=1500?23:null,
+        mean:previousSamples>=1500?21:null}}:null}:{}),buckets:[
      {uptime_ms:0,epoch_s:null,captures:monthly?120:weekly?60:10,valid:monthly?108:weekly?54:9,minimum:21,maximum:23,mean:22},
      {uptime_ms:monthly?3600000:weekly?1800000:300000,epoch_s:null,captures:2,valid:0,minimum:null,maximum:null,mean:null}
     ]}});
@@ -341,12 +344,19 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>el('dailyBuckets').innerText.includes('54 / 60')&&!el('dailyHistoryTable').hidden);
   assert((await page.locator('#bucketSummary').innerText()).includes('Mittel 22 °C'));
   assert.match(await page.locator('#calendarYesterday').innerText(),/Gestern.*1700 von 2880.*Mittel 23 °C/);
+  assert.match(await page.locator('#calendarComparison').innerText(),/Vorgestern.*1500 von 3000.*Mittel 21 °C.*\+2 °C/);
   calendarSamples=500;
   await page.evaluate(()=>loadDailySeries());
   assert.match(await page.locator('#calendarYesterday').innerText(),/500 von 2880.*Zu wenig Daten/);
+  assert.match(await page.locator('#calendarComparison').innerText(),/Vergleich nicht verfügbar/);
+  calendarSamples=1700;
+  previousSamples=400;
+  await page.evaluate(()=>loadDailySeries());
+  assert.match(await page.locator('#calendarComparison').innerText(),/400 von 3000.*Vergleich nicht verfügbar/);
   calendarReady=false;
   await page.evaluate(()=>loadDailySeries());
   assert.match(await page.locator('#calendarYesterday').innerText(),/Steuerungsuhr nicht verfügbar/);
+  assert.equal(await page.locator('#calendarComparison').innerText(),'');
   await page.locator('#historyTier').selectOption('monthly');
   await page.waitForFunction(()=>el('dailyBuckets').innerText.includes('108 / 120')&&!el('dailyHistoryTable').hidden);
   assert((await page.locator('#bucketSummary').innerText()).includes('108 / 10080 benötigt'));

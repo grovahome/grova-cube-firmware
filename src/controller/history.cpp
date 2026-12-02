@@ -152,6 +152,28 @@ static const char* metricUnit(unsigned metric) {
 }
 
 template<unsigned Count, uint32_t Interval>
+static double appendCalendarDay(JsonObject report, const BucketRecorder<Count, Interval>& tier,
+                                const BucketSeries<Count>& selected, uint32_t start, uint32_t end, Stamp now) {
+  const auto stats = tier.summarizeCalendar(selected, start, end, now);
+  const auto expected = (end - start) / (IntervalMs / 1000);
+  report["start_epoch_s"] = start;
+  report["end_epoch_s"] = end;
+  report["samples_expected"] = expected;
+  report["samples_valid"] = stats.valid;
+  report["buckets_used"] = stats.buckets;
+  if (stats.valid && stats.valid * 2 >= expected) {
+    report["minimum"] = stats.minimum;
+    report["maximum"] = stats.maximum;
+    report["mean"] = stats.mean;
+    return stats.mean;
+  }
+  report["minimum"] = nullptr;
+  report["maximum"] = nullptr;
+  report["mean"] = nullptr;
+  return NAN;
+}
+
+template<unsigned Count, uint32_t Interval>
 static void appendYesterday(JsonObject report, const BucketRecorder<Count, Interval>& tier,
                             const BucketSeries<Count>& selected) {
   Stamp now;
@@ -173,21 +195,19 @@ static void appendYesterday(JsonObject report, const BucketRecorder<Count, Inter
   const time_t start = mktime(&midnight);
   if (start <= 0 || start >= end || end > epoch) return;
 
-  const auto stats = tier.summarizeCalendar(selected, uint32_t(start), uint32_t(end), now);
-  const auto expected = uint32_t(end - start) / (IntervalMs / 1000);
-  report["start_epoch_s"] = start;
-  report["end_epoch_s"] = end;
-  report["samples_expected"] = expected;
-  report["samples_valid"] = stats.valid;
-  report["buckets_used"] = stats.buckets;
-  if (stats.valid && stats.valid * 2 >= expected) {
-    report["minimum"] = stats.minimum;
-    report["maximum"] = stats.maximum;
-    report["mean"] = stats.mean;
-  } else {
-    report["minimum"] = nullptr;
-    report["maximum"] = nullptr;
-    report["mean"] = nullptr;
+  const double yesterdayMean = appendCalendarDay(report, tier, selected, start, end, now);
+  --midnight.tm_mday;
+  midnight.tm_isdst = -1;
+  const time_t before = mktime(&midnight);
+  report["mean_delta"] = nullptr;
+  if (before <= 0 || before >= start) {
+    report["previous_day"] = nullptr;
+    return;
+  }
+  const double previousMean = appendCalendarDay(
+      report["previous_day"].to<JsonObject>(), tier, selected, before, start, now);
+  if (isfinite(yesterdayMean) && isfinite(previousMean)) {
+    report["mean_delta"] = yesterdayMean - previousMean;
   }
 }
 

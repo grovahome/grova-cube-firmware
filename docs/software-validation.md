@@ -1,5 +1,18 @@
 # Software validation
 
+## Completed calendar-day comparison
+
+The Founder host suite verified the consecutive local midnight boundaries,
+zero prior-day coverage when only yesterday was retained, and a +2 °C difference
+between measured daily means of 21 °C and 23 °C. The browser history suite
+checked separate coverage for a 24-hour and a 25-hour day and withheld the
+difference when either day lacked sufficient data. All ten mocked browser
+suites passed, as did embedded JavaScript syntax and the HTTP route check.
+
+The `grova_founder_s3` build passed with 124,608 bytes of RAM and 1,396,849
+bytes of flash. The application image passed offline verification. No board
+test or OTA was performed.
+
 ## Previous local calendar-day report
 
 Host fixtures exercised actual 23-, 24- and 25-hour UTC spans for a civil

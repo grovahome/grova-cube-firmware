@@ -119,6 +119,10 @@ crossing midnight are excluded. Mean, minimum and maximum require at least
 half of the expected valid readings. With an unavailable controller clock,
 the rolling history can still be read.
 
+**Vorgestern** shows the preceding completed calendar day with its own
+data coverage. The change in mean is shown only when both days meet the
+minimum coverage. For percentage series, the change is in percentage points.
+
 Each tier stores up to 64 series and reads the same 30-second captures.
 The API indicates whether all captures in a bucket agree on its calendar
 timestamp. Rolling summaries use uptime and retain valid measurements
