@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Include the Founder status response's build-time, send-call and size peaks in paused-bench reports.
+
 - Release the root status document before allocating the equipment and event documents.
 
 - Verify completion of compact virtual-signal JSON and write it directly into the Founder signals response.

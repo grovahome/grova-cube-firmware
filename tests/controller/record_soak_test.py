@@ -215,6 +215,29 @@ class RecordSoakTest(unittest.TestCase):
             summary = record_soak.summarize(path)
         self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 125)
 
+    def test_records_status_http_timings_and_reports_independent_peaks(self):
+        first = {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,
+                 "max_build_us": 90, "max_send_us": 20, "max_bytes": 500}
+        last = {**first, "last_status": 503, "last_send_us": 30, "last_bytes": 25,
+                "max_build_us": 110, "max_send_us": 30}
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100, "status_http_timing": first},
+            {**PAUSED_STATUS, "uptime_s": 101, "status_http_timing": {**first, "max_bytes": False}},
+            {**PAUSED_STATUS, "uptime_s": 102},
+            {**PAUSED_STATUS, "uptime_s": 103, "status_http_timing": last},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "status-timing.jsonl"
+            result, requests, rows = self.record_statuses(path, statuses)
+            summary = record_soak.summarize(path)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(requests, 4)
+        self.assertEqual([row["status_http_timing"] for row in rows if row["type"] == "sample"],
+                         [first, None, None, last])
+        self.assertEqual(summary["status_http_peaks_since_boot"],
+                         {"max_build_us": 110, "max_send_us": 30, "max_bytes": 500})
+
     def test_records_history_routes_and_reports_independent_peaks(self):
         live = {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,
                 "max_build_us": 90, "max_send_us": 20, "max_bytes": 500}

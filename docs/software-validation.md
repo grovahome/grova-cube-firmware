@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder bench status timing recording
+
+All 15 recorder fixtures passed, including missing and malformed status
+timing values, independent peaks and legacy reports. A read-only 15.09 s
+run at five-second intervals collected four healthy samples on
+`founder-dev.20261202.92` with equipment revision 16 and no uptime
+discontinuities. The status peaks observed since boot were 17,852 µs to
+build, 25,983 µs in the send call and 13,883 bytes. The minimum reported
+internal heap low-water mark was 179,120 bytes, the smallest sampled free
+block was 180,212 bytes and the loop stack low-water mark was 2,276 bytes.
+These are reference readings for the installed build and include peaks
+reached before recording began. The run used regular status polling on
+the paused bench board.
+
 ## Founder status document lifetime
 
 The root status document now releases its allocations before equipment and
@@ -1535,6 +1549,9 @@ can still be recorded using the required version label.
 Available MQTT timing samples retain the last connection attempt and the
 maximum since controller boot. The report summarizes that maximum as
 `mqtt_connect_peak_since_boot_ms`.
+The recorder retains `status_http_timing` when available. The report
+summarizes independent build-time, send-call and body-size peaks in
+`status_http_peaks_since_boot`. The status aliases share these counters.
 Each sample also retains available `history_http_timing` rows for `live`,
 `daily`, `weekly`, `monthly` and `summary`, including the last HTTP status
 and the latest and peak counters. The offline report aggregates the largest
