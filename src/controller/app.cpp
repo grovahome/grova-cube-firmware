@@ -673,18 +673,26 @@ bool command(const String& body, String& response, bool remote) {
   }
   CommandJsonInput input{data, data + body.length()};
   JsonDocument j;
-  if (deserializeJson(j, input) || !input.onlyWhitespaceRemains() ||
-      !j.is<JsonObject>() || !j["cmd"].is<const char*>()) {
+  if (deserializeJson(j, input) || !input.onlyWhitespaceRemains() || !j.is<JsonObject>()) {
     return result(response, false, "Invalid command JSON");
   }
-  const char* cmd = j["cmd"];
+  const auto commandName = j["cmd"].as<JsonString>();
+  const char* cmd = commandName.c_str();
+  if (!cmd || strlen(cmd) != commandName.size()) {
+    return result(response, false, "Invalid command JSON");
+  }
   if (j["expires_at_s"].isNull() == false && !j["expires_at_s"].is<uint32_t>()) {
     return result(response, false, "Invalid deadline");
   }
   const uint32_t expiry = j["expires_at_s"] | 0UL;
+  const JsonVariantConst idField = j["cmd_id"];
+  const auto commandId = idField.as<JsonString>();
+  const char* request = idField.isNull() ? "" : commandId.c_str();
+  if (!request || commandId.size() > CommandIdMaxBytes || strlen(request) != commandId.size()) {
+    return result(response, false, "Invalid command identity");
+  }
   const uint32_t commandEpoch = expiry ? founderClock::epoch() : 0;
-  const char* request = j["cmd_id"] | "";
-  if (strlen(request) > 47 || (remote && (!*request || !expiry)) ||
+  if ((remote && (!*request || !expiry)) ||
       !commandDeadlineAllows(expiry, commandEpoch != 0, commandEpoch)) {
     return result(response, false, "Missing or expired command deadline / identity");
   }

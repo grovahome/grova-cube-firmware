@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Validate decoded Founder command names and IDs before dispatch or acknowledgment.
+
 - Retain Founder HTTP control timing and acknowledgment fallback deltas in the bench recorder.
 
 - Report Founder HTTP control processing time, send time and acknowledgment fallback counts.

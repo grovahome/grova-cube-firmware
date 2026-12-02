@@ -310,7 +310,7 @@ The command callback accepts up to 4096 bytes. Payloads with embedded zero
 bytes or an unsuccessful full copy are dropped before command parsing.
 Named virtual signals also have a compact snapshot topic documented in the
 [Founder API reference](api.md#founder-mqtt-virtual-climate-signals).
-Remote commands require `cmd_id` (max 47 chars), nonzero `expires_at_s` and a
+Remote commands require `cmd_id` (max 47 bytes), nonzero `expires_at_s` and a
 usable clock; expired or repeated IDs are rejected. Deduplication is bounded to
 16 RAM entries and does not promise durable exactly-once execution.
 A remote timed start may expire at most 60 seconds after the clock sample

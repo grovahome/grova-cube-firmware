@@ -24,6 +24,7 @@ constexpr char StatusMemoryError[] = R"({"error":"STATUS_MEMORY"})";
 // An empty result indicates failure to construct the status snapshot.
 String status();
 bool signalsStatus(String& output);
+constexpr size_t CommandIdMaxBytes = 47;
 bool command(const String& body, String& response, bool remote = false);
 const char* deviceId();
 bool setRest(bool enabled);

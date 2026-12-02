@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder decoded command identity validation
+
+The command fixture rejects embedded zero bytes in decoded names and
+IDs, a non-string ID and an ID beyond 47 bytes. Rejected requests leave
+settings and NVS unchanged. A valid ID still works once and is then
+rejected as a duplicate. The MQTT fixture also omits an invalid ID from
+the acknowledgment. The Founder host suite passed.
+
 ## Founder HTTP control timing in soak reports
 
 The simulated recorder retains dispatch timings and fixed acknowledgment

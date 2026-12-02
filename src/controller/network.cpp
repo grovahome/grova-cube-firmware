@@ -76,7 +76,9 @@ void begin() {
     }
     if (!deserializeJson(request, body) && request["cmd_id"].is<const char*>()) {
       const auto id = request["cmd_id"].as<JsonString>();
-      if (id.size() <= 47) answer["cmd_id"] = id;
+      if (id.size() <= founderApp::CommandIdMaxBytes && strlen(id.c_str()) == id.size()) {
+        answer["cmd_id"] = id;
+      }
     }
     String payload, topic = base;
     if (topic.length() != base.length() || !topic.concat("/ack") ||

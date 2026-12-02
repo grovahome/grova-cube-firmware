@@ -34,6 +34,8 @@ commands and 400 for rejected application requests. The controller rejects
 control on the setup interface with 403 and non-JSON content with 415.
 The command parser accepts one JSON object followed by optional JSON
 whitespace.
+The decoded command name and any command ID must be strings without
+embedded zero bytes. An ID may use up to 47 bytes.
 If detail construction fails, the response preserves its original
 HTTP status and `ok` value using a fixed JSON acknowledgment.
 After the first dispatched command, `control_http_timing` reports

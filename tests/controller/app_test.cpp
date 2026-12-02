@@ -4328,6 +4328,12 @@ int main(int argc, char** argv) {
   String withZero(targetCommand), response;
   assert(withZero.concat('\0'));
   assert(!founderApp::command(withZero, response));
+  for (const auto* invalid : {
+      R"({"cmd":"set_targets\u0000suffix","temperature_c":30,"humidity_pct":60})",
+      R"({"cmd":"set_targets","cmd_id":4,"temperature_c":30,"humidity_pct":60})",
+      R"({"cmd":"set_targets","cmd_id":"founder-id\u0000suffix","temperature_c":30,"humidity_pct":60})"}) {
+    assert(!run(invalid));
+  }
   assert(getTargetTemp() == previous && testNvs::data == settingsBeforeTrailing);
   testNvs::failWrites = true;
   assert(!run(R"({"cmd":"set_targets","temperature_c":30,"humidity_pct":60})"));
@@ -4338,6 +4344,19 @@ int main(int argc, char** argv) {
   withSpace += " \r\n\t";
   assert(run(withSpace.c_str()));
   assert(getTargetTemp() == 30);
+  constexpr char validIdentity[] =
+      R"({"cmd":"set_targets","cmd_id":"founder-id","temperature_c":30,"humidity_pct":60})";
+  assert(run(validIdentity) && !run(validIdentity));
+  JsonDocument identified;
+  assert(!deserializeJson(identified, targetCommand));
+  const std::string maximumId(founderApp::CommandIdMaxBytes, 'x');
+  identified["cmd_id"] = maximumId + "x";
+  String identifiedBody;
+  serializeJson(identified, identifiedBody);
+  assert(!run(identifiedBody.c_str()));
+  identified["cmd_id"] = maximumId;
+  serializeJson(identified, identifiedBody);
+  assert(run(identifiedBody.c_str()));
   signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 22, "test");
   JsonDocument status;
   String body = founderApp::status();
