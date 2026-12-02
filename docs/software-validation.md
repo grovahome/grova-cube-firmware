@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder device and signal snapshot write failures
+
+The physical device fixture exercises every byte limit below the complete
+populated `devices` section. The app fixture rejects the `devices` write
+on both status aliases and `/api/v1/signals`. Each route returns its
+documented HTTP 503 JSON and recovers on the next request. Fixed-decimal
+output and sensor fields now use stack buffers. The ESP32 formatter keeps
+the Arduino precision used before this change.
+
+Both host suites, the HTTP route checks, the `grova_founder_s3` build for
+`founder-dev.20261202.95` and offline application verification passed.
+Physical memory pressure remains open.
+
 ## Founder outputs status memory failure
 
 The output writer rejects every simulated append limit below the complete

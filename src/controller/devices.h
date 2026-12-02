@@ -40,5 +40,5 @@ using MeasurementVisitor = void (*)(const char*, SignalId, float, bool);
 void forEachSignal(MeasurementVisitor visitor);
 void begin();
 void loop();
-void appendJson(String& json);
+bool appendJson(String& json);
 }  // namespace founderDevices

@@ -3,6 +3,7 @@
 #include "boards/grova_core_s3.h"
 #include "controller/output_policy.h"
 #include "controller/timed_digital.h"
+#include "modules/json_append.h"
 namespace founderOutputs {
 static Policy policy;
 static const int pins[] = {founder::OUTPUTS[0].pin, founder::OUTPUTS[1].pin,
@@ -180,25 +181,33 @@ float applied(unsigned channel) {
 unsigned remainingMs(unsigned channel) {
   return channel < 3 ? founderDigital::remainingMs(channel) : 0;
 }
-bool appendJson(String& j) {
-  if (!j.concat("\"outputs\":[")) return false;
+bool appendJson(String& output) {
+  JsonAppender j(output);
+  j += "\"outputs\":[";
   for (int i = 0; i < 5; ++i) {
+    if (!j.ok()) return false;
     const bool isSwitch = i < 3;
     const bool assigned = owners[i] >= 0;
-    const String percent(applied(i), 2);
-    const String voltage = isSwitch ? String("null") : String(values[i] / 10.0f, 2);
-    if ((i && !j.concat(',')) ||
-        !j.concat("{\"id\":\"") || !j.concat(names[i]) ||
-        !j.concat("\",\"kind\":\"") || !j.concat(isSwitch ? "switch" : "0_10v") ||
-        !j.concat("\",\"percent\":") || !percent.length() || !j.concat(percent) ||
-        !j.concat(" ,\"voltage_setpoint\":") || !voltage.length() || !j.concat(voltage) ||
-        !j.concat(" ,\"assigned\":") || !j.concat(assigned ? "true" : "false") ||
-        !j.concat(" ,\"device_slot\":") || !(assigned ? j.concat(int(owners[i])) : j.concat("null")) ||
-        !j.concat(" ,\"ready\":") || !j.concat(policy.ready ? "true" : "false") ||
-        !j.concat('}')) {
-      return false;
-    }
+    if (i) j += ',';
+    j += "{\"id\":\"";
+    j += names[i];
+    j += "\",\"kind\":\"";
+    j += isSwitch ? "switch" : "0_10v";
+    j += "\",\"percent\":";
+    j.fixed<2>(applied(i));
+    j += " ,\"voltage_setpoint\":";
+    if (isSwitch) j += "null";
+    else j.fixed<2>(values[i] / 10.0f);
+    j += " ,\"assigned\":";
+    j += assigned ? "true" : "false";
+    j += " ,\"device_slot\":";
+    if (assigned) j += owners[i];
+    else j += "null";
+    j += " ,\"ready\":";
+    j += policy.ready ? "true" : "false";
+    j += '}';
   }
-  return j.concat(']');
+  j += ']';
+  return j.ok();
 }
 }  // namespace founderOutputs

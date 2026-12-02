@@ -156,8 +156,8 @@ void forEachSignal(MeasurementVisitor visitor) {
 }
 
 static const char* signalCatalog = "\"devices\":[]";
-void appendJson(String& j) {
-  j += signalCatalog;
+bool appendJson(String& j) {
+  return j.concat(signalCatalog);
 }
 }  // namespace founderDevices
 namespace founderNetwork {
@@ -562,6 +562,25 @@ static void checkHistoryHttpTiming() {
     assert(recovered["status_http_timing"]["last_status"] == 503);
   }
   std::cout << "Status outputs write failure: every byte limit, 503 on both aliases and valid recovery\n";
+
+  for (const auto* path : {"/api/v1/status", "/api/status", "/api/v1/signals"}) {
+    const bool signals = !strcmp(path, "/api/v1/signals");
+    testString::rejectConcat = [](const char* data, size_t size) {
+      return size == strlen(founderDevices::signalCatalog) &&
+             !memcmp(data, founderDevices::signalCatalog, size);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503);
+    assert(server.body == (signals ? R"({"message":"Signal snapshot unavailable"})"
+                                   : R"({"error":"STATUS_MEMORY"})"));
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    assert(recovered["devices"].is<JsonArray>() && recovered["virtual_sensors"].is<JsonObject>());
+  }
+  std::cout << "Device section write failure: 503 and recovery on status and signals routes\n";
 
   JsonDocument report;
   server.request("/api/v1/status", HTTP_GET);

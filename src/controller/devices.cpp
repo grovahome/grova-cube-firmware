@@ -12,6 +12,7 @@
 
 #include "controller/i2c_bus.h"
 #include "controller/virtual_climate.h"
+#include "modules/json_append.h"
 #include "modules/sensors.h"
 #include "modules/signal_registry.h"
 namespace founderDevices {
@@ -550,7 +551,8 @@ founderAutomation::Reading readSignal(SignalId id, const char* source) {
   const auto sample = readInstance({source, id});
   return {sample.value, sample.quality == grovaSignal::Quality::Valid, sample.ageMs};
 }
-void appendJson(String& j) {
+bool appendJson(String& output) {
+  JsonAppender j(output);
   j += "\"devices\":[";
   bool comma = false;
   for (const Device& d : devices) {
@@ -576,20 +578,23 @@ void appendJson(String& j) {
         j += "null";
       }
       j += " ,\"temperature_c\":";
-      j += usable(d) && isfinite(d.temperature) ? String(d.temperature, 2) : String("null");
+      if (usable(d) && isfinite(d.temperature)) j.fixed<2>(d.temperature);
+      else j += "null";
       j += " ,\"humidity_pct\":";
-      j += usable(d) && isfinite(d.humidity) ? String(d.humidity, 2) : String("null");
+      if (usable(d) && isfinite(d.humidity)) j.fixed<2>(d.humidity);
+      else j += "null";
       if (*d.source && supported(d, SIGNAL_CLIMATE_HUMIDITY_PCT)) {
         const auto climate = cachedClimate(d);
         j += ",\"air_vpd_kpa\":";
-        j += climate.quality == grovaSignal::Quality::Valid ? String(climate.values.vpdKpa, 3)
-                                                          : String("null");
+        if (climate.quality == grovaSignal::Quality::Valid) j.fixed<3>(climate.values.vpdKpa);
+        else j += "null";
       }
       j += ",\"source\":\"";
       j += d.source;
       j += "\",\"signals\":[";
       bool signalComma = false;
       for (int id = 0; id < SIGNAL_COUNT; ++id) {
+        if (!j.ok()) return false;
         const auto signal = static_cast<SignalId>(id);
         if (!supported(d, signal)) {
           continue;
@@ -607,7 +612,8 @@ void appendJson(String& j) {
         j += "\",\"valid\":";
         j += valid ? "true" : "false";
         j += ",\"value\":";
-        j += valid ? String(sample.value, 3) : String("null");
+        if (valid) j.fixed<3>(sample.value);
+        else j += "null";
         j += ",\"quality\":\"";
         j += grovaSignal::label(sample.quality);
         j += "\",\"age_ms\":";
@@ -621,9 +627,11 @@ void appendJson(String& j) {
         j += '}';
       }
       j += "]}";
+      if (!j.ok()) return false;
     }
   }
   j += ']';
+  return j.ok();
 }
 }  // namespace founderDevices
 // Shared fan layer depends on this abstract health contract, never a sensor driver.

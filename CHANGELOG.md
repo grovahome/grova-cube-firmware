@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Return complete HTTP 503 errors when the Founder status or signals device section cannot be written. Format device and output decimals without temporary heap strings.
+
 - Return HTTP 503 with `STATUS_MEMORY` if the Founder status `outputs` section cannot be appended completely.
 
 - Return HTTP 503 with `STATUS_MEMORY` when the Founder root status object cannot be built or serialized.

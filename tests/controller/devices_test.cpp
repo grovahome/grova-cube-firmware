@@ -70,7 +70,13 @@ int main() {
   assert(Wire.scdStops == 1 && Wire.scdStarts == 1);
   Wire.scd = false;  // Isolate the existing SHT4x-only fault tests below.
   String inventory;
-  founderDevices::appendJson(inventory);
+  assert(founderDevices::appendJson(inventory));
+  for (size_t limit = 0; limit < inventory.length(); ++limit) {
+    String partial;
+    testString::appendLimit = limit;
+    assert(!founderDevices::appendJson(partial));
+  }
+  testString::appendLimit = testString::NoLimit;
   std::string text = inventory.c_str();
   assert(text.find("\"channel\":0") != std::string::npos &&
          text.find("\"channel\":1") != std::string::npos);

@@ -279,8 +279,9 @@ configuration revision and named signal records. Each measurement retains
 its existing source, signal ID, unit and quality. Use `/api/v1/status` for
 controller state or detailed virtual sensor settings.
 
-A successful snapshot returns HTTP 200. If the compact snapshot cannot
-be created, the endpoint returns HTTP 503 with a JSON message.
+A successful snapshot returns HTTP 200. If either the device section or
+the compact virtual snapshot cannot be written completely, the endpoint
+returns HTTP 503 with `{"message":"Signal snapshot unavailable"}`.
 
 
 ### Physical signal references
@@ -824,7 +825,7 @@ applies to the reservation. The response can grow beyond that size as
 needed, and if the reservation fails the buffer grows as it is written.
 
 If construction or serialization of the root status object fails, or the
-`outputs` section cannot be appended, both status aliases return HTTP 503
+`outputs` or `devices` section cannot be appended, both status aliases return HTTP 503
 with `{"error":"STATUS_MEMORY"}`. The serial `status` command prints the
 same JSON error. MQTT skips the failed
 status snapshot and can still publish the separate virtual-signals snapshot.

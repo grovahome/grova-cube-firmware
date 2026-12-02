@@ -617,8 +617,7 @@ String status() {
   }
   out.remove(out.length() - 1);
   if (!out.concat(',') || !founderOutputs::appendJson(out)) return {};
-  out += ',';
-  founderDevices::appendJson(out);
+  if (!out.concat(',') || !founderDevices::appendJson(out)) return {};
   out += ',';
   founderEquipment::appendJson(out);
   out += ',';
@@ -633,15 +632,12 @@ String status() {
 bool signalsStatus(String& output) {
   String virtualSnapshot;
   if (!founderVirtualSensors::telemetry(virtualSnapshot)) return false;
-  output = "{";
-  founderDevices::appendJson(output);
+  output = "";
+  if (!output.concat('{') || !founderDevices::appendJson(output)) return false;
   constexpr char VirtualField[] = ",\"virtual_sensors\":";
   const size_t size = output.length() + sizeof(VirtualField) - 1 + virtualSnapshot.length() + 1;
-  if (!output.reserve(size)) return false;
-  output += VirtualField;
-  output += virtualSnapshot;
-  output += '}';
-  return output.length() == size;
+  return output.reserve(size) && output.concat(VirtualField) &&
+         output.concat(virtualSnapshot) && output.concat('}');
 }
 
 static bool result(String& r, bool ok, const char* message) {
