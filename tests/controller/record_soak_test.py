@@ -14,7 +14,9 @@ import record_soak
 PAUSED_STATUS = {
     "cube_id": "test-controller", "firmware_version": "test-build",
     "equipment_revision": 0,
-    "rest_mode": {"enabled": True}, "outputs": [{"percent": 0}] * 5,
+    "rest_mode": {"enabled": True},
+    "outputs": [{"id": port, "percent": 0} for port in
+                ("OUT12_1", "OUT5_1", "OUT12_2", "0_10V_OUT_1", "0_10V_OUT_2")],
     "fan1": {"current_pct": 0}, "fan2": {"current_pct": 0},
     "healthy": True, "warning": "OK", "devices": [],
 }
@@ -412,13 +414,17 @@ class RecordSoakTest(unittest.TestCase):
 
     def test_aborts_when_output_duty_is_nonzero_or_unavailable(self):
         paused = {**PAUSED_STATUS, "uptime_s": 100}
+        first, *rest = PAUSED_STATUS["outputs"]
         cases = (
             ("fan1 nonzero duty", {"fan1": {"current_pct": 25}}),
             ("fan2 nonzero duty", {"fan2": {"current_pct": 10}}),
             ("fan2 duty absent", {"fan2": {}}),
             ("fan1 duty boolean", {"fan1": {"current_pct": False}}),
-            ("auxiliary nonzero duty", {"outputs": [{"percent": 5}] + PAUSED_STATUS["outputs"][1:]}),
+            ("auxiliary nonzero duty", {"outputs": [{**first, "percent": 5}, *rest]}),
             ("auxiliary output absent", {"outputs": PAUSED_STATUS["outputs"][:-1]}),
+            ("auxiliary output duplicate", {"outputs": [rest[0], *rest]}),
+            ("auxiliary output unknown", {"outputs": [{**first, "id": "OUT12_3"}, *rest]}),
+            ("auxiliary id unavailable", {"outputs": [{"percent": 0}, *rest]}),
         )
         with tempfile.TemporaryDirectory() as directory:
             for name, change in cases:

@@ -23,7 +23,8 @@ STATUS = {
     "firmware_build_env": "grova_founder_s3",
     "ota_ready": True,
     "rest_mode": {"enabled": True},
-    "outputs": [{"percent": 0}] * 5,
+    "outputs": [{"id": port, "percent": 0} for port in
+                ("0_10V_OUT_2", "0_10V_OUT_1", "OUT12_2", "OUT5_1", "OUT12_1")],
     "fan1": {"current_pct": 0},
     "fan2": {"current_pct": 0},
     "equipment_revision": 0,
@@ -122,6 +123,7 @@ class CheckOtaTest(unittest.TestCase):
             ({"ota_ready": 1}, "ready for OTA"),
             ({"rest_mode": {"enabled": False}}, "Pause"),
             ({"outputs": [{"percent": 0}] * 4}, "seven reported zero outputs"),
+            ({"outputs": [STATUS["outputs"][0], *STATUS["outputs"][:-1]]}, "seven reported zero outputs"),
             ({"fan2": {"current_pct": 25}}, "seven reported zero outputs"),
             ({"equipment_revision": False}, "Equipment revision"),
             ({"equipment_revision": 1}, "Equipment revision"),

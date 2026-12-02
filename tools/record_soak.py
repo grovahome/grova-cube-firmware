@@ -19,6 +19,7 @@ HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *HTTP_PEAK_
 HISTORY_PATH = "/api/v1/history"
 HISTORY_MIN_INTERVAL_S = 5
 HISTORY_MAX_BODY = 1024 * 1024
+FOUNDER_AUX_OUTPUT_IDS = frozenset(("OUT12_1", "OUT5_1", "OUT12_2", "0_10V_OUT_1", "0_10V_OUT_2"))
 MEMORY_FLOORS = {
     "heap_low_water": "heap_low_water_min_bytes",
     "largest_heap_block": "largest_free_block_min_bytes",
@@ -200,7 +201,8 @@ def summarize_rows(start, rows):
 def reports_all_outputs_off(status):
     try:
         auxiliary = status["outputs"]
-        if not isinstance(auxiliary, list) or len(auxiliary) != 5:
+        if (not isinstance(auxiliary, list) or len(auxiliary) != len(FOUNDER_AUX_OUTPUT_IDS) or
+                {output["id"] for output in auxiliary} != FOUNDER_AUX_OUTPUT_IDS):
             return False
         duty = [output["percent"] for output in auxiliary]
         duty.extend(status[fan]["current_pct"] for fan in ("fan1", "fan2"))

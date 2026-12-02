@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder bench output identity checks
+
+The recorder and OTA status fixtures reject duplicated, absent and unknown
+auxiliary output IDs. Each of the five expected IDs must occur once, in any
+order, and both PWM fans must report numeric zero duty. All 19 recorder and
+14 OTA fixtures passed. A read-only check on the `.92` bench confirmed Pause,
+the expected ELF fingerprint, revision 16, `ota_0` in the valid/accepted
+state and all seven reported outputs off.
+
 ## Streamed Founder bench reports
 
 All 19 recorder fixtures passed, including an offline report while the
@@ -1581,8 +1590,8 @@ an empty peak object. See the [status API](api.md) for counter semantics.
 The equipment revision must be a stable unsigned 32-bit integer throughout
 the run. The report includes the revision of the sampled configuration.
 All five auxiliary outputs and both PWM fans must report numeric zero for
-their current applied percentages. A missing or nonzero value aborts the
-run. The recorder uses status GETs and saves reports
+their current applied percentages. An absent, duplicated or unexpected
+auxiliary ID or a missing or nonzero duty aborts the run. The recorder uses status GETs and saves reports
 locally. Run `python tools/record_soak.py --report <run.jsonl>` to summarize a
 running or completed file without contacting the board. Any decrease in
 reported uptime records a discontinuity. A pass requires the

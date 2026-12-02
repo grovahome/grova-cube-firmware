@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Verify all five distinct Founder auxiliary output IDs in paused-bench checks.
+
 - Summarize offline Founder bench logs in one pass with bounded sample retention.
 
 - Check configurable memory floors in offline Founder bench reports.
