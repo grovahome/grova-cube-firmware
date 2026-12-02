@@ -536,6 +536,33 @@ static void checkHistoryHttpTiming() {
     assert(recovered["cube_id"].is<const char*>());
   }
   std::cout << "Status root write failure: 503 on both aliases, valid recovery and error timing\n";
+
+  String outputs;
+  assert(founderOutputs::appendJson(outputs));
+  for (size_t limit = 0; limit < outputs.length(); ++limit) {
+    String partial;
+    testString::appendLimit = limit;
+    assert(!founderOutputs::appendJson(partial));
+  }
+  testString::appendLimit = testString::NoLimit;
+
+  for (const auto* path : {"/api/v1/status", "/api/status"}) {
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char Field[] = " ,\"voltage_setpoint\":";
+      return size == sizeof(Field) - 1 && !memcmp(data, Field, size);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    assert(recovered["outputs"].size() == 5);
+    assert(recovered["status_http_timing"]["last_status"] == 503);
+  }
+  std::cout << "Status outputs write failure: every byte limit, 503 on both aliases and valid recovery\n";
+
   JsonDocument report;
   server.request("/api/v1/status", HTTP_GET);
   assert(server.code == 200 && !deserializeJson(report, server.body));

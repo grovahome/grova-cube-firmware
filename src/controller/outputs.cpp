@@ -180,36 +180,25 @@ float applied(unsigned channel) {
 unsigned remainingMs(unsigned channel) {
   return channel < 3 ? founderDigital::remainingMs(channel) : 0;
 }
-void appendJson(String& j) {
-  j += "\"outputs\":[";
+bool appendJson(String& j) {
+  if (!j.concat("\"outputs\":[")) return false;
   for (int i = 0; i < 5; ++i) {
-    if (i) {
-      j += ',';
+    const bool isSwitch = i < 3;
+    const bool assigned = owners[i] >= 0;
+    const String percent(applied(i), 2);
+    const String voltage = isSwitch ? String("null") : String(values[i] / 10.0f, 2);
+    if ((i && !j.concat(',')) ||
+        !j.concat("{\"id\":\"") || !j.concat(names[i]) ||
+        !j.concat("\",\"kind\":\"") || !j.concat(isSwitch ? "switch" : "0_10v") ||
+        !j.concat("\",\"percent\":") || !percent.length() || !j.concat(percent) ||
+        !j.concat(" ,\"voltage_setpoint\":") || !voltage.length() || !j.concat(voltage) ||
+        !j.concat(" ,\"assigned\":") || !j.concat(assigned ? "true" : "false") ||
+        !j.concat(" ,\"device_slot\":") || !(assigned ? j.concat(int(owners[i])) : j.concat("null")) ||
+        !j.concat(" ,\"ready\":") || !j.concat(policy.ready ? "true" : "false") ||
+        !j.concat('}')) {
+      return false;
     }
-    j += "{\"id\":\"";
-    j += names[i];
-    j += "\",\"kind\":\"";
-    j += i < 3 ? "switch" : "0_10v";
-    j += "\",\"percent\":";
-    j += String(applied(i), 2);
-    j += " ,\"voltage_setpoint\":";
-    if (i < 3) {
-      j += "null";
-    } else {
-      j += String(values[i] / 10.0f, 2);
-    }
-    j += " ,\"assigned\":";
-    j += owners[i] >= 0 ? "true" : "false";
-    j += " ,\"device_slot\":";
-    if (owners[i] >= 0) {
-      j += owners[i];
-    } else {
-      j += "null";
-    }
-    j += " ,\"ready\":";
-    j += policy.ready ? "true" : "false";
-    j += '}';
   }
-  j += ']';
+  return j.concat(']');
 }
 }  // namespace founderOutputs

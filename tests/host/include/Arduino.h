@@ -14,6 +14,7 @@ namespace testString {
 inline constexpr size_t NoLimit = static_cast<size_t>(-1);
 inline size_t reserveLimit = NoLimit, appendLimit = NoLimit, largestReserve = 0;
 inline void (*afterConcat)() = nullptr;
+inline bool (*rejectConcat)(const char*, size_t) = nullptr;
 }
 class String {
   std::string value;
@@ -40,8 +41,13 @@ public:
     return true;
   }
   bool concat(const char* text) { return concat(text, strlen(text)); }
+  bool concat(const String& text) { return concat(text.c_str(), text.length()); }
+  bool concat(char text) { return concat(&text, 1); }
+  template<class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
+  bool concat(T number) { return concat(std::to_string(number).c_str()); }
   bool concat(const char* text, size_t length) {
-    if (value.size() + length > testString::appendLimit) return false;
+    if (value.size() + length > testString::appendLimit ||
+        (testString::rejectConcat && testString::rejectConcat(text, length))) return false;
     append(text, length);
     if (testString::afterConcat) testString::afterConcat();
     return true;

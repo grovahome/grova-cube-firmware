@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Return HTTP 503 with `STATUS_MEMORY` if the Founder status `outputs` section cannot be appended completely.
+
 - Return HTTP 503 with `STATUS_MEMORY` when the Founder root status object cannot be built or serialized.
 
 - Reduce status JSON buffer growth by reusing a bounded size estimate from the previous serialization.

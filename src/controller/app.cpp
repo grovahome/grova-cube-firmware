@@ -616,8 +616,7 @@ String status() {
     }
   }
   out.remove(out.length() - 1);
-  out += ',';
-  founderOutputs::appendJson(out);
+  if (!out.concat(',') || !founderOutputs::appendJson(out)) return {};
   out += ',';
   founderDevices::appendJson(out);
   out += ',';

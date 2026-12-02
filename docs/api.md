@@ -823,9 +823,10 @@ response size, rounded up to a KiB and capped at 32 KiB. The cap
 applies to the reservation. The response can grow beyond that size as
 needed, and if the reservation fails the buffer grows as it is written.
 
-If construction or serialization of the root status object fails, both
-status aliases return HTTP 503 with `{"error":"STATUS_MEMORY"}`. The
-serial `status` command prints the same JSON error. MQTT skips the failed
+If construction or serialization of the root status object fails, or the
+`outputs` section cannot be appended, both status aliases return HTTP 503
+with `{"error":"STATUS_MEMORY"}`. The serial `status` command prints the
+same JSON error. MQTT skips the failed
 status snapshot and can still publish the separate virtual-signals snapshot.
 The HTTP timing counters include the status and body size of the error.
 

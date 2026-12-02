@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder outputs status memory failure
+
+The output writer rejects every simulated append limit below the complete
+section length. A forced write failure within `outputs` returns HTTP 503
+and the complete `STATUS_MEMORY` JSON on both Founder status aliases.
+The next request returns valid JSON with all five generic output rows
+and reports the previous error in HTTP timing.
+
+Both host suites and the route checks passed. The `grova_founder_s3` build
+for `founder-dev.20261202.94` and offline image verification passed.
+Physical memory pressure remains open.
+
 ## Founder root status memory failure
 
 Both host suites and the HTTP route checks passed. The Founder HTTP
