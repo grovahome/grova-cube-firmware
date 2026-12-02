@@ -23,7 +23,6 @@ bool localDevice(unsigned index, LocalDevice& device);
 bool setLocalLevel(unsigned index, unsigned percent);
 bool cancelLocalOverride(unsigned index);
 bool stopLocalTimed(unsigned index);
-NextAction nextAction();
 NextAction nextAction(const founderClock::CalendarTime& calendar);
 void begin();
 bool settingsReady();

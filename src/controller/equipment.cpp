@@ -1303,10 +1303,6 @@ bool cancelLocalOverride(unsigned index) {
   return true;
 }
 
-NextAction nextAction() {
-  return nextAction(founderClock::calendar());
-}
-
 NextAction nextAction(const founderClock::CalendarTime& calendar) {
   NextAction result;
   if (!manualAllowed() || !calendar.epoch) return result;

@@ -10,6 +10,7 @@
 #include "drivers/ssd1317.h"
 #include "controller/app.h"
 #include "controller/boot_animation.h"
+#include "controller/clock.h"
 #include "controller/equipment.h"
 #include "controller/i2c_bus.h"
 #include "controller/output_test.h"
@@ -545,8 +546,9 @@ static void home() {
   divider(wide ? 16 : 34);
 
   char value[22];
-  if (isTimeSynced()) {
-    snprintf(value, sizeof(value), "%02d:%02d", getHour(), getMinute());
+  const auto calendar = founderClock::calendar();
+  if (calendar.epoch) {
+    snprintf(value, sizeof(value), "%02u:%02u", calendar.minute / 60, calendar.minute % 60);
   } else {
     snprintf(value, sizeof(value), "--:--");
   }
@@ -562,7 +564,7 @@ static void home() {
   } else if (paused) {
     text(0, wide ? 44 : 100, wide ? "Schedule paused" : "Paused");
   } else {
-    const auto action = founderEquipment::nextAction();
+    const auto action = founderEquipment::nextAction(calendar);
     if (action.name) {
       char target[6];
       if (action.pulse || !action.percent || !action.variable) {

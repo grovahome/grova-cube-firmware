@@ -10,6 +10,7 @@
 #include <iostream>
 
 #include "controller/boot_animation.h"
+#include "controller/clock.h"
 #include "controller/equipment.h"
 #include "controller/i2c_bus.h"
 #include "controller/output_test.h"
@@ -24,6 +25,12 @@ void delay(unsigned long ms) {
   now += ms;
 }
 static bool paused = true;
+static founderClock::CalendarTime shownCalendar, actionCalendar;
+static unsigned clockReads = 0;
+founderClock::CalendarTime founderClock::calendar() {
+  ++clockReads;
+  return shownCalendar;
+}
 static grovaClimate::AirValues preview;
 static unsigned savedClimatePages = 0;
 static bool namedDetailsAvailable = true;
@@ -98,9 +105,10 @@ bool cancelLocalOverride(unsigned) {
   overrideSeconds = 0;
   return true;
 }
-NextAction nextAction() {
+NextAction nextAction(const founderClock::CalendarTime& calendar) {
+  actionCalendar = calendar;
   NextAction action;
-  if (!paused) {
+  if (!paused && calendar.epoch) {
     action.name = "Grow Light";
     action.minute = 720;
   }
@@ -129,9 +137,6 @@ void fan_stopTest() {
 static bool setupActive = true;
 bool wifiOTA_setupActive() {
   return setupActive;
-}
-bool isTimeSynced() {
-  return false;
 }
 namespace founderOutputs {
 float applied(unsigned channel) {
@@ -206,12 +211,6 @@ bool rtc_hasValidTime() {
 }
 const char* time_getSourceName() {
   return "NONE";
-}
-int getHour() {
-  return 0;
-}
-int getMinute() {
-  return 0;
 }
 static void checkPageBudget(GrovaOledProfile profile, unsigned pages, unsigned columns) {
   using Flush = GrovaSSD1317::Flush;
@@ -338,6 +337,22 @@ int main() {
   founderDisplay::navigate(1, false);
   founderDisplay::loop();
   assert(testGraphics::lines.find("Press: Menu") != std::string::npos);
+  assert(testGraphics::lines.find("--:--") != std::string::npos);
+  const unsigned beforeClock = clockReads;
+  paused = false;
+  shownCalendar.epoch = 1800000000;
+  shownCalendar.minute = 719;
+  shownCalendar.dayKey = 2026010;
+  testGraphics::lines.clear();
+  now += 500;
+  waitForText();
+  assert(clockReads == beforeClock + 1);
+  assert(actionCalendar.epoch == shownCalendar.epoch && actionCalendar.minute == 719 &&
+         actionCalendar.dayKey == shownCalendar.dayKey);
+  assert(testGraphics::lines.find("11:59") != std::string::npos);
+  assert(testGraphics::lines.find("12:00 Off Grow Light") != std::string::npos);
+  paused = true;
+  shownCalendar = {};
   auto completeStartup = [] {
     clearPreparedPanel(std::string(founderDisplay::controller()) == "SH1107" ? 64 : 128);
     now += GrovaSSD1317::PowerOnDelayMs;
@@ -562,6 +577,8 @@ int main() {
   check(1, true, "Resume");
   check(3, true, "ACTIVE");
   assert(!paused);
+  shownCalendar.epoch = 1800000000;
+  shownCalendar.minute = 719;
   founderDisplay::navigate(0, false, true);
   check(0, false, "12:00 Off Grow Light");
   check(0, true, "Devices");

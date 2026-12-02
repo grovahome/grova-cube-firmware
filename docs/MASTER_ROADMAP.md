@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **CORE-004 / DIAG-004 (P0)** status reports root scan completion, both failure counters and the age of the retained inventory.
-- The Founder host suite passed. See [validation](software-validation.md#founder-i2c-root-scan-diagnostics).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.124`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · NET-003 (P0)** use one calendar snapshot for the OLED clock and the next action on its home screen.
+- **NET-003 (P0)** the OLED home clock and next action use the same calendar snapshot.
+- The Founder host suite passed. See [validation](software-validation.md#founder-oled-home-clock-snapshot).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.125`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · NET-003 (P0)** share the hard operating gate and identify automatic output configurations eligible for clock-independent operation in diagnostics.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

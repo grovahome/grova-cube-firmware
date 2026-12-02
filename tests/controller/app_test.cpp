@@ -3547,7 +3547,7 @@ int main(int argc, char** argv) {
       JsonDocument baseline;
       assert(!deserializeJson(baseline, saved.data(), saved.size()));
       assert(baseline["equipment"][1]["plan"]["since_token"] == founderSchedule::token(getDateKey(), 450));
-      const auto action = founderEquipment::nextAction();
+      const auto action = founderEquipment::nextAction(founderClock::calendar());
       assert(calendarReads == reads + 2 && action.minute == 480 && action.minutesUntil == 30);
       assert(!action.tomorrow);
       minuteOfDay = 1439;
@@ -3557,7 +3557,7 @@ int main(int argc, char** argv) {
       assert(tomorrow["next_action"]["minute"] == 480);
       assert(tomorrow["next_action"]["tomorrow"] == true);
       clockReady = false;
-      assert(!founderEquipment::nextAction().name);
+      assert(!founderEquipment::nextAction(founderClock::calendar()).name);
       clockReady = true;
       nowMs = 600000;
       minuteOfDay = 480;
@@ -3791,7 +3791,7 @@ int main(int argc, char** argv) {
     if (!strcmp(argv[1], "--plan-local")) {
       assert(!founderEquipment::setLocalLevel(1, 100));  // Timed starts remain unavailable.
       minuteOfDay = 500;
-      assert(founderEquipment::nextAction().minute == 540);
+      assert(founderEquipment::nextAction(founderClock::calendar()).minute == 540);
       assert(founderEquipment::setLocalLevel(0, 0));
       founderApp::loop();
       assert(founderOutputs::applied(0) == 0);
@@ -3808,7 +3808,7 @@ int main(int argc, char** argv) {
       assert(founderEquipment::setLocalLevel(0, 0));
       assert(founderApp::setRest(true));
       assert(!founderEquipment::setLocalLevel(0, 100));
-      assert(!founderEquipment::nextAction().name);
+      assert(!founderEquipment::nextAction(founderClock::calendar()).name);
       assert(statusJson()["equipment"][0]["override_remaining_s"] == 0);
       std::cout << "Local override, expiry, pause, pump start prevention and next action passed\n";
       return 0;

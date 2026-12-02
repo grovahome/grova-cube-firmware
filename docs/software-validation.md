@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder OLED home clock snapshot
+
+The display fixture checks the unsynchronized clock placeholder. A
+valid frame samples the clock once and renders 11:59 together with
+the 12:00 next action. Next-action selection receives the same epoch,
+minute and day key used for the displayed clock. The Founder host suite
+passed.
+
 ## Founder I²C root scan diagnostics
 
 The driver fixture checks separate counters for scope and probe failures.
