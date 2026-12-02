@@ -45,8 +45,11 @@ The optional `continue_on_clock_loss` boolean belongs to an equipment or
 PWM fan row. Only enabled continuous automatic outputs with sensor
 rules and no calendar predicate can set it to true. An absent
 setting defaults to false. Configuration and backup files with an
-enabled setting use equipment schema 6. The clock-loss execution gate
-in build .127 still requires calendar time.
+enabled setting use equipment schema 6. An output can continue after
+clock loss once it has observed a valid clock while released in the
+current session. `automation_status.continuing_without_clock` reports
+when that path is permitted. See the
+[operating gates](architecture.md#continuous-sensor-demand-during-clock-loss).
 Normal LAN operation assumes a trusted network. The setup portal has separate
 provisioning protection. Do not expose the controller API directly to the internet.
 

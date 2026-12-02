@@ -39,8 +39,8 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly =
 bool configure(JsonObjectConst request, String& message, bool validateOnly = false, bool restoringBackup = false);
 bool operate(JsonObjectConst request, String& message);
 void stopAll();
-void loop();
-void recordEvents();
+void loop(const founderClock::CalendarTime& calendar);
+void recordEvents(const founderClock::CalendarTime& calendar);
 bool hasPlans();
 bool planEnabled(const char* id);
 bool appendJson(String& json, uint32_t epoch);

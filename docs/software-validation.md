@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder clock-loss operation with explicit opt-in
+
+The production equipment fixture starts without calendar time, observes
+valid time while released, and then loses the clock. Continuous PWM and
+analog demand continue with usable readings and apply the configured
+fallback when readings age out. A timed pulse is interrupted, and the
+daily fan plan stays off until the clock returns. The pulse ledger prevents
+replay. The fixture verifies that a tachometer fault, an active override,
+the setup portal, Pause and the OTA inhibit clear permission. The
+default configuration still blocks automatic demand during clock loss.
+The Founder host suite passed. Physical validation remains open.
+
 ## Founder clock-loss opt-in storage
 
 The configuration fixture rejects opt-in on the timed pump, a scheduled

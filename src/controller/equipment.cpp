@@ -196,8 +196,10 @@ struct Override {
   uint32_t startedAt = 0;
 };
 static Override overrides[LocalDeviceCount];
-static void clearOverrides() {
+static bool clockLossArmed[LocalDeviceCount] = {};
+static void clearTemporaryOperation() {
   for (auto& slot : overrides) slot = {};
+  for (auto& armed : clockLossArmed) armed = false;
 }
 static unsigned overrideRemaining(unsigned index) {
   const auto& entry = overrides[index];
@@ -542,7 +544,7 @@ static void apply(const Device (&next)[Count]) {
     }
   }
   founderOutputs::assignOwners(owners, pulse);
-  clearOverrides();
+  clearTemporaryOperation();
   for (unsigned i = 0; i < Count; ++i) {
     devices[i] = next[i];
     requested[i] = 0;
@@ -1385,9 +1387,10 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
   return result;
 }
 
-void loop() {
-  const auto calendar = founderClock::calendar();
-  const bool allowed = manualAllowed() && calendar.epoch;
+void loop(const founderClock::CalendarTime& calendar) {
+  const bool operationReady = manualAllowed();
+  const bool allowed = operationReady && calendar.epoch;
+  const bool canArmClockLoss = operationReady && !wifiOTA_setupActive();
   const auto finishOrPause = [&](unsigned slot, RunState result) {
     if (finishRun(slot, result, calendar.epoch)) return true;
     stopAll();
@@ -1395,6 +1398,13 @@ void loop() {
     return false;
   };
   for (unsigned i = 0; i < LocalDeviceCount; ++i) {
+    const bool fanFault = i >= Count && fan_getTachoFault(i - Count + 1);
+    if (!canArmClockLoss || overrides[i].active || fanFault) {
+      clockLossArmed[i] = false;
+    } else if (allowed) {
+      clockLossArmed[i] = i < Count ? devices[i].continueOnClockLoss
+                                    : fanPorts[i - Count].continueOnClockLoss;
+    }
     if (!allowed || !overrideRemaining(i)) overrides[i] = {};
   }
   const unsigned minute = calendar.minute;
@@ -1411,7 +1421,7 @@ void loop() {
         fanDecision[n] = founderAutomation::evaluate(fan.automation, fanAutomationState[n],
                                                      millis(), true, founderAutomation::read);
         founderAutomation::applyConfiguredCondition(fan.automation, fanDecision[n], localTime);
-        value = allowed ? fanDecision[n].percent : 0;
+        value = allowed || clockLossArmed[Count + n] ? fanDecision[n].percent : 0;
       } else {
         value = fan.plan.enabled
                     ? (allowed && minute < 1440 ? founderSchedule::percent(fan.plan, minute) : 0)
@@ -1479,8 +1489,9 @@ void loop() {
         if (activeRuns[i] && !finishOrPause(i, RunState::Interrupted)) return;
       }
       if (!d.profile->timed) {
-        drive(i, allowed ? sensorDemand : 0);
-        requested[i] = allowed ? sensorDemand : 0;
+        const unsigned value = allowed || clockLossArmed[i] ? sensorDemand : 0;
+        drive(i, value);
+        requested[i] = value;
         continue;
       }
     }
@@ -1567,7 +1578,7 @@ void loop() {
   }
 }
 void stopAll() {
-  clearOverrides();
+  clearTemporaryOperation();
   for (unsigned n = 0; n < 2; ++n) {
     fanManual[n] = 0;
     fan_setDemand(n + 1, 0);
@@ -1593,22 +1604,23 @@ void stopAll() {
     restMode_setEnabled(true, true);
   }
 }
-static const char* automationBlock(bool clockReady) {
-  if (const char* block = operationBlock()) return block;
-  return clockReady ? nullptr : "WAIT_TIME";
+static bool automationTimeAllows(uint32_t epoch, unsigned slot) {
+  return epoch || (clockLossArmed[slot] && !wifiOTA_setupActive());
 }
-void recordEvents() {
+void recordEvents(const founderClock::CalendarTime& calendar) {
   founderEvents::operation(restMode_isEnabled());
-  const bool allowed = !automationBlock(isTimeSynced());
+  const bool allowed = manualAllowed();
   for (unsigned n = 0; n < Count; ++n) {
     const auto& d = devices[n];
     founderEvents::observe(n, d.name, d.automation, d.profile && d.automatic,
-                           allowed && (!d.profile || millis() >= d.profile->startupLockMs));
+                           allowed && automationTimeAllows(calendar.epoch, n) &&
+                           (!d.profile || millis() >= d.profile->startupLockMs));
   }
   for (unsigned n = 0; n < 2; ++n) {
     const auto& f = fanPorts[n];
     founderEvents::observe(Count + n, f.name, f.automation, f.enabled && f.automatic,
-                           allowed && !fan_getTachoFault(n + 1));
+                           allowed && automationTimeAllows(calendar.epoch, Count + n) &&
+                           !fan_getTachoFault(n + 1));
   }
 }
 static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Config& config) {
@@ -1628,7 +1640,11 @@ static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Conf
 
 bool appendJson(String& out, uint32_t epoch) {
   JsonDocument root;
-  const char* const sharedBlock = automationBlock(epoch != 0);
+  const char* const sharedBlock = operationBlock();
+  const auto automationBlock = [&](unsigned slot) {
+    if (sharedBlock) return sharedBlock;
+    return automationTimeAllows(epoch, slot) ? nullptr : "WAIT_TIME";
+  };
   root["equipment_settings_ok"] = settingsReady();
   unsigned missingVirtualRuleReferences = 0, unsupportedPhysicalRuleReferences = 0;
   const auto inspectReferences = [&](const founderAutomation::Config& config) {
@@ -1663,8 +1679,11 @@ bool appendJson(String& out, uint32_t epoch) {
       if (!block && fan_getTachoFault(n + 1)) {
         block = "TACHO_FAULT";
       }
+      if (!block) block = automationBlock(Count + n);
       founderAutomation::appendDecision(row, fanDecision[n], fan.automation, block);
-      row["automation_status"]["clock_loss_candidate"] = clockLossCandidate(fan.automation, false);
+      row["automation_status"]["clock_loss_candidate"] =
+          fan.enabled && clockLossCandidate(fan.automation, false);
+      if (fan.continueOnClockLoss) row["automation_status"]["continuing_without_clock"] = !epoch && !block;
     }
     Device temporary;
     temporary.profile = profile("fan_0_10v");
@@ -1741,13 +1760,14 @@ bool appendJson(String& out, uint32_t epoch) {
                        d.profile->kind == Kind::SwitchedFan || d.profile->kind == Kind::AnalogFan,
                        d.profile->timed);
       if (d.automatic) {
-        const char* block = sharedBlock;
+        const char* block = automationBlock(i);
         if (!block && millis() < d.profile->startupLockMs) {
           block = "STARTUP_LOCK";
         }
         founderAutomation::appendDecision(row, deviceDecision[i], d.automation, block);
         row["automation_status"]["clock_loss_candidate"] =
             clockLossCandidate(d.automation, d.profile->timed);
+        if (d.continueOnClockLoss) row["automation_status"]["continuing_without_clock"] = !epoch && !block;
         if (d.profile->timed) {
           const uint32_t at = planLedger.last[i].recordedAt;
           const uint32_t elapsed = epoch >= at ? epoch - at : 0;
@@ -1801,7 +1821,7 @@ bool appendJson(String& out, uint32_t epoch) {
                       : restMode_isEnabled()                               ? "REST"
                       : !settingsReady()                                   ? "STORAGE"
                       : !founderOutputs::ready()                           ? "OUTPUT_INIT"
-                      : !epoch && (d.plan.enabled || d.automatic)          ? "WAIT_TIME"
+                      : (d.plan.enabled || d.automatic) && !automationTimeAllows(epoch, i) ? "WAIT_TIME"
                       : d.plan.enabled                                     ? "SCHEDULE"
                       : founderOutputs::applied(d.output) > 0              ? "MANUAL"
                       : requested[i] > 0 && d.profile->timed               ? "RUNTIME_COMPLETE"

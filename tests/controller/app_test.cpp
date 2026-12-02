@@ -76,6 +76,10 @@ bool wifiOTA_requiresSetup() {
 bool wifiOTA_isTesting() {
   return testing;
 }
+static bool setupPortalActive = false;
+bool wifiOTA_setupActive() {
+  return setup || setupPortalActive;
+}
 bool wifiOTA_otaReady() {
   return true;
 }
@@ -213,8 +217,9 @@ int getFan2RPM() {
 bool fan_hasTachoFault() {
   return false;
 }
-bool fan_getTachoFault(int) {
-  return false;
+static bool simulatedFanFault = false;
+bool fan_getTachoFault(int fan) {
+  return fan == 1 && simulatedFanFault;
 }
 const char* fan_getModeName(int) {
   return "REST";
@@ -2393,6 +2398,93 @@ int main(int argc, char** argv) {
       std::cout << "Clock-loss opt-in validates, reloads and restores while paused\n";
       return 0;
     }
+    if (!strcmp(mode, "--auto-clock-loss-enabled")) {
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      config["fan_ports"][0]["continue_on_clock_loss"] = true;
+      config["fan_ports"][0]["automation"]["fallback_percent"] = 25;
+      config["equipment"][1]["continue_on_clock_loss"] = true;
+      String request;
+      serializeJson(config, request);
+      clockReady = false;
+      assert(run(request.c_str()));
+      assert(!restMode_isEnabled());
+      nowMs = 600000;
+      minuteOfDay = 540;
+      const auto publishReadings = [] {
+        signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 26, "test-sensor");
+        signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
+        signalRegistry_publish(SIGNAL_LIGHT_LUX, 500, "test-sensor");
+      };
+      publishReadings();
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 0 && founderOutputs::applied(1) == 0);
+      clockReady = true;
+      founderApp::loop();
+      assert(manualFans[0] == 50 && manualFans[1] == 40);
+      assert(founderOutputs::applied(3) == 50 && founderOutputs::applied(1) == 100);
+
+      clockReady = false;
+      founderApp::loop();
+      assert(manualFans[0] == 50 && manualFans[1] == 0);
+      assert(founderOutputs::applied(3) == 50 && founderOutputs::applied(1) == 0);
+      const auto continuing = statusJson();
+      assert(continuing["fan_ports"][0]["automation_status"]["continuing_without_clock"] == true);
+      assert(continuing["fan_ports"][0]["automation_status"]["execution_block"] == "NONE");
+      assert(continuing["equipment"][1]["automation_status"]["continuing_without_clock"] == true);
+      assert(continuing["equipment"][0]["automation_status"]["execution_block"] == "WAIT_TIME");
+      assert(continuing["equipment"][0]["last_run"]["state"] == "INTERRUPTED");
+      const auto ledger = testNvs::data.at("founder-devices/plan-ledger");
+      nowMs += founderAutomation::InputMaxAgeMs;
+      founderApp::loop();
+      assert(manualFans[0] == 25 && founderOutputs::applied(3) == 0);
+      publishReadings();
+      founderApp::loop();
+      assert(manualFans[0] == 50 && founderOutputs::applied(3) == 50);
+      assert(testNvs::data.at("founder-devices/plan-ledger") == ledger);
+
+      simulatedFanFault = true;
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 50);
+      assert(statusJson()["fan_ports"][0]["automation_status"]["execution_block"] == "TACHO_FAULT");
+      simulatedFanFault = false;
+      founderApp::loop();
+      assert(manualFans[0] == 0);
+      clockReady = true;
+      founderApp::loop();
+      assert(manualFans[0] == 50 && founderOutputs::applied(1) == 0);
+
+      assert(founderEquipment::setLocalLevel(5, 0));
+      clockReady = false;
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 50);
+      assert(statusJson()["fan_ports"][0]["override_remaining_s"] == 0);
+      setupPortalActive = true;
+      founderApp::loop();
+      assert(founderOutputs::applied(3) == 0);
+      setupPortalActive = false;
+      founderApp::loop();
+      assert(founderOutputs::applied(3) == 0);
+
+      clockReady = true;
+      founderApp::loop();
+      assert(manualFans[0] == 50 && founderOutputs::applied(3) == 50);
+      assert(founderApp::setRest(true));
+      clockReady = false;
+      assert(founderApp::setRest(false));
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 0);
+      assert(gpio[founder::OUTPUTS[1].pin] == LOW);
+      clockReady = true;
+      founderApp::loop();
+      assert(manualFans[0] == 50 && founderOutputs::applied(3) == 50);
+      founderOutputs::inhibit();
+      clockReady = false;
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 0);
+      std::cout << "Clock-loss opt-in honors prior release, sensor fallback, time gates and stop interlocks\n";
+      return 0;
+    }
     if (clockLoss) {
       JsonDocument config, expression;
       assert(!deserializeJson(config, cfg));
@@ -2792,11 +2884,11 @@ int main(int argc, char** argv) {
     const auto savedData = testNvs::data;
     auto paused = statusJson();
     assert(savedData == testNvs::data && manualFans[0] == 0);
-    founderEquipment::recordEvents();
+    founderEquipment::recordEvents(founderClock::calendar());
     auto logged = statusJson();
     const auto logCount = logged["event_log"]["total"].as<unsigned>();
     for (unsigned n = 0; n < 1000; ++n) {
-      founderEquipment::recordEvents();
+      founderEquipment::recordEvents(founderClock::calendar());
     }
     assert(savedData == testNvs::data && manualFans[0] == 0 &&
            statusJson()["event_log"]["total"].as<unsigned>() == logCount);

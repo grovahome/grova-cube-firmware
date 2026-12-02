@@ -125,18 +125,19 @@ their own migration and recovery procedure before rollout.
 | Local Pause and explicit Resume | The application checks storage, output readiness, provisioning and OTA state before release. A valid calendar is required for automatic recovery of persisted run intent. |
 | Local manual level or bounded timed start | The equipment service checks ownership, mode, release and driver readiness. A timed start also requires its startup lock to expire and reserves its event ID before starting. Its cutoff uses monotonic time. |
 | Daily plans and temporary overrides | The equipment loop requires a synchronized clock before applying the plan or override. Timed schedule occurrences additionally use the sampled date and persisted run ledger. |
-| Sensor-controlled fans and equipment | Cached readings and freshness have their own validity checks. The equipment loop also requires a synchronized clock before applying sensor demand or fallback. Timed sensor pulses use the clock for cooldown and the occurrence token. |
+| Sensor-controlled fans and equipment | A valid clock is the default gate. Enabled continuous outputs can explicitly opt in to operation during clock loss after observing a valid clock in the same release. Timed sensor pulses use the clock for cooldown and the occurrence token. |
 | Remote MQTT commands | The application requires a request ID and valid future expiry. It checks the expiry against a synchronized clock before dispatching the command. |
 
 #### Continuous sensor demand during clock loss
 
-The clock-independent path is a candidate for previously released,
-non-timed equipment or PWM fans in automatic mode. Eligibility requires an
-assigned and enabled output, ready storage and drivers, a clear output
-inhibit and an evaluated sensor configuration. Rest, setup, OTA and the
-fan's tachometer fault still take precedence. Sensor age, rule delays and
-curve updates use monotonic time. Missing readings follow the configured
-sensor fallback only after the operation gates pass.
+The setting is off by default and is stored per automatic continuous
+output. The equipment pass must observe valid calendar time while
+released with ready storage and drivers. Pause, setup, OTA, a fan
+tachometer fault or an active override clear the affected permission.
+Clearing the blocking condition while the clock is unavailable leaves
+the affected automatic output off until valid time returns. Sensor age,
+rule delays and curve updates use monotonic time. The configured sensor
+fallback applies once the operating gates pass.
 
 Any time window, weekday filter or date range makes the entire configured
 condition calendar-dependent, even if another branch can evaluate true.
@@ -145,9 +146,8 @@ run intent require the clock. A clock-independent path cannot release Rest
 or consume a schedule token. On clock recovery, reevaluate the current
 clock and readings, and preserve the timed run ledger's consumed tokens.
 
-The current firmware gates all automatic output demand on valid time.
-The host regression covers this gate for continuous demand, a mixed
-sensor and calendar condition, a running pulse and a daily schedule.
+The host regressions cover the default clock gate, explicit opt-in, sensor
+fallback, overrides, setup, tachometer faults and the timed run ledger.
 
 ### Founder PWM fan output authority
 

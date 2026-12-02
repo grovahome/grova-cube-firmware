@@ -304,17 +304,18 @@ bool setRest(bool enabled) {
   return success;
 }
 void loop() {
+  const auto calendar = founderClock::calendar();
   if (intentActive && restMode_isEnabled() && !resumeFailed) {
     resumePlans = true;
   }
-  if (resumePlans && founderEquipment::hasPlans() && isTimeSynced() && allSettingsReady() &&
+  if (resumePlans && founderEquipment::hasPlans() && calendar.epoch && allSettingsReady() &&
       founderOutputs::ready() && !founderOutputs::inhibited() && !wifiOTA_requiresSetup() &&
       !wifiOTA_isTesting()) {
     resumeFailed = !setRest(false);
   }
   founderVirtualSensors::loop();
-  founderEquipment::loop();
-  founderEquipment::recordEvents();
+  founderEquipment::loop(calendar);
+  founderEquipment::recordEvents(calendar);
   founderHistory::loop();
 }
 bool hasFault() {

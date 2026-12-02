@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Allow opted-in continuous sensor rules to keep regulating during clock loss in the same valid release.
+
 - Validate and preserve explicit per-output Founder clock-loss settings in equipment configuration and backups.
 
 - Identify Founder automatic configurations that can be evaluated independently of the calendar.
