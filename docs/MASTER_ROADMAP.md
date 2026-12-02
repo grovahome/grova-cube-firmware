@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **NET-003 (P0)** a single clock snapshot supplies status time, next action, execution blocks and timed cooldowns.
-- The Founder host suite passed. See [validation](software-validation.md#founder-status-clock-snapshot).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.119`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · CORE-004 / NET-003 (P0)** invalidate verified RTC backup configuration when the RTC stops acknowledging its address and verify reconfiguration after it returns.
+- **CORE-004 / NET-003 (P0)** a confirmed RTC address NACK invalidates the cached backup configuration and triggers the periodic configuration retry.
+- The Founder host suite passed. See [validation](software-validation.md#founder-rtc-backup-reconfiguration).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.120`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · MQTT-002 (P0)** require a complete bounded MQTT command copy before passing it to the shared command parser.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

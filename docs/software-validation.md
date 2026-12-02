@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder RTC backup reconfiguration
+
+The production driver fixture distinguishes an I²C timeout from an
+address NACK. After a timeout, a successful read retains the verified
+backup configuration. After a NACK, the driver reports it unverified
+until the backup registers are successfully written and read back.
+The fixture covers a failed reconfiguration and a successful retry.
+The Founder host suite passed.
+
 ## Founder status clock snapshot
 
 The pump fixture checks that an entire status response samples the

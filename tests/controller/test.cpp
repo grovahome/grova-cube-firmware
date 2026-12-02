@@ -6,6 +6,7 @@
 #include <iostream>
 #include <limits>
 
+#include "boards/grova_core_s3.h"
 #include "device_identity.h"
 #include "drivers/ssd1317.h"
 #include "drivers/ssd1317_protocol.h"
@@ -187,10 +188,21 @@ int main(int argc, char**) {
   assert(!founderRtc::read(stamp));
   Wire.failRegister = -1;
   assert(founderRtc::write(1709208000));
+  Wire.rootTimeoutAddress = founder::RTC_ADDRESS;
+  assert(!founderRtc::read(stamp));
+  assert(!founderRtc::present() && founderRtc::backupConfigured());
+  Wire.rootTimeoutAddress = -1;
+  assert(founderRtc::read(stamp) && founderRtc::backupConfigured());
   Wire.rtc = false;
   assert(!founderRtc::read(stamp));
-  assert(!founderRtc::present());
+  assert(!founderRtc::present() && !founderRtc::backupConfigured());
   Wire.rtc = true;
+  Wire.memory[0xC0] = 0x0F;
+  assert(founderRtc::read(stamp) && founderRtc::present() && !founderRtc::backupConfigured());
+  Wire.failRegister = 0xC0;
+  assert(!founderRtc::begin() && !founderRtc::backupConfigured());
+  Wire.failRegister = -1;
+  assert(founderRtc::begin() && founderRtc::backupConfigured() && Wire.memory[0xC0] == 0x20);
   // Drive the real generic output service: reboot/setup/Rest/OTA never replay output.
   founderOutputs::preinit();
   founderOutputs::begin();

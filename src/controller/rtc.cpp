@@ -7,6 +7,13 @@
 #include "controller/rtc_codec.h"
 namespace founderRtc {
 static bool found = false, backup = false;
+static bool detect(const founderBus::Scope& bus) {
+  using founderBus::ProbeResult;
+  const auto result = bus ? founderBus::probeAddress(founder::RTC_ADDRESS) : ProbeResult::Failed;
+  if (result == ProbeResult::Absent) backup = false;
+  found = result == ProbeResult::Present;
+  return found;
+}
 static bool readReg(uint8_t reg, uint8_t* bytes, uint8_t count) {
   Wire.beginTransmission(founder::RTC_ADDRESS);
   Wire.write(reg);
@@ -26,9 +33,8 @@ static bool writeReg(uint8_t reg, uint8_t value) {
 }
 bool begin() {
   founderBus::Scope bus;
-  found = bool(bus) && founderBus::probe(founder::RTC_ADDRESS);
   backup = false;
-  if (!found) {
+  if (!detect(bus)) {
     return false;
   }
   // Application Manual rev 1.3: keep RAM configuration from auto-refreshing,
@@ -43,8 +49,7 @@ bool begin() {
 }
 bool read(uint32_t& utc) {
   founderBus::Scope bus;
-  found = bool(bus) && founderBus::probe(founder::RTC_ADDRESS);
-  if (!found) {
+  if (!detect(bus)) {
     return false;
   }
   uint8_t regs[7], status = 0, control = 0;
@@ -57,8 +62,7 @@ bool write(uint32_t utc) {
     return false;
   }
   founderBus::Scope bus;
-  found = bool(bus) && founderBus::probe(founder::RTC_ADDRESS);
-  if (!found) {
+  if (!detect(bus)) {
     return false;
   }
   uint8_t control = 0;
