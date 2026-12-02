@@ -12,6 +12,7 @@ static uint32_t uptime = 0;
 static bool wifiConnected = true;
 static bool snapshotReady = true;
 static bool statusReady = true;
+static bool commandDetailReady = true, commandAccepted = false;
 static std::vector<std::string> receivedCommands;
 unsigned long millis() { return uptime; }
 bool wifiOTA_isConnected() { return wifiConnected; }
@@ -24,8 +25,8 @@ String status() { return statusReady ? R"({"status":"ok"})" : ""; }
 bool command(const String& body, String& response, bool remote) {
   assert(remote);
   receivedCommands.emplace_back(body.c_str(), body.length());
-  response = R"({"ok":false,"message":"Test command"})";
-  return false;
+  if (commandDetailReady) response = R"({"ok":false,"message":"Test command"})";
+  return commandAccepted;
 }
 }
 
@@ -202,5 +203,30 @@ int main(int argc, char** argv) {
   assert(packets.back().topic == "grova/v1/cubes/grova-core-test/ack");
   JsonDocument ack;
   assert(!deserializeJson(ack, packets.back().payload.c_str()) && ack["cmd_id"] == "fixture");
+  assert(ack["ok"] == false && status()["command_ack_failures"] == 0);
+
+  commandDetailReady = false;
+  commandAccepted = true;
+  deliver(command);
+  assert(!deserializeJson(ack, packets.back().payload.c_str()));
+  assert(ack["cmd_id"] == "fixture" && ack["ok"] == true && ack["message"] == "Command accepted");
+  commandAccepted = false;
+  deliver(command);
+  assert(!deserializeJson(ack, packets.back().payload.c_str()));
+  assert(ack["cmd_id"] == "fixture" && ack["ok"] == false && ack["message"] == "Command rejected");
+  const auto beforeAckFailures = packets.size();
+  testString::rejectConcat = [](const char* data, size_t length) {
+    constexpr char prefix[] = "{\"ok\":";
+    return length >= sizeof(prefix) - 1 && !memcmp(data, prefix, sizeof(prefix) - 1);
+  };
+  deliver(command);
+  testString::rejectConcat = nullptr;
+  assert(packets.size() == beforeAckFailures && status()["command_ack_failures"] == 1);
+  assert(founderNetwork::connected() && testMqtt::transportStops == 2);
+  testMqtt::publishSucceeds = false;
+  deliver(command);
+  assert(packets.size() == beforeAckFailures && status()["command_ack_failures"] == 2);
+  assert(!founderNetwork::connected() && testMqtt::transportStops == 3);
+  std::cout << "Founder MQTT acknowledgments retain outcome and count construction and transport failures\n";
   std::cout << "Founder MQTT: controller topic, cadence, non-retained snapshot and reconnect passed\n";
 }

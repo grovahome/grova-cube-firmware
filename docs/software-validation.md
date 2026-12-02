@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder MQTT acknowledgment construction and writes
+
+The network fixture covers accepted and rejected outcomes with no
+detailed response. Both retain the command ID. A short JSON write
+counts as a failed acknowledgment without publishing a partial packet.
+A failed publish also increments the counter and closes the transport.
+The Founder host suite passed.
+
 ## Founder HTTP command acknowledgment under memory pressure
 
 The cold-boot HTTP fixture injects a short acknowledgment write after

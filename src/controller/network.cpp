@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "controller/app.h"
+#include "controller/json_response.h"
 #include "controller/virtual_sensors.h"
 #include "modules/wifi_ota.h"
 namespace founderNetwork {
@@ -24,11 +25,13 @@ static WiFiClient transport;
 static PubSubClient mqtt(transport);
 static constexpr uint16_t FullPacketBufferBytes = 32768;
 static constexpr unsigned MaxCommandPayloadBytes = 4096;
+static constexpr unsigned MaxCommandAckBytes = 2048;
 static String base;
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
 static bool connectAttempted = false;
 static uint32_t lastConnectMs = 0, maxConnectMs = 0;
 static uint32_t sessionSetupFailures = 0;
+static uint32_t commandAckFailures = 0;
 static bool serviced = false;
 static uint32_t lastServiceUs = 0, maxServiceUs = 0;
 static bool text(const char* value, size_t max) {
@@ -64,15 +67,27 @@ void begin() {
     String body;
     if (length && !body.concat(reinterpret_cast<const char*>(bytes), length)) return;
     String response;
-    founderApp::command(body, response, true);
+    const bool accepted = founderApp::command(body, response, true);
     JsonDocument answer, request;
-    deserializeJson(answer, response);
-    if (!deserializeJson(request, body) && request["cmd_id"].is<const char*>()) {
-      answer["cmd_id"] = request["cmd_id"];
+    if (deserializeJson(answer, response)) {
+      answer.clear();
+      answer["ok"] = accepted;
+      answer["message"] = accepted ? "Command accepted" : "Command rejected";
     }
-    String payload;
-    serializeJson(answer, payload);
-    mqtt.publish((base + "/ack").c_str(), payload.c_str(), false);
+    if (!deserializeJson(request, body) && request["cmd_id"].is<const char*>()) {
+      const auto id = request["cmd_id"].as<JsonString>();
+      if (id.size() <= 47) answer["cmd_id"] = id;
+    }
+    String payload, topic = base;
+    if (topic.length() != base.length() || !topic.concat("/ack") ||
+        !founderJson::writeBoundedObject(payload, answer, MaxCommandAckBytes)) {
+      ++commandAckFailures;
+      return;
+    }
+    if (!mqtt.publish(topic.c_str(), payload.c_str(), false)) {
+      ++commandAckFailures;
+      transport.stop();
+    }
   });
 }
 bool configure(JsonObjectConst j) {
@@ -164,6 +179,7 @@ void appendConfig(JsonObject j) {
   j["configured"] = *config.host != 0;
   j["settings_ok"] = configurationOk;
   j["connected"] = connected();
+  j["command_ack_failures"] = commandAckFailures;
   if (connectAttempted) {
     j["last_connect_ms"] = lastConnectMs;
     j["max_connect_ms"] = maxConnectMs;

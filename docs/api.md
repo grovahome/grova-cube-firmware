@@ -763,6 +763,10 @@ peak and the overall MQTT loop-stage peak.
 subscription or retained online message after connecting. The controller
 closes that connection without sending MQTT DISCONNECT and retries at
 the normal interval. This leaves the broker's offline Will armed.
+`mqtt.command_ack_failures` counts acknowledgments that could not be
+built or written. If the detailed command response is unavailable, an
+acknowledgment can still carry the accepted or rejected result and its
+command ID. A short transport write closes the session.
 
 `i2c_root_scan` reports completed scans, failures acquiring an isolated
 root scope and transport failures during a probe. All three counters
