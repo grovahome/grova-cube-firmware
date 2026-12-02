@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Release the root status document before allocating the equipment and event documents.
+
 - Verify completion of compact virtual-signal JSON and write it directly into the Founder signals response.
 
 - Reject incomplete fan sections in Founder and V1 HTTP status and V1 configuration responses. Check the closing brace in Founder status.

@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder status document lifetime
+
+The root status document now releases its allocations before equipment and
+event documents are populated. The response keeps the existing field order
+and bounded reservation hint. The host fixture verified byte-identical
+repeated responses, denied-reserve fallback and a valid response above the
+32 KiB reservation ceiling. The route checks, Founder build for
+`founder-dev.20261202.100` and offline image verification passed. The target
+heap low-water mark for this change remains to be measured on the board.
+
 ## Founder compact signal snapshot write failures
 
 The compact telemetry fixture denies the final buffered write and verifies

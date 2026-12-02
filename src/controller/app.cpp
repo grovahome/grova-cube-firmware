@@ -367,8 +367,7 @@ static const char* otaPartitionState(const esp_partition_t* partition) {
   }
 }
 
-String status() {
-  JsonDocument j;
+static void populateStatusRoot(JsonDocument& j) {
   j["cube_id"] = identity;
   j["firmware_name"] = "GROVA";
   j["firmware_version"] = GROVA_FIRMWARE_VERSION;
@@ -574,12 +573,21 @@ String status() {
     f["reason"] = fan_getReasonName(fan);
   }
   founderNetwork::appendConfig(j["mqtt"].to<JsonObject>());
+}
+
+String status() {
   String out;
   constexpr size_t ReservationStep = 1024;
   constexpr size_t MaxReservation = 32 * ReservationStep;
   static size_t reserveHint = 0;
-  if (reserveHint) out.reserve(reserveHint);
-  if (!founderJson::appendObject(out, j)) return {};
+  {
+    // The equipment and event documents can reuse the root document's heap.
+    JsonDocument root;
+    populateStatusRoot(root);
+    if (root.overflowed()) return {};
+    if (reserveHint) out.reserve(reserveHint);
+    if (!founderJson::appendObject(out, root)) return {};
+  }
   out.remove(out.length() - 1);
   if (!out.concat(',') || !founderOutputs::appendJson(out)) return {};
   if (!out.concat(',') || !founderDevices::appendJson(out)) return {};
