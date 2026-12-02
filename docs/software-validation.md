@@ -1,5 +1,12 @@
 # Software validation
 
+## Founder next-action midnight label
+
+The host fixture reports an 08:00 action as today at 07:30 and as tomorrow
+at 23:59. The reported minute and day label come from the same calendar
+selection. The Founder host suite, route checks, `grova_founder_s3` build
+for `founder-dev.20261202.109` and offline image verification passed.
+
 ## Founder baseline and next-action calendar snapshots
 
 Host fixtures confirm one clock sample for a configuration save and one

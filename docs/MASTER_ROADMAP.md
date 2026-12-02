@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **NET-003 (P0)** saving equipment uses one clock snapshot for new timed baselines, and the next-action preview uses one sample for schedule selection.
-- Founder host suite, route checks, Founder build and offline image verification passed. See [validation](software-validation.md#founder-baseline-and-next-action-calendar-snapshots).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.108`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · NET-003 (P0)** compute the status `next_action.tomorrow` flag in `nextAction` from the same snapshot as its selected minute. Cover a preview before local midnight in the [app fixtures](../tests/controller/app_test.cpp).
+- **NET-003 (P0)** the `next_action` minute and its `tomorrow` flag derive from the same calendar. The [control clock map](architecture.md#clock-requirements-for-founder-control) records the current requirements by path.
+- Founder host suite, route checks, Founder build and offline image verification passed. See [validation](software-validation.md#founder-next-action-midnight-label).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.109`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · NET-003 (P0)** specify and test the eligibility of continuous sensor demand during clock loss, including date conditions and recovery. Start with the [control clock map](architecture.md#clock-requirements-for-founder-control) and the current [equipment gate](../src/controller/equipment.cpp).
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

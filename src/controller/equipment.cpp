@@ -1316,6 +1316,7 @@ NextAction nextAction() {
       result.name = name;
       result.minute = change.minute;
       result.minutesUntil = change.delta;
+      result.tomorrow = minute + change.delta >= 1440;
       result.percent = change.percent;
       result.pulse = timed;
       result.variable = variable;

@@ -118,6 +118,21 @@ their own migration and recovery procedure before rollout.
 | Explicit Pause or Stop all | The application disables normal output requests, immediately stops active outputs, clears overrides and persists Pause. The separately supervised OLED output test can run only when its own conditions are met. | Resume reevaluates the current schedule. A pump occurrence already reserved or started stays consumed. The configured catch-up policy applies to eligible missed occurrences. |
 | Released and ready | The equipment service accepts the assigned mode's request. A direct manual start cannot take over a scheduled pump. Only its owner can request a timed pulse through the generic driver. | The independent digital timer cuts off a pulse even while the application loop is stalled. |
 
+### Clock requirements for Founder control
+
+| Path | Current clock requirement |
+| --- | --- |
+| Local Pause and explicit Resume | The application checks storage, output readiness, provisioning and OTA state before release. A valid calendar is required for automatic recovery of persisted run intent. |
+| Local manual level or bounded timed start | The equipment service checks ownership, mode, release and driver readiness. A timed start also requires its startup lock to expire and reserves its event ID before starting. Its cutoff uses monotonic time. |
+| Daily plans and temporary overrides | The equipment loop requires a synchronized clock before applying the plan or override. Timed schedule occurrences additionally use the sampled date and persisted run ledger. |
+| Sensor-controlled fans and equipment | Cached readings and freshness have their own validity checks. The equipment loop also requires a synchronized clock before applying sensor demand or fallback. Timed sensor pulses use the clock for cooldown and the occurrence token. |
+| Remote MQTT commands | The application requires a request ID and valid future expiry. It checks the expiry against a synchronized clock before dispatching the command. |
+
+For a future clock-independent mode, evaluate continuous sensor demand
+separately from schedules, date conditions, timed pulses and automatic
+recovery. The current output authority and freshness rules are the basis
+for the eligibility checks and for clock-loss and recovery tests.
+
 ### Founder PWM fan output authority
 
 This applies to FAN1 and FAN2 in `grova_founder_s3`. The shared

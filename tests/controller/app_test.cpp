@@ -3415,6 +3415,11 @@ int main(int argc, char** argv) {
       assert(baseline["equipment"][1]["plan"]["since_token"] == founderSchedule::token(getDateKey(), 450));
       const auto action = founderEquipment::nextAction();
       assert(calendarReads == reads + 2 && action.minute == 480 && action.minutesUntil == 30);
+      assert(!action.tomorrow);
+      minuteOfDay = 1439;
+      const auto tomorrow = statusJson();
+      assert(tomorrow["next_action"]["minute"] == 480);
+      assert(tomorrow["next_action"]["tomorrow"] == true);
       clockReady = false;
       assert(!founderEquipment::nextAction().name);
       clockReady = true;
