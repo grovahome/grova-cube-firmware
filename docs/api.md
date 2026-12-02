@@ -505,12 +505,18 @@ The other tiers remain independently usable.
 Add `?source=<source>&signal=<signal>` to either endpoint to request
 one series. The daily response has up to 288 five-minute buckets and
 the weekly response up to 336 half-hour buckets. Each bucket has `uptime_ms`,
-`epoch_s`, `captures`, `valid`, `minimum`, `maximum` and `mean`.
+`epoch_s`, `time_consistent`, `captures`, `valid`, `minimum`, `maximum`
+and `mean`.
 `captures` counts raw history capture opportunities in the bucket.
 Use `captures - valid` for observations without a usable value. A missing
 bucket has null statistics. The newest bucket is still accumulating samples.
 UTC labels are optional, and uptime defines the bucket boundaries independently
-of RTC changes. All tiers reset on reboot. The two aggregate tiers each
+of RTC changes. `time_consistent` is true for a bucket with at least one
+capture when every capture had valid controller time and its inferred bucket
+start agrees with the first capture to within one second. An empty bucket,
+late clock synchronization or a clock step within a bucket yields false.
+Use the flag together with the UTC and uptime sequence when assigning
+buckets to calendar periods. All tiers reset on reboot. The aggregate tiers each
 limit stored series to 64, with cumulative dropped observations in
 `omitted_samples`. Means weight each valid raw capture equally.
 Invalid selection parameters return 400, a missing series 404 and an

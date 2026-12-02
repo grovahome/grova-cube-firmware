@@ -35,6 +35,7 @@ struct BucketSeries {
 struct BucketStamp {
   Stamp time;
   uint16_t captures;
+  bool timeConsistent;
 };
 
 template<unsigned BucketCount, uint32_t BucketIntervalMs>
@@ -94,6 +95,7 @@ class BucketRecorder {
         stamp.time.uptime = sample.uptime - uint32_t(age);
         stamp.time.epoch = 0;
         stamp.captures = 0;
+        stamp.timeConsistent = false;
       }
       for (auto& saved : series) {
         if (saved.used && tick - saved.lastTick >= BucketCount) {
@@ -108,10 +110,18 @@ class BucketRecorder {
 
     const unsigned slot = tick % BucketCount;
     auto& stamp = stamps[slot];
-    ++stamp.captures;
     const uint32_t elapsedSeconds = (elapsedMs % BucketIntervalMs) / 1000;
-    if (!stamp.time.epoch && sample.epoch > elapsedSeconds) {
-      stamp.time.epoch = sample.epoch - elapsedSeconds;
+    const uint32_t startEpoch = sample.epoch > elapsedSeconds ? sample.epoch - elapsedSeconds : 0;
+    if (stamp.captures++ == 0) {
+      stamp.timeConsistent = startEpoch != 0;
+    } else if (stamp.timeConsistent) {
+      // Capture uptime and epoch are rounded separately to whole seconds.
+      const uint32_t difference = startEpoch > stamp.time.epoch
+          ? startEpoch - stamp.time.epoch : stamp.time.epoch - startEpoch;
+      stamp.timeConsistent = startEpoch != 0 && difference <= 1;
+    }
+    if (!stamp.time.epoch) {
+      stamp.time.epoch = startEpoch;
     }
     for (const auto& incoming : recent.series) {
       if (!incoming.used || !isfinite(incoming.values[recent.current])) continue;

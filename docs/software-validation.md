@@ -1,5 +1,17 @@
 # Software validation
 
+## Aggregate history clock consistency
+
+The Founder host suite checked initially unknown time, missing time during a
+bucket, one-second rounding tolerance, a clock step, empty buckets, recovery
+in the following bucket and uptime wrap. The production history response
+retained the original epoch and distinguished a consistent bucket, a
+corrected bucket and an empty bucket.
+
+The mocked history browser suite passed with the additive API field. The
+`grova_founder_s3` build passed with 124,608 bytes of RAM and 1,392,493 bytes
+of flash. No OTA or board test was performed.
+
 ## Short-horizon air temperature estimate
 
 The Founder host suite checked a steady series, a gradual rise, a fast

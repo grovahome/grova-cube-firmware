@@ -245,6 +245,8 @@ static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
       } else {
         output += "null";
       }
+      output += ",\"time_consistent\":";
+      output += stamp.timeConsistent ? "true" : "false";
       output += ",\"captures\":";
       output += unsigned(stamp.captures);
       output += ",\"valid\":";

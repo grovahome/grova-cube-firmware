@@ -3654,8 +3654,30 @@ int main(int argc, char** argv) {
     const auto bucket = fullMonthBuckets[hour];
     assert(bucket["uptime_ms"] == uint32_t(firstMonthlySample + (hour + 1) * HourMs));
     assert(bucket["captures"] == 1 && bucket["valid"] == 1 && bucket["mean"] == 0);
+    assert(bucket["time_consistent"].is<bool>());
   }
   std::cout << "Full monthly history response and rollover passed\n";
+  founderHistory::begin();
+  const auto savedEpoch = testEpoch;
+  const bool savedClockReady = clockReady;
+  clockReady = true;
+  const uint32_t clockTestStart = nowMs;
+  for (unsigned offset : {0U, 30U, 300U, 330U, 900U}) {
+    nowMs = clockTestStart + offset * 1000;
+    testEpoch = savedEpoch + offset + (offset == 330 ? 60 : 0);
+    founderHistory::loop();
+  }
+  String clockBuckets;
+  assert(founderHistory::dailyJson("FAN1", "actuation.percent", clockBuckets) == 200);
+  JsonDocument clockReport;
+  assert(!deserializeJson(clockReport, clockBuckets));
+  const auto buckets = clockReport["buckets"].as<JsonArrayConst>();
+  assert(buckets.size() == 4 && buckets[0]["time_consistent"] == true);
+  assert(buckets[1]["time_consistent"] == false && buckets[1]["epoch_s"] == savedEpoch + 300);
+  assert(buckets[2]["time_consistent"] == false && buckets[2]["epoch_s"].isNull());
+  assert(buckets[3]["time_consistent"] == true);
+  testEpoch = savedEpoch;
+  clockReady = savedClockReady;
   founderHistory::begin();
   signalRegistry_publish(SIGNAL_LIGHT_LUX, 120, "light-probe");
   founderHistory::loop();

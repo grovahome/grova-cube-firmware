@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report whether each aggregate history bucket had consistent controller time for all its captures.
+
 - Show a five-minute air temperature estimate when recent history supports a stable linear extrapolation.
 
 - Check a selected history window for isolated measurement spikes using a user-entered minimum deviation.

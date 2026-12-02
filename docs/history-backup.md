@@ -113,6 +113,9 @@ many captures contributed valid readings. Statistics require at least half
 of the expected 30-second readings.
 
 Each tier stores up to 64 series and reads the same 30-second captures.
+The API indicates whether all captures in a bucket agree on its calendar
+timestamp. Rolling summaries use uptime and retain valid measurements
+through clock changes.
 The three fixed PSRAM allocations total at most 1384 KiB. The web interface
 fetches one series at a time and only while the section is open. All tiers
 reset at reboot and require no flash writes. See the

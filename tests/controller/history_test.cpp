@@ -185,9 +185,11 @@ int main() {
   assert(daily.count == 2 && daily.stamps[0].time.uptime == dailyOrigin);
   assert(daily.stamps[0].time.epoch == 100000 && daily.stamps[0].captures == 10);
   const auto& old = daily.series[0].buckets[0];
+  assert(!daily.stamps[0].timeConsistent);  // First capture had no clock.
   assert(old.valid == 9 && old.minimum == 0 && old.maximum == 9);
   assert(fabs(old.mean - 43.0f / 9) < 0.00001);
   const auto& current = daily.series[0].buckets[1];
+  assert(daily.stamps[1].timeConsistent);
   assert(current.valid == 2 && current.mean == 10.5f);
   assert(h.start(dailyOrigin + 3 * DailyIntervalMs, 999));
   h.put("other", 0, 100);
@@ -202,6 +204,23 @@ int main() {
   assert(!strcmp(daily.series[0].source, "replacement") && !daily.series[1].used);
   assert(daily.stamps[daily.position(0)].captures == 0 && !daily.series[0].buckets[0].valid);
   assert(daily.series[0].buckets[4].valid == 1 && daily.series[0].buckets[4].mean == 77);
+  h.begin();
+  daily.reset();
+  const uint32_t epoch = 100000;
+  const uint32_t minute = 60000;
+  for (unsigned n = 0; n < 17; ++n) {
+    assert(h.start(dailyOrigin + n * minute, n == 7 ? 0 : epoch + n * 60 +
+                   (n == 1 ? 1 : n >= 11 ? 120 : 0)));
+    daily.capture(h);
+  }
+  assert(daily.count == 4);
+  assert(daily.stamps[0].timeConsistent);  // One-second rounding tolerance.
+  assert(!daily.stamps[1].timeConsistent && daily.stamps[1].time.epoch == epoch + 300);
+  assert(!daily.stamps[2].timeConsistent && daily.stamps[2].time.epoch == epoch + 600);
+  assert(daily.stamps[3].timeConsistent && daily.stamps[3].time.epoch == epoch + 1020);
+  assert(h.start(dailyOrigin + 25 * minute, epoch + 1620));
+  daily.capture(h);
+  assert(!daily.stamps[4].timeConsistent && daily.stamps[4].captures == 0);
   h.begin();
   static WeeklyRecorder weekly{};
   for (unsigned n = 0; n < 66; ++n) {
