@@ -245,6 +245,41 @@ static JsonDocument statusJson() {
   assert(!deserializeJson(j, founderApp::status()));
   return j;
 }
+static void checkStatusBufferReservation() {
+  const String first = founderApp::status();
+  testString::largestReserve = 0;
+  const String repeated = founderApp::status();
+  assert(repeated == first.c_str());
+  assert(testString::largestReserve >= repeated.length());
+  assert(testString::largestReserve - repeated.length() < 1024);
+  assert(repeated.capacityGrowths() == 1 && first.capacityGrowths() > repeated.capacityGrowths());
+  JsonDocument report;
+  assert(!deserializeJson(report, repeated));
+
+  testString::reserveLimit = testString::largestReserve - 1;
+  const String fallback = founderApp::status();
+  testString::reserveLimit = testString::NoLimit;
+  assert(fallback == first.c_str() && fallback.capacityGrowths() == first.capacityGrowths());
+
+  const auto savedCatalog = founderDevices::signalCatalog;
+  const std::string oversized = "\"devices\":[\"" + std::string(36 * 1024, 'x') + "\"]";
+  founderDevices::signalCatalog = oversized.c_str();
+  const String large = founderApp::status();
+  testString::largestReserve = 0;
+  const String largeRepeated = founderApp::status();
+  assert(testString::largestReserve == 32 * 1024);
+  assert(largeRepeated == large.c_str() && largeRepeated.length() > 32 * 1024);
+  assert(!deserializeJson(report, largeRepeated));
+  assert(strlen(report["devices"][0].as<const char*>()) == 36 * 1024);
+
+  founderDevices::signalCatalog = savedCatalog;
+  assert(founderApp::status() == first.c_str());
+  testString::largestReserve = 0;
+  assert(founderApp::status() == first.c_str());
+  assert(testString::largestReserve >= first.length() && testString::largestReserve - first.length() < 1024);
+  std::cout << "Status buffer: " << first.length() << " bytes, " << first.capacityGrowths()
+            << " cold and " << repeated.capacityGrowths() << " repeated host capacity increases\n";
+}
 static void saveNvs(const char* path) {
   std::ofstream file(path, std::ios::binary);
   assert(file);
@@ -628,6 +663,10 @@ int main(int argc, char** argv) {
   }
   founderApp::finishBootAcceptance();
   assert(!confirmCalls);
+  if (!strcmp(mode, "--status-reservation")) {
+    checkStatusBufferReservation();
+    return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "--co2-comparison")) {
     constexpr auto climate = "SHT4x@ch0/0x44";
     constexpr auto local = "SCD41@ch1/0x62";

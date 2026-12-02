@@ -2,7 +2,7 @@
 
 ## Recorded checkpoints
 
-The Founder board at `192.168.1.115` (`grova-core-7C4FADB7F060`) runs `founder-dev.20261202.91` in `ota_1`, with SDK state `valid` and application status `accepted`. Its ELF fingerprint matched the image. Equipment revision 16 and the equipment configuration were preserved. See the [status HTTP timing checkpoint](software-validation.md#founder-status-http-timing).
+The Founder board at `192.168.1.115` (`grova-core-7C4FADB7F060`) runs `founder-dev.20261202.92` in `ota_0`, with SDK state `valid` and application status `accepted`. Its ELF fingerprint matched the image. Equipment revision 16 and the equipment configuration were preserved. See the [status buffer checkpoint](software-validation.md#founder-status-buffer-reservation).
 
 The second board at `192.168.1.118` (`grova-core-7C4FADB7F400`) was left at the [dual-board checkpoint](software-validation.md#founder-diagnostics-export-acceptance), on `founder-dev.20261201.87` in `ota_1`. It is reserved for the later soak test. At that checkpoint it was paused at equipment revision 0 and had no detected sensors. Duration, sensor assembly and soak acceptance are pending.
 

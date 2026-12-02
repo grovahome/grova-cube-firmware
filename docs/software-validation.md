@@ -1,5 +1,42 @@
 # Software validation
 
+## Founder status buffer reservation
+
+Both host suites and the HTTP route checks passed. In the status fixture,
+the 8,266-byte response took nine output capacity increases on the first
+call and one on the next. The output was byte-identical. A denied initial
+reservation fell back to ordinary growth, and a synthetic 36 KiB field
+verified both the 32 KiB reservation ceiling and an intact larger response.
+The hint returned to the smaller size after the large field was removed.
+These capacity counts are from the host adapter.
+
+The `grova_founder_s3` build passed (124,800 bytes of RAM and 1,402,853
+bytes of flash), and the application image verified offline. On 2 December
+2026, application-only ArduinoOTA updated `grova-core-7C4FADB7F060` from
+`founder-dev.20261202.91` in `ota_1` to `founder-dev.20261202.92` in
+`ota_0`. The new build matched the application and reported SDK state
+`valid` and application acceptance `accepted`. The Founder profile, OTA
+readiness, Pause, seven reported zero duties, equipment revision 16 and
+the equipment payload digest were confirmed before and after the update.
+
+- Application SHA-256 `5744eb4c84af2c1ae3c1d40cd024a60a65b446c9b72c3349bef54a79e2d1b36a`
+- Matching image and running ELF SHA-256 `c9ae7701df9e30a91b698378c396d197ff9a5c02e8ea98eecea7fb068a748d26`
+
+The same LAN client made 17 status GETs at roughly half-second intervals
+on each build. All returned HTTP 200 and matching Content-Length. The
+16 previous-response records per build matched the received body sizes.
+This was a short comparison on the same paused board at different
+uptimes (258 s on .91 and 8 s on .92 at the first recorded pair).
+
+| Firmware | Median build (µs) | Maximum build (µs) | Median send call (µs) | Median body bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `.91` | 17,738.5 | 18,354 | 15,089 | 13,853 |
+| `.92` | 15,104.5 | 15,241 | 15,323.5 | 13,840 |
+
+Local evidence is `.cache/perf002-status-reservation-91.jsonl` and
+`.cache/perf002-status-reservation-92.jsonl`. Heap exhaustion during final
+assembly and electrical cutoff under load remain open.
+
 ## Founder status HTTP timing
 
 Both host suites and the HTTP route checks passed. The production HTTP

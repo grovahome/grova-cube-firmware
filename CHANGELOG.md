@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reduce status JSON buffer growth by reusing a bounded size estimate from the previous serialization.
+
 - Report status JSON build time, HTTP send-call duration and response size separately on Founder.
 
 - Limit Founder OLED frame writes to two changed pages per regular main-loop pass.

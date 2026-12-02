@@ -365,6 +365,36 @@ static const char* otaPartitionState(const esp_partition_t* partition) {
   }
 }
 
+// The ArduinoJson String writer clears the destination and releases its reserve.
+class StatusJsonWriter {
+ public:
+  explicit StatusJsonWriter(String& output) : output_(output) {}
+
+  size_t write(uint8_t byte) {
+    if (!ok_ || (size_ == sizeof(buffer_) && !flush())) return 0;
+    buffer_[size_++] = char(byte);
+    return 1;
+  }
+
+  size_t write(const uint8_t* bytes, size_t size) {
+    size_t written = 0;
+    while (written < size && write(bytes[written])) ++written;
+    return written;
+  }
+
+  bool flush() {
+    if (size_) ok_ = output_.concat(buffer_, size_);
+    size_ = 0;
+    return ok_;
+  }
+
+ private:
+  String& output_;
+  char buffer_[64];
+  size_t size_ = 0;
+  bool ok_ = true;
+};
+
 String status() {
   JsonDocument j;
   j["cube_id"] = identity;
@@ -573,7 +603,16 @@ String status() {
   }
   founderNetwork::appendConfig(j["mqtt"].to<JsonObject>());
   String out;
-  serializeJson(j, out);
+  constexpr size_t ReservationStep = 1024;
+  constexpr size_t MaxReservation = 32 * ReservationStep;
+  static size_t reserveHint = 0;
+  if (reserveHint && out.reserve(reserveHint)) {
+    StatusJsonWriter writer(out);
+    serializeJson(j, writer);
+    if (!writer.flush()) serializeJson(j, out);
+  } else {
+    serializeJson(j, out);
+  }
   out.remove(out.length() - 1);
   out += ',';
   founderOutputs::appendJson(out);
@@ -586,6 +625,8 @@ String status() {
   out += ',';
   fanControl_appendJson(out);
   out += '}';
+  const size_t used = std::min(size_t(out.length()), MaxReservation);
+  reserveHint = ((used + ReservationStep - 1) / ReservationStep) * ReservationStep;
   return out;
 }
 bool signalsStatus(String& output) {

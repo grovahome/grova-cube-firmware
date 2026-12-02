@@ -818,6 +818,11 @@ generation can read these counters without updating them. As with history,
 `last_send_us` covers the synchronous server call and measures elapsed
 time until that call returns.
 
+The status builder can reserve its output buffer using the previous
+response size, rounded up to a KiB and capped at 32 KiB. The cap
+applies to the reservation. The response can grow beyond that size as
+needed, and if the reservation fails the buffer grows as it is written.
+
 ## Legacy V1 API reference
 
 
