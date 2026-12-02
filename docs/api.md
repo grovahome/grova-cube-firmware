@@ -701,6 +701,8 @@ omitted from the System diagnostics download.
 The soak recorder checks this identifier when available and aborts
 if it changes or disappears. Older firmware continues to use the
 recorded uptime checks.
+The recorder requires a nonempty controller ID and accepts uptime
+only as a nonnegative integer.
 
 Status includes `firmware_ota.running_slot` when the running image is in
 `ota_0` or `ota_1`. `firmware_ota.state` reports the SDK's boot metadata as

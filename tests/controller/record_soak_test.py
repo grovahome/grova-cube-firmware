@@ -355,6 +355,31 @@ class RecordSoakTest(unittest.TestCase):
                 self.assertEqual(report["status_checks_passed"], reason is None)
                 self.assertEqual(rows[-1].get("reason"), reason)
 
+    def test_requires_valid_controller_identity_and_integer_uptime(self):
+        first = {**PAUSED_STATUS, "uptime_s": 100}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing-identity.jsonl"
+            result, requests, rows = self.record_statuses(path, [{**first, "cube_id": None}, first])
+            self.assertEqual((result, requests), (2, 1))
+            self.assertEqual([row["type"] for row in rows], ["start", "aborted"])
+            self.assertEqual(rows[-1]["reason"], "invalid_controller_identity")
+        for field, value, result, terminal, reason in (
+            ("cube_id", None, 2, "aborted", "invalid_controller_identity"),
+            ("cube_id", "", 2, "aborted", "invalid_controller_identity"),
+            ("cube_id", " ", 2, "aborted", "invalid_controller_identity"),
+            ("cube_id", 99, 2, "aborted", "invalid_controller_identity"),
+            ("uptime_s", True, 1, "error", "ValueError"),
+            ("uptime_s", -1, 1, "error", "ValueError"),
+        ):
+            with self.subTest(field=field, value=value), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "typed-status.jsonl"
+                bad = {**first, "uptime_s": 101, field: value}
+                code, requests, rows = self.record_statuses(path, [first, bad])
+                self.assertEqual((code, requests), (result, 2))
+                self.assertEqual(len([row for row in rows if row["type"] == "sample"]), 1)
+                self.assertIn(terminal, [row["type"] for row in rows if row.get("reason") == reason])
+                self.assertFalse(record_soak.summarize(path)["status_checks_passed"])
+
     def test_detects_different_builds_with_the_same_version(self):
         first = {**PAUSED_STATUS, "uptime_s": 100, "firmware_elf_sha256": ELF_SHA256}
         second = {**first, "uptime_s": 101}

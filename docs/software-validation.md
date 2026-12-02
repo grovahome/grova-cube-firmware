@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder bench identity and uptime validation
+
+The simulated recorder rejects absent, empty and malformed identities
+before taking a baseline or accepting a sample. Boolean and negative
+uptime fields are recorded as sample errors. The offline report marks
+the affected run incomplete or unsuccessful. All 31 recorder tests
+passed.
+
 ## Founder bench client read timing
 
 The recorder measures status body reads and optional workload reads

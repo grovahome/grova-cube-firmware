@@ -3,11 +3,11 @@
 ## Übergabe für den nächsten Chat
 
 - **PERF-001 (P0)** rechecked the existing `outputs` write-failure handling from `f5e0eb8`. Both aliases return a complete HTTP 503 and recover on the next request. [Validation](software-validation.md#founder-outputs-status-memory-failure)
-- **PERF-003 (P0)** the soak recorder detects a boot change even when sampled uptime advances. [Validation](software-validation.md#founder-boot-session-in-soak-reports)
 - **PERF-001 (P0)** status releases temporary JSON allocations between the fan, catalog and equipment groups. [Validation](software-validation.md#founder-equipment-status-json-lifetime)
 - **PERF-003 (P0)** soak reports keep client-observed status and workload peaks separate from controller timing. [Validation](software-validation.md#founder-bench-client-read-timing)
+- **PERF-003 (P0)** the recorder verifies valid controller identity and integer uptime before accepting status samples. [Validation](software-validation.md#founder-bench-identity-and-uptime-validation)
 - Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.145`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · PERF-003 (P0)** validate controller identity and uptime before accepting each paused-bench sample.
+- **Next · TEST-004 (P0)** record the evidence needed to accept physical read workloads and timed cutoffs, and link the current software evidence and open bench checks.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

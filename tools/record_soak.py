@@ -500,7 +500,10 @@ def main():
             try:
                 status = read_status(get, url)
                 status_read_ms = round((time.monotonic() - status_started) * 1000)
-                identity = status["cube_id"]
+                identity = status.get("cube_id")
+                if not isinstance(identity, str) or not identity or identity != identity.strip():
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="invalid_controller_identity")
+                    return 2
                 if expected_identity is None:
                     expected_identity = identity
                 if (identity != expected_identity or status["firmware_version"] != args.version or
@@ -540,7 +543,7 @@ def main():
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="boot_session_changed")
                     return 2
                 uptime = status["uptime_s"]
-                if not isinstance(uptime, int) or uptime < 0:
+                if type(uptime) is not int or uptime < 0:
                     raise ValueError("invalid uptime")
                 if baseline_uptime is None:
                     baseline_uptime = uptime - elapsed
