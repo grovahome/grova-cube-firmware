@@ -1000,6 +1000,41 @@ static void checkPreviewHttpTiming(WebServer& server) {
   std::cout << "Preview HTTP timing passed: four routes, preflight, timer wrap, phases and failure peaks\n";
 }
 
+static void checkPreviewBodyLimits(WebServer& server) {
+  const struct {
+    const char* path;
+    const char* timingKey;
+    size_t limit;
+    const char* error;
+  } routes[] = {
+    {"/api/v1/automation/preview", "automation_draft", founderAutomation::ConfigMaxBytes,
+     R"({"message":"Draft exceeds size limit"})"},
+    {"/api/v1/profiles/bindings/preview", "profile_bindings", founderProfile::MaxProfileBytes,
+     R"({"message":"Profile exceeds size limit"})"},
+    {"/api/v1/profiles/import/preview", "profile_import", founderProfile::MaxImportBytes,
+     R"({"message":"Profile request exceeds size limit"})"},
+  };
+  server.requestHeaders["Content-Type"] = "application/json";
+  for (const auto& route : routes) {
+    const auto before = statusJson();
+    const auto count = before["preview_http_timing"][route.timingKey]["response_count"].as<unsigned>();
+    const auto body = "{}" + std::string(route.limit - 2, ' ');
+    server.setRequestBody((body + " ").c_str());
+    server.request(route.path, HTTP_POST);
+    assert(server.code == 413 && server.usedSendP && server.body == route.error);
+    assert(server.responseHeaders.at("Cache-Control") == "no-store" && server.indexedArgumentReads == 0);
+    assert(statusJson()["preview_http_timing"][route.timingKey]["response_count"] == count);
+
+    server.setRequestBody(body.c_str());
+    server.request(route.path, HTTP_POST);
+    assert(server.code == 400 && server.indexedArgumentReads == 1);
+    assert(statusJson()["preview_http_timing"][route.timingKey]["response_count"] == count + 1);
+  }
+  server.requestHeaders.clear();
+  server.setRequestBody("");
+  std::cout << "Preview body limits passed: exact capacity and 413 before the application copy\n";
+}
+
 static void checkSnapshotHttpTiming(WebServer& server) {
   assert(statusJson()["snapshot_http_timing"].isUnbound());
   webSetupNetwork = true;
@@ -1063,6 +1098,7 @@ static void checkHistoryHttpTiming() {
   assert(testWeb::started);
   auto& server = *testWeb::started;
   checkPreviewHttpTiming(server);
+  checkPreviewBodyLimits(server);
   checkJsonMediaTypes(server);
   checkJsonBodyFraming(server);
   checkStatusHttpTiming(server);

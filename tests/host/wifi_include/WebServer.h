@@ -18,6 +18,7 @@ public:
   std::map<std::string, String> arguments, requestHeaders, responseHeaders;
   int code = 0;
   int declaredBodyLength = 0;
+  mutable unsigned indexedArgumentReads = 0;
   bool usedSendP = false;
   String body;
   uint32_t localAddress = 1;
@@ -37,6 +38,7 @@ public:
   int clientContentLength() const { return declaredBodyLength; }
   int args() const { return arguments.size() + (requestMethod == HTTP_POST && requestBody.length() > 0); }
   String arg(int index) const {
+    ++indexedArgumentReads;
     if (index < int(arguments.size())) return std::next(arguments.begin(), index)->second;
     return requestBody;
   }
@@ -60,6 +62,7 @@ public:
   }
   void request(const char* path, int method) {
     code = 0;
+    indexedArgumentReads = 0;
     usedSendP = false;
     body = "";
     responseHeaders.clear();

@@ -11,9 +11,7 @@
 
 namespace founderProfile {
 namespace {
-constexpr size_t MaxProfileBytes = 12 * 1024;
 constexpr unsigned MaxSensorRoles = 16;
-constexpr size_t MaxImportBytes = 14 * 1024;
 constexpr uint8_t MaxProfileDepth = 5;
 constexpr uint8_t MaxImportDepth = MaxProfileDepth + 1;
 constexpr const char* Quantities[] = {

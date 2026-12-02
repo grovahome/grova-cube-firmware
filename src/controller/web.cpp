@@ -4,6 +4,7 @@
 #include <esp_timer.h>
 
 #include "controller/app.h"
+#include "controller/automation.h"
 #include "controller/equipment.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
@@ -85,6 +86,7 @@ static void sendSnapshot(SnapshotRoute route, bool (*build)(String&), const char
 static constexpr char AutomationUnavailable[] = R"({"message":"Automation preview unavailable"})";
 
 static void sendPostPreview(PreviewRoute route, int (*build)(const String&, String&),
+                            size_t maxBodyBytes, const char* oversizedBody,
                             const char* unavailableBody) {
   server.sendHeader("Cache-Control", "no-store");
   if (wifiWeb_setupRequest(server)) {
@@ -93,6 +95,10 @@ static void sendPostPreview(PreviewRoute route, int (*build)(const String&, Stri
   }
   if (!hasJsonMediaType()) {
     server.send(415, "application/json", R"({"message":"Use application/json"})");
+    return;
+  }
+  if (server.clientContentLength() > static_cast<int>(maxBodyBytes)) {
+    server.send_P(413, "application/json", oversizedBody);
     return;
   }
   String body;
@@ -179,14 +185,17 @@ void begin() {
   });
   server.on("/api/v1/automation/preview", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::AutomationDraft, founderEquipment::previewAutomationDraft,
+                    founderAutomation::ConfigMaxBytes, R"({"message":"Draft exceeds size limit"})",
                     AutomationUnavailable);
   });
   server.on("/api/v1/profiles/bindings/preview", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::ProfileBindings, founderProfile::previewBindings,
+                    founderProfile::MaxProfileBytes, R"({"message":"Profile exceeds size limit"})",
                     R"({"message":"Profile binding preview unavailable"})");
   });
   server.on("/api/v1/profiles/import/preview", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::ProfileImport, founderProfile::previewImport,
+                    founderProfile::MaxImportBytes, R"({"message":"Profile request exceeds size limit"})",
                     R"({"message":"Profile preview unavailable"})");
   });
   server.on("/api/v1/status", HTTP_GET, status);

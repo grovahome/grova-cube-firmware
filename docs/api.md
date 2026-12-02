@@ -897,8 +897,11 @@ send call are outside these counters.
 `preview_http_timing` uses the same fields for `automation_saved`
 (automation GET), `automation_draft` (automation POST), `profile_bindings`
 and `profile_import`. Each row first appears after a request reaches its
-preview builder. Setup-network, media-type, body-framing and slot-syntax
-rejections occur before measurement. The reported status and bytes include
+preview builder. Setup-network, media-type, body-size, body-framing and
+slot-syntax rejections occur before measurement. A declared body above
+12 KiB for automation draft or profile bindings, or above 14 KiB for
+profile import, returns HTTP 413 before the application copies it from
+the HTTP server. The reported status and bytes include
 builder errors and the complete HTTP 503 fallback body.
 
 `snapshot_http_timing` uses the same fields for `events`, `signals`,

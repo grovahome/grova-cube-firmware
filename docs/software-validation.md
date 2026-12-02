@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder preview body limits before copy
+
+The Founder HTTP fixture sends the exact existing body limit to each
+POST preview and confirms dispatch to the builder. One byte over the
+limit returns a complete HTTP 413 with zero indexed body-argument reads
+and no change to timing counters. The check runs at the application
+boundary after the HTTP server has framed the request.
+Both host suites, the HTTP route checks, Founder build
+`founder-dev.20261202.141`, and offline image verification passed.
+
 ## Founder timed digital deadline lag
 
 The driver fixture covers an exact deadline and two outputs expiring on
