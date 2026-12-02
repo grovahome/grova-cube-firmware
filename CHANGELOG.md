@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Preserve Founder timed digital deadline lag in bench reports and support an offline acceptance limit.
+
 - Validate raw UTF-8 in both Founder profile request readers.
 
 - Enforce the Founder control body limit before copying an oversized request from the HTTP server.

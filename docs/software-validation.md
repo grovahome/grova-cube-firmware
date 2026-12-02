@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder cutoff lag in soak reports
+
+Simulated samples preserve cutoff counts and measured lag values.
+The offline report gives the observed counter delta and the lifetime
+lag peak. A configured `--max-cutoff-lag-us` accepts the boundary and
+fails on a higher, missing or saturated peak. The recorder continues
+to require a paused controller and zero reported duty throughout the
+recording. All 27 recorder tests passed.
+
 ## Founder profile request UTF-8
 
 Both preview fixtures reject stray continuation bytes, overlong

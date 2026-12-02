@@ -358,6 +358,40 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(counts["delta"], {"telemetry_build_failures": 0, "telemetry_oversize_skips": 1,
                                           "telemetry_publish_failures": 2})
 
+    def test_records_timed_cutoff_peak_deltas_and_report_limit(self):
+        exact = {"deadline_count": 1, "last_lag_us": 0, "max_lag_us": 0}
+        late = {"deadline_count": 3, "last_lag_us": 2000, "max_lag_us": 3000}
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100, "timed_digital_cutoff": exact},
+            {**PAUSED_STATUS, "uptime_s": 101, "timed_digital_cutoff": {**exact, "last_lag_us": 1}},
+            {**PAUSED_STATUS, "uptime_s": 102},
+            {**PAUSED_STATUS, "uptime_s": 103, "timed_digital_cutoff": late},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cutoff.jsonl"
+            missing = Path(directory) / "missing-cutoff.jsonl"
+            saturated = Path(directory) / "saturated-cutoff.jsonl"
+            result, _, rows = self.record_statuses(path, statuses)
+            self.record_statuses(missing, statuses[1:3])
+            self.record_statuses(saturated, [statuses[2], {**PAUSED_STATUS, "uptime_s": 103,
+                "timed_digital_cutoff": {**late, "max_lag_us": record_soak.UINT32_MAX}}])
+            summary = record_soak.summarize(path)
+            for source, limit, measured, passed in ((path, 3000, 3000, True), (path, 2999, 3000, False),
+                                                    (missing, 3000, None, False),
+                                                    (saturated, record_soak.UINT32_MAX, record_soak.UINT32_MAX, False)):
+                args = ["record_soak.py", "--report", str(source), "--max-cutoff-lag-us", str(limit)]
+                with (self.subTest(source=source, limit=limit), patch.object(sys, "argv", args),
+                      redirect_stdout(io.StringIO()) as output):
+                    self.assertEqual(record_soak.main(), int(not passed))
+                    self.assertEqual(json.loads(output.getvalue())["cutoff_lag_check"], {
+                        "measured_us": measured, "required_max_us": limit, "passed": passed,
+                    })
+        self.assertEqual(result, 0)
+        samples = [row["timed_digital_cutoff"] for row in rows if row["type"] == "sample"]
+        self.assertEqual(samples, [exact, None, None, late])
+        self.assertEqual(summary["timed_digital_cutoff_peak_since_boot_us"], 3000)
+        self.assertEqual(summary["timed_digital_cutoff_counts"]["delta"], {"deadline_count": 2})
+
     def test_records_status_http_timings_and_reports_independent_peaks(self):
         first = {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,
                  "max_build_us": 90, "max_send_us": 20, "max_bytes": 500}

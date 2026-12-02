@@ -23,6 +23,7 @@ CONTROL_COUNT_FIELDS = ("response_count", "fallback_count")
 MQTT_TELEMETRY_REQUIRED_FIELDS = ("last_build_us", "max_build_us", "last_bytes", "max_bytes")
 MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_skips",
                                "telemetry_publish_failures")
+CUTOFF_TIMING_FIELDS = ("deadline_count", "last_lag_us", "max_lag_us")
 UINT32_MAX = (1 << 32) - 1
 HISTORY_PATH = "/api/v1/history"
 HISTORY_MIN_INTERVAL_S = 5
@@ -154,6 +155,14 @@ def mqtt_telemetry_counts(row):
     return counts if len(counts) == len(MQTT_TELEMETRY_COUNT_FIELDS) else None
 
 
+def cutoff_timing(row):
+    timing = uint32_fields(row, CUTOFF_TIMING_FIELDS)
+    if (len(timing) == len(CUTOFF_TIMING_FIELDS) and timing["deadline_count"] > 0 and
+            timing["last_lag_us"] <= timing["max_lag_us"]):
+        return timing
+    return None
+
+
 def update_timing_peaks(peaks, timing):
     for field in TIMING_PEAK_FIELDS:
         if field in timing:
@@ -205,7 +214,7 @@ def summarize_rows(start, rows):
     unhealthy_samples = history_errors = 0
     previous_elapsed = max_sample_gap = None
     first_levels, last_levels, minima = {}, {}, {}
-    mqtt_connect_peak = mqtt_service_peak = loop_peak = None
+    mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
     stage_peaks = {}
     status_peaks = {}
     control_peaks = {}
@@ -213,6 +222,7 @@ def summarize_rows(start, rows):
     control_counts = CountWindow(CONTROL_COUNT_FIELDS)
     mqtt_publish_peaks = {}
     mqtt_publish_counts = CountWindow(MQTT_TELEMETRY_COUNT_FIELDS)
+    cutoff_counts = CountWindow(("deadline_count",))
     route_groups = {"history": HISTORY_ROUTES, "preview": PREVIEW_ROUTES, "snapshot": SNAPSHOT_ROUTES}
     route_peaks = {group: {} for group in route_groups}
     route_counts = {group: {} for group in route_groups}
@@ -251,6 +261,11 @@ def summarize_rows(start, rows):
         if mqtt_publish_timing is not None:
             update_timing_peaks(mqtt_publish_peaks, mqtt_publish_timing)
         mqtt_publish_counts.record(mqtt_telemetry_counts(row.get("mqtt_telemetry_counts")))
+        cutoff = cutoff_timing(row.get("timed_digital_cutoff"))
+        if cutoff is not None:
+            lag = cutoff["max_lag_us"]
+            cutoff_lag_peak = lag if cutoff_lag_peak is None else max(cutoff_lag_peak, lag)
+            cutoff_counts.record(cutoff)
 
         loop = row.get("loop_timing") or {}
         if loop and (loop_peak is None or loop.get("max_us", 0) > loop_peak.get("max_us", 0)):
@@ -305,6 +320,8 @@ def summarize_rows(start, rows):
         "mqtt_service_peak_since_boot_us": mqtt_service_peak,
         "mqtt_telemetry_peaks_since_boot": mqtt_publish_peaks,
         "mqtt_telemetry_counts": mqtt_publish_counts.summarize(),
+        "timed_digital_cutoff_peak_since_boot_us": cutoff_lag_peak,
+        "timed_digital_cutoff_counts": cutoff_counts.summarize(),
         "status_http_peaks_since_boot": status_peaks,
         "control_http_peaks_since_boot": control_peaks,
         "history_http_peaks_since_boot": route_peaks["history"],
@@ -361,6 +378,8 @@ def main():
     parser.add_argument("--history-series", nargs=2, metavar=("SOURCE", "SIGNAL"),
                         help="Read one series from selected aggregate and summary routes")
     parser.add_argument("--report", type=Path, help="Summarize a JSON Lines file without contacting the board")
+    parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
+                        help="Require a measured timed digital deadline lag within this limit in an offline report")
     for name in MEMORY_FLOORS:
         parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
                             help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
@@ -371,6 +390,9 @@ def main():
         parser.error("Memory floors require --report")
     if any(value < 0 for value in floors.values()):
         parser.error("Memory floors must be non-negative byte counts")
+    cutoff_limit = args.max_cutoff_lag_us
+    if cutoff_limit is not None and (not args.report or cutoff_limit < 0):
+        parser.error("Cutoff lag requires --report and a non-negative microsecond limit")
     if args.report:
         if args.origin or args.version or args.output or args.history_route or args.history_series:
             parser.error("--report does not take controller options")
@@ -383,8 +405,16 @@ def main():
             checks = check_memory_floors(report, floors)
             report["memory_floor_checks"] = checks
             report["memory_floors_passed"] = all(check["passed"] for check in checks.values())
-            result = int(not report["memory_floors_passed"] or not report["status_checks_passed"] or
-                         report["history_workload"]["errors"] > 0)
+        if cutoff_limit is not None:
+            measured = report["timed_digital_cutoff_peak_since_boot_us"]
+            report["cutoff_lag_check"] = {
+                "measured_us": measured, "required_max_us": cutoff_limit,
+                "passed": measured is not None and measured < UINT32_MAX and measured <= cutoff_limit,
+            }
+        if floors or cutoff_limit is not None:
+            result = int(not report.get("memory_floors_passed", True) or
+                         not report.get("cutoff_lag_check", {}).get("passed", True) or
+                         not report["status_checks_passed"] or report["history_workload"]["errors"] > 0)
         print(json.dumps(report, indent=2))
         return result
     if not args.origin or not args.version or not args.output:
@@ -492,6 +522,7 @@ def main():
                        minimum_free_psram=status.get("minimum_free_psram"),
                        largest_free_psram_block=status.get("largest_free_psram_block"),
                        loop_timing=status.get("loop_timing"),
+                       timed_digital_cutoff=cutoff_timing(status.get("timed_digital_cutoff")),
                        mqtt_last_connect_ms=mqtt_status.get("last_connect_ms"),
                        mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),
                        mqtt_last_service_us=mqtt_status.get("last_service_us"),

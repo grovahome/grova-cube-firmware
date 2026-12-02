@@ -880,6 +880,9 @@ observation by the interrupt handler in the latest expiry tick.
 `max_lag_us` is the peak since boot. Manual stops do not count. The lag
 describes firmware timing. Electrical cutoff latency requires an external
 measurement.
+The soak recorder retains these fields and reports the observed peak and
+count delta. An offline `--report` with `--max-cutoff-lag-us` requires
+an available, unsaturated peak at or below the requested limit.
 
 `history_http_timing` reports the most recent response and independent
 peaks since boot for each requested history route. Its keys are `live`,
