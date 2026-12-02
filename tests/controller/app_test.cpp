@@ -3697,13 +3697,29 @@ int main(int argc, char** argv) {
   assert(!deserializeJson(lightReport, exposure));
   assert(lightReport["current"] == true && lightReport["samples_valid"] == 10);
   assert(fabs(lightReport["trend_per_minute"].as<double>() - 6) < 0.00001);
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "1") == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["spikes"]["minimum_delta"] == 1 && lightReport["spikes"]["checked"] == 6);
+  assert(lightReport["spikes"]["count"] == 0 && lightReport["spikes"]["latest"].isNull());
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "0") == 400);
+  assert(founderHistory::summaryJson("FAN1", "actuation.percent", "5", "", "", exposure, "", "1") == 400);
   assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure) == 200);
   assert(!deserializeJson(lightReport, exposure));
   assert(!lightReport["trend_per_minute"].isUnbound() && lightReport["trend_per_minute"].isNull());
+  for (unsigned n = 10; n < 14; ++n) {
+    nowMs += SampleMs;
+    signalRegistry_publish(SIGNAL_LIGHT_LUX, 120 + 3 * n + (n == 11 ? 40 : 0), "light-probe");
+    founderHistory::loop();
+  }
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "10") == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["spikes"]["count"] == 1 && lightReport["spikes"]["latest"]["value"] == 193);
+  assert(lightReport["spikes"]["latest"]["baseline"] == 153);
   nowMs += 60000;
-  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure) == 200);
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "1") == 200);
   assert(!deserializeJson(lightReport, exposure));
   assert(lightReport["current"] == false && lightReport["trend_per_minute"].isNull());
+  assert(lightReport["spikes"]["checked"] == 0 && lightReport["spikes"]["latest"].isNull());
   nowMs = 12345;
   simulatedTimerOffsetUs = (int64_t(UINT32_MAX) + 1) * 1000;
   JsonDocument uptimeReport;

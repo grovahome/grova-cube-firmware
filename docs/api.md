@@ -558,6 +558,17 @@ freshness, coverage and endpoint requirements as `change` and needs at least
 three valid points. A regular one-minute window has two points, so its linear
 trend is null. A flat fitted trend is zero.
 
+For a sensor series, the optional positive, finite `spike_delta` parameter
+enables an isolated-spike check in the series unit. The `spikes` object
+reports `minimum_delta`, `checked`, `count` and `latest`. The latest finding
+contains `uptime_ms`, `value` and the interpolated `baseline`, or is null
+when there is no finding. A stale recorder reports zero checked points.
+Each candidate needs two valid captures on either side within the selected
+window, with adjacent captures at most 45 seconds apart. The middle reading
+must deviate from its interpolated baseline by more than both the configured
+delta and three times the largest difference between the two immediate
+neighbors or either of the outer pairs.
+
 Optional query parameters `lower` and `upper` select a target range in
 the series unit. Pass both as finite decimal numbers with `lower <= upper`.
 The response adds a `target` object with the bounds and `inside_s`,

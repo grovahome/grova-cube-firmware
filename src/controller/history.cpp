@@ -289,17 +289,22 @@ static bool parseBound(const String& text, double& bound) {
 }
 
 int summaryJson(const String& source, const String& signal, const String& minutes, const String& lower,
-                const String& upper, String& output, const String& lightThreshold) {
+                const String& upper, String& output, const String& lightThreshold,
+                const String& spikeDelta) {
   const bool withTarget = lower.length() || upper.length();
   double low = 0, high = 0;
   double threshold = 0;
+  double minimumDelta = 0;
+  const bool withSpikes = spikeDelta.length() != 0;
+  const bool validSpikeDelta = !withSpikes || (parseBound(spikeDelta, minimumDelta) && minimumDelta > 0);
   const bool withLightThreshold = lightThreshold.length() != 0;
   const bool validLightThreshold = !withLightThreshold ||
       (signal == "light.lux" && parseBound(lightThreshold, threshold) && threshold >= 0);
   const bool validTarget = !withTarget || (parseBound(lower, low) && parseBound(upper, high) && low <= high);
   const unsigned window = minutes == "1" ? 1 : minutes == "5" ? 5 : minutes == "15" ? 15
                         : minutes == "30" ? 30 : minutes == "60" ? 60 : 0;
-  if (!window || !validTarget || !validLightThreshold || !source.length() || source.length() >= sizeof(Series::source) ||
+  if (!window || !validTarget || !validLightThreshold || !validSpikeDelta ||
+      !source.length() || source.length() >= sizeof(Series::source) ||
       !signal.length() || signal.length() > 64) {
     output = "{\"error\":\"INVALID_HISTORY_SELECTION\"}";
     return 400;
@@ -314,6 +319,10 @@ int summaryJson(const String& source, const String& signal, const String& minute
   if (!selected) {
     output = "{\"error\":\"HISTORY_SERIES_NOT_FOUND\"}";
     return 404;
+  }
+  if (withSpikes && selected->metric >= SIGNAL_COUNT && selected->metric < FirstVirtualMetric) {
+    output = "{\"error\":\"INVALID_HISTORY_SELECTION\"}";
+    return 400;
   }
   const uint32_t windowMs = window * 60000U;
   const auto stats = history.summarize(*selected, windowMs);
@@ -344,6 +353,21 @@ int summaryJson(const String& source, const String& signal, const String& minute
   add("rate_per_minute", stats.ratePerMinute);
   add("trend_per_minute", stats.trendPerMinute);
   add("change_span_s", stats.changeSpanMs ? stats.changeSpanMs / 1000.0 : NAN);
+  if (withSpikes) {
+    const auto spikes = current ? history.spikes(*selected, windowMs, minimumDelta) : SpikeSummary{};
+    auto detail = report["spikes"].to<JsonObject>();
+    detail["minimum_delta"] = minimumDelta;
+    detail["checked"] = spikes.checked;
+    detail["count"] = spikes.count;
+    if (spikes.count) {
+      auto latest = detail["latest"].to<JsonObject>();
+      latest["uptime_ms"] = spikes.latestUptime;
+      latest["value"] = spikes.latestValue;
+      latest["baseline"] = spikes.latestBaseline;
+    } else {
+      detail["latest"] = nullptr;
+    }
+  }
   const bool light = selected->metric == SIGNAL_LIGHT_LUX;
   const double dwellLow = withTarget ? low : threshold;
   const double dwellHigh = withTarget ? high : INFINITY;

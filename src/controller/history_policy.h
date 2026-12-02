@@ -6,6 +6,7 @@
 namespace founderHistory {
 constexpr unsigned Capacity = 120, MaxSeries = 64;
 constexpr uint32_t IntervalMs = 30000;
+constexpr uint32_t MaxCaptureGapMs = IntervalMs + IntervalMs / 2;
 struct Stamp {
   uint32_t uptime = 0, epoch = 0;
 };
@@ -26,6 +27,12 @@ struct Summary {
 struct RangeDwell {
   double insideMs = 0, valueMs = 0;
   uint32_t observedMs = 0;
+};
+
+struct SpikeSummary {
+  unsigned checked = 0, count = 0;
+  uint32_t latestUptime = 0;
+  double latestValue = 0, latestBaseline = 0;
 };
 
 class Recorder {
@@ -162,6 +169,41 @@ class Recorder {
     return result;
   }
 
+  SpikeSummary spikes(const Series& selected, uint32_t window, double minimumDelta) const {
+    SpikeSummary result;
+    if (count < 5 || !selected.used) return result;
+    const auto latest = stamps[position(count - 1)].uptime;
+    for (unsigned n = 0; n + 4 < count; ++n) {
+      if (uint32_t(latest - stamps[position(n)].uptime) >= window) continue;
+      uint32_t times[5];
+      double values[5];
+      bool contiguous = true;
+      for (unsigned i = 0; i < 5; ++i) {
+        const auto index = position(n + i);
+        times[i] = stamps[index].uptime;
+        values[i] = selected.values[index];
+        const uint32_t gap = i ? times[i] - times[i - 1] : IntervalMs;
+        if (!isfinite(values[i]) || !gap || gap > MaxCaptureGapMs) {
+          contiguous = false;
+          break;
+        }
+      }
+      if (!contiguous) continue;
+      ++result.checked;
+      const double change = values[3] - values[1];
+      const double fraction = double(uint32_t(times[2] - times[1])) / uint32_t(times[3] - times[1]);
+      const double baseline = values[1] + change * fraction;
+      const double nearbyChange = fmax(fabs(change), fmax(fabs(values[1] - values[0]), fabs(values[4] - values[3])));
+      if (fabs(values[2] - baseline) > fmax(minimumDelta, 3 * nearbyChange)) {
+        ++result.count;
+        result.latestUptime = times[2];
+        result.latestValue = values[2];
+        result.latestBaseline = baseline;
+      }
+    }
+    return result;
+  }
+
   RangeDwell dwell(const Series& selected, uint32_t window, double lower, double upper) const {
     RangeDwell result;
     if (count < 2 || !selected.used) {
@@ -175,7 +217,7 @@ class Recorder {
       const uint32_t span = olderAge - newerAge;
       const double a = selected.values[first], b = selected.values[second];
       // A missed capture leaves a gap. Small scheduler jitter is tolerated.
-      if (newerAge >= window || !span || span > IntervalMs + IntervalMs / 2 ||
+      if (newerAge >= window || !span || span > MaxCaptureGapMs ||
           !isfinite(a) || !isfinite(b)) {
         continue;
       }

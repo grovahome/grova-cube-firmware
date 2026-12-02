@@ -1,5 +1,19 @@
 # Software validation
 
+## Isolated history spike check
+
+The Founder host suite checked positive and negative spikes, the minimum
+deviation boundary, steady drift, steps, missing samples, long capture gaps
+and uptime wrap. The production summary API returned the suspect value and
+baseline, rejected invalid thresholds and output series, and returned zero
+checked points for a stale recorder.
+
+All ten mocked browser suites, JavaScript syntax and HTTP route checks
+passed. The history suite exercised threshold input, the suspect result,
+stale data and selection changes. The `grova_founder_s3` build passed with
+124,608 bytes of RAM and 1,390,973 bytes of flash. The standalone image
+passed offline verification. No OTA or board test was performed.
+
 ## Configured history warning range
 
 The mocked history browser suite checked stored automatic rules from a PWM

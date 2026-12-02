@@ -108,6 +108,11 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <label>Obergrenze<input type="number" id="trendTargetUpper" step="any"></label></div>
 <button type="submit">Zielbereich auswerten</button> <button type="button" id="clearTrendTarget" onclick="clearHistoryTarget()" disabled>Analysebereich entfernen</button><p id="trendTargetError" class="sub" role="alert"></p>
 <p id="trendTargetSummary" class="sub" role="status"></p></fieldset></form>
+<details id="trendSpikes" hidden><summary>Auffällige Einzelwerte</summary>
+<form onsubmit="event.preventDefault();applyHistorySpikeDelta()">
+<label>Mindestabweichung <span id="trendSpikeUnit"></span><input id="trendSpikeDelta" type="number" step="any"></label>
+<button type="submit">Einzelwerte prüfen</button>
+<p id="trendSpikeResult" class="sub" role="status"></p></form></details>
 <form id="lightThresholdForm" hidden onsubmit="event.preventDefault();applyLightThreshold()">
 <fieldset><legend>Zeit nach Helligkeit</legend>
 <label>Lichtschwelle (lx)<input type="number" id="lightThreshold" min="0" step="any"></label>
@@ -2646,7 +2651,7 @@ function updateCardTargets(){
   label.textContent=position+' · Analysebereich '+measure(lower)+'–'+measure(upper,label.dataset.unit);
  }
 }
-let lightThreshold=null;
+let lightThreshold=null,historySpikeDelta=null;
 function clearHistoryTarget(){
  el('trendTargetLower').value=el('trendTargetUpper').value='';
  applyHistoryTarget();
@@ -2676,6 +2681,15 @@ function applyLightThreshold(){
  lightThreshold=value===''?null:value;
  refreshHistorySummary();
 }
+function applyHistorySpikeDelta(){
+ const value=el('trendSpikeDelta').value;
+ if(value&&(!Number.isFinite(Number(value))||Number(value)<=0)){
+  el('trendSpikeResult').textContent='Gib eine Mindestabweichung größer als null ein.';
+  return;
+ }
+ historySpikeDelta=value||null;
+ refreshHistorySummary();
+}
 function historyDuration(seconds){
  if(seconds<60)return measure(seconds,'s');
  const minutes=Math.floor(seconds/60);
@@ -2687,12 +2701,16 @@ async function refreshHistorySummary(){
  const series=historyData?.series.find(item=>seriesKey(item)===selected);
  const targetSummary=el('trendTargetSummary');
  const thresholdResult=el('lightThresholdResult');
+ const spikeResult=el('trendSpikeResult');
+ spikeResult.textContent='';
  thresholdResult.textContent='';
  if(selected!==historyTargetKey){
   historyTargetKey=selected;
   historyTarget=historyTargets.get(selected)||null;
   lightThreshold=null;
+  historySpikeDelta=null;
   el('lightThreshold').value='';
+  el('trendSpikeDelta').value='';
   el('trendTargetLower').value=historyTarget?.lower||'';
   el('trendTargetUpper').value=historyTarget?.upper||'';
   el('trendTargetError').textContent='';
@@ -2700,6 +2718,7 @@ async function refreshHistorySummary(){
  el('trendTargetForm').hidden=!series;
  el('clearTrendTarget').disabled=!historyTarget;
  el('lightThresholdForm').hidden=series?.signal!=='light.lux';
+ el('trendSpikes').hidden=series?.kind!=='sensor';
  const {range,conflict}=configuredHistoryRange(series);
  const target=historyTarget||range;
  const source=el('trendTargetSource');
@@ -2712,8 +2731,10 @@ async function refreshHistorySummary(){
   return;
  }
  el('trendTargetUnit').textContent='('+(series.unit==='C'?'°C':series.unit==='pp'?'Prozentpunkte':series.unit)+')';
+ el('trendSpikeUnit').textContent='('+unitLabel(series.unit)+')';
  const query=new URLSearchParams({source:series.source,signal:series.signal,minutes:el('trendWindow').value,
   ...(target||{}),
+  ...(series.kind==='sensor'&&historySpikeDelta!==null?{spike_delta:historySpikeDelta}:{}),
   ...(series.signal==='light.lux'&&lightThreshold!==null?{light_threshold_lux:lightThreshold}:{})});
  summary.textContent='Auswertung wird geladen …';
  targetSummary.textContent=target?'Zielbereich wird ausgewertet …':'';
@@ -2726,6 +2747,16 @@ async function refreshHistorySummary(){
    const t=data.target;
    targetSummary.textContent='Im Zielbereich '+historyDuration(t.inside_s)
     +' · außerhalb '+historyDuration(t.outside_s)+' · unbekannt '+historyDuration(t.unknown_s);
+  }
+  if(historySpikeDelta!==null){
+   const spikes=data.spikes;
+   if(!data.current||!spikes?.checked)spikeResult.textContent='Zu wenig aktuelle Messpunkte für die Einzelwertprüfung.';
+   else{
+    const latest=spikes.latest;
+    spikeResult.textContent=spikes.count+' auffällige Einzelwerte · '+spikes.checked+' geprüft';
+    if(latest)spikeResult.textContent+=' · zuletzt vor '+historyDuration(((data.latest_uptime_ms-latest.uptime_ms)>>>0)/1000)
+     +' · '+measure(latest.value,data.unit)+' bei erwartetem Wert '+measure(latest.baseline,data.unit);
+   }
   }
   let coverage=data.samples_valid+' von '+data.samples_expected+' gültigen Messpunkten';
   const exposure=data.light_exposure;
@@ -2755,6 +2786,7 @@ async function refreshHistorySummary(){
  }catch(error){if(serial===historySummaryRequest){
   summary.textContent='Auswertung nicht verfügbar.';
   targetSummary.textContent='';
+  if(historySpikeDelta!==null)spikeResult.textContent='Einzelwertprüfung nicht verfügbar.';
  }}
 }
 function refreshHistoryComparison(){

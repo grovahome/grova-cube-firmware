@@ -129,9 +129,31 @@ int main() {
   assert(fabs(stats.standardDeviation - 3.0) < 0.00001);
   assert(stats.ratePerMinute == 0);
   assert(fabs(stats.trendPerMinute - 20.0 / 33.0) < 0.00001);
+  auto spikes = h.spikes(h.series[0], fiveMinutes, 5);
+  assert(spikes.checked == 6 && spikes.count == 1);
+  assert(spikes.latestUptime == 8 * IntervalMs && spikes.latestValue == 1000010 && spikes.latestBaseline == 1000000);
+  assert(h.spikes(h.series[0], fiveMinutes, 10).count == 0);
+  assert(h.spikes(h.series[0], 60000, 5).checked == 0);
+  h.series[0].values[h.position(7)] = NAN;
+  assert(h.spikes(h.series[0], fiveMinutes, 5).count == 0);
+  h.series[0].values[h.position(7)] = 1000000.0f;
   for (unsigned n = 6; n <= 10; ++n) h.series[0].values[h.position(n)] = 1000002.0f;
   stats = h.summarize(h.series[0], fiveMinutes);
   assert(stats.median == 1000001.0 && fabs(stats.standardDeviation - 1.0) < 0.00001);
+  for (unsigned n = 1; n <= 10; ++n) h.series[0].values[h.position(n)] = 20 + n;
+  assert(h.spikes(h.series[0], fiveMinutes, 0.1).count == 0);
+  for (unsigned n = 1; n <= 10; ++n) h.series[0].values[h.position(n)] = n < 6 ? 20 : 30;
+  assert(h.spikes(h.series[0], fiveMinutes, 1).count == 0);
+  h.begin();
+  const uint32_t nearWrap = UINT32_MAX - 2 * IntervalMs;
+  for (unsigned n = 0; n < 5; ++n) {
+    assert(h.start(nearWrap + n * IntervalMs, 0));
+    h.put("spike-wrap", 0, n == 2 ? 10.0f : 20.0f);
+  }
+  spikes = h.spikes(h.series[0], fiveMinutes, 5);
+  assert(spikes.checked == 1 && spikes.count == 1 && spikes.latestUptime == UINT32_MAX);
+  h.stamps[h.position(0)].uptime -= IntervalMs;
+  assert(h.spikes(h.series[0], fiveMinutes, 5).checked == 0);
   h.begin();
   static DailyRecorder daily{};
   const uint32_t dailyOrigin = UINT32_MAX - 60000;

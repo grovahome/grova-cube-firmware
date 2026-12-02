@@ -82,6 +82,15 @@ auswerten**. The result lists the durations at or above the threshold, below
 it, and without usable data. Clear the field and submit to remove it. Changing
 the selected series clears the threshold.
 
+For sensor series, open **Auffällige Einzelwerte**, enter a positive
+**Mindestabweichung** in the series unit and select **Einzelwerte prüfen**.
+The history reports how many points it could check and shows the most
+recent suspect value with its interpolated baseline. Four nearby valid
+captures are needed to distinguish an isolated departure from a step or
+trend. Stale data and gaps limit the check. The result is a read-only
+observation from retained data. It triggers no equipment action or event.
+Switching series clears the threshold.
+
 ## Daily and weekly history
 
 Open **Verlauf nach Zeitraum**, choose **Bis zu 24 Stunden** or **Bis zu 7 Tage**

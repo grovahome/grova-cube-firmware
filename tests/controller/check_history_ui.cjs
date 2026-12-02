@@ -46,6 +46,9 @@ const {chromium}=require(args['--playwright']||'playwright');
      change:windowReady?2:null,rate_per_minute:windowReady?.5:null,change_span_s:windowReady?240:null,
      trend_per_minute:windowReady&&windowCurrent&&minutes>1?-.25:null,current:windowCurrent,
      median:windowReady?24.5:null,standard_deviation:windowReady?.7:null,
+     latest_uptime_ms:60000,
+     ...(params.has('spike_delta')?{spikes:{checked:minutes>1?6:0,count:minutes>1?1:0,
+      latest:minutes>1?{uptime_ms:0,value:31,baseline:24}:null}}:{}),
      ...(params.get('signal')==='light.lux'?{light_exposure:{
       lux_hours:params.get('minutes')==='1'?1.5:null,observed_s:30,
       unknown_s:Number(params.get('minutes'))*60-30,
@@ -85,9 +88,19 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(windowSummary.includes('Standardabweichung 0,7 °C'));
   assert(windowSummary.includes('+0,5 °C/min über 4 min'));
   assert(windowSummary.includes('Linearer Trend -0,25 °C/min · 8 von 10 gültigen Messpunkten'));
+  await page.locator('#trendSpikes summary').click();
+  await page.locator('#trendSpikeDelta').fill('0');
+  await page.getByRole('button',{name:'Einzelwerte prüfen'}).click();
+  assert.match(await page.locator('#trendSpikeResult').innerText(),/größer als null/);
+  await page.locator('#trendSpikeDelta').fill('2');
+  await page.getByRole('button',{name:'Einzelwerte prüfen'}).click();
+  await page.waitForFunction(()=>el('trendSpikeResult').textContent.includes('6 geprüft'));
+  assert.equal(summaryRequests.at(-1).get('spike_delta'),'2');
+  assert.match(await page.locator('#trendSpikeResult').innerText(),/31 °C.*24 °C/);
   windowCurrent=false;
   await page.evaluate(()=>refreshHistorySummary());
   assert.match(await page.locator('#trendWindowSummary').innerText(),/zu alt.*Trend nicht verfügbar.*8 von 10/);
+  assert.match(await page.locator('#trendSpikeResult').innerText(),/Zu wenig aktuelle Messpunkte/);
   windowCurrent=true;
   await page.getByLabel('Auswertungszeitraum').selectOption('60');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('120 von 120'));
@@ -96,6 +109,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#trendWindowSummary').innerText(),/Trend nicht verfügbar.*2 von 2/);
   await page.locator('#trendSeries').selectOption('VEML7700@ch2/0x10|light.lux');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('1,5 lx·h'));
+  assert.equal(summaryRequests.at(-1).get('spike_delta'),null);
+  assert.equal(await page.locator('#trendSpikeDelta').inputValue(),'');
   await page.getByLabel('Lichtschwelle (lx)').fill('180');
   await page.getByRole('button',{name:'Lichtschwelle auswerten'}).click();
   await page.waitForFunction(()=>el('lightThresholdResult').textContent.includes('Ab 180 lx 15 s'));

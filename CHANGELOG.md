@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Check a selected history window for isolated measurement spikes using a user-entered minimum deviation.
+
 - Use matching saved automation warning limits as a read-only history range when no browser range is set.
 
 - Show a linear trend in the Founder history overview when the selected window has sufficient current measurements.

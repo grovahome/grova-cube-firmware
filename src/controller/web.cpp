@@ -51,7 +51,8 @@ void begin() {
     String output;
     const int statusCode = founderHistory::summaryJson(server.arg("source"), server.arg("signal"),
                                                         server.arg("minutes"), server.arg("lower"),
-                                                        server.arg("upper"), output, server.arg("light_threshold_lux"));
+                                                        server.arg("upper"), output, server.arg("light_threshold_lux"),
+                                                        server.arg("spike_delta"));
     server.sendHeader("Cache-Control", "no-store");
     server.send(statusCode, "application/json", output);
   });
