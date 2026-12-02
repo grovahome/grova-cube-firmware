@@ -1462,9 +1462,25 @@ function makeOperationEditor(parent,id,p,old={}){
  const modeHelp={manual:'Über die Gerätekarte bedienen.',scheduled:'Nach Uhrzeit oder in einem wiederkehrenden Intervall steuern.',automatic:'Auf eine ausgewählte Messgröße reagieren.'};
  const plan=makePlanEditor(parent,id,p,old.plan||{});plan.classList.add('operation-details');el(id+'_plan_enabled').parentElement.hidden=true;
  const sensors=makeSensorEditor(parent,id,p,old.automation||{});sensors.box.classList.add('operation-details');
+ let clockLoss;
+ if(p&&!p.timed){
+  const label=document.createElement('label'),hint=document.createElement('small');
+  clockLoss=document.createElement('input');
+  clockLoss.type='checkbox';clockLoss.id=id+'_continue_on_clock_loss';clockLoss.style.width='auto';
+  clockLoss.checked=old.continue_on_clock_loss===true;clockLoss.onchange=markEquipmentDirty;
+  hint.id=clockLoss.id+'_hint';
+  hint.textContent='Wirkt nach Freigabe mit gültiger Uhr. Bei fehlenden Messwerten gilt die eingestellte Ersatzleistung.';
+  clockLoss.setAttribute('aria-describedby',hint.id);
+  label.append(clockLoss,' Bei Uhrausfall weiter regeln');sensors.box.append(label,hint);
+ }
  function update(){modeHint.textContent=modeHelp[mode.value];plan.hidden=mode.value!=='scheduled'||!p;sensors.box.hidden=mode.value!=='automatic'||!p;const enabled=el(id+'_plan_enabled');if(mode.value==='scheduled'&&!enabled.checked){enabled.checked=true;enabled.onchange();}else if(mode.value!=='scheduled')enabled.checked=false;}
  mode.onchange=()=>{update();markEquipmentDirty();};update();
- return {read(){const selected=mode.value;return {mode:selected,...(fan?{fan_role:role.value}:{}),plan:selected==='scheduled'?readPlan(id,p):{...(old.plan||{slots:[]}),enabled:false},...(selected==='automatic'?{automation:sensors.read()}:old.automation?{automation:old.automation}:{})};}};
+ return {read(){
+  const selected=mode.value;
+  const row={mode:selected,...(fan?{fan_role:role.value}:{}),plan:selected==='scheduled'?readPlan(id,p):{...(old.plan||{slots:[]}),enabled:false},...(selected==='automatic'?{automation:sensors.read()}:old.automation?{automation:old.automation}:{})};
+  if(selected==='automatic'&&clockLoss?.checked)row.continue_on_clock_loss=true;
+  return row;
+ }};
 }
 function buildEquipmentEditor(d){if(!d)return;operationEditors={};el('equipmentEditor').replaceChildren();const group=document.createElement('fieldset');group.id='portEditorFields';el('equipmentEditor').append(group);
  for(const c of orderedPorts(d)){
@@ -1501,6 +1517,10 @@ function refreshPortUse(){
   el(id+'_fields').hidden=!!owner||!active.checked;
  }
 }
+function conditionUsesCalendar(condition){
+ return condition?.op==='time_window'||condition?.op==='date_range'||
+  (Array.isArray(condition?.args)&&condition.args.some(conditionUsesCalendar));
+}
 function equipmentPayload(){
  const active=orderedPorts(state).filter(c=>el('port_'+c.id+'_active').checked&&!el('port_'+c.id+'_active').disabled),kept=state.equipment.filter(e=>active.some(c=>c.id===e.output)),used=new Set(kept.map(e=>e.id)),free=['dev1','dev2','dev3','dev4','dev5'].filter(id=>!used.has(id)),equipment=[],fan_ports=[];
  for(const c of active){const id='port_'+c.id,profile=state.device_catalog.find(p=>p.id===el(id+'_profile').value);if(!profile)throw Error('Bitte für '+portLabel(c)+' einen Gerätetyp auswählen.');const name=el(id+'_name').value;if(!name.trim()||new TextEncoder().encode(name).length>39)throw Error('Bitte einen gültigen, kürzeren Gerätenamen eingeben.');
@@ -1513,6 +1533,9 @@ function equipmentPayload(){
   for(let n=1;n<=2;n++){const id='port_FAN'+n,enabled=el(id+'_active').checked,name=el(id+'_name').value||'Lüfter '+n;if(new TextEncoder().encode(name).length>39||!name.trim())throw Error('Lüftername ist ungültig.');fan_ports.push({enabled,name,...(enabled?operationEditors[id].read():{mode:'manual',fan_role:el(id+'_role').value,plan:{enabled:false,slots:[]}})});}
  const payload={cmd:'configure_equipment',expected_revision:equipmentRevision,equipment,fan_ports,start_plans:false};
  if(wizard?.step==='review'&&!wizard.removing)wizard.applyCondition?.(payload);
+ if([...equipment,...fan_ports].some(row=>row.continue_on_clock_loss&&conditionUsesCalendar(row.automation?.condition))){
+  throw Error('Bei einer Zeit- oder Datumsbedingung muss „Bei Uhrausfall weiter regeln“ deaktiviert sein.');
+ }
  if(new TextEncoder().encode(JSON.stringify(payload)).length>12288)throw Error('Konfiguration zu groß. Bitte weniger Regeln oder Zeiten verwenden.');
  return payload;
 }
@@ -1652,6 +1675,7 @@ function describeWizard(payload){
   }
   fields.push(['Normale Anforderungen',({highest:'Höchste Anforderung',lowest:'Niedrigste Anforderung',priority:'Erste aktive Regel'})[device.automation.demand_policy||'highest']]);
   fields.push(['Bei Sensorausfall',profile.timed?'Kein Impuls':device.automation.fallback_percent+' %']);
+  if(!profile.timed)fields.push(['Bei Uhrausfall',device.continue_on_clock_loss?'Sensorregelung fortsetzen':'Automatik anhalten']);
  }else fields.push(['Steuerung','Manuell']);
  if(profile.timed)fields.push(['Maximale Laufzeit',device.max_runtime_ms/1000+' s']);
  const list=document.createElement('dl');
@@ -2106,7 +2130,7 @@ function renderAutomationReplay(container,report,profile,condition){
   '. Simulation im '+report.interval_s+'-Sekunden-Raster.';
 }
 function diagnosticShell(parent,id){const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');details.id='diagnosis_'+id;summary.textContent='Regeldiagnose';content.id='diagnosisContent_'+id;details.append(summary,content);parent.append(details);}
-function renderDiagnostics(e,id,p,applied){const content=el('diagnosisContent_'+id);if(!content)return;content.replaceChildren();const status=e.automation_status||{},block=status.execution_block||'NONE',headline=document.createElement('p');headline.className='notice';headline.textContent=(block!=='NONE'?(diagnosticLabels[block]||block):'Aktuelle Regelentscheidung')+' · Ansteuerung: '+demandText(applied,e,p);content.append(headline);
+function renderDiagnostics(e,id,p,applied){const content=el('diagnosisContent_'+id);if(!content)return;content.replaceChildren();const status=e.automation_status||{},block=status.execution_block||'NONE',headline=document.createElement('p');headline.className='notice';headline.textContent=(block!=='NONE'?(diagnosticLabels[block]||block):status.continuing_without_clock===true?'Sensorregelung bei Uhrausfall aktiv':'Aktuelle Regelentscheidung')+' · Ansteuerung: '+demandText(applied,e,p);content.append(headline);
  row(content,'Geräteanforderung',status.evaluated_age_ms===null||status.evaluated_age_ms===undefined?'Noch nicht ausgewertet':demandText(status.demand_percent,e,p)+(block!=='NONE'?' (letzte Auswertung)':''));
  if(status.cooldown_remaining_s&&!e.remaining_ms)row(content,'Mindestpause','Noch '+status.cooldown_remaining_s+' s');
  if(!status.rules?.length){const hint=document.createElement('p');hint.className='sub';hint.textContent=e.automation?.rules?.length?'Diagnose wird geladen.':'Keine Sensorregeln eingerichtet.';content.append(hint);return;}

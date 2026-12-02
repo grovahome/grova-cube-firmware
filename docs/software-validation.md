@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder browser clock-loss setting
+
+The automation browser fixture checks the default off setting, save and
+reload for a PWM fan, and the live rule diagnosis. It rejects saving a
+date condition with opt-in and verifies that timed pumps have no
+checkbox. Switching to manual mode removes the opt-in. The browser
+suite and route check passed.
+
 ## Founder clock-loss operation with explicit opt-in
 
 The production equipment fixture starts without calendar time, observes

@@ -51,6 +51,16 @@ normal debounce again. Manual/OTA/Setup/Pause/driver/storage/time interlocks tak
 precedence over every configured action. No external controller writes GPIOs;
 automation supplies demands through the existing device/driver boundary.
 
+### Continuous sensor control during clock loss
+
+For a continuous sensor-controlled output, **Bei Uhrausfall weiter
+regeln** keeps the sensor rules available after clock loss if the output
+already saw valid time in the current release. The normal sensor
+fallback still applies. The wizard shows the chosen behavior before
+saving, and the rule diagnosis identifies active operation without time.
+Time windows and date ranges require the setting to be off. The setting
+is off by default.
+
 ## Persistence and watering
 
 The existing revisioned NVS configuration persists mode, role, rules, limits,

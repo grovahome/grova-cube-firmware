@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Add the clock-loss setting and live indication to Founder browser automation controls.
+
 - Allow opted-in continuous sensor rules to keep regulating during clock loss in the same valid release.
 
 - Validate and preserve explicit per-output Founder clock-loss settings in equipment configuration and backups.

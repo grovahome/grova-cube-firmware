@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **NET-003 (P0)** an opted-in continuous automatic output can keep regulating during clock loss after observing valid time in the current release.
-- The Founder host suite passed. See [validation](software-validation.md#founder-clock-loss-operation-with-explicit-opt-in).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.128`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · NET-003 / UI-005** expose the per-output opt-in and live clock-loss state in the Founder browser, with condition validation and round-trip coverage.
+- **NET-003 / UI-005** the browser edits and displays clock-loss opt-in and rejects calendar predicates paired with the setting.
+- Browser acceptance and the route check passed. See [validation](software-validation.md#founder-browser-clock-loss-setting).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.129`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · PERF-001 (P0)** verify complete HTTP command acknowledgments and send a fixed acknowledgment preserving the result if detailed response construction fails.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed
