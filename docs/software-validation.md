@@ -1,5 +1,20 @@
 # Software validation
 
+## Configured history warning range
+
+The mocked history browser suite checked stored automatic rules from a PWM
+fan and an equipment device, exact source and measurement matching, disabled
+and manual-mode devices, one-sided limits, identical pairs and conflicting
+pairs. With a conflict the summary request omitted both bounds. An explicit
+browser range took precedence and clearing it restored the agreed pair.
+The suite also checked configuration revision changes, unavailable equipment
+settings and reconnect. The workflow sent zero control requests.
+
+Embedded JavaScript syntax, the Founder HTTP route check and all ten mocked
+browser suites passed. The `grova_founder_s3` build passed with 124,608 bytes
+of RAM and 1,387,885 bytes of flash. Offline verification passed for the
+standalone application. No board test or OTA was performed.
+
 ## Linear history trend
 
 The Founder host suite checked a rising series with gaps and uptime wrap, a

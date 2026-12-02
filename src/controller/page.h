@@ -102,7 +102,8 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <option value="30">Letzte 30 Minuten</option><option value="60">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
 <form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
 <fieldset><legend>Zeit im Zielbereich <span id="trendTargetUnit"></span></legend>
-<p class="sub">Der Analysebereich bleibt in diesem Browser gespeichert und dient der Auswertung.</p>
+<p class="sub">Eigene Grenzen werden in diesem Browser gespeichert und haben Vorrang.</p>
+<p id="trendTargetSource" class="sub" role="status" hidden></p>
 <div class="grid"><label>Untergrenze<input type="number" id="trendTargetLower" step="any"></label>
 <label>Obergrenze<input type="number" id="trendTargetUpper" step="any"></label></div>
 <button type="submit">Zielbereich auswerten</button> <button type="button" id="clearTrendTarget" onclick="clearHistoryTarget()" disabled>Analysebereich entfernen</button><p id="trendTargetError" class="sub" role="alert"></p>
@@ -284,7 +285,8 @@ async function apiRequest(url,options={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  try{const response=await fetch(url,{...options,signal:controller.signal});const data=await response.json();return {response,data};}finally{clearTimeout(timer);}
 }
-function showOffline(){connected=false;refreshProfileBindingStatus?.();
+function showOffline(){const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
+ if(wasConnected&&currentView==='overview'&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
  const sensorNotice=el('sensorConnectionNotice');
  sensorNotice.textContent=el('sensorList').childElementCount?
   'Verbindung unterbrochen. Messwerte, Alter und Zuordnungen zeigen den zuletzt empfangenen Stand.':
@@ -1043,6 +1045,8 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   loadHistoryTargets(d.cube_id);
   loadDashboardCards(d.cube_id);
  }
+ const historyConfigChanged=state?.equipment_revision!==d.equipment_revision||
+  state?.equipment_settings_ok!==d.equipment_settings_ok;
  state=d;connected=true;refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
  if(profileSave&&profileSave===pendingProfileSave){
   pendingProfileSave=null;
@@ -1115,7 +1119,11 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   if(Number.isFinite(d[key]))row(el('system'),label,measure(d[key]/1024,'KiB'));
  }
  if(Number.isFinite(d.wifi_rssi_dbm))row(el('system'),'WLAN-Signalstärke',measure(d.wifi_rssi_dbm,'dBm'));
- el('devices').textContent=JSON.stringify(d.devices,null,2);gateControls();if((!wasConnected||restarted)&&currentView==='overview')refreshHistory();
+ el('devices').textContent=JSON.stringify(d.devices,null,2);gateControls();
+ if(currentView==='overview'){
+  if(!wasConnected||restarted)refreshHistory();
+  else if(historyConfigChanged&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
+ }
  }catch(e){showOffline();return false;}finally{statusBusy=false;}}
 function selectField(parent,id,label,options,value){const l=document.createElement('label');l.textContent=label;const input=document.createElement('select');input.id=id;for(const [v,text] of options){const o=document.createElement('option');o.value=v;o.textContent=text;input.append(o);}input.value=value??'';input.onchange=()=>{equipmentDirty=true;};l.append(input);parent.append(l);return input;}
 function inputField(parent,id,label,value,type='text'){const l=document.createElement('label');l.textContent=label;const input=document.createElement('input');input.id=id;input.type=type;input.value=value;input.oninput=()=>{equipmentDirty=true;};l.append(input);parent.append(l);return input;}
@@ -2612,6 +2620,22 @@ function saveHistoryTargets(){
   localStorage.setItem(historyTargetsStorageKey(state.cube_id),JSON.stringify([...historyTargets]));
  }catch(e){/* The current page can still use the range. */}
 }
+function configuredHistoryRange(series){
+ if(!connected||state?.equipment_settings_ok!==true||series?.kind!=='sensor')return {};
+ const devices=[...(state.equipment||[]),...(state.fan_ports||[]).filter(fan=>fan.enabled)];
+ let range=null;
+ for(const device of devices){
+  if(device.mode!=='automatic')continue;
+  for(const rule of device.automation?.rules||[]){
+   const {source,signal,minimum,maximum}=rule;
+   if(source!==series.source||signal!==series.signal||!Number.isFinite(minimum)||
+      !Number.isFinite(maximum)||minimum>=maximum)continue;
+   if(range&&(range.lower!==minimum||range.upper!==maximum))return {conflict:true};
+   range={lower:minimum,upper:maximum};
+  }
+ }
+ return {range};
+}
 function updateCardTargets(){
  for(const label of el('signals').querySelectorAll('[data-target]')){
   const target=historyTargets.get(label.dataset.target);
@@ -2676,16 +2700,23 @@ async function refreshHistorySummary(){
  el('trendTargetForm').hidden=!series;
  el('clearTrendTarget').disabled=!historyTarget;
  el('lightThresholdForm').hidden=series?.signal!=='light.lux';
+ const {range,conflict}=configuredHistoryRange(series);
+ const target=historyTarget||range;
+ const source=el('trendTargetSource');
+ source.textContent=historyTarget?'Eigener Analysebereich.':conflict
+  ?'Die Automatikregeln verwenden unterschiedliche Warngrenzen. Gib einen eigenen Bereich ein.'
+  :range?'Warngrenzen aus der Automatik: '+measure(range.lower,series.unit)+' bis '+measure(range.upper,series.unit)+'.':'';
+ source.hidden=!source.textContent;
  if(!series||!connected||currentView!=='overview'||!el('trendHistory').open){
   summary.textContent=targetSummary.textContent='';
   return;
  }
  el('trendTargetUnit').textContent='('+(series.unit==='C'?'°C':series.unit==='pp'?'Prozentpunkte':series.unit)+')';
  const query=new URLSearchParams({source:series.source,signal:series.signal,minutes:el('trendWindow').value,
-  ...(historyTarget||{}),
+  ...(target||{}),
   ...(series.signal==='light.lux'&&lightThreshold!==null?{light_threshold_lux:lightThreshold}:{})});
  summary.textContent='Auswertung wird geladen …';
- targetSummary.textContent=historyTarget?'Zielbereich wird ausgewertet …':'';
+ targetSummary.textContent=target?'Zielbereich wird ausgewertet …':'';
  try{
   const {response,data}=await apiRequest('/api/v1/history/summary?'+query,{cache:'no-store'});
   if(serial!==historySummaryRequest||!connected)return;
@@ -2807,11 +2838,12 @@ function updateHistoryPoint(samples,series){
  return sample;
 }
 function drawHistoryTarget(ctx,series,min,max,left,top,w,h){
- const target=series&&historyTargets.get(seriesKey(series)),note=el('trendBand');
+ const manual=series&&historyTargets.get(seriesKey(series)),note=el('trendBand');
+ const target=manual||configuredHistoryRange(series).range;
  note.hidden=!target||min===undefined;
  if(note.hidden){note.textContent='';return;}
  const lower=Number(target.lower),upper=Number(target.upper);
- note.textContent='Zielbereich der Hauptreihe: '+measure(lower,series.unit)+' bis '+measure(upper,series.unit);
+ note.textContent=(manual?'Zielbereich':'Warngrenzen')+' der Hauptreihe: '+measure(lower,series.unit)+' bis '+measure(upper,series.unit);
  if(upper<min||lower>max){
   note.textContent+=' · '+(upper<min?'unterhalb':'oberhalb')+' der dargestellten Skala';
   return;

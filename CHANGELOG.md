@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Use matching saved automation warning limits as a read-only history range when no browser range is set.
+
 - Show a linear trend in the Founder history overview when the selected window has sufficient current measurements.
 
 - Report the last ArduinoOTA transfer error in the Founder status API.

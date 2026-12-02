@@ -3,7 +3,7 @@ const fs=require('fs'),assert=require('assert');
 const args={};for(let i=2;i<process.argv.length;i+=2)args[process.argv[i]]=process.argv[i+1];
 const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
- const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[];
+ const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[],summaryRequests=[];
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  const namedSource='virtual/000000000000/1';
  d.virtual_sensors={settings_ok:true,capacity:8,revision:1,items:[{
@@ -38,6 +38,7 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    if(url.pathname==='/api/v1/history/summary'){
     const params=url.searchParams,minutes=Number(params.get('minutes'));
+    summaryRequests.push(params);
     return route.fulfill({json:{source:params.get('source'),signal:params.get('signal'),
      window_min:minutes,unit:'C',
      samples_valid:windowReady?(minutes===5?8:2*minutes):2,samples_expected:2*minutes,
@@ -106,6 +107,39 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>!el('trendWindowSummary').textContent.includes('Luxstunden'));
   assert(await page.locator('#lightThresholdForm').isHidden());
   await page.getByLabel('Auswertungszeitraum').selectOption('5');
+  const primary='SHT4x@ch0/0x44',temperature='climate.temperature_c';
+  const rule={source:primary,signal:temperature,direction:'lower',target:25,band:4,minimum:22,maximum:28};
+  const saveStatus=async()=>{d.equipment_revision++;await page.evaluate(()=>refresh());};
+  d.fan_ports[0]={...d.fan_ports[0],enabled:true,mode:'automatic',automation:{rules:[rule]}};
+  d.fan_ports[1]={...d.fan_ports[1],enabled:false,mode:'automatic',automation:{rules:[{...rule,maximum:30}]}};
+  const targetSource=page.locator('#trendTargetSource'),targetBand=page.locator('#trendBand');
+  const targetBounds=()=>['lower','upper'].map(key=>summaryRequests.at(-1).get(key));
+  const waitTarget=()=>page.waitForFunction(()=>el('trendTargetSummary').textContent.includes('Im Zielbereich'));
+  await saveStatus();
+  await waitTarget();
+  assert.match(await targetSource.innerText(),/Warngrenzen aus der Automatik: 22 °C bis 28 °C/);
+  assert.match(await targetBand.innerText(),/Warngrenzen der Hauptreihe/);
+  assert.deepEqual(targetBounds(),['22','28']);
+  assert.equal(await page.getByLabel('Untergrenze').inputValue(),'');
+  await page.locator('#trendSeries').selectOption('SHT4x@ch1/0x44|'+temperature);
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel'));
+  assert(await targetSource.isHidden());
+  assert.deepEqual(targetBounds(),[null,null]);
+  await page.locator('#trendSeries').selectOption(primary+'|'+temperature);
+
+  d.fan_ports[1].enabled=true;
+  d.fan_ports[1].automation.rules=[{...rule},{...rule,signal:'climate.humidity_pct',maximum:31},
+   {...rule,minimum:21,maximum:undefined}];
+  await saveStatus();
+  await waitTarget();
+  assert.deepEqual(targetBounds(),['22','28']);
+  d.fan_ports[1].automation.rules[0].maximum=30;
+  await saveStatus();
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel'));
+  assert.match(await targetSource.innerText(),/unterschiedliche Warngrenzen/);
+  assert(await targetBand.isHidden());
+  assert.deepEqual(targetBounds(),[null,null]);
+
   await page.getByLabel('Untergrenze').fill('26');
   await page.getByLabel('Obergrenze').fill('24');
   await page.getByRole('button',{name:'Zielbereich auswerten'}).click();
@@ -114,6 +148,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.getByRole('button',{name:'Zielbereich auswerten'}).click();
   await page.waitForFunction(()=>el('trendTargetSummary').textContent.includes('Im Zielbereich 2 min'));
   assert((await page.locator('#trendTargetSummary').innerText()).includes('unbekannt 2 min'));
+  assert.match(await targetSource.innerText(),/Eigener Analysebereich/);
+  assert.deepEqual(targetBounds(),['23','24']);
   assert.match(await page.locator('#trendBand').innerText(),/Zielbereich der Hauptreihe/);
   const band=await page.evaluate(()=>{
    const ctx=el('trendCanvas').getContext('2d'),original=ctx.fillRect;
@@ -122,6 +158,42 @@ const {chromium}=require(args['--playwright']||'playwright');
    try{drawHistory();return size;}finally{ctx.fillRect=original;}
   });
   assert(band&&band[2]>0&&band[3]>2);
+
+  d.fan_ports[1].enabled=false;
+  await saveStatus();
+  await waitTarget();
+  assert.deepEqual(targetBounds(),['23','24']);
+  await page.getByRole('button',{name:'Analysebereich entfernen'}).click();
+  await waitTarget();
+  assert.deepEqual(targetBounds(),['22','28']);
+  assert.equal(await page.evaluate(()=>localStorage.getItem(historyTargetsStorageKey(state.cube_id))),'[]');
+  d.equipment_settings_ok=false;
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel'));
+  assert(await targetSource.isHidden());
+  assert(await targetBand.isHidden());
+  assert.deepEqual(targetBounds(),[null,null]);
+  d.equipment_settings_ok=true;
+  await page.evaluate(()=>refresh());
+  await waitTarget();
+  await page.evaluate(()=>showOffline());
+  assert(await targetSource.isHidden());
+  assert(await targetBand.isHidden());
+  await page.evaluate(()=>refresh());
+  await waitTarget();
+  assert.deepEqual(targetBounds(),['22','28']);
+  d.fan_ports[0].mode='manual';
+  await saveStatus();
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel'));
+  assert.deepEqual(targetBounds(),[null,null]);
+  d.fan_ports[0].enabled=false;
+  d.equipment=[{id:'dev1',name:'Abluft',profile:'fan_0_10v',output:'0_10V_OUT_1',
+   mode:'automatic',plan:{enabled:false,slots:[]},applied_percent:0,automation:{rules:[rule]}}];
+  await saveStatus();
+  await waitTarget();
+  assert.deepEqual(targetBounds(),['22','28']);
+  d.equipment=[];
+  await saveStatus();
 
   assert.equal(await page.locator('#trendSeries option').count(),7);assert((await page.locator('#trendSummary').innerText()).includes('26 °C'));
   const lines=await page.evaluate(()=>{const c=el('trendCanvas').getContext('2d'),original=c.lineTo.bind(c);let calls=0;c.lineTo=(...p)=>{calls++;return original(...p);};drawHistory();c.lineTo=original;return calls;});assert.equal(lines,5,'Only grid lines: null gap must not be bridged');

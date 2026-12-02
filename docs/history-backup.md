@@ -54,15 +54,23 @@ with the valid point count. See the
 Enter both bounds under **Zeit im Zielbereich** and select **Zielbereich
 auswerten**. The results show the estimated time inside and outside the range
 in the selected window. Time without adjacent measurements is shown separately
-as **unbekannt**. The bounds apply to the selected series and are cleared if
-you switch to another one. Clearing both fields and applying removes the
-target range from the summary. The live chart shades the visible part of
+as **unbekannt**. Each browser range belongs to its selected series.
+**Analysebereich entfernen** removes that saved range. The live chart shades the visible part of
 the primary series target band. Targets entirely outside the current scale
 are named under the chart. The scale remains based on plotted measurements.
 
 Only adjacent valid captures at most 45 seconds apart contribute to the
 inside and outside times. Those durations and the unknown time add up to
 the selected window. See the [acceptance checks](software-validation.md#history-aggregate-and-target-range-acceptance).
+
+With no saved browser range, the overview uses **Warngrenzen aus der Automatik**
+when saved rules in sensor-controlled devices provide a matching pair of
+minimum and maximum warning limits. Source and measurement must both match
+the selected series. Each rule must supply both bounds. Identical pairs may
+be shared by multiple rules. Different pairs prompt you to enter your own
+range. The automatic range follows the controller configuration when online,
+including in Pause. A browser range takes precedence until removed. These
+warning limits are used for read-only history analysis.
 
 For a light series, the short-window summary also displays illuminance
 exposure in lx·h, alongside observed and unknown time. It requires adjacent

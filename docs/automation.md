@@ -40,6 +40,10 @@ Each limit may warn only or demand a specific output. The first active limit act
 in priority order overrides all normal target demands and lower limit actions.
 Runtime status includes winning rule, reason, demand and a per-rule warning mask.
 
+The history overview can evaluate time within the saved warning limits when
+both limits are set for the exact selected source and measurement. If several
+rules supply limits, their pairs must agree. See [history](history-backup.md).
+
 Any missing, invalid, nonfinite or >=10-second-old selected input immediately uses
 the device fallback (0..100 for analog, 0/100 for switches). All rule state resets
 on loss. Pulse devices always fall back to OFF. Recovery uses the configured
