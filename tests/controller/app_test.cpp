@@ -3747,6 +3747,33 @@ int main(int argc, char** argv) {
   assert(!deserializeJson(clockReport, clockBuckets));
   assert(clockReport["calendar_last_week"]["start_epoch_s"] == weekStart);
   assert(clockReport["calendar_last_week"]["mean"] == 20);
+  for (const unsigned days : {28U, 29U, 31U}) {
+    std::tm monthBoundary{};
+    monthBoundary.tm_year = (days == 29 ? 2028 : 2027) - 1900;
+    monthBoundary.tm_mon = days == 31 ? 0 : 2;
+    monthBoundary.tm_mday = 1;
+    monthBoundary.tm_isdst = -1;
+    const auto monthEnd = uint32_t(std::mktime(&monthBoundary));
+    --monthBoundary.tm_mon;
+    monthBoundary.tm_isdst = -1;
+    const auto monthStart = uint32_t(std::mktime(&monthBoundary));
+    assert(monthEnd - monthStart == days * 86400);
+    founderHistory::begin();
+    for (uint32_t n = 0; n <= monthEnd - monthStart; n += 3600) {
+      nowMs = clockTestStart + n * 1000;
+      testEpoch = monthStart + n;
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "calendar-probe");
+      founderHistory::loop();
+    }
+    assert(founderHistory::monthlyJson("calendar-probe", "climate.temperature_c", clockBuckets) == 200);
+    assert(!deserializeJson(clockReport, clockBuckets));
+    const auto month = clockReport["calendar_last_month"];
+    const unsigned retained = days == 31 ? MonthlyHours - 1 : days * 24;
+    assert(month["start_epoch_s"] == monthStart && month["end_epoch_s"] == monthEnd);
+    assert(month["samples_expected"] == days * 2880 && month["buckets_expected"] == days * 24);
+    assert(month["buckets_retained"] == retained && month["buckets_used"] == retained);
+    assert(month["samples_valid"] == retained && month["mean"].isNull());
+  }
   clockReady = false;
   assert(founderHistory::weeklyJson("FAN1", "actuation.percent", clockBuckets) == 200);
   assert(!deserializeJson(clockReport, clockBuckets));
@@ -3754,6 +3781,7 @@ int main(int argc, char** argv) {
   assert(founderHistory::monthlyJson("calendar-probe", "climate.temperature_c", clockBuckets) == 200);
   assert(!deserializeJson(clockReport, clockBuckets));
   assert(!clockReport["calendar_last_week"].isUnbound() && clockReport["calendar_last_week"].isNull());
+  assert(!clockReport["calendar_last_month"].isUnbound() && clockReport["calendar_last_month"].isNull());
   testEpoch = savedEpoch;
   clockReady = savedClockReady;
   founderHistory::begin();

@@ -328,6 +328,7 @@ int main() {
     const auto week = monthly.summarizeCalendar(monthly.series[0], WeekStart, WeekStart + civilHours * HourSeconds,
                                                 h.stamps[h.current]);
     assert(week.buckets == civilHours - 2 && week.valid == civilHours - 2);
+    assert(week.bucketsRetained == civilHours - 1);
     assert(week.minimum == 1 && week.maximum == civilHours - 1);
   }
   std::cout << "Monthly history: gaps, rollover, capacity and expired series reuse passed\n";

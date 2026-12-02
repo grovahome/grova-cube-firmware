@@ -517,6 +517,16 @@ Only completed hourly buckets entirely within that week and consistent
 with the controller clock count. Expected samples follow the actual
 length of the week. The report is null without usable controller time.
 
+The same response includes `calendar_last_month` for the last completed
+local month, from the first day at midnight to the start of the next month.
+Calendar reports include `buckets_expected`, the number of full bucket
+intervals in the period, and `buckets_retained`, the number of those
+complete intervals still present in the ring according to the current
+clock and uptime. Retained intervals can be empty or lack corroborated
+clock evidence. `buckets_used` counts the retained intervals with
+qualifying clock evidence. Sample coverage uses the full period length
+even when the rolling history retains only part of the month.
+
 `GET /api/v1/history/monthly` uses the same catalog and per-series contract,
 with up to 720 hourly buckets.
 

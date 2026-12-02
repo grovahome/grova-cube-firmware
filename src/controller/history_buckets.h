@@ -20,7 +20,7 @@ struct BucketSummary {
   float minimum = NAN, maximum = NAN;
   double mean = NAN;
   uint32_t captures = 0, valid = 0;
-  unsigned buckets = 0;
+  unsigned buckets = 0, bucketsRetained = 0;
 };
 
 template<unsigned BucketCount>
@@ -89,14 +89,17 @@ class BucketRecorder {
     for (unsigned n = 0; n + 1 < count; ++n) {
       const unsigned slot = position(n);
       const auto& stamp = stamps[slot];
-      const uint32_t epoch = stamp.time.epoch;
-      if (!stamp.timeConsistent || epoch < startEpoch || epoch >= endEpoch ||
-          endEpoch - epoch < BucketIntervalMs / 1000) continue;
       const auto ageSeconds = uint32_t(now.uptime - stamp.time.uptime) / 1000;
       if (ageSeconds >= now.epoch) continue;
       const auto expectedEpoch = now.epoch - ageSeconds;
+      const uint32_t epoch = stamp.time.epoch;
       const auto difference = expectedEpoch > epoch ? expectedEpoch - epoch : epoch - expectedEpoch;
-      if (difference > 1) continue;
+      const bool corroborated = stamp.timeConsistent && difference <= 1;
+      const auto bucketStart = corroborated ? epoch : expectedEpoch;
+      if (bucketStart < startEpoch || bucketStart >= endEpoch ||
+          endEpoch - bucketStart < BucketIntervalMs / 1000) continue;
+      ++result.bucketsRetained;
+      if (!corroborated) continue;
       ++result.buckets;
       accumulateBucket(result, total, stamp, selected.buckets[slot]);
     }

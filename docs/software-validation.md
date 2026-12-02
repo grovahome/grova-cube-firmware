@@ -1,5 +1,21 @@
 # Software validation
 
+## Completed calendar-month report
+
+The production history response was tested for a 28-day February, a
+29-day leap February, and a 31-day December ending at the new year. The
+last case retained 719 completed hours out of 744 at the month boundary.
+The full-month sample denominator stayed at 89,280. Sparse sample data
+withheld the statistics, and an unavailable controller clock returned null.
+The host bucket fixture verified that a retained interval with uncorroborated
+time is excluded from the statistics.
+
+All ten mocked browser suites passed. The history suite checked retained
+and usable hours, partial sample coverage, available metrics, and missing
+clock or insufficient samples. JavaScript syntax and HTTP route checks
+passed. The `grova_founder_s3` build and offline image verification passed.
+No OTA or board test was performed.
+
 ## Completed calendar-week report
 
 The Founder host suite checked the production month-tier response for a

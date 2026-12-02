@@ -129,6 +129,12 @@ calendar week, including an hour gained or lost at a daylight-saving
 transition. The report uses eligible completed hourly buckets and shows
 minimum, maximum and mean once at least half of the expected data is valid.
 
+**Letzter Kalendermonat** shows the last completed local month, the number
+of complete hourly intervals still in the ring and how many of those can
+be used for the report. The 30-day ring may retain only part of a month.
+The valid-sample count is compared with the full calendar month, and
+statistics require at least 50% valid sample coverage.
+
 Each tier stores up to 64 series and reads the same 30-second captures.
 The API indicates whether all captures in a bucket agree on its calendar
 timestamp. Rolling summaries use uptime and retain valid measurements

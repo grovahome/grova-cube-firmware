@@ -160,6 +160,8 @@ static double appendCalendarPeriod(JsonObject report, const BucketRecorder<Count
   report["end_epoch_s"] = end;
   report["samples_expected"] = expected;
   report["samples_valid"] = stats.valid;
+  report["buckets_expected"] = (end - start) / (Interval / 1000);
+  report["buckets_retained"] = stats.bucketsRetained;
   report["buckets_used"] = stats.buckets;
   if (stats.valid && stats.valid * 2 >= expected) {
     report["minimum"] = stats.minimum;
@@ -226,6 +228,20 @@ static void appendLastWeek(JsonObject report, const BucketRecorder<Count, Interv
   const int daysSinceMonday = (midnight.tm_wday + 6) % 7;
   const time_t end = shiftMidnight(midnight, -daysSinceMonday);
   const time_t start = shiftMidnight(midnight, -7);
+  if (start <= 0 || start >= end || end > time_t(now.epoch)) return;
+  appendCalendarPeriod(report, tier, selected, start, end, now);
+}
+
+template<unsigned Count, uint32_t Interval>
+static void appendLastMonth(JsonObject report, const BucketRecorder<Count, Interval>& tier,
+                            const BucketSeries<Count>& selected) {
+  Stamp now;
+  tm midnight{};
+  if (!localMidnight(now, midnight)) return;
+  midnight.tm_mday = 1;
+  const time_t end = shiftMidnight(midnight, 0);
+  --midnight.tm_mon;
+  const time_t start = shiftMidnight(midnight, 0);
   if (start <= 0 || start >= end || end > time_t(now.epoch)) return;
   appendCalendarPeriod(report, tier, selected, start, end, now);
 }
@@ -305,6 +321,9 @@ static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
       auto week = meta["calendar_last_week"].to<JsonObject>();
       appendLastWeek(week, *tier, *selected);
       if (!week.size()) meta["calendar_last_week"] = nullptr;
+      auto month = meta["calendar_last_month"].to<JsonObject>();
+      appendLastMonth(month, *tier, *selected);
+      if (!month.size()) meta["calendar_last_month"] = nullptr;
     }
   } else {
     output = unavailableError;
