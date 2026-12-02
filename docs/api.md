@@ -83,6 +83,8 @@ In the Devices view, **Gespeicherte Regeln simulieren** shows the current
 demand and winning rule for an automatic device. It works while paused.
 Invalid slots return 400, the setup network returns 403, and slots without
 automatic equipment return 404. The response is not cached.
+Both preview routes limit the JSON response to 32 KiB and return HTTP 503
+if a complete response cannot be constructed.
 
 `POST /api/v1/automation/preview` accepts JSON with `slot` and
 `configuration` (the proposed equipment configuration, including

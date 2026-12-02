@@ -132,7 +132,8 @@ void begin() {
     }
     String output;
     const int code = founderEquipment::previewAutomation(unsigned(slot[0] - '0'), output);
-    server.send(code, "application/json", output);
+    if (code != 503 && output.length()) server.send(code, "application/json", output);
+    else server.send_P(503, "application/json", R"({"message":"Automation preview unavailable"})");
   });
   server.on("/api/v1/automation/preview", HTTP_POST, []() {
     server.sendHeader("Cache-Control", "no-store");
@@ -146,7 +147,8 @@ void begin() {
     }
     String output;
     const int code = founderEquipment::previewAutomationDraft(server.arg("plain"), output);
-    server.send(code, "application/json", output);
+    if (output.length()) server.send(code, "application/json", output);
+    else server.send_P(503, "application/json", R"({"message":"Automation preview unavailable"})");
   });
   server.on("/api/v1/profiles/bindings/preview", HTTP_POST, []() {
     server.sendHeader("Cache-Control", "no-store");

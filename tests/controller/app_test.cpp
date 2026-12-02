@@ -2395,7 +2395,26 @@ int main(int argc, char** argv) {
     const auto checkSavedPreview = [&](unsigned slot, int expectedCode) {
       checkPreview([&] { return founderEquipment::previewAutomation(slot, preview); }, expectedCode);
     };
+    founderWeb::begin();
+    assert(testWeb::started);
+    auto& previewServer = *testWeb::started;
+    previewServer.requestHeaders["Content-Type"] = "application/json";
+    const auto checkUnavailablePreview = [&](int method, const String& body, const char* error) {
+      previewServer.arguments = {{"slot", "5"}, {"plain", body}};
+      checkPreview([&] {
+        testString::rejectConcat = [](const char* data, size_t size) {
+          constexpr char Prefix[] = "{\"slot\":";
+          return size >= sizeof(Prefix) - 1 && !memcmp(data, Prefix, sizeof(Prefix) - 1);
+        };
+        previewServer.request("/api/v1/automation/preview", method);
+        testString::rejectConcat = nullptr;
+        return previewServer.code;
+      }, 503);
+      assert(previewServer.body == error && previewServer.responseHeaders.at("Cache-Control") == "no-store");
+    };
     checkSavedPreview(5, 200);
+    checkUnavailablePreview(HTTP_GET, "", R"({"message":"Automation preview unavailable"})");
+    assert(previewServer.usedSendP);
     JsonDocument simulated;
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["simulation"].as<bool>() && simulated["slot"].as<unsigned>() == 5);
@@ -2419,6 +2438,7 @@ int main(int argc, char** argv) {
     };
     serializeJson(draft, draftBody);
     checkDraftPreview(200);
+    checkUnavailablePreview(HTTP_POST, draftBody, R"({"message":"Automation preview unavailable"})");
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 0);
     assert(founderEquipment::localRevision() == revision);
@@ -2471,6 +2491,7 @@ int main(int argc, char** argv) {
     draftBody = "";
     serializeJson(draft, draftBody);
     checkDraftPreview(200);
+    checkUnavailablePreview(HTTP_POST, draftBody, R"({"message":"History replay unavailable"})");
     assert(!deserializeJson(simulated, preview.c_str()));
     const auto frames = simulated["history_replay"]["frames"].as<JsonArrayConst>();
     assert(frames.size() > 0);

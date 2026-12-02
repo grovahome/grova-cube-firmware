@@ -1,5 +1,16 @@
 # Software validation
 
+## Checked Founder automation previews
+
+Saved, draft and replay previews now verify JSON completion within a 32 KiB
+response budget. Denied writes returned complete HTTP 503 errors for all
+three paths without output-driver calls, NVS writes or changes to the
+observed status snapshot. Existing invalid and stale draft checks continued
+to return their validation errors.
+
+Founder host suite, route checks, the Founder build for
+`founder-dev.20261202.105` and offline application verification passed.
+
 ## Checked Founder profile previews
 
 Both profile preview routes returned complete HTTP 503 errors when their

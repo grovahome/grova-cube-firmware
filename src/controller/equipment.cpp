@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <new>
+#include <utility>
 
 #include "firmware_info.h"
 #include "controller/automation.h"
@@ -802,6 +803,7 @@ static unsigned countMissingNamedSignals(const founderAutomation::Config& config
   return missing;
 }
 static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Config& config);
+static constexpr size_t MaxAutomationPreviewBytes = 32 * 1024;
 
 static int writeAutomationPreview(unsigned slot, const founderAutomation::Config& config,
                                   founderAutomation::State simulationState, bool analog, bool timed,
@@ -869,18 +871,23 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
   founderAutomation::appendDecision(row, decision, config);
   // This is a demand preview. Operational interlocks are not evaluated.
   document["automation_status"].as<JsonObject>().remove("execution_block");
-  output = "";
-  const auto written = serializeJson(document, output);
-  if (document.overflowed() || !written || written != measureJson(document)) {
-    output = "";
+  if (!founderJson::writeBoundedObject(output, document, MaxAutomationPreviewBytes)) {
+    output = static_cast<const char*>(nullptr);
     return 503;
   }
   return 200;
 }
 
+struct DraftPreview {
+  unsigned slot;
+  JsonArrayConst inputs;
+  unsigned replayMinutes;
+  JsonObjectConst expression;
+  int code;
+};
+
 static bool processConfiguration(JsonObjectConst request, String& message, bool validateOnly,
-                                 bool restoringBackup, int previewSlot, JsonArrayConst inputs = {}, unsigned replayMinutes = 0,
-                                 JsonObjectConst expression = {}) {
+                                 bool restoringBackup, DraftPreview* preview = nullptr) {
   if (!storage || (!validateOnly && !restMode_isEnabled())) {
     message = "Device assignment requires Rest and available storage";
     return false;
@@ -949,10 +956,12 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     message = "Device configuration exceeds storage limit";
     return false;
   }
-  if (previewSlot >= 0) {
-    const unsigned slot = unsigned(previewSlot);
+  if (preview) {
+    const unsigned slot = preview->slot;
+    const auto inputs = preview->inputs;
+    const auto expression = preview->expression;
     const auto evaluateDraft = [&](const founderAutomation::Config& config, bool analog, bool timed) {
-      if (replayMinutes) {
+      if (preview->replayMinutes) {
         founderAutomation::Condition condition;
         if (!expression.isNull() && !founderAutomation::parseCondition(expression, config, condition)) {
           message = "Invalid preview condition";
@@ -964,11 +973,10 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
         replay["equipment_revision"] = revision;
         replay["timed"] = timed;
         founderHistory::appendAutomationReplay(replay["history_replay"].to<JsonObject>(), config,
-                                               analog, replayMinutes, condition);
-        message = "";
-        const auto written = serializeJson(replay, message);
-        if (replay.overflowed() || !written || written != measureJson(replay)) {
+                                               analog, preview->replayMinutes, condition);
+        if (!founderJson::writeBoundedObject(message, replay, MaxAutomationPreviewBytes)) {
           message = "History replay unavailable";
+          preview->code = 503;
           return false;
         }
         return true;
@@ -977,7 +985,8 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
         message = "Provide one test reading or null per rule";
         return false;
       }
-      return writeAutomationPreview(slot, config, {}, analog, timed, message, inputs, expression) == 200;
+      preview->code = writeAutomationPreview(slot, config, {}, analog, timed, message, inputs, expression);
+      return preview->code == 200;
     };
     if (slot < Count) {
       const auto& d = next[slot];
@@ -1077,7 +1086,7 @@ bool stopLocalTimed(unsigned index) {
 }
 
 bool configure(JsonObjectConst request, String& message, bool validateOnly, bool restoringBackup) {
-  return processConfiguration(request, message, validateOnly, restoringBackup, -1);
+  return processConfiguration(request, message, validateOnly, restoringBackup);
 }
 
 int previewAutomationDraft(const String& body, String& output) {
@@ -1097,18 +1106,20 @@ int previewAutomationDraft(const String& body, String& output) {
              (!request["replay_minutes"].is<unsigned>() || request["replay_minutes"].as<unsigned>() < 1 ||
               request["replay_minutes"].as<unsigned>() > 60 || !request["test_readings"].isNull())) {
     message = "Replay requires a 1 to 60 minute window without test readings";
-  } else if (processConfiguration(request["configuration"].as<JsonObjectConst>(), message, true,
-                                  false, request["slot"].as<unsigned>(),
-                                  request["test_readings"].as<JsonArrayConst>(), request["replay_minutes"].as<unsigned>(),
-                                  request["condition"].as<JsonObjectConst>())) {
-    output = message;
-    return 200;
+  } else {
+    DraftPreview preview{request["slot"].as<unsigned>(), request["test_readings"].as<JsonArrayConst>(),
+                         request["replay_minutes"].as<unsigned>(), request["condition"].as<JsonObjectConst>(), 400};
+    if (processConfiguration(request["configuration"].as<JsonObjectConst>(), message, true, false, &preview)) {
+      output = std::move(message);
+      return 200;
+    }
+    code = preview.code;
   }
   JsonDocument error;
   error["message"] = message.length() ? message : "Automation preview unavailable";
-  output = "";
-  serializeJson(error, output);
-  return code;
+  if (founderJson::writeBoundedObject(output, error, MaxAutomationPreviewBytes)) return code;
+  output = static_cast<const char*>(nullptr);
+  return 503;
 }
 
 bool operate(JsonObjectConst request, String& message) {
