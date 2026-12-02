@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder equipment status JSON lifetime
+
+The status builder releases the temporary ArduinoJson allocation
+between the fan, catalog and equipment groups. A failed write in
+any of the three groups returns the complete HTTP 503 response on
+both aliases. The next request returns all groups. The blank host
+status fixture is byte-identical to the previous build, and both
+aliases still return the full seven-slot, 42-rule, 64-event fixture.
+The full fixture retains its 38,819 and 39,006-byte body sizes. The
+Founder host suite, route and JavaScript checks, Founder build
+`founder-dev.20261202.145`, and offline image and package verification
+passed. Physical heap and fragmentation measurements remain open.
+
 ## Founder boot session in soak reports
 
 The simulated recorder accepts a stable boot ID and rejects malformed,

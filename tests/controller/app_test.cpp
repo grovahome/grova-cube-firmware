@@ -379,6 +379,9 @@ static void checkStatusCapacity() {
   assert(first.as<JsonObjectConst>() == second.as<JsonObjectConst>());
 
   assert(first["equipment"].size() == devices.size() && first["fan_ports"].size() == fans.size());
+  unsigned catalogCount;
+  founderEquipment::profiles(catalogCount);
+  assert(first["device_catalog"].size() == catalogCount && first["output_capabilities"].size() == devices.size());
   for (const auto* key : {"equipment", "fan_ports"}) {
     for (const auto row : first[key].as<JsonArrayConst>()) {
       assert(row["automation"]["rules"].size() == founderAutomation::MaxRules);
@@ -763,21 +766,26 @@ static void checkStatusWriteFailures(WebServer& server) {
     assert(!founderEquipment::appendJson(partial, epoch));
   }
   testString::appendLimit = testString::NoLimit;
-  for (const auto* path : {"/api/v1/status", "/api/status"}) {
-    testString::rejectConcat = [](const char* data, size_t size) {
-      constexpr char FirstField[] = "\"equipment_settings_ok\":";
-      return size >= sizeof(FirstField) - 1 && !memcmp(data, FirstField, sizeof(FirstField) - 1);
-    };
-    server.request(path, HTTP_GET);
-    testString::rejectConcat = nullptr;
-    assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
-    assert(server.responseHeaders.at("Cache-Control") == "no-store");
-    server.request(path, HTTP_GET);
-    JsonDocument recovered;
-    assert(server.code == 200 && !deserializeJson(recovered, server.body));
-    assert(recovered["fan_ports"].size() == 2 && recovered["equipment"].is<JsonArray>());
+  static const char* rejectedEquipmentField;
+  for (const auto* field : {"\"equipment_settings_ok\":", "\"device_catalog\":", "\"equipment\":"}) {
+    rejectedEquipmentField = field;
+    for (const auto* path : {"/api/v1/status", "/api/status"}) {
+      testString::rejectConcat = [](const char* data, size_t size) {
+        const size_t prefix = strlen(rejectedEquipmentField);
+        return size >= prefix && !memcmp(data, rejectedEquipmentField, prefix);
+      };
+      server.request(path, HTTP_GET);
+      testString::rejectConcat = nullptr;
+      assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+      assert(server.responseHeaders.at("Cache-Control") == "no-store");
+      server.request(path, HTTP_GET);
+      JsonDocument recovered;
+      assert(server.code == 200 && !deserializeJson(recovered, server.body));
+      assert(recovered["fan_ports"].size() == 2 && recovered["equipment"].is<JsonArray>());
+      assert(recovered["device_catalog"].is<JsonArray>() && recovered["output_capabilities"].size() == 5);
+    }
   }
-  std::cout << "Equipment status failure: document overflow, first/middle/final write and HTTP recovery\n";
+  std::cout << "Equipment status failure: overflow, all groups, final write and HTTP recovery\n";
 
   String events;
   assert(founderEvents::snapshot(events));

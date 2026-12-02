@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Release temporary Founder status JSON allocations between fan, catalog and equipment groups.
+
 - Detect Founder reboots in paused-bench recordings using the active boot session ID.
 
 - Add a per-boot correlation ID to Founder status.

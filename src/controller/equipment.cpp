@@ -1690,6 +1690,10 @@ bool appendJson(String& out, uint32_t epoch) {
     temporary.plan = fan.plan;
     appendPlan(row, temporary);
   }
+  if (!founderJson::appendObject(out, root, founderJson::ObjectLayout::Members)) return false;
+  root.clear();
+  if (!out.concat(',')) return false;
+
   auto catalog = root["device_catalog"].to<JsonArray>();
   unsigned count;
   const auto* all = profiles(count);
@@ -1742,6 +1746,10 @@ bool appendJson(String& out, uint32_t epoch) {
       row["control_max_v"] = 10;
     }
   }
+  if (!founderJson::appendObject(out, root, founderJson::ObjectLayout::Members)) return false;
+  root.clear();
+  if (!out.concat(',')) return false;
+
   auto rows = root["equipment"].to<JsonArray>();
   for (unsigned i = 0; i < Count; ++i) {
     if (devices[i].profile) {
