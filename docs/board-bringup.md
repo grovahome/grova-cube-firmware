@@ -32,6 +32,34 @@ For each physical result, record the board ID and fitted assembly, running
 version, ELF fingerprint and OTA slot, equipment revision, supply and load
 conditions, instrumentation, achieved duration and applied limits.
 
+### Paused reference workload on 2 December 2026
+
+Board `grova-core-7C4FADB7F060` ran `founder-dev.20261202.92` in
+`ota_0` at equipment revision 16. Its firmware fingerprint was
+`c9ae7701df9e30a91b698378c396d197ff9a5c02e8ea98eecea7fb068a748d26`.
+The 50.25-second read-only recording kept all seven reported outputs at
+zero and at least three sensors valid. It completed 11 status samples,
+five history requests and four snapshot downloads with zero errors.
+The peak client status read was 250 ms.
+
+| Reported metric | Observed minimum |
+| --- | ---: |
+| Internal heap low-water mark | 177,264 bytes |
+| Largest free internal heap block | 180,212 bytes |
+| PSRAM low-water mark | 6,933,347 bytes |
+| Largest free PSRAM block | 6,946,804 bytes |
+| Free loop stack low-water mark | 2,276 bytes |
+
+Low-water marks cover the recorded boot. This is a reference for the
+installed build and its existing equipment. The physical memory-margin
+check for the populated configuration on `.145` remains open.
+A 25.16-second follow-up retained the controller ID in the report and
+completed six status samples and four workload reads with zero errors.
+The internal heap low-water mark fell to 177,228 bytes and the
+smallest sampled largest free PSRAM block was again 6,946,804 bytes.
+
+### Pending acceptance
+
 | Pending check | Evidence to attach | Existing evidence |
 | --- | --- | --- |
 | Status and download memory margin | Valid equipment and sensor inventory, response sizes, internal heap low-water mark, largest free heap block, PSRAM and loop stack before and during the recorded workload | Seven equipment slots, 42 rules, 64 events, and per-section HTTP 503 recovery passed on the host. [Validation](software-validation.md#founder-equipment-status-json-lifetime) |

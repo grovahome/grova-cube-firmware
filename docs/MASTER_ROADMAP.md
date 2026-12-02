@@ -3,7 +3,7 @@
 ## Übergabe für den nächsten Chat
 
 - **PERF-001 (P0)** rechecked the existing `outputs` write-failure handling from `f5e0eb8`. Both aliases return a complete HTTP 503 and recover on the next request. [Validation](software-validation.md#founder-outputs-status-memory-failure)
-- **PERF-003 (P0)** the recorder verifies valid controller identity and integer uptime before accepting status samples. [Validation](software-validation.md#founder-bench-identity-and-uptime-validation)
+- **PERF-003 / TEST-004 (P0)** a 50.25-second paused workload on the installed `.92` board completed without read errors. Reports now include the controller ID and an optional largest-PSRAM-block floor. [Bench record](board-bringup.md#paused-reference-workload-on-2-december-2026)
 - **TEST-004 (P0)** the bring-up record lists the physical evidence needed for memory, soak and cutoff acceptance. [Bench records](board-bringup.md#founder-performance-acceptance-records)
 - **TEST-005 (P0)** the route check verifies that the recorder's status and workload paths are documented Founder GET routes. [Validation](software-validation.md#founder-bench-route-contract)
 - Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.145`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.

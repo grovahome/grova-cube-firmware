@@ -266,8 +266,9 @@ class RecordSoakTest(unittest.TestCase):
     def test_report_checks_configured_memory_floors(self):
         first = {**PAUSED_STATUS, "uptime_s": 100, "minimum_free_heap": 700,
                  "minimum_free_loop_stack": 0, "largest_free_heap_block": 1000,
-                 "minimum_free_psram": False}
-        last = {**first, "uptime_s": 101, "minimum_free_heap": 600, "largest_free_heap_block": 900}
+                 "minimum_free_psram": False, "largest_free_psram_block": 5000}
+        last = {**first, "uptime_s": 101, "minimum_free_heap": 600, "largest_free_heap_block": 900,
+                "largest_free_psram_block": 4000}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "floors.jsonl"
             self.record_statuses(path, [first, last])
@@ -278,11 +279,16 @@ class RecordSoakTest(unittest.TestCase):
                  {"heap_low_water": (600, 600, True), "loop_stack_low_water": (0, 0, True)}),
                 (["--min-largest-heap-block-bytes", "901", "--min-psram-low-water-bytes", "0"], 1,
                  {"largest_heap_block": (900, 901, False), "psram_low_water": (None, 0, False)}),
+                (["--min-largest-psram-block-bytes", "4000"], 0,
+                 {"largest_psram_block": (4000, 4000, True)}),
+                (["--min-largest-psram-block-bytes", "4001"], 1,
+                 {"largest_psram_block": (4000, 4001, False)}),
             ):
                 with (self.subTest(args=args), patch.object(sys, "argv", [*base, *args]),
                       redirect_stdout(io.StringIO()) as stdout):
                     self.assertEqual(record_soak.main(), expected_code)
                 report = json.loads(stdout.getvalue())
+                self.assertEqual(report["cube_id"], PAUSED_STATUS["cube_id"])
                 if expected_checks is None:
                     self.assertNotIn("memory_floor_checks", report)
                     continue

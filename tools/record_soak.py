@@ -49,6 +49,7 @@ MEMORY_FLOORS = {
     "largest_heap_block": "largest_free_block_min_bytes",
     "loop_stack_low_water": "loop_stack_low_water_min_bytes",
     "psram_low_water": "psram_low_water_min_bytes",
+    "largest_psram_block": "largest_free_psram_block_min_bytes",
 }
 SAMPLE_MINIMUMS = {
     "free_heap": "free_heap_min_bytes",
@@ -320,6 +321,7 @@ def summarize_rows(start, rows):
     discontinuities = counts["uptime_discontinuity"]
     return {
         "firmware": start["firmware"],
+        "cube_id": first_sample.get("cube_id"),
         "firmware_elf_sha256": first_sample.get("firmware_elf_sha256"),
         "boot_session_id": first_sample.get("boot_session_id"),
         "equipment_revision": first_sample.get("equipment_revision"),
@@ -566,6 +568,7 @@ def main():
                 if not isinstance(mqtt_status, dict):
                     mqtt_status = {}
                 record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime, read_ms=status_read_ms,
+                       cube_id=identity,
                        equipment_revision=equipment_revision,
                        firmware_elf_sha256=elf_sha256,
                        boot_session_id=boot_session_id,

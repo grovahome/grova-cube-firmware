@@ -36,6 +36,8 @@ Run `python tests/controller/check_ota_test.py` for the mocked Founder OTA
 status checks. It sends no requests to a controller.
 Run `python tests/controller/record_soak_test.py` for the bench recorder's
 simulated status and offline report tests. This suite uses the Python standard library.
+Offline reports can enforce a minimum contiguous PSRAM block with
+`--min-largest-psram-block-bytes`.
 Run `python tests/controller/package_firmware_test.py` for the offline
 Founder first-flash package checks. After the Founder application build,
 CI also assembles and verifies a real first-flash package under
