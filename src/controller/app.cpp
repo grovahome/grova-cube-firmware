@@ -16,6 +16,7 @@
 #include "controller/equipment.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
+#include "controller/json_response.h"
 #include "controller/i2c_bus.h"
 #include "controller/network.h"
 #include "controller/outputs.h"
@@ -365,36 +366,6 @@ static const char* otaPartitionState(const esp_partition_t* partition) {
   }
 }
 
-// The ArduinoJson String writer clears the destination and releases its reserve.
-class StatusJsonWriter {
- public:
-  explicit StatusJsonWriter(String& output) : output_(output) {}
-
-  size_t write(uint8_t byte) {
-    if (!ok_ || (size_ == sizeof(buffer_) && !flush())) return 0;
-    buffer_[size_++] = char(byte);
-    return 1;
-  }
-
-  size_t write(const uint8_t* bytes, size_t size) {
-    size_t written = 0;
-    while (written < size && write(bytes[written])) ++written;
-    return written;
-  }
-
-  bool flush() {
-    if (size_) ok_ = output_.concat(buffer_, size_);
-    size_ = 0;
-    return ok_;
-  }
-
- private:
-  String& output_;
-  char buffer_[64];
-  size_t size_ = 0;
-  bool ok_ = true;
-};
-
 String status() {
   JsonDocument j;
   j["cube_id"] = identity;
@@ -602,24 +573,16 @@ String status() {
     f["reason"] = fan_getReasonName(fan);
   }
   founderNetwork::appendConfig(j["mqtt"].to<JsonObject>());
-  if (j.overflowed()) return {};
   String out;
   constexpr size_t ReservationStep = 1024;
   constexpr size_t MaxReservation = 32 * ReservationStep;
   static size_t reserveHint = 0;
   if (reserveHint) out.reserve(reserveHint);
-  {
-    StatusJsonWriter writer(out);
-    const size_t written = serializeJson(j, writer);
-    if (!writer.flush() || out.length() != written || written < 2 || out[written - 1] != '}') {
-      return {};
-    }
-  }
+  if (!founderJson::appendObject(out, j)) return {};
   out.remove(out.length() - 1);
   if (!out.concat(',') || !founderOutputs::appendJson(out)) return {};
   if (!out.concat(',') || !founderDevices::appendJson(out)) return {};
-  out += ',';
-  founderEquipment::appendJson(out);
+  if (!out.concat(',') || !founderEquipment::appendJson(out)) return {};
   out += ',';
   founderEvents::appendJson(out);
   out += ',';

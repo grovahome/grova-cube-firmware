@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder equipment status write failures
+
+The shared JSON writer rejects an overflowed document built with a denied
+allocator. The equipment fixture rejects the first, middle and final buffer
+writes. Incomplete equipment status returns HTTP 503 with `STATUS_MEMORY`
+on both aliases. Both recover with complete `equipment` and `fan_ports`
+arrays on the following request.
+
+Both host suites, the HTTP route checks, the `grova_founder_s3` build for
+`founder-dev.20261202.96` and offline application verification passed.
+Physical memory pressure remains open.
+
 ## Founder device and signal snapshot write failures
 
 The physical device fixture exercises every byte limit below the complete

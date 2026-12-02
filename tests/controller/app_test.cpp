@@ -21,6 +21,7 @@
 #include "controller/equipment.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
+#include "controller/json_response.h"
 #include "controller/profile_bindings.h"
 #include "controller/network.h"
 #include "controller/outputs.h"
@@ -581,6 +582,39 @@ static void checkHistoryHttpTiming() {
     assert(recovered["devices"].is<JsonArray>() && recovered["virtual_sensors"].is<JsonObject>());
   }
   std::cout << "Device section write failure: 503 and recovery on status and signals routes\n";
+
+  struct DeniedAllocator : ArduinoJson::Allocator {
+    void* allocate(size_t) override { return nullptr; }
+    void deallocate(void*) override {}
+    void* reallocate(void*, size_t) override { return nullptr; }
+  } allocator;
+  JsonDocument overflow(&allocator);
+  overflow["field"] = true;
+  assert(overflow.overflowed());
+  String equipment;
+  assert(!founderJson::appendObject(equipment, overflow, founderJson::ObjectLayout::Members));
+  assert(equipment.length() == 0 && founderEquipment::appendJson(equipment));
+  for (const size_t limit : {size_t(0), size_t(64), equipment.length()}) {
+    String partial;
+    testString::appendLimit = limit;
+    assert(!founderEquipment::appendJson(partial));
+  }
+  testString::appendLimit = testString::NoLimit;
+  for (const auto* path : {"/api/v1/status", "/api/status"}) {
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char FirstField[] = "\"equipment_settings_ok\":";
+      return size >= sizeof(FirstField) - 1 && !memcmp(data, FirstField, sizeof(FirstField) - 1);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    assert(recovered["fan_ports"].size() == 2 && recovered["equipment"].is<JsonArray>());
+  }
+  std::cout << "Equipment status failure: document overflow, first/middle/final write and HTTP recovery\n";
 
   JsonDocument report;
   server.request("/api/v1/status", HTTP_GET);

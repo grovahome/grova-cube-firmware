@@ -12,6 +12,7 @@
 #include "controller/device_profiles.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
+#include "controller/json_response.h"
 #include "controller/outputs.h"
 #include "controller/schedule_policy.h"
 #include "modules/fan.h"
@@ -1574,7 +1575,7 @@ static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Conf
   return unsupported;
 }
 
-void appendJson(String& out) {
+bool appendJson(String& out) {
   JsonDocument root;
   root["equipment_settings_ok"] = settingsReady();
   unsigned missingVirtualRuleReferences = 0, unsupportedPhysicalRuleReferences = 0;
@@ -1750,10 +1751,6 @@ void appendJson(String& out) {
                                                                            : "OFF";
     }
   }
-  String json;
-  serializeJson(root, json);
-  json.remove(json.length() - 1);
-  // Append object members into the existing top-level status.
-  out += json.c_str() + 1;
+  return founderJson::appendObject(out, root, founderJson::ObjectLayout::Members);
 }
 }  // namespace founderEquipment

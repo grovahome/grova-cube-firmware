@@ -42,5 +42,5 @@ void loop();
 void recordEvents();
 bool hasPlans();
 bool planEnabled(const char* id);
-void appendJson(String& json);
+bool appendJson(String& json);
 }  // namespace founderEquipment
