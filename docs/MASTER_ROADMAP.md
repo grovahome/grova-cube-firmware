@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **CORE-003 (P0)** an active timed output is driven off before the interrupt is written to the plan ledger.
-- Founder host suite, HTTP route check, Founder build and offline application verification passed. See [validation](software-validation.md#founder-clock-loss-and-recovery).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.110`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · NET-003 (P0)** classify calendar dependence for compiled automation conditions and expose it in the rule diagnostics. Include mixed Boolean trees and keep clock-loss output eligibility separate from the classification.
+- **NET-003 (P0)** automation diagnostics expose whether the configured condition contains a calendar-dependent node, including mixed Boolean expressions.
+- Founder host suite, route check, Founder build and offline image verification passed. See [validation](software-validation.md#founder-condition-calendar-dependence).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.111`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · CORE-003 (P0)** record a sensor-driven pulse interruption in the same pass that clears its output, after the pin has gone low. Add a journal-order test with a missing input.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

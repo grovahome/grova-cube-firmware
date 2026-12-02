@@ -62,6 +62,14 @@ struct Condition {
   ConditionNode nodes[MaxNodes];
   uint8_t count = 0;
 };
+inline bool conditionRequiresCalendar(const Condition& condition) {
+  if (condition.count > Condition::MaxNodes) return true;
+  for (unsigned i = 0; i < condition.count; ++i) {
+    const auto op = condition.nodes[i].op;
+    if (op == ConditionOp::TimeWindow || op == ConditionOp::DateRange) return true;
+  }
+  return false;
+}
 enum class DemandPolicy : uint8_t { Highest, Lowest, Priority };
 struct Config {
   uint8_t count = 0, fallbackPercent = 0;

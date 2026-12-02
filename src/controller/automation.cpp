@@ -254,6 +254,7 @@ void append(JsonObject row, const Config& c) {
 void appendDecision(JsonObject row, const Decision& d, const Config& config, const char* block) {
   auto r = row["automation_status"].to<JsonObject>();
   r["reason"] = d.reason;
+  r["condition_requires_calendar"] = conditionRequiresCalendar(config.condition);
   if (d.conditionEvaluated && !block) r["condition_result"] = conditionLabel(d.conditionResult);
   r["demand_percent"] = d.percent;
   r["demand_policy"] = demandPolicyName(config.demandPolicy);

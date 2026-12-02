@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Identify calendar-dependent automation conditions in Founder diagnostics.
+
 - Switch an interrupted timed Founder output off before writing the interruption to NVS.
 
 - Derive the next scheduled action and its tomorrow label from the same calendar snapshot.

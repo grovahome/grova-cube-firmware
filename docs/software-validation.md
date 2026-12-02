@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder condition calendar dependence
+
+The host suite checks pure sensor conditions, an empty condition and a
+date range nested under a mixed OR tree. During clock loss, the status
+fixture marks the mixed time-window condition as calendar-dependent and
+the sensor-only fan condition as independent. Both retain the existing
+`WAIT_TIME` execution gate. The `.111` Founder build, offline application
+verification and HTTP route check passed.
+
 ## Founder clock loss and recovery
 
 The Founder host suite ran the equipment controller with continuous PWM

@@ -425,6 +425,7 @@ static void testConditionTree() {
   for (bool conjunction : {true, false}) {
     group["op"] = conjunction ? "and" : "or";
     assert(parseCondition(group.as<JsonObjectConst>(), config, condition));
+    assert(!conditionRequiresCalendar(condition));
     for (unsigned left = 0; left < 3; ++left) {
       decision.rules[0].input = inputs[left];
       for (unsigned right = 0; right < 3; ++right) {
@@ -443,6 +444,9 @@ static void testConditionTree() {
     assert(!deserializeJson(tree, json));
     return parseCondition(tree.as<JsonObjectConst>(), config, condition);
   };
+  assert(parseTree(R"({"op":"or","args":[{"op":"is_valid","rule":0},{"op":"not","args":[{"op":"date_range","start_date":20280101,"end_date":20281231}]}]})"));
+  assert(conditionRequiresCalendar(condition));
+  assert(!conditionRequiresCalendar(Condition{}));
   assert(parseTree(R"({"op":"not","args":[{"op":"gt","rule":0,"value":1}]})"));
   for (unsigned i = 0; i < 3; ++i) {
     decision.rules[0].input = inputs[i];
@@ -2291,6 +2295,8 @@ int main(int argc, char** argv) {
       assert(founderOutputs::applied(3) == 0 && founderOutputs::applied(1) == 0);
       assert(blocked["fan_ports"][0]["automation_status"]["execution_block"] == "WAIT_TIME");
       assert(blocked["equipment"][1]["automation_status"]["execution_block"] == "WAIT_TIME");
+      assert(blocked["fan_ports"][0]["automation_status"]["condition_requires_calendar"] == false);
+      assert(blocked["equipment"][1]["automation_status"]["condition_requires_calendar"] == true);
       assert(blocked["equipment"][0]["last_run"]["state"] == "INTERRUPTED");
 
       nowMs += founderAutomation::InputMaxAgeMs;
