@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Preserve the Founder timed-run journal timestamp across a backward clock correction during a start.
+
 - Retry Founder MQTT session setup after a failed subscription or availability write.
 
 - Report and record Founder MQTT service time independently of connection time.

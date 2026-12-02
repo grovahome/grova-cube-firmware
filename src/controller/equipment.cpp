@@ -240,12 +240,12 @@ static const char* runStateName(uint32_t state) {
       "START_FAILED", "SKIPPED",  "LEGACY_UNKNOWN", "INTERRUPTED"};
   return state <= unsigned(RunState::Interrupted) ? names[state] : "INVALID";
 }
-static bool finishRun(unsigned i, RunState state) {
+static bool finishRun(unsigned i, RunState state, uint32_t epoch) {
   PlanLedger next = planLedger;
   auto& record = next.last[i];
   record.state = unsigned(state);
-  if (getEpochSeconds() > record.recordedAt) {
-    record.recordedAt = getEpochSeconds();
+  if (epoch > record.recordedAt) {
+    record.recordedAt = epoch;
   }
   const uint32_t elapsed = uint32_t(millis() - activeAt[i]);
   record.elapsedMs = elapsed < record.requestedMs ? elapsed : record.requestedMs;
@@ -1343,8 +1343,8 @@ NextAction nextAction() {
 void loop() {
   const auto calendar = founderClock::calendar();
   const bool allowed = manualAllowed() && calendar.epoch;
-  const auto finishOrPause = [](unsigned slot, RunState result) {
-    if (finishRun(slot, result)) return true;
+  const auto finishOrPause = [&](unsigned slot, RunState result) {
+    if (finishRun(slot, result, calendar.epoch)) return true;
     stopAll();
     restMode_setEnabled(true, true);
     return false;
@@ -1504,9 +1504,12 @@ void loop() {
     activeAt[i] = millis();
     const bool started = founderOutputs::pulseDevice(i, d.output, slot.runtimeMs);
     next = planLedger;
-    next.last[i].state = unsigned(started ? RunState::Started : RunState::StartFailed);
-    next.last[i].commandStartedAt = started ? getEpochSeconds() : 0;
-    next.last[i].recordedAt = getEpochSeconds();
+    auto& updated = next.last[i];
+    const uint32_t observedAt = getEpochSeconds();
+    // A new clock sample after the reservation write can precede its timestamp.
+    if (observedAt > updated.recordedAt) updated.recordedAt = observedAt;
+    updated.commandStartedAt = started ? updated.recordedAt : 0;
+    updated.state = unsigned(started ? RunState::Started : RunState::StartFailed);
     activeRuns[i] = started;
     if (!savePlanLedger(next)) {
       stopAll();
@@ -1531,10 +1534,11 @@ void stopAll() {
       requested[i] = 0;
     }
   }
+  const uint32_t stoppedAt = getEpochSeconds();
   for (unsigned i = 0; i < Count; ++i) {
     if (activeRuns[i]) {
       if (plansOk) {
-        finishRun(i, RunState::Interrupted);
+        finishRun(i, RunState::Interrupted, stoppedAt);
       } else {
         activeRuns[i] = false;
       }

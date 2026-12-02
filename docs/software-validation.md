@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder timed-run timestamp across a clock correction
+
+The scheduled pump fixture steps the clock back immediately after the
+reservation write. The start and completion records retain the reservation
+timestamp as their floor. The monotonic 500 ms cutoff still completes,
+the consumed occurrence stays blocked, and a later occurrence starts.
+The Founder host suite passed.
+
 ## Founder MQTT session setup write failures
 
 The network fixture injects a failed subscription write and a failed

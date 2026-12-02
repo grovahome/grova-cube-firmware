@@ -3546,8 +3546,21 @@ int main(int argc, char** argv) {
       clockReady = true;
       nowMs = 600000;
       minuteOfDay = 480;
+      const uint32_t reservedAt = testEpoch;
+      bool steppedDuringReservation = false;
+      testNvs::afterWrite = [&](const std::string& key) {
+        if (key == "founder-devices/plan-ledger" && !steppedDuringReservation) {
+          testEpoch -= 30;
+          steppedDuringReservation = true;
+        }
+      };
       founderApp::loop();
+      testNvs::afterWrite = {};
+      assert(steppedDuringReservation);
       assert(gpio[pumpPin] == HIGH && founderOutputs::remainingMs(pumpChannel) == 500);
+      const auto started = statusJson();
+      assert(started["equipment"][1]["last_run"]["command_started_at_s"] == reservedAt);
+      assert(started["equipment"][1]["last_run"]["recorded_at_s"] == reservedAt);
 
       testEpoch -= 3600;
       minuteOfDay -= 60;
@@ -3563,8 +3576,9 @@ int main(int argc, char** argv) {
       const auto completed = statusJson();
       const auto run = completed["equipment"][1]["last_run"];
       assert(run["state"] == "COMPLETED" && run["command_elapsed_ms"] == 500);
+      assert(run["recorded_at_s"] == reservedAt);
 
-      testEpoch += 3600;
+      testEpoch += 3630;
       minuteOfDay = 480;
       founderApp::loop();
       assert(gpio[pumpPin] == LOW);

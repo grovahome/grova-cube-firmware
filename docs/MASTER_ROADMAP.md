@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **MQTT-003 (P1)** a failed subscription or online availability write closes the transport and uses the normal retry interval.
-- The Founder host suite passed. See [validation](software-validation.md#founder-mqtt-session-setup-write-failures).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.117`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · CORE-003 (P0)** retain the durable reservation time across a backward clock correction during a timed start.
+- **CORE-003 (P0)** a backward clock correction during a timed start cannot lower the durable journal timestamp below the reservation.
+- The Founder host suite passed. See [validation](software-validation.md#founder-timed-run-timestamp-across-a-clock-correction).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.118`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · NET-003 (P0)** use one clock snapshot for status time, next action, execution blocks and timed cooldowns.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed
