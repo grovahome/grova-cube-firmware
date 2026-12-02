@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder I²C root scan diagnostics
+
+The driver fixture checks separate counters for scope and probe failures.
+Both failures preserve the last successful scan timestamp. A complete
+retry advances the timestamp and the success counter. The status fixture
+checks null inventory age before the first complete scan and the
+four numeric fields after a scan. The Founder host suite passed.
+
 ## Founder command deadline clock sample
 
 The command fixture still rejects a deadline at the current second and

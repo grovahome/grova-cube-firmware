@@ -47,6 +47,7 @@ int main() {
   Wire.wrongVemlConfig = true;
   Wire.shtTemperatureOffset[1] = 2048;
   founderDevices::begin();
+  assert(founderDevices::rootScanStatus().completed == 0);
   const unsigned initialRootProbes = Wire.rootProbes;
   founderDevices::loop();
   assert(Wire.rootProbes == initialRootProbes);
@@ -55,6 +56,9 @@ int main() {
     assert(Wire.rootProbes == initialRootProbes + i);
     assert(Wire.mask == 0);
   }
+  const auto initialScan = founderDevices::rootScanStatus();
+  assert(initialScan.completed == 1 && initialScan.completedAtMs == nowMs);
+  assert(initialScan.scopeFailures == 0 && initialScan.transportFailures == 0);
   advance(4000);
   assert(Wire.shtCommands >= 6 && Wire.shtReads >= 6);
   const auto rejectedLux = founderDevices::readInstance({"VEML7700@ch0/0x10", SIGNAL_LIGHT_LUX});
@@ -153,6 +157,7 @@ int main() {
   assert(fresh.quality == Quality::Valid && fresh.value == left.value &&
          fresh.sampledAtMs > stale.sampledAtMs);
   assert(Wire.mask == 0);
+  const auto beforeScopeFailure = founderDevices::rootScanStatus();
   nowMs += 10000;
   founderDevices::loop();  // Start a new scan.
   Wire.shtRoot = true;
@@ -162,6 +167,9 @@ int main() {
     assert(busyBus);
     founderDevices::loop();  // The second address cannot be isolated.
   }
+  const auto scopeFailure = founderDevices::rootScanStatus();
+  assert(scopeFailure.scopeFailures == beforeScopeFailure.scopeFailures + 1);
+  assert(scopeFailure.completedAtMs == beforeScopeFailure.completedAtMs);
   Wire.shtRoot = false;
   advance(1000);
   assert(readInstance(firstTemp).quality == Quality::Valid);
@@ -174,6 +182,9 @@ int main() {
   founderDevices::loop();  // Stage a root ACK.
   founderDevices::loop();  // Abort on the next address's transport timeout.
   assert(Wire.rootProbes == probes + 2);
+  const auto transportFailure = founderDevices::rootScanStatus();
+  assert(transportFailure.transportFailures == scopeFailure.transportFailures + 1);
+  assert(transportFailure.completedAtMs == scopeFailure.completedAtMs);
   Wire.shtRoot = false;
   Wire.rootTimeoutAddress = -1;
   const auto sampledBeforeTimeout = readInstance(firstTemp).sampledAtMs;
@@ -183,6 +194,9 @@ int main() {
   assert(readInstance(secondTemp).quality == Quality::Valid);
   advance(8000);
   assert(readInstance(firstTemp).quality == Quality::Valid);
+  const auto recovery = founderDevices::rootScanStatus();
+  assert(recovery.completed == transportFailure.completed + 1);
+  assert(recovery.completedAtMs > transportFailure.completedAtMs);
   std::cout << "Founder same-address sensors on separate channels, removal, CRC failure and "
                "root scan timeout recovery passed\n";
 }

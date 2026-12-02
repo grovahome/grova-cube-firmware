@@ -48,6 +48,11 @@ static unsigned cursor = 0;
 static constexpr unsigned CandidateCount = sizeof(candidates) / sizeof(candidates[0]);
 static unsigned rootProbe = CandidateCount;
 static bool rootScan[CandidateCount] = {};
+static RootScanStatus scanStatus;
+
+RootScanStatus rootScanStatus() {
+  return scanStatus;
+}
 static const char* name(const Device& d) {
   switch (d.type) {
     case SHT:
@@ -357,17 +362,24 @@ void begin() {
 void loop() {
   if (rootProbe < CandidateCount) {
     founderBus::Scope bus;
+    if (!bus) {
+      ++scanStatus.scopeFailures;
+      rootProbe = CandidateCount;
+      return;
+    }
     using founderBus::ProbeResult;
-    const auto result = bus ? founderBus::probeAddress(candidates[rootProbe].address)
-                            : ProbeResult::Failed;
+    const auto result = founderBus::probeAddress(candidates[rootProbe].address);
     if (result != ProbeResult::Failed) {
       rootScan[rootProbe] = result == ProbeResult::Present;
       if (++rootProbe == CandidateCount) {
         for (unsigned n = 0; n < CandidateCount; ++n) {
           root[candidates[n].address] = rootScan[n];
         }
+        ++scanStatus.completed;
+        scanStatus.completedAtMs = millis();
       }
     } else {
+      ++scanStatus.transportFailures;
       rootProbe = CandidateCount;
     }
     return;

@@ -154,6 +154,10 @@ bool hasMux() {
 }  // namespace founderBus
 namespace founderDevices {
 static bool historyCapacityFixture = false;
+static RootScanStatus scanStatus;
+RootScanStatus rootScanStatus() {
+  return scanStatus;
+}
 void forEachSignal(MeasurementVisitor visitor) {
   if (historyCapacityFixture) {
     for (unsigned n = 0; n < 58; ++n) {
@@ -4116,6 +4120,14 @@ int main(int argc, char** argv) {
   assert(status["signals"][1]["value"].isNull());
   assert(status["environment"]["temperature_c"].as<float>() == 22);
   assert(status["automation_supported"].as<bool>());
+  const auto emptyScan = status["i2c_root_scan"];
+  assert(emptyScan["completed_count"] == 0 && emptyScan["inventory_age_ms"].isNull());
+  founderDevices::scanStatus = {2, 3, 4, uint32_t(nowMs) - 123};
+  const auto observedScan = statusJson();
+  const auto scan = observedScan["i2c_root_scan"];
+  assert(scan["completed_count"] == 2 && scan["scope_failure_count"] == 3);
+  assert(scan["transport_failure_count"] == 4 && scan["inventory_age_ms"] == 123);
+  founderDevices::scanStatus = {};
 
   // Assignment is atomic, local-only, persisted and electrically validated.
   const char* assignment =

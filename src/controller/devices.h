@@ -31,6 +31,14 @@ struct SignalSample {
   grovaSignal::Quality quality = grovaSignal::Quality::Missing;
 };
 
+struct RootScanStatus {
+  uint32_t completed = 0;
+  uint32_t scopeFailures = 0;
+  uint32_t transportFailures = 0;
+  uint32_t completedAtMs = 0;
+};
+RootScanStatus rootScanStatus();
+
 // Validate against supported connector and sensor combinations before discovery.
 bool supportsReference(SignalRef ref);
 bool knowsInstance(SignalRef ref);

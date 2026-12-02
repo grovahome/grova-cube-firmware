@@ -495,6 +495,13 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }
   j["output_roles_assigned"] = founderEquipment::hasAssignments();
   j["mux_present"] = founderBus::hasMux();
+  const auto scan = founderDevices::rootScanStatus();
+  auto rootScan = j["i2c_root_scan"].to<JsonObject>();
+  rootScan["completed_count"] = scan.completed;
+  rootScan["scope_failure_count"] = scan.scopeFailures;
+  rootScan["transport_failure_count"] = scan.transportFailures;
+  if (scan.completed) rootScan["inventory_age_ms"] = uint32_t(millis()) - scan.completedAtMs;
+  else rootScan["inventory_age_ms"] = nullptr;
   j["rtc"]["type"] = "RV-3032";
   j["rtc"]["enabled"] = rtc_isEnabled();
   j["rtc"]["present"] = rtc_isPresent();

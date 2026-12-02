@@ -749,6 +749,12 @@ peak and the overall MQTT loop-stage peak.
 subscription or retained online message after connecting. The controller
 closes that connection without sending MQTT DISCONNECT and retries at
 the normal interval. This leaves the broker's offline Will armed.
+
+`i2c_root_scan` reports completed scans, failures acquiring an isolated
+root scope and transport failures during a probe. All three counters
+cover the current boot. `inventory_age_ms` measures elapsed time since
+the last complete scan and is null before that scan. An aborted scan
+leaves both the inventory and its timestamp intact.
 The `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
 when available. When `virtual_sensors.settings_ok` is explicitly false, a
 central warning links to the System diagnostics. The operation banner

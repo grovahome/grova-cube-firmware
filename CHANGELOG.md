@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report completed and aborted Founder I²C root scans and the age of the last complete inventory.
+
 - Use the same validated Founder clock sample for expiry and the timed MQTT command limit.
 
 - Reject extra data after a Founder command object.
