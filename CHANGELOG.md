@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Bound live and aggregate history response buffers. Return HTTP 503 when the requested history cannot be serialized completely.
+
 - Show the last completed local calendar month and how many of its hourly intervals the 30-day history still retains.
 
 - Show the last completed local calendar week with valid-data coverage in the 30-day history view.

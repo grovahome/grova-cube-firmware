@@ -1,5 +1,20 @@
 # Software validation
 
+## Bounded history response construction
+
+The Founder app host fixture filled the live ring with 120 captures and
+64 series and the hourly ring with 720 buckets. With wide finite float
+values it parsed a 326,030-byte live response and a 183,445-byte monthly
+response. The largest requested String reservations were 336,327 and
+196,608 bytes respectively. Injected initial reserve and late append
+failures returned HTTP status 503 and the complete HISTORY_MEMORY body
+from both serializers. Requested reservation sizes are host evidence.
+Runtime heap and control loop timing on the actual board remain open.
+
+Both host suites, the mocked history browser suite, the HTTP route check
+and the `grova_founder_s3` build passed. The standalone application passed
+offline image verification. No board test or OTA was performed.
+
 ## Completed calendar-month report
 
 The production history response was tested for a 28-day February, a

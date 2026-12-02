@@ -10,6 +10,10 @@ using std::min;
 using std::max;
 unsigned long millis();
 #define PROGMEM
+namespace testString {
+inline constexpr size_t NoLimit = static_cast<size_t>(-1);
+inline size_t reserveLimit = NoLimit, appendLimit = NoLimit, largestReserve = 0;
+}
 class String {
   std::string value;
 public:
@@ -19,8 +23,18 @@ public:
     stream.setf(std::ios::fixed); stream.precision(decimals); stream << number;
     value = stream.str();
   }
-  bool reserve(size_t size) { value.reserve(size); return true; }
-  bool concat(const char* text) { value += text; return true; }
+  bool reserve(size_t size) {
+    testString::largestReserve = std::max(testString::largestReserve, size);
+    if (size > testString::reserveLimit) return false;
+    value.reserve(size);
+    return true;
+  }
+  bool concat(const char* text) { return concat(text, strlen(text)); }
+  bool concat(const char* text, size_t length) {
+    if (value.size() + length > testString::appendLimit) return false;
+    value.append(text, length);
+    return true;
+  }
   void remove(size_t index) { value.erase(index); }
   const char* c_str() const { return value.c_str(); }
   bool operator==(const char* text) const { return value == text; }

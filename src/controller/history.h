@@ -5,7 +5,7 @@ namespace founderAutomation { struct Config; struct Condition; }
 namespace founderHistory {
 void begin();
 void loop();
-String json();
+int liveJson(String& output);
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
                             bool analog, unsigned minutes, const founderAutomation::Condition& condition);
 int dailyJson(const String& source, const String& signal, String& output);

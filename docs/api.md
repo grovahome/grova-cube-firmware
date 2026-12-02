@@ -485,6 +485,11 @@ use supported raw sensor sources.
 
 ### Daily and weekly history
 
+The live history and aggregate endpoints return HTTP 503 with
+`{"error":"HISTORY_MEMORY"}` when available memory or the response size
+limit prevents a complete response. The live limit is 384 KiB and the limit
+per aggregate response is 192 KiB.
+
 Per-series responses include a `summary` for the most recent completed 6 hours
 (daily), 24 hours (weekly), or 168 hours (monthly). The active bucket is
 excluded. The summary reports `window_hours`, `buckets_available`,

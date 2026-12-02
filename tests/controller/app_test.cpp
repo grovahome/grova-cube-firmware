@@ -11,6 +11,7 @@
 #include <ctime>
 #include <fstream>
 #include <iostream>
+#include <limits>
 
 #include "boards/grova_core_s3.h"
 #include "controller/automation.h"
@@ -129,7 +130,16 @@ bool hasMux() {
 }
 }  // namespace founderBus
 namespace founderDevices {
+static bool historyCapacityFixture = false;
 void forEachSignal(MeasurementVisitor visitor) {
+  if (historyCapacityFixture) {
+    for (unsigned n = 0; n < 58; ++n) {
+      char source[40];
+      snprintf(source, sizeof(source), "history-probe-%02u-%020u", n, 0U);
+      visitor(source, SIGNAL_CLIMATE_TEMPERATURE_C, -std::numeric_limits<float>::max(), true);
+    }
+    return;
+  }
   for (int n = 0; n < SIGNAL_COUNT; ++n) {
     auto id = static_cast<SignalId>(n);
     auto v = signalRegistry_read(id);
@@ -411,6 +421,12 @@ static void testConditionTree() {
   assert(condition.count == 0);
 }
 
+static String readLiveHistory() {
+  String output;
+  assert(founderHistory::liveJson(output) == 200);
+  return output;
+}
+
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
   const bool otaBootTest = strncmp(mode, "--ota-boot-", 11) == 0;
@@ -600,7 +616,7 @@ int main(int argc, char** argv) {
     }
     assert(staleSignalFound);
     JsonDocument history;
-    assert(!deserializeJson(history, founderHistory::json()));
+    assert(!deserializeJson(history, readLiveHistory()));
     bool matched = false;
     for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
       if (series["signal"] == "climate.co2_difference_ppm") {
@@ -753,7 +769,7 @@ int main(int argc, char** argv) {
     }
     assert(stalePressureFound);
     JsonDocument history;
-    assert(!deserializeJson(history, founderHistory::json()));
+    assert(!deserializeJson(history, readLiveHistory()));
     unsigned matched = 0;
     for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
       if (series["signal"] == "climate.drying_potential_estimated_g_kg") {
@@ -905,7 +921,7 @@ int main(int argc, char** argv) {
     assert(zone["temperature_difference_quality"] == "STALE" && zone["temperature_difference_k"].isNull());
     assert(zone["humidity_difference_quality"] == "STALE" && zone["humidity_difference_pp"].isNull());
     JsonDocument history;
-    assert(!deserializeJson(history, founderHistory::json()));
+    assert(!deserializeJson(history, readLiveHistory()));
     unsigned matched = 0;
     for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
       if (series["signal"] == "climate.temperature_difference_k") {
@@ -1008,7 +1024,7 @@ int main(int argc, char** argv) {
     assert(!strcmp(founderVirtualSensors::readClimatePage(0, oledSummary, &oledDetail), "Measured"));
     assert(!oledDetail.estimatedLeaf && isnan(oledDetail.leafVpd) && isnan(oledDetail.dewPointMargin));
     JsonDocument history;
-    assert(!deserializeJson(history, founderHistory::json()));
+    assert(!deserializeJson(history, readLiveHistory()));
     bool measured = false, estimated = false;
     for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
       if (series["signal"] == "climate.leaf_vpd_kpa") {
@@ -1149,7 +1165,7 @@ int main(int argc, char** argv) {
     nowMs += 30000;
     founderApp::loop();
     JsonDocument history;
-    assert(!deserializeJson(history, founderHistory::json()));
+    assert(!deserializeJson(history, readLiveHistory()));
     bool found = false;
     for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
       if (series["source"].as<std::string>() == key && series["signal"] == "climate.dew_point_margin_k") {
@@ -1330,7 +1346,7 @@ int main(int argc, char** argv) {
     assert(status["virtual_sensors"]["items"][0]["quality"] == "STALE");
     assert(status["fan_ports"][0]["automation_status"]["rules"][0]["input_state"] == "STALE");
     JsonDocument history;
-    assert(!deserializeJson(history, founderHistory::json()));
+    assert(!deserializeJson(history, readLiveHistory()));
     unsigned foundHistory = 0;
     for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
       if (series["source"].as<std::string>() != source) {
@@ -1622,7 +1638,7 @@ int main(int argc, char** argv) {
     founderApp::loop();
     assert(manualFans[0] == 20);
     JsonDocument history;
-    assert(!deserializeJson(history, founderHistory::json()));
+    assert(!deserializeJson(history, readLiveHistory()));
     bool foundVpd = false, foundFan = false;
     for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
       if (series["source"] == "SHT4x@ch0/0x44" && series["signal"] == "climate.air_vpd_kpa") {
@@ -1801,7 +1817,7 @@ int main(int argc, char** argv) {
     assert(statusJson()["equipment_revision"].as<unsigned>() == 2);
     const auto persisted = testNvs::data;
     founderHistory::loop();
-    String plot = founderHistory::json();
+    String plot = readLiveHistory();
     JsonDocument series;
     assert(!deserializeJson(series, plot));
     assert(series["volatile"].as<bool>() && series["samples"].size() == 1 &&
@@ -3658,6 +3674,54 @@ int main(int argc, char** argv) {
     assert(bucket["time_consistent"].is<bool>());
   }
   std::cout << "Full monthly history response and rollover passed\n";
+  founderHistory::begin();
+  founderDevices::historyCapacityFixture = true;
+  for (unsigned hour = 0; hour < MonthlyHours; ++hour) {
+    nowMs = firstMonthlySample + hour * HourMs;
+    founderHistory::loop();
+  }
+  founderDevices::historyCapacityFixture = false;
+  constexpr const char* wideSource = "history-probe-00-00000000000000000000";
+  String maximumLive;
+  testString::largestReserve = 0;
+  assert(founderHistory::liveJson(maximumLive) == 200);
+  const size_t liveReservation = testString::largestReserve;
+  JsonDocument maximumReport;
+  assert(!deserializeJson(maximumReport, maximumLive));
+  assert(maximumReport["samples"].size() == 120 && maximumReport["series"].size() == 64);
+  assert(maximumReport["omitted"] == 1);
+  for (const auto series : maximumReport["series"].as<JsonArrayConst>()) {
+    assert(series["values"].size() == 120);
+    if (series["source"] == wideSource) {
+      assert(series["values"][0].as<double>() < -1e38 && isfinite(series["values"][0].as<double>()));
+    }
+  }
+  String maximumBuckets;
+  testString::largestReserve = 0;
+  assert(founderHistory::monthlyJson(wideSource, "climate.temperature_c", maximumBuckets) == 200);
+  const size_t bucketReservation = testString::largestReserve;
+  assert(!deserializeJson(maximumReport, maximumBuckets));
+  assert(maximumReport["buckets"].size() == MonthlyHours);
+  assert(maximumReport["buckets"][719]["minimum"].as<double>() < -1e38);
+  assert(maximumLive.length() <= liveReservation && liveReservation <= 384 * 1024);
+  assert(maximumBuckets.length() <= bucketReservation && bucketReservation <= 192 * 1024);
+  std::cout << "History full-capacity bytes (payload / largest reservation): live "
+            << maximumLive.length() << " / " << liveReservation << ", monthly "
+            << maximumBuckets.length() << " / " << bucketReservation << '\n';
+
+  String historyFailure;
+  testString::reserveLimit = 64;
+  assert(founderHistory::liveJson(historyFailure) == 503);
+  assert(historyFailure == R"({"error":"HISTORY_MEMORY"})");
+  assert(founderHistory::monthlyJson(wideSource, "climate.temperature_c", historyFailure) == 503);
+  assert(historyFailure == R"({"error":"HISTORY_MEMORY"})");
+  testString::reserveLimit = testString::NoLimit;
+  testString::appendLimit = 2048;
+  assert(founderHistory::liveJson(historyFailure) == 503);
+  assert(historyFailure == R"({"error":"HISTORY_MEMORY"})");
+  assert(founderHistory::monthlyJson(wideSource, "climate.temperature_c", historyFailure) == 503);
+  assert(historyFailure == R"({"error":"HISTORY_MEMORY"})");
+  testString::appendLimit = testString::NoLimit;
   founderHistory::begin();
   const auto savedEpoch = testEpoch;
   const bool savedClockReady = clockReady;

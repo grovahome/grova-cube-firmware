@@ -6,6 +6,7 @@
 #include <esp_heap_caps.h>
 #endif
 #include <stdlib.h>
+#include <stdio.h>
 #include <time.h>
 
 #include "controller/automation.h"
@@ -26,6 +27,87 @@ static WeeklyRecorder* weekly = nullptr;
 static MonthlyRecorder* monthly = nullptr;
 // Keep the seven existing output and fan metrics in their established slots.
 static constexpr unsigned FirstVirtualMetric = SIGNAL_COUNT + 7;
+static constexpr size_t LiveResponseMaxBytes = 384 * 1024;
+static constexpr size_t BucketResponseMaxBytes = 192 * 1024;
+static constexpr char HistoryMemoryError[] = R"({"error":"HISTORY_MEMORY"})";
+
+// Keep the normal reservation small and grow in bounded steps for wide values.
+class HistoryResponse {
+ public:
+  HistoryResponse(String& output, size_t initial, size_t maximum)
+      : output_(output), maximum_(maximum) {
+    output_ = "";
+    ensure(initial);
+  }
+  bool ok() const { return ok_; }
+
+  void operator+=(const char* value) { append(value, strlen(value)); }
+  void operator+=(char value) { append(&value, 1); }
+  void operator+=(uint32_t value) {
+    char digits[11];
+    const int length = snprintf(digits, sizeof(digits), "%lu", static_cast<unsigned long>(value));
+    appendFormatted(digits, sizeof(digits), length);
+  }
+
+  void sample(float value) {
+    if (!isfinite(value)) {
+      *this += "null";
+      return;
+    }
+    // Sign, up to 39 integer digits, three fractional digits and terminator.
+    char digits[48];
+    const int length = snprintf(digits, sizeof(digits), "%.3f", double(value));
+    appendFormatted(digits, sizeof(digits), length);
+  }
+
+  void object(const JsonDocument& document, bool leaveOpen) {
+    const size_t length = measureJson(document);
+    const size_t start = output_.length();
+    if (document.overflowed() || !ensure(start + length + 1) ||
+        serializeJson(document, *this) != length || output_.length() != start + length) {
+      ok_ = false;
+      return;
+    }
+    if (leaveOpen) output_.remove(output_.length() - 1);
+  }
+  size_t write(uint8_t value) {
+    *this += char(value);
+    return ok_ ? 1 : 0;
+  }
+  size_t write(const uint8_t* data, size_t length) {
+    append(reinterpret_cast<const char*>(data), length);
+    return ok_ ? length : 0;
+  }
+
+ private:
+  String& output_;
+  const size_t maximum_;
+  size_t reserved_ = 0;
+  bool ok_ = true;
+
+  bool ensure(size_t length) {
+    if (!ok_ || length > maximum_) return ok_ = false;
+    if (length <= reserved_) return true;
+    reserved_ = std::min(maximum_, std::max(length, reserved_ + reserved_ / 4));
+    return ok_ = output_.reserve(reserved_);
+  }
+  void append(const char* data, size_t length) {
+    if (ensure(output_.length() + length)) ok_ = output_.concat(data, length);
+  }
+  void appendFormatted(const char* data, size_t capacity, int length) {
+    if (length <= 0 || size_t(length) >= capacity) {
+      ok_ = false;
+      return;
+    }
+    append(data, size_t(length));
+  }
+};
+
+static int historyResult(const HistoryResponse& response, String& output) {
+  if (response.ok()) return 200;
+  output = HistoryMemoryError;
+  return 503;
+}
 using founderVirtualSensors::Quantity;
 static_assert(FirstVirtualMetric + unsigned(Quantity::Count) <= 256, "History metric must fit in a byte");
 template<class Tier>
@@ -329,47 +411,41 @@ static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
     output = unavailableError;
     return 503;
   }
-  output = "";
   const size_t headerSize = measureJson(meta);
-  if (meta.overflowed() ||
-      !output.reserve(headerSize + (selected ? 16 + tier->count * 176 : 0)) ||
-      serializeJson(meta, output) != headerSize) {
-    output = R"({"error":"HISTORY_MEMORY"})";
-    return 503;
-  }
+  HistoryResponse out(output, headerSize + (selected ? 16 + tier->count * 176 : 1), BucketResponseMaxBytes);
+  out.object(meta, selected != nullptr);
   if (selected) {
-    output.remove(output.length() - 1);
-    output += ",\"buckets\":[";
-    for (unsigned n = 0; n < tier->count; ++n) {
-      if (n) output += ',';
+    out += ",\"buckets\":[";
+    for (unsigned n = 0; n < tier->count && out.ok(); ++n) {
+      if (n) out += ',';
       const unsigned position = tier->position(n);
       const auto& stamp = tier->stamps[position];
       const auto& values = selected->buckets[position];
-      output += "{\"uptime_ms\":";
-      output += stamp.time.uptime;
-      output += ",\"epoch_s\":";
+      out += "{\"uptime_ms\":";
+      out += stamp.time.uptime;
+      out += ",\"epoch_s\":";
       if (stamp.time.epoch) {
-        output += stamp.time.epoch;
+        out += stamp.time.epoch;
       } else {
-        output += "null";
+        out += "null";
       }
-      output += ",\"time_consistent\":";
-      output += stamp.timeConsistent ? "true" : "false";
-      output += ",\"captures\":";
-      output += unsigned(stamp.captures);
-      output += ",\"valid\":";
-      output += unsigned(values.valid);
-      output += ",\"minimum\":";
-      output += values.valid ? String(values.minimum, 3) : String("null");
-      output += ",\"maximum\":";
-      output += values.valid ? String(values.maximum, 3) : String("null");
-      output += ",\"mean\":";
-      output += values.valid ? String(values.mean, 3) : String("null");
-      output += '}';
+      out += ",\"time_consistent\":";
+      out += stamp.timeConsistent ? "true" : "false";
+      out += ",\"captures\":";
+      out += uint32_t(stamp.captures);
+      out += ",\"valid\":";
+      out += uint32_t(values.valid);
+      out += ",\"minimum\":";
+      out.sample(values.valid ? values.minimum : NAN);
+      out += ",\"maximum\":";
+      out.sample(values.valid ? values.maximum : NAN);
+      out += ",\"mean\":";
+      out.sample(values.valid ? values.mean : NAN);
+      out += '}';
     }
-    output += "]}";
+    out += "]}";
   }
-  return 200;
+  return historyResult(out, output);
 }
 
 int dailyJson(const String& source, const String& signal, String& output) {
@@ -525,25 +601,22 @@ int summaryJson(const String& source, const String& signal, const String& minute
   return 200;
 }
 
-String json() {
+int liveJson(String& output) {
   unsigned used = 0;
   for (const auto& s : history.series) {
     if (s.used) {
       ++used;
     }
   }
-  String out;
-  if (!out.reserve(768 + history.count * 48 + used * (180 + history.count * 12))) {
-    return String("{\"error\":\"HISTORY_MEMORY\"}");
-  }
-  out = "{\"volatile\":true,\"capacity\":";
+  HistoryResponse out(output, 768 + history.count * 48 + used * (180 + history.count * 12), LiveResponseMaxBytes);
+  out += "{\"volatile\":true,\"capacity\":";
   out += Capacity;
   out += ",\"interval_s\":30,\"max_series\":";
   out += MaxSeries;
   out += ",\"omitted\":";
   out += history.omitted;
   out += ",\"samples\":[";
-  for (unsigned n = 0; n < history.count; ++n) {
+  for (unsigned n = 0; n < history.count && out.ok(); ++n) {
     if (n) {
       out += ',';
     }
@@ -561,6 +634,7 @@ String json() {
   out += "],\"series\":[";
   bool comma = false;
   for (const auto& s : history.series) {
+    if (!out.ok()) break;
     if (!s.used) {
       continue;
     }
@@ -575,21 +649,18 @@ String json() {
     meta["kind"] = physical || derived ? "sensor" : "output";
     meta["signal"] = metricName(s.metric);
     meta["unit"] = metricUnit(s.metric);
-    String header;
-    serializeJson(meta, header);
-    header.remove(header.length() - 1);
-    out += header;
+    out.object(meta, true);
     out += ",\"values\":[";
-    for (unsigned n = 0; n < history.count; ++n) {
+    for (unsigned n = 0; n < history.count && out.ok(); ++n) {
       if (n) {
         out += ',';
       }
       const float v = s.values[history.position(n)];
-      out += isfinite(v) ? String(v, 3) : String("null");
+      out.sample(v);
     }
     out += "]}";
   }
   out += "]}";
-  return out;
+  return historyResult(out, output);
 }
 }  // namespace founderHistory

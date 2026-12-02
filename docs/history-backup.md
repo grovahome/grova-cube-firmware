@@ -41,6 +41,11 @@ the frequent status response. Serialization is bounded and writes directly into
 a reserved response String, avoiding a full 64x120 ArduinoJson DOM. The history
 contains no Preferences, filesystem or flash writes and resets on reboot/OTA.
 
+The live JSON response is limited to 384 KiB and each aggregate response
+to 192 KiB. Serialization grows the buffer in bounded steps for unusually
+wide numeric values. These are response limits. Runtime heap measurements
+under load are tracked separately.
+
 In the overview, use **Auswertungszeitraum** for a 1-, 5-, 15-, 30- or 60-minute
 summary of the selected series. **Diagrammzeitraum** independently selects the most recent 1, 5, 15, 30 or 60 minutes ending at the latest retained capture. The chart, event markers and live CSV use that selection.
 GROVA displays the mean, minimum, maximum, median, standard deviation,

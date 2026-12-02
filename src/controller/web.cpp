@@ -26,8 +26,10 @@ void begin() {
     server.send(200, "application/json", founderApp::status());
   };
   server.on("/api/v1/history", HTTP_GET, []() {
+    String output;
+    const int statusCode = founderHistory::liveJson(output);
     server.sendHeader("Cache-Control", "no-store");
-    server.send(200, "application/json", founderHistory::json());
+    server.send(statusCode, "application/json", output);
   });
   server.on("/api/v1/history/daily", HTTP_GET, []() {
     String output;
