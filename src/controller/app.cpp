@@ -83,12 +83,15 @@ static_assert(sizeof(HistoryRouteNames) / sizeof(*HistoryRouteNames) == unsigned
 struct HttpResponseTiming {
   HttpResponseSample last{};
   uint32_t maxBytes = 0, maxBuildUs = 0, maxSendUs = 0;
+  uint32_t responseCount = 0, unavailableCount = 0;
 
   void record(const HttpResponseSample& response) {
     last = response;
     maxBytes = std::max(maxBytes, response.bytes);
     maxBuildUs = std::max(maxBuildUs, response.buildUs);
     maxSendUs = std::max(maxSendUs, response.sendUs);
+    if (responseCount != UINT32_MAX) ++responseCount;
+    if (response.status == 503 && unavailableCount != UINT32_MAX) ++unavailableCount;
   }
 
   void write(JsonObject row) const {
@@ -99,6 +102,8 @@ struct HttpResponseTiming {
     row["max_bytes"] = maxBytes;
     row["max_build_us"] = maxBuildUs;
     row["max_send_us"] = maxSendUs;
+    row["response_count"] = responseCount;
+    row["unavailable_count"] = unavailableCount;
   }
 };
 static HttpResponseTiming historyHttpTiming[unsigned(HistoryRoute::Count)];

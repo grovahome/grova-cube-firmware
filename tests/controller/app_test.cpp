@@ -499,6 +499,8 @@ static void checkStatusHttpTiming(WebServer& server) {
   assert(report["status_http_timing"]["last_bytes"] == firstBytes);
   assert(report["status_http_timing"]["last_build_us"] == firstBuild);
   assert(report["status_http_timing"]["last_send_us"] == 100);
+  assert(report["status_http_timing"]["response_count"] == 1);
+  assert(report["status_http_timing"]["unavailable_count"] == 0);
 
   testString::afterConcat = nullptr;
   testWeb::afterHeader = testWeb::afterSend = nullptr;
@@ -510,6 +512,7 @@ static void checkStatusHttpTiming(WebServer& server) {
   assert(timing["last_build_us"] == secondBuild && timing["last_send_us"] == 700);
   assert(timing["max_build_us"] == firstBuild && timing["max_send_us"] == 700);
   assert(timing["max_bytes"] == secondBytes);
+  assert(timing["response_count"] == 2 && timing["unavailable_count"] == 0);
   assert(report["history_http_timing"].isUnbound());
   simulatedTimerOffsetUs = originalOffset;
   std::cout << "Status HTTP timing passed: both aliases, previous response, timer wrap, phases and peaks\n";
@@ -517,6 +520,8 @@ static void checkStatusHttpTiming(WebServer& server) {
 
 static void checkStatusWriteFailures(WebServer& server) {
   for (const auto* path : {"/api/v1/status", "/api/status"}) {
+    const auto prior = statusJson();
+    const auto previousTiming = prior["status_http_timing"];
     // Exercise the first buffered write and a failure after two complete chunks.
     testString::appendLimit = !strcmp(path, "/api/v1/status") ? 0 : 128;
     server.request(path, HTTP_GET);
@@ -529,6 +534,8 @@ static void checkStatusWriteFailures(WebServer& server) {
     assert(server.code == 200 && !deserializeJson(recovered, server.body));
     const auto timing = recovered["status_http_timing"];
     assert(timing["last_status"] == 503 && timing["last_bytes"] == errorBytes);
+    assert(timing["response_count"] == previousTiming["response_count"].as<uint32_t>() + 1);
+    assert(timing["unavailable_count"] == previousTiming["unavailable_count"].as<uint32_t>() + 1);
     assert(timing["max_bytes"].as<unsigned>() > errorBytes);
     assert(recovered["cube_id"].is<const char*>());
   }
@@ -718,6 +725,7 @@ static void checkHistoryHttpTiming() {
     const auto timing = report["history_http_timing"][keys[i]];
     assert(timing["last_status"] == 200 && timing["last_bytes"] == bytes);
     assert(timing["last_build_us"] == build && timing["last_send_us"] == 700);
+    assert(timing["response_count"] == 1 && timing["unavailable_count"] == 0);
     assert(timing["max_build_us"] == build && timing["max_send_us"] == 700 && timing["max_bytes"] == bytes);
     if (i == 0) {
       liveBuild = build;
@@ -736,6 +744,9 @@ static void checkHistoryHttpTiming() {
   assert(server.code == 200 && !deserializeJson(report, server.body));
   const auto live = report["history_http_timing"]["live"];
   assert(live["last_status"] == 503 && live["last_bytes"] == errorBytes);
+  assert(live["response_count"] == 2 && live["unavailable_count"] == 1);
+  assert(report["history_http_timing"]["daily"]["response_count"] == 1);
+  assert(report["history_http_timing"]["daily"]["unavailable_count"] == 0);
   assert(live["last_build_us"] == 0 && live["last_send_us"] == 100);
   assert(live["max_build_us"] == liveBuild && live["max_send_us"] == 700 && live["max_bytes"] == liveBytes);
   assert(report["history_http_timing"].size() == 5);

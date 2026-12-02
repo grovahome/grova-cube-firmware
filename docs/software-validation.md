@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder HTTP response and 503 counters
+
+The status timing fixture checks previous-response counts across the two
+status aliases and injects an HTTP 503 into each. Direct status generation
+leaves the counts alone. History check fixtures confirm that a live-route
+503 increments its own count while the daily route retains its own values.
+The firmware counters saturate at the 32-bit maximum.
+
+Founder host suite, route checks, the Founder build for
+`founder-dev.20261202.106` and offline image verification passed.
+
 ## Checked Founder automation previews
 
 Saved, draft and replay previews now verify JSON completion within a 32 KiB

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Count completed responses and HTTP 503s for Founder status and history.
+
 - Verify the complete JSON and enforce a response budget for saved, draft and replay automation previews.
 
 - Check complete bounded profile previews and send a fixed error if the normal JSON error cannot be built.

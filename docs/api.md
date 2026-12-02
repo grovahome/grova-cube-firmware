@@ -804,7 +804,9 @@ peaks since boot for each requested history route. Its keys are `live`,
 `daily`, `weekly`, `monthly` and `summary`. A route is omitted until it
 has responded. Each row provides `last_status`, `last_bytes`,
 `last_build_us`, `last_send_us`, `max_bytes`, `max_build_us` and
-`max_send_us`. Counters include error responses.
+`max_send_us`. `response_count` counts completed server send calls and
+`unavailable_count` counts those with HTTP 503. They accumulate since boot
+and saturate at the unsigned 32-bit maximum.
 
 Build time covers validation and JSON generation after extraction of request
 parameters. Send time covers the synchronous HTTP send call, which includes
@@ -813,7 +815,7 @@ time on the controller through return from the call. Body bytes describe the
 JSON passed to the HTTP server. Request parsing and any network time after the
 send call are outside these counters.
 
-`status_http_timing` uses the same seven fields for the shared
+`status_http_timing` uses the same fields for the shared
 `GET /api/v1/status` and `GET /api/status` handler. Each reply includes
 the previous completed HTTP status response and peaks through that response.
 The first reply after boot omits the object. Serial and MQTT status
