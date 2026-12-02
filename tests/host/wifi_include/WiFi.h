@@ -1,17 +1,12 @@
 #pragma once
 #include "Arduino.h"
+#include "IPAddress.h"
 #include <functional>
 #define WIFI_STA 1
 #define WIFI_AP_STA 3
 #define WL_CONNECTED 3
 #define WIFI_SCAN_RUNNING -1
 #define WIFI_AUTH_OPEN 0
-struct IPAddress {
-  uint32_t value;
-  explicit operator uint32_t() const { return value; }
-  bool operator==(const IPAddress& other) const { return value == other.value; }
-  String toString() const { return value ? "192.168.1.97" : "0.0.0.0"; }
-};
 struct FakeWiFi {
   int link = 0, scan = -2, beginCalls = 0, stationRssi = -65;
   std::function<void()> beginHook;

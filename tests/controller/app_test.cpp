@@ -1,6 +1,7 @@
 #include "controller/app.h"
 
 #include <Preferences.h>
+#include <WebServer.h>
 #include <driver/timer.h>
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
@@ -25,12 +26,17 @@
 #include "controller/outputs.h"
 #include "controller/virtual_climate.h"
 #include "controller/virtual_sensors.h"
+#include "controller/web.h"
 #include "firmware_info.h"
 #include "modules/fan.h"
 #include "modules/fan_policy.h"
 #include "modules/rest_mode.h"
 #include "modules/signal_registry.h"
 #include "modules/time_sync.h"
+#include "modules/wifi_web.h"
+void wifiWeb_register(WebServer&) {}
+bool wifiWeb_setupRequest(WebServer&) { return false; }
+void wifiWeb_page(WebServer&) {}
 static bool setup = false, testing = false, clockReady = true;
 static unsigned long nowMs = 1000;
 static unsigned minuteOfDay = 8 * 60;
@@ -425,6 +431,66 @@ static String readLiveHistory() {
   String output;
   assert(founderHistory::liveJson(output) == 200);
   return output;
+}
+
+static void checkHistoryHttpTiming() {
+  founderWeb::begin();
+  assert(testWeb::started);
+  auto& server = *testWeb::started;
+  JsonDocument report;
+  server.request("/api/v1/status", HTTP_GET);
+  assert(server.code == 200 && !deserializeJson(report, server.body));
+  assert(report["history_http_timing"].isUnbound());
+
+  const auto originalOffset = simulatedTimerOffsetUs;
+  simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+  uint32_t liveBuild = 0, liveBytes = 0;
+  const char* const routes[] = {
+      "/api/v1/history", "/api/v1/history/daily", "/api/v1/history/weekly",
+      "/api/v1/history/monthly", "/api/v1/history/summary"};
+  const char* const keys[] = {"live", "daily", "weekly", "monthly", "summary"};
+  server.arguments = {{"source", "FAN1"}, {"signal", "actuation.percent"}, {"minutes", "5"}};
+  for (unsigned i = 0; i < 5; ++i) {
+    testString::afterConcat = [] { simulatedTimerOffsetUs += 20; };
+    testWeb::afterHeader = [] { simulatedTimerOffsetUs += 900; };
+    testWeb::afterSend = [] { simulatedTimerOffsetUs += 700; };
+    const auto started = esp_timer_get_time();
+    server.request(routes[i], HTTP_GET);
+    const auto build = esp_timer_get_time() - started - 1600;
+    const auto bytes = server.body.length();
+    assert(build > 0 && server.code == 200 && bytes);
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    testString::afterConcat = nullptr;
+    testWeb::afterHeader = testWeb::afterSend = nullptr;
+
+    server.request("/api/v1/status", HTTP_GET);
+    assert(server.code == 200 && !deserializeJson(report, server.body));
+    const auto timing = report["history_http_timing"][keys[i]];
+    assert(timing["last_status"] == 200 && timing["last_bytes"] == bytes);
+    assert(timing["last_build_us"] == build && timing["last_send_us"] == 700);
+    assert(timing["max_build_us"] == build && timing["max_send_us"] == 700 && timing["max_bytes"] == bytes);
+    if (i == 0) {
+      liveBuild = build;
+      liveBytes = bytes;
+    }
+  }
+
+  testString::reserveLimit = 64;
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 100; };
+  server.request("/api/v1/history", HTTP_GET);
+  assert(server.code == 503 && server.body == R"({"error":"HISTORY_MEMORY"})");
+  const auto errorBytes = server.body.length();
+  testString::reserveLimit = testString::NoLimit;
+  testWeb::afterSend = nullptr;
+  server.request("/api/v1/status", HTTP_GET);
+  assert(server.code == 200 && !deserializeJson(report, server.body));
+  const auto live = report["history_http_timing"]["live"];
+  assert(live["last_status"] == 503 && live["last_bytes"] == errorBytes);
+  assert(live["last_build_us"] == 0 && live["last_send_us"] == 100);
+  assert(live["max_build_us"] == liveBuild && live["max_send_us"] == 700 && live["max_bytes"] == liveBytes);
+  assert(report["history_http_timing"].size() == 5);
+  simulatedTimerOffsetUs = originalOffset;
+  std::cout << "History HTTP timing passed: production routes, timer wrap, phases, bytes and error peaks\n";
 }
 
 int main(int argc, char** argv) {
@@ -3950,6 +4016,7 @@ int main(int argc, char** argv) {
   assert(loopReport["loop_timing"]["max_stage_us"]["web"] == 250);
   assert(loopReport["loop_timing"]["max_stage_us"]["mqtt"] == 60);
   assert(loopReport["loop_timing"]["max_loop_stage_us"] == 250);
+  checkHistoryHttpTiming();
   assert(restMode_setEnabled(false, true));
   founderApp::bootSafetyBegin("BROWNOUT");
   assert(restMode_isEnabled());

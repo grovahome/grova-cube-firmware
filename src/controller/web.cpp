@@ -1,6 +1,7 @@
 #include "controller/web.h"
 
 #include <WebServer.h>
+#include <esp_timer.h>
 
 #include "controller/app.h"
 #include "controller/equipment.h"
@@ -12,6 +13,25 @@
 #include "modules/wifi_web.h"
 namespace founderWeb {
 static WebServer server(80);
+using founderApp::HistoryRoute;
+
+template<class Build>
+static void sendHistory(HistoryRoute route, Build build) {
+  String output;
+  const uint32_t buildStart = esp_timer_get_time();
+  const int status = build(output);
+  const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
+  server.sendHeader("Cache-Control", "no-store");
+  const uint32_t sendStart = esp_timer_get_time();
+  server.send(status, "application/json", output);
+  const uint32_t sendUs = uint32_t(esp_timer_get_time()) - sendStart;
+  founderApp::recordHistoryHttp(route, status, output.length(), buildUs, sendUs);
+}
+
+static void sendHistoryTier(HistoryRoute route, int (*build)(const String&, const String&, String&)) {
+  const String source = server.arg("source"), signal = server.arg("signal");
+  sendHistory(route, [&](String& output) { return build(source, signal, output); });
+}
 void begin() {
   wifiWeb_register(server);
   server.on("/", HTTP_GET, []() {
@@ -26,37 +46,24 @@ void begin() {
     server.send(200, "application/json", founderApp::status());
   };
   server.on("/api/v1/history", HTTP_GET, []() {
-    String output;
-    const int statusCode = founderHistory::liveJson(output);
-    server.sendHeader("Cache-Control", "no-store");
-    server.send(statusCode, "application/json", output);
+    sendHistory(HistoryRoute::Live, founderHistory::liveJson);
   });
   server.on("/api/v1/history/daily", HTTP_GET, []() {
-    String output;
-    const int statusCode = founderHistory::dailyJson(server.arg("source"), server.arg("signal"), output);
-    server.sendHeader("Cache-Control", "no-store");
-    server.send(statusCode, "application/json", output);
+    sendHistoryTier(HistoryRoute::Daily, founderHistory::dailyJson);
   });
   server.on("/api/v1/history/weekly", HTTP_GET, []() {
-    String output;
-    const int statusCode = founderHistory::weeklyJson(server.arg("source"), server.arg("signal"), output);
-    server.sendHeader("Cache-Control", "no-store");
-    server.send(statusCode, "application/json", output);
+    sendHistoryTier(HistoryRoute::Weekly, founderHistory::weeklyJson);
   });
   server.on("/api/v1/history/monthly", HTTP_GET, []() {
-    String output;
-    const int statusCode = founderHistory::monthlyJson(server.arg("source"), server.arg("signal"), output);
-    server.sendHeader("Cache-Control", "no-store");
-    server.send(statusCode, "application/json", output);
+    sendHistoryTier(HistoryRoute::Monthly, founderHistory::monthlyJson);
   });
   server.on("/api/v1/history/summary", HTTP_GET, []() {
-    String output;
-    const int statusCode = founderHistory::summaryJson(server.arg("source"), server.arg("signal"),
-                                                        server.arg("minutes"), server.arg("lower"),
-                                                        server.arg("upper"), output, server.arg("light_threshold_lux"),
-                                                        server.arg("spike_delta"));
-    server.sendHeader("Cache-Control", "no-store");
-    server.send(statusCode, "application/json", output);
+    const String source = server.arg("source"), signal = server.arg("signal");
+    const String minutes = server.arg("minutes"), lower = server.arg("lower"), upper = server.arg("upper");
+    const String lightThreshold = server.arg("light_threshold_lux"), spikeDelta = server.arg("spike_delta");
+    sendHistory(HistoryRoute::Summary, [&](String& output) {
+      return founderHistory::summaryJson(source, signal, minutes, lower, upper, output, lightThreshold, spikeDelta);
+    });
   });
   server.on("/api/v1/configuration", HTTP_GET, []() {
     String output;

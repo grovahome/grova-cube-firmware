@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report build time, HTTP send call duration and body size for each Founder history route.
+
 - Bound live and aggregate history response buffers. Return HTTP 503 when the requested history cannot be serialized completely.
 
 - Show the last completed local calendar month and how many of its hourly intervals the 30-day history still retains.

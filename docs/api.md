@@ -781,6 +781,19 @@ including peaks outside the overall longest loop.
 The System view shows the section with the highest recorded peak. The
 diagnostic download preserves all recognized section peaks in microseconds.
 
+`history_http_timing` reports the most recent response and independent
+peaks since boot for each requested history route. Its keys are `live`,
+`daily`, `weekly`, `monthly` and `summary`. A route is omitted until it
+has responded. Each row provides `last_status`, `last_bytes`,
+`last_build_us`, `last_send_us`, `max_bytes`, `max_build_us` and
+`max_send_us`. Counters include error responses.
+
+Build time covers validation and JSON generation after extraction of request
+parameters. Send time covers the synchronous HTTP send call, which includes
+HTTP header formatting and socket writes and can include waiting. It measures
+time on the controller through return from the call. Body bytes describe the
+JSON passed to the HTTP server. Request parsing and any network time after the
+send call are outside these counters.
 ## Legacy V1 API reference
 
 

@@ -1,6 +1,7 @@
 // Production HTTP routes with transport/radio adapters replaced, no real sockets.
 #include <cassert>
 #include <iostream>
+#include <WiFi.h>
 #include "modules/wifi_web.h"
 #include "modules/wifi_ota.h"
 #include "modules/rest_mode.h"

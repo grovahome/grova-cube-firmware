@@ -46,6 +46,10 @@ to 192 KiB. Serialization grows the buffer in bounded steps for unusually
 wide numeric values. These are response limits. Runtime heap measurements
 under load are tracked separately.
 
+The status API reports the JSON generation duration, HTTP send call duration
+and body size by history route. Each has a latest value and a peak since boot.
+See [diagnostic fields](api.md#reset-and-memory-diagnostics).
+
 In the overview, use **Auswertungszeitraum** for a 1-, 5-, 15-, 30- or 60-minute
 summary of the selected series. **Diagrammzeitraum** independently selects the most recent 1, 5, 15, 30 or 60 minutes ending at the latest retained capture. The chart, event markers and live CSV use that selection.
 GROVA displays the mean, minimum, maximum, median, standard deviation,

@@ -1,5 +1,21 @@
 # Software validation
 
+## History HTTP timing
+
+The Founder host fixture exercised the five production history HTTP
+handlers and read their counters through the production status handler.
+The simulated clock crossed the 32-bit microsecond boundary. JSON
+construction and simulated send delays were recorded independently.
+A separate delay when queueing the cache header was excluded. The body
+length and status matched each response. A later 503 replaced the latest
+live sample while preserving the earlier peaks. Unrequested routes were
+omitted.
+
+Both host suites, the mocked history browser suite, the HTTP route check
+and the `grova_founder_s3` build passed. Offline image verification passed.
+No OTA or board test was performed. Actual send times and cutoff latency
+under load remain open.
+
 ## Bounded history response construction
 
 The Founder app host fixture filled the live ring with 120 captures and

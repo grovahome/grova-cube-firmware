@@ -13,6 +13,7 @@ unsigned long millis();
 namespace testString {
 inline constexpr size_t NoLimit = static_cast<size_t>(-1);
 inline size_t reserveLimit = NoLimit, appendLimit = NoLimit, largestReserve = 0;
+inline void (*afterConcat)() = nullptr;
 }
 class String {
   std::string value;
@@ -33,6 +34,7 @@ public:
   bool concat(const char* text, size_t length) {
     if (value.size() + length > testString::appendLimit) return false;
     value.append(text, length);
+    if (testString::afterConcat) testString::afterConcat();
     return true;
   }
   void remove(size_t index) { value.erase(index); }
@@ -40,6 +42,10 @@ public:
   bool operator==(const char* text) const { return value == text; }
   bool operator!=(const char* text) const { return value != text; }
   size_t length() const { return value.length(); }
+  int indexOf(const char* text) const {
+    const auto found = value.find(text);
+    return found == std::string::npos ? -1 : static_cast<int>(found);
+  }
   char operator[](size_t i) const { return value[i]; }
   String& operator+=(const char* text) { value += text; return *this; }
   String& operator+=(char text) { value += text; return *this; }

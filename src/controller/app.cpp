@@ -5,6 +5,7 @@
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <algorithm>
 
 #include "boards/grova_core_s3.h"
 #include "device_identity.h"
@@ -70,6 +71,27 @@ static constexpr const char* LoopStageNames[] = {
 static_assert(sizeof(LoopStageNames) / sizeof(*LoopStageNames) == unsigned(LoopStage::Count),
               "Each measured loop stage needs a name");
 static uint32_t maxStageDurations[unsigned(LoopStage::Count)] = {};
+static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "monthly", "summary"};
+static_assert(sizeof(HistoryRouteNames) / sizeof(*HistoryRouteNames) == unsigned(HistoryRoute::Count),
+              "Each history route needs a name");
+struct HistoryHttpTiming {
+  unsigned status = 0;
+  uint32_t bytes = 0, buildUs = 0, sendUs = 0;
+  uint32_t maxBytes = 0, maxBuildUs = 0, maxSendUs = 0;
+};
+static HistoryHttpTiming historyHttpTiming[unsigned(HistoryRoute::Count)];
+
+void recordHistoryHttp(HistoryRoute route, unsigned status, uint32_t bytes,
+                       uint32_t buildUs, uint32_t sendUs) {
+  auto& timing = historyHttpTiming[unsigned(route)];
+  timing.status = status;
+  timing.bytes = bytes;
+  timing.buildUs = buildUs;
+  timing.sendUs = sendUs;
+  timing.maxBytes = std::max(timing.maxBytes, bytes);
+  timing.maxBuildUs = std::max(timing.maxBuildUs, buildUs);
+  timing.maxSendUs = std::max(timing.maxSendUs, sendUs);
+}
 
 void recordLoopStage(LoopStage stage, uint32_t durationUs) {
   auto& peak = maxStageDurations[unsigned(stage)];
@@ -360,6 +382,18 @@ String status() {
     stagePeaks[LoopStageNames[i]] = maxStageDurations[i];
   }
   j["loop_timing"]["max_loop_stage_us"] = maxLoopStageUs;
+  for (unsigned i = 0; i < unsigned(HistoryRoute::Count); ++i) {
+    const auto& timing = historyHttpTiming[i];
+    if (!timing.status) continue;
+    auto row = j["history_http_timing"][HistoryRouteNames[i]].to<JsonObject>();
+    row["last_status"] = timing.status;
+    row["last_bytes"] = timing.bytes;
+    row["last_build_us"] = timing.buildUs;
+    row["last_send_us"] = timing.sendUs;
+    row["max_bytes"] = timing.maxBytes;
+    row["max_build_us"] = timing.maxBuildUs;
+    row["max_send_us"] = timing.maxSendUs;
+  }
   j["reset_reason"] = founderEvents::resetReasonName();
 #ifdef ARDUINO_ARCH_ESP32
   j["minimum_free_heap"] = ESP.getMinFreeHeap();
