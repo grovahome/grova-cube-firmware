@@ -1,5 +1,47 @@
 # Software validation
 
+## Founder bench history workload
+
+On 2 December 2026, the `grova_founder_s3` build at `9737763` passed
+(124,744 bytes of RAM and 1,400,453 bytes of flash). Offline application
+verification, 14 recorder tests, 14 OTA checker tests and four HTTP route
+checks passed.
+
+Application-only ArduinoOTA updated `grova-core-7C4FADB7F060` from
+`founder-dev.20261201.87` in `ota_1` to `founder-dev.20261201.88` in
+`ota_0`. After restart the expected Founder profile and ELF fingerprint
+matched. The SDK state was `valid` and application acceptance was
+`accepted`. OTA readiness, Pause, seven reported zero duties, revision 16
+and the equipment payload digest were confirmed before and after the update.
+The same post-check passed after the workload.
+
+- Application SHA-256 `5020043d893154d9bfb5f03693617e31bc3227fdf0c84e08c32352b8c4e48271`
+- Matching image and running ELF SHA-256 `a74f08fd73e96a95e416f56a0c363d860aed865f9f27e19d2854968b44da011b`
+
+The paused recording ran for 60.14 s with a five-second interval. It
+completed with 13 healthy status samples, five live GETs and four monthly
+GETs of one SCD41 temperature series. There were no errors or uptime
+discontinuities. The shortest interval between history requests was 5.01 s.
+For every request the next status row reported HTTP 200, the same response
+size as the client counted and nonzero timings for both server phases.
+
+| Route | JSON build peak (µs) | HTTP send-call peak (µs) | Response peak (bytes) |
+| --- | ---: | ---: | ---: |
+| Live | 5,414 | 2,999 | 1,889 |
+| Monthly | 3,388 | 2,777 | 1,344 |
+
+These counters are since boot and can include catalog reads before the
+recording. The sampled main-loop peak since boot was 92,300 µs, with its
+largest stage `display_input` at 89,323 µs. The sampled `web` stage peak
+was 45,157 µs. The local recording is
+`.cache/perf002-history-88-9737763.jsonl` (SHA-256
+`a74f109d6081e1ab22c7ceab5b0b976970b4a3fc5814bb2dd50b484fada09386`).
+
+This checkpoint verifies both routes and recorder telemetry on the S3
+with a freshly populated history and a single client. Full buffers, slow
+or concurrent clients and external cutoff timing remain open. The electrical
+cutoff check requires a logic analyzer and a supervised representative load.
+
 ## Read-only history workload
 
 All 14 recorder tests passed. Mocked status and history responses verified
@@ -7,8 +49,8 @@ route rotation, encoded series selection, the five-second cadence, the
 final status sample, HTTP 503 recording, aborts on changed Pause or
 equipment revision, bounded response size and detection of a short body.
 A loopback HTTP server confirmed GET, complete body reads and rejection
-of a redirect without contacting its destination. This host-tool change
-had no OTA or board test. Real route timings and cutoff latency remain open.
+of a redirect without contacting its destination. See the later
+[Founder bench run](#founder-bench-history-workload) for board measurements.
 
 ## History HTTP timing in bench recordings
 
@@ -33,8 +75,8 @@ omitted.
 
 Both host suites, the mocked history browser suite, the HTTP route check
 and the `grova_founder_s3` build passed. Offline image verification passed.
-No OTA or board test was performed. Actual send times and cutoff latency
-under load remain open.
+This instrumentation change had no OTA or board test. See the later
+[Founder bench run](#founder-bench-history-workload) for board measurements.
 
 ## Bounded history response construction
 
