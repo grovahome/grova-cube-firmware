@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Retain Founder snapshot download timing peaks and response count deltas in bench reports.
+
 - Report separate Founder HTTP timing and size peaks for event, signal and configuration downloads.
 
 - Retain Founder MQTT status timing peaks and publish failure deltas in bench reports.

@@ -1,5 +1,12 @@
 # Software validation
 
+## Founder HTTP snapshot download timing in soak reports
+
+The simulated recorder retains timings only for the four documented
+snapshot download routes. The offline report keeps their timing and
+body-size peaks and the observed response and unavailable count deltas
+separate. All 26 recorder tests passed.
+
 ## Founder HTTP snapshot download timing
 
 The host fixture serves the event, signal and both configuration

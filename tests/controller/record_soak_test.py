@@ -454,6 +454,37 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(windows["profile_import"]["samples"], 1)
         self.assertEqual(summary["history_http_peaks_since_boot"], {})
 
+    def test_records_snapshot_download_timings_independently(self):
+        reply = {"last_status": 200, "last_build_us": 50, "last_send_us": 12, "last_bytes": 40,
+                 "max_build_us": 50, "max_send_us": 12, "max_bytes": 40,
+                 "response_count": 4, "unavailable_count": 0}
+        error = {**reply, "last_status": 503, "last_send_us": 30, "max_send_us": 30,
+                 "response_count": 5, "unavailable_count": 1}
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100, "snapshot_http_timing": {
+                "events": reply, "signals": reply, "equipment_configuration": reply,
+                "virtual_sensor_configuration": reply, "profile_bindings": reply}},
+            {**PAUSED_STATUS, "uptime_s": 101, "snapshot_http_timing": {"events": error}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "snapshot-timing.jsonl"
+            result, requests, rows = self.record_statuses(path, statuses)
+            summary = record_soak.summarize(path)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(requests, 2)
+        samples = [row["snapshot_http_timing"] for row in rows if row["type"] == "sample"]
+        self.assertEqual(set(samples[0]), {
+            "events", "signals", "equipment_configuration", "virtual_sensor_configuration"})
+        self.assertEqual(samples[1], {"events": error})
+        self.assertEqual(summary["snapshot_http_peaks_since_boot"]["events"],
+                         {"max_build_us": 50, "max_send_us": 30, "max_bytes": 40})
+        self.assertEqual(summary["snapshot_http_peaks_since_boot"]["signals"]["max_send_us"], 12)
+        self.assertEqual(summary["snapshot_http_counts"]["events"]["delta"],
+                         {"response_count": 1, "unavailable_count": 1})
+        self.assertIsNone(summary["snapshot_http_counts"]["signals"]["delta"])
+        self.assertEqual(summary["preview_http_peaks_since_boot"], {})
+
     def test_reports_http_counter_windows_and_detects_unreliable_deltas(self):
         def timing(responses, unavailable):
             return {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,

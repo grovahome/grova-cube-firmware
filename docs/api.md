@@ -893,6 +893,8 @@ builder errors and the complete HTTP 503 fallback body.
 `equipment_configuration` and `virtual_sensor_configuration`. The
 setup-network rejection for the virtual-sensor download occurs before
 measurement. HTTP 503 replies count the complete fallback body.
+The soak recorder retains these per-route measurements and reports
+peaks and observed response and unavailable count deltas.
 
 `status_http_timing` uses the same fields for the shared
 `GET /api/v1/status` and `GET /api/status` handler. Each reply includes
