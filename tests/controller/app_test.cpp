@@ -3720,6 +3720,25 @@ int main(int argc, char** argv) {
   assert(!deserializeJson(lightReport, exposure));
   assert(lightReport["current"] == false && lightReport["trend_per_minute"].isNull());
   assert(lightReport["spikes"]["checked"] == 0 && lightReport["spikes"]["latest"].isNull());
+  founderHistory::begin();
+  for (unsigned n = 0; n < 10; ++n) {
+    nowMs += SampleMs;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20.0f + n * 0.1f, "temperature-probe");
+    founderHistory::loop();
+  }
+  String estimate;
+  assert(founderHistory::summaryJson("temperature-probe", "climate.temperature_c", "5", "", "", estimate) == 200);
+  JsonDocument estimateReport;
+  assert(!deserializeJson(estimateReport, estimate));
+  assert(estimateReport["temperature_estimate"]["ahead_s"] == 300);
+  assert(fabs(estimateReport["temperature_estimate"]["value"].as<double>() - 21.9) < 0.0001);
+  assert(founderHistory::summaryJson("temperature-probe", "climate.temperature_c", "15", "", "", estimate) == 200);
+  assert(!deserializeJson(estimateReport, estimate) && estimateReport["temperature_estimate"].isUnbound());
+  nowMs += 60000;
+  assert(founderHistory::summaryJson("temperature-probe", "climate.temperature_c", "5", "", "", estimate) == 200);
+  assert(!deserializeJson(estimateReport, estimate));
+  assert(estimateReport["temperature_estimate"]["ahead_s"] == 300 &&
+         estimateReport["temperature_estimate"]["value"].isNull());
   nowMs = 12345;
   simulatedTimerOffsetUs = (int64_t(UINT32_MAX) + 1) * 1000;
   JsonDocument uptimeReport;

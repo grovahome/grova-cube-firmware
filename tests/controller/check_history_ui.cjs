@@ -41,12 +41,14 @@ const {chromium}=require(args['--playwright']||'playwright');
     summaryRequests.push(params);
     return route.fulfill({json:{source:params.get('source'),signal:params.get('signal'),
      window_min:minutes,unit:'C',
-     samples_valid:windowReady?(minutes===5?8:2*minutes):2,samples_expected:2*minutes,
+     samples_valid:windowReady?2*minutes:2,samples_expected:2*minutes,
      minimum:windowReady?24:null,maximum:windowReady?26:null,mean:windowReady?25:null,
      change:windowReady?2:null,rate_per_minute:windowReady?.5:null,change_span_s:windowReady?240:null,
      trend_per_minute:windowReady&&windowCurrent&&minutes>1?-.25:null,current:windowCurrent,
      median:windowReady?24.5:null,standard_deviation:windowReady?.7:null,
      latest_uptime_ms:60000,
+     ...(minutes===5&&params.get('signal')==='climate.temperature_c'?{
+      temperature_estimate:{ahead_s:300,value:windowReady&&windowCurrent?27:null}}:{}),
      ...(params.has('spike_delta')?{spikes:{checked:minutes>1?6:0,count:minutes>1?1:0,
       latest:minutes>1?{uptime_ms:0,value:31,baseline:24}:null}}:{}),
      ...(params.get('signal')==='light.lux'?{light_exposure:{
@@ -87,7 +89,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(windowSummary.includes('Änderung +2 °C')&&windowSummary.includes('Median 24,5 °C'));
   assert(windowSummary.includes('Standardabweichung 0,7 °C'));
   assert(windowSummary.includes('+0,5 °C/min über 4 min'));
-  assert(windowSummary.includes('Linearer Trend -0,25 °C/min · 8 von 10 gültigen Messpunkten'));
+  assert(windowSummary.includes('Linearer Trend -0,25 °C/min · Schätzung 5 min nach letztem Messpunkt: 27 °C · 10 von 10'));
   await page.locator('#trendSpikes summary').click();
   await page.locator('#trendSpikeDelta').fill('0');
   await page.getByRole('button',{name:'Einzelwerte prüfen'}).click();
@@ -99,7 +101,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#trendSpikeResult').innerText(),/31 °C.*24 °C/);
   windowCurrent=false;
   await page.evaluate(()=>refreshHistorySummary());
-  assert.match(await page.locator('#trendWindowSummary').innerText(),/zu alt.*Trend nicht verfügbar.*8 von 10/);
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/zu alt.*Trend nicht verfügbar.*10 von 10/);
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/Schätzung nicht verfügbar/);
   assert.match(await page.locator('#trendSpikeResult').innerText(),/Zu wenig aktuelle Messpunkte/);
   windowCurrent=true;
   await page.getByLabel('Auswertungszeitraum').selectOption('60');

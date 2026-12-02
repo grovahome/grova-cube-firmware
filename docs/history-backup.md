@@ -51,6 +51,11 @@ the endpoint change. Incomplete or stale windows show an unavailable trend
 with the valid point count. See the
 [history summary API](api.md#history-window-summary) for the validity rules.
 
+For the five-minute air temperature window, the overview can show a
+**Schätzung** for five minutes after the last measurement. It requires
+consistent recent measurements. Stale data, gaps, abrupt changes and fast
+trends can make the estimate unavailable. The estimate is for display only.
+
 Enter both bounds under **Zeit im Zielbereich** and select **Zielbereich
 auswerten**. The results show the estimated time inside and outside the range
 in the selected window. Time without adjacent measurements is shown separately

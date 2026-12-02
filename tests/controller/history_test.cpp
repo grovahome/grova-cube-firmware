@@ -89,6 +89,26 @@ int main() {
   }
   stats = h.summarize(h.series[0], fiveMinutes);
   assert(stats.valid == 10 && fabs(stats.trendPerMinute + 6) < 0.00001);
+  assert(isnan(h.temperatureEstimate(h.series[0], stats)));
+  const auto estimate = [&]() {
+    return h.temperatureEstimate(h.series[0], h.summarize(h.series[0], ShortEstimateMs));
+  };
+  h.begin();
+  for (unsigned n = 0; n < 10; ++n) {
+    assert(h.start(n * IntervalMs, 0));
+    h.put("temperature", 0, 20.0f + n * 0.1f);
+  }
+  assert(fabs(estimate() - 21.9) < 0.0001);
+  h.series[0].values[h.position(5)] = 21.8f;
+  assert(isnan(estimate()));
+  h.series[0].values[h.position(5)] = NAN;
+  assert(isnan(estimate()));
+  for (unsigned n = 0; n < 10; ++n) h.series[0].values[h.position(n)] = n < 5 ? 20 : 21;
+  assert(isnan(estimate()));
+  for (unsigned n = 0; n < 10; ++n) h.series[0].values[h.position(n)] = 22;
+  assert(estimate() == 22);
+  assert(h.start(11 * IntervalMs, 0)); h.put("temperature", 0, 22);
+  assert(isnan(estimate()));
   h.begin();
   assert(h.start(UINT32_MAX - 10000, 123)); h.put("range", 0, 10);
   assert(h.start(19999, 0)); h.put("range", 0, 20);

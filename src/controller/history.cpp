@@ -353,6 +353,13 @@ int summaryJson(const String& source, const String& signal, const String& minute
   add("rate_per_minute", stats.ratePerMinute);
   add("trend_per_minute", stats.trendPerMinute);
   add("change_span_s", stats.changeSpanMs ? stats.changeSpanMs / 1000.0 : NAN);
+  if (selected->metric == SIGNAL_CLIMATE_TEMPERATURE_C && windowMs == ShortEstimateMs) {
+    auto estimate = report["temperature_estimate"].to<JsonObject>();
+    estimate["ahead_s"] = ShortEstimateMs / 1000;
+    const double value = current ? history.temperatureEstimate(*selected, stats) : NAN;
+    if (isfinite(value)) estimate["value"] = value;
+    else estimate["value"] = nullptr;
+  }
   if (withSpikes) {
     const auto spikes = current ? history.spikes(*selected, windowMs, minimumDelta) : SpikeSummary{};
     auto detail = report["spikes"].to<JsonObject>();

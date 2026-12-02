@@ -558,6 +558,13 @@ freshness, coverage and endpoint requirements as `change` and needs at least
 three valid points. A regular one-minute window has two points, so its linear
 trend is null. A flat fitted trend is zero.
 
+For a five-minute air temperature window, the response also has
+`temperature_estimate` with `ahead_s: 300` and a `value` in the series unit.
+The estimate is relative to the latest capture. It uses the linear fit and
+requires a current window with ten valid captures, gaps of at most 45
+seconds and residuals of at most 0.25 °C. The extrapolated change may be at
+most 1.5 °C. The value is null whenever these conditions fail.
+
 For a sensor series, the optional positive, finite `spike_delta` parameter
 enables an isolated-spike check in the series unit. The `spikes` object
 reports `minimum_delta`, `checked`, `count` and `latest`. The latest finding

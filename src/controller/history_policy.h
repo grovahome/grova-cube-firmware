@@ -7,6 +7,7 @@ namespace founderHistory {
 constexpr unsigned Capacity = 120, MaxSeries = 64;
 constexpr uint32_t IntervalMs = 30000;
 constexpr uint32_t MaxCaptureGapMs = IntervalMs + IntervalMs / 2;
+constexpr uint32_t ShortEstimateMs = 5 * 60000;
 struct Stamp {
   uint32_t uptime = 0, epoch = 0;
 };
@@ -20,7 +21,7 @@ struct Summary {
   unsigned valid = 0, expected = 0;
   bool completeWindow = false;
   double minimum = NAN, maximum = NAN, mean = NAN, median = NAN, standardDeviation = NAN, change = NAN;
-  double ratePerMinute = NAN, trendPerMinute = NAN;
+  double ratePerMinute = NAN, trendPerMinute = NAN, fittedLatest = NAN;
   uint32_t changeSpanMs = 0;
 };
 
@@ -163,10 +164,34 @@ class Recorder {
         result.ratePerMinute = result.change * 60000.0 / oldestValidAge;
         if (result.valid >= 3 && timeSquaredDeviation > 0) {
           result.trendPerMinute = timeValueCovariance / timeSquaredDeviation;
+          result.fittedLatest = mean - result.trendPerMinute * meanTime;
         }
       }
     }
     return result;
+  }
+
+  double temperatureEstimate(const Series& selected, const Summary& stats) const {
+    // Require a continuous five-minute fit with a bounded residual and extrapolation.
+    constexpr double MaxResidualC = 0.25, MaxChangeC = 1.5;
+    constexpr double HorizonMinutes = ShortEstimateMs / 60000.0;
+    const double projectedChange = stats.trendPerMinute * HorizonMinutes;
+    if (stats.valid < ShortEstimateMs / IntervalMs || !isfinite(stats.fittedLatest) ||
+        !isfinite(projectedChange) || fabs(projectedChange) > MaxChangeC) return NAN;
+    const auto latest = stamps[position(count - 1)].uptime;
+    uint32_t previousAge = 0;
+    for (unsigned n = count; n > 0; --n) {
+      const auto index = position(n - 1);
+      const uint32_t age = latest - stamps[index].uptime;
+      if (age >= ShortEstimateMs) break;
+      const double fitted = stats.fittedLatest - stats.trendPerMinute * (age / 60000.0);
+      const float value = selected.values[index];
+      if (age - previousAge > MaxCaptureGapMs || !isfinite(value) || fabs(value - fitted) > MaxResidualC) {
+        return NAN;
+      }
+      previousAge = age;
+    }
+    return stats.fittedLatest + projectedChange;
   }
 
   SpikeSummary spikes(const Series& selected, uint32_t window, double minimumDelta) const {

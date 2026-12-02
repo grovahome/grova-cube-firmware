@@ -1,5 +1,19 @@
 # Software validation
 
+## Short-horizon air temperature estimate
+
+The Founder host suite checked a steady series, a gradual rise, a fast
+trend, a step, a spike and missing or delayed captures. The production
+summary API returned the expected 21.9 °C estimate for a synthetic rise,
+omitted the estimate on unsupported windows, and returned null for stale
+history. All ten mocked browser suites passed, including the estimate label
+and unavailable state. JavaScript syntax and the Founder route check passed.
+
+The `grova_founder_s3` build passed with 124,608 bytes of RAM and 1,392,157
+bytes of flash. The standalone image passed offline verification. Accuracy
+against later real measurements remains open. No board test or OTA was
+performed.
+
 ## Isolated history spike check
 
 The Founder host suite checked positive and negative spikes, the minimum

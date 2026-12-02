@@ -2770,11 +2770,15 @@ async function refreshHistorySummary(){
    coverage+=' · beobachtet '+historyDuration(exposure.observed_s)
     +' · unbekannt '+historyDuration(exposure.unknown_s);
   }
+  const estimate=data.temperature_estimate;
+  const projection=estimate?(data.current&&Number.isFinite(estimate.value)
+   ?' · Schätzung '+measure(estimate.ahead_s/60,'min')+' nach letztem Messpunkt: '+measure(estimate.value,data.unit)
+   :' · Schätzung nicht verfügbar'):'';
   const trend=Number.isFinite(data.trend_per_minute)
    ?'Linearer Trend '+(data.trend_per_minute>0?'+':'')+measure(data.trend_per_minute,data.unit)+'/min'
    :'Trend nicht verfügbar';
-  if(!data.current){summary.textContent='Die letzten Messpunkte sind zu alt. · Trend nicht verfügbar · '+coverage;return;}
-  if(data.mean===null){summary.textContent='Für diesen Zeitraum fehlen noch Messpunkte. · '+trend+' · '+coverage;return;}
+  if(!data.current){summary.textContent='Die letzten Messpunkte sind zu alt. · Trend nicht verfügbar'+projection+' · '+coverage;return;}
+  if(data.mean===null){summary.textContent='Für diesen Zeitraum fehlen noch Messpunkte. · '+trend+projection+' · '+coverage;return;}
   summary.textContent='Mittel '+measure(data.mean,data.unit)+' · Min '+measure(data.minimum,data.unit)
    +' · Max '+measure(data.maximum,data.unit)
    +(Number.isFinite(data.median)?' · Median '+measure(data.median,data.unit):'')
@@ -2782,7 +2786,7 @@ async function refreshHistorySummary(){
    +(data.change===null?' · Änderung nicht bestimmbar':' · Änderung '+(data.change>0?'+':'')+measure(data.change,data.unit))
    +(Number.isFinite(data.rate_per_minute)?' · '+(data.rate_per_minute>0?'+':'')
      +measure(data.rate_per_minute,data.unit)+'/min über '+historyDuration(data.change_span_s):'')
-   +' · '+trend+' · '+coverage;
+   +' · '+trend+projection+' · '+coverage;
  }catch(error){if(serial===historySummaryRequest){
   summary.textContent='Auswertung nicht verfügbar.';
   targetSummary.textContent='';
