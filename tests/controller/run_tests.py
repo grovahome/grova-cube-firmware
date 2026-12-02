@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         subprocess.run([str(api_binary),*args],cwd=root,check=True)
     plan_snapshot=Path(temp)/'plan-nvs.bin'
     subprocess.run([str(api_binary), '--plan-baseline-write-failure'], cwd=root, check=True)
-    for mode in ('--plan-dst-skip', '--plan-dst-catchup', '--plan-dst-fold'):
+    for mode in ('--plan-dst-skip', '--plan-dst-catchup', '--plan-dst-fold', '--plan-http-send-stall'):
         subprocess.run([str(api_binary), mode], cwd=root, check=True)
     for mode in ['--plan-integration','--plan-local','--plan-interlocks','--plan-clock-step','--plan-save','--plan-load','--plan-no-intent-load','--plan-corrupt-intent-load','--plan-paused-save','--plan-paused-load','--plan-release-fail-save','--plan-release-fail-load','--plan-corrupt','--plan-history-save','--plan-history-load','--plan-reserved-save','--plan-reserved-load','--plan-journal-faults','--plan-history-stop','--plan-journal-migration']:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)

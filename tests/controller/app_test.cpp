@@ -3840,6 +3840,49 @@ int main(int argc, char** argv) {
     }
     const char* config =
         R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Licht","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100},{"start_minute":600,"end_minute":660,"percent":100}]}},{"id":"dev2","profile":"pump","name":"Wasser","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"plan":{"enabled":true,"slots":[{"start_minute":480,"runtime_ms":500},{"start_minute":481,"runtime_ms":500},{"start_minute":482,"runtime_ms":500}]}}]})";
+    if (!strcmp(mode, "--plan-http-send-stall")) {
+      constexpr unsigned pumpChannel = 1;
+      const auto pumpPin = founder::OUTPUTS[pumpChannel].pin;
+      minuteOfDay = 479;
+      assert(run(config) && !restMode_isEnabled());
+      nowMs = 600000;
+      minuteOfDay = 480;
+      founderApp::loop();
+      assert(gpio[pumpPin] == HIGH && founderOutputs::remainingMs(pumpChannel) == 500);
+      const auto startedLedger = testNvs::data.at("founder-devices/plan-ledger");
+
+      founderWeb::begin();
+      assert(testWeb::started);
+      auto& server = *testWeb::started;
+      testWeb::afterSend = [] {
+        const auto pin = founder::OUTPUTS[1].pin;
+        nowMs += 499;
+        testTimer::fire();
+        assert(gpio[pin] == HIGH);
+        ++nowMs;
+        testTimer::fire();
+        assert(gpio[pin] == LOW);
+        nowMs += 1000;
+      };
+      server.request("/api/v1/status", HTTP_GET);
+      testWeb::afterSend = nullptr;
+      JsonDocument inFlight;
+      assert(server.code == 200 && !deserializeJson(inFlight, server.body));
+      assert(inFlight["equipment"][1]["last_run"]["state"] == "STARTED");
+      assert(gpio[pumpPin] == LOW && testNvs::data.at("founder-devices/plan-ledger") == startedLedger);
+
+      founderApp::loop();
+      const auto recovered = statusJson();
+      const auto run = recovered["equipment"][1]["last_run"];
+      assert(run["state"] == "COMPLETED" && run["command_elapsed_ms"] == 500);
+      assert(recovered["status_http_timing"]["last_send_us"] == 1500000);
+      const auto completedLedger = testNvs::data.at("founder-devices/plan-ledger");
+      assert(completedLedger != startedLedger);
+      founderApp::loop();
+      assert(gpio[pumpPin] == LOW && testNvs::data.at("founder-devices/plan-ledger") == completedLedger);
+      std::cout << "Scheduled pump: timed ISR cutoff during HTTP send and no ledger replay passed\n";
+      return 0;
+    }
     if (!strncmp(mode, "--plan-dst-", 11)) {
       const bool gap = strcmp(mode, "--plan-dst-fold") != 0;
       const bool catchUp = !strcmp(mode, "--plan-dst-catchup");

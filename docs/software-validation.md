@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder timed cutoff during HTTP send
+
+The registered status route starts sending a snapshot while the scheduled
+pump pulse is active. During a simulated 1.5-second synchronous send,
+the timer callback leaves the pin high at 499 ms and drops it at 500 ms.
+Only after the send returns does the control pass update the durable
+ledger to `COMPLETED` with 500 ms recorded. The in-flight snapshot still
+shows its captured state, and another control pass leaves the output off
+and the completion record intact. The Founder host suite passed.
+Physical cutoff timing under a slow client remains open.
+
 ## Founder full equipment status capacity
 
 The host fixture saves five auxiliary profiles and two PWM fans in Pause,
