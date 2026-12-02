@@ -1,6 +1,7 @@
 #pragma once
 #include "IPAddress.h"
 #include <functional>
+#include <iterator>
 #include <map>
 #define HTTP_GET 0
 #define HTTP_POST 1
@@ -16,6 +17,7 @@ public:
   std::map<std::pair<std::string, int>, std::function<void()>> routes;
   std::map<std::string, String> arguments, requestHeaders, responseHeaders;
   int code = 0;
+  int declaredBodyLength = 0;
   bool usedSendP = false;
   String body;
   uint32_t localAddress = 1;
@@ -28,6 +30,20 @@ public:
   void handleClient() {}
   int method() const { return requestMethod; }
   String arg(const char* name) { return arguments[name]; }
+  void setRequestBody(const String& value) {
+    requestBody = value;
+    declaredBodyLength = value.length();
+  }
+  int clientContentLength() const { return declaredBodyLength; }
+  int args() const { return arguments.size() + (requestMethod == HTTP_POST && requestBody.length() > 0); }
+  String arg(int index) const {
+    if (index < int(arguments.size())) return std::next(arguments.begin(), index)->second;
+    return requestBody;
+  }
+  String argName(int index) const {
+    if (index < int(arguments.size())) return std::next(arguments.begin(), index)->first.c_str();
+    return "plain";
+  }
   String header(const char* name) { return requestHeaders[name]; }
   void sendHeader(const char* name, const char* value) {
     responseHeaders[name] = value;
@@ -54,5 +70,6 @@ public:
   }
 private:
   int requestMethod = HTTP_GET;
+  String requestBody;
   std::function<void()> notFound;
 };

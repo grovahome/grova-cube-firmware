@@ -32,6 +32,10 @@ is handled separately by the server.
 Control accepts JSON, returns `ok` and `message`, and uses HTTP 200 for accepted
 commands and 400 for rejected application requests. The controller rejects
 control on the setup interface with 403 and non-JSON content with 415.
+Control and the three POST previews require an `application/json` media
+type and a request body matching a positive `Content-Length`. Command and
+preview fields come from the body. Missing or inconsistent body lengths
+return 400.
 Normal LAN operation assumes a trusted network. The setup portal has separate
 provisioning protection. Do not expose the controller API directly to the internet.
 

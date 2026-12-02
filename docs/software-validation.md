@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder JSON request body framing
+
+The production route fixture covers missing, shorter and longer bodies
+against the declared length. A validly framed body reaches the command
+or preview even when a URL argument has the same name as the framework's
+body argument. The Founder host suite and HTTP route check passed.
+Arduino WebServer handles socket reads before these checks.
+
 ## Founder JSON media types
 
 The production route fixture checks the control endpoint and three POST

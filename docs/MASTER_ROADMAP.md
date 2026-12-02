@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **SEC-002 (P0)** the Founder control and three POST preview routes require the complete JSON media type, with case-insensitive matching and optional parameters.
-- The Founder host suite and HTTP route check passed. See [validation](software-validation.md#founder-json-media-types).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.113`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · SEC-002 (P0)** bind the four JSON POST routes to the framed request body and verify its received length before dispatch.
+- **SEC-002 (P0)** Founder control and POST previews use the framed JSON body and verify the received length.
+- The Founder host suite and HTTP route check passed. See [validation](software-validation.md#founder-json-request-body-framing).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.114`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · CORE-004 (P0)** abort an in-progress I²C root address scan on a transport fault and retain the last complete inventory.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

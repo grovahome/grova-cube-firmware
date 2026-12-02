@@ -707,7 +707,7 @@ static void checkJsonMediaTypes(WebServer& server) {
   const char* const paths[] = {
       "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
       "/api/v1/profiles/import/preview"};
-  server.arguments = {{"plain", "{}"}};
+  server.setRequestBody("{}");
   for (const char* path : paths) {
     server.requestHeaders.clear();
     server.request(path, HTTP_POST);
@@ -727,7 +727,37 @@ static void checkJsonMediaTypes(WebServer& server) {
   }
   server.arguments.clear();
   server.requestHeaders.clear();
+  server.setRequestBody("");
   std::cout << "Founder JSON media types passed on control and all three POST previews\n";
+}
+
+static void checkJsonBodyFraming(WebServer& server) {
+  const char* const paths[] = {
+      "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
+      "/api/v1/profiles/import/preview"};
+  server.requestHeaders["Content-Type"] = "application/json";
+  constexpr char FramingError[] = R"({"ok":false,"message":"Invalid JSON body length"})";
+  for (const char* path : paths) {
+    server.arguments = {{"plain", "{}"}};
+    server.setRequestBody("");
+    server.request(path, HTTP_POST);
+    assert(server.code == 400 && server.body == FramingError);
+    server.setRequestBody("{}");
+    server.declaredBodyLength = 3;
+    server.request(path, HTTP_POST);
+    assert(server.code == 400 && server.body == FramingError);
+    server.declaredBodyLength = 1;
+    server.request(path, HTTP_POST);
+    assert(server.code == 400 && server.body == FramingError);
+    server.arguments = {{"plain", ""}};
+    server.setRequestBody("{}");
+    server.request(path, HTTP_POST);
+    assert(server.code == 400 && server.body != FramingError);
+  }
+  server.arguments.clear();
+  server.requestHeaders.clear();
+  server.setRequestBody("");
+  std::cout << "Founder JSON body framing passed on control and all three POST previews\n";
 }
 
 static void checkHistoryHttpTiming() {
@@ -735,6 +765,7 @@ static void checkHistoryHttpTiming() {
   assert(testWeb::started);
   auto& server = *testWeb::started;
   checkJsonMediaTypes(server);
+  checkJsonBodyFraming(server);
   checkStatusHttpTiming(server);
   checkStatusWriteFailures(server);
   JsonDocument report;
@@ -2502,7 +2533,8 @@ int main(int argc, char** argv) {
     auto& previewServer = *testWeb::started;
     previewServer.requestHeaders["Content-Type"] = "application/json";
     const auto checkUnavailablePreview = [&](int method, const String& body, const char* error) {
-      previewServer.arguments = {{"slot", "5"}, {"plain", body}};
+      previewServer.arguments = {{"slot", "5"}};
+      previewServer.setRequestBody(body);
       checkPreview([&] {
         testString::rejectConcat = [](const char* data, size_t size) {
           constexpr char Prefix[] = "{\"slot\":";
@@ -2834,7 +2866,7 @@ int main(int argc, char** argv) {
       server.requestHeaders["Content-Type"] = "application/json";
       const auto stored = testNvs::data;
       const auto check = [&](const char* path, const String& input, const char* error) {
-        server.arguments["plain"] = input;
+        server.setRequestBody(input);
         server.request(path, HTTP_POST);
         JsonDocument complete;
         assert(server.code == 200 && !deserializeJson(complete, server.body));

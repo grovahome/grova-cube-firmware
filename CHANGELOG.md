@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Require a complete framed body for Founder JSON control and POST preview requests.
+
 - Match the complete JSON media type on Founder control and POST preview requests.
 
 - Record a Founder sensor-driven pulse interruption in the equipment pass that turns the output off.

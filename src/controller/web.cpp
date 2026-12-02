@@ -31,6 +31,18 @@ static bool hasJsonMediaType() {
   return *value == '\0' || *value == ';';
 }
 
+static bool readJsonBody(String& body) {
+  const int length = server.clientContentLength();
+  const int last = server.args() - 1;
+  // WebServer appends the body as the final argument, after URL arguments.
+  if (length > 0 && last >= 0 && server.argName(last) == "plain") {
+    body = server.arg(last);
+    if (body.length() == static_cast<size_t>(length)) return true;
+  }
+  server.send_P(400, "application/json", R"({"ok":false,"message":"Invalid JSON body length"})");
+  return false;
+}
+
 template<class Build>
 static founderApp::HttpResponseSample sendTimedJson(Build build, const char* unavailableBody = nullptr) {
   String output;
@@ -161,8 +173,9 @@ void begin() {
       server.send(415, "application/json", "{\"message\":\"Use application/json\"}");
       return;
     }
-    String output;
-    const int code = founderEquipment::previewAutomationDraft(server.arg("plain"), output);
+    String body, output;
+    if (!readJsonBody(body)) return;
+    const int code = founderEquipment::previewAutomationDraft(body, output);
     if (output.length()) server.send(code, "application/json", output);
     else server.send_P(503, "application/json", R"({"message":"Automation preview unavailable"})");
   });
@@ -176,8 +189,9 @@ void begin() {
       server.send(415, "application/json", "{\"message\":\"Use application/json\"}");
       return;
     }
-    String output;
-    const int code = founderProfile::previewBindings(server.arg("plain"), output);
+    String body, output;
+    if (!readJsonBody(body)) return;
+    const int code = founderProfile::previewBindings(body, output);
     if (output.length()) server.send(code, "application/json", output);
     else server.send_P(503, "application/json", R"({"message":"Profile binding preview unavailable"})");
   });
@@ -191,8 +205,9 @@ void begin() {
       server.send(415, "application/json", "{\"message\":\"Use application/json\"}");
       return;
     }
-    String output;
-    const int code = founderProfile::previewImport(server.arg("plain"), output);
+    String body, output;
+    if (!readJsonBody(body)) return;
+    const int code = founderProfile::previewImport(body, output);
     if (output.length()) server.send(code, "application/json", output);
     else server.send_P(503, "application/json", R"({"message":"Profile preview unavailable"})");
   });
@@ -208,8 +223,9 @@ void begin() {
       server.send(415, "application/json", "{\"ok\":false,\"message\":\"Use application/json\"}");
       return;
     }
-    String response;
-    bool ok = founderApp::command(server.arg("plain"), response);
+    String body, response;
+    if (!readJsonBody(body)) return;
+    bool ok = founderApp::command(body, response);
     server.send(ok ? 200 : 400, "application/json", response);
   });
   server.onNotFound([]() {
