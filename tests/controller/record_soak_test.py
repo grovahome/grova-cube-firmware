@@ -23,9 +23,20 @@ PAUSED_STATUS = {
 ELF_SHA256 = "12" * 32
 
 
+def mock_response(body, headers=None):
+    response = io.BytesIO(body)
+    response.status = 200
+    response.headers = {} if headers is None else headers
+    return response
+
+
+def status_response(status):
+    return mock_response(json.dumps(status).encode("utf-8"))
+
+
 class RecordSoakTest(unittest.TestCase):
     def record_statuses(self, path, statuses):
-        responses = [io.StringIO(json.dumps(status)) for status in statuses]
+        responses = [status_response(status) for status in statuses]
         result, requests, rows = self.record_responses(path, responses, len(statuses) - 1, 1)
         return result, len(requests), rows
 
@@ -40,19 +51,20 @@ class RecordSoakTest(unittest.TestCase):
                 "--output", str(path), "--duration", str(duration), "--interval", str(interval),
                 *history_options]
         with (patch.object(sys, "argv", argv),
-              patch.object(record_soak, "urlopen", side_effect=responses) as get_status,
               patch.object(record_soak, "build_opener") as opener,
               patch.object(record_soak.time, "monotonic", side_effect=lambda: elapsed),
               patch.object(record_soak.time, "sleep", side_effect=advance)):
-            opener.return_value.open = get_status
+            get_status = opener.return_value.open
+            get_status.side_effect = responses
             result = record_soak.main()
+            self.assertIsInstance(opener.call_args.args[0], record_soak.NoRedirect)
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
         return result, get_status.call_args_list, rows
 
     def test_history_workload_rotates_routes_and_keeps_final_status(self):
         responses = []
         for elapsed in (0, 5, 10, 12):
-            responses.append(io.StringIO(json.dumps({**PAUSED_STATUS, "uptime_s": 100 + elapsed})))
+            responses.append(status_response({**PAUSED_STATUS, "uptime_s": 100 + elapsed}))
             if elapsed < 12:
                 response = io.BytesIO(b"{}")
                 response.status = 200
@@ -88,9 +100,9 @@ class RecordSoakTest(unittest.TestCase):
                 with self.subTest(change=change):
                     path = Path(directory) / f"{reason}.jsonl"
                     responses = [
-                        io.StringIO(json.dumps({**PAUSED_STATUS, "uptime_s": 100})),
+                        status_response({**PAUSED_STATUS, "uptime_s": 100}),
                         HTTPError("http://grova.test/api/v1/history", 503, "Unavailable", {}, None),
-                        io.StringIO(json.dumps({**PAUSED_STATUS, "uptime_s": 105, **change})),
+                        status_response({**PAUSED_STATUS, "uptime_s": 105, **change}),
                     ]
                     result, requests, rows = self.record_responses(path, responses, 10, 5,
                                                                   ("--history-route", "live"))
@@ -109,6 +121,29 @@ class RecordSoakTest(unittest.TestCase):
                 response.headers = headers
                 self.assertEqual(record_soak.probe_history(lambda *args, **kwargs: response, "unused"),
                                  {"status": 200, "error": error})
+
+    def test_status_body_limits_and_short_read_abort_before_the_first_sample(self):
+        cases = (
+            (b"1234", {}, "body_limit"),
+            (b"{}", {"Content-Length": "4"}, "body_limit"),
+            (b"{}", {"Content-Length": "3"}, "body_length"),
+            (b"[]", {}, "ValueError"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (body, headers, error) in enumerate(cases):
+                with self.subTest(error=error), patch.object(record_soak, "STATUS_MAX_BODY", 3):
+                    path = Path(directory) / f"invalid-status-{index}.jsonl"
+                    result, requests, rows = self.record_responses(path, [mock_response(body, headers)], 1, 1)
+                    self.assertEqual(result, 2)
+                    self.assertEqual(len(requests), 1)
+                    self.assertEqual(rows[1]["reason"], error)
+                    self.assertEqual(rows[-1]["reason"], "initial_status_unavailable")
+
+    def test_status_read_rejects_a_body_received_after_the_deadline(self):
+        response = mock_response(b"{}")
+        with patch.object(record_soak.time, "monotonic", side_effect=[0, 10]):
+            with self.assertRaisesRegex(record_soak.ResponseBodyError, "body_deadline"):
+                record_soak.read_status(lambda *args, **kwargs: response, "unused")
 
     def test_history_workload_rejects_invalid_options_before_opening_file(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -10,7 +10,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, build_opener, urlopen
+from urllib.request import HTTPRedirectHandler, build_opener
 
 
 HISTORY_ROUTES = ("live", "daily", "weekly", "monthly", "summary")
@@ -19,6 +19,8 @@ HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *HTTP_PEAK_
 HISTORY_PATH = "/api/v1/history"
 HISTORY_MIN_INTERVAL_S = 5
 HISTORY_MAX_BODY = 1024 * 1024
+STATUS_MAX_BODY = 1024 * 1024
+HTTP_BODY_DEADLINE_S = 10
 FOUNDER_AUX_OUTPUT_IDS = frozenset(("OUT12_1", "OUT5_1", "OUT12_2", "0_10V_OUT_1", "0_10V_OUT_2"))
 MEMORY_FLOORS = {
     "heap_low_water": "heap_low_water_min_bytes",
@@ -43,6 +45,41 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class ResponseBodyError(ValueError):
+    pass
+
+
+def bounded_chunks(response, max_bytes, started):
+    header = response.headers.get("Content-Length")
+    advertised_size = int(header) if header is not None else None
+    if advertised_size is not None and advertised_size > max_bytes:
+        raise ResponseBodyError("body_limit")
+    size = 0
+    while True:
+        chunk = response.read1(16384)
+        size += len(chunk)
+        if size > max_bytes:
+            raise ResponseBodyError("body_limit")
+        if time.monotonic() - started >= HTTP_BODY_DEADLINE_S:
+            raise ResponseBodyError("body_deadline")
+        if not chunk:
+            break
+        yield chunk
+    if advertised_size is not None and size != advertised_size:
+        raise ResponseBodyError("body_length")
+
+
+def read_status(get, url):
+    started = time.monotonic()
+    with get(url, timeout=5) as response:
+        if response.status != 200:
+            raise ResponseBodyError("http_status")
+        status = json.loads(b"".join(bounded_chunks(response, STATUS_MAX_BODY, started)))
+    if not isinstance(status, dict):
+        raise ValueError("Expected a status object")
+    return status
+
+
 def probe_history(get, url):
     status = None
     started = time.monotonic()
@@ -51,23 +88,13 @@ def probe_history(get, url):
             status = response.status
             if status != 200:
                 return {"status": status, "error": "http_status"}
-            advertised_size = response.headers.get("Content-Length")
-            size = 0
-            while True:
-                chunk = response.read1(16384)
-                size += len(chunk)
-                if size > HISTORY_MAX_BODY:
-                    return {"status": status, "error": "body_limit"}
-                if time.monotonic() - started >= 10:
-                    return {"status": status, "error": "body_deadline"}
-                if not chunk:
-                    break
-            if advertised_size is not None and size != int(advertised_size):
-                return {"status": status, "error": "body_length"}
+            size = sum(len(chunk) for chunk in bounded_chunks(response, HISTORY_MAX_BODY, started))
             return {"status": status, "bytes": size}
     except HTTPError as error:
         error.close()
         return {"status": error.code, "error": "http_status"}
+    except ResponseBodyError as error:
+        return {"status": status, "error": str(error)}
     except (OSError, HTTPException, ValueError) as error:
         return {"status": status, "error": type(error).__name__}
 
@@ -286,7 +313,7 @@ def main():
         route: base_url + HISTORY_PATH + (f"/{route}{series_query}" if route != "live" else "")
         for route in history_routes
     }
-    get = build_opener(NoRedirect()).open if history_routes else urlopen
+    get = build_opener(NoRedirect()).open
     next_history_at = 0
     history_index = 0
     started = time.monotonic()
@@ -308,8 +335,7 @@ def main():
         while True:
             elapsed = time.monotonic() - started
             try:
-                with get(url, timeout=5) as response:
-                    status = json.load(response)
+                status = read_status(get, url)
                 identity = status["cube_id"]
                 if expected_identity is None:
                     expected_identity = identity
@@ -375,7 +401,10 @@ def main():
                                               for device in status["devices"]))
             except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
                 failures += 1
-                record(type="error", elapsed_s=round(elapsed, 2), reason=type(error).__name__)
+                if isinstance(error, HTTPError):
+                    error.close()
+                reason = str(error) if isinstance(error, ResponseBodyError) else type(error).__name__
+                record(type="error", elapsed_s=round(elapsed, 2), reason=reason)
                 if samples == 0:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="initial_status_unavailable")
                     return 2

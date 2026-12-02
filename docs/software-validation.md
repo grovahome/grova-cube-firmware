@@ -1,5 +1,14 @@
 # Software validation
 
+## Bounded Founder recorder reads
+
+All 21 recorder fixtures and 14 OTA-check fixtures passed. The recorder
+rejects status bodies over 1 MiB, a mismatch with the advertised length
+and a body that crosses the ten-second deadline checked between reads.
+It declines HTTP redirects for both status and history work. The paused
+`.92` reference completed a 5.16 s read-only run with two valid samples and
+no errors. The 1 MiB limit belongs to the host recorder.
+
 ## Founder browser status timeout check
 
 In [PR run #269](https://github.com/grovahome/grova-cube-firmware/actions/runs/46863725605),
@@ -1602,8 +1611,10 @@ The equipment revision must be a stable unsigned 32-bit integer throughout
 the run. The report includes the revision of the sampled configuration.
 All five auxiliary outputs and both PWM fans must report numeric zero for
 their current applied percentages. An absent, duplicated or unexpected
-auxiliary ID or a missing or nonzero duty aborts the run. The recorder uses status GETs and saves reports
-locally. Run `python tools/record_soak.py --report <run.jsonl>` to summarize a
+auxiliary ID or a missing or nonzero duty aborts the run. The recorder caps
+each status body at 1 MiB, checks the advertised length and checks a ten-second
+body deadline between reads. Requests stay on the selected origin. Run
+`python tools/record_soak.py --report <run.jsonl>` to summarize a
 running or completed file without contacting the board. Any decrease in
 reported uptime records a discontinuity. A pass requires the
 terminal record and a review of sensor and
