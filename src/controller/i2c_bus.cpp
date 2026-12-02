@@ -15,9 +15,15 @@ static bool mask(uint8_t value) {
   if (!succeeded) mux = false;
   return succeeded;
 }
-bool probe(uint8_t address) {
+ProbeResult probeAddress(uint8_t address) {
   Wire.beginTransmission(address);
-  return Wire.endTransmission() == 0;
+  const uint8_t status = Wire.endTransmission();
+  if (status == 0) return ProbeResult::Present;
+  if (status == 2) return ProbeResult::Absent;  // Address NACK on the pinned ESP32 Wire core.
+  return ProbeResult::Failed;
+}
+bool probe(uint8_t address) {
+  return probeAddress(address) == ProbeResult::Present;
 }
 void begin() {
   if (mutex) {

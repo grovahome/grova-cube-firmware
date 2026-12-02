@@ -2,10 +2,10 @@
 
 ## Übergabe für den nächsten Chat
 
-- **SEC-002 (P0)** Founder control and POST previews use the framed JSON body and verify the received length.
-- The Founder host suite and HTTP route check passed. See [validation](software-validation.md#founder-json-request-body-framing).
-- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.114`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
-- **Next · CORE-004 (P0)** abort an in-progress I²C root address scan on a transport fault and retain the last complete inventory.
+- **CORE-004 (P0)** a failed I²C root probe aborts the scan and preserves the last complete address inventory.
+- The Founder host suite passed. See [validation](software-validation.md#founder-i2c-root-scan-transport-failures).
+- Branch `codex/master-roadmap`. The software build is `founder-dev.20261202.115`. The confirmed bench build is `founder-dev.20261202.92` in `ota_0`.
+- **Next · PERF-002 (P0)** measure the MQTT service phase independently of connection attempts and telemetry construction.
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed

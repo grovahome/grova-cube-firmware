@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder I²C root scan transport failures
+
+The device fixture stages a root ACK, injects a timeout on the next
+address and confirms that both downstream sensors remain available.
+The sensor on the staged address publishes a new sample, and the next
+scan interval completes successfully. The fixture also retains coverage
+of address NACKs and lost bus scope. The Founder host suite passed.
+
 ## Founder JSON request body framing
 
 The production route fixture covers missing, shorter and longer bodies

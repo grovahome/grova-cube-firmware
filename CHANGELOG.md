@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Retain the last complete Founder I²C root inventory when a probe times out.
+
 - Require a complete framed body for Founder JSON control and POST preview requests.
 
 - Match the complete JSON media type on Founder control and POST preview requests.

@@ -166,6 +166,23 @@ int main() {
   advance(1000);
   assert(readInstance(firstTemp).quality == Quality::Valid);
   assert(readInstance(secondTemp).quality == Quality::Valid);
+  nowMs += 10000;
+  founderDevices::loop();  // Start a fresh scan with the previously committed inventory.
+  const auto probes = Wire.rootProbes;
+  Wire.shtRoot = true;
+  Wire.rootTimeoutAddress = 0x45;
+  founderDevices::loop();  // Stage a root ACK.
+  founderDevices::loop();  // Abort on the next address's transport timeout.
+  assert(Wire.rootProbes == probes + 2);
+  Wire.shtRoot = false;
+  Wire.rootTimeoutAddress = -1;
+  const auto sampledBeforeTimeout = readInstance(firstTemp).sampledAtMs;
+  advance(3000);
+  assert(readInstance(firstTemp).quality == Quality::Valid);
+  assert(readInstance(firstTemp).sampledAtMs > sampledBeforeTimeout);
+  assert(readInstance(secondTemp).quality == Quality::Valid);
+  advance(8000);
+  assert(readInstance(firstTemp).quality == Quality::Valid);
   std::cout << "Founder same-address sensors on separate channels, removal, CRC failure and "
-               "recovery passed\n";
+               "root scan timeout recovery passed\n";
 }

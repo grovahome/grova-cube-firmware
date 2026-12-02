@@ -16,6 +16,7 @@ struct FakeWire {
   uint8_t oledContrast = 0;
   bool mux = true, rtc = true, failMask = false;
   unsigned muxWrites = 0, rootProbes = 0;
+  int rootTimeoutAddress = -1;
   bool veml = false, scd = false;
   bool wrongVemlConfig = false;
   unsigned shtReads = 0, shtCommands = 0;
@@ -39,7 +40,10 @@ struct FakeWire {
     tx.push_back(b);
   }
   int endTransmission(bool = true) {
-    if (!mask && tx.empty() && address != 0x70) ++rootProbes;
+    if (!mask && tx.empty() && address != 0x70) {
+      ++rootProbes;
+      if (address == rootTimeoutAddress) return 5;
+    }
     if(address==0x3C){
       if(!oled || (failOledData&&!tx.empty()&&tx[0]==0x40))return 4;
       if (tx.size() == 4 && tx[0] == 0x00 && (tx[1] & 0xF0) == 0xB0) {

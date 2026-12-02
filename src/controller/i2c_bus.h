@@ -20,4 +20,6 @@ class Scope {
   bool locked_ = false, ready_ = false, selectedChannel_ = false;
 };
 bool probe(uint8_t address);
+enum class ProbeResult : uint8_t { Present, Absent, Failed };
+ProbeResult probeAddress(uint8_t address);
 }  // namespace founderBus

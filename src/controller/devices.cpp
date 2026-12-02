@@ -357,8 +357,11 @@ void begin() {
 void loop() {
   if (rootProbe < CandidateCount) {
     founderBus::Scope bus;
-    if (bus) {
-      rootScan[rootProbe] = founderBus::probe(candidates[rootProbe].address);
+    using founderBus::ProbeResult;
+    const auto result = bus ? founderBus::probeAddress(candidates[rootProbe].address)
+                            : ProbeResult::Failed;
+    if (result != ProbeResult::Failed) {
+      rootScan[rootProbe] = result == ProbeResult::Present;
       if (++rootProbe == CandidateCount) {
         for (unsigned n = 0; n < CandidateCount; ++n) {
           root[candidates[n].address] = rootScan[n];
