@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Preserve Founder preview timings and HTTP response count deltas by route in bench reports.
+
 - Report independent response construction, send and size peaks for the four Founder preview routes.
 
 - Validate decoded Founder command names and IDs before dispatch or acknowledgment.

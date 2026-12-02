@@ -382,6 +382,46 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["control_http_counts"]["samples"], 2)
         self.assertIsNone(summary["status_http_counts"])
 
+    def test_records_preview_timings_and_reports_peaks_and_count_deltas_by_route(self):
+        first = {"last_status": 200, "last_build_us": 13, "last_send_us": 20, "last_bytes": 40,
+                 "max_build_us": 100, "max_send_us": 20, "max_bytes": 500,
+                 "response_count": 2, "unavailable_count": 0}
+        last = {**first, "last_status": 503, "max_send_us": 70,
+                "response_count": 5, "unavailable_count": 1}
+        other = {**first, "max_build_us": 250, "max_bytes": 700}
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100, "preview_http_timing": {
+                "profile_bindings": first, "profile_import": other, "unknown": first}},
+            {**PAUSED_STATUS, "uptime_s": 101, "preview_http_timing": {
+                "profile_bindings": {**first, "max_bytes": True},
+                "profile_import": {**other, "unavailable_count": 3}}},
+            {**PAUSED_STATUS, "uptime_s": 102},
+            {**PAUSED_STATUS, "uptime_s": 103, "preview_http_timing": {
+                "profile_bindings": last}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "preview-timing.jsonl"
+            result, requests, rows = self.record_statuses(path, statuses)
+            summary = record_soak.summarize(path)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(requests, 4)
+        samples = [row["preview_http_timing"] for row in rows if row["type"] == "sample"]
+        self.assertEqual(samples[0], {"profile_bindings": first, "profile_import": other})
+        self.assertEqual(set(samples[1]), {"profile_import"})
+        self.assertNotIn("unavailable_count", samples[1]["profile_import"])
+        self.assertEqual(samples[2], {})
+        self.assertEqual(samples[3], {"profile_bindings": last})
+        self.assertEqual(summary["preview_http_peaks_since_boot"], {
+            "profile_bindings": {"max_build_us": 100, "max_send_us": 70, "max_bytes": 500},
+            "profile_import": {"max_build_us": 250, "max_send_us": 20, "max_bytes": 700},
+        })
+        windows = summary["preview_http_counts"]
+        self.assertEqual(windows["profile_bindings"]["samples"], 2)
+        self.assertEqual(windows["profile_bindings"]["delta"], {"response_count": 3, "unavailable_count": 1})
+        self.assertEqual(windows["profile_import"]["samples"], 1)
+        self.assertEqual(summary["history_http_peaks_since_boot"], {})
+
     def test_reports_http_counter_windows_and_detects_unreliable_deltas(self):
         def timing(responses, unavailable):
             return {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,

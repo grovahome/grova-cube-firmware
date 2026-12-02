@@ -14,6 +14,7 @@ from urllib.request import HTTPRedirectHandler, build_opener
 
 
 HISTORY_ROUTES = ("live", "daily", "weekly", "monthly", "summary")
+PREVIEW_ROUTES = ("automation_saved", "automation_draft", "profile_bindings", "profile_import")
 HTTP_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
 HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *HTTP_PEAK_FIELDS)
 HTTP_COUNT_FIELDS = ("response_count", "unavailable_count")
@@ -117,11 +118,11 @@ def http_timing(row, count_fields=HTTP_COUNT_FIELDS):
     return None
 
 
-def history_timings(value):
+def route_timings(value, routes):
     if not isinstance(value, dict):
         return {}
     timings = {}
-    for route in HISTORY_ROUTES:
+    for route in routes:
         timing = http_timing(value.get(route))
         if timing is not None:
             timings[route] = timing
@@ -182,10 +183,11 @@ def summarize_rows(start, rows):
     stage_peaks = {}
     status_peaks = {}
     control_peaks = {}
-    history_peaks = {}
     status_counts = HttpCountWindow()
     control_counts = HttpCountWindow(CONTROL_COUNT_FIELDS)
-    history_counts = {}
+    route_groups = {"history": HISTORY_ROUTES, "preview": PREVIEW_ROUTES}
+    route_peaks = {group: {} for group in route_groups}
+    route_counts = {group: {} for group in route_groups}
     for row in rows:
         last = row
         kind = row["type"]
@@ -231,12 +233,15 @@ def summarize_rows(start, rows):
         if control_timing is not None:
             update_http_peaks(control_peaks, control_timing)
             control_counts.record(control_timing)
-        for route, timing in history_timings(row.get("history_http_timing")).items():
-            update_http_peaks(history_peaks.setdefault(route, {}), timing)
-            if "response_count" in timing:
-                if route not in history_counts:
-                    history_counts[route] = HttpCountWindow()
-                history_counts[route].record(timing)
+        for group, routes in route_groups.items():
+            timings = route_timings(row.get(f"{group}_http_timing"), routes)
+            for route, timing in timings.items():
+                update_http_peaks(route_peaks[group].setdefault(route, {}), timing)
+                if "response_count" in timing:
+                    windows = route_counts[group]
+                    if route not in windows:
+                        windows[route] = HttpCountWindow()
+                    windows[route].record(timing)
     first_sample = first_sample or {}
     complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
     errors = counts["error"]
@@ -268,10 +273,12 @@ def summarize_rows(start, rows):
         "mqtt_service_peak_since_boot_us": mqtt_service_peak,
         "status_http_peaks_since_boot": status_peaks,
         "control_http_peaks_since_boot": control_peaks,
-        "history_http_peaks_since_boot": history_peaks,
+        "history_http_peaks_since_boot": route_peaks["history"],
+        "preview_http_peaks_since_boot": route_peaks["preview"],
         "status_http_counts": status_counts.summarize(),
         "control_http_counts": control_counts.summarize(),
-        "history_http_counts": {route: window.summarize() for route, window in history_counts.items()},
+        "history_http_counts": {route: window.summarize() for route, window in route_counts["history"].items()},
+        "preview_http_counts": {route: window.summarize() for route, window in route_counts["preview"].items()},
         "history_workload": {
             "routes": start.get("history_routes", []),
             "series": start.get("history_series"),
@@ -455,7 +462,8 @@ def main():
                        mqtt_max_service_us=mqtt_status.get("max_service_us"),
                        status_http_timing=http_timing(status.get("status_http_timing")),
                        control_http_timing=http_timing(status.get("control_http_timing"), CONTROL_COUNT_FIELDS),
-                       history_http_timing=history_timings(status.get("history_http_timing")),
+                       history_http_timing=route_timings(status.get("history_http_timing"), HISTORY_ROUTES),
+                       preview_http_timing=route_timings(status.get("preview_http_timing"), PREVIEW_ROUTES),
                        valid_sensor_count=sum(any(signal["valid"] for signal in device["signals"])
                                               for device in status["devices"]))
             except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:

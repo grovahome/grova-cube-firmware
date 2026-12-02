@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder preview timing in soak reports
+
+The simulated recorder retains independent preview route timings, and the
+offline report summarizes the size, build and send peaks and observed
+HTTP response and 503 deltas. The fixture covers an unknown route,
+invalid timings, invalid counters and status from older firmware without
+the preview timing group. All 24 recorder tests passed.
+
 ## Founder HTTP preview timing
 
 The host fixture exercises the saved and draft automation previews,
