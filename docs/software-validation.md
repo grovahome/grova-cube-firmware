@@ -1,5 +1,16 @@
 # Software validation
 
+## Checked Founder configuration persistence
+
+A denied final configuration write leaves the previous NVS bytes, revision
+and running output untouched during a regular save. A denied timed baseline
+write on clock recovery preserves the stored configuration, enters Pause,
+blocks another release and holds the scheduled pump off. Both failures
+were injected in the production equipment code through the host adapter.
+
+Both host suites, route checks, the Founder build for
+`founder-dev.20261202.103` and offline application verification passed.
+
 ## Checked Founder configuration exports
 
 The equipment and virtual-sensor export fixtures deny each response's final

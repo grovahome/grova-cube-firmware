@@ -77,6 +77,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     for args in [('--virtual-climate',),('--named-virtual',),('--named-vpd-fan',),('--virtual-recovery',),('--dew-graph',),('--leaf-vpd',),('--climate-comparison',),('--co2-comparison',),('--drying-potential',),('--vpd-fan',),('--driver-failure',),('--app-storage-failure',),('--storage-failure',),('--empty-config',),('--empty-ledger',),('--profile-matrix',),('--small-pulse',),('--reboot-save',str(snapshot)),('--reboot-load',str(snapshot))]:
         subprocess.run([str(api_binary),*args],cwd=root,check=True)
     plan_snapshot=Path(temp)/'plan-nvs.bin'
+    subprocess.run([str(api_binary), '--plan-baseline-write-failure'], cwd=root, check=True)
     for mode in ['--plan-integration','--plan-local','--plan-interlocks','--plan-clock-step','--plan-save','--plan-load','--plan-no-intent-load','--plan-corrupt-intent-load','--plan-paused-save','--plan-paused-load','--plan-release-fail-save','--plan-release-fail-load','--plan-corrupt','--plan-history-save','--plan-history-load','--plan-reserved-save','--plan-reserved-load','--plan-journal-faults','--plan-history-stop','--plan-journal-migration']:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)
     ota_snapshot = Path(temp) / 'ota-nvs.bin'

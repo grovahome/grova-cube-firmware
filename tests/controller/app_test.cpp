@@ -2121,6 +2121,11 @@ int main(int argc, char** argv) {
       founderWeb::begin();
       assert(testWeb::started);
       checkBackupHttpWriteFailures(*testWeb::started);
+      const auto storedSize = before.at("founder-devices/configuration").size();
+      testString::appendLimit = storedSize - 1;
+      assert(!run(rebootConfig));
+      testString::appendLimit = testString::NoLimit;
+      assert(!restMode_isEnabled() && founderEquipment::localRevision() == 1);
     }
     assert(before == testNvs::data && founderOutputs::applied(3) == 60);
     JsonDocument b;
@@ -3300,6 +3305,28 @@ int main(int argc, char** argv) {
       assert(restMode_isEnabled() && pumpOff() && runState() == "INTERRUPTED");
       assert(statusJson()["equipment"][1]["last_run"]["scheduled_minute"].as<unsigned>() == 481);
       std::cout << "Scheduled pump: ownership, setup, Pause, no replay and OTA latch passed\n";
+      return 0;
+    }
+    if (!strcmp(mode, "--plan-baseline-write-failure")) {
+      clockReady = false;
+      minuteOfDay = 450;
+      assert(run(config));
+      assert(!restMode_isEnabled());
+      const auto old = testNvs::data.at("founder-devices/configuration");
+      nowMs = 600000;
+      minuteOfDay = 480;
+      clockReady = true;
+      testString::rejectConcat = [](const char* data, size_t size) {
+        constexpr char Prefix[] = "{\"revision\":";
+        return size >= sizeof(Prefix) - 1 && !memcmp(data, Prefix, sizeof(Prefix) - 1);
+      };
+      founderApp::loop();
+      testString::rejectConcat = nullptr;
+      assert(restMode_isEnabled() && !founderEquipment::settingsReady());
+      assert(testNvs::data.at("founder-devices/configuration") == old);
+      assert(founderOutputs::applied(1) == 0 && gpio[founder::OUTPUTS[1].pin] == LOW);
+      assert(!founderApp::setRest(false));
+      std::cout << "Timed baseline write failure: prior settings preserved and pump held off\n";
       return 0;
     }
     if (!strcmp(argv[1], "--plan-clock-step")) {

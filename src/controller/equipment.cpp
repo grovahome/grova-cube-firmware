@@ -676,7 +676,7 @@ bool hasAssignments() {
 bool settingsReady() {
   return storage && configOk && eventsOk && plansOk;
 }
-static void serializeConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
+static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
                                    uint32_t version, String& bytes) {
   JsonDocument root;
   unsigned schema = 1;
@@ -734,16 +734,14 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
     }
   }
   root["schema"] = schema;
-  bytes = "";
-  if (!root.overflowed() && serializeJson(root, bytes) == measureJson(root)) return;
-  bytes = "";
+  return founderJson::writeBoundedObject(bytes, root, founderAutomation::ConfigMaxBytes);
 }
 bool backup(String& output) {
   if (!storage || !configOk) {
     return false;
   }
   String bytes;
-  serializeConfiguration(devices, fanPorts, revision, bytes);
+  if (!serializeConfiguration(devices, fanPorts, revision, bytes)) return false;
   JsonDocument config;
   if (deserializeJson(config, bytes)) {
     return false;
@@ -947,8 +945,7 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
                          : UINT32_MAX);
   }
   String bytes;
-  serializeConfiguration(next, nextFans, revision + 1, bytes);
-  if (!bytes.length() || bytes.length() > founderAutomation::ConfigMaxBytes) {
+  if (!serializeConfiguration(next, nextFans, revision + 1, bytes)) {
     message = "Device configuration exceeds storage limit";
     return false;
   }
@@ -1372,8 +1369,7 @@ void loop() {
     }
     if (baselineChanged) {
       String bytes;
-      serializeConfiguration(devices, fanPorts, revision, bytes);
-      if (!bytes.length() || bytes.length() > founderAutomation::ConfigMaxBytes ||
+      if (!serializeConfiguration(devices, fanPorts, revision, bytes) ||
           settings.putBytes("configuration", bytes.c_str(), bytes.length()) != bytes.length()) {
         plansOk = false;
         stopAll();
