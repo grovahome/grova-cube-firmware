@@ -630,12 +630,13 @@ static void checkStatusWriteFailures(WebServer& server) {
   overflow["field"] = true;
   assert(overflow.overflowed());
   String equipment;
+  const auto epoch = founderClock::calendar().epoch;
   assert(!founderJson::appendObject(equipment, overflow, founderJson::ObjectLayout::Members));
-  assert(equipment.length() == 0 && founderEquipment::appendJson(equipment));
+  assert(equipment.length() == 0 && founderEquipment::appendJson(equipment, epoch));
   for (const size_t limit : {size_t(0), size_t(64), equipment.length()}) {
     String partial;
     testString::appendLimit = limit;
-    assert(!founderEquipment::appendJson(partial));
+    assert(!founderEquipment::appendJson(partial, epoch));
   }
   testString::appendLimit = testString::NoLimit;
   for (const auto* path : {"/api/v1/status", "/api/status"}) {
@@ -2349,7 +2350,10 @@ int main(int argc, char** argv) {
       founderApp::loop();
       testNvs::afterWrite = {};
       assert(interruptedWrites == 1);
+      const unsigned priorStatusReads = calendarReads;
       const auto blocked = statusJson();
+      assert(calendarReads == priorStatusReads + 1);
+      assert(blocked["time_synced"] == false && blocked["epoch_s"] == 0);
       assert(manualFans[0] == 0 && manualFans[1] == 0);
       assert(founderOutputs::applied(3) == 0 && founderOutputs::applied(1) == 0);
       assert(blocked["fan_ports"][0]["automation_status"]["execution_block"] == "WAIT_TIME");
@@ -3539,6 +3543,8 @@ int main(int argc, char** argv) {
       assert(!action.tomorrow);
       minuteOfDay = 1439;
       const auto tomorrow = statusJson();
+      assert(calendarReads == reads + 3);
+      assert(tomorrow["time_synced"] == true && tomorrow["epoch_s"] == testEpoch);
       assert(tomorrow["next_action"]["minute"] == 480);
       assert(tomorrow["next_action"]["tomorrow"] == true);
       clockReady = false;

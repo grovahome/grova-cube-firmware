@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder status clock snapshot
+
+The pump fixture checks that an entire status response samples the
+calendar once and reports a next action on the following day at 23:59.
+The clock-loss fixture checks that the same single sample produces an
+unknown status time and matching execution blocks. The Founder host
+suite passed.
+
 ## Founder timed-run timestamp across a clock correction
 
 The scheduled pump fixture steps the clock back immediately after the

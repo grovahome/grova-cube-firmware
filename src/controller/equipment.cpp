@@ -1304,10 +1304,12 @@ bool cancelLocalOverride(unsigned index) {
 }
 
 NextAction nextAction() {
+  return nextAction(founderClock::calendar());
+}
+
+NextAction nextAction(const founderClock::CalendarTime& calendar) {
   NextAction result;
-  if (!manualAllowed()) return result;
-  const auto calendar = founderClock::calendar();
-  if (!calendar.epoch) return result;
+  if (!manualAllowed() || !calendar.epoch) return result;
   const unsigned minute = calendar.minute;
   auto consider = [&](const founderSchedule::Plan& plan, const char* name, bool timed, bool variable,
                       unsigned wait) {
@@ -1548,7 +1550,7 @@ void stopAll() {
     restMode_setEnabled(true, true);
   }
 }
-static const char* automationBlock() {
+static const char* automationBlock(bool clockReady) {
   if (founderOutputs::inhibited()) {
     return "OTA";
   }
@@ -1564,14 +1566,14 @@ static const char* automationBlock() {
   if (!founderOutputs::ready()) {
     return "OUTPUT_INIT";
   }
-  if (!isTimeSynced()) {
+  if (!clockReady) {
     return "WAIT_TIME";
   }
   return nullptr;
 }
 void recordEvents() {
   founderEvents::operation(restMode_isEnabled());
-  const bool allowed = !automationBlock();
+  const bool allowed = !automationBlock(isTimeSynced());
   for (unsigned n = 0; n < Count; ++n) {
     const auto& d = devices[n];
     founderEvents::observe(n, d.name, d.automation, d.profile && d.automatic,
@@ -1598,8 +1600,9 @@ static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Conf
   return unsupported;
 }
 
-bool appendJson(String& out) {
+bool appendJson(String& out, uint32_t epoch) {
   JsonDocument root;
+  const char* const sharedBlock = automationBlock(epoch != 0);
   root["equipment_settings_ok"] = settingsReady();
   unsigned missingVirtualRuleReferences = 0, unsupportedPhysicalRuleReferences = 0;
   const auto inspectReferences = [&](const founderAutomation::Config& config) {
@@ -1626,7 +1629,7 @@ bool appendJson(String& out) {
     appendAutomation(row, fan.automation, fan.role, true, false);
     if (fan.automatic) {
       const unsigned n = &fan - fanPorts;
-      const char* block = automationBlock();
+      const char* block = sharedBlock;
       if (!block && !fan.enabled) {
         block = "DISABLED";
       }
@@ -1709,14 +1712,14 @@ bool appendJson(String& out) {
                        d.profile->kind == Kind::SwitchedFan || d.profile->kind == Kind::AnalogFan,
                        d.profile->timed);
       if (d.automatic) {
-        const char* block = automationBlock();
+        const char* block = sharedBlock;
         if (!block && millis() < d.profile->startupLockMs) {
           block = "STARTUP_LOCK";
         }
         founderAutomation::appendDecision(row, deviceDecision[i], d.automation, block);
         if (d.profile->timed) {
           const uint32_t at = planLedger.last[i].recordedAt;
-          const uint32_t elapsed = getEpochSeconds() >= at ? getEpochSeconds() - at : 0;
+          const uint32_t elapsed = epoch >= at ? epoch - at : 0;
           row["automation_status"]["cooldown_remaining_s"] =
               at && elapsed < d.automation.cooldownSeconds ? d.automation.cooldownSeconds - elapsed
                                                            : 0;
@@ -1767,7 +1770,7 @@ bool appendJson(String& out) {
                       : restMode_isEnabled()                               ? "REST"
                       : !settingsReady()                                   ? "STORAGE"
                       : !founderOutputs::ready()                           ? "OUTPUT_INIT"
-                      : !isTimeSynced() && (d.plan.enabled || d.automatic) ? "WAIT_TIME"
+                      : !epoch && (d.plan.enabled || d.automatic)          ? "WAIT_TIME"
                       : d.plan.enabled                                     ? "SCHEDULE"
                       : founderOutputs::applied(d.output) > 0              ? "MANUAL"
                       : requested[i] > 0 && d.profile->timed               ? "RUNTIME_COMPLETE"

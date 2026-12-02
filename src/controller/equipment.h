@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <ArduinoJson.h>
+namespace founderClock { struct CalendarTime; }
 namespace founderEquipment {
 enum class LocalMode { Manual, Scheduled, Sensor };
 constexpr unsigned LocalDeviceCount = 7;
@@ -23,6 +24,7 @@ bool setLocalLevel(unsigned index, unsigned percent);
 bool cancelLocalOverride(unsigned index);
 bool stopLocalTimed(unsigned index);
 NextAction nextAction();
+NextAction nextAction(const founderClock::CalendarTime& calendar);
 void begin();
 bool settingsReady();
 bool hasAssignments();
@@ -42,5 +44,5 @@ void loop();
 void recordEvents();
 bool hasPlans();
 bool planEnabled(const char* id);
-bool appendJson(String& json);
+bool appendJson(String& json, uint32_t epoch);
 }  // namespace founderEquipment

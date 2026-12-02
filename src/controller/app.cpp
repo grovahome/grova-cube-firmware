@@ -12,6 +12,7 @@
 #include "device_identity.h"
 #include "firmware_info.h"
 #include "controller/automation.h"
+#include "controller/clock.h"
 #include "controller/devices.h"
 #include "controller/display.h"
 #include "controller/equipment.h"
@@ -372,7 +373,7 @@ static const char* otaPartitionState(const esp_partition_t* partition) {
   }
 }
 
-static void populateStatusRoot(JsonDocument& j) {
+static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime& calendar) {
   j["cube_id"] = identity;
   j["firmware_name"] = "GROVA";
   j["firmware_version"] = GROVA_FIRMWARE_VERSION;
@@ -473,16 +474,16 @@ static void populateStatusRoot(JsonDocument& j) {
   if (const char* error = wifiOTA_lastError()) j["ota_last_error"] = error;
   j["ip"] = wifiOTA_getIP();
   j["mqtt_connected"] = founderNetwork::connected();
-  j["time_synced"] = isTimeSynced();
+  j["time_synced"] = calendar.epoch != 0;
   j["time_source"] = time_getSourceName();
-  j["epoch_s"] = getEpochSeconds();
+  j["epoch_s"] = calendar.epoch;
   j["rest_mode"]["enabled"] = restMode_isEnabled();
   j["automation_supported"] = true;
   j["schedule_timezone"] = "Europe/Berlin";
   j["schedule_resume_pending"] = resumePlans;
   j["schedule_run_enabled"] = intentActive;
   j["schedule_resume_error"] = resumeFailed;
-  const auto next = founderEquipment::nextAction();
+  const auto next = founderEquipment::nextAction(calendar);
   if (next.name) {
     auto action = j["next_action"].to<JsonObject>();
     action["name"] = next.name;
@@ -582,13 +583,14 @@ static void populateStatusRoot(JsonDocument& j) {
 
 String status() {
   String out;
+  const auto calendar = founderClock::calendar();
   constexpr size_t ReservationStep = 1024;
   constexpr size_t MaxReservation = 32 * ReservationStep;
   static size_t reserveHint = 0;
   {
     // The equipment and event documents can reuse the root document's heap.
     JsonDocument root;
-    populateStatusRoot(root);
+    populateStatusRoot(root, calendar);
     if (root.overflowed()) return {};
     if (reserveHint) out.reserve(reserveHint);
     if (!founderJson::appendObject(out, root)) return {};
@@ -596,7 +598,7 @@ String status() {
   out.remove(out.length() - 1);
   if (!out.concat(',') || !founderOutputs::appendJson(out)) return {};
   if (!out.concat(',') || !founderDevices::appendJson(out)) return {};
-  if (!out.concat(',') || !founderEquipment::appendJson(out)) return {};
+  if (!out.concat(',') || !founderEquipment::appendJson(out, calendar.epoch)) return {};
   if (!out.concat(',') || !founderEvents::appendJson(out)) return {};
   if (!out.concat(',') || !fanControl_appendJson(out) || !out.concat('}')) return {};
   const size_t used = std::min(size_t(out.length()), MaxReservation);

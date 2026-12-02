@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Use one Founder clock sample for status time, next action, execution blocks and timed cooldowns.
+
 - Preserve the Founder timed-run journal timestamp across a backward clock correction during a start.
 
 - Retry Founder MQTT session setup after a failed subscription or availability write.
