@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder MQTT status packet budget
+
+The production network loop sends a packet that fits the 32 KiB buffer
+exactly, skips the next snapshot one byte above the limit and still
+publishes virtual signals. The fixture distinguishes an empty status
+build from the size skip and from a failed in-budget transport write.
+The transport failure closes the connection and a subsequent connection
+resumes publishing. The Founder host suite, route and JavaScript checks,
+Founder build `founder-dev.20261202.136` and offline image and package
+verification passed. Broker and controller measurements remain open.
+
 ## Founder event snapshot row allocation
 
 The status and events routes share a buffered serializer that constructs

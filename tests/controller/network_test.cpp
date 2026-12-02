@@ -12,6 +12,7 @@ static uint32_t uptime = 0;
 static bool wifiConnected = true;
 static bool snapshotReady = true;
 static bool statusReady = true;
+static std::string statusBody = R"({"status":"ok"})";
 static bool commandDetailReady = true, commandAccepted = false;
 static std::vector<std::string> receivedCommands;
 unsigned long millis() { return uptime; }
@@ -21,7 +22,7 @@ bool wifiOTA_isTesting() { return false; }
 
 namespace founderApp {
 const char* deviceId() { return "grova-core-test"; }
-String status() { return statusReady ? R"({"status":"ok"})" : ""; }
+String status() { return statusReady ? statusBody.c_str() : ""; }
 bool command(const String& body, String& response, bool remote) {
   assert(remote);
   receivedCommands.emplace_back(body.c_str(), body.length());
@@ -150,6 +151,7 @@ int main(int argc, char** argv) {
   uptime += 10000;
   founderNetwork::loop();
   assert(packets.size() == afterReconnect + 1 && packets.back().topic == packets[2].topic);
+  assert(status()["telemetry_build_failures"] == 1);
   statusReady = true;
   uptime += 10000;
   founderNetwork::loop();
@@ -229,6 +231,37 @@ int main(int argc, char** argv) {
   deliver(command);
   assert(packets.size() == beforeAckFailures && status()["command_ack_failures"] == 2);
   assert(!founderNetwork::connected() && testMqtt::transportStops == 3);
+  testMqtt::publishSucceeds = true;
+  const auto statusPacketLimit = testMqtt::bufferBytes - MQTT_MAX_HEADER_SIZE - 2 - packets[1].topic.size();
+  statusBody.resize(statusPacketLimit, ' ');
+  uptime = 240000;
+  const auto beforeBoundary = packets.size();
+  founderNetwork::loop();
+  const auto afterBoundary = packets.size();
+  assert(afterBoundary == beforeBoundary + 3);
+  assert(packets[afterBoundary - 2].topic == packets[1].topic);
+  assert(packets[afterBoundary - 2].payload == statusBody);
+  assert(status()["telemetry_oversize_skips"] == 0);
+
+  statusBody += ' ';
+  uptime += 10000;
+  founderNetwork::loop();
+  assert(packets.size() == afterBoundary + 1 && packets.back().topic == packets[2].topic);
+  assert(founderNetwork::connected() && status()["telemetry_oversize_skips"] == 1);
+
+  statusBody.resize(statusPacketLimit);
+  testMqtt::publishSucceeds = false;
+  uptime += 10000;
+  founderNetwork::loop();
+  assert(!founderNetwork::connected() && testMqtt::transportStops == 4);
+  assert(packets.size() == afterBoundary + 1 && status()["telemetry_publish_failures"] == 1);
+  assert(status()["telemetry_build_failures"] == 1 && status()["telemetry_oversize_skips"] == 1);
+  testMqtt::publishSucceeds = true;
+  uptime += 10000;
+  founderNetwork::loop();
+  assert(founderNetwork::connected() && packets.size() == afterBoundary + 4);
+  assert(packets[packets.size() - 2].topic == packets[1].topic);
+  std::cout << "Founder MQTT status packet boundary, independent snapshot, failures and retry passed\n";
   std::cout << "Founder MQTT acknowledgments retain outcome and count construction and transport failures\n";
   std::cout << "Founder MQTT: controller topic, cadence, non-retained snapshot and reconnect passed\n";
 }

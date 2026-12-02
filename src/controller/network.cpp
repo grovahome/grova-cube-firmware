@@ -32,8 +32,32 @@ static bool connectAttempted = false;
 static uint32_t lastConnectMs = 0, maxConnectMs = 0;
 static uint32_t sessionSetupFailures = 0;
 static uint32_t commandAckFailures = 0;
+static uint32_t telemetryBuildFailures = 0, telemetryOversizeSkips = 0, telemetryPublishFailures = 0;
 static bool serviced = false;
 static uint32_t lastServiceUs = 0, maxServiceUs = 0;
+
+static void countTelemetryFailure(uint32_t& count) {
+  if (count != UINT32_MAX) ++count;
+}
+
+static void publishStatus() {
+  const String payload = founderApp::status();
+  String topic = base;
+  if (!payload.length() || topic.length() != base.length() || !topic.concat("/telemetry")) {
+    countTelemetryFailure(telemetryBuildFailures);
+    return;
+  }
+  // PubSubClient reserves its maximum header plus two topic-length bytes.
+  if (MQTT_MAX_HEADER_SIZE + 2 + topic.length() + payload.length() > mqtt.getBufferSize()) {
+    countTelemetryFailure(telemetryOversizeSkips);
+    return;
+  }
+  if (!mqtt.publish(topic.c_str(), payload.c_str(), false)) {
+    countTelemetryFailure(telemetryPublishFailures);
+    transport.stop();
+  }
+}
+
 static bool text(const char* value, size_t max) {
   if (!value || strlen(value) > max) {
     return false;
@@ -161,10 +185,7 @@ void loop() {
   if (lastServiceUs > maxServiceUs) maxServiceUs = lastServiceUs;
   if (mqtt.connected() && millis() - lastTelemetry >= 10000) {
     lastTelemetry = millis();
-    {
-      const String payload = founderApp::status();
-      if (payload.length()) mqtt.publish((base + "/telemetry").c_str(), payload.c_str(), false);
-    }
+    publishStatus();
     String virtualSignals;
     if (mqtt.connected() && founderVirtualSensors::telemetry(virtualSignals)) {
       mqtt.publish((base + "/virtual-signals").c_str(), virtualSignals.c_str(), false);
@@ -182,6 +203,9 @@ void appendConfig(JsonObject j) {
   j["settings_ok"] = configurationOk;
   j["connected"] = connected();
   j["command_ack_failures"] = commandAckFailures;
+  j["telemetry_build_failures"] = telemetryBuildFailures;
+  j["telemetry_oversize_skips"] = telemetryOversizeSkips;
+  j["telemetry_publish_failures"] = telemetryPublishFailures;
   if (connectAttempted) {
     j["last_connect_ms"] = lastConnectMs;
     j["max_connect_ms"] = maxConnectMs;

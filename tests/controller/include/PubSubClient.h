@@ -6,6 +6,7 @@
 
 using byte = uint8_t;
 constexpr uint16_t MQTT_MAX_PACKET_SIZE = 256;
+constexpr uint8_t MQTT_MAX_HEADER_SIZE = 5;
 
 inline String operator+(String left, const char* right) {
   left += right;
@@ -62,7 +63,8 @@ class PubSubClient {
   bool subscribe(const char*, uint8_t) { return testMqtt::subscribeSucceeds; }
   void loop() { if (testMqtt::onService) testMqtt::onService(); }
   bool publish(const char* topic, const char* payload, bool retained) {
-    if (!testMqtt::publishSucceeds) return false;
+    if (!testMqtt::publishSucceeds ||
+        MQTT_MAX_HEADER_SIZE + 2 + strlen(topic) + strlen(payload) > getBufferSize()) return false;
     testMqtt::published.push_back({topic, payload, retained});
     return true;
   }

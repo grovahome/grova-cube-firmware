@@ -775,6 +775,14 @@ built or written. If the detailed command response is unavailable, an
 acknowledgment can still carry the accepted or rejected result and its
 command ID. A short transport write closes the session.
 
+`mqtt.telemetry_build_failures`, `mqtt.telemetry_oversize_skips` and
+`mqtt.telemetry_publish_failures` count skipped or unsuccessful publishes
+to the Founder `telemetry` topic since boot. The packet limit includes
+the MQTT header and topic overhead inside the 32 KiB buffer. A failed
+build or oversized snapshot still allows the separate virtual-signals
+publish. A failed in-budget publish closes the MQTT transport and retries
+at the next eligible connection attempt.
+
 `i2c_root_scan` reports completed scans, failures acquiring an isolated
 root scope and transport failures during a probe. All three counters
 cover the current boot. `inventory_age_ms` measures elapsed time since
