@@ -343,6 +343,44 @@ class RecordSoakTest(unittest.TestCase):
                          [first, None, None, last])
         self.assertEqual(summary["status_http_peaks_since_boot"],
                          {"max_build_us": 110, "max_send_us": 30, "max_bytes": 500})
+        self.assertIsNone(summary["status_http_counts"])
+
+    def test_reports_http_counter_windows_and_detects_unreliable_deltas(self):
+        def timing(responses, unavailable):
+            return {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,
+                    "max_build_us": 90, "max_send_us": 20, "max_bytes": 500,
+                    "response_count": responses, "unavailable_count": unavailable}
+
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100, "status_http_timing": timing(10, 1),
+             "history_http_timing": {"live": timing(10, 2), "monthly": timing(100, 0)}},
+            {**PAUSED_STATUS, "uptime_s": 101, "status_http_timing": timing(10, True),
+             "history_http_timing": {"live": timing(3, 1), "daily": timing(3, 4)}},
+            {**PAUSED_STATUS, "uptime_s": 102, "status_http_timing": timing(14, 3),
+             "history_http_timing": {"live": timing(13, 2), "monthly": timing(2**32 - 1, 0),
+                                     "daily": timing(4, 0)}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "http-counts.jsonl"
+            result, _, rows = self.record_statuses(path, statuses)
+            summary = record_soak.summarize(path)
+
+        self.assertEqual(result, 0)
+        self.assertEqual(rows[1]["status_http_timing"]["response_count"], 10)
+        self.assertNotIn("response_count", rows[2]["status_http_timing"])
+        self.assertEqual(summary["status_http_counts"], {
+            "first": {"response_count": 10, "unavailable_count": 1},
+            "last": {"response_count": 14, "unavailable_count": 3},
+            "delta": {"response_count": 4, "unavailable_count": 2},
+            "samples": 2, "decreased": False,
+        })
+        histories = summary["history_http_counts"]
+        self.assertTrue(histories["live"]["decreased"])
+        self.assertEqual(histories["live"]["samples"], 3)
+        self.assertIsNone(histories["live"]["delta"])
+        self.assertIsNone(histories["monthly"]["delta"])
+        self.assertEqual(histories["daily"]["samples"], 1)
+        self.assertIsNone(histories["daily"]["delta"])
 
     def test_records_history_routes_and_reports_independent_peaks(self):
         live = {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,

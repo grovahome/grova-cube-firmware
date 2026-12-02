@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report observed Founder HTTP response and 503 counter changes in offline bench logs.
+
 - Count completed responses and HTTP 503s for Founder status and history.
 
 - Verify the complete JSON and enforce a response budget for saved, draft and replay automation previews.

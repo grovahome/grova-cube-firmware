@@ -16,6 +16,8 @@ from urllib.request import HTTPRedirectHandler, build_opener
 HISTORY_ROUTES = ("live", "daily", "weekly", "monthly", "summary")
 HTTP_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
 HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *HTTP_PEAK_FIELDS)
+HTTP_COUNT_FIELDS = ("response_count", "unavailable_count")
+UINT32_MAX = (1 << 32) - 1
 HISTORY_PATH = "/api/v1/history"
 HISTORY_MIN_INTERVAL_S = 5
 HISTORY_MAX_BODY = 1024 * 1024
@@ -105,7 +107,11 @@ def http_timing(row):
     status = row.get("last_status")
     counters = {field: row.get(field) for field in HTTP_TIMING_FIELDS}
     if (type(status) is int and 100 <= status <= 599 and
-            all(type(count) is int and 0 <= count < 2**32 for count in counters.values())):
+            all(type(count) is int and 0 <= count <= UINT32_MAX for count in counters.values())):
+        counts = {field: row.get(field) for field in HTTP_COUNT_FIELDS}
+        if (all(type(count) is int and 0 <= count <= UINT32_MAX for count in counts.values()) and
+                counts["unavailable_count"] <= counts["response_count"]):
+            counters.update(counts)
         return {"last_status": status, **counters}
     return None
 
@@ -124,6 +130,33 @@ def history_timings(value):
 def update_http_peaks(peaks, timing):
     for field in HTTP_PEAK_FIELDS:
         peaks[field] = max(peaks.get(field, 0), timing[field])
+
+
+class HttpCountWindow:
+    def __init__(self):
+        self.first = self.last = None
+        self.samples = 0
+        self.decreased = False
+
+    def record(self, timing):
+        if "response_count" not in timing:
+            return
+        current = {field: timing[field] for field in HTTP_COUNT_FIELDS}
+        if self.first is None:
+            self.first = current
+        elif any(current[field] < self.last[field] for field in HTTP_COUNT_FIELDS):
+            self.decreased = True
+        self.last = current
+        self.samples += 1
+
+    def summarize(self):
+        if self.first is None:
+            return None
+        delta = None
+        if self.samples > 1 and not self.decreased and UINT32_MAX not in self.last.values():
+            delta = {field: self.last[field] - self.first[field] for field in HTTP_COUNT_FIELDS}
+        return {"first": self.first, "last": self.last, "samples": self.samples,
+                "decreased": self.decreased, "delta": delta}
 
 
 def summarize(path):
@@ -147,6 +180,8 @@ def summarize_rows(start, rows):
     stage_peaks = {}
     status_peaks = {}
     history_peaks = {}
+    status_counts = HttpCountWindow()
+    history_counts = {}
     for row in rows:
         last = row
         kind = row["type"]
@@ -184,8 +219,13 @@ def summarize_rows(start, rows):
         status_timing = http_timing(row.get("status_http_timing"))
         if status_timing is not None:
             update_http_peaks(status_peaks, status_timing)
+            status_counts.record(status_timing)
         for route, timing in history_timings(row.get("history_http_timing")).items():
             update_http_peaks(history_peaks.setdefault(route, {}), timing)
+            if "response_count" in timing:
+                if route not in history_counts:
+                    history_counts[route] = HttpCountWindow()
+                history_counts[route].record(timing)
     first_sample = first_sample or {}
     complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
     errors = counts["error"]
@@ -216,6 +256,8 @@ def summarize_rows(start, rows):
         "mqtt_connect_peak_since_boot_ms": mqtt_peak,
         "status_http_peaks_since_boot": status_peaks,
         "history_http_peaks_since_boot": history_peaks,
+        "status_http_counts": status_counts.summarize(),
+        "history_http_counts": {route: window.summarize() for route, window in history_counts.items()},
         "history_workload": {
             "routes": start.get("history_routes", []),
             "series": start.get("history_series"),

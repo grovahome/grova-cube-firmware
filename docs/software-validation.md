@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder bench HTTP counter windows
+
+All 22 recorder fixtures passed. The report keeps the first and last valid
+response and HTTP 503 counts for status and each history route. A delta
+requires at least two valid samples and counters that neither decreased nor
+reached saturation. Older logs and malformed optional fields still provide
+their timing peaks. Status counts represent responses completed before the
+sample's own HTTP request finished.
+
 ## Founder HTTP response and 503 counters
 
 The status timing fixture checks previous-response counts across the two
@@ -1680,6 +1689,11 @@ maximum since controller boot. The report summarizes that maximum as
 The recorder retains `status_http_timing` when available. The report
 summarizes independent build-time, send-call and body-size peaks in
 `status_http_peaks_since_boot`. The status aliases share these counters.
+When response counts are available, `status_http_counts` and
+`history_http_counts` contain first and last observations, sample counts and
+deltas. The delta is absent when there is only one observation, a count
+decreased or a count saturated. These deltas span the observed counter
+snapshots, which can include requests made by other clients.
 Each sample also retains available `history_http_timing` rows for `live`,
 `daily`, `weekly`, `monthly` and `summary`, including the last HTTP status
 and the latest and peak counters. The offline report aggregates the largest
