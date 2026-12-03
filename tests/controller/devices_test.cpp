@@ -238,7 +238,25 @@ int main() {
   advance(4000);
   assert(readInstance(ahtTemp).quality == Quality::Valid);
   assert(readInstance(ahtTemp).sampledAtMs > goodAht.sampledAtMs);
+
+  const founderDevices::SignalRef bmePressure{"BME280@ch5/0x76", SIGNAL_CLIMATE_PRESSURE_HPA};
+  Wire.bme = true;
+  Wire.bmeStuck = true;
+  const auto readsBeforeBme = Wire.shtReads;
+  advance(3500);
+  assert(Wire.bmeResets >= 2 && Wire.bmeSamples == 0 && Wire.shtReads > readsBeforeBme && Wire.mask == 0);
+  assert(readInstance(bmePressure).quality == Quality::Missing);
+
+  Wire.bmeStuck = false;
+  Wire.bmeShortCalibration = true;
+  advance(2500);
+  assert(!Wire.bmeConfiguredAt && Wire.bmeSamples == 0);
+  Wire.bmeShortCalibration = false;
+  advance(4000);
+  const auto pressure = readInstance(bmePressure);
+  assert(pressure.quality == Quality::Valid && pressure.value == 1012.0f && Wire.bmeSamples > 0);
   std::cout << "Founder same-address sensors on separate channels, removal, CRC failure and "
                "root scan timeout recovery passed\n";
   std::cout << "Founder AHT20 reset, calibration, conversion, busy timeout and short-read recovery passed\n";
+  std::cout << "Founder BME280 busy timeout, calibration short-read recovery and warm-up passed\n";
 }

@@ -1,5 +1,24 @@
 # Software validation
 
+## Founder BME280 cooperative initialization
+
+The BME280 driver verifies the chip ID, polls the NVM-copy bit in
+separate sensor passes and requires both calibration blocks before
+enabling sampling. It confirms the configured measurement mode and
+oversampling, then waits 120 ms across passes. The host fixture covers
+signed calibration decoding, persistent busy, a short calibration read,
+continued SHT4x acquisition and successful BME280 warm-up and recovery.
+The controller host and route suites, all three PlatformIO targets and
+first-flash package verification passed for `founder-dev.20261203.152`.
+Physical BME280 initialization and timing remain open.
+
+The readiness report includes available memory readings from the first
+and last status samples alongside the run minima. A missing reading in
+an endpoint sample is omitted there, even when another sample carries
+it. All 39 recorder tests passed. Replaying the .92 reference log gives
+190,928 bytes of internal heap at the first sample and 190,924 at the
+last, with the reported 2,276-byte loop-stack low-water mark at both.
+
 ## Founder virtual sensor row status memory
 
 The status writer releases its base document before writing named

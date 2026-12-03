@@ -1,6 +1,5 @@
 #include "controller/devices.h"
 
-#include <Adafruit_BME280.h>
 #include <Adafruit_BMP280.h>
 #include <Adafruit_LTR390.h>
 #include <SensirionI2cScd4x.h>
@@ -9,6 +8,7 @@
 
 #include <new>
 
+#include "controller/bme280_sensor.h"
 #include "controller/i2c_bus.h"
 #include "controller/virtual_climate.h"
 #include "modules/json_append.h"
@@ -37,7 +37,7 @@ struct Device {
   float temperature = NAN, humidity = NAN, extra = NAN;
   grovaClimate::AirValues climate;
   char source[40] = {};
-  Adafruit_BME280* bme = nullptr;
+  Bme280Sensor* bme = nullptr;
   Adafruit_BMP280* bmp = nullptr;
   SensirionI2cScd4x* scd = nullptr;
   Adafruit_LTR390* ltr = nullptr;
@@ -163,16 +163,19 @@ static bool init(Device& d) {
       break;  // Serial number + CRC identifies supported protocol.
     case AHT:
       return false;  // Initialized cooperatively by serviceAht().
-    case BOSCH:
-      d.bme = new (std::nothrow) Adafruit_BME280();
-      ok = d.bme && d.bme->begin(d.address, &Wire);
-      if (!ok) {
-        delete d.bme;
-        d.bme = nullptr;
-        d.bmp = new (std::nothrow) Adafruit_BMP280(&Wire);
-        ok = d.bmp && d.bmp->begin(d.address);
+    case BOSCH: {
+      Wire.beginTransmission(d.address);
+      Wire.write(uint8_t(0xD0));
+      if (Wire.endTransmission(false) != 0 || Wire.requestFrom(d.address, uint8_t(1)) != 1) break;
+      if (Wire.read() == Bme280Sensor::ChipId) {
+        d.bme = new (std::nothrow) Bme280Sensor();
+        if (d.bme && d.bme->reset(d.address)) return false;
+        break;
       }
+      d.bmp = new (std::nothrow) Adafruit_BMP280(&Wire);
+      ok = d.bmp && d.bmp->begin(d.address);
       break;
+    }
     case VEML: {
       // Verify the gain, integration time and shutdown bit before trusting lux.
       constexpr uint16_t ConfigMask = 0x1BC1;
@@ -461,7 +464,7 @@ void loop() {
   }
   Device& d = devices[cursor++ % 72];
   if (d.lane >= 0 && (!founderBus::hasMux() || !rootInventoryKnown || root[d.address])) {
-    if (d.ready || d.valid || d.scd || d.shtPending || d.ahtPhase != AhtPhase::Idle) {
+    if (d.ready || d.valid || d.scd || d.bme || d.shtPending || d.ahtPhase != AhtPhase::Idle) {
       release(d);
     }
     d.present = false;
@@ -471,9 +474,10 @@ void loop() {
   bool probeDue = !d.probed || millis() - d.probeAt >= (d.ready ? 10000U : 1000U);
   const bool sampleDue = d.ready && millis() - d.sampled >= 2000;
   const bool shtReadDue = d.shtPending && millis() - d.shtStarted >= 10;
+  const bool bmeDue = d.bme && d.bme->pollDue(millis());
   const bool ahtDue = d.type == AHT &&
       (ahtPollDue(d) || (d.ahtPhase == AhtPhase::Idle && (sampleDue || (!d.ready && probeDue))));
-  if (probeDue || (d.type != AHT && sampleDue) || shtReadDue || ahtDue) {
+  if (probeDue || (d.type != AHT && sampleDue) || shtReadDue || ahtDue || bmeDue) {
     founderBus::Scope bus(d.lane);
     if (probeDue) {
       d.probed = true;
@@ -481,12 +485,16 @@ void loop() {
       d.present = bool(bus) && founderBus::probe(d.address);
     }
     if (!bus || !d.present) {
-      if (d.ready || d.valid || d.scd || d.shtPending || d.ahtPhase != AhtPhase::Idle) {
+      if (d.ready || d.valid || d.scd || d.bme || d.shtPending || d.ahtPhase != AhtPhase::Idle) {
         release(d);
       }
       d.present = false;
     } else if (d.type == AHT) {
       if (ahtDue && !serviceAht(d)) release(d);
+    } else if (bmeDue) {
+      const auto progress = d.bme->poll();
+      if (progress == Bme280Sensor::Progress::Ready) markReady(d);
+      else if (progress == Bme280Sensor::Progress::Failed) release(d);
     } else if (d.type == SHT) {
       if (shtReadDue) {
         d.shtPending = false;

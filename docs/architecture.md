@@ -268,6 +268,12 @@ The mux scope is released between passes. A reading is timestamped at its
 conversion request, and a phase that still reports busy after 250 ms is
 retried through discovery. See the [AHT20 reference timings](https://www.aosong.com/userfiles/files/media/AHT20%20%E8%8B%B1%E6%96%87%E7%89%88%E8%AF%B4%E6%98%8E%E4%B9%A6%20A0%2020201222.pdf#page=8).
 
+BME280 reset, calibration transfer and measurement warm-up also run
+across separate passes. The driver verifies the chip ID and samples
+calibration in two checked register reads before configuring the sensor.
+An NVM-copy bit still set at 250 ms triggers the normal reprobe.
+The vendor compensation remains in use. [BME280 register reference](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf#page=27)
+
 Same-address devices on different mux ports are separate instances. A root-bus
 device with the same address as a downstream device cannot be isolated by this
 hardware; downstream candidates at that address are excluded while root is present.

@@ -427,6 +427,12 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["free_heap_min_bytes"], 1000)
         self.assertEqual(summary["heap_low_water_min_bytes"], 700)
         self.assertEqual(summary["loop_stack_low_water_min_bytes"], 0)
+        self.assertEqual(summary["first_sample_memory_bytes"], {
+            "free_heap": 1000, "minimum_free_heap": 900, "minimum_free_loop_stack": 800,
+        })
+        self.assertEqual(summary["last_sample_memory_bytes"], {
+            "free_heap": 1200, "minimum_free_heap": 700, "minimum_free_loop_stack": 0,
+        })
 
     def test_report_checks_configured_memory_floors(self):
         first = {**PAUSED_STATUS, "uptime_s": 100, "minimum_free_heap": 700,

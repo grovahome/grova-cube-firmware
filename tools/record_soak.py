@@ -58,7 +58,7 @@ MEMORY_FLOORS = {
     "psram_low_water": "psram_low_water_min_bytes",
     "largest_psram_block": "largest_free_psram_block_min_bytes",
 }
-SAMPLE_MINIMUMS = {
+MEMORY_SAMPLE_MINIMUMS = {
     "free_heap": "free_heap_min_bytes",
     "minimum_free_heap": "heap_low_water_min_bytes",
     "minimum_free_loop_stack": "loop_stack_low_water_min_bytes",
@@ -66,6 +66,9 @@ SAMPLE_MINIMUMS = {
     "free_psram": "free_psram_min_bytes",
     "minimum_free_psram": "psram_low_water_min_bytes",
     "largest_free_psram_block": "largest_free_psram_block_min_bytes",
+}
+SAMPLE_MINIMUMS = {
+    **MEMORY_SAMPLE_MINIMUMS,
     "valid_sensor_count": "valid_sensors_min",
     "configured_equipment_count": "configured_equipment_min",
 }
@@ -233,7 +236,7 @@ def summarize(path):
 def summarize_rows(start, rows):
     counts = Counter()
     last = start
-    first_sample = None
+    first_sample = last_sample = None
     unhealthy_samples = 0
     workload_errors = Counter()
     workload_routes = {"history_request": HISTORY_ROUTES, "snapshot_request": SNAPSHOT_ROUTES}
@@ -282,6 +285,7 @@ def summarize_rows(start, rows):
 
         if first_sample is None:
             first_sample = row
+        last_sample = row
         unhealthy_samples += row["healthy"] is not True
         elapsed = row["elapsed_s"]
         if previous_elapsed is not None:
@@ -375,6 +379,8 @@ def summarize_rows(start, rows):
         "free_heap_last_bytes": last_levels.get("free_heap"),
         "free_psram_first_bytes": first_levels.get("free_psram"),
         "free_psram_last_bytes": last_levels.get("free_psram"),
+        "first_sample_memory_bytes": uint32_fields(first_sample, MEMORY_SAMPLE_MINIMUMS),
+        "last_sample_memory_bytes": uint32_fields(last_sample, MEMORY_SAMPLE_MINIMUMS),
         **{summary_key: minima.get(key) for key, summary_key in SAMPLE_MINIMUMS.items()},
         "memory_floor_sample_counts": {name: memory_observations[key] for name, key in MEMORY_FLOORS.items()},
         "loop_peak": loop_peak,

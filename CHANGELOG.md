@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Bound Founder BME280 reset, calibration and warm-up across sensor passes.
+
+- Include memory readings from the first and last status samples in Founder soak reports.
+
 - Serialize named virtual sensors one row at a time after releasing the Founder status document.
 
 - Check firmware HTTP 503 counter deltas in paused Founder acceptance reports.
