@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder OTA equipment read and boot session
+
+The read-only OTA checker can require a specific boot session. An
+equipment digest is reported only after two safe status checks agree
+on the controller and build, equipment revision and available boot
+identity. Unit tests simulate a changed boot session, slot, build,
+revision or Pause state during the read.
+
+All 102 Python controller tests passed. A live read-only check
+pinned Board 1's `.172` ELF, session `bf73f70086de5575`,
+`ota_1`, revision 16 and accepted OTA status. Both status reads
+confirmed Pause and seven zero outputs. The equipment digest
+matched the earlier paused update checkpoint.
+
 ## Founder equipment identity and draft validation
 
 Founder `.175` checks complete equipment identities in configuration

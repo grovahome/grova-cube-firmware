@@ -9,7 +9,7 @@ import time
 from urllib.parse import urlsplit
 
 from firmware_image import verify_ota_image
-from record_soak import (OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
+from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          ResponseBodyError, bounded_chunks, reports_all_outputs_off)
 
 
@@ -67,7 +67,8 @@ def equipment_digest(backup, revision, firmware_version):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def check_status(status, board_id, revision, expected_elf, *, expected_slot=None, require_accepted=False):
+def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
+                 expected_boot_session=None, require_accepted=False):
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if status.get("cube_id") != board_id:
@@ -93,6 +94,12 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         fingerprint = fingerprint.lower()
     if expected_elf is not None and fingerprint != expected_elf:
         raise ValueError("Firmware ELF SHA-256 does not match")
+    boot_session = status.get("boot_session_id")
+    if "boot_session_id" in status and (not isinstance(boot_session, str) or
+                                        not BOOT_SESSION_HEX.fullmatch(boot_session)):
+        raise ValueError("Invalid boot session ID")
+    if expected_boot_session is not None and expected_boot_session != boot_session:
+        raise ValueError("Boot session ID does not match")
     report = {
         "cube_id": board_id,
         "hardware_profile": FOUNDER_PROFILE,
@@ -103,11 +110,11 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         "paused": True,
         "all_outputs_off": True,
     }
-    if expected_slot is not None or require_accepted:
-        ota = status.get("firmware_ota")
-        if not isinstance(ota, dict) or ota.get("running_slot") not in OTA_SLOTS:
-            raise ValueError("Running OTA slot unavailable or invalid")
-        slot = ota["running_slot"]
+    if boot_session is not None:
+        report["boot_session_id"] = boot_session
+    ota = status.get("firmware_ota")
+    slot = ota.get("running_slot") if isinstance(ota, dict) else None
+    if slot in OTA_SLOTS:
         if expected_slot is not None and slot != expected_slot:
             raise ValueError(f"Running OTA slot does not match: expected {expected_slot}, got {slot}")
         boot = {"running_slot": slot}
@@ -118,6 +125,8 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
                 raise ValueError("SDK OTA boot state is not valid")
             boot.update(state=ota["state"], acceptance=ota["acceptance"])
         report["firmware_ota"] = boot
+    elif expected_slot is not None or require_accepted:
+        raise ValueError("Running OTA slot unavailable or invalid")
     return report
 
 
@@ -130,6 +139,7 @@ def main():
     expected_build.add_argument("--expect-elf-sha256", help="Expected running ELF fingerprint after OTA")
     expected_build.add_argument("--application", type=Path, help="Verify this image and match its ELF fingerprint after OTA")
     parser.add_argument("--expect-slot", choices=OTA_SLOTS, help="Expected running OTA slot")
+    parser.add_argument("--expect-boot-session", help="Expected running boot session ID from status")
     parser.add_argument("--require-accepted", action="store_true",
                         help="Require application acceptance and valid SDK boot state")
     equipment = parser.add_mutually_exclusive_group()
@@ -140,6 +150,8 @@ def main():
         parser.error("--board-id must be nonempty")
     if not 0 <= args.revision < 2**32:
         parser.error("--revision must be an unsigned 32-bit integer")
+    if args.expect_boot_session is not None and not BOOT_SESSION_HEX.fullmatch(args.expect_boot_session):
+        parser.error("--expect-boot-session must be 16 lowercase hexadecimal digits")
     expected_elf = args.expect_elf_sha256
     if expected_elf is not None:
         if not SHA256_HEX.fullmatch(expected_elf):
@@ -154,17 +166,22 @@ def main():
         application = verify_ota_image(args.application) if args.application else None
         if application:
             expected_elf = application["firmware_elf_sha256"]
-        status = get_status(args.origin)
-        report = check_status(status, args.board_id, args.revision, expected_elf,
-                              expected_slot=args.expect_slot, require_accepted=args.require_accepted)
-        if application:
-            report["application_sha256"] = application["application_sha256"]
+        def checkpoint():
+            return check_status(get_status(args.origin), args.board_id, args.revision, expected_elf,
+                                expected_slot=args.expect_slot, expected_boot_session=args.expect_boot_session,
+                                require_accepted=args.require_accepted)
+
+        report = checkpoint()
         if args.equipment or expected_equipment:
             backup = request_json(args.origin, EQUIPMENT_PATH, EQUIPMENT_BACKUP_MAX_BYTES)
             digest = equipment_digest(backup, args.revision, report["firmware_version"])
             if expected_equipment and digest != expected_equipment:
                 raise ValueError("Equipment configuration SHA-256 does not match")
+            if checkpoint() != report:
+                raise ValueError("Controller identity or boot session changed while reading the equipment export")
             report["equipment_sha256"] = digest
+        if application:
+            report["application_sha256"] = application["application_sha256"]
     except (ValueError, OSError, HTTPException) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

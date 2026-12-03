@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Pin Founder OTA boot sessions and compare the bench controller state on both sides of an equipment backup read.
 - Check complete equipment identities and timed event IDs, and use strict JSON validation for automation drafts.
 - Reject truncated or oversized decoded MQTT settings before saving or disconnecting the current session.
 - Validate standard JSON syntax and reject duplicate keys at Founder HTTP and MQTT command intake, using the same object reader as portable profile previews.

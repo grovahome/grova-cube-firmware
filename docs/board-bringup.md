@@ -341,8 +341,12 @@ The command performs a status GET and requires the exact board, Founder S3
 profile and build environment, OTA readiness, Pause and all seven outputs
 reporting zero. It returns a small JSON receipt or exits with an error.
 Add `--equipment` before the update to include `equipment_sha256` in the
-receipt. The command reads the equipment export, checks the export's revision
-against the status and hashes only the configuration payload.
+receipt. The command reads the equipment export between two status checks.
+It checks the export's revision and build, verifies that the controller
+remains paused with the same identity and hashes only the configuration
+payload. A reported `boot_session_id` and running OTA slot must match
+across both status reads. Add `--expect-boot-session BOOT_ID` to compare
+with a known ID within the same boot. An OTA restart establishes a new ID.
 
 Before sending the standalone application, verify the file offline:
 

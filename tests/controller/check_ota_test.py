@@ -58,7 +58,8 @@ class CheckOtaTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.image = Path(directory.name) / "firmware.bin"
 
-    def run_check(self, status, *options, http_status=200, expect_request=True, equipment=None):
+    def run_check(self, status, *options, http_status=200, expect_request=True, equipment=None,
+                  after_status=None, expect_followup=True):
         argv = ["check_ota.py", "http://controller.test:8080", "--board-id", BOARD,
                 "--revision", "0", *options]
         with (patch.object(sys, "argv", argv),
@@ -77,6 +78,13 @@ class CheckOtaTest(unittest.TestCase):
                 equipment_response.headers = {"Content-Length": str(equipment_response.getbuffer().nbytes)}
                 responses.append(equipment_response)
                 paths.append("/api/v1/configuration")
+                if expect_followup:
+                    last_status = status if after_status is None else after_status
+                    last_response = io.BytesIO(json.dumps(last_status).encode("utf-8"))
+                    last_response.status = 200
+                    last_response.headers = {"Content-Length": str(last_response.getbuffer().nbytes)}
+                    responses.append(last_response)
+                    paths.append("/api/v1/status")
             client.getresponse.side_effect = responses
             try:
                 result = check_ota.main()
@@ -219,7 +227,7 @@ class CheckOtaTest(unittest.TestCase):
 
         changed = {**after_backup, "configuration": {**configuration, "equipment": []}}
         result, stdout, stderr = self.run_check(
-            after_status, "--expect-equipment-sha256", digest, equipment=changed)
+            after_status, "--expect-equipment-sha256", digest, equipment=changed, expect_followup=False)
         self.assertEqual(result, 2)
         self.assertEqual(stdout, "")
         self.assertIn("Equipment configuration SHA-256 does not match", stderr)
@@ -239,10 +247,48 @@ class CheckOtaTest(unittest.TestCase):
         ):
             with self.subTest(error=error):
                 result, stdout, stderr = self.run_check(
-                    STATUS, "--equipment", equipment={**backup, **changed})
+                    STATUS, "--equipment", equipment={**backup, **changed}, expect_followup=False)
                 self.assertEqual(result, 2)
                 self.assertEqual(stdout, "")
                 self.assertIn(error, stderr)
+
+    def test_pins_ota_boot_session(self):
+        current = "1234567890abcdef"
+        status = {**STATUS, "boot_session_id": current}
+        result, stdout, stderr = self.run_check(status, "--expect-boot-session", current)
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["boot_session_id"], current)
+        for observed, message in (
+            (STATUS, "Boot session ID does not match"),
+            ({**status, "boot_session_id": "fedcba0987654321"}, "Boot session ID does not match"),
+            ({**status, "boot_session_id": None}, "Invalid boot session ID"),
+        ):
+            with self.subTest(observed=observed):
+                result, stdout, stderr = self.run_check(observed, "--expect-boot-session", current)
+                self.assertEqual((result, stdout), (2, ""))
+                self.assertIn(message, stderr)
+        result, stdout, stderr = self.run_check(status, "--expect-boot-session", "XYZ", expect_request=False)
+        self.assertEqual((result, stdout), (2, ""))
+        self.assertIn("16 lowercase hexadecimal digits", stderr)
+
+    def test_equipment_receipt_requires_same_paused_controller_on_both_sides(self):
+        status = {**STATUS, "boot_session_id": "1234567890abcdef",
+                  "firmware_ota": {"running_slot": "ota_1"}}
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        for changes, message in (
+            ({"boot_session_id": "fedcba0987654321"}, "boot session changed"),
+            ({"firmware_ota": {"running_slot": "ota_0"}}, "boot session changed"),
+            ({"firmware_elf_sha256": "b2" * 32}, "boot session changed"),
+            ({"equipment_revision": 1}, "Equipment revision does not match"),
+            ({"rest_mode": {"enabled": False}}, "Pause"),
+        ):
+            with self.subTest(changes=changes):
+                result, stdout, stderr = self.run_check(
+                    status, "--equipment", equipment=backup, after_status={**status, **changes})
+                self.assertEqual((result, stdout), (2, ""))
+                self.assertIn(message, stderr)
 
     def test_matches_slot_and_explicit_accepted_boot(self):
         ota = {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted",
