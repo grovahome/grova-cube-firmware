@@ -44,6 +44,34 @@ class ProfileFormatTest(unittest.TestCase):
         self.profile["automation"]["exhaust_fan"].update(pulse_ms=500, cooldown_s=60)
         self.validate()
 
+    def test_profile_identifiers_reject_trailing_newlines(self):
+        for field in ("id", "version"):
+            with self.subTest(field=field):
+                candidate = copy.deepcopy(self.profile)
+                candidate[field] += "\n"
+                with self.assertRaises(ValidationError):
+                    validate_profile(candidate, self.validator)
+        for field in ("sensor_roles", "device_roles", "automation"):
+            with self.subTest(field=field):
+                candidate = copy.deepcopy(self.profile)
+                entries = candidate[field]
+                name = next(iter(entries))
+                entries[name + "\n"] = entries.pop(name)
+                with self.assertRaises(ValidationError):
+                    validate_profile(candidate, self.validator)
+
+    def test_integer_fields_accept_integral_numbers_only(self):
+        fan = self.profile["automation"]["exhaust_fan"]
+        self.profile["schema_version"] = 1.0
+        fan["fallback_percent"] = 10.0
+        fan["rules"][0]["delay_s"] = 2.0
+        self.validate()
+        for invalid in (2.5, False, "2"):
+            with self.subTest(delay=invalid):
+                fan["rules"][0]["delay_s"] = invalid
+                with self.assertRaises(ValidationError):
+                    self.validate()
+
     def test_reject_oversized_duplicate_and_non_finite_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             sample = Path(tmp) / "profile.json"

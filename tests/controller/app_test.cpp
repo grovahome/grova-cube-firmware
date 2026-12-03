@@ -3591,6 +3591,34 @@ int main(int argc, char** argv) {
       numberProfile.replace(targetNumber, 2, valid);
       checkEncodedProfile(numberProfile, 200);
     }
+    std::string decimalIntegers = encodedProfile.c_str();
+    for (const auto& [token, replacement] : std::initializer_list<std::pair<std::string, const char*>>{
+             {"\"schema_version\":1", "\"schema_version\":1e0"},
+             {"\"fallback_percent\":0", "\"fallback_percent\":1e1"},
+             {"\"delay_s\":0", "\"delay_s\":2.0"},
+             {"\"pulse_ms\":1", "\"pulse_ms\":1.0"},
+             {"\"cooldown_s\":60", "\"cooldown_s\":6e1"}}) {
+      const auto index = decimalIntegers.find(token);
+      assert(index != std::string::npos);
+      decimalIntegers.replace(index, token.size(), replacement);
+    }
+    checkEncodedProfile(decimalIntegers, 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    const auto translatedFan = simulated["configuration"]["fan_ports"][0]["automation"];
+    assert(translatedFan["fallback_percent"].is<unsigned>() && translatedFan["fallback_percent"] == 10);
+    assert(translatedFan["rules"][0]["delay_s"].is<unsigned>() && translatedFan["rules"][0]["delay_s"] == 2);
+    for (const auto& [token, replacement] : std::initializer_list<std::pair<std::string, const char*>>{
+             {"\"schema_version\":1e0", "\"schema_version\":1.1"},
+             {"\"fallback_percent\":1e1", "\"fallback_percent\":10.5"},
+             {"\"delay_s\":2.0", "\"delay_s\":true"},
+             {"\"pulse_ms\":1.0", "\"pulse_ms\":1.5"},
+             {"\"cooldown_s\":6e1", "\"cooldown_s\":60.25"}}) {
+      auto invalid = decimalIntegers;
+      const auto index = invalid.find(token);
+      assert(index != std::string::npos);
+      invalid.replace(index, token.size(), replacement);
+      checkEncodedProfile(invalid, 400);
+    }
     portable["description"] = "Keep \"fan's notes: one\" in the path C:\\profiles.";
     checkProfilePreviews(200);
     portable["description"] = "Test ventilation rule.";

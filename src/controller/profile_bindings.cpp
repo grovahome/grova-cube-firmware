@@ -276,10 +276,16 @@ bool numberInRange(JsonVariantConst value, double minimum, double maximum) {
   return number >= minimum && number <= maximum;
 }
 
+bool integerInRange(JsonVariantConst value, unsigned minimum, unsigned maximum) {
+  if (!numberInRange(value, minimum, maximum)) return false;
+  const double number = value.as<double>();
+  return number == static_cast<unsigned>(number);
+}
+
 bool validPortableOptions(JsonObjectConst automation, JsonVariantConst capability) {
   const auto fallback = automation["fallback_percent"];
   const auto policy = automation["demand_policy"];
-  if (!fallback.is<unsigned>() || fallback.as<unsigned>() > 100 ||
+  if (!integerInRange(fallback, 0, 100) ||
       (!policy.isUnbound() && policy != "highest" && policy != "lowest" && policy != "priority")) {
     return false;
   }
@@ -287,12 +293,11 @@ bool validPortableOptions(JsonObjectConst automation, JsonVariantConst capabilit
   const auto pulse = automation["pulse_ms"];
   const auto cooldown = automation["cooldown_s"];
   if (capability == "timed_pulse") {
-    return fallback.as<unsigned>() == 0 &&
-           pulse.is<unsigned>() && pulse.as<unsigned>() >= 1 && pulse.as<unsigned>() <= 10000 &&
-           cooldown.is<unsigned>() && cooldown.as<unsigned>() >= 60 && cooldown.as<unsigned>() <= 86400;
+    return fallback.as<double>() == 0 &&
+           integerInRange(pulse, 1, 10000) && integerInRange(cooldown, 60, 86400);
   }
   return pulse.isUnbound() && cooldown.isUnbound() &&
-         (capability == "variable" || fallback.as<unsigned>() == 0 || fallback.as<unsigned>() == 100);
+         (capability == "variable" || fallback.as<double>() == 0 || fallback.as<double>() == 100);
 }
 
 const char* portableAutomationError(JsonObjectConst profile) {
@@ -315,7 +320,7 @@ const char* portableAutomationError(JsonObjectConst profile) {
           !numberInRange(rule["target"], -1000000, 1000000) ||
           !numberInRange(rule["band"], 0.000001, 1000000) ||
           !numberInRange(rule["hysteresis"], 0, rule["band"].as<double>()) ||
-          !delay.is<unsigned>() || delay.as<unsigned>() > 300) {
+          !integerInRange(delay, 0, 300)) {
         return "Invalid portable sensor rule";
       }
       if (sensors[rule["sensor_role"]].isNull()) return "A rule references an unknown sensor role";
@@ -357,7 +362,7 @@ bool appendCandidates(JsonArray target, JsonArrayConst devices, const char* quan
 }
 int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String& output) {
   if (profile["format"] != "grova-application-profile" ||
-      !profile["schema_version"].is<unsigned>() || profile["schema_version"].as<unsigned>() != 1 ||
+      !integerInRange(profile["schema_version"], 1, 1) ||
       !profile["sensor_roles"].is<JsonObjectConst>() || !profile["device_roles"].is<JsonObjectConst>()) {
     return failure(output, 400, "Invalid portable profile role declarations");
   }
@@ -558,6 +563,13 @@ int previewImport(const String& body, String& output) {
     JsonDocument translated;
     auto config = translated.to<JsonObject>();
     config.set(automation);
+    // Portable integers may use a decimal point or exponent. Store the
+    // validated values in the local equipment format as integer tokens.
+    config["fallback_percent"] = static_cast<unsigned>(automation["fallback_percent"].as<double>());
+    if (!automation["pulse_ms"].isUnbound()) {
+      config["pulse_ms"] = static_cast<unsigned>(automation["pulse_ms"].as<double>());
+      config["cooldown_s"] = static_cast<unsigned>(automation["cooldown_s"].as<double>());
+    }
     auto rules = config["rules"].as<JsonArray>();
     for (JsonObject rule : rules) {
       const auto sensor = rule["sensor_role"].as<JsonString>();
@@ -566,6 +578,7 @@ int previewImport(const String& body, String& output) {
       }
       rule["source"] = sensors[sensor];
       rule["signal"] = sensorRoles[sensor]["quantity"];
+      rule["delay_s"] = static_cast<unsigned>(rule["delay_s"].as<double>());
       rule.remove("sensor_role");
     }
     if (translated.overflowed()) return failure(output, 503, "Translated rule unavailable");

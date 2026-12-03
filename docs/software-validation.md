@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder portable profile integer compatibility
+
+`founder-dev.20261203.164` accepts numerically integral profile
+schema versions, fallback percentages, pulse durations, cooldowns
+and rule delays expressed using decimal points or exponents.
+The preview translates them to integer fields before validating
+the local equipment draft. Fractional values, booleans and values
+outside the existing limits are rejected. The exchange schema also
+rejects line breaks after profile IDs, versions and role names.
+
+The Founder controller host suite, the provided portable profile and
+eight Python contract tests passed. The Founder build and standalone
+image verification passed. The embedded ELF SHA-256 matched
+`31296495164e560fd4dab5642d229e3c3373facdaf4277676464ad803d7ba01e`.
+Board 1 continued on `.162` and board 2 continued its soak on `.156`.
+
 ## Founder digital cutoff diagnostics in System
 
 `founder-dev.20261203.163` displays the number of timed digital

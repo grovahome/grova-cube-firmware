@@ -13,7 +13,7 @@
     },
     "id": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9-]{0,47}$"
+      "pattern": "^[a-z][a-z0-9-]{0,47}(?![\\s\\S])"
     },
     "name": {
       "type": "string",
@@ -107,12 +107,12 @@
   "$defs": {
     "version": {
       "type": "string",
-      "pattern": "^[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z.-]+)?$",
+      "pattern": "^[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z.-]+)?(?![\\s\\S])",
       "maxLength": 40
     },
     "role": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+      "pattern": "^[a-z][a-z0-9_]{0,31}(?![\\s\\S])"
     },
     "sensor": {
       "type": "object",

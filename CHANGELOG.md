@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Match portable profile integer parsing to the schema and reject trailing line breaks in identifiers.
 - Include digital timer cutoff counts and firmware lag in Founder System diagnostics.
 - Show which prerequisite holds a pending automatic restart in Founder System diagnostics.
 - Show Founder MQTT broker lookup timing and transport failure counts in System and the diagnostics download.
