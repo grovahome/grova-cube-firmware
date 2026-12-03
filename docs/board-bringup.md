@@ -26,7 +26,7 @@ See [software validation](software-validation.md) for the installed checkpoint a
 
 ## Founder performance acceptance records
 
-The software checkpoint on 3 December 2026 is `founder-dev.20261203.146`.
+The software checkpoint on 3 December 2026 is `founder-dev.20261203.156`.
 The recorded hardware checkpoints above remain the bench baseline.
 For each physical result, record the board ID and fitted assembly, running
 version, ELF fingerprint and OTA slot, equipment revision, supply and load
@@ -82,6 +82,15 @@ and `--expect-equipment-revision` to pin the recorded firmware and
 configuration to the preflight check. A one-slot minimum on the .92 board stopped
 before any workload request with zero configured slots and three valid
 sensors. See the [recorder checks](software-validation.md#founder-populated-bench-qualification).
+For a 24-hour soak, apply `--min-recorded-duration-s 86400` to the offline
+report in addition to the selected memory, cadence and response checks.
+
+For comparison with the full software capacity fixture, use
+`--min-configured-equipment 7 --min-automatic-rules 42` on the qualified
+bench and set the sensor minimum to the verified fitted assembly.
+Record enough workload rotations for the status, history and snapshot
+counters to report response deltas. Record the chosen memory floors
+with the run before using the report as acceptance evidence.
 
 The .92 board also completed a 100.08-second read-only reference run
 with 21 status samples, ten history reads and seven snapshot reads.

@@ -17,6 +17,7 @@
 namespace founderDevices {
 enum Type { SHT, AHT, BOSCH, VEML, SCD, LTR };
 enum class AhtPhase : uint8_t { Idle, Reset, Calibration, Measurement };
+enum class VemlPhase : uint8_t { Idle, PowerSave, Enable, Verify };
 struct Candidate {
   Type type;
   uint8_t address;
@@ -33,6 +34,7 @@ struct Device {
   bool shtPending = false;
   uint32_t shtStarted = 0;
   AhtPhase ahtPhase = AhtPhase::Idle;
+  VemlPhase vemlPhase = VemlPhase::Idle;
   uint32_t ahtStarted = 0;
   float temperature = NAN, humidity = NAN, extra = NAN;
   grovaClimate::AirValues climate;
@@ -139,6 +141,7 @@ static void release(Device& d) {
   d.ready = false;
   d.shtPending = false;
   d.ahtPhase = AhtPhase::Idle;
+  d.vemlPhase = VemlPhase::Idle;
 }
 
 static void markReady(Device& d) {
@@ -151,6 +154,34 @@ static void markReady(Device& d) {
     d.valid = false;
     d.temperature = d.humidity = d.extra = NAN;
   }
+}
+
+static bool serviceVeml(Device& d) {
+  switch (d.vemlPhase) {
+    case VemlPhase::Idle:
+      if (!writeVeml(d, VemlConfig, VemlGainEighth100ms | 1U)) return false;
+      d.vemlPhase = VemlPhase::PowerSave;
+      return true;
+    case VemlPhase::PowerSave:
+      if (!writeVeml(d, VemlPowerSave, 0)) return false;
+      d.vemlPhase = VemlPhase::Enable;
+      return true;
+    case VemlPhase::Enable:
+      if (!writeVeml(d, VemlConfig, VemlGainEighth100ms)) return false;
+      d.vemlStarted = millis();
+      d.vemlPhase = VemlPhase::Verify;
+      return true;
+    case VemlPhase::Verify: {
+      // Verify the gain, integration time and shutdown bit before trusting lux.
+      constexpr uint16_t ConfigMask = 0x1BC1;
+      uint16_t config = 0;
+      if (!readVeml(d, VemlConfig, config) || (config & ConfigMask) != VemlGainEighth100ms) return false;
+      d.vemlPhase = VemlPhase::Idle;
+      markReady(d);
+      return true;
+    }
+  }
+  return false;
 }
 
 static bool init(Device& d) {
@@ -176,17 +207,8 @@ static bool init(Device& d) {
       ok = d.bmp && d.bmp->begin(d.address);
       break;
     }
-    case VEML: {
-      // Verify the gain, integration time and shutdown bit before trusting lux.
-      constexpr uint16_t ConfigMask = 0x1BC1;
-      uint16_t config = 0;
-      ok = writeVeml(d, VemlConfig, VemlGainEighth100ms | 1U) &&
-           writeVeml(d, VemlPowerSave, 0) &&
-           writeVeml(d, VemlConfig, VemlGainEighth100ms) &&
-           readVeml(d, VemlConfig, config) && (config & ConfigMask) == VemlGainEighth100ms;
-      if (ok) d.vemlStarted = millis();
-      break;
-    }
+    case VEML:
+      return false;  // Initialized cooperatively by serviceVeml().
     case SCD:
       if (!d.scd) {
         d.scd = new (std::nothrow) SensirionI2cScd4x();
@@ -323,8 +345,6 @@ static bool sample(Device& d) {
       ok = isfinite(t) && isfinite(x) && x > 0;
       break;
     case VEML: {
-      // Allow two integration cycles before publishing the first reading.
-      if (uint32_t(millis() - d.vemlStarted) < 200) return d.valid;
       uint16_t raw = 0;
       ok = readVeml(d, VemlAls, raw);
       if (ok) x = raw * VemlLuxPerCount;
@@ -375,6 +395,7 @@ static uint32_t sampleAgeMs(const Device& d) {
 static bool samplingDue(const Device& d) {
   if (!d.ready) return false;
   if (d.type == SCD) return uint32_t(millis()) - d.scdPolledAt >= 1000;
+  if (d.type == VEML && uint32_t(millis()) - d.vemlStarted < 200) return false;
   return sampleAgeMs(d) >= 2000;
 }
 static bool usable(const Device& d) {
@@ -481,7 +502,8 @@ void loop() {
   }
   Device& d = devices[cursor++ % 72];
   if (d.lane >= 0 && (!founderBus::hasMux() || !rootInventoryKnown || root[d.address])) {
-    if (d.ready || d.valid || d.scd || d.bme || d.shtPending || d.ahtPhase != AhtPhase::Idle) {
+    if (d.ready || d.valid || d.scd || d.bme || d.shtPending || d.ahtPhase != AhtPhase::Idle ||
+        d.vemlPhase != VemlPhase::Idle) {
       release(d);
     }
     d.present = false;
@@ -492,9 +514,10 @@ void loop() {
   const bool sampleDue = samplingDue(d);
   const bool shtReadDue = d.shtPending && millis() - d.shtStarted >= 10;
   const bool bmeDue = d.bme && d.bme->pollDue(millis());
+  const bool vemlDue = d.type == VEML && (d.vemlPhase != VemlPhase::Idle || (!d.ready && probeDue));
   const bool ahtDue = d.type == AHT &&
       (ahtPollDue(d) || (d.ahtPhase == AhtPhase::Idle && (sampleDue || (!d.ready && probeDue))));
-  if (probeDue || (d.type != AHT && sampleDue) || shtReadDue || ahtDue || bmeDue) {
+  if (probeDue || (d.type != AHT && sampleDue) || shtReadDue || ahtDue || bmeDue || vemlDue) {
     founderBus::Scope bus(d.lane);
     if (probeDue) {
       d.probed = true;
@@ -502,12 +525,16 @@ void loop() {
       d.present = bool(bus) && founderBus::probe(d.address);
     }
     if (!bus || !d.present) {
-      if (d.ready || d.valid || d.scd || d.bme || d.shtPending || d.ahtPhase != AhtPhase::Idle) {
+      if (d.ready || d.valid || d.scd || d.bme || d.shtPending || d.ahtPhase != AhtPhase::Idle ||
+          d.vemlPhase != VemlPhase::Idle) {
         release(d);
       }
       d.present = false;
     } else if (d.type == AHT) {
       if (ahtDue && !serviceAht(d)) release(d);
+    } else if (d.type == VEML) {
+      if (vemlDue && !serviceVeml(d)) release(d);
+      if (sampleDue) sample(d);
     } else if (bmeDue) {
       const auto progress = d.bme->poll();
       if (progress == Bme280Sensor::Progress::Ready) markReady(d);

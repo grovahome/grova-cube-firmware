@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder VEML7700 pacing and soak duration
+
+The VEML7700 driver issues each configuration write and readback in a
+separate pass. The host fixture measures at most one register operation
+per pass, rejects mismatched readback and verifies that lux acquisition
+starts after the 200 ms integration interval. Other channels continue
+sampling during initialization. Physical startup timing remains open.
+
+Offline reports preserve the recording's UTC start and completion times.
+`--min-recorded-duration-s` checks the completed duration independently
+of the original recording request. All 41 recorder tests passed. The
+.92 reference log reports 100.08 seconds and fails a 24-hour duration
+requirement.
+
+Both host suites, ten browser suites, all three PlatformIO targets,
+the embedded JavaScript, route, OTA and portable profile checks, and
+first-flash package verification passed for `founder-dev.20261203.156`.
+
 ## Founder SCD41 polling and bench rule qualification
 
 The host sensor fixture verifies the one-second SCD41 readiness poll
@@ -2463,6 +2481,10 @@ The check fails when the firmware's observed HTTP 503 count increases.
 Use `--max-loop-us` to cap the controller's reported peak since boot.
 Every status sample must include a peak. Work before the recording can
 contribute to this counter.
+
+Use `--min-recorded-duration-s 86400` to require a completed 24-hour
+soak. The report retains UTC start and completion times alongside the
+monotonic recorded duration.
 
 ### Short history workload
 

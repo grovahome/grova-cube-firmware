@@ -285,6 +285,10 @@ with data still pending keeps the existing sample timestamp. A failed
 read returns through stop and periodic restart before acquisition
 resumes. [SCD4x periodic command reference](https://sensirion.com/media/documents/E0F04247/631EF271/CD_DS_SCD40_SCD41_Datasheet_D1.pdf#page=9)
 
+VEML7700 writes shutdown, power-save and active configuration on
+separate passes, then verifies the configuration on a fourth pass.
+The first illuminance read waits for two integration cycles.
+
 Same-address devices on different mux ports are separate instances. A root-bus
 device with the same address as a downstream device cannot be isolated by this
 hardware; downstream candidates at that address are excluded while root is present.

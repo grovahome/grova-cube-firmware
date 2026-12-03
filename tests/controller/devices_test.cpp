@@ -22,6 +22,7 @@ static void advance(unsigned ms) {
     const auto commands = Wire.shtCommands;
     const auto reads = Wire.shtReads;
     const auto vemlStart = Wire.vemlStartedAt;
+    const auto vemlOperations = Wire.vemlRegisterOperations;
     const auto ahtCommands = Wire.ahtResets + Wire.ahtMeasurements;
     const auto ahtReads = Wire.ahtReads;
     founderDevices::loop();
@@ -29,6 +30,7 @@ static void advance(unsigned ms) {
       assert(nowMs == before && Wire.shtReads == reads && Wire.mask == 0);
     }
     if (Wire.vemlStartedAt != vemlStart) assert(nowMs == before && Wire.mask == 0);
+    assert(Wire.vemlRegisterOperations - vemlOperations <= 1);
     if (Wire.ahtResets + Wire.ahtMeasurements != ahtCommands) {
       assert(Wire.ahtReads == ahtReads && Wire.mask == 0);
     }
@@ -280,4 +282,5 @@ int main() {
   std::cout << "Founder AHT20 reset, calibration, conversion, busy timeout and short-read recovery passed\n";
   std::cout << "Founder BME280 busy timeout, calibration short-read recovery and warm-up passed\n";
   std::cout << "Founder SCD41 data-ready pacing and stop/restart on a failed poll passed\n";
+  std::cout << "Founder VEML7700 register pacing, configuration readback and integration wait passed\n";
 }

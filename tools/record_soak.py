@@ -372,6 +372,8 @@ def summarize_rows(start, rows):
         "requested_duration_s": start["duration_s"],
         "interval_s": start["interval_s"],
         "recorded_duration_s": last.get("elapsed_s", 0),
+        "started_at_utc": start.get("at"),
+        "finished_at_utc": last.get("at") if last["type"] == "finished" else None,
         "complete": complete,
         "status_checks_passed": complete and counts["sample"] > 0 and
         not (errors or unhealthy_samples or discontinuities),
@@ -538,6 +540,8 @@ def main():
                         help="Require observed HTTP counters with zero new 503s on every selected route")
     parser.add_argument("--max-loop-us", type=int, metavar="MICROSECONDS",
                         help="Require the controller's since-boot loop peak to stay within this limit")
+    parser.add_argument("--min-recorded-duration-s", type=int, metavar="SECONDS",
+                        help="Require the completed recording to span this duration")
     for name in MEMORY_FLOORS:
         parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
                             help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
@@ -559,6 +563,9 @@ def main():
     loop_limit = args.max_loop_us
     if loop_limit is not None and (not args.report or not 0 <= loop_limit < UINT32_MAX):
         parser.error("Loop latency requires --report and an unsigned microsecond limit below saturation")
+    duration_floor = args.min_recorded_duration_s
+    if duration_floor is not None and (not args.report or duration_floor <= 0):
+        parser.error("Recorded duration requires --report and a positive minimum in seconds")
     if args.report:
         if (args.origin or args.version or args.output or args.history_route or args.history_series or
                 args.snapshot_route or args.cube_id is not None or args.min_configured_equipment is not None or
@@ -598,13 +605,20 @@ def main():
                 "measured_us": measured, "required_max_us": loop_limit, "samples_with_value": observed,
                 "passed": observed == report["samples"] and measured is not None and measured <= loop_limit,
             }
+        if duration_floor is not None:
+            recorded = report["recorded_duration_s"]
+            report["recorded_duration_check"] = {
+                "recorded_s": recorded, "required_min_s": duration_floor,
+                "passed": report["complete"] and recorded >= duration_floor,
+            }
         if (floors or cutoff_limit is not None or gap_limit is not None or
-                args.require_no_http_unavailable or loop_limit is not None):
+                args.require_no_http_unavailable or loop_limit is not None or duration_floor is not None):
             result = int(not report.get("memory_floors_passed", True) or
                          not report.get("cutoff_lag_check", {}).get("passed", True) or
                          not report.get("sample_gap_check", {}).get("passed", True) or
                          not report.get("http_unavailable_checks_passed", True) or
                          not report.get("loop_peak_check", {}).get("passed", True) or
+                         not report.get("recorded_duration_check", {}).get("passed", True) or
                          not report["status_checks_passed"] or not report["workload_checks_passed"])
         print(json.dumps(report, indent=2))
         return result

@@ -31,6 +31,7 @@ struct FakeWire {
   std::array<bool, 8> shtResponsePending{};
   unsigned long vemlStartedAt = 0, vemlFirstReadAt = 0;
   unsigned shtReadsAtVemlStart = 0, shtReadsAtVemlFirstRead = 0;
+  unsigned vemlRegisterOperations = 0;
   unsigned scdStops = 0, scdStarts = 0, shtReadsAtScdStop = 0;
   unsigned scdPolls = 0, scdPollFailures = 0;
   bool scdDataReady = true, scdFailPoll = false;
@@ -121,6 +122,7 @@ struct FakeWire {
     }
     if (address == 0x10) {
       if (!veml || mask != 1) return 2;
+      if (tx.size() == 3) ++vemlRegisterOperations;
       if (tx.size() == 3 && tx[0] == 0 && tx[1] == 0 && tx[2] == 0x10) {
         vemlStartedAt = millis();
         shtReadsAtVemlStart = shtReads;
@@ -193,6 +195,7 @@ struct FakeWire {
     }
     if (a == 0x10) {
       if (!veml || mask != 1 || count != 2 || tx.size() != 1 || !vemlStartedAt) return 0;
+      ++vemlRegisterOperations;
       if (tx[0] == 0x00) {
         rx = {uint8_t(wrongVemlConfig ? 1 : 0), 0x10};
         cursor = 0;

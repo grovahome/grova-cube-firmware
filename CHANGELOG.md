@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Split Founder VEML7700 configuration writes and verification across sensor passes.
+
+- Require a minimum completed duration in paused Founder bench reports.
+
 - Pace Founder SCD41 readiness polls and restart acquisition after read failures.
 
 - Qualify automatic rule population in paused Founder bench recordings.

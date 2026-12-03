@@ -282,6 +282,24 @@ class RecordSoakTest(unittest.TestCase):
                         "measured_s": measured, "required_max_s": float(limit), "passed": expected == 0,
                     })
 
+    def test_report_checks_completed_duration_against_an_independent_floor(self):
+        statuses = [{**PAUSED_STATUS, "uptime_s": uptime} for uptime in (100, 101)]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "short-reference.jsonl"
+            self.record_statuses(path, statuses)
+            for duration, result in ((1, 0), (86400, 1)):
+                with self.subTest(duration=duration):
+                    args = ["record_soak.py", "--report", str(path), "--min-recorded-duration-s", str(duration)]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), result)
+                    report = json.loads(stdout.getvalue())
+                    self.assertTrue(report["status_checks_passed"])
+                    self.assertEqual(report["recorded_duration_check"], {
+                        "recorded_s": 1, "required_min_s": duration, "passed": result == 0,
+                    })
+                    self.assertTrue(report["started_at_utc"].endswith("+00:00"))
+                    self.assertTrue(report["finished_at_utc"].endswith("+00:00"))
+
     def test_report_requires_observed_http_responses_without_new_unavailable_counts(self):
         def timing(responses, unavailable=0):
             return {"last_status": 200, **dict.fromkeys(record_soak.HTTP_TIMING_FIELDS, 10),
