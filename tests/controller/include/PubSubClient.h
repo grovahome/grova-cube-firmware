@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <IPAddress.h>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,9 @@ inline bool connectSucceeds = true;
 inline bool subscribeSucceeds = true;
 inline bool publishSucceeds = true;
 inline unsigned transportStops = 0;
+inline unsigned connectCalls = 0;
+inline uint32_t serverAddress = 0;
+inline uint16_t serverPort = 0;
 inline void (*onConnect)() = nullptr;
 inline void (*onService)() = nullptr;
 inline void (*onPublish)(const char*) = nullptr;
@@ -46,7 +50,10 @@ class WiFiClient {
 class PubSubClient {
  public:
   explicit PubSubClient(WiFiClient&) {}
-  void setServer(const char*, uint16_t) {}
+  void setServer(IPAddress address, uint16_t port) {
+    testMqtt::serverAddress = uint32_t(address);
+    testMqtt::serverPort = port;
+  }
   bool setBufferSize(uint16_t size) {
     if (testMqtt::denyBufferGrowth && size > testMqtt::bufferBytes) return false;
     testMqtt::bufferBytes = size;
@@ -57,6 +64,7 @@ class PubSubClient {
   void setCallback(void (*callback)(char*, byte*, unsigned)) { testMqtt::onMessage = callback; }
   bool connected() const { return testMqtt::connected; }
   bool connect(const char*, const char*, const char*, const char*, uint8_t, bool, const char*) {
+    ++testMqtt::connectCalls;
     if (testMqtt::onConnect) testMqtt::onConnect();
     return testMqtt::connected = testMqtt::connectSucceeds;
   }

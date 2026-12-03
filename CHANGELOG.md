@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Resolve the Founder MQTT broker in the lwIP thread and report lookup timing separately from connection timing.
 - Wait a full retry interval after a failed Founder MQTT connection attempt.
 - Verify equipment, rules and valid sensor counts in Founder bench reports. Check status coverage at both ends of a completed recording.
 - Keep the Founder read-only workload rotation on the status sampling cadence.

@@ -767,11 +767,20 @@ The System view distinguishes this failure from configured but disconnected
 MQTT and from MQTT with no broker configured.
 After the first MQTT connection attempt, status includes
 `mqtt.last_connect_ms` and `mqtt.max_connect_ms`. They measure completed
-calls to the MQTT library's connect method, including hostname lookup,
-TCP setup and broker handshake as applicable. Failed attempts count.
+calls to the MQTT library's connect method. Since `.158` it receives
+an IPv4 address, so these fields cover TCP setup and the broker
+handshake. Earlier builds also include synchronous hostname lookup.
+Failed attempts count.
 The maximum covers attempts since boot.
 The System view displays both durations in milliseconds. Downloaded
 diagnostics preserve the two numbers in `mqtt_connect` when available.
+For a configured broker, `mqtt.broker_lookup_pending` indicates an active
+IPv4 resolution and `mqtt.broker_lookup_failures` counts resolver queue
+or lookup failures since boot. After a result is used by the loop,
+`mqtt.last_broker_lookup_ms` and `mqtt.max_broker_lookup_ms` measure
+the time from submitting the lookup to collecting the result, including
+completed failures. The bench recorder tracks the lookup peak, the
+number of samples reporting a pending lookup and the failure count delta.
 After the first call to service a connected session, `mqtt.last_service_us`
 and `mqtt.max_service_us` report elapsed microseconds inside the MQTT
 library's loop, including synchronous command callbacks. The maximum covers

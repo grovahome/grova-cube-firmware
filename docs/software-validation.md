@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder MQTT lookup outside the control loop
+
+`founder-dev.20261203.158` submits one broker address lookup to lwIP
+and continues the control loop while the result is pending. The host
+fixture exercises queue submission failure, a failed 31-second lookup
+across clock wrap, a broker configuration change while a lookup is
+queued, a WLAN loss during lookup and continuation using the resolved
+IPv4 address and configured port. No connection is made from an
+obsolete result. A failed lookup waits 30 seconds after completion
+before another request.
+
+The complete controller host suite, 44 bench recorder tests and five
+HTTP route tests passed. The Founder application build and standalone
+image verification passed. Its embedded ELF SHA-256 matched the ELF
+`7f5c1b4369b7785bf9f202da42597aa207d794d9a0ba518711dd54e48d40200c`.
+The boards remain on `.156`. Hardware address resolution, TCP and
+MQTT service stalls and the electrical cutoff trace remain open.
+
 ## Founder MQTT retry after a slow failure
 
 On `founder-dev.20261203.157`, a failed MQTT connection starts the

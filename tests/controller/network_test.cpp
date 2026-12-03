@@ -1,6 +1,7 @@
 #include <Preferences.h>
 #include <PubSubClient.h>
 #include <esp_timer.h>
+#include <lwip/tcpip.h>
 #include <cassert>
 #include <iostream>
 
@@ -42,6 +43,80 @@ bool telemetry(String& output) {
 }
 }
 
+static JsonDocument networkStatus() {
+  JsonDocument mqtt;
+  founderNetwork::appendConfig(mqtt.to<JsonObject>());
+  return mqtt;
+}
+
+static void testBrokerLookup(JsonDocument& config) {
+  uptime = UINT32_MAX - 1000;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  testDns::deferPost = testDns::deferLookup = true;
+  founderNetwork::loop();
+  assert(testDns::pending && testDns::queries == 0 && testMqtt::connectCalls == 0);
+  assert(testMqtt::bufferBytes == MQTT_MAX_PACKET_SIZE);
+  assert(networkStatus()["broker_lookup_pending"] == true);
+  testDns::runQueued();
+  assert(testDns::host == "broker" && testDns::queries == 1);
+  uptime += 31000;
+  founderNetwork::loop();
+  assert(testMqtt::connectCalls == 0 && testDns::queries == 1 && !testDns::pending);
+  testDns::answer(nullptr);
+  founderNetwork::loop();
+  assert(networkStatus()["broker_lookup_pending"] == false);
+  assert(networkStatus()["last_broker_lookup_ms"] == 31000);
+  assert(networkStatus()["broker_lookup_failures"] == 1);
+  assert(networkStatus()["last_connect_ms"].isUnbound());
+  uptime += 29999;
+  founderNetwork::loop();
+  assert(!testDns::pending);
+  ++uptime;
+  founderNetwork::loop();
+  assert(testDns::pending);
+
+  config["host"] = "new-broker";
+  config["port"] = 2883;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  testDns::runQueued();
+  assert(testDns::host == "broker");
+  testDns::answer(&testDns::resolved);
+  founderNetwork::loop();
+  assert(testMqtt::connectCalls == 0);
+  founderNetwork::loop();
+  assert(testDns::pending);
+  testDns::runQueued();
+  assert(testDns::host == "new-broker");
+
+  wifiConnected = false;
+  founderNetwork::loop();
+  assert(networkStatus()["broker_lookup_pending"] == false);
+  testDns::answer(&testDns::resolved);
+  wifiConnected = true;
+  founderNetwork::loop();
+  assert(testMqtt::connectCalls == 0);
+  uptime += 30000;
+  testDns::rejectPost = true;
+  founderNetwork::loop();
+  assert(!testDns::pending && testMqtt::connectCalls == 0);
+  assert(networkStatus()["broker_lookup_failures"] == 2);
+  testDns::rejectPost = false;
+  uptime += 30000;
+  founderNetwork::loop();
+  assert(testDns::pending);
+  testDns::runQueued();
+
+  const ip_addr_t newAddress{0x0301a8c0};
+  testDns::answer(&newAddress);
+  testMqtt::onConnect = [] { uptime += 20; };
+  founderNetwork::loop();
+  assert(founderNetwork::connected() && testMqtt::connectCalls == 1);
+  assert(testMqtt::serverAddress == newAddress.address && testMqtt::serverPort == 2883);
+  assert(networkStatus()["last_broker_lookup_ms"] == 0 && networkStatus()["max_broker_lookup_ms"] == 31000);
+  assert(networkStatus()["last_connect_ms"] == 20);
+  std::cout << "Founder MQTT asynchronous broker lookup, stale result rejection and retry passed\n";
+}
+
 int main(int argc, char** argv) {
   const std::string scenario = argc > 1 ? argv[1] : "";
   if (scenario == "corrupt") {
@@ -50,13 +125,9 @@ int main(int argc, char** argv) {
     testNvs::failBegin = "founder-mqtt";
   }
   founderNetwork::begin();
-  const auto status = [] {
-    JsonDocument mqtt;
-    founderNetwork::appendConfig(mqtt.to<JsonObject>());
-    return mqtt;
-  };
+  const auto status = networkStatus;
   assert(status()["settings_ok"].is<bool>());
-  assert(status()["settings_ok"].as<bool>() == scenario.empty());
+  assert(status()["settings_ok"].as<bool>() == (scenario != "corrupt" && scenario != "unavailable"));
   assert(status()["configured"] == false);
   assert(status()["last_connect_ms"].isUnbound() && status()["max_connect_ms"].isUnbound());
   assert(status()["last_service_us"].isUnbound() && status()["max_service_us"].isUnbound());
@@ -71,6 +142,10 @@ int main(int argc, char** argv) {
   config["port"] = 1883;
   config["user"] = "";
   config["password"] = "";
+  if (scenario == "dns") {
+    testBrokerLookup(config);
+    return 0;
+  }
   if (!scenario.empty()) {
     const bool recovered = scenario == "corrupt";
     assert(founderNetwork::configure(config.as<JsonObjectConst>()) == recovered);
@@ -292,7 +367,7 @@ int main(int argc, char** argv) {
   assert(founderNetwork::connected() && packets.size() == afterBoundary + 4);
   assert(packets[packets.size() - 2].topic == packets[1].topic);
 
-  // A failed hostname lookup can outlast the retry interval and wrap millis().
+  // Even a slow socket/handshake failure gets the full cooldown after wrap.
   uptime = UINT32_MAX - 1000;
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
   testMqtt::connectSucceeds = false;

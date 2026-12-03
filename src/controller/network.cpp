@@ -4,7 +4,10 @@
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include <esp_timer.h>
+#include <lwip/dns.h>
+#include <lwip/tcpip.h>
 
+#include <atomic>
 #include <cstring>
 
 #include "controller/app.h"
@@ -29,6 +32,15 @@ static constexpr unsigned MaxCommandAckBytes = 2048;
 static constexpr uint32_t RetryIntervalMs = 30000;
 static String base;
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
+static struct {
+  // The loop owns the request until it queues it. lwIP publishes the result
+  // before the loop may read it or reuse the hostname storage.
+  char host[sizeof(Config::host)] = {};
+  uint32_t address = 0;
+  std::atomic<bool> complete{false};
+  bool pending = false, usable = false, measured = false;
+  uint32_t started = 0, lastMs = 0, maxMs = 0, failures = 0;
+} brokerLookup;
 static bool connectAttempted = false;
 static uint32_t lastConnectMs = 0, maxConnectMs = 0;
 static uint32_t sessionSetupFailures = 0;
@@ -43,8 +55,51 @@ static struct {
   uint32_t lastBytes = 0, maxBytes = 0;
 } telemetryTiming;
 
-static void countTelemetryFailure(uint32_t& count) {
+static void countFailure(uint32_t& count) {
   if (count != UINT32_MAX) ++count;
+}
+
+static void brokerAddressFound(const char*, const ip_addr_t* address, void*) {
+  brokerLookup.address = address && IP_IS_V4(address) ? ip4_addr_get_u32(ip_2_ip4(address)) : 0;
+  brokerLookup.complete.store(true, std::memory_order_release);
+}
+
+static void startBrokerLookup(void*) {
+  ip_addr_t address;
+  const err_t result = dns_gethostbyname_addrtype(brokerLookup.host, &address, brokerAddressFound,
+                                                nullptr, LWIP_DNS_ADDRTYPE_IPV4);
+  if (result != ERR_INPROGRESS) {
+    brokerAddressFound(nullptr, result == ERR_OK ? &address : nullptr, nullptr);
+  }
+}
+
+static bool resolveBrokerAddress(IPAddress& address) {
+  const uint32_t now = millis();
+  if (!brokerLookup.pending) {
+    if (!*config.host || now - lastAttempt < RetryIntervalMs) return false;
+    lastAttempt = brokerLookup.started = now;
+    strcpy(brokerLookup.host, config.host);
+    brokerLookup.complete.store(false, std::memory_order_relaxed);
+    if (tcpip_try_callback(startBrokerLookup, nullptr) != ERR_OK) {
+      countFailure(brokerLookup.failures);
+      return false;
+    }
+    brokerLookup.pending = brokerLookup.usable = true;
+  }
+  if (!brokerLookup.complete.load(std::memory_order_acquire)) return false;
+
+  brokerLookup.pending = false;
+  if (!brokerLookup.usable) return false;
+  lastAttempt = millis();
+  brokerLookup.measured = true;
+  brokerLookup.lastMs = lastAttempt - brokerLookup.started;
+  if (brokerLookup.lastMs > brokerLookup.maxMs) brokerLookup.maxMs = brokerLookup.lastMs;
+  if (brokerLookup.address == 0) {
+    countFailure(brokerLookup.failures);
+    return false;
+  }
+  address = IPAddress{brokerLookup.address};
+  return true;
 }
 
 static void publishStatus() {
@@ -60,12 +115,12 @@ static void publishStatus() {
   if (timing.lastBuildUs > timing.maxBuildUs) timing.maxBuildUs = timing.lastBuildUs;
   if (timing.lastBytes > timing.maxBytes) timing.maxBytes = timing.lastBytes;
   if (!built) {
-    countTelemetryFailure(telemetryBuildFailures);
+    countFailure(telemetryBuildFailures);
     return;
   }
   // PubSubClient reserves its maximum header plus two topic-length bytes.
   if (MQTT_MAX_HEADER_SIZE + 2 + topic.length() + payload.length() > mqtt.getBufferSize()) {
-    countTelemetryFailure(telemetryOversizeSkips);
+    countFailure(telemetryOversizeSkips);
     return;
   }
   const int64_t sendStart = esp_timer_get_time();
@@ -75,7 +130,7 @@ static void publishStatus() {
   timing.lastSendUs = uint32_t(esp_timer_get_time() - sendStart);
   if (timing.lastSendUs > timing.maxSendUs) timing.maxSendUs = timing.lastSendUs;
   if (!sent) {
-    countTelemetryFailure(telemetryPublishFailures);
+    countFailure(telemetryPublishFailures);
     transport.stop();
   }
 }
@@ -104,7 +159,6 @@ void begin() {
   }
   base = "grova/v1/cubes/";
   base += founderApp::deviceId();
-  mqtt.setServer(config.host, config.port);
   constexpr uint16_t SocketTimeoutSeconds = 1;
   mqtt.setSocketTimeout(SocketTimeoutSeconds);
   transport.setTimeout(SocketTimeoutSeconds);
@@ -162,7 +216,7 @@ bool configure(JsonObjectConst j) {
   mqtt.disconnect();
   config = next;
   configurationOk = true;
-  mqtt.setServer(config.host, config.port);
+  brokerLookup.usable = false;
   if (!*config.host && mqtt.getBufferSize() != MQTT_MAX_PACKET_SIZE) {
     mqtt.setBufferSize(MQTT_MAX_PACKET_SIZE);
   }
@@ -171,19 +225,19 @@ bool configure(JsonObjectConst j) {
 }
 void loop() {
   if (!wifiOTA_isConnected() || wifiOTA_requiresSetup() || wifiOTA_isTesting()) {
+    brokerLookup.usable = false;
     if (mqtt.connected()) {
       mqtt.disconnect();
     }
     return;
   }
   if (!mqtt.connected()) {
-    if (!*config.host || uint32_t(millis()) - lastAttempt < RetryIntervalMs) {
-      return;
-    }
-    lastAttempt = millis();
+    IPAddress address;
+    if (!resolveBrokerAddress(address)) return;
     if (mqtt.getBufferSize() != FullPacketBufferBytes && !mqtt.setBufferSize(FullPacketBufferBytes)) {
       return;
     }
+    mqtt.setServer(address, config.port);
     const uint32_t connectStarted = millis();
     const bool connected = mqtt.connect(founderApp::deviceId(), config.user, config.password,
                                         (base + "/availability").c_str(), 1, true, "offline");
@@ -192,7 +246,6 @@ void loop() {
     lastConnectMs = connectFinished - connectStarted;
     if (lastConnectMs > maxConnectMs) maxConnectMs = lastConnectMs;
     if (!connected) {
-      // A blocking hostname lookup can take longer than the retry interval.
       lastAttempt = connectFinished;
       return;
     }
@@ -233,6 +286,14 @@ void appendConfig(JsonObject j) {
   j["telemetry_build_failures"] = telemetryBuildFailures;
   j["telemetry_oversize_skips"] = telemetryOversizeSkips;
   j["telemetry_publish_failures"] = telemetryPublishFailures;
+  if (*config.host || brokerLookup.failures || brokerLookup.measured) {
+    j["broker_lookup_pending"] = brokerLookup.pending && brokerLookup.usable;
+    j["broker_lookup_failures"] = brokerLookup.failures;
+    if (brokerLookup.measured) {
+      j["last_broker_lookup_ms"] = brokerLookup.lastMs;
+      j["max_broker_lookup_ms"] = brokerLookup.maxMs;
+    }
+  }
   if (telemetryTiming.measured) {
     auto timing = j["telemetry_timing"].to<JsonObject>();
     timing["last_build_us"] = telemetryTiming.lastBuildUs;

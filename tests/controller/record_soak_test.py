@@ -751,6 +751,36 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 125)
         self.assertEqual(summary["mqtt_service_peak_since_boot_us"], 2400)
 
+    def test_records_mqtt_broker_lookup_independently_of_connection_timing(self):
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100},
+            {**PAUSED_STATUS, "uptime_s": 101,
+             "mqtt": {"broker_lookup_pending": True, "broker_lookup_failures": 2}},
+            {**PAUSED_STATUS, "uptime_s": 102,
+             "mqtt": {"broker_lookup_pending": False, "broker_lookup_failures": 3,
+                      "last_broker_lookup_ms": 17, "max_broker_lookup_ms": 6000, "max_connect_ms": 150}},
+            {**PAUSED_STATUS, "uptime_s": 103,
+             "mqtt": {"broker_lookup_pending": 1, "broker_lookup_failures": False,
+                      "max_broker_lookup_ms": -1}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mqtt-lookup.jsonl"
+            result, _, rows = self.record_statuses(path, statuses)
+            self.assertEqual(result, 0)
+            samples = [row["mqtt_broker_lookup"] for row in rows if row["type"] == "sample"]
+            self.assertEqual(samples, [
+                None,
+                {"broker_lookup_pending": True, "broker_lookup_failures": 2},
+                {"broker_lookup_pending": False, "broker_lookup_failures": 3,
+                 "last_broker_lookup_ms": 17, "max_broker_lookup_ms": 6000},
+                None,
+            ])
+            summary = record_soak.summarize(path)
+        self.assertEqual(summary["mqtt_broker_lookup_pending_samples"], 1)
+        self.assertEqual(summary["mqtt_broker_lookup_peak_since_boot_ms"], 6000)
+        self.assertEqual(summary["mqtt_broker_lookup_counts"]["delta"], {"broker_lookup_failures": 1})
+        self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 150)
+
     def test_records_mqtt_telemetry_timing_and_failure_deltas(self):
         skipped = {"last_build_us": 40, "max_build_us": 40, "last_bytes": 35000, "max_bytes": 35000}
         sent = {**skipped, "last_build_us": 9, "last_bytes": 400, "last_send_us": 13, "max_send_us": 13}

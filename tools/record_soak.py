@@ -40,6 +40,7 @@ CONTROL_COUNT_FIELDS = ("response_count", "fallback_count")
 MQTT_TELEMETRY_REQUIRED_FIELDS = ("last_build_us", "max_build_us", "last_bytes", "max_bytes")
 MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_skips",
                                "telemetry_publish_failures")
+MQTT_LOOKUP_FIELDS = ("last_broker_lookup_ms", "max_broker_lookup_ms", "broker_lookup_failures")
 CUTOFF_TIMING_FIELDS = ("deadline_count", "last_lag_us", "max_lag_us")
 UINT32_MAX = (1 << 32) - 1
 WORKLOAD_MIN_INTERVAL_S = 5
@@ -255,6 +256,8 @@ def summarize_rows(start, rows):
     first_levels, last_levels, minima = {}, {}, {}
     observations = Counter()
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
+    mqtt_lookup_peak = None
+    mqtt_lookup_pending_samples = 0
     loop_timing_samples = 0
     stage_peaks = {}
     status_peaks = {}
@@ -263,6 +266,7 @@ def summarize_rows(start, rows):
     control_counts = CountWindow(CONTROL_COUNT_FIELDS)
     mqtt_publish_peaks = {}
     mqtt_publish_counts = CountWindow(MQTT_TELEMETRY_COUNT_FIELDS)
+    mqtt_lookup_counts = CountWindow(("broker_lookup_failures",))
     cutoff_counts = CountWindow(("deadline_count",))
     route_groups = {"history": HISTORY_ROUTES, "preview": PREVIEW_ROUTES, "snapshot": SNAPSHOT_ROUTES}
     route_peaks = {group: {} for group in route_groups}
@@ -313,6 +317,14 @@ def summarize_rows(start, rows):
         mqtt_connect = row.get("mqtt_max_connect_ms")
         if type(mqtt_connect) is int and mqtt_connect >= 0:
             mqtt_connect_peak = mqtt_connect if mqtt_connect_peak is None else max(mqtt_connect_peak, mqtt_connect)
+        mqtt_lookup = row.get("mqtt_broker_lookup")
+        lookup_values = uint32_fields(mqtt_lookup, MQTT_LOOKUP_FIELDS)
+        lookup_max = lookup_values.get("max_broker_lookup_ms")
+        if lookup_max is not None:
+            mqtt_lookup_peak = lookup_max if mqtt_lookup_peak is None else max(mqtt_lookup_peak, lookup_max)
+        mqtt_lookup_counts.record(lookup_values)
+        if isinstance(mqtt_lookup, dict) and mqtt_lookup.get("broker_lookup_pending") is True:
+            mqtt_lookup_pending_samples += 1
         mqtt_service = row.get("mqtt_max_service_us")
         if type(mqtt_service) is int and mqtt_service >= 0:
             mqtt_service_peak = mqtt_service if mqtt_service_peak is None else max(mqtt_service_peak, mqtt_service)
@@ -409,6 +421,9 @@ def summarize_rows(start, rows):
         "loop_timing_samples": loop_timing_samples,
         "max_stage_us": stage_peaks,
         "mqtt_connect_peak_since_boot_ms": mqtt_connect_peak,
+        "mqtt_broker_lookup_peak_since_boot_ms": mqtt_lookup_peak,
+        "mqtt_broker_lookup_pending_samples": mqtt_lookup_pending_samples,
+        "mqtt_broker_lookup_counts": mqtt_lookup_counts.summarize(),
         "mqtt_service_peak_since_boot_us": mqtt_service_peak,
         "mqtt_telemetry_peaks_since_boot": mqtt_publish_peaks,
         "mqtt_telemetry_counts": mqtt_publish_counts.summarize(),
@@ -811,6 +826,9 @@ def main():
                 mqtt_status = status.get("mqtt")
                 if not isinstance(mqtt_status, dict):
                     mqtt_status = {}
+                broker_lookup = uint32_fields(mqtt_status, MQTT_LOOKUP_FIELDS)
+                if type(mqtt_status.get("broker_lookup_pending")) is bool:
+                    broker_lookup["broker_lookup_pending"] = mqtt_status["broker_lookup_pending"]
                 record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime, read_ms=status_read_ms,
                        bytes=status_bytes,
                        cube_id=identity,
@@ -830,6 +848,7 @@ def main():
                        timed_digital_cutoff=cutoff_timing(status.get("timed_digital_cutoff")),
                        mqtt_last_connect_ms=mqtt_status.get("last_connect_ms"),
                        mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),
+                       mqtt_broker_lookup=broker_lookup or None,
                        mqtt_last_service_us=mqtt_status.get("last_service_us"),
                        mqtt_max_service_us=mqtt_status.get("max_service_us"),
                        mqtt_telemetry_timing=mqtt_telemetry_timing(mqtt_status.get("telemetry_timing")),
