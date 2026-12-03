@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reuse the validated command ID in Founder MQTT acknowledgments without reparsing the incoming payload.
 - Pin Founder OTA boot sessions and compare the bench controller state on both sides of an equipment backup read.
 - Check complete equipment identities and timed event IDs, and use strict JSON validation for automation drafts.
 - Reject truncated or oversized decoded MQTT settings before saving or disconnecting the current session.

@@ -16,7 +16,6 @@
 
 #include "controller/app.h"
 #include "controller/json_response.h"
-#include "controller/strict_json.h"
 #include "controller/virtual_sensors.h"
 #include "modules/wifi_ota.h"
 namespace founderNetwork {
@@ -361,18 +360,16 @@ void begin() {
     String body;
     if (length && !body.concat(reinterpret_cast<const char*>(bytes), length)) return;
     String response;
-    const bool accepted = founderApp::command(body, response, true);
-    JsonDocument answer, request;
+    founderApp::CommandReceipt receipt;
+    const bool accepted = founderApp::command(body, response, true, &receipt);
+    JsonDocument answer;
     if (deserializeJson(answer, response)) {
       answer.clear();
       answer["ok"] = accepted;
       answer["message"] = accepted ? "Command accepted" : "Command rejected";
     }
-    if (founderJson::readStrictObject(body, request) && request["cmd_id"].is<const char*>()) {
-      const auto id = request["cmd_id"].as<JsonString>();
-      if (id.size() <= founderApp::CommandIdMaxBytes && strlen(id.c_str()) == id.size()) {
-        answer["cmd_id"] = id;
-      }
+    if (receipt.hasId) {
+      answer["cmd_id"] = JsonString(receipt.id, true);
     }
     String payload, topic = base;
     if (topic.length() != base.length() || !topic.concat("/ack") ||

@@ -1320,20 +1320,29 @@ int main(int argc, char** argv) {
   if (!strcmp(mode, "--command-json-shape")) {
     const auto stored = testNvs::data;
     String response;
+    founderApp::CommandReceipt receipt;
+    assert(!founderApp::command(R"({"cmd_id":"rejected"})", response, true, &receipt));
+    assert(receipt.hasId && !strcmp(receipt.id, "rejected"));
     for (const char* invalid : {
              R"({"cmd":"set_rest_mode","enabled":true,"enabled":false,"cmd_id":"json-shape"})",
              R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","\u0063md":"stop_all"})",
              R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","extra":{"x":0,"x":1}})",
              R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","extra":"\uD800"})",
              R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","extra":01})",
+             R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"one","cmd_id":"two"})",
              R"({'cmd':'set_rest_mode','enabled':false,'cmd_id':'json-shape'})",
          }) {
-      assert(!founderApp::command(invalid, response));
+      assert(!founderApp::command(invalid, response, true, &receipt));
+      assert(!receipt.hasId && !*receipt.id);
       assert(response == R"({"ok":false,"message":"Invalid command JSON"})");
       assert(restMode_isEnabled() && testNvs::data == stored);
     }
+    assert(!founderApp::command(R"({"cmd":"stop_all","cmd_id":"fixture\u0000suffix"})",
+                                response, true, &receipt));
+    assert(!receipt.hasId && !*receipt.id && testNvs::data == stored);
     assert(founderApp::command(" \n{\"cmd\":\"set_rest_mode\",\"enabled\":false,\"cmd_id\":\"json-shape\"}\t\r\n",
-                               response));
+                               response, false, &receipt));
+    assert(receipt.hasId && !strcmp(receipt.id, "json-shape"));
     assert(!restMode_isEnabled());
     std::cout << "Founder command JSON shape and duplicate keys checked before dispatch\n";
     return 0;

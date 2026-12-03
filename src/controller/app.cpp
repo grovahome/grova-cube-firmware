@@ -701,11 +701,21 @@ static bool result(String& r, bool ok, const char* message) {
   return ok;
 }
 
-bool command(const String& body, String& response, bool remote) {
+bool command(const String& body, String& response, bool remote, CommandReceipt* receipt) {
   response = "";
+  if (receipt) *receipt = {};
   JsonDocument j;
   if (body.length() > founderEquipment::BackupMaxBytes || !founderJson::readStrictObject(body, j)) {
     return result(response, false, "Invalid command JSON");
+  }
+  const JsonVariantConst idField = j["cmd_id"];
+  const auto commandId = idField.as<JsonString>();
+  const char* request = idField.isNull() ? "" : commandId.c_str();
+  const bool validId = request && commandId.size() <= CommandIdMaxBytes &&
+                       strlen(request) == commandId.size();
+  if (receipt && commandId && validId) {
+    memcpy(receipt->id, request, commandId.size() + 1);
+    receipt->hasId = true;
   }
   const auto commandName = j["cmd"].as<JsonString>();
   const char* cmd = commandName.c_str();
@@ -726,10 +736,7 @@ bool command(const String& body, String& response, bool remote) {
     return result(response, false, "Invalid deadline");
   }
   const uint32_t expiry = j["expires_at_s"] | 0UL;
-  const JsonVariantConst idField = j["cmd_id"];
-  const auto commandId = idField.as<JsonString>();
-  const char* request = idField.isNull() ? "" : commandId.c_str();
-  if (!request || commandId.size() > CommandIdMaxBytes || strlen(request) != commandId.size()) {
+  if (!validId) {
     return result(response, false, "Invalid command identity");
   }
   const uint32_t commandEpoch = expiry ? founderClock::epoch() : 0;

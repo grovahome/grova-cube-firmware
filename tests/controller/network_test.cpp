@@ -19,6 +19,7 @@ static bool statusReady = true;
 static std::string statusBody = R"({"status":"ok"})";
 static uint32_t statusBuildDelayUs = 0;
 static bool commandDetailReady = true, commandAccepted = false;
+static const char* commandReceiptId = nullptr;
 static std::vector<std::string> receivedCommands;
 unsigned long millis() { return uptime; }
 void delay(unsigned long duration) { uptime += uint32_t(duration); }
@@ -32,9 +33,14 @@ String status() {
   simulatedTimerOffsetUs += statusBuildDelayUs;
   return statusReady ? statusBody.c_str() : "";
 }
-bool command(const String& body, String& response, bool remote) {
-  assert(remote);
+bool command(const String& body, String& response, bool remote, CommandReceipt* receipt) {
+  assert(remote && receipt);
   receivedCommands.emplace_back(body.c_str(), body.length());
+  if (commandReceiptId) {
+    assert(strlen(commandReceiptId) <= CommandIdMaxBytes);
+    strcpy(receipt->id, commandReceiptId);
+    receipt->hasId = true;
+  }
   if (commandDetailReady) response = R"({"ok":false,"message":"Test command"})";
   return commandAccepted;
 }
@@ -451,12 +457,15 @@ int main(int argc, char** argv) {
   assert(founderNetwork::connected() && testMqtt::transportStops == 2);
   assert(status()["session_setup_failures"] == 2 && packets.size() == beforeSetupFailures + 3);
 
-  const auto deliver = [](const std::string& payload, int header = 0x30) {
+  const auto deliver = [](const std::string& payload, int header = 0x30,
+                          const char* receiptId = "fixture") {
     assert(testMqtt::onMessage);
+    commandReceiptId = receiptId;
     testMqtt::incomingPayload = payload;
     testMqtt::incomingHeader = header;
     testMqtt::deliverPublish = true;
     founderNetwork::loop();
+    commandReceiptId = nullptr;
   };
   const std::string command = R"({"cmd":"unknown","cmd_id":"fixture"})";
   const auto beforeCommands = packets.size();
@@ -480,10 +489,10 @@ int main(int argc, char** argv) {
   JsonDocument ack;
   assert(!deserializeJson(ack, packets.back().payload.c_str()) && ack["cmd_id"] == "fixture");
   assert(ack["ok"] == false && status()["command_ack_failures"] == 0);
-  deliver(R"({"cmd":"unknown","cmd_id":"one","cmd_id":"two"})");
+  deliver(R"({"cmd":"unknown"})", 0x30, nullptr);
   assert(!deserializeJson(ack, packets.back().payload.c_str()) && ack["cmd_id"].isUnbound());
-  deliver(R"({"cmd":"unknown","cmd_id":"fixture\u0000suffix"})");
-  assert(!deserializeJson(ack, packets.back().payload.c_str()) && ack["cmd_id"].isUnbound());
+  deliver(R"({"cmd":"unknown","cmd_id":""})", 0x30, "");
+  assert(!deserializeJson(ack, packets.back().payload.c_str()) && ack["cmd_id"] == "");
 
   commandDetailReady = false;
   commandAccepted = true;

@@ -29,7 +29,12 @@ constexpr char StatusMemoryError[] = R"({"error":"STATUS_MEMORY"})";
 String status();
 bool signalsStatus(String& output);
 constexpr size_t CommandIdMaxBytes = 47;
-bool command(const String& body, String& response, bool remote = false);
+struct CommandReceipt {
+  char id[CommandIdMaxBytes + 1] = {};
+  bool hasId = false;
+};
+bool command(const String& body, String& response, bool remote = false,
+             CommandReceipt* receipt = nullptr);
 const char* deviceId();
 bool setRest(bool enabled);
 bool hasFault();

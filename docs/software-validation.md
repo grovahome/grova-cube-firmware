@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder single-pass MQTT command decoding
+
+Founder `.176` uses the application command decoder once for each
+live MQTT command. It returns the validated correlation ID through a
+fixed-size receipt. Host tests check that valid IDs remain available
+on rejection, that malformed and ambiguous IDs are omitted and that
+the network acknowledgment still preserves the outcome when the
+detail response cannot be built.
+
+The full Founder controller host suite and PlatformIO build passed.
+Application image verification matched the embedded ELF SHA-256
+`c81de2bb5233d7707bac4974d4698e863388ed61bc61a311197b1eff5773c93f`.
+
 ## Founder OTA equipment read and boot session
 
 The read-only OTA checker can require a specific boot session. An
