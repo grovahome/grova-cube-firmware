@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Keep the Founder sensor loop responsive during AHT20 reset, calibration and conversion.
+
 - Reuse the temporary Founder status JSON object across configured auxiliary equipment slots.
 
 - Qualify paused Founder recordings against the selected controller and minimum equipment and sensor counts.

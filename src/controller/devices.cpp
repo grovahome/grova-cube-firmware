@@ -1,6 +1,5 @@
 #include "controller/devices.h"
 
-#include <Adafruit_AHTX0.h>
 #include <Adafruit_BME280.h>
 #include <Adafruit_BMP280.h>
 #include <Adafruit_LTR390.h>
@@ -17,6 +16,7 @@
 #include "modules/signal_registry.h"
 namespace founderDevices {
 enum Type { SHT, AHT, BOSCH, VEML, SCD, LTR };
+enum class AhtPhase : uint8_t { Idle, Reset, Calibration, Measurement };
 struct Candidate {
   Type type;
   uint8_t address;
@@ -32,10 +32,11 @@ struct Device {
   bool probed = false, isBmp = false;
   bool shtPending = false;
   uint32_t shtStarted = 0;
+  AhtPhase ahtPhase = AhtPhase::Idle;
+  uint32_t ahtStarted = 0;
   float temperature = NAN, humidity = NAN, extra = NAN;
   grovaClimate::AirValues climate;
   char source[40] = {};
-  Adafruit_AHTX0* aht = nullptr;
   Adafruit_BME280* bme = nullptr;
   Adafruit_BMP280* bmp = nullptr;
   SensirionI2cScd4x* scd = nullptr;
@@ -124,12 +125,10 @@ static bool readVeml(const Device& d, uint8_t reg, uint16_t& value) {
   return true;
 }
 static void release(Device& d) {
-  delete d.aht;
   delete d.bme;
   delete d.bmp;
   delete d.scd;
   delete d.ltr;
-  d.aht = nullptr;
   d.bme = nullptr;
   d.bmp = nullptr;
   d.scd = nullptr;
@@ -138,7 +137,21 @@ static void release(Device& d) {
   // Its original timestamp bounds reuse; neither failure nor probe refreshes it.
   d.ready = false;
   d.shtPending = false;
+  d.ahtPhase = AhtPhase::Idle;
 }
+
+static void markReady(Device& d) {
+  d.ready = true;
+  d.isBmp = d.bmp != nullptr;
+  char previousSource[sizeof(d.source)];
+  strcpy(previousSource, d.source);
+  formatSource(d, d.source);
+  if (strcmp(previousSource, d.source)) {
+    d.valid = false;
+    d.temperature = d.humidity = d.extra = NAN;
+  }
+}
+
 static bool init(Device& d) {
   if (!d.scd) release(d);
   uint8_t bytes[6];
@@ -148,9 +161,7 @@ static bool init(Device& d) {
       ok = readShtResponse(d, bytes);
       break;  // Serial number + CRC identifies supported protocol.
     case AHT:
-      d.aht = new (std::nothrow) Adafruit_AHTX0();
-      ok = d.aht && d.aht->begin(&Wire, 0, d.address);
-      break;
+      return false;  // Initialized cooperatively by serviceAht().
     case BOSCH:
       d.bme = new (std::nothrow) Adafruit_BME280();
       ok = d.bme && d.bme->begin(d.address, &Wire);
@@ -204,17 +215,83 @@ static bool init(Device& d) {
     release(d);
     return false;
   }
-  d.ready = true;
-  d.isBmp = d.bmp != nullptr;
-  char previousSource[sizeof(d.source)];
-  strcpy(previousSource, d.source);
-  formatSource(d, d.source);
-  if (strcmp(previousSource, d.source)) {
-    d.valid = false;
-    d.temperature = d.humidity = d.extra = NAN;
-  }
+  markReady(d);
   return true;
 }
+
+static void saveSample(Device& d, float t, float h, float x, uint32_t sampledAt) {
+  d.temperature = t;
+  d.humidity = h;
+  d.extra = x;
+  d.climate = grovaClimate::airValues(t, h);
+  d.sampled = sampledAt;
+  d.valid = true;
+}
+
+static bool validClimate(float t, float h) {
+  return isfinite(t) && t >= -40 && t <= 85 && isfinite(h) && h >= 0 && h <= 100;
+}
+
+static bool ahtPollDue(const Device& d) {
+  const uint32_t elapsed = uint32_t(millis()) - d.ahtStarted;
+  switch (d.ahtPhase) {
+    case AhtPhase::Idle: return false;
+    case AhtPhase::Reset: return elapsed >= 20;
+    case AhtPhase::Calibration: return elapsed >= 10;
+    case AhtPhase::Measurement: return elapsed >= 80;
+  }
+  return false;
+}
+
+static bool startAhtPhase(Device& d, AhtPhase phase, uint8_t command, uint8_t parameter = 0) {
+  Wire.beginTransmission(d.address);
+  Wire.write(command);
+  if (phase != AhtPhase::Reset) {
+    Wire.write(parameter);
+    Wire.write(uint8_t(0));
+  }
+  const bool acknowledged = Wire.endTransmission() == 0;
+  // Some revisions reject the calibration command when already calibrated.
+  if (!acknowledged && phase != AhtPhase::Calibration) return false;
+  d.ahtPhase = phase;
+  d.ahtStarted = millis();
+  return true;
+}
+
+static bool serviceAht(Device& d) {
+  constexpr uint8_t Busy = 0x80, Calibrated = 0x08;
+  constexpr uint32_t PhaseTimeoutMs = 250;
+  if (d.ahtPhase == AhtPhase::Idle) {
+    if (d.ready) return startAhtPhase(d, AhtPhase::Measurement, 0xAC, 0x33);
+    return startAhtPhase(d, AhtPhase::Reset, 0xBA);
+  }
+  const uint32_t elapsed = uint32_t(millis()) - d.ahtStarted;
+  if (Wire.requestFrom(d.address, uint8_t(1)) != 1) return false;
+  const uint8_t status = Wire.read();
+  if (status & Busy) return elapsed < PhaseTimeoutMs;
+  if (d.ahtPhase == AhtPhase::Reset && !(status & Calibrated)) {
+    return startAhtPhase(d, AhtPhase::Calibration, 0xBE, 0x08);
+  }
+  if (!(status & Calibrated)) return false;
+  if (d.ahtPhase == AhtPhase::Measurement) {
+    if (elapsed >= founderAutomation::InputMaxAgeMs) return false;
+    uint8_t data[6];
+    if (Wire.requestFrom(d.address, uint8_t(sizeof(data))) != sizeof(data)) return false;
+    for (uint8_t& byte : data) byte = Wire.read();
+    if ((data[0] & (Busy | Calibrated)) != Calibrated) return false;
+    const uint32_t humidity = (uint32_t(data[1]) << 12) | (uint32_t(data[2]) << 4) | (data[3] >> 4);
+    const uint32_t temperature = (uint32_t(data[3] & 0x0F) << 16) | (uint32_t(data[4]) << 8) | data[5];
+    const float t = temperature * (200.0f / 0x100000) - 50.0f;
+    const float h = humidity * (100.0f / 0x100000);
+    if (!validClimate(t, h)) return false;
+    saveSample(d, t, h, NAN, d.ahtStarted);
+  } else {
+    markReady(d);
+  }
+  d.ahtPhase = AhtPhase::Idle;
+  return true;
+}
+
 static bool sample(Device& d) {
   float t = NAN, h = NAN, x = NAN;
   bool ok = false;
@@ -227,14 +304,8 @@ static bool sample(Device& d) {
         h = constrain(-6.0f + 125.0f * uint16_t((b[3] << 8) | b[4]) / 65535.0f, 0.0f, 100.0f);
       }
     } break;
-    case AHT: {
-      sensors_event_t he, te;
-      ok = d.aht->getEvent(&he, &te);
-      if (ok) {
-        t = te.temperature;
-        h = he.relative_humidity;
-      }
-    } break;
+    case AHT:
+      return false;
     case BOSCH:
       if (d.bme) {
         t = d.bme->readTemperature();
@@ -274,7 +345,7 @@ static bool sample(Device& d) {
       ok = isfinite(x) && x >= 0;
       break;
   }
-  if ((d.type == SHT || d.type == AHT || d.type == SCD) && (!isfinite(t) || !isfinite(h))) {
+  if ((d.type == SHT || d.type == SCD) && !validClimate(t, h)) {
     ok = false;
   }
   if ((!isnan(t) && (!isfinite(t) || t < -40 || t > 85)) ||
@@ -282,12 +353,7 @@ static bool sample(Device& d) {
     ok = false;
   }
   if (ok) {
-    d.temperature = t;
-    d.humidity = h;
-    d.extra = x;
-    d.climate = grovaClimate::airValues(t, h);
-    d.sampled = millis();
-    d.valid = true;
+    saveSample(d, t, h, x, millis());
   } else {
     d.ready = false;
   }
@@ -392,7 +458,7 @@ void loop() {
   }
   Device& d = devices[cursor++ % 72];
   if (d.lane >= 0 && (!founderBus::hasMux() || root[d.address])) {
-    if (d.ready || d.valid || d.scd || d.shtPending) {
+    if (d.ready || d.valid || d.scd || d.shtPending || d.ahtPhase != AhtPhase::Idle) {
       release(d);
     }
     d.present = false;
@@ -402,7 +468,9 @@ void loop() {
   bool probeDue = !d.probed || millis() - d.probeAt >= (d.ready ? 10000U : 1000U);
   const bool sampleDue = d.ready && millis() - d.sampled >= 2000;
   const bool shtReadDue = d.shtPending && millis() - d.shtStarted >= 10;
-  if (probeDue || sampleDue || shtReadDue) {
+  const bool ahtDue = d.type == AHT &&
+      (ahtPollDue(d) || (d.ahtPhase == AhtPhase::Idle && (sampleDue || (!d.ready && probeDue))));
+  if (probeDue || (d.type != AHT && sampleDue) || shtReadDue || ahtDue) {
     founderBus::Scope bus(d.lane);
     if (probeDue) {
       d.probed = true;
@@ -410,10 +478,12 @@ void loop() {
       d.present = bool(bus) && founderBus::probe(d.address);
     }
     if (!bus || !d.present) {
-      if (d.ready || d.valid || d.scd || d.shtPending) {
+      if (d.ready || d.valid || d.scd || d.shtPending || d.ahtPhase != AhtPhase::Idle) {
         release(d);
       }
       d.present = false;
+    } else if (d.type == AHT) {
+      if (ahtDue && !serviceAht(d)) release(d);
     } else if (d.type == SHT) {
       if (shtReadDue) {
         d.shtPending = false;

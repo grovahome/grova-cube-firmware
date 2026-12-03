@@ -18,6 +18,9 @@ struct FakeWire {
   unsigned muxWrites = 0, rootProbes = 0;
   int rootTimeoutAddress = -1;
   bool veml = false, scd = false;
+  bool aht = false, ahtCalibrated = false, ahtStuckBusy = false, ahtShortRead = false;
+  unsigned ahtResets = 0, ahtMeasurements = 0, ahtReads = 0;
+  unsigned long ahtReadyAt = 0;
   bool wrongVemlConfig = false;
   unsigned shtReads = 0, shtCommands = 0;
   std::array<unsigned long, 8> shtCommandAt{};
@@ -84,6 +87,23 @@ struct FakeWire {
       }
       return 0;
     }
+    if (address == 0x38) {
+      if (!aht || mask != 16) return 2;
+      if (tx == std::vector<uint8_t>{0xBA}) {
+        ahtCalibrated = false;
+        ahtReadyAt = millis() + 20;
+        ++ahtResets;
+      } else if (tx == std::vector<uint8_t>{0xBE, 0x08, 0x00} && millis() >= ahtReadyAt) {
+        ahtCalibrated = true;
+        ahtReadyAt = millis() + 10;
+      } else if (tx == std::vector<uint8_t>{0xAC, 0x33, 0x00} && millis() >= ahtReadyAt && ahtCalibrated) {
+        ++ahtMeasurements;
+        ahtReadyAt = millis() + 80;
+      } else if (!tx.empty()) {
+        return 4;
+      }
+      return 0;
+    }
     if (address == 0x10) {
       if (!veml || mask != 1) return 2;
       if (tx.size() == 3 && tx[0] == 0 && tx[1] == 0 && tx[2] == 0x10) {
@@ -123,6 +143,20 @@ struct FakeWire {
     return 0;
   }
   int requestFrom(uint8_t a, uint8_t count) {
+    if (a == 0x38) {
+      if (!aht || mask != 16 || millis() < ahtReadyAt) return 0;
+      const bool busy = ahtStuckBusy && ahtMeasurements && ahtCalibrated;
+      const uint8_t status = (busy ? 0x80 : 0) | (ahtCalibrated ? 0x08 : 0);
+      cursor = 0;
+      if (count == 1) {
+        rx = {status};
+        return 1;
+      }
+      if (count != 6 || busy || ahtShortRead) return 0;
+      rx = {status, 0x80, 0x00, 0x06, 0x00, 0x00};  // 50% RH, 25 C
+      ++ahtReads;
+      return 6;
+    }
     if (a == 0x10) {
       if (!veml || mask != 1 || count != 2 || tx.size() != 1 || !vemlStartedAt) return 0;
       if (tx[0] == 0x00) {

@@ -258,9 +258,16 @@ an active measurement; the driver must initialize and obtain valid data.
 Exact identity validation depends on the chip's identification protocol.
 LTR390 UV uses the previous fixed conversion divisor, not a new calibration.
 
-Discovery/reinitialization is retried about every ten seconds per location;
-sampling is staggered and stale signals expire after twelve seconds. Disconnects,
-CRC failures and read failures invalidate data and permit later reinitialization.
+Discovery checks ready locations about every ten seconds and retries unready
+locations about once a second. Sampling is staggered. The previous successful
+reading keeps its timestamp after a disconnect, CRC failure or short read
+and becomes stale at ten seconds.
+
+AHT20 reset, calibration and conversion advance on separate sensor passes.
+The mux scope is released between passes. A reading is timestamped at its
+conversion request, and a phase that still reports busy after 250 ms is
+retried through discovery. See the [AHT20 reference timings](https://www.aosong.com/userfiles/files/media/AHT20%20%E8%8B%B1%E6%96%87%E7%89%88%E8%AF%B4%E6%98%8E%E4%B9%A6%20A0%2020201222.pdf#page=8).
+
 Same-address devices on different mux ports are separate instances. A root-bus
 device with the same address as a downstream device cannot be isolated by this
 hardware; downstream candidates at that address are excluded while root is present.

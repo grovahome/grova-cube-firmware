@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder AHT20 cooperative acquisition
+
+The Founder implementation issues AHT20 reset, calibration and conversion
+across loop passes. A failed or persistently busy phase yields to the
+normal reprobe interval. The host fixture verifies 25 C and 50% RH from
+the reference frame, continued SHT4x sampling during an AHT20 busy fault,
+expiry of the last successful AHT20 sample, preservation across a short
+read and recovery on the original source. Each simulated pass completes
+without advancing the clock through a delay. Both host suites, ten browser
+suites, the three PlatformIO targets and first-flash package verification
+passed for `founder-dev.20261203.147`. Physical AHT20 startup, hot-plug
+and fault timing remain open.
+
 ## Founder equipment row status memory
 
 The status builder serializes one configured auxiliary equipment row at

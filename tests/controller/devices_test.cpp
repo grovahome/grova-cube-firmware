@@ -22,11 +22,17 @@ static void advance(unsigned ms) {
     const auto commands = Wire.shtCommands;
     const auto reads = Wire.shtReads;
     const auto vemlStart = Wire.vemlStartedAt;
+    const auto ahtCommands = Wire.ahtResets + Wire.ahtMeasurements;
+    const auto ahtReads = Wire.ahtReads;
     founderDevices::loop();
     if (Wire.shtCommands != commands) {
       assert(nowMs == before && Wire.shtReads == reads && Wire.mask == 0);
     }
     if (Wire.vemlStartedAt != vemlStart) assert(nowMs == before && Wire.mask == 0);
+    if (Wire.ahtResets + Wire.ahtMeasurements != ahtCommands) {
+      assert(Wire.ahtReads == ahtReads && Wire.mask == 0);
+    }
+    if (Wire.aht) assert(nowMs == before);
     nowMs += 5;
   }
 }
@@ -197,6 +203,35 @@ int main() {
   const auto recovery = founderDevices::rootScanStatus();
   assert(recovery.completed == transportFailure.completed + 1);
   assert(recovery.completedAtMs > transportFailure.completedAtMs);
+
+  const founderDevices::SignalRef ahtTemp{"AHT20@ch4/0x38", SIGNAL_CLIMATE_TEMPERATURE_C};
+  const founderDevices::SignalRef ahtHumidity{ahtTemp.source, SIGNAL_CLIMATE_HUMIDITY_PCT};
+  Wire.aht = true;
+  advance(4000);
+  const auto goodAht = readInstance(ahtTemp);
+  assert(goodAht.quality == Quality::Valid && goodAht.value == 25.0f);
+  assert(readInstance(ahtHumidity).value == 50.0f);
+  assert(Wire.ahtReads > 0 && Wire.ahtResets == 1);
+
+  Wire.ahtStuckBusy = true;
+  const unsigned readsBeforeBusy = Wire.shtReads;
+  advance(3500);
+  assert(Wire.ahtResets > 1 && Wire.shtReads > readsBeforeBusy && Wire.mask == 0);
+  assert(readInstance(ahtTemp).sampledAtMs == goodAht.sampledAtMs);
+  advance(10000);
+  assert(readInstance(ahtTemp).quality == Quality::Stale);
+  assert(readInstance(secondTemp).quality == Quality::Valid);
+
+  Wire.ahtStuckBusy = false;
+  Wire.ahtShortRead = true;
+  advance(4000);
+  assert(readInstance(ahtTemp).sampledAtMs == goodAht.sampledAtMs);
+  assert(readInstance(secondTemp).quality == Quality::Valid);
+  Wire.ahtShortRead = false;
+  advance(4000);
+  assert(readInstance(ahtTemp).quality == Quality::Valid);
+  assert(readInstance(ahtTemp).sampledAtMs > goodAht.sampledAtMs);
   std::cout << "Founder same-address sensors on separate channels, removal, CRC failure and "
                "root scan timeout recovery passed\n";
+  std::cout << "Founder AHT20 reset, calibration, conversion, busy timeout and short-read recovery passed\n";
 }
