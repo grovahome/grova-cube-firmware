@@ -1286,11 +1286,16 @@ int main(int argc, char** argv) {
     if (!strcmp(mode, "--ota-boot-confirm")) confirmResult = ESP_ERR_NOT_SUPPORTED;
     if (!strcmp(mode, "--ota-boot-state")) runningStateResult = ESP_ERR_NOT_SUPPORTED;
   }
-  for (const char* reason : {"PANIC", "BROWNOUT", "INTERRUPT_WATCHDOG", "TASK_WATCHDOG", "WATCHDOG"}) {
+  for (const char* reason : {"PANIC", "BROWNOUT", "INTERRUPT_WATCHDOG", "TASK_WATCHDOG", "WATCHDOG",
+                             "UNKNOWN", "", "NEW_RESET_CAUSE"}) {
     assert(!founderEvents::resetAllowsScheduleResume(reason));
   }
+  assert(!founderEvents::resetAllowsScheduleResume(nullptr));
   assert(founderEvents::resetAllowsScheduleResume("POWER_ON"));
   assert(founderEvents::resetAllowsScheduleResume("SOFTWARE"));
+  assert(founderEvents::resetAllowsScheduleResume("EXTERNAL"));
+  assert(founderEvents::resetAllowsScheduleResume("DEEP_SLEEP"));
+  assert(founderEvents::resetAllowsScheduleResume("SDIO"));
   founderApp::bootSafetyBegin("POWER_ON");
   founderApp::settingsBegin();
   founderOutputs::begin();
@@ -5341,6 +5346,14 @@ int main(int argc, char** argv) {
   assert(restMode_setEnabled(false, true));
   const uint32_t releaseRecord[] = {0x47525631U, ~0x47525631U};
   const auto* releaseBytes = reinterpret_cast<const uint8_t*>(releaseRecord);
+  testNvs::data["founder-app/operation"].assign(releaseBytes, releaseBytes + sizeof(releaseRecord));
+  founderApp::bootSafetyBegin("UNKNOWN");
+  founderApp::settingsBegin();
+  assert(restMode_isEnabled() && statusJson()["schedule_resume_pending"] == false);
+  assert(storedPause.getBool("enabled", false));
+  for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+
+  assert(restMode_setEnabled(false, true));
   testNvs::data["founder-app/operation"].assign(releaseBytes, releaseBytes + sizeof(releaseRecord));
   testNvs::failKey = "vgrow-rest/enabled";
   founderApp::bootSafetyBegin("TASK_WATCHDOG");

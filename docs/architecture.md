@@ -118,6 +118,10 @@ their own migration and recovery procedure before rollout.
 | Explicit Pause or Stop all | The application disables normal output requests, immediately stops active outputs, clears overrides and persists Pause. The separately supervised OLED output test can run only when its own conditions are met. | Resume reevaluates the current schedule. A pump occurrence already reserved or started stays consumed. The configured catch-up policy applies to eligible missed occurrences. |
 | Released and ready | The equipment service accepts the assigned mode's request. A direct manual start cannot take over a scheduled pump. Only its owner can request a timed pulse through the generic driver. | The independent digital timer cuts off a pulse even while the application loop is stalled. |
 
+An armed digital pulse retains its cutoff when the GPIO driver receives
+another ON request. OFF still stops the output and clears the deadline
+immediately.
+
 ### Clock requirements for Founder control
 
 | Path | Current clock requirement |

@@ -247,6 +247,7 @@ def summarize_rows(start, rows):
     first_levels, last_levels, minima = {}, {}, {}
     memory_observations = Counter()
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
+    loop_timing_samples = 0
     stage_peaks = {}
     status_peaks = {}
     control_peaks = {}
@@ -317,11 +318,16 @@ def summarize_rows(start, rows):
             cutoff_lag_peak = lag if cutoff_lag_peak is None else max(cutoff_lag_peak, lag)
             cutoff_counts.record(cutoff)
 
-        loop = row.get("loop_timing") or {}
-        if loop and (loop_peak is None or loop.get("max_us", 0) > loop_peak.get("max_us", 0)):
-            loop_peak = loop
-        for stage, duration in loop.get("max_stage_us", {}).items():
-            stage_peaks[stage] = max(stage_peaks.get(stage, 0), duration)
+        loop = row.get("loop_timing")
+        max_loop = uint32_fields(loop, ("max_us",)).get("max_us")
+        if max_loop is not None:
+            loop_timing_samples += 1
+            if loop_peak is None or max_loop > loop_peak["max_us"]:
+                loop_peak = loop
+        stages = loop.get("max_stage_us") if isinstance(loop, dict) else None
+        if isinstance(stages, dict):
+            for stage, duration in uint32_fields(stages, stages).items():
+                stage_peaks[stage] = max(stage_peaks.get(stage, 0), duration)
         status_timing = http_timing(row.get("status_http_timing"))
         if status_timing is not None:
             update_timing_peaks(status_peaks, status_timing)
@@ -384,6 +390,7 @@ def summarize_rows(start, rows):
         **{summary_key: minima.get(key) for key, summary_key in SAMPLE_MINIMUMS.items()},
         "memory_floor_sample_counts": {name: memory_observations[key] for name, key in MEMORY_FLOORS.items()},
         "loop_peak": loop_peak,
+        "loop_timing_samples": loop_timing_samples,
         "max_stage_us": stage_peaks,
         "mqtt_connect_peak_since_boot_ms": mqtt_connect_peak,
         "mqtt_service_peak_since_boot_us": mqtt_service_peak,
@@ -511,6 +518,8 @@ def main():
                         help="Require the largest gap between status samples to be within this limit")
     parser.add_argument("--require-no-http-unavailable", action="store_true",
                         help="Require observed HTTP counters with zero new 503s on every selected route")
+    parser.add_argument("--max-loop-us", type=int, metavar="MICROSECONDS",
+                        help="Require the controller's since-boot loop peak to stay within this limit")
     for name in MEMORY_FLOORS:
         parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
                             help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
@@ -529,6 +538,9 @@ def main():
         parser.error("Sample gap requires --report and a finite positive limit in seconds")
     if args.require_no_http_unavailable and not args.report:
         parser.error("HTTP counter checks require --report")
+    loop_limit = args.max_loop_us
+    if loop_limit is not None and (not args.report or not 0 <= loop_limit < UINT32_MAX):
+        parser.error("Loop latency requires --report and an unsigned microsecond limit below saturation")
     if args.report:
         if (args.origin or args.version or args.output or args.history_route or args.history_series or
                 args.snapshot_route or args.cube_id is not None or args.min_configured_equipment is not None or
@@ -560,11 +572,20 @@ def main():
             checks = check_http_unavailable(report)
             report["http_unavailable_checks"] = checks
             report["http_unavailable_checks_passed"] = all(check["passed"] for check in checks.values())
-        if floors or cutoff_limit is not None or gap_limit is not None or args.require_no_http_unavailable:
+        if loop_limit is not None:
+            measured = (report["loop_peak"] or {}).get("max_us")
+            observed = report["loop_timing_samples"]
+            report["loop_peak_check"] = {
+                "measured_us": measured, "required_max_us": loop_limit, "samples_with_value": observed,
+                "passed": observed == report["samples"] and measured is not None and measured <= loop_limit,
+            }
+        if (floors or cutoff_limit is not None or gap_limit is not None or
+                args.require_no_http_unavailable or loop_limit is not None):
             result = int(not report.get("memory_floors_passed", True) or
                          not report.get("cutoff_lag_check", {}).get("passed", True) or
                          not report.get("sample_gap_check", {}).get("passed", True) or
                          not report.get("http_unavailable_checks_passed", True) or
+                         not report.get("loop_peak_check", {}).get("passed", True) or
                          not report["status_checks_passed"] or not report["workload_checks_passed"])
         print(json.dumps(report, indent=2))
         return result

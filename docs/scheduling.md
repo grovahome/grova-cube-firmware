@@ -48,6 +48,10 @@ are never replayed. An explicit Pause/stop_all is durable, so a reboot does not
 undo it. No valid time means planned outputs stay OFF. A router outage alone
 does not prevent plans when saved WLAN credentials and valid RTC time exist.
 
+Automatic release is eligible after a recognized power-on, external,
+software, deep-sleep or SDIO reset. An unknown or fault reset revokes
+the saved release and enters Pause.
+
 ## Pump execution and interruption
 
 A dedicated checksummed NVS ledger holds a monotonically increasing date/minute

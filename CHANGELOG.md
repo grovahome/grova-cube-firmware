@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Preserve an armed digital cutoff and require a recognized normal reset cause for automatic schedule resume.
+
+- Check the firmware loop peak against an optional paused bench limit.
+
 - Bound Founder BME280 reset, calibration and warm-up across sensor passes.
 
 - Include memory readings from the first and last status samples in Founder soak reports.

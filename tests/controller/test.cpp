@@ -275,6 +275,8 @@ int main(int argc, char**) {
   founderOutputs::stopTest();
   assert(founderDigital::pulse(0, 2) && founderDigital::pulse(2, 3));
   ++nowMs;
+  founderDigital::set(0, true);
+  assert(founderDigital::remainingMs(0) == 1);
   testTimer::fire();
   assert(pins[4] == 1 && pins[6] == 1 && founderDigital::cutoffTiming().deadlineCount == 1);
   nowMs += 4;

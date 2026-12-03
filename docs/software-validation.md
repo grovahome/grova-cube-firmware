@@ -1,5 +1,25 @@
 # Software validation
 
+## Founder pulse cutoff and unknown reset handling
+
+The GPIO host fixture arms two independent pulses, attempts steady ON
+on one active channel and verifies the original cutoff and lag counters
+when the timer fires. The OFF path still cancels the pulse immediately.
+The application fixture reboots with an unknown reset and a durable
+release, then verifies durable Pause, zero applied output and no
+automatic resume. Recognized normal reset reasons remain eligible for
+the existing resume checks. The controller host and route suites,
+all three PlatformIO targets and first-flash verification passed for
+`founder-dev.20261203.153`.
+
+## Founder bench loop peak acceptance
+
+`--max-loop-us` requires the firmware's since-boot loop peak in
+every status sample. The report fails above the threshold or when a
+peak is missing. All 40 recorder tests passed. An offline replay of the
+.92 reference log reports 87,300 µs with all 21 samples and passes that
+exact boundary.
+
 ## Founder BME280 cooperative initialization
 
 The BME280 driver verifies the chip ID, polls the NVM-copy bit in
@@ -2398,6 +2418,10 @@ Use `--require-no-http-unavailable` on builds that expose firmware
 response counters. Select enough workload rotations to observe at least
 two counter snapshots and an increase in responses for every route.
 The check fails when the firmware's observed HTTP 503 count increases.
+
+Use `--max-loop-us` to cap the controller's reported peak since boot.
+Every status sample must include a peak. Work before the recording can
+contribute to this counter.
 
 ### Short history workload
 

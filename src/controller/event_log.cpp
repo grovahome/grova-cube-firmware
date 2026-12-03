@@ -34,9 +34,9 @@ const char* resetReasonName() {
   return "UNKNOWN";
 }
 bool resetAllowsScheduleResume(const char* reason) {
-  return strcmp(reason, "PANIC") != 0 && strcmp(reason, "BROWNOUT") != 0 &&
-         strcmp(reason, "INTERRUPT_WATCHDOG") != 0 && strcmp(reason, "TASK_WATCHDOG") != 0 &&
-         strcmp(reason, "WATCHDOG") != 0;
+  return reason && (!strcmp(reason, "POWER_ON") || !strcmp(reason, "EXTERNAL") ||
+                    !strcmp(reason, "SOFTWARE") || !strcmp(reason, "DEEP_SLEEP") ||
+                    !strcmp(reason, "SDIO"));
 }
 static uint32_t epoch() {
   return isTimeSynced() ? getEpochSeconds() : 0;

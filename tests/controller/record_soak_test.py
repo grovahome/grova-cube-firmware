@@ -294,6 +294,28 @@ class RecordSoakTest(unittest.TestCase):
                         "passed": expected == 0,
                     })
 
+    def test_report_caps_loop_peak_and_requires_a_value_in_every_sample(self):
+        first = {**PAUSED_STATUS, "uptime_s": 100, "loop_timing": {"max_us": 100}}
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (limit, timing, peak, observed, expected) in enumerate((
+                (200, {"max_us": 200}, 200, 2, 0),
+                (199, {"max_us": 200}, 200, 2, 1),
+                (200, {"max_us": True}, 100, 1, 1),
+                (200, None, 100, 1, 1),
+            )):
+                with self.subTest(timing=timing, limit=limit):
+                    path = Path(directory) / f"loop-{index}.jsonl"
+                    self.record_statuses(path, [first, {**first, "uptime_s": 101, "loop_timing": timing}])
+                    args = ["record_soak.py", "--report", str(path), "--max-loop-us", str(limit)]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), expected)
+                    report = json.loads(stdout.getvalue())
+                    self.assertTrue(report["status_checks_passed"])
+                    self.assertEqual(report["loop_peak_check"], {
+                        "measured_us": peak, "required_max_us": limit, "samples_with_value": observed,
+                        "passed": expected == 0,
+                    })
+
     def test_report_keeps_client_read_peaks_separate_from_server_timings(self):
         start = {"firmware": "test-build", "duration_s": 5, "interval_s": 5}
         report = record_soak.summarize_rows(start, [

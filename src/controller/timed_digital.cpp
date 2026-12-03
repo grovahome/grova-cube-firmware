@@ -87,9 +87,12 @@ void set(unsigned i, bool on) {
     return;
   }
   portENTER_CRITICAL(&lock);
-  channels[i].deadline = 0;
-  channels[i].on = on && available;
-  REG_WRITE(channels[i].on ? GPIO_OUT_W1TS_REG : GPIO_OUT_W1TC_REG, masks[i]);
+  // An ON request cannot replace an independently armed cutoff with steady drive.
+  if (!on || !channels[i].deadline) {
+    channels[i].deadline = 0;
+    channels[i].on = on && available;
+    REG_WRITE(channels[i].on ? GPIO_OUT_W1TS_REG : GPIO_OUT_W1TC_REG, masks[i]);
+  }
   portEXIT_CRITICAL(&lock);
 }
 bool pulse(unsigned i, unsigned durationMs) {
