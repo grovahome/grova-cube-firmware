@@ -363,8 +363,11 @@ static bool sample(Device& d) {
   }
   return ok;
 }
+static uint32_t sampleAgeMs(const Device& d) {
+  return uint32_t(millis()) - d.sampled;
+}
 static bool usable(const Device& d) {
-  return d.valid && millis() - d.sampled < founderAutomation::InputMaxAgeMs;
+  return d.valid && sampleAgeMs(d) < founderAutomation::InputMaxAgeMs;
 }
 static void publish() {
   const Device* bestT = nullptr;
@@ -430,36 +433,39 @@ void begin() {
   rootProbe = CandidateCount;
   rootInventoryKnown = false;
 }
+static void scanRootAddress() {
+  founderBus::Scope bus;
+  if (!bus) {
+    ++scanStatus.scopeFailures;
+    rootProbe = CandidateCount;
+    return;
+  }
+  using founderBus::ProbeResult;
+  const auto result = founderBus::probeAddress(candidates[rootProbe].address);
+  if (result == ProbeResult::Failed) {
+    ++scanStatus.transportFailures;
+    rootProbe = CandidateCount;
+    return;
+  }
+  rootScan[rootProbe] = result == ProbeResult::Present;
+  if (++rootProbe == CandidateCount) {
+    for (unsigned n = 0; n < CandidateCount; ++n) root[candidates[n].address] = rootScan[n];
+    rootInventoryKnown = true;
+    ++scanStatus.completed;
+    scanStatus.completedAtMs = millis();
+  }
+}
 void loop() {
   if (rootProbe < CandidateCount) {
-    founderBus::Scope bus;
-    if (!bus) {
-      ++scanStatus.scopeFailures;
-      rootProbe = CandidateCount;
-      return;
-    }
-    using founderBus::ProbeResult;
-    const auto result = founderBus::probeAddress(candidates[rootProbe].address);
-    if (result != ProbeResult::Failed) {
-      rootScan[rootProbe] = result == ProbeResult::Present;
-      if (++rootProbe == CandidateCount) {
-        for (unsigned n = 0; n < CandidateCount; ++n) {
-          root[candidates[n].address] = rootScan[n];
-        }
-        rootInventoryKnown = true;
-        ++scanStatus.completed;
-        scanStatus.completedAtMs = millis();
-      }
-    } else {
-      ++scanStatus.transportFailures;
-      rootProbe = CandidateCount;
-    }
+    scanRootAddress();
+    publish();
     return;
   }
   if (millis() - refreshed >= 10000) {
     refreshed = millis();
     founderBus::refresh();
     rootProbe = 0;
+    publish();
     return;
   }
   Device& d = devices[cursor++ % 72];
@@ -472,7 +478,7 @@ void loop() {
     return;
   }
   bool probeDue = !d.probed || millis() - d.probeAt >= (d.ready ? 10000U : 1000U);
-  const bool sampleDue = d.ready && millis() - d.sampled >= 2000;
+  const bool sampleDue = d.ready && sampleAgeMs(d) >= 2000;
   const bool shtReadDue = d.shtPending && millis() - d.shtStarted >= 10;
   const bool bmeDue = d.bme && d.bme->pollDue(millis());
   const bool ahtDue = d.type == AHT &&
@@ -507,7 +513,7 @@ void loop() {
       if (!d.ready && probeDue) {
         init(d);
       }
-      if (d.ready && millis() - d.sampled >= 2000) {
+      if (d.ready && sampleAgeMs(d) >= 2000) {
         sample(d);
       }
     }
@@ -570,7 +576,7 @@ static SignalSample readMeasurement(const Device& device, SignalId quantity) {
   SignalSample sample;
   sample.value = measurement(device, quantity);
   sample.sampledAtMs = device.sampled;
-  sample.ageMs = uint32_t(millis()) - device.sampled;
+  sample.ageMs = sampleAgeMs(device);
   sample.quality = grovaSignal::classify(sample.value, device.valid, sample.ageMs,
                                          founderAutomation::InputMaxAgeMs);
   return sample;
@@ -617,7 +623,7 @@ static founderVirtualClimate::Reading cachedClimate(const Device& device) {
     return reading;
   }
   reading.sampledAtMs = device.sampled;
-  reading.ageMs = uint32_t(millis()) - device.sampled;
+  reading.ageMs = sampleAgeMs(device);
   reading.quality = grovaSignal::classify(device.climate.vpdKpa, true, reading.ageMs,
                                          founderAutomation::InputMaxAgeMs);
   if (reading.quality == grovaSignal::Quality::Valid) {
@@ -669,7 +675,7 @@ bool appendJson(String& output) {
       j += usable(d) ? "true" : "false";
       j += " ,\"age_ms\":";
       if (d.valid) {
-        j += millis() - d.sampled;
+        j += sampleAgeMs(d);
       } else {
         j += "null";
       }

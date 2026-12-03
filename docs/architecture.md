@@ -266,6 +266,8 @@ Discovery checks ready locations about every ten seconds and retries unready
 locations about once a second. Sampling is staggered. The previous successful
 reading keeps its timestamp after a disconnect, CRC failure or short read
 and becomes stale at ten seconds.
+Selected-signal aliases continue applying that boundary during a root
+scan. Both alias and exact sensor reads use the elapsed sample age.
 
 AHT20 reset, calibration and conversion advance on separate sensor passes.
 The mux scope is released between passes. A reading is timestamped at its

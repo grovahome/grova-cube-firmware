@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Keep selected Founder sensor freshness current during root scans.
+
+- Cover both 0–10 V channels in the paused port-test host fixture.
+
+- Bound the OTA checker's status and equipment response reads.
+
 - Preserve an armed digital cutoff and require a recognized normal reset cause for automatic schedule resume.
 
 - Check the firmware loop peak against an optional paused bench limit.

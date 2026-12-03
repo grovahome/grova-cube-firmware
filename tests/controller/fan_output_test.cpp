@@ -19,6 +19,7 @@
 #include "modules/wifi_ota.h"
 
 static unsigned long nowMs = 1000;
+static bool setupActive = false;
 static int allowedPwmChannel = -1;
 static std::array<int, 4> pwm{};
 static std::array<int, 4> pwmPins{};
@@ -42,7 +43,7 @@ void attachInterrupt(int pin, void (*callback)(), int mode) {
 bool founderEquipment::settingsReady() { return true; }
 bool wifiOTA_requiresSetup() { return false; }
 bool wifiOTA_isTesting() { return false; }
-bool wifiOTA_setupActive() { return false; }
+bool wifiOTA_setupActive() { return setupActive; }
 bool sensors_hasFault() { return false; }
 float getTargetTemp() { return 24; }
 float getTargetHum() { return 55; }
@@ -147,6 +148,29 @@ static void checkPausedFanStall(unsigned port, int channel, int fan) {
   assert((pwm == std::array<int, 4>{}));
 }
 
+static void checkPausedAnalogTest(unsigned port, int channel) {
+  using namespace founderOutputTest;
+  assert((pwm == std::array<int, 4>{}));
+  allowedPwmChannel = channel;
+  assert(start(port, 50) && running());
+  assert(!start(port == 3 ? 4 : 3, 70) && pwm.at(channel) == 2048);
+  assert(setLevel(100) && pwm.at(channel) == 4095);
+  nowMs += DurationMs - 1;
+  loop();
+  assert(remainingMs() == 1 && pwm.at(channel) == 4095);
+  ++nowMs;
+  loop();
+  assert(!running() && (pwm == std::array<int, 4>{}));
+
+  assert(start(port, 50));
+  setupActive = true;
+  loop();
+  assert(!running() && !available() && (pwm == std::array<int, 4>{}));
+  assert(!start(port, 50));
+  setupActive = false;
+  allowedPwmChannel = -1;
+}
+
 int main() {
   restMode_begin();
   assert(restMode_setEnabled(true, false));
@@ -154,6 +178,9 @@ int main() {
   founderOutputs::begin();
   founderOutputs::interlock(true, false);
   assert(pwmPins[0] == FAN_PWM && pwmPins[1] == FAN2_PWM);
+  checkPausedAnalogTest(3, 2);
+  checkPausedAnalogTest(4, 3);
+  std::cout << "Founder 0-10 V test service: level, deadline and setup interlock passed\n";
 
   String configuration("{");
   assert(fanControl_appendJson(configuration));

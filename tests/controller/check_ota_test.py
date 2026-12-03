@@ -65,14 +65,16 @@ class CheckOtaTest(unittest.TestCase):
               patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
               patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
               patch.object(check_ota, "HTTPConnection") as connection):
-            response = io.StringIO(json.dumps(status))
+            response = io.BytesIO(json.dumps(status).encode("utf-8"))
             response.status = http_status
+            response.headers = {"Content-Length": str(response.getbuffer().nbytes)}
             client = connection.return_value
             paths = ["/api/v1/status"]
             responses = [response]
             if equipment is not None:
-                equipment_response = io.StringIO(json.dumps(equipment))
+                equipment_response = io.BytesIO(json.dumps(equipment).encode("utf-8"))
                 equipment_response.status = 200
+                equipment_response.headers = {"Content-Length": str(equipment_response.getbuffer().nbytes)}
                 responses.append(equipment_response)
                 paths.append("/api/v1/configuration")
             client.getresponse.side_effect = responses
@@ -88,6 +90,23 @@ class CheckOtaTest(unittest.TestCase):
             else:
                 connection.assert_not_called()
             return result, stdout.getvalue(), stderr.getvalue()
+
+    def test_rejects_oversized_truncated_and_delayed_status_bodies(self):
+        for headers, now, error in (
+            ({"Content-Length": str(check_ota.STATUS_MAX_BODY + 1)}, [0], "Status exceeds 1024 KiB"),
+            ({"Content-Length": "3"}, [0, 1, 2], "body_length"),
+            ({}, [0, 10], "body_deadline"),
+        ):
+            with (self.subTest(headers=headers, now=now),
+                  patch.object(check_ota, "HTTPConnection") as connection,
+                  patch.object(check_ota.time, "monotonic", side_effect=now)):
+                response = io.BytesIO(b"{}")
+                response.status = 200
+                response.headers = headers
+                connection.return_value.getresponse.return_value = response
+                with self.assertRaisesRegex(ValueError, error):
+                    check_ota.get_status("http://controller.test")
+                connection.return_value.close.assert_called_once()
 
     def test_accepts_ready_paused_board_and_prints_allowed_fields(self):
         result, stdout, stderr = self.run_check(STATUS)

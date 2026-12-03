@@ -1,5 +1,28 @@
 # Software validation
 
+## Founder scan freshness and analog port tests
+
+Every root discovery pass refreshes the selected signal aliases from the
+existing cache with their original sample times. The sensor fixture
+advances to the stale boundary while a root scan is active. The selected
+alias expires alongside the exact physical reading, and subsequent
+measurements restore the alias.
+
+The existing port-test fixture now covers both 0–10 V channels through
+the production test service and output driver. It checks exclusive
+port ownership, percentage changes, the cooperative ten-second deadline
+and immediate cancellation on the next service pass when network setup
+starts. The expected PWM duty is verified in the fixture. Actual voltage
+and the elapsed electrical cutoff under load still need bench evidence.
+
+The read-only OTA checker bounds status reads to 1 MiB and equipment
+exports to 16 KiB. It validates the advertised body length and applies
+the same body deadline as the bench recorder. Fifteen OTA checker tests
+passed, including oversized, truncated and delayed status responses.
+A live read verified the .92 board and its equipment export in Pause.
+The controller host and route suites, all three PlatformIO targets
+and first-flash verification passed for `founder-dev.20261203.154`.
+
 ## Founder pulse cutoff and unknown reset handling
 
 The GPIO host fixture arms two independent pulses, attempts steady ON

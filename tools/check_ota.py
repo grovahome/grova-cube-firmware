@@ -5,19 +5,20 @@ import hashlib
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 from pathlib import Path
+import time
 from urllib.parse import urlsplit
 
 from firmware_image import verify_ota_image
-from record_soak import OTA_SLOTS, SHA256_HEX, reports_all_outputs_off
+from record_soak import (OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
+                         ResponseBodyError, bounded_chunks, reports_all_outputs_off)
 
 
-STATUS_PATH = "/api/v1/status"
 EQUIPMENT_PATH = "/api/v1/configuration"
 EQUIPMENT_BACKUP_MAX_BYTES = 16 * 1024
 FOUNDER_PROFILE = "grova_founder_s3"
 
 
-def request_json(origin, path, max_bytes=None):
+def request_json(origin, path, max_bytes=STATUS_MAX_BODY):
     url = urlsplit(origin)
     if (url.scheme not in ("http", "https") or not url.hostname or
             url.username is not None or url.password is not None or
@@ -26,17 +27,19 @@ def request_json(origin, path, max_bytes=None):
 
     connection_type = HTTPSConnection if url.scheme == "https" else HTTPConnection
     connection = connection_type(url.hostname, url.port, timeout=5)
+    source = "Status" if path == STATUS_PATH else "Equipment export"
+    started = time.monotonic()
     try:
         connection.request("GET", path)
         with connection.getresponse() as response:
             if response.status != 200:
-                source = "Status" if path == STATUS_PATH else "Equipment export"
                 raise ValueError(f"{source} returned HTTP {response.status}")
-            if max_bytes is None:
-                return json.load(response)
-            body = response.read(max_bytes + 1)
-            if len(body) > max_bytes:
-                raise ValueError("Equipment export exceeds 16 KiB")
+            try:
+                body = b"".join(bounded_chunks(response, max_bytes, started))
+            except ResponseBodyError as error:
+                if str(error) == "body_limit":
+                    raise ValueError(f"{source} exceeds {max_bytes // 1024} KiB") from error
+                raise ValueError(f"{source} response failed: {error}") from error
             return json.loads(body)
     finally:
         connection.close()

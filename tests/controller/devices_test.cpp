@@ -173,6 +173,8 @@ int main() {
   const auto beforeScopeFailure = founderDevices::rootScanStatus();
   nowMs += 10000;
   founderDevices::loop();  // Start a new scan.
+  assert(!signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).valid);
+  assert(readInstance(firstTemp).quality == Quality::Stale);
   Wire.shtRoot = true;
   founderDevices::loop();  // Stage a root ACK at the first address.
   {
