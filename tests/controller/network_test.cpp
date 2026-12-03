@@ -1,6 +1,7 @@
 #include <Preferences.h>
 #include <PubSubClient.h>
 #include <esp_timer.h>
+#include <freertos/task.h>
 #include <lwip/sockets.h>
 #include <lwip/tcpip.h>
 #include <cassert>
@@ -145,6 +146,69 @@ static void testReceiveBudget(JsonDocument& config) {
   std::cout << "Founder MQTT receive budget, deadline wrap and session recovery passed\n";
 }
 
+static void testBrokerTcpDial(JsonDocument& config) {
+  uptime = UINT32_MAX - 200;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  testTasks::defer = true;
+  founderNetwork::loop();
+  assert(testTasks::pending && testTasks::starts == 1 && testMqtt::tcpConnectCalls == 0);
+  assert(networkStatus()["tcp_connect_pending"] == true);
+  founderNetwork::loop();
+  assert(testTasks::starts == 1 && testMqtt::connectCalls == 0);
+  testMqtt::onTcpConnect = [] { uptime += 750; };
+  testTasks::runPending();
+  assert(testTasks::deletes == 1 && testMqtt::connectCalls == 0);
+  founderNetwork::loop();
+  assert(founderNetwork::connected() && testMqtt::connectCalls == 1 && testMqtt::tcpConnectCalls == 1);
+  assert(networkStatus()["last_tcp_connect_ms"] == 750 && networkStatus()["last_connect_ms"] == 0);
+  assert(networkStatus()["tcp_connect_failures"] == 0 && networkStatus()["tcp_connect_pending"] == false);
+
+  config["port"] = 1884;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  founderNetwork::loop();
+  assert(testTasks::pending);
+  config["port"] = 1885;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  testTasks::runPending();
+  assert(testMqtt::tcpPort == 1884);
+  founderNetwork::loop();
+  assert(!founderNetwork::connected() && testMqtt::connectCalls == 1);
+  founderNetwork::loop();
+  assert(testTasks::pending);
+  wifiConnected = false;
+  founderNetwork::loop();
+  testTasks::runPending();
+  founderNetwork::loop();
+  assert(!founderNetwork::connected() && testMqtt::connectCalls == 1);
+  wifiConnected = true;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  testTasks::reject = true;
+  founderNetwork::loop();
+  assert(!testTasks::pending && networkStatus()["tcp_connect_failures"] == 1);
+
+  testTasks::reject = false;
+  uptime += 30000;
+  founderNetwork::loop();
+  assert(testTasks::pending);
+  testMqtt::tcpConnectSucceeds = false;
+  testTasks::runPending();
+  founderNetwork::loop();
+  assert(!founderNetwork::connected() && testMqtt::connectCalls == 1);
+  assert(networkStatus()["tcp_connect_failures"] == 2);
+  uptime += 29999;
+  founderNetwork::loop();
+  assert(!testTasks::pending);
+  ++uptime;
+  founderNetwork::loop();
+  assert(testTasks::pending);
+  testMqtt::tcpConnectSucceeds = true;
+  testTasks::runPending();
+  founderNetwork::loop();
+  assert(founderNetwork::connected() && testMqtt::connectCalls == 2);
+  assert(testMqtt::tcpPort == 1885 && networkStatus()["max_tcp_connect_ms"] == 750);
+  std::cout << "Founder TCP dialing off-loop, stale socket discard and retry passed\n";
+}
+
 static void testWriteBudget(JsonDocument& config) {
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
   founderNetwork::loop();
@@ -214,8 +278,9 @@ int main(int argc, char** argv) {
   config["port"] = 1883;
   config["user"] = "";
   config["password"] = "";
-  if (scenario == "dns" || scenario == "receive-budget" || scenario == "write-budget") {
+  if (scenario == "dns" || scenario == "tcp-dial" || scenario == "receive-budget" || scenario == "write-budget") {
     if (scenario == "dns") testBrokerLookup(config);
+    else if (scenario == "tcp-dial") testBrokerTcpDial(config);
     else if (scenario == "receive-budget") testReceiveBudget(config);
     else testWriteBudget(config);
     return 0;

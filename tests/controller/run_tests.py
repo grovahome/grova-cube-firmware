@@ -133,5 +133,5 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
                    'tests/controller/network_test.cpp', 'src/controller/network.cpp', '-o', str(network_binary)],
                    cwd=root, check=True)
     subprocess.run([str(network_binary)], cwd=root, check=True)
-    for scenario in ("corrupt", "unavailable", "dns", "receive-budget", "write-budget"):
+    for scenario in ("corrupt", "unavailable", "dns", "tcp-dial", "receive-budget", "write-budget"):
         subprocess.run([str(network_binary), scenario], cwd=root, check=True)

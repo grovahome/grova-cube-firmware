@@ -14,6 +14,7 @@ inline String operator+(String left, const char* right) {
   return left;
 }
 
+class WiFiClient;
 namespace testMqtt {
 struct Packet {
   std::string topic, payload;
@@ -26,6 +27,12 @@ inline bool subscribeSucceeds = true;
 inline bool publishSucceeds = true;
 inline unsigned transportStops = 0;
 inline unsigned connectCalls = 0;
+inline unsigned tcpConnectCalls = 0;
+inline bool tcpConnectSucceeds = true;
+inline void (*onTcpConnect)() = nullptr;
+inline uint32_t tcpAddress = 0;
+inline uint16_t tcpPort = 0;
+inline WiFiClient* transport = nullptr;
 inline uint32_t serverAddress = 0;
 inline uint16_t serverPort = 0;
 inline void (*onConnect)() = nullptr;
@@ -44,21 +51,31 @@ inline bool denyBufferGrowth = false;
 class WiFiClient {
  public:
   virtual ~WiFiClient() = default;
-  virtual int available() { return testMqtt::connected ? 1 : 0; }
+  virtual int connect(IPAddress address, uint16_t port) { return connect(address, port, 1000); }
+  virtual int connect(const char*, uint16_t) { return 0; }
+  int connect(IPAddress address, uint16_t port, int32_t timeoutMs) {
+    ++testMqtt::tcpConnectCalls;
+    testMqtt::tcpAddress = uint32_t(address);
+    testMqtt::tcpPort = port;
+    testMqtt::transportTimeoutSeconds = timeoutMs / 1000;
+    if (testMqtt::onTcpConnect) testMqtt::onTcpConnect();
+    return socketReady = testMqtt::tcpConnectSucceeds;
+  }
+  virtual int available() { return socketReady ? 1 : 0; }
   virtual int read() { return testMqtt::incomingHeader; }
-  virtual int fd() const { return testMqtt::connected ? 1 : -1; }
+  virtual int fd() const { return socketReady ? 1 : -1; }
   virtual size_t write(uint8_t) { return 0; }
   virtual size_t write(const uint8_t*, size_t) { return 0; }
   void setTimeout(uint32_t seconds) { testMqtt::transportTimeoutSeconds = seconds; }
   void stop() {
-    ++testMqtt::transportStops;
-    testMqtt::connected = false;
+    socketReady = false;
+    if (this == testMqtt::transport) {
+      ++testMqtt::transportStops;
+      testMqtt::connected = false;
+    }
   }
+  bool socketReady = false;
 };
-
-namespace testMqtt {
-inline WiFiClient* transport = nullptr;
-}
 
 class PubSubClient {
  public:
@@ -78,10 +95,13 @@ class PubSubClient {
   bool connected() const { return testMqtt::connected; }
   bool connect(const char*, const char*, const char*, const char*, uint8_t, bool, const char*) {
     ++testMqtt::connectCalls;
+    if (!testMqtt::transport->socketReady &&
+        !testMqtt::transport->connect(IPAddress{testMqtt::serverAddress}, testMqtt::serverPort)) return false;
     if (testMqtt::onConnect) testMqtt::onConnect();
+    if (!testMqtt::connectSucceeds) testMqtt::transport->socketReady = false;
     return testMqtt::connected = testMqtt::connectSucceeds;
   }
-  void disconnect() { testMqtt::connected = false; }
+  void disconnect() { testMqtt::connected = testMqtt::transport->socketReady = false; }
   bool subscribe(const char*, uint8_t) { return testMqtt::subscribeSucceeds; }
   void loop() {
     if (testMqtt::onService) testMqtt::onService();

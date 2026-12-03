@@ -339,6 +339,10 @@ The optional broker is configured locally (host, port, user, password). Empty
 host disables MQTT. Broker password and WLAN setup key are absent from status.
 The Founder ESP32 client and the MQTT protocol read use a one-second
 timeout. Hostname resolution runs on lwIP outside the control loop.
+TCP dialing uses one short-lived worker at a time. The control loop
+takes ownership of a completed socket before the broker handshake.
+WLAN loss, setup and a broker configuration change invalidate a
+pending socket.
 The MQTT client requests its 32 KiB packet buffer before the first
 connection attempt to a configured broker. An allocation failure waits
 for the normal retry interval. Disabling MQTT requests the smaller

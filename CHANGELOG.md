@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Move Founder MQTT TCP dialing off the control loop and report it separately from the broker handshake.
 - Keep Founder operational data routes on the normal LAN and limit the setup interface to provisioning.
 - Let Founder control clients bind a command to the controller boot session observed in status.
 - Drop retained or unverified Founder MQTT command frames before parsing their payloads.

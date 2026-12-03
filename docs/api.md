@@ -785,9 +785,11 @@ System and the diagnostics download display this field only for a
 pending automatic restart with a recognized blocker.
 After the first MQTT connection attempt, status includes
 `mqtt.last_connect_ms` and `mqtt.max_connect_ms`. They measure completed
-calls to the MQTT library's connect method. Since `.158` it receives
-an IPv4 address, so these fields cover TCP setup and the broker
-handshake. Earlier builds also include synchronous hostname lookup.
+calls to the MQTT library's connect method. From `.158` through
+`.169` these fields cover TCP setup and the broker handshake.
+In `.170` and later the connection method uses a prepared socket
+and the fields cover the broker handshake. Builds before `.158`
+also include synchronous hostname lookup.
 Failed attempts count.
 The maximum covers attempts since boot.
 The System view displays both durations in milliseconds. Downloaded
@@ -799,6 +801,10 @@ or lookup failures since boot. After a result is used by the loop,
 the time from submitting the lookup to collecting the result, including
 completed failures. The bench recorder tracks the lookup peak, the
 number of samples reporting a pending lookup and the failure count delta.
+Since `.170`, `mqtt.tcp_connect_pending` indicates a TCP dial in
+progress. `mqtt.tcp_connect_failures` counts worker launch and
+connection failures since boot. `mqtt.last_tcp_connect_ms` and
+`mqtt.max_tcp_connect_ms` record completed TCP dial durations.
 After the first call to service a connected session, `mqtt.last_service_us`
 and `mqtt.max_service_us` report elapsed microseconds inside the MQTT
 library's loop, including synchronous command callbacks. The maximum covers

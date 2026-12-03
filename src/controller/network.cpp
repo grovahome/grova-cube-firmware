@@ -4,6 +4,8 @@
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <lwip/dns.h>
 #include <lwip/sockets.h>
 #include <lwip/tcpip.h>
@@ -33,6 +35,16 @@ static void countFailure(uint32_t& count) {
 
 class BrokerTransport : public WiFiClient {
  public:
+  // PubSubClient uses the prepared socket. If it closed before the
+  // handshake, the library must not initiate a synchronous connection.
+  int connect(IPAddress, uint16_t) override { return 0; }
+  int connect(const char*, uint16_t) override { return 0; }
+
+  void adopt(WiFiClient& client) {
+    static_cast<WiFiClient&>(*this) = client;
+    client.stop();
+  }
+
   void beginService() {
     serviceStarted = millis();
     servicing = true;
@@ -119,6 +131,7 @@ static constexpr uint16_t FullPacketBufferBytes = 32768;
 static constexpr unsigned MaxCommandPayloadBytes = 4096;
 static constexpr unsigned MaxCommandAckBytes = 2048;
 static constexpr uint32_t RetryIntervalMs = 30000;
+static constexpr uint16_t SocketTimeoutSeconds = 1;
 static String base;
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
 static struct {
@@ -130,6 +143,15 @@ static struct {
   bool pending = false, usable = false, measured = false;
   uint32_t started = 0, lastMs = 0, maxMs = 0, failures = 0;
 } brokerLookup;
+static struct {
+  // Only the worker accesses the client until it publishes completion.
+  WiFiClient client;
+  IPAddress address;
+  uint16_t port = 0;
+  std::atomic<bool> complete{false};
+  bool pending = false, usable = false, success = false, measured = false;
+  uint32_t durationMs = 0, lastMs = 0, maxMs = 0, failures = 0;
+} brokerDial;
 static bool connectAttempted = false;
 static uint32_t lastConnectMs = 0, maxConnectMs = 0;
 static uint32_t sessionSetupFailures = 0;
@@ -186,6 +208,58 @@ static bool resolveBrokerAddress(IPAddress& address) {
     return false;
   }
   address = IPAddress{brokerLookup.address};
+  return true;
+}
+
+static void dialBroker(void*) {
+  const uint32_t started = millis();
+  brokerDial.success = brokerDial.client.connect(brokerDial.address, brokerDial.port, SocketTimeoutSeconds * 1000) == 1;
+  brokerDial.durationMs = uint32_t(millis()) - started;
+  brokerDial.complete.store(true, std::memory_order_release);
+  vTaskDelete(nullptr);
+}
+
+static void discardBrokerSocket() {
+  brokerDial.usable = false;
+  if (brokerDial.pending && brokerDial.complete.load(std::memory_order_acquire)) {
+    brokerDial.pending = false;
+    brokerDial.client.stop();
+  }
+}
+
+static bool prepareBrokerSocket() {
+  if (!brokerDial.pending) {
+    IPAddress address;
+    if (!resolveBrokerAddress(address)) return false;
+    if (mqtt.getBufferSize() != FullPacketBufferBytes && !mqtt.setBufferSize(FullPacketBufferBytes)) {
+      return false;
+    }
+    brokerDial.address = address;
+    brokerDial.port = config.port;
+    brokerDial.complete.store(false, std::memory_order_relaxed);
+    if (xTaskCreate(dialBroker, "mqtt-tcp", 4096, nullptr, 1, nullptr) != pdPASS) {
+      countFailure(brokerDial.failures);
+      return false;
+    }
+    brokerDial.pending = brokerDial.usable = true;
+  }
+  if (!brokerDial.complete.load(std::memory_order_acquire)) return false;
+
+  brokerDial.pending = false;
+  if (!brokerDial.usable) {
+    brokerDial.client.stop();
+    return false;
+  }
+  lastAttempt = millis();
+  brokerDial.measured = true;
+  brokerDial.lastMs = brokerDial.durationMs;
+  if (brokerDial.lastMs > brokerDial.maxMs) brokerDial.maxMs = brokerDial.lastMs;
+  if (!brokerDial.success) {
+    countFailure(brokerDial.failures);
+    return false;
+  }
+  mqtt.setServer(brokerDial.address, brokerDial.port);
+  transport.adopt(brokerDial.client);
   return true;
 }
 
@@ -246,7 +320,6 @@ void begin() {
   }
   base = "grova/v1/cubes/";
   base += founderApp::deviceId();
-  constexpr uint16_t SocketTimeoutSeconds = 1;
   mqtt.setSocketTimeout(SocketTimeoutSeconds);
   transport.setTimeout(SocketTimeoutSeconds);
   mqtt.setCallback([](char*, byte* bytes, unsigned length) {
@@ -308,6 +381,7 @@ bool configure(JsonObjectConst j) {
   config = next;
   configurationOk = true;
   brokerLookup.usable = false;
+  discardBrokerSocket();
   if (!*config.host && mqtt.getBufferSize() != MQTT_MAX_PACKET_SIZE) {
     mqtt.setBufferSize(MQTT_MAX_PACKET_SIZE);
   }
@@ -317,18 +391,14 @@ bool configure(JsonObjectConst j) {
 void loop() {
   if (!wifiOTA_isConnected() || wifiOTA_requiresSetup() || wifiOTA_isTesting()) {
     brokerLookup.usable = false;
+    discardBrokerSocket();
     if (mqtt.connected()) {
       mqtt.disconnect();
     }
     return;
   }
   if (!mqtt.connected()) {
-    IPAddress address;
-    if (!resolveBrokerAddress(address)) return;
-    if (mqtt.getBufferSize() != FullPacketBufferBytes && !mqtt.setBufferSize(FullPacketBufferBytes)) {
-      return;
-    }
-    mqtt.setServer(address, config.port);
+    if (!prepareBrokerSocket()) return;
     const uint32_t connectStarted = millis();
     const bool connected = mqtt.connect(founderApp::deviceId(), config.user, config.password,
                                         (base + "/availability").c_str(), 1, true, "offline");
@@ -387,6 +457,14 @@ void appendConfig(JsonObject j) {
     if (brokerLookup.measured) {
       j["last_broker_lookup_ms"] = brokerLookup.lastMs;
       j["max_broker_lookup_ms"] = brokerLookup.maxMs;
+    }
+  }
+  if (*config.host || brokerDial.failures || brokerDial.measured) {
+    j["tcp_connect_pending"] = brokerDial.pending && brokerDial.usable;
+    j["tcp_connect_failures"] = brokerDial.failures;
+    if (brokerDial.measured) {
+      j["last_tcp_connect_ms"] = brokerDial.lastMs;
+      j["max_tcp_connect_ms"] = brokerDial.maxMs;
     }
   }
   if (telemetryTiming.measured) {

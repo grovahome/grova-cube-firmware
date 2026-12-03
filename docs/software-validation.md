@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder MQTT TCP dialing
+
+Founder `.170` moves TCP dialing to a single short-lived FreeRTOS
+worker using the Arduino TCP client and its one-second timeout. MQTT
+authentication and session processing run in the control loop. The
+host fixture holds and completes the worker across millis wrap,
+checks cancellation after WLAN loss or broker changes and simulates
+worker launch and socket failures. Retry resumes after the usual
+interval.
+
+The Founder controller host suite and Founder build passed.
+Application image verification matched the built ELF SHA-256
+`a4e108c639ad0a06d8f158a99ce827a7bcd1b8e1fe4cfbd9b5a9541db86e8abf`.
+Live broker timing and worker stack measurements are open.
+
 ## Founder setup interface data boundary
 
 `founder-dev.20261203.169` rejects operational status, history,
