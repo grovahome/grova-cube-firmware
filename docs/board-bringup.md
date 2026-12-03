@@ -2,9 +2,20 @@
 
 ## Recorded checkpoints
 
-The Founder board at `192.168.1.115` (`grova-core-7C4FADB7F060`) runs `founder-dev.20261202.92` in `ota_0`, with SDK state `valid` and application status `accepted`. Its ELF fingerprint matched the image. Equipment revision 16 and the equipment configuration were preserved. See the [status buffer checkpoint](software-validation.md#founder-status-buffer-reservation).
+Both Founder boards were updated via application-only ArduinoOTA on
+3 December 2026 to `founder-dev.20261203.156`. Both report ELF SHA-256
+`5a138e221e9e9b2586de6fad9f703c4f189c4f121288845044057499ab7244ed`,
+SDK state `valid` and application status `accepted`. Read-only checks
+confirmed Pause, zero duty on all seven outputs and matching pre/post
+equipment configuration digests.
 
-The second board at `192.168.1.118` (`grova-core-7C4FADB7F400`) was left at the [dual-board checkpoint](software-validation.md#founder-diagnostics-export-acceptance), on `founder-dev.20261201.87` in `ota_1`. It is reserved for the later soak test. At that checkpoint it was paused at equipment revision 0 and had no detected sensors. Duration, sensor assembly and soak acceptance are pending.
+| Board | Running slot | Equipment revision | Sensors after update |
+| --- | --- | ---: | ---: |
+| `192.168.1.115` · `grova-core-7C4FADB7F060` | `ota_1` | 16 | 3 valid |
+| `192.168.1.118` · `grova-core-7C4FADB7F400` | `ota_0` | 0 | 0 |
+
+The .118 board is reserved for the soak test. Sensor assembly, the
+populated memory run and long-duration acceptance remain pending.
 
 At the 25 November 2026 checkpoint, the GROVA Core ran `founder-dev.20261125.1`, verified after OTA. The GME64128-02
 OLED and rotary encoder are connected. The Core reports an active OLED I²C
