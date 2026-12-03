@@ -1,5 +1,33 @@
 # Software validation
 
+## Founder mini history warm-up
+
+`founder-dev.20261203.165` shows sample progress on measurement
+cards as the RAM history fills after restart. The mocked browser
+fixture verifies zero and four valid points and the switch to the
+five-minute sparkline at eleven consecutive valid points. Gaps
+continue to suppress the line.
+
+The embedded JavaScript syntax check, all ten browser suites and
+the Founder build passed. Standalone image verification matched
+the embedded ELF SHA-256
+`9693014cce3e1420470ad8fa92e44a965fdd3d8a31516c3b1cbd90315501ee2d`.
+
+## Founder workload route cadence in offline reports
+
+`--max-workload-route-gap-s` checks each history and snapshot
+route's longest gap between successful reads. The calculation
+includes recording start and, for completed recordings, the time
+after the last successful read. The report can require particular
+routes independently of the recording's route list.
+
+All 48 recorder tests and five HTTP route checks passed. The
+20.12-second board 1 reference passed an 11-second per-route cap
+for live history and signals. Requiring weekly history rejected
+the same recording. In a 21-minute interim view, board 2 had all
+nine routes below 271 seconds with zero status errors. The recorder
+was still running and the 24-hour requirement remained open.
+
 ## Founder portable examples through HTTP
 
 The controller host suite reads the original files in

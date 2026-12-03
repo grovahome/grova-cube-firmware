@@ -427,6 +427,44 @@ class RecordSoakTest(unittest.TestCase):
                         "measured_s": measured, "required_max_s": float(limit), "passed": expected == 0,
                     })
 
+    def test_report_caps_each_workload_routes_gap_including_both_ends(self):
+        start = {"type": "start", "firmware": "test-build", "duration_s": 30, "interval_s": 5,
+                 "history_routes": ["live"], "snapshot_routes": ["events"]}
+        first_status = {"type": "sample", "healthy": True, "elapsed_s": 0}
+        final_status = {**first_status, "elapsed_s": 30}
+        end = {"type": "finished", "elapsed_s": 30}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "workload-gap.jsonl"
+            for times, options, maximum, expected in (
+                ((1, 11, 21), [], 10, 0),
+                ((12, 20, 28), [], 12, 1),
+                ((1, 8, 18), [], 12, 1),
+                ((1, 11, 21), ["--history-route", "weekly"], None, 1),
+                ((1, 11, None), [], None, 1),
+            ):
+                with self.subTest(times=times, options=options):
+                    workload = [
+                        {"type": "history_request", "route": "live", "status": 200, "bytes": 4,
+                         "elapsed_s": stamp}
+                        for stamp in times
+                    ]
+                    workload.extend({
+                        "type": "snapshot_request", "route": "events", "status": 200, "bytes": 4,
+                        "elapsed_s": stamp,
+                    } for stamp in (3, 13, 23))
+                    rows = [start, first_status, *workload, final_status, end]
+                    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                    args = ["record_soak.py", "--report", str(path), "--max-workload-route-gap-s", "10", *options]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), expected)
+                    report = json.loads(stdout.getvalue())
+                    self.assertTrue(report["workload_checks_passed"])
+                    self.assertTrue(report["workload_route_gap_checks"]["snapshot/events"]["passed"])
+                    route = "history/weekly" if options else "history/live"
+                    self.assertEqual(report["workload_route_gap_checks"][route], {
+                        "measured_s": maximum, "required_max_s": 10.0, "passed": expected == 0,
+                    })
+
     def test_report_checks_completed_duration_against_an_independent_floor(self):
         statuses = [{**PAUSED_STATUS, "uptime_s": uptime} for uptime in (100, 101)]
         with tempfile.TemporaryDirectory() as directory:

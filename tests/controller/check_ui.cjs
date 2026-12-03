@@ -5,7 +5,7 @@ const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
  const blank=JSON.parse(fs.readFileSync(args['--blank'],'utf8'));
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
- const d=structuredClone(blank),packets=[],errors=[];let mode='',offline=false,historyGap=false,historyRestart=false;
+ const d=structuredClone(blank),packets=[],errors=[];let mode='',offline=false,historyGap=false,historyPoints=11;
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1180,height:1000}});page.on('pageerror',e=>errors.push(e.message));
@@ -37,12 +37,12 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(mode==='ack-offline')offline=true;
     return route.fulfill({json:{ok:true,message:'Applied'}});
    }
-   if(req.url().endsWith('/api/v1/history'))return route.fulfill({json:{capacity:120,interval_s:30,samples:Array.from({length:historyRestart?0:11},(_,i)=>({uptime_ms:i*30000+(i>=5?6000:0)})),series:[
-    {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.humidity_pct',unit:'%',values:Array.from({length:11},(_,i)=>48-i/5)},
+   if(req.url().endsWith('/api/v1/history'))return route.fulfill({json:{capacity:120,interval_s:30,samples:Array.from({length:historyPoints},(_,i)=>({uptime_ms:i*30000+(i>=5?6000:0)})),series:[
+    {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.humidity_pct',unit:'%',values:Array.from({length:historyPoints},(_,i)=>48-i/5)},
     {kind:'sensor',source:'virtual/000000000000/1',signal:'climate.air_vpd_kpa',unit:'kPa',values:[]},
     {kind:'sensor',source:'virtual/000000000000/2',signal:'climate.air_vpd_kpa',unit:'kPa',values:[]},
     {kind:'sensor',source:'SHT4x@ch3/0x44',signal:'climate.temperature_c',values:[]},
-    {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.temperature_c',unit:'C',values:Array.from({length:11},(_,i)=>historyGap&&i===5?null:22+i/10)}
+    {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.temperature_c',unit:'C',values:Array.from({length:historyPoints},(_,i)=>historyGap&&i===5?null:22+i/10)}
    ]}});
    return route.fulfill({contentType:'text/html',body:html});
   });
@@ -265,11 +265,20 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.setViewportSize({width:390,height:844});for(const tab of ['overview','manage','settings']){await page.evaluate(t=>showView(t),tab);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}
   await page.evaluate(()=>showView('overview'));
   await page.waitForFunction(()=>!historyBusy);
-  historyRestart=true;
+  historyPoints=0;
   d.uptime_s=1;
   await page.evaluate(()=>refresh());
   await page.waitForFunction(()=>!historyBusy);
-  assert(!(await metrics.nth(0).locator('[data-trend]').isVisible()));
+  const restartTrend=metrics.nth(0).locator('[data-trend]');
+  assert.match(await restartTrend.innerText(),/Mini-Verlauf sammelt Messpunkte · 0 \/ 11/);
+  assert(!(await temperatureCurve.isVisible()));
+  historyPoints=4;
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await restartTrend.innerText(),/4 \/ 11/);
+  assert(!(await temperatureCurve.isVisible()));
+  historyPoints=11;
+  await page.evaluate(()=>refreshHistory());
+  assert(await temperatureCurve.isVisible());
   await page.locator('#dashboardSettings summary').click();
   const temperatureChoice=page.locator('#dashboardCardChoices').getByRole('checkbox',{name:'Temperatur',exact:true});
   await temperatureChoice.uncheck();

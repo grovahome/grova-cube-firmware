@@ -233,6 +233,29 @@ class CountWindow:
                 "decreased": self.decreased, "delta": delta}
 
 
+class GapWindow:
+    def __init__(self):
+        self.last = self.peak = self.samples = 0
+        self.valid = True
+
+    def record(self, elapsed):
+        if type(elapsed) not in (int, float) or not self.last <= elapsed < math.inf:
+            self.valid = False
+            return
+        self.peak = max(self.peak, elapsed - self.last)
+        self.last = elapsed
+        self.samples += 1
+
+    def maximum(self, finish, minimum_samples=1):
+        if not self.valid or self.samples < minimum_samples:
+            return None
+        if finish is None:
+            return round(self.peak, 2)
+        if type(finish) not in (int, float) or not self.last <= finish < math.inf:
+            return None
+        return round(max(self.peak, finish - self.last), 2)
+
+
 def summarize(path, required_sensor_sources=(), expected_identity=None):
     with path.open(encoding="utf-8") as source:
         # The recorder can still be appending the final line.
@@ -252,9 +275,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     workload_routes = {"history_request": HISTORY_ROUTES, "snapshot_request": SNAPSHOT_ROUTES}
     workload_read_peaks = {kind: {} for kind in workload_routes}
     workload_size_peaks = {kind: {} for kind in workload_routes}
+    workload_gaps = {kind: {} for kind in workload_routes}
     status_read_peak = status_size_peak = None
-    previous_elapsed = max_sample_gap = 0
-    sample_times_ordered = True
+    status_gaps = GapWindow()
     first_levels, last_levels, minima = {}, {}, {}
     observations = Counter()
     source_observations = dict.fromkeys(required_sensor_sources, 0)
@@ -295,6 +318,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 if "error" not in row and row.get("status") == 200 and type(size) is int and size > 0:
                     peaks = workload_size_peaks[kind]
                     peaks[route] = max(peaks.get(route, 0), size)
+                    gaps = workload_gaps[kind]
+                    if route not in gaps:
+                        gaps[route] = GapWindow()
+                    gaps[route].record(row.get("elapsed_s"))
         if kind != "sample":
             continue
         if has_read_time:
@@ -316,11 +343,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             if type(observed) is type(expected) and observed == expected:
                 identity_matches[field] += 1
         unhealthy_samples += row["healthy"] is not True
-        elapsed = row["elapsed_s"]
-        gap = elapsed - previous_elapsed
-        sample_times_ordered = sample_times_ordered and 0 <= gap < math.inf
-        max_sample_gap = max(max_sample_gap, gap)
-        previous_elapsed = elapsed
+        status_gaps.record(row["elapsed_s"])
 
         for key in SAMPLE_MINIMUMS:
             value = row.get(key)
@@ -385,10 +408,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     windows[route].record(timing)
     first_sample = first_sample or {}
     complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
-    if last["type"] == "finished":
-        gap = last["elapsed_s"] - previous_elapsed
-        sample_times_ordered = sample_times_ordered and 0 <= gap < math.inf
-        max_sample_gap = max(max_sample_gap, gap)
+    finished_elapsed = last["elapsed_s"] if last["type"] == "finished" else None
     errors = counts["error"]
     discontinuities = counts["uptime_discontinuity"]
     history_routes = start.get("history_routes", [])
@@ -436,7 +456,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "errors": errors,
         "unhealthy_samples": unhealthy_samples,
         "uptime_discontinuities": discontinuities,
-        "max_sample_gap_s": round(max_sample_gap, 2) if counts["sample"] > 1 and sample_times_ordered else None,
+        "max_sample_gap_s": status_gaps.maximum(finished_elapsed, minimum_samples=2),
         "status_read_peak_ms": status_read_peak,
         "status_response_peak_bytes": status_size_peak,
         "free_heap_first_bytes": first_levels.get("free_heap"),
@@ -473,6 +493,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "preview_http_counts": {route: window.summarize() for route, window in route_counts["preview"].items()},
         "snapshot_http_counts": {route: window.summarize() for route, window in route_counts["snapshot"].items()},
         "workload_checks_passed": not (missing_history or missing_snapshots or any(workload_errors.values())),
+        "max_workload_route_gaps_s": {
+            f"{kind.removesuffix('_request')}/{route}": window.maximum(finished_elapsed)
+            for kind, routes in workload_gaps.items() for route, window in routes.items()
+        },
         "history_workload": {
             "routes": history_routes,
             "series": start.get("history_series"),
@@ -582,6 +606,18 @@ def check_http_unavailable(report):
     return checks
 
 
+def check_workload_gaps(report, maximum, history_routes, snapshot_routes):
+    checks = {}
+    for kind, requested in (("history", history_routes), ("snapshot", snapshot_routes)):
+        routes = requested or report[f"{kind}_workload"]["routes"]
+        for route in routes:
+            key = f"{kind}/{route}"
+            measured = report["max_workload_route_gaps_s"].get(key)
+            checks[key] = {"measured_s": measured, "required_max_s": maximum,
+                           "passed": measured is not None and measured <= maximum}
+    return checks
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", nargs="?", help="Controller origin, such as http://192.168.1.115")
@@ -606,16 +642,18 @@ def main():
     parser.add_argument("--duration", type=int, default=86400, help="Seconds to observe")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between reads")
     parser.add_argument("--history-route", action="append", choices=HISTORY_ROUTES,
-                        help="Read one history route per interval, rotating through repeated options")
+                        help="Rotate a history route during recording or require its coverage in a gap report")
     parser.add_argument("--history-series", nargs=2, metavar=("SOURCE", "SIGNAL"),
                         help="Read one series from selected aggregate and summary routes")
     parser.add_argument("--snapshot-route", action="append", choices=SNAPSHOT_ROUTES,
-                        help="Rotate this download with other read-only workloads, one request per interval")
+                        help="Rotate a download during recording or require its coverage in a gap report")
     parser.add_argument("--report", type=Path, help="Summarize a JSON Lines file without contacting the board")
     parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
                         help="Require a measured timed digital deadline lag within this limit in an offline report")
     parser.add_argument("--max-sample-gap-s", type=float, metavar="SECONDS",
                         help="Limit the largest gap in status coverage, including the start and finish")
+    parser.add_argument("--max-workload-route-gap-s", type=float, metavar="SECONDS",
+                        help="Limit the largest gap in coverage of each workload route in an offline report")
     parser.add_argument("--require-no-http-unavailable", action="store_true",
                         help="Require observed HTTP counters with zero new 503s on every selected route")
     parser.add_argument("--max-loop-us", type=int, metavar="MICROSECONDS",
@@ -658,6 +696,9 @@ def main():
     gap_limit = args.max_sample_gap_s
     if gap_limit is not None and (not args.report or not math.isfinite(gap_limit) or gap_limit <= 0):
         parser.error("Sample gap requires --report and a finite positive limit in seconds")
+    workload_gap_limit = args.max_workload_route_gap_s
+    if workload_gap_limit is not None and (not args.report or not 0 < workload_gap_limit < math.inf):
+        parser.error("Workload route gap requires --report and a finite positive limit in seconds")
     if args.require_no_http_unavailable and not args.report:
         parser.error("HTTP counter checks require --report")
     loop_limit = args.max_loop_us
@@ -667,9 +708,10 @@ def main():
     if duration_floor is not None and (not args.report or duration_floor <= 0):
         parser.error("Recorded duration requires --report and a positive minimum in seconds")
     if args.report:
-        if (args.origin or args.version or args.output or args.history_route or args.history_series or
-                args.snapshot_route):
+        if args.origin or args.version or args.output or args.history_series:
             parser.error("--report does not take recording options")
+        if (args.history_route or args.snapshot_route) and workload_gap_limit is None:
+            parser.error("Workload routes in a report require --max-workload-route-gap-s")
         identity = {
             "cube_id": args.cube_id,
             "firmware_elf_sha256": args.expect_elf_sha256,
@@ -707,6 +749,11 @@ def main():
                 "passed": measured is not None and 0 <= measured <= gap_limit,
             }
             required_checks.append(report["sample_gap_check"]["passed"])
+        if workload_gap_limit is not None:
+            checks = check_workload_gaps(report, workload_gap_limit, args.history_route, args.snapshot_route)
+            report["workload_route_gap_checks"] = checks
+            report["workload_route_gaps_passed"] = bool(checks) and all(check["passed"] for check in checks.values())
+            required_checks.append(report["workload_route_gaps_passed"])
         if args.require_no_http_unavailable:
             checks = check_http_unavailable(report)
             report["http_unavailable_checks"] = checks

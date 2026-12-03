@@ -208,6 +208,8 @@ a 180,212-byte free internal heap block, 6,961,895 bytes of minimum
 PSRAM, a 6,946,804-byte free PSRAM block and 3,360 bytes of minimum
 free loop stack. Use these checks for the sensor soak, with rounded
 memory floors below the initial readings and a 45-second status gap.
+The nine-route rotation nominally revisits each route every 270
+seconds. The report permits a 300-second gap per route.
 The populated equipment run still needs its own limits and physical
 qualification.
 
@@ -217,6 +219,7 @@ python tools/record_soak.py --report .cache/soak/board2-founder-156-20261203T092
   --expect-elf-sha256 5a138e221e9e9b2586de6fad9f703c4f189c4f121288845044057499ab7244ed `
   --require-sensor-source SCD41@ch2/0x62 --require-sensor-source SHT4x@ch3/0x44 `
   --min-valid-sensors 2 --min-recorded-duration-s 86400 --max-sample-gap-s 45 `
+  --max-workload-route-gap-s 300 `
   --min-heap-low-water-bytes 131072 --min-largest-heap-block-bytes 98304 `
   --min-psram-low-water-bytes 4194304 --min-largest-psram-block-bytes 4194304 `
   --min-loop-stack-low-water-bytes 1024 --require-no-http-unavailable

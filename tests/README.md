@@ -46,6 +46,9 @@ Use `--min-configured-equipment`, `--min-automatic-rules` and
 `--min-valid-sensors` with `--report` to verify those minimums across
 every sample. `--max-sample-gap-s` includes the beginning and end of
 a completed recording.
+`--max-workload-route-gap-s` checks the coverage of each history and
+snapshot route separately. Give explicit `--history-route` or
+`--snapshot-route` options to require particular routes in the report.
 Repeat `--require-sensor-source SOURCE` in either mode to require a
 valid signal from every selected physical source.
 The board ID, ELF, slot and equipment revision pins also work with

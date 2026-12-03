@@ -41,6 +41,10 @@ the frequent status response. Serialization is bounded and writes directly into
 a reserved response String, avoiding a full 64x120 ArduinoJson DOM. The history
 contains no Preferences, filesystem or flash writes and resets on reboot/OTA.
 
+The small chart in a measurement card uses eleven valid, consecutive
+captures spanning about five minutes. During the initial capture window
+the card shows the count of valid samples for its source.
+
 The live JSON response is limited to 384 KiB and each aggregate response
 to 192 KiB. Serialization grows the buffer in bounded steps for unusually
 wide numeric values. These are response limits. Runtime heap measurements

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show how many samples the measurement card has collected toward its five-minute mini history.
+- Verify that each selected Founder bench workload route is read throughout a completed test.
 - Exercise the checked-in portable profiles through the Founder HTTP bindings preview in CI.
 - Match portable profile integer parsing to the schema and reject trailing line breaks in identifiers.
 - Include digital timer cutoff counts and firmware lag in Founder System diagnostics.

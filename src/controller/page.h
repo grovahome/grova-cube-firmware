@@ -2697,6 +2697,8 @@ function openHistorySeries(key){
 }
 function updateCardTrends(){
  const samples=historyData?.samples.slice(-11);
+ const fresh=historyFetchedAt!==null&&performance.now()-historyFetchedAt<=60000;
+ const collecting=fresh&&samples?.length<11;
  const span=samples?.length===11?(samples[10].uptime_ms-samples[0].uptime_ms)>>>0:0;
  const continuous=span>=300000&&span<=315000&&samples.slice(1).every((sample,i)=>{
   const gap=(sample.uptime_ms-samples[i].uptime_ms)>>>0;
@@ -2705,11 +2707,19 @@ function updateCardTrends(){
  for(const label of el('signals').querySelectorAll('[data-trend]')){
   const series=historyData?.series.find(s=>seriesKey(s)===label.dataset.trend);
   const values=series?.values?.slice(-11);
-  label.hidden=historyFetchedAt===null||performance.now()-historyFetchedAt>60000||!continuous||values?.length!==11||!values.every(Number.isFinite);
+  const ready=fresh&&continuous&&values?.length===11&&values.every(Number.isFinite);
+  label.hidden=!collecting&&!ready;
   if(label.hidden)continue;
+  const curve=label.lastElementChild;
+  curve.hidden=!ready;
+  if(!ready){
+   const count=samples.reduce((sum,_,i)=>sum+Number(Number.isFinite(values?.[i])),0);
+   label.firstElementChild.textContent='Mini-Verlauf sammelt Messpunkte · '+count+' / 11';
+   continue;
+  }
   const change=Number((values[10]-values[0]).toFixed(1));
   label.firstElementChild.textContent='Ca. 5 min · '+(change>0?'+':'')+measure(change,series.unit==='%'?'Prozentpunkte':series.unit);
-  const curve=label.lastElementChild,ctx=curve.getContext('2d');
+  const ctx=curve.getContext('2d');
   if(!ctx)continue;
   const low=Math.min(...values),range=Math.max(...values)-low;
   const width=curve.width,height=curve.height;
