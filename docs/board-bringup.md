@@ -14,8 +14,10 @@ equipment configuration digests.
 | `192.168.1.115` · `grova-core-7C4FADB7F060` | `ota_1` | 16 | 3 valid |
 | `192.168.1.118` · `grova-core-7C4FADB7F400` | `ota_0` | 0 | 0 |
 
-The .118 board is reserved for the soak test. Sensor assembly, the
-populated memory run and long-duration acceptance remain pending.
+Board 1 (.115) is for routine hardware checks. Board 2 (.118) is for
+long sensor runs and now has a fixed installation and two detected
+sensors. The populated memory run and completed soak evidence are
+pending. [Active soak](#board-2-sensor-soak)
 
 At the 25 November 2026 checkpoint, the GROVA Core ran `founder-dev.20261125.1`, verified after OTA. The GME64128-02
 OLED and rotary encoder are connected. The Core reports an active OLED I²C
@@ -90,7 +92,7 @@ with `inventory_below_requirement`. The .115 board reported zero
 configured slots, zero rules and three valid sensors. The .118 board
 reported zero slots, zero rules and zero valid sensors.
 
-The populated memory-margin run and the qualified soak remain blocked.
+The populated memory-margin run remains blocked.
 Confirm the fitted assembly, supply path and physical load isolation on
 site before writing the populated equipment configuration. Agree on the
 required sensor inventory and memory floors for that confirmed setup.
@@ -158,6 +160,49 @@ valid sensor and HTTP count checks. Applying the populated inventory
 and 24-hour requirements to the same recording failed at zero configured
 slots, zero automatic rules and 100.16 seconds. The reference thresholds
 and observed memory values apply to this empty configuration.
+
+### Board 2 sensor soak
+
+The owner fitted sensors and set up board 2 at a fixed location on
+3 December 2026. Use board 1 (`192.168.1.115`) for routine hardware
+tests and board 2 (`192.168.1.118`) for long tests with sensors.
+
+The 24-hour read-only run on board 2 started at 10:25:12 CET on
+3 December 2026. It verified controller `grova-core-7C4FADB7F400`,
+the `.156` ELF fingerprint in the checkpoint above, `ota_0`,
+equipment revision 0 and boot session `9eee1c5b831ae75f`. Both
+`SCD41@ch2/0x62` and `SHT4x@ch3/0x44` were valid. The board was
+paused with no configured equipment or rules and all seven reported
+duties zero. The first status and history reads passed. The earlier
+board 1 reference was stopped after 290.12 seconds and 30 status
+samples with zero status errors.
+
+The board 2 log is
+`.cache/soak/board2-founder-156-20261203T092511Z.jsonl`. It records
+status every 30 seconds and rotates five history and four snapshot
+routes. The earliest planned completion is 10:25:12 CET on
+4 December 2026. Leave the board's running image and equipment
+configuration in place while recording. Use the log's terminal
+record and the offline report to determine the achieved duration.
+
+The initial status reported 193,032 bytes of minimum internal heap,
+a 180,212-byte free internal heap block, 6,961,895 bytes of minimum
+PSRAM, a 6,946,804-byte free PSRAM block and 3,360 bytes of minimum
+free loop stack. Use these checks for the sensor soak, with rounded
+memory floors below the initial readings and a 45-second status gap.
+The populated equipment run still needs its own limits and physical
+qualification.
+
+```powershell
+python tools/record_soak.py --report .cache/soak/board2-founder-156-20261203T092511Z.jsonl `
+  --cube-id grova-core-7C4FADB7F400 --expect-slot ota_0 --expect-equipment-revision 0 `
+  --expect-elf-sha256 5a138e221e9e9b2586de6fad9f703c4f189c4f121288845044057499ab7244ed `
+  --require-sensor-source SCD41@ch2/0x62 --require-sensor-source SHT4x@ch3/0x44 `
+  --min-valid-sensors 2 --min-recorded-duration-s 86400 --max-sample-gap-s 45 `
+  --min-heap-low-water-bytes 131072 --min-largest-heap-block-bytes 98304 `
+  --min-psram-low-water-bytes 4194304 --min-largest-psram-block-bytes 4194304 `
+  --min-loop-stack-low-water-bytes 1024 --require-no-http-unavailable
+```
 
 ### Pending acceptance
 

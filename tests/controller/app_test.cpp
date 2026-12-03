@@ -4442,15 +4442,31 @@ int main(int argc, char** argv) {
     if (!strcmp(argv[1], "--plan-load") || !strcmp(argv[1], "--plan-paused-load")) {
       assert(restMode_isEnabled() && founderOutputs::applied(0) == 0 &&
              founderOutputs::applied(1) == 0);
+      const bool stayPaused = !strcmp(argv[1], "--plan-paused-load");
       clockReady = false;
       founderApp::loop();
       assert(restMode_isEnabled());
+      const auto withoutClock = statusJson();
+      assert(withoutClock["schedule_resume_pending"] == !stayPaused);
+      if (stayPaused) {
+        assert(withoutClock["schedule_resume_blocker"].isUnbound());
+      } else {
+        assert(withoutClock["schedule_resume_blocker"] == "WAIT_TIME");
+        clockReady = true;
+        setup = true;
+        founderApp::loop();
+        assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+        assert(statusJson()["schedule_resume_blocker"] == "SETUP");
+        setup = false;
+        assert(statusJson()["schedule_resume_blocker"].isUnbound());
+      }
       clockReady = true;
       founderApp::loop();
-      if (!strcmp(argv[1], "--plan-paused-load")) {
+      if (stayPaused) {
         assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
         return 0;
       }
+      assert(statusJson()["schedule_resume_pending"] == false);
       assert(statusJson()["equipment"][1]["last_run"]["state"].as<std::string>() ==
              "INTERRUPTED_UNKNOWN");
       assert(statusJson()["equipment"][1]["last_run"]["command_elapsed_ms"].isNull());

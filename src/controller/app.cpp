@@ -350,14 +350,22 @@ bool setRest(bool enabled) {
   }
   return success;
 }
+static const char* scheduleResumeBlocker(const founderClock::CalendarTime& calendar) {
+  if (!founderEquipment::hasPlans()) return "NO_AUTOMATION";
+  if (!calendar.epoch) return "WAIT_TIME";
+  if (!allSettingsReady()) return "STORAGE";
+  if (!founderOutputs::ready()) return "OUTPUT_INIT";
+  if (founderOutputs::inhibited()) return "OTA";
+  if (wifiOTA_requiresSetup() || wifiOTA_isTesting()) return "SETUP";
+  return nullptr;
+}
+
 void loop() {
   const auto calendar = founderClock::calendar();
   if (intentActive && restMode_isEnabled() && !resumeFailed) {
     resumePlans = true;
   }
-  if (resumePlans && founderEquipment::hasPlans() && calendar.epoch && allSettingsReady() &&
-      founderOutputs::ready() && !founderOutputs::inhibited() && !wifiOTA_requiresSetup() &&
-      !wifiOTA_isTesting()) {
+  if (resumePlans && !scheduleResumeBlocker(calendar)) {
     resumeFailed = !setRest(false);
   }
   founderVirtualSensors::loop();
@@ -539,6 +547,9 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["automation_supported"] = true;
   j["schedule_timezone"] = "Europe/Berlin";
   j["schedule_resume_pending"] = resumePlans;
+  if (resumePlans) {
+    if (const char* blocker = scheduleResumeBlocker(calendar)) j["schedule_resume_blocker"] = blocker;
+  }
   j["schedule_run_enabled"] = intentActive;
   j["schedule_resume_error"] = resumeFailed;
   const auto next = founderEquipment::nextAction(calendar);

@@ -765,6 +765,11 @@ the six documented boolean fields inside `settings_checks`. The separate
 MQTT settings can be unavailable while local control remains available.
 The System view distinguishes this failure from configured but disconnected
 MQTT and from MQTT with no broker configured.
+When `schedule_resume_pending` is true, `schedule_resume_blocker`
+can report the first unmet prerequisite as `NO_AUTOMATION`,
+`WAIT_TIME`, `STORAGE`, `OUTPUT_INIT`, `OTA` or `SETUP`.
+System and the diagnostics download display this field only for a
+pending automatic restart with a recognized blocker.
 After the first MQTT connection attempt, status includes
 `mqtt.last_connect_ms` and `mqtt.max_connect_ms`. They measure completed
 calls to the MQTT library's connect method. Since `.158` it receives

@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder pending resume diagnostics
+
+`founder-dev.20261203.162` reports the first unmet prerequisite
+while a previously released schedule waits to resume. The loop and
+status use the same check. The saved-release host scenario verifies
+waiting for a valid clock and WLAN setup before automatic resume.
+A saved manual Pause keeps the new field absent.
+
+The controller host suite, embedded JavaScript syntax check and the
+mocked diagnostics browser suite passed. The Founder build and image
+verification passed with the embedded ELF SHA-256 matching
+`51a154e8659d87203b522ad4a6c179ac4e5ffca2f15667e5be4d5294c0b7ce55`.
+Both boards remained on `.156`.
+
 ## Founder MQTT transport diagnostics in System
 
 `founder-dev.20261203.161` shows active broker lookup, lookup

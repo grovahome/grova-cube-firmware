@@ -152,6 +152,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      firmware_build_date:'Dec  1 2026',firmware_build_time:'22:15:07',
      warning:privateText,time_source:'rtc',reset_reason:'SOFTWARE',
      rest_mode:{enabled:true},healthy:true,settings_ok:'yes',free_heap:-1,flash_bytes:16777216,
+     schedule_resume_pending:true,schedule_resume_blocker:privateText,
      wifi_rssi_dbm:-62,settings_checks:{equipment:true,wifi:privateText},
      devices:[null,{valid:true,source:privateText}],virtual_sensors:{items:[{name:privateText}]},
      equipment:[null,{enabled:true,mode:'automatic',automation:{rules:privateText}}],
@@ -271,6 +272,18 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.doesNotMatch(await system.textContent(),/MQTT-Verbindungsversuch/);
   assert.doesNotMatch(await system.textContent(),/MQTT-Status/);
   assert.doesNotMatch(await system.textContent(),/MQTT-Adressauflösung|MQTT-Transportfehler|Broker-Adresse wird ermittelt/);
+  d.schedule_resume_pending=true;
+  d.schedule_resume_blocker='WAIT_TIME';
+  await page.evaluate(()=>refresh());
+  assert.match(await system.textContent(),/Automatischer Wiederanlauf wartetUhrzeit fehlt/);
+  const [resumeDiagnostics]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  assert.equal(JSON.parse(fs.readFileSync(await resumeDiagnostics.path(),'utf8')).schedule_resume_blocker,'WAIT_TIME');
+  d.schedule_resume_pending=false;
+  await page.evaluate(()=>refresh());
+  assert.doesNotMatch(await system.textContent(),/Automatischer Wiederanlauf wartet/);
+  delete d.schedule_resume_blocker;
   assert.equal(await system.getByText('Firmware-Fingerabdruck (ELF SHA-256)',{exact:true}).count(),0);
   for(const key of Object.keys(psram))assert.equal(withoutPsramExport[key],undefined);
   assert.match(await page.locator('#system').textContent(),/Ungültige physische Regelquellen2/);

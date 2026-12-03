@@ -1109,6 +1109,8 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
    failures.map(value=>value??'—').join(' / '));
  }
  if(d.reset_reason)row(el('system'),'Letzte Neustartursache',resetLabels[d.reset_reason]||'Unbekannt');
+ const resumeBlocker=scheduleResumeBlockerLabel(d);
+ if(resumeBlocker)row(el('system'),'Automatischer Wiederanlauf wartet',resumeBlocker);
  const fingerprint=firmwareFingerprint(d);
  if(fingerprint)row(el('system'),'Firmware-Fingerabdruck (ELF SHA-256)',fingerprint);
  const counts=sensorCounts(d);
@@ -2341,6 +2343,14 @@ function mqttTelemetryDiagnostics(mqtt){
  return Object.keys(values).length?values:null;
 }
 const muxLabels={unknown:'Buszustand ungeklärt',absent:'Direktbus',isolation_required:'Isolation erforderlich',available:'Erkannt'};
+const scheduleResumeBlockerLabels={NO_AUTOMATION:'Keine aktive Automatisierung',WAIT_TIME:'Uhrzeit fehlt',
+ STORAGE:'Einstellungen oder Speicher prüfen',OUTPUT_INIT:'Ausgangstreiber nicht bereit',
+ OTA:'Ausgänge nach Firmwareupdate gesperrt',SETUP:'WLAN-Einrichtung aktiv'};
+function scheduleResumeBlockerLabel(d){
+ const key=d.schedule_resume_blocker;
+ return d.schedule_resume_pending===true&&typeof key==='string'&&Object.hasOwn(scheduleResumeBlockerLabels,key)
+  ?scheduleResumeBlockerLabels[key]:null;
+}
 function i2cRootDiagnostics(scan){
  const values={};
  if(typeof scan?.mux_state==='string'&&Object.hasOwn(muxLabels,scan.mux_state))values.mux_state=scan.mux_state;
@@ -2403,6 +2413,7 @@ function downloadDiagnostics(){
  if(mqttTelemetry)snapshot.mqtt_telemetry=mqttTelemetry;
  const mqttTransport=mqttTransportDiagnostics(state.mqtt);
  if(mqttTransport)snapshot.mqtt_transport=mqttTransport;
+ if(scheduleResumeBlockerLabel(state))snapshot.schedule_resume_blocker=state.schedule_resume_blocker;
  if(counter(state.loop_timing?.last_us)&&counter(state.loop_timing?.max_us)&&
     state.loop_timing.max_us>=state.loop_timing.last_us){
   snapshot.loop_timing={last_us:state.loop_timing.last_us,max_us:state.loop_timing.max_us};
