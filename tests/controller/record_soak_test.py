@@ -135,6 +135,56 @@ class RecordSoakTest(unittest.TestCase):
                         "passed": passed,
                     })
 
+    def test_aborts_when_the_required_source_goes_invalid_at_the_same_sensor_count(self):
+        required = "SHT4x@ch3/0x44"
+        replacement = "SHT4x@ch2/0x44"
+        first = {**PAUSED_STATUS, "uptime_s": 100,
+                 "devices": [{"source": required, "signals": [{"valid": True}]},
+                             {"source": replacement, "signals": [{"valid": False}]}]}
+        lost = {**first, "uptime_s": 105,
+                "devices": [{"source": required, "signals": [{"valid": 1}]},
+                            {"source": replacement, "signals": [{"valid": True}]}]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "required-live-sensor.jsonl"
+            result, requests, rows = self.record_responses(path, [
+                status_response(first), mock_response(b"{}"), status_response(lost),
+            ], 10, 5, ("--min-valid-sensors", "1", "--require-sensor-source", required, "--history-route", "live"))
+        self.assertEqual(result, 2)
+        self.assertEqual(len(requests), 3)
+        self.assertEqual(rows[0]["required_sensor_sources"], [required])
+        self.assertEqual(rows[1]["valid_sensor_count"], 1)
+        self.assertEqual(rows[1]["valid_sensor_sources"], [required])
+        self.assertEqual(rows[-1]["reason"], "required_sensor_source_unavailable")
+        self.assertEqual(rows[-1]["missing_sensor_sources"], [required])
+
+    def test_report_requires_each_source_in_every_sample(self):
+        required = "SHT4x@ch3/0x44"
+        other = "SCD41@ch1/0x62"
+        start = {"type": "start", "firmware": "test-build", "duration_s": 5, "interval_s": 5}
+        first = {"type": "sample", "healthy": True, "elapsed_s": 0, "valid_sensor_count": 2,
+                 "valid_sensor_sources": [required, other, required]}
+        end = {"type": "finished", "elapsed_s": 5}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "offline-required-sensors.jsonl"
+            args = ["record_soak.py", "--report", str(path), "--min-valid-sensors", "2",
+                    "--require-sensor-source", required, "--require-sensor-source", other]
+            for sources, expected_count in (([required, other], 2), ([other, 1], 1), (None, 1)):
+                with self.subTest(sources=sources):
+                    last = {**first, "elapsed_s": 5}
+                    if sources is None:
+                        del last["valid_sensor_sources"]
+                    else:
+                        last["valid_sensor_sources"] = sources
+                    path.write_text("".join(json.dumps(row) + "\n" for row in (start, first, last, end)),
+                                    encoding="utf-8")
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(expected_count != 2))
+                    report = json.loads(stdout.getvalue())
+                    self.assertTrue(report["inventory_floors_passed"])
+                    self.assertEqual(report["required_sensor_source_checks"][required], {
+                        "samples_with_valid_signal": expected_count, "passed": expected_count == 2,
+                    })
+
     def test_wrong_controller_id_aborts_before_workload(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "wrong-cube.jsonl"

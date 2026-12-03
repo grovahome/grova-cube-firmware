@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder exact sensor qualification
+
+The recorder and offline report accept repeated `--require-sensor-source`
+options. Each selected physical source must supply at least one valid
+signal in every status sample. The simulated recording aborts before
+further workload when a source goes invalid even if a replacement keeps
+the valid-sensor count unchanged. The report rejects older or incomplete
+logs when the requested source evidence is absent.
+
+All 46 bench recorder tests and five HTTP route checks passed. The .118
+board on `.156` stopped before workload when asked for
+`SHT4x@ch3/0x44`. The .115 board completed a 20.12-second read-only
+reference run with valid signals from `SHT4x@ch3/0x44`, `SCD41@ch1/0x62`
+and `VEML7700@ch2/0x10` in all five samples. Status, live history and
+signal snapshot counters advanced without new HTTP 503s. The qualified
+populated bench and long soak remain open.
+
 ## Founder MQTT socket write budget
 
 `founder-dev.20261203.160` uses nonblocking socket sends. A partial

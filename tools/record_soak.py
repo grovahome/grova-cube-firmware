@@ -233,17 +233,17 @@ class CountWindow:
                 "decreased": self.decreased, "delta": delta}
 
 
-def summarize(path):
+def summarize(path, required_sensor_sources=()):
     with path.open(encoding="utf-8") as source:
         # The recorder can still be appending the final line.
         rows = (json.loads(line) for line in source if line.endswith("\n"))
         start = next(rows, None)
         if not start or start.get("type") != "start":
             raise ValueError("Missing start record")
-        return summarize_rows(start, rows)
+        return summarize_rows(start, rows, required_sensor_sources)
 
 
-def summarize_rows(start, rows):
+def summarize_rows(start, rows, required_sensor_sources=()):
     counts = Counter()
     last = start
     first_sample = last_sample = None
@@ -257,6 +257,7 @@ def summarize_rows(start, rows):
     sample_times_ordered = True
     first_levels, last_levels, minima = {}, {}, {}
     observations = Counter()
+    source_observations = dict.fromkeys(required_sensor_sources, 0)
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
     mqtt_lookup_peak = None
     mqtt_lookup_pending_samples = 0
@@ -303,6 +304,11 @@ def summarize_rows(start, rows):
         if first_sample is None:
             first_sample = row
         last_sample = row
+        sources = row.get("valid_sensor_sources")
+        if source_observations and isinstance(sources, list):
+            observed_sources = {source for source in sources if isinstance(source, str)}
+            for source in source_observations.keys() & observed_sources:
+                source_observations[source] += 1
         unhealthy_samples += row["healthy"] is not True
         elapsed = row["elapsed_s"]
         gap = elapsed - previous_elapsed
@@ -397,6 +403,11 @@ def summarize_rows(start, rows):
         "min_configured_equipment": start.get("min_configured_equipment"),
         "min_automatic_rules": start.get("min_automatic_rules"),
         "min_valid_sensors": start.get("min_valid_sensors"),
+        "expected_valid_sensor_sources": start.get("required_sensor_sources", []),
+        "required_sensor_source_checks": {
+            source: {"samples_with_valid_signal": observed, "passed": observed == counts["sample"] and observed > 0}
+            for source, observed in source_observations.items()
+        },
         "requested_duration_s": start["duration_s"],
         "interval_s": start["interval_s"],
         "recorded_duration_s": last.get("elapsed_s", 0),
@@ -573,6 +584,8 @@ def main():
                              "per sample (recording or report)")
     parser.add_argument("--min-valid-sensors", type=int,
                         help="Require this many physical sensors with a valid signal per sample (recording or report)")
+    parser.add_argument("--require-sensor-source", action="append", metavar="SOURCE",
+                        help="Require a valid signal from this exact physical source per sample (recording or report)")
     parser.add_argument("--output", type=Path, help="New JSON Lines file")
     parser.add_argument("--duration", type=int, default=86400, help="Seconds to observe")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between reads")
@@ -597,6 +610,9 @@ def main():
         parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
                             help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
     args = parser.parse_args()
+    required_sources = list(dict.fromkeys(args.require_sensor_source or ()))
+    if any(not source or source != source.strip() for source in required_sources):
+        parser.error("--require-sensor-source requires a non-empty exact physical source ID")
     inventory_floors = {name: getattr(args, name) for name in INVENTORY_OPTIONS if getattr(args, name) is not None}
     if (args.min_configured_equipment is not None and
             not 0 <= args.min_configured_equipment <= FOUNDER_EQUIPMENT_SLOTS):
@@ -633,7 +649,7 @@ def main():
                 args.expect_slot is not None or args.expect_equipment_revision is not None):
             parser.error("--report does not take controller options")
         try:
-            report = summarize(args.report)
+            report = summarize(args.report, required_sources)
         except (OSError, ValueError, KeyError) as error:
             parser.error(str(error))
         result = 0
@@ -674,10 +690,11 @@ def main():
                 "recorded_s": recorded, "required_min_s": duration_floor,
                 "passed": report["complete"] and recorded >= duration_floor,
             }
-        if (floors or inventory_floors or cutoff_limit is not None or gap_limit is not None or
+        if (floors or inventory_floors or required_sources or cutoff_limit is not None or gap_limit is not None or
                 args.require_no_http_unavailable or loop_limit is not None or duration_floor is not None):
             result = int(not report.get("memory_floors_passed", True) or
                          not report.get("inventory_floors_passed", True) or
+                         not all(check["passed"] for check in report["required_sensor_source_checks"].values()) or
                          not report.get("cutoff_lag_check", {}).get("passed", True) or
                          not report.get("sample_gap_check", {}).get("passed", True) or
                          not report.get("http_unavailable_checks_passed", True) or
@@ -743,6 +760,7 @@ def main():
                history_routes=history_routes, history_series=args.history_series, snapshot_routes=snapshot_routes,
                expected_cube_id=args.cube_id, min_configured_equipment=args.min_configured_equipment,
                min_valid_sensors=args.min_valid_sensors, min_automatic_rules=args.min_automatic_rules,
+               required_sensor_sources=required_sources,
                expected_elf_sha256=args.expect_elf_sha256,
                expected_slot=args.expect_slot, expected_equipment_revision=args.expect_equipment_revision)
         while True:
@@ -805,8 +823,11 @@ def main():
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="boot_session_changed")
                     return 2
                 equipment_count, rule_count = equipment_inventory(status)
-                valid_sensor_count = sum(any(signal["valid"] is True for signal in device["signals"])
-                                         for device in status["devices"])
+                valid_devices = [device for device in status["devices"]
+                                 if any(signal["valid"] is True for signal in device["signals"])]
+                valid_sensor_count = len(valid_devices)
+                valid_sensor_sources = {device["source"] for device in valid_devices
+                                        if isinstance(device.get("source"), str) and device["source"]}
                 equipment_below_minimum = args.min_configured_equipment is not None and (
                     equipment_count is None or equipment_count < args.min_configured_equipment)
                 sensors_below_minimum = (args.min_valid_sensors is not None and
@@ -817,6 +838,11 @@ def main():
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="inventory_below_requirement",
                            configured_equipment_count=equipment_count, automatic_rule_count=rule_count,
                            valid_sensor_count=valid_sensor_count)
+                    return 2
+                missing_sources = [source for source in required_sources if source not in valid_sensor_sources]
+                if missing_sources:
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="required_sensor_source_unavailable",
+                           missing_sensor_sources=missing_sources)
                     return 2
                 uptime = status["uptime_s"]
                 if type(uptime) is not int or uptime < 0:
@@ -869,7 +895,7 @@ def main():
                        preview_http_timing=route_timings(status.get("preview_http_timing"), PREVIEW_ROUTES),
                        snapshot_http_timing=route_timings(status.get("snapshot_http_timing"), SNAPSHOT_ROUTES),
                        configured_equipment_count=equipment_count, automatic_rule_count=rule_count,
-                       valid_sensor_count=valid_sensor_count)
+                       valid_sensor_count=valid_sensor_count, valid_sensor_sources=sorted(valid_sensor_sources))
             except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
                 failures += 1
                 if isinstance(error, HTTPError):

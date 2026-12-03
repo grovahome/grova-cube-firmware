@@ -111,6 +111,9 @@ For comparison with the full software capacity fixture, use
 bench and set the sensor minimum to the verified fitted assembly.
 Pass the same inventory requirements to `--report` to check each
 minimum independently against all recorded status samples.
+Repeat `--require-sensor-source` with each fitted source ID from
+`devices[].source` during recording and reporting. This checks that
+each selected sensor contributed a valid reading in every sample.
 Record enough workload rotations for the status, history and snapshot
 counters to report response deltas. Record the chosen memory floors
 with the run before using the report as acceptance evidence.
