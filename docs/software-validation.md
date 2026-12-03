@@ -13,6 +13,26 @@ The PlatformIO build passed and image verification matched the
 embedded ELF SHA-256
 `6eedaf9b629ace610bd379bbc37cc567551ba83b4abdcf5f2cc8c6746b28f2cc`.
 
+## Founder roadmap checkpoint on 3 December 2026
+
+All three PlatformIO targets built successfully. The legacy pump
+bench suite compiled, with execution reserved for the hardware bench.
+Both firmware host suites, all ten browser suites, the embedded
+JavaScript syntax check, 103 Python controller tests and portable
+profile validation passed.
+
+The standalone application and the first-flash package built from
+clean source at `b3cf2d5ad0b8cac48f5820e31d51f0ce5d3938bb`
+passed their offline verifiers. The merged first-flash image SHA-256
+was `9328038d0f1e73c44e1150c1e4a86ecb47df2f8b879d0abc76d1b85d13177e31`.
+
+Board 1 accepted the separate verified `.182` application via the
+normal OTA path, with matching equipment and all outputs paused.
+Its 50.08-second smoke passed all nine route-counter checks. Manual
+clock behavior without NTP and live MQTT broker timing retain
+software evidence. The sensor-only soak continues on board 2.
+[Hardware record](board-bringup.md#board-1-routine-hardware-checks)
+
 ## Founder browser time while paused
 
 Founder `.181` shows a browser-time action in System when the clock

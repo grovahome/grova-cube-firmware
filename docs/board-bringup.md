@@ -163,6 +163,21 @@ and observed memory values apply to this empty configuration.
 
 ### Board 1 routine hardware checks
 
+The latest application-only update on 3 December moved board 1 from
+`.177` in `ota_0` to `.182` in `ota_1`. The new session
+`def8698403c081e9` matched the verified application ELF. The SDK
+and application reported `valid` and `accepted`. Revision 16 and
+the equipment digest matched, with Pause and all seven duties zero.
+
+The first check started during sensor warm-up and saw two valid
+sensors. Once all three were available, the 50.08-second reference
+recorded 11 status samples, six history reads and four snapshot
+downloads. It passed identity, sensor, coverage and HTTP counter
+checks. No status or workload errors, reboots or new 503 responses
+were observed. The controller rejected a manual clock request with
+HTTP 400 while valid NTP time was available and remained paused.
+MQTT was disabled on this board during routine checks.
+
 Board 1 subsequently accepted the application-only update from `.172`
 in `ota_1` to `.177` in `ota_0`. The SDK and application reported
 `valid` and `accepted`. The new boot session was `ccdcb579c43cc286`,
@@ -229,10 +244,14 @@ routes. The earliest planned completion is 10:25:12 CET on
 configuration in place while recording. Use the log's terminal
 record and the offline report to determine the achieved duration.
 
-The five-hour interim check recorded 18,000.12 seconds and 601
-status samples. Both pinned sources were valid throughout. The
-record contained no uptime discontinuities, status errors, history
-errors or snapshot errors. The 24-hour duration remained open.
+The latest interim check recorded 21,090.17 seconds and 704 status
+samples. Every sample matched the pinned identity and both sensor
+sources. The record contained no unhealthy status, uptime
+discontinuities, status or workload errors, or new HTTP 503
+responses. The measured status gap peaked at 30.02 seconds, and the
+largest workload route gap was 270.14 seconds. The memory floor
+checks passed for this sensor-only configuration. The 24-hour
+duration remains open.
 
 The initial status reported 193,032 bytes of minimum internal heap,
 a 180,212-byte free internal heap block, 6,961,895 bytes of minimum
