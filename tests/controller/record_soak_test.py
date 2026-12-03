@@ -41,12 +41,18 @@ class RecordSoakTest(unittest.TestCase):
         result, requests, rows = self.record_responses(path, responses, len(statuses) - 1, 1)
         return result, len(requests), rows
 
-    def record_responses(self, path, responses, duration, interval, options=()):
+    def record_responses(self, path, responses, duration, interval, options=(), read_delays=None):
         elapsed = 0
 
         def advance(delay):
             nonlocal elapsed
             elapsed += delay
+
+        def respond():
+            for index, response in enumerate(responses):
+                if read_delays:
+                    advance(read_delays.get(index, 0))
+                yield response
 
         argv = ["record_soak.py", "http://grova.test", "--version", "test-build",
                 "--output", str(path), "--duration", str(duration), "--interval", str(interval),
@@ -56,7 +62,7 @@ class RecordSoakTest(unittest.TestCase):
               patch.object(record_soak.time, "monotonic", side_effect=lambda: elapsed),
               patch.object(record_soak.time, "sleep", side_effect=advance)):
             get_status = opener.return_value.open
-            get_status.side_effect = responses
+            get_status.side_effect = respond()
             result = record_soak.main()
             self.assertIsInstance(opener.call_args.args[0], record_soak.NoRedirect)
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
@@ -92,6 +98,42 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(report["configured_equipment_min"], 1)
                     self.assertEqual(report["valid_sensors_min"], 1)
                     self.assertFalse(report["status_checks_passed"])
+
+    def test_report_requires_inventory_evidence_in_every_sample(self):
+        start = {"type": "start", "firmware": "test-build", "duration_s": 5, "interval_s": 5}
+        first = {"type": "sample", "healthy": True, "elapsed_s": 0, "configured_equipment_count": 7,
+                 "automatic_rule_count": 42, "valid_sensor_count": 3}
+        end = {"type": "finished", "elapsed_s": 5}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "offline-inventory.jsonl"
+            args = ["record_soak.py", "--report", str(path), "--min-configured-equipment", "7",
+                    "--min-automatic-rules", "42", "--min-valid-sensors", "3"]
+            for field, value, measured, observed in (
+                ("configured_equipment_count", 7, 7, 2),
+                ("configured_equipment_count", 6, 6, 2),
+                ("automatic_rule_count", 41, 41, 2),
+                ("automatic_rule_count", None, 42, 1),
+                ("valid_sensor_count", True, 3, 1),
+                ("valid_sensor_count", 0, 0, 2),
+            ):
+                with self.subTest(field=field, value=value):
+                    last = {**first, "elapsed_s": 5, field: value}
+                    if value is None:
+                        del last[field]
+                    path.write_text("".join(json.dumps(row) + "\n" for row in (start, first, last, end)),
+                                    encoding="utf-8")
+                    passed = measured == first[field] and observed == 2
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not passed))
+                    report = json.loads(stdout.getvalue())
+                    self.assertTrue(report["status_checks_passed"])
+                    self.assertEqual(report["inventory_floors_passed"], passed)
+                    self.assertEqual(report["inventory_floor_checks"][field], {
+                        "measured_minimum": measured,
+                        "required_minimum": first[field],
+                        "samples_with_value": observed,
+                        "passed": passed,
+                    })
 
     def test_wrong_controller_id_aborts_before_workload(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -203,6 +245,21 @@ class RecordSoakTest(unittest.TestCase):
         })
         self.assertTrue(report["workload_checks_passed"])
 
+    def test_workload_rotation_does_not_skip_a_tick_after_a_slower_status_read(self):
+        status = {**PAUSED_STATUS, "uptime_s": 100}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rotation.jsonl"
+            result, _, rows = self.record_responses(path, [
+                status_response(status), mock_response(b"{}"),
+                status_response({**status, "uptime_s": 105}), mock_response(b"{}"),
+                status_response({**status, "uptime_s": 110}), mock_response(b"{}"),
+                status_response({**status, "uptime_s": 115}),
+            ], 15, 5, ("--history-route", "live", "--snapshot-route", "events"), read_delays={0: 0.2})
+
+        self.assertEqual(result, 0)
+        self.assertEqual([(row["route"], row["elapsed_s"]) for row in rows if "route" in row],
+                         [("live", 0.2), ("events", 5), ("live", 10)])
+
     def test_snapshot_workload_shares_cadence_and_records_only_size_and_status(self):
         paths = ["/api/v1/history", "/api/v1/events", "/api/v1/signals", "/api/v1/configuration",
                  "/api/v1/virtual-sensors/configuration"]
@@ -271,6 +328,10 @@ class RecordSoakTest(unittest.TestCase):
                 ([start, first, last, end], "10", 10, 0),
                 ([start, first, last, end], "9.99", 10, 1),
                 ([start, first, end], "10", None, 1),
+                ([start, {**first, "elapsed_s": 8}, last, end], "5", 8, 1),
+                ([start, first, {**last, "elapsed_s": 2}, end], "5", 8, 1),
+                ([start, last, first, end], "10", None, 1),
+                ([start, first, {**last, "elapsed_s": 11}, end], "12", None, 1),
             ):
                 with self.subTest(limit=limit, measured=measured):
                     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")

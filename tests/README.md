@@ -38,6 +38,10 @@ Run `python tests/controller/record_soak_test.py` for the bench recorder's
 simulated status and offline report tests. This suite uses the Python standard library.
 Offline reports can enforce a minimum contiguous PSRAM block with
 `--min-largest-psram-block-bytes`.
+Use `--min-configured-equipment`, `--min-automatic-rules` and
+`--min-valid-sensors` with `--report` to verify those minimums across
+every sample. `--max-sample-gap-s` includes the beginning and end of
+a completed recording.
 Run `python tests/controller/package_firmware_test.py` for the offline
 Founder first-flash package checks. After the Founder application build,
 CI also assembles and verifies a real first-flash package under

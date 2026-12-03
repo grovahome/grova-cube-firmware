@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder offline inventory and status coverage
+
+The paused bench report accepts independent equipment, automatic rule
+and valid sensor floors. For every selected floor, the report includes
+the measured minimum and the number of samples that supplied a valid
+count. It fails when a count is below the floor or when a sample lacks
+that count. Reports without an inventory floor can still summarize
+older recordings.
+
+The status gap check covers the time from recording start to the first
+sample and from the last sample to completion. Tests exercise both ends
+of the window, out-of-order timestamps and inventory evidence with
+missing, invalid and low counts. The read-only workload advances after
+each eligible status sample. The regression test delays the first status
+response and verifies that the next scheduled workload is still read.
+All 43 recorder tests, five HTTP route checks, 15 OTA checker tests and
+23 first-flash package tests passed.
+
 ## Founder VEML7700 pacing and soak duration
 
 The VEML7700 driver issues each configuration write and readback in a

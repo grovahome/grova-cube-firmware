@@ -80,10 +80,20 @@ equipment settings. The `grova-core-7C4FADB7F400` board still ran
 `founder-dev.20261201.87` in `ota_1` at revision 0, with zero detected
 sensors and zero configured equipment slots.
 
-The populated memory-margin run remains blocked. The available boards
-have earlier builds and empty equipment configurations. The fitted
-assembly, supply path and load isolation for the target test still need
-on-site confirmation before preparing the populated bench.
+After the application update, both controllers reported
+`founder-dev.20261203.156` and the verified ELF fingerprint above. Both
+were still paused with zero reported duty on all seven outputs. A
+read-only recorder preflight pinned each board ID, slot and equipment
+revision and requested seven configured slots, 42 automatic rules and at
+least one valid sensor. Both stopped before the first workload request
+with `inventory_below_requirement`. The .115 board reported zero
+configured slots, zero rules and three valid sensors. The .118 board
+reported zero slots, zero rules and zero valid sensors.
+
+The populated memory-margin run and the qualified soak remain blocked.
+Confirm the fitted assembly, supply path and physical load isolation on
+site before writing the populated equipment configuration. Agree on the
+required sensor inventory and memory floors for that confirmed setup.
 
 For the acceptance run, select the qualified controller and the required
 equipment and sensor counts with `--cube-id`, `--min-configured-equipment`
@@ -99,6 +109,8 @@ report in addition to the selected memory, cadence and response checks.
 For comparison with the full software capacity fixture, use
 `--min-configured-equipment 7 --min-automatic-rules 42` on the qualified
 bench and set the sensor minimum to the verified fitted assembly.
+Pass the same inventory requirements to `--report` to check each
+minimum independently against all recorded status samples.
 Record enough workload rotations for the status, history and snapshot
 counters to report response deltas. Record the chosen memory floors
 with the run before using the report as acceptance evidence.
@@ -115,6 +127,31 @@ block, 6,916,459 bytes for the PSRAM low-water mark, 6,946,804 bytes for
 the largest free PSRAM block and 2,276 bytes for free loop stack.
 The report used 1-byte floors to exercise its presence checks.
 This run is evidence for the existing .92 inventory and read rotation.
+
+### Paused reference workload on .156
+
+On 3 December 2026, `grova-core-7C4FADB7F060` ran the verified
+`founder-dev.20261203.156` ELF in `ota_1` at revision 16. The recorder
+observed 100.16 seconds in Pause with zero reported duty on all seven
+outputs and three valid sensors in all 21 status samples. The largest
+status gap was 5.02 seconds. Twelve history and eight snapshot reads
+covered all nine selected routes. There were zero read errors and no
+observed restart. The HTTP counters advanced without a new 503 on
+status and on every selected route.
+
+The client status peak was 156 ms and 15,964 bytes. Live history peaked
+at 18,209 bytes. The reported minima were 176,076 bytes for internal
+heap, 172,020 bytes for its largest free block, 6,935,675 bytes for
+PSRAM, 6,946,804 bytes for its largest free block and 2,356 bytes for
+free loop stack. The since-boot loop peak was 312,593 µs with the web
+stage accounting for 309,601 µs. Since-boot peaks and low-water marks
+can include activity before the recording.
+
+The offline report passed the 100-second, six-second status gap, three
+valid sensor and HTTP count checks. Applying the populated inventory
+and 24-hour requirements to the same recording failed at zero configured
+slots, zero automatic rules and 100.16 seconds. The reference thresholds
+and observed memory values apply to this empty configuration.
 
 ### Pending acceptance
 

@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Verify equipment, rules and valid sensor counts in Founder bench reports. Check status coverage at both ends of a completed recording.
+- Keep the Founder read-only workload rotation on the status sampling cadence.
+
 - Split Founder VEML7700 configuration writes and verification across sensor passes.
 
 - Require a minimum completed duration in paused Founder bench reports.

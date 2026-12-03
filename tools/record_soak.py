@@ -68,12 +68,17 @@ MEMORY_SAMPLE_MINIMUMS = {
     "minimum_free_psram": "psram_low_water_min_bytes",
     "largest_free_psram_block": "largest_free_psram_block_min_bytes",
 }
-SAMPLE_MINIMUMS = {
-    **MEMORY_SAMPLE_MINIMUMS,
+INVENTORY_MINIMUMS = {
     "valid_sensor_count": "valid_sensors_min",
     "configured_equipment_count": "configured_equipment_min",
     "automatic_rule_count": "automatic_rules_min",
 }
+INVENTORY_OPTIONS = {
+    "min_valid_sensors": "valid_sensor_count",
+    "min_configured_equipment": "configured_equipment_count",
+    "min_automatic_rules": "automatic_rule_count",
+}
+SAMPLE_MINIMUMS = {**MEMORY_SAMPLE_MINIMUMS, **INVENTORY_MINIMUMS}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -245,9 +250,10 @@ def summarize_rows(start, rows):
     workload_read_peaks = {kind: {} for kind in workload_routes}
     workload_size_peaks = {kind: {} for kind in workload_routes}
     status_read_peak = status_size_peak = None
-    previous_elapsed = max_sample_gap = None
+    previous_elapsed = max_sample_gap = 0
+    sample_times_ordered = True
     first_levels, last_levels, minima = {}, {}, {}
-    memory_observations = Counter()
+    observations = Counter()
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
     loop_timing_samples = 0
     stage_peaks = {}
@@ -291,16 +297,16 @@ def summarize_rows(start, rows):
         last_sample = row
         unhealthy_samples += row["healthy"] is not True
         elapsed = row["elapsed_s"]
-        if previous_elapsed is not None:
-            gap = elapsed - previous_elapsed
-            max_sample_gap = gap if max_sample_gap is None else max(max_sample_gap, gap)
+        gap = elapsed - previous_elapsed
+        sample_times_ordered = sample_times_ordered and 0 <= gap < math.inf
+        max_sample_gap = max(max_sample_gap, gap)
         previous_elapsed = elapsed
 
         for key in SAMPLE_MINIMUMS:
             value = row.get(key)
             if type(value) is int and value >= 0:
                 minima[key] = min(minima.get(key, value), value)
-                memory_observations[SAMPLE_MINIMUMS[key]] += 1
+                observations[SAMPLE_MINIMUMS[key]] += 1
                 if key in ("free_heap", "free_psram"):
                     first_levels.setdefault(key, value)
                     last_levels[key] = value
@@ -349,6 +355,10 @@ def summarize_rows(start, rows):
                     windows[route].record(timing)
     first_sample = first_sample or {}
     complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
+    if last["type"] == "finished":
+        gap = last["elapsed_s"] - previous_elapsed
+        sample_times_ordered = sample_times_ordered and 0 <= gap < math.inf
+        max_sample_gap = max(max_sample_gap, gap)
     errors = counts["error"]
     discontinuities = counts["uptime_discontinuity"]
     history_routes = start.get("history_routes", [])
@@ -383,7 +393,7 @@ def summarize_rows(start, rows):
         "errors": errors,
         "unhealthy_samples": unhealthy_samples,
         "uptime_discontinuities": discontinuities,
-        "max_sample_gap_s": round(max_sample_gap, 2) if max_sample_gap is not None else None,
+        "max_sample_gap_s": round(max_sample_gap, 2) if counts["sample"] > 1 and sample_times_ordered else None,
         "status_read_peak_ms": status_read_peak,
         "status_response_peak_bytes": status_size_peak,
         "free_heap_first_bytes": first_levels.get("free_heap"),
@@ -393,7 +403,8 @@ def summarize_rows(start, rows):
         "first_sample_memory_bytes": uint32_fields(first_sample, MEMORY_SAMPLE_MINIMUMS),
         "last_sample_memory_bytes": uint32_fields(last_sample, MEMORY_SAMPLE_MINIMUMS),
         **{summary_key: minima.get(key) for key, summary_key in SAMPLE_MINIMUMS.items()},
-        "memory_floor_sample_counts": {name: memory_observations[key] for name, key in MEMORY_FLOORS.items()},
+        "memory_floor_sample_counts": {name: observations[key] for name, key in MEMORY_FLOORS.items()},
+        "inventory_sample_counts": {key: observations[summary] for key, summary in INVENTORY_MINIMUMS.items()},
         "loop_peak": loop_peak,
         "loop_timing_samples": loop_timing_samples,
         "max_stage_us": stage_peaks,
@@ -490,6 +501,21 @@ def check_memory_floors(report, floors):
     return checks
 
 
+def check_inventory_floors(report, floors):
+    checks = {}
+    for option, required in floors.items():
+        field = INVENTORY_OPTIONS[option]
+        measured = report[INVENTORY_MINIMUMS[field]]
+        observed = report["inventory_sample_counts"][field]
+        checks[field] = {
+            "measured_minimum": measured,
+            "required_minimum": required,
+            "samples_with_value": observed,
+            "passed": observed == report["samples"] and measured is not None and measured >= required,
+        }
+    return checks
+
+
 def check_http_unavailable(report):
     windows = {"status": report["status_http_counts"]}
     for kind in ("history", "snapshot"):
@@ -517,11 +543,13 @@ def main():
     parser.add_argument("--expect-slot", choices=OTA_SLOTS, help="Require the running OTA slot")
     parser.add_argument("--expect-equipment-revision", type=int, help="Require the qualified equipment revision")
     parser.add_argument("--min-configured-equipment", type=int,
-                        help="Require this many configured auxiliary devices and enabled PWM ports per sample")
+                        help="Require this many configured auxiliary devices and enabled PWM ports per sample "
+                             "(recording or report)")
     parser.add_argument("--min-automatic-rules", type=int,
-                        help="Require this many rules on configured automatic devices and enabled automatic PWM ports")
+                        help="Require this many rules on configured automatic devices and enabled automatic PWM ports "
+                             "per sample (recording or report)")
     parser.add_argument("--min-valid-sensors", type=int,
-                        help="Require this many physical sensors with a valid signal in each status sample")
+                        help="Require this many physical sensors with a valid signal per sample (recording or report)")
     parser.add_argument("--output", type=Path, help="New JSON Lines file")
     parser.add_argument("--duration", type=int, default=86400, help="Seconds to observe")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between reads")
@@ -535,7 +563,7 @@ def main():
     parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
                         help="Require a measured timed digital deadline lag within this limit in an offline report")
     parser.add_argument("--max-sample-gap-s", type=float, metavar="SECONDS",
-                        help="Require the largest gap between status samples to be within this limit")
+                        help="Limit the largest gap in status coverage, including the start and finish")
     parser.add_argument("--require-no-http-unavailable", action="store_true",
                         help="Require observed HTTP counters with zero new 503s on every selected route")
     parser.add_argument("--max-loop-us", type=int, metavar="MICROSECONDS",
@@ -546,6 +574,15 @@ def main():
         parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
                             help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
     args = parser.parse_args()
+    inventory_floors = {name: getattr(args, name) for name in INVENTORY_OPTIONS if getattr(args, name) is not None}
+    if (args.min_configured_equipment is not None and
+            not 0 <= args.min_configured_equipment <= FOUNDER_EQUIPMENT_SLOTS):
+        parser.error(f"--min-configured-equipment requires a count from 0 through {FOUNDER_EQUIPMENT_SLOTS}")
+    if args.min_valid_sensors is not None and args.min_valid_sensors < 0:
+        parser.error("--min-valid-sensors requires a non-negative count")
+    max_rules = FOUNDER_EQUIPMENT_SLOTS * FOUNDER_RULES_PER_SLOT
+    if args.min_automatic_rules is not None and not 0 <= args.min_automatic_rules <= max_rules:
+        parser.error(f"--min-automatic-rules requires a count from 0 through {max_rules}")
     floors = {name: getattr(args, f"min_{name}_bytes") for name in MEMORY_FLOORS}
     floors = {name: value for name, value in floors.items() if value is not None}
     if floors and not args.report:
@@ -568,8 +605,7 @@ def main():
         parser.error("Recorded duration requires --report and a positive minimum in seconds")
     if args.report:
         if (args.origin or args.version or args.output or args.history_route or args.history_series or
-                args.snapshot_route or args.cube_id is not None or args.min_configured_equipment is not None or
-                args.min_valid_sensors is not None or args.min_automatic_rules is not None or
+                args.snapshot_route or args.cube_id is not None or
                 args.expect_elf_sha256 is not None or
                 args.expect_slot is not None or args.expect_equipment_revision is not None):
             parser.error("--report does not take controller options")
@@ -578,6 +614,10 @@ def main():
         except (OSError, ValueError, KeyError) as error:
             parser.error(str(error))
         result = 0
+        if inventory_floors:
+            checks = check_inventory_floors(report, inventory_floors)
+            report["inventory_floor_checks"] = checks
+            report["inventory_floors_passed"] = all(check["passed"] for check in checks.values())
         if floors:
             checks = check_memory_floors(report, floors)
             report["memory_floor_checks"] = checks
@@ -611,9 +651,10 @@ def main():
                 "recorded_s": recorded, "required_min_s": duration_floor,
                 "passed": report["complete"] and recorded >= duration_floor,
             }
-        if (floors or cutoff_limit is not None or gap_limit is not None or
+        if (floors or inventory_floors or cutoff_limit is not None or gap_limit is not None or
                 args.require_no_http_unavailable or loop_limit is not None or duration_floor is not None):
             result = int(not report.get("memory_floors_passed", True) or
+                         not report.get("inventory_floors_passed", True) or
                          not report.get("cutoff_lag_check", {}).get("passed", True) or
                          not report.get("sample_gap_check", {}).get("passed", True) or
                          not report.get("http_unavailable_checks_passed", True) or
@@ -632,14 +673,6 @@ def main():
         args.expect_elf_sha256 = args.expect_elf_sha256.lower()
     if args.expect_equipment_revision is not None and not 0 <= args.expect_equipment_revision <= UINT32_MAX:
         parser.error("--expect-equipment-revision must be an unsigned 32-bit integer")
-    if (args.min_configured_equipment is not None and
-            not 0 <= args.min_configured_equipment <= FOUNDER_EQUIPMENT_SLOTS):
-        parser.error(f"--min-configured-equipment requires a count from 0 through {FOUNDER_EQUIPMENT_SLOTS}")
-    if args.min_valid_sensors is not None and args.min_valid_sensors < 0:
-        parser.error("--min-valid-sensors requires a non-negative count")
-    max_rules = FOUNDER_EQUIPMENT_SLOTS * FOUNDER_RULES_PER_SLOT
-    if args.min_automatic_rules is not None and not 0 <= args.min_automatic_rules <= max_rules:
-        parser.error(f"--min-automatic-rules requires a count from 0 through {max_rules}")
     origin = urlsplit(args.origin)
     if (origin.scheme not in ("http", "https") or not origin.hostname or
             origin.username or origin.password or origin.path not in ("", "/") or
@@ -667,7 +700,6 @@ def main():
                 for route in history_routes]
     workload.extend(("snapshot_request", route, SNAPSHOT_PATHS[route]) for route in snapshot_routes)
     get = build_opener(NoRedirect()).open
-    next_workload_at = 0
     workload_index = 0
     started = time.monotonic()
     expected_identity = args.cube_id
@@ -822,10 +854,9 @@ def main():
                 workload_started = time.monotonic()
                 workload_elapsed = workload_started - started
                 if (workload and status["healthy"] is True and not restarts_or_stalls and
-                        next_workload_at <= workload_elapsed < args.duration):
+                        workload_elapsed < args.duration):
                     kind, route, path = workload[workload_index % len(workload)]
                     workload_index += 1
-                    next_workload_at = workload_elapsed + args.interval
                     outcome = probe_workload(get, base_url + path)
                     read_ms = round((time.monotonic() - workload_started) * 1000)
                     failures += int("error" in outcome)
