@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Offer a confirmed browser-time action in Founder System when the controller is paused and has no valid NTP time.
 - Let a paused Founder controller accept manual UTC time on its local API when valid NTP time is unavailable.
 - Include rejected MQTT input frames in Founder System diagnostics, the diagnostics download and soak reports.
 - Assemble Founder MQTT packets across control-loop passes and report invalid receive frames separately from receive timeouts.

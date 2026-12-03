@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder browser time while paused
+
+Founder `.181` shows a browser-time action in System when the clock
+accepts a manual source. The action requires Pause and a known boot
+session, shows the proposed time in the controller timezone and
+submits the UTC epoch only after confirmation. The diagnostics export
+recognizes the manual clock source.
+
+All ten browser suites, JavaScript syntax, both firmware host suites,
+102 Python controller tests and the Founder build passed. The browser
+fixture checks cancellation, explicit confirmation and NTP availability.
+Image verification matched the embedded ELF SHA-256
+`ea130231686079ad5ca05f59acddf92e195f6f85f598bd4c2eea8c603cc49cc9`.
+
 ## Founder paused manual time
 
 Founder `.180` accepts a bounded UTC epoch through the local API while

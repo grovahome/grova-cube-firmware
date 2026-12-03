@@ -21,6 +21,11 @@ const {chromium}=require(args['--playwright']||'playwright');
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
     if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;
+    if(p.cmd==='set_manual_time'){
+     assert(d.rest_mode.enabled&&d.manual_time_available);
+     assert.equal(p.boot_session_id,d.boot_session_id);
+     d.epoch_s=p.epoch_s;d.time_synced=true;d.time_source='manual';
+    }
     if(p.cmd==='configure_equipment'){
      assert.equal(p.expected_revision,d.equipment_revision);
      d.equipment=p.equipment.map(e=>({...e,max_runtime_ms:e.max_runtime_ms||0,startup_remaining_ms:0,remaining_ms:0,requested_percent:0,applied_percent:0,reason:e.plan.enabled?'SCHEDULE':'REST'}));
@@ -404,6 +409,38 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await sensors.first().innerText(),/Messbereit/);
   assert.match(await sensors.first().innerText(),/25,1 °C/);
   assert.match(await sensors.first().innerText(),/Eingang für virtuelle Sensoren · VPD Regal/);
-  assert.deepEqual(errors,[]);console.log('Diagnostics UI passed: values/units/ages, rule contributions, priority, pending limits, missing/stale/fallback, paused data, warning recovery/navigation, offline and mobile; no control requests');
+  await page.evaluate(()=>showView('settings'));
+  const manualClock=page.getByRole('button',{name:'Browserzeit übernehmen'});
+  assert(await page.locator('#manualClock').isHidden());
+  d.manual_time_available=true;d.rest_mode.enabled=false;
+  d.boot_session_id='a1234567890bcdef';
+  await page.evaluate(()=>refresh());
+  assert(await manualClock.isVisible()&&await manualClock.isDisabled());
+  assert(await page.locator('#manualClockHint').isVisible());
+  d.rest_mode.enabled=true;
+  await page.evaluate(()=>refresh());
+  assert(await manualClock.isEnabled());
+  const epoch=Date.UTC(2026,11,3,15,45,20)/1000;
+  await page.evaluate(stamp=>{Date.now=()=>stamp*1000;},epoch);
+  const dismiss=page.waitForEvent('dialog').then(dialog=>dialog.dismiss());
+  await Promise.all([manualClock.click(),dismiss]);
+  assert.equal(packets.length,0);
+  const accept=page.waitForEvent('dialog').then(dialog=>{
+   assert.match(dialog.message(),/16:45:20.*Betrieb bleibt pausiert/);
+   return dialog.accept();
+  });
+  await Promise.all([manualClock.click(),accept]);
+  await page.waitForFunction(()=>state?.time_source==='manual'&&!busy);
+  assert.deepEqual(packets,[{cmd:'set_manual_time',epoch_s:epoch,boot_session_id:d.boot_session_id}]);
+  assert.match(await page.locator('#clock').innerText(),/Manuell bis zum nächsten NTP-Abgleich/);
+  assert.match(await page.locator('#message').textContent(),/Browserzeit übernommen/);
+  const [manualDiagnostics]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  assert.equal(JSON.parse(fs.readFileSync(await manualDiagnostics.path(),'utf8')).time_source,'manual');
+  d.manual_time_available=false;d.time_source='ntp';
+  await page.evaluate(()=>refresh());
+  assert(await page.locator('#manualClock').isHidden());
+  assert.deepEqual(errors,[]);console.log('Diagnostics UI passed: values, rules, recovery, offline, mobile and confirmed browser time in Pause');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

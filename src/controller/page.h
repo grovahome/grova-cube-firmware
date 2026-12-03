@@ -238,7 +238,7 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 </section></section>
 <section id="view-settings" aria-label="Einstellungen" hidden><div class="heading"><h2>System</h2></div><div class="settings stack">
 <section class="card"><h3>WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi">WLAN einrichten oder wechseln →</a></section>
-<section class="card"><h3>Uhrzeit</h3><div id="clock"></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button></section>
+<section class="card"><h3>Uhrzeit</h3><div id="clock"></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled>Browserzeit übernehmen</button><p id="manualClockHint" class="sub" hidden>Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
 <section class="card"><h3>Anwendungsprofil prüfen</h3>
 <p class="sub">Datei auswählen und Sensoren und Geräte den Profilrollen zuordnen.</p>
 <label>Profildatei<input id="applicationProfileFile" type="file" accept=".json,application/json" onchange="previewApplicationProfile(this.files[0])"></label>
@@ -324,6 +324,15 @@ function toggleRest(){
  updateResumeDialog();
  el('confirmResume').disabled=false;
  dialog.showModal();
+}
+async function useBrowserTime(){
+ if(el('manualClock').disabled)return;
+ const epoch_s=Math.floor(Date.now()/1000),boot_session_id=state.boot_session_id;
+ const date=new Date(epoch_s*1000).toLocaleString('de-DE',{timeZone:state.schedule_timezone||'Europe/Berlin'});
+ if(confirm('Browserzeit '+date+' übernehmen? Der Betrieb bleibt pausiert.')&&
+    await send({cmd:'set_manual_time',epoch_s,boot_session_id})){
+  el('message').textContent='Browserzeit übernommen. Der Betrieb bleibt pausiert.';
+ }
 }
 function updateResumeDialog(){
  const devices=[...(state?.equipment||[]),...(state?.fan_ports||[]).filter(f=>f.enabled)].filter(e=>e.plan?.enabled||e.mode==='automatic');
@@ -1035,7 +1044,13 @@ function gateControls(){el('downloadDiagnostics').disabled=!connected||!state;ga
  el('bulkEquipment').disabled=!connected||busy||equipmentSaving||!!pendingEquipment;
  el('wizardNext').disabled=!connected||!state?.settings_ok||busy||equipmentSaving||!!pendingEquipment||conflict;
  for(const id of ['wizardBack','wizardCancel','wizardRemove'])el(id).disabled=busy||equipmentSaving||!!pendingEquipment;
- if(wizard&&conflict&&!pendingEquipment)el('wizardError').textContent='Belegung wurde auf dem Core geändert. Brich den Entwurf ab und öffne das Gerät erneut.';el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;el('restoreConfiguration').disabled=!connected||busy||!!pendingEquipment||!backupDraft||backupRevision!==state?.equipment_revision;}
+ if(wizard&&conflict&&!pendingEquipment)el('wizardError').textContent='Belegung wurde auf dem Core geändert. Brich den Entwurf ab und öffne das Gerät erneut.';el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;el('restoreConfiguration').disabled=!connected||busy||!!pendingEquipment||!backupDraft||backupRevision!==state?.equipment_revision;
+ const manualClockAvailable=connected&&state?.manual_time_available===true;
+ el('manualClock').hidden=!manualClockAvailable;
+ el('manualClock').disabled=!manualClockAvailable||busy||state?.rest_mode?.enabled!==true||
+  !/^[0-9a-f]{16}$/.test(state?.boot_session_id||'');
+ el('manualClockHint').hidden=!manualClockAvailable||state?.rest_mode?.enabled!==false;
+}
 async function refresh(){if(statusBusy)return false;statusBusy=true;
  // Only a status request started after the missing reply can resolve it.
  const profileSave=pendingProfileSave;
@@ -1066,6 +1081,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
  renderFans(d);renderWarnings(d);renderEvents(d);
  el('wifiStatus').textContent=d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
+ if(d.time_source==='manual')row(el('clock'),'Zeitquelle','Manuell bis zum nächsten NTP-Abgleich oder Neustart');
  el('system').replaceChildren();row(el('system'),'Board-ID',d.cube_id);row(el('system'),'Firmware',d.firmware_version||'Unbekannt');row(el('system'),'Build',(d.firmware_build_date||'')+' '+(d.firmware_build_time||''));row(el('system'),'OTA',d.ota_ready?'Bereit im Heimnetz':'Nicht bereit');row(el('system'),'Softwarestatus',d.warning);row(el('system'),'Ausgangstreiber',d.outputs_ready?'Bereit':'Initialisierung fehlgeschlagen');row(el('system'),'Zeitquelle',d.time_source);row(el('system'),'Batterieumschaltung',d.rtc.backup_configured?'Konfiguriert':'Nicht konfiguriert');
  const scan=i2cRootDiagnostics(d.i2c_root_scan);
  row(el('system'),'I²C-Multiplexer',muxLabels[scan?.mux_state]??(d.mux_present?'Erkannt':'Nicht erkannt'));
@@ -2408,7 +2424,7 @@ function downloadDiagnostics(){
   firmware_build_env:['grova_founder_s3'],hardware_profile:['grova_founder_s3'],
   reset_reason:[...Object.keys(resetLabels),'UNKNOWN'],
   warning:['OK','SETTINGS','OUTPUT_INIT','FAN_FAULT','RESUME_FAILED','OTA_BOOT'],
-  time_source:['none','rtc','ntp','system']
+  time_source:['none','rtc','ntp','system','manual']
  };
  for(const [key,values] of Object.entries(identifiers))if(values.includes(state[key]))snapshot[key]=state[key];
  const buildFields={

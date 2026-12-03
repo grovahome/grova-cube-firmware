@@ -48,6 +48,8 @@ command requires Pause. Status reports `manual_time_available` for
 clock availability independently of Pause. The temporary source is
 `manual` and lasts until a valid NTP update or reboot. The usual
 explicit release is required to resume operation.
+From `.181`, System offers **Browserzeit übernehmen**. It confirms the
+displayed browser time and binds the command to the current boot.
 For Founder HTTP and MQTT commands, an optional `boot_session_id`
 can bind the request to the boot observed in status. If supplied,
 the value must equal the controller's current boot ID. A mismatch
