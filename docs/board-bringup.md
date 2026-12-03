@@ -163,6 +163,19 @@ and observed memory values apply to this empty configuration.
 
 ### Board 1 routine hardware checks
 
+Board 1 subsequently accepted the application-only update from `.172`
+in `ota_1` to `.177` in `ota_0`. The SDK and application reported
+`valid` and `accepted`. The new boot session was `ccdcb579c43cc286`,
+the equipment revision was still 16 and the new backup implementation
+produced the same digest. Both status checks confirmed Pause and
+zero duty on all seven outputs.
+
+A 95.09-second read-only test recorded 20 status samples, 11 history
+reads and eight snapshot downloads. Exact source checks passed for
+all three sensors. No status or workload errors, uptime discontinuities
+or added HTTP 503 responses were observed. All nine workload routes
+showed increasing firmware response counts.
+
 Later on 3 December 2026, the same board accepted the verified
 application-only update from `.162` in `ota_0` to `.172` in
 `ota_1`. The SDK reported `valid`, the app reported `accepted`

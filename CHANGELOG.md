@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Assemble Founder MQTT packets across control-loop passes and report invalid receive frames separately from receive timeouts.
 - Build Founder equipment backups and profile preview configuration directly as JSON objects to avoid temporary serialized backups.
 - Reuse the validated command ID in Founder MQTT acknowledgments without reparsing the incoming payload.
 - Pin Founder OTA boot sessions and compare the bench controller state on both sides of an equipment backup read.

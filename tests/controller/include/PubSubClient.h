@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 #include <IPAddress.h>
+#include <cassert>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -39,9 +41,7 @@ inline void (*onConnect)() = nullptr;
 inline void (*onService)() = nullptr;
 inline void (*onPublish)(const char*) = nullptr;
 inline void (*onMessage)(char*, byte*, unsigned) = nullptr;
-inline int incomingHeader = -1;
-inline std::string incomingPayload;
-inline bool deliverPublish = false;
+inline std::deque<byte> inbound;
 inline uint32_t transportTimeoutSeconds = 0;
 inline uint16_t protocolTimeoutSeconds = 0;
 inline uint16_t bufferBytes = MQTT_MAX_PACKET_SIZE;
@@ -61,15 +61,29 @@ class WiFiClient {
     if (testMqtt::onTcpConnect) testMqtt::onTcpConnect();
     return socketReady = testMqtt::tcpConnectSucceeds;
   }
-  virtual int available() { return socketReady ? 1 : 0; }
-  virtual int read() { return testMqtt::incomingHeader; }
+  virtual int available() { return socketReady ? int(testMqtt::inbound.size()) : 0; }
+  virtual int read() {
+    if (testMqtt::inbound.empty()) return -1;
+    const int value = testMqtt::inbound.front();
+    testMqtt::inbound.pop_front();
+    return value;
+  }
+  int read(uint8_t* bytes, size_t count) {
+    size_t received = 0;
+    for (; received < count && !testMqtt::inbound.empty(); ++received) {
+      bytes[received] = testMqtt::inbound.front();
+      testMqtt::inbound.pop_front();
+    }
+    return int(received);
+  }
   virtual int fd() const { return socketReady ? 1 : -1; }
   virtual size_t write(uint8_t) { return 0; }
   virtual size_t write(const uint8_t*, size_t) { return 0; }
   void setTimeout(uint32_t seconds) { testMqtt::transportTimeoutSeconds = seconds; }
-  void stop() {
+  virtual void stop() {
     socketReady = false;
     if (this == testMqtt::transport) {
+      testMqtt::inbound.clear();
       ++testMqtt::transportStops;
       testMqtt::connected = false;
     }
@@ -101,17 +115,34 @@ class PubSubClient {
     if (!testMqtt::connectSucceeds) testMqtt::transport->socketReady = false;
     return testMqtt::connected = testMqtt::connectSucceeds;
   }
-  void disconnect() { testMqtt::connected = testMqtt::transport->socketReady = false; }
+  void disconnect() {
+    testMqtt::inbound.clear();
+    testMqtt::connected = testMqtt::transport->socketReady = false;
+  }
   bool subscribe(const char*, uint8_t) { return testMqtt::subscribeSucceeds; }
   void loop() {
     if (testMqtt::onService) testMqtt::onService();
-    if (testMqtt::deliverPublish) {
-      testMqtt::deliverPublish = false;
-      testMqtt::transport->read();
-      char topic[] = "grova/v1/cubes/grova-core-test/command";
-      auto& payload = testMqtt::incomingPayload;
-      testMqtt::onMessage(topic, reinterpret_cast<byte*>(payload.data()), payload.size());
+    if (!testMqtt::transport->available()) return;
+    const int header = testMqtt::transport->read();
+    size_t length = 0;
+    for (unsigned shift = 0; ; shift += 7) {
+      const int digit = testMqtt::transport->read();
+      assert(digit >= 0);
+      length |= size_t(digit & 127) << shift;
+      if (!(digit & 128)) break;
+      assert(shift < 21);
     }
+    std::vector<byte> packet;
+    for (size_t i = 0; i < length; ++i) {
+      const int value = testMqtt::transport->read();
+      assert(value >= 0);
+      packet.push_back(byte(value));
+    }
+    if ((header & 0xf0) != 0x30) return;
+    const size_t topicSize = (size_t(packet[0]) << 8) | packet[1];
+    const size_t payloadOffset = 2 + topicSize + ((header & 2) ? 2 : 0);
+    std::string topic(packet.begin() + 2, packet.begin() + 2 + topicSize);
+    testMqtt::onMessage(topic.data(), packet.data() + payloadOffset, length - payloadOffset);
   }
   bool publish(const char* topic, const char* payload, bool retained) {
     if (testMqtt::onPublish) testMqtt::onPublish(topic);

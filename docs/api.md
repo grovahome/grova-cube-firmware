@@ -830,11 +830,16 @@ library's loop, including synchronous command callbacks. The maximum covers
 calls since boot. The soak recorder includes these two fields in each sample
 and reports the largest observed maximum separately from the connection
 peak and the overall MQTT loop-stage peak.
-Since `.159`, `mqtt.receive_budget_disconnects` counts connections
+From `.159` through `.177`, `mqtt.receive_budget_disconnects` counts connections
 that the transport closed at a receive poll at or beyond 1,000 ms
 from the start of a connected service pass. The recorder reports
 its observed increase. The library's remaining per-byte timeout and
 synchronous processing still contribute to the measured service time.
+Since `.178`, connected MQTT reads assemble at most one packet across
+loop passes and read up to 512 bytes per pass. The receive budget starts
+with the first byte and closes an incomplete frame after 1,000 ms.
+`mqtt.receive_frame_disconnects` counts frames the connected receiver
+rejects. The broker handshake still runs in the connection worker.
 `mqtt.transport_write_failures` counts incomplete socket writes
 since boot in `.160` and later. The transport retries temporary
 socket backpressure within one 100 ms budget per write and closes

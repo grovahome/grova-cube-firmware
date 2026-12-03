@@ -158,29 +158,77 @@ static void testBrokerLookup(JsonDocument& config) {
   std::cout << "Founder MQTT asynchronous broker lookup, stale result rejection and retry passed\n";
 }
 
+static std::vector<byte> publishFrame(const std::string& payload, byte header = 0x30,
+                                      const std::string& topic = "grova/v1/cubes/grova-core-test/command") {
+  std::vector<byte> frame{header};
+  size_t remaining = 2 + topic.size() + payload.size();
+  do {
+    const byte digit = remaining & 127;
+    remaining >>= 7;
+    frame.push_back(digit | (remaining ? 128 : 0));
+  } while (remaining);
+  frame.push_back(topic.size() >> 8);
+  frame.push_back(topic.size());
+  frame.insert(frame.end(), topic.begin(), topic.end());
+  frame.insert(frame.end(), payload.begin(), payload.end());
+  return frame;
+}
+
 static void testReceiveBudget(JsonDocument& config) {
   uptime = UINT32_MAX - 500;
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
-  testMqtt::onService = [] {
-    uptime += 999;
-    assert(testMqtt::transport->available() == 1);
-    assert(testMqtt::transportStops == 0);
-    ++uptime;
-    assert(testMqtt::transport->available() == 0);
-    assert(testMqtt::transport->available() == 0);
-    assert(testMqtt::transportStops == 1);
-  };
+  const auto incomplete = publishFrame("partial");
+  testMqtt::inbound.push_back(incomplete[0]);
   founderNetwork::loop();
+  uptime += 999;
+  founderNetwork::loop();
+  assert(founderNetwork::connected() && testMqtt::transportStops == 0);
+  assert(receivedCommands.empty());
+  const auto lastBeforeTimeout = uptime;
+  ++uptime;
+  founderNetwork::loop();
+  assert(uptime == lastBeforeTimeout + 1);
   assert(!founderNetwork::connected());
   assert(networkStatus()["receive_budget_disconnects"] == 1);
-  assert(testMqtt::published.size() == 1);  // Session availability preceded the service pass.
 
-  testMqtt::onService = [] { assert(testMqtt::transport->available() == 1); };
   uptime += 29000;
   founderNetwork::loop();
   assert(founderNetwork::connected() && testMqtt::transportStops == 1);
   assert(networkStatus()["receive_budget_disconnects"] == 1);
-  std::cout << "Founder MQTT receive budget, deadline wrap and session recovery passed\n";
+  std::string complete = R"({"cmd":"unknown"})";
+  complete.resize(1536, ' ');
+  const auto frame = publishFrame(complete);
+  testMqtt::inbound.insert(testMqtt::inbound.end(), frame.begin(), frame.begin() + 19);
+  founderNetwork::loop();
+  assert(receivedCommands.empty() && testMqtt::inbound.empty());
+  testMqtt::inbound.insert(testMqtt::inbound.end(), frame.begin() + 19, frame.end());
+  size_t available = testMqtt::inbound.size();
+  while (available > 512) {
+    founderNetwork::loop();
+    assert(receivedCommands.empty() && available - testMqtt::inbound.size() == 512);
+    available = testMqtt::inbound.size();
+  }
+  founderNetwork::loop();
+  assert(receivedCommands.size() == 1 && receivedCommands.front() == complete);
+  const std::string first = R"({"cmd":"unknown","cmd_id":"first"})";
+  const std::string second = R"({"cmd":"unknown","cmd_id":"second"})";
+  const auto firstFrame = publishFrame(first);
+  const auto secondFrame = publishFrame(second);
+  testMqtt::inbound.insert(testMqtt::inbound.end(), firstFrame.begin(), firstFrame.end());
+  testMqtt::inbound.insert(testMqtt::inbound.end(), secondFrame.begin(), secondFrame.end());
+  founderNetwork::loop();
+  assert(receivedCommands.size() == 2 && receivedCommands.back() == first);
+  assert(testMqtt::inbound.size() == secondFrame.size());
+  founderNetwork::loop();
+  assert(receivedCommands.size() == 3 && receivedCommands.back() == second);
+  assert(networkStatus()["receive_frame_disconnects"] == 0);
+  const auto unsupportedTopic = publishFrame(first, 0x30, std::string(129, 'a'));
+  testMqtt::inbound.insert(testMqtt::inbound.end(), unsupportedTopic.begin(), unsupportedTopic.end());
+  founderNetwork::loop();
+  assert(!founderNetwork::connected() && receivedCommands.size() == 3);
+  assert(networkStatus()["receive_frame_disconnects"] == 1);
+  assert(networkStatus()["receive_budget_disconnects"] == 1);
+  std::cout << "Founder MQTT fragmented receive, per-pass budget, deadline wrap and recovery passed\n";
 }
 
 static void testBrokerTcpDial(JsonDocument& config) {
@@ -198,7 +246,16 @@ static void testBrokerTcpDial(JsonDocument& config) {
     assert(networkStatus()["connected"] == false);
     assert(networkStatus()["tcp_connect_pending"] == false);
     assert(networkStatus()["broker_handshake_pending"] == true);
+    assert(testMqtt::transport->available() == 0);
+    testMqtt::inbound.push_back(0x20);
+    assert(testMqtt::transport->available() == 0);
     uptime += 250;
+    testMqtt::inbound.insert(testMqtt::inbound.end(), {2, 0, 0});
+    assert(testMqtt::transport->available() == 4);
+    for (const int expected : {0x20, 2, 0, 0}) {
+      assert(testMqtt::transport->read() == expected);
+    }
+    assert(testMqtt::transport->available() == 0);
   };
   testTasks::runPending();
   assert(testTasks::deletes == 1 && testMqtt::connectCalls == 1);
@@ -461,10 +518,19 @@ int main(int argc, char** argv) {
                           const char* receiptId = "fixture") {
     assert(testMqtt::onMessage);
     commandReceiptId = receiptId;
-    testMqtt::incomingPayload = payload;
-    testMqtt::incomingHeader = header;
-    testMqtt::deliverPublish = true;
-    founderNetwork::loop();
+    if (header < 0) {
+      testMqtt::onService = [] {
+        char topic[] = "grova/v1/cubes/grova-core-test/command";
+        testMqtt::onMessage(topic, nullptr, 0);
+      };
+      founderNetwork::loop();
+      testMqtt::onService = nullptr;
+    } else {
+      const auto frame = publishFrame(payload, byte(header));
+      testMqtt::inbound.insert(testMqtt::inbound.end(), frame.begin(), frame.end());
+      for (size_t i = 0; i < 10 && !testMqtt::inbound.empty(); ++i) founderNetwork::loop();
+      assert(testMqtt::inbound.empty());
+    }
     commandReceiptId = nullptr;
   };
   const std::string command = R"({"cmd":"unknown","cmd_id":"fixture"})";

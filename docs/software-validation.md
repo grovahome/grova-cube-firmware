@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder incremental MQTT receive
+
+Founder `.178` assembles connected MQTT frames in a bounded buffer
+allocated for configured sessions. At most 512 bytes are read per
+control-loop pass and an incomplete frame expires one second after
+its first byte. The connection worker assembles the broker response
+before passing it to the handshake parser. Status distinguishes a
+connected receive deadline from a rejected frame.
+
+The Founder controller host suite covers a fragmented handshake,
+connected fragments, the per-pass byte budget, two queued frames,
+deadline rollover, reconnection, a rejected out-of-scope topic and
+the existing acknowledgment and write budgets. The Founder build
+passed and image verification matched the embedded ELF SHA-256
+`7d463cdc49ac4e268d7ab4adb0961ce79695cdaf3787089fa333b83485063262`.
+The latest routine hardware result covers `.177`. Live broker timing
+for the new receiver remains open.
+
 ## Founder direct equipment backup construction
 
 Founder `.177` builds the portable equipment configuration directly

@@ -13,6 +13,8 @@
 #include <atomic>
 #include <cerrno>
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "controller/app.h"
 #include "controller/json_response.h"
@@ -28,6 +30,7 @@ static Config config;
 static Preferences prefs;
 static bool ready = false;
 static bool configurationOk = false;
+static constexpr unsigned MaxCommandPayloadBytes = 4096;
 
 static void countFailure(uint32_t& count) {
   if (count != UINT32_MAX) ++count;
@@ -35,51 +38,71 @@ static void countFailure(uint32_t& count) {
 
 class BrokerTransport : public WiFiClient {
  public:
+  enum class ReceiveResult { Ok, Deadline, InvalidFrame };
+
   // PubSubClient uses the prepared socket. If it closed before the
   // handshake, the library must not initiate a synchronous connection.
   int connect(IPAddress, uint16_t) override { return 0; }
   int connect(const char*, uint16_t) override { return 0; }
 
-  void beginService() {
-    serviceStarted = millis();
-    servicing = true;
-    timedOut = false;
-    headerRead = false;
-    packetHeader = -1;
+  bool allocateReceiveBuffer() {
+    if (!packet) packet.reset(new (std::nothrow) uint8_t[MaxPacketBytes]);
+    return bool(packet);
   }
 
-  bool finishService() {
+  void releaseReceiveBuffer() {
+    resetFrame();
+    packet.reset();
+  }
+
+  void stop() override {
+    resetFrame();
+    WiFiClient::stop();
+  }
+
+  void beginHandshake() {
+    resetFrame();
+    handshakeStarted = millis();
+    handshaking = true;
+  }
+
+  void finishHandshake() {
+    handshaking = false;
+    resetFrame();
+  }
+
+  void beginService() {
+    receiveResult = ReceiveResult::Ok;
+    headerTaken = false;
+    fillFrame();
+    servicing = true;
+  }
+
+  ReceiveResult finishService() {
     servicing = false;
-    return timedOut;
+    if (frameSize && packetSize == frameSize) resetFrame();
+    return receiveResult;
   }
 
   int available() override {
-    if (servicing && uint32_t(millis()) - serviceStarted >= ReceiveBudgetMs) {
-      if (!timedOut) {
-        timedOut = true;
-        WiFiClient::stop();
-      }
-      return 0;
+    if (handshaking && fd() >= 0) {
+      if (uint32_t(millis()) - handshakeStarted >= ReceiveBudgetMs) stop();
+      else if (!frameSize || packetSize < frameSize) fillFrame();
     }
-    return WiFiClient::available();
+    if (!servicing && !handshaking) return WiFiClient::available();
+    return frameSize == packetSize ? int(frameSize - readOffset) : 0;
   }
 
   int read() override {
-    const int byte = WiFiClient::read();
-    // PubSubClient 2.8 reads at most one packet per service pass and
-    // reads its fixed header via the byte-at-a-time Client interface.
-    if (servicing && !headerRead) {
-      headerRead = true;
-      packetHeader = byte;
-    }
-    return byte;
+    if (!servicing && !handshaking) return WiFiClient::read();
+    return available() ? packet[readOffset++] : -1;
   }
 
   bool takeLivePublishHeader() {
     constexpr int PacketTypeMask = 0xf0, PublishType = 0x30, RetainFlag = 0x01;
-    const int header = packetHeader;
-    packetHeader = -1;
-    return servicing && header >= 0 && (header & (PacketTypeMask | RetainFlag)) == PublishType;
+    if (!servicing || headerTaken || !frameSize || readOffset != frameSize) return false;
+    headerTaken = true;
+    return (packet[0] & (PacketTypeMask | RetainFlag)) == PublishType;
   }
 
   size_t write(uint8_t byte) override {
@@ -105,7 +128,7 @@ class BrokerTransport : public WiFiClient {
       if (shortWrites.load(std::memory_order_relaxed) != UINT32_MAX) {
         shortWrites.fetch_add(1, std::memory_order_relaxed);
       }
-      WiFiClient::stop();
+      stop();
     }
     return written;
   }
@@ -113,19 +136,87 @@ class BrokerTransport : public WiFiClient {
   uint32_t failedWrites() const { return shortWrites.load(std::memory_order_relaxed); }
 
  private:
+  static constexpr size_t MaxTopicBytes = 128;
+  static constexpr size_t MaxPacketBytes = MaxCommandPayloadBytes + MaxTopicBytes + MQTT_MAX_HEADER_SIZE + 4;
+  static constexpr size_t ReadBytesPerPass = 512;
   static constexpr uint32_t ReceiveBudgetMs = 1000;
   static constexpr uint32_t WriteBudgetMs = 100;
-  uint32_t serviceStarted = 0;
+
+  void resetFrame() {
+    packetSize = frameSize = headerSize = readOffset = remainingBytes = 0;
+  }
+
+  void failReceive(ReceiveResult reason) {
+    receiveResult = reason;
+    stop();
+  }
+
+  void fillFrame() {
+    if (packetSize && uint32_t(millis()) - packetStarted >= ReceiveBudgetMs) {
+      failReceive(ReceiveResult::Deadline);
+      return;
+    }
+    if (!packet) return;
+
+    size_t budget = ReadBytesPerPass;
+    // Assemble the MQTT header first so the bulk read stops at this frame.
+    while (!frameSize && WiFiClient::available() > 0) {
+      const int next = WiFiClient::read();
+      if (next < 0) return;
+      if (!packetSize) packetStarted = millis();
+      packet[packetSize++] = uint8_t(next);
+      --budget;
+      if (packetSize == 1) continue;
+      remainingBytes |= size_t(next & 0x7f) << (7 * (packetSize - 2));
+      if (remainingBytes + packetSize > MaxPacketBytes ||
+          (packetSize == MQTT_MAX_HEADER_SIZE && (next & 0x80))) {
+        failReceive(ReceiveResult::InvalidFrame);
+        return;
+      }
+      if (!(next & 0x80)) {
+        headerSize = packetSize;
+        frameSize = headerSize + remainingBytes;
+      }
+    }
+
+    if (!frameSize) return;
+    if (packetSize < frameSize) {
+      const int available = WiFiClient::available();
+      if (available <= 0) return;
+      size_t count = frameSize - packetSize;
+      if (count > size_t(available)) count = size_t(available);
+      if (count > budget) count = budget;
+      const int received = WiFiClient::read(packet.get() + packetSize, count);
+      if (received > 0) packetSize += size_t(received);
+    }
+    if (frameSize && packetSize == frameSize && !supportedFrame()) {
+      failReceive(ReceiveResult::InvalidFrame);
+    }
+  }
+
+  bool supportedFrame() const {
+    constexpr uint8_t PacketTypeMask = 0xf0, PublishType = 0x30;
+    if (handshaking) return packet[0] == 0x20 && remainingBytes == 2;
+    if ((packet[0] & PacketTypeMask) != PublishType) return true;
+    const unsigned qos = (packet[0] >> 1) & 3;
+    if (qos > 1 || remainingBytes < 2) return false;
+    const auto* topic = packet.get() + headerSize;
+    const size_t topicLength = (size_t(topic[0]) << 8) | topic[1];
+    const size_t prefix = 2 + topicLength + (qos ? 2 : 0);
+    return topicLength > 0 && topicLength <= MaxTopicBytes && prefix <= remainingBytes &&
+           !memchr(topic + 2, 0, topicLength);
+  }
+
+  std::unique_ptr<uint8_t[]> packet;
+  size_t packetSize = 0, frameSize = 0, headerSize = 0, readOffset = 0, remainingBytes = 0;
+  uint32_t packetStarted = 0, handshakeStarted = 0;
   std::atomic<uint32_t> shortWrites{0};
-  bool servicing = false;
-  bool timedOut = false;
-  bool headerRead = false;
-  int packetHeader = -1;
+  bool servicing = false, handshaking = false, headerTaken = false;
+  ReceiveResult receiveResult = ReceiveResult::Ok;
 };
 static BrokerTransport transport;
 static PubSubClient mqtt(transport);
 static constexpr uint16_t FullPacketBufferBytes = 32768;
-static constexpr unsigned MaxCommandPayloadBytes = 4096;
 static constexpr unsigned MaxCommandAckBytes = 2048;
 static constexpr uint32_t RetryIntervalMs = 30000;
 static constexpr uint16_t SocketTimeoutSeconds = 1;
@@ -160,6 +251,7 @@ static uint32_t telemetryBuildFailures = 0, telemetryOversizeSkips = 0, telemetr
 static bool serviced = false;
 static uint32_t lastServiceUs = 0, maxServiceUs = 0;
 static uint32_t receiveBudgetDisconnects = 0;
+static uint32_t receiveFrameDisconnects = 0;
 static struct {
   bool measured = false, sendMeasured = false, hasSendPeak = false;
   uint32_t lastBuildUs = 0, maxBuildUs = 0;
@@ -220,10 +312,10 @@ static void dialBroker(void*) {
   if (brokerDial.tcpSuccess) {
     brokerDial.phase.store(DialPhase::Handshake, std::memory_order_relaxed);
     mqtt.setServer(brokerDial.address, brokerDial.port);
-    transport.beginService();
+    transport.beginHandshake();
     brokerDial.handshakeSuccess = mqtt.connect(founderApp::deviceId(), brokerDial.user, brokerDial.password,
                                                (base + "/availability").c_str(), 1, true, "offline");
-    transport.finishService();
+    transport.finishHandshake();
     brokerDial.handshakeMs = uint32_t(millis()) - brokerDial.tcpFinishedAt;
     if (!brokerDial.handshakeSuccess && transport.fd() >= 0) transport.stop();
   }
@@ -234,8 +326,9 @@ static void dialBroker(void*) {
 }
 
 static void trimDisabledBrokerBuffer() {
-  if (!brokerDial.pending && !*config.host && mqtt.getBufferSize() != MQTT_MAX_PACKET_SIZE) {
-    mqtt.setBufferSize(MQTT_MAX_PACKET_SIZE);
+  if (!brokerDial.pending && !*config.host) {
+    transport.releaseReceiveBuffer();
+    if (mqtt.getBufferSize() != MQTT_MAX_PACKET_SIZE) mqtt.setBufferSize(MQTT_MAX_PACKET_SIZE);
   }
 }
 
@@ -253,6 +346,11 @@ static bool prepareBrokerSession() {
     IPAddress address;
     if (!resolveBrokerAddress(address)) return false;
     if (mqtt.getBufferSize() != FullPacketBufferBytes && !mqtt.setBufferSize(FullPacketBufferBytes)) {
+      return false;
+    }
+    if (!transport.allocateReceiveBuffer()) {
+      mqtt.setBufferSize(MQTT_MAX_PACKET_SIZE);
+      lastAttempt = millis();
       return false;
     }
     brokerDial.address = address;
@@ -448,7 +546,9 @@ void loop() {
   const int64_t serviceStarted = esp_timer_get_time();
   transport.beginService();
   mqtt.loop();
-  if (transport.finishService()) countFailure(receiveBudgetDisconnects);
+  const auto receive = transport.finishService();
+  if (receive == BrokerTransport::ReceiveResult::Deadline) countFailure(receiveBudgetDisconnects);
+  if (receive == BrokerTransport::ReceiveResult::InvalidFrame) countFailure(receiveFrameDisconnects);
   serviced = true;
   lastServiceUs = uint32_t(esp_timer_get_time() - serviceStarted);
   if (lastServiceUs > maxServiceUs) maxServiceUs = lastServiceUs;
@@ -515,6 +615,7 @@ void appendConfig(JsonObject j) {
     j["last_service_us"] = lastServiceUs;
     j["max_service_us"] = maxServiceUs;
     j["receive_budget_disconnects"] = receiveBudgetDisconnects;
+    j["receive_frame_disconnects"] = receiveFrameDisconnects;
   }
 }
 }  // namespace founderNetwork
