@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Pace Founder SCD41 readiness polls and restart acquisition after read failures.
+
+- Qualify automatic rule population in paused Founder bench recordings.
+
 - Keep selected Founder sensor freshness current during root scans.
 
 - Cover both 0–10 V channels in the paused port-test host fixture.

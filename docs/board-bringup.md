@@ -76,7 +76,8 @@ on-site confirmation before preparing the populated bench.
 
 For the acceptance run, select the qualified controller and the required
 equipment and sensor counts with `--cube-id`, `--min-configured-equipment`
-and `--min-valid-sensors`. Use `--expect-elf-sha256`, `--expect-slot`
+and `--min-valid-sensors`. Use `--min-automatic-rules` to require the
+automatic rule population. Use `--expect-elf-sha256`, `--expect-slot`
 and `--expect-equipment-revision` to pin the recorded firmware and
 configuration to the preflight check. A one-slot minimum on the .92 board stopped
 before any workload request with zero configured slots and three valid

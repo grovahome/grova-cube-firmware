@@ -51,6 +51,7 @@ FOUNDER_AUX_OUTPUT_IDS = frozenset(("OUT12_1", "OUT5_1", "OUT12_2", "0_10V_OUT_1
 FOUNDER_EQUIPMENT_IDS = frozenset(f"dev{slot}" for slot in range(1, 6))
 FOUNDER_PWM_PORTS = 2
 FOUNDER_EQUIPMENT_SLOTS = len(FOUNDER_EQUIPMENT_IDS) + FOUNDER_PWM_PORTS
+FOUNDER_RULES_PER_SLOT = 6
 MEMORY_FLOORS = {
     "heap_low_water": "heap_low_water_min_bytes",
     "largest_heap_block": "largest_free_block_min_bytes",
@@ -71,6 +72,7 @@ SAMPLE_MINIMUMS = {
     **MEMORY_SAMPLE_MINIMUMS,
     "valid_sensor_count": "valid_sensors_min",
     "configured_equipment_count": "configured_equipment_min",
+    "automatic_rule_count": "automatic_rules_min",
 }
 
 
@@ -365,6 +367,7 @@ def summarize_rows(start, rows):
         "expected_slot": start.get("expected_slot"),
         "expected_equipment_revision": start.get("expected_equipment_revision"),
         "min_configured_equipment": start.get("min_configured_equipment"),
+        "min_automatic_rules": start.get("min_automatic_rules"),
         "min_valid_sensors": start.get("min_valid_sensors"),
         "requested_duration_s": start["duration_s"],
         "interval_s": start["interval_s"],
@@ -442,20 +445,33 @@ def reports_all_outputs_off(status):
     return all(type(value) in (int, float) and value == 0 for value in duty)
 
 
-def configured_equipment_count(status):
+def equipment_inventory(status):
     rows = status.get("equipment")
     fans = status.get("fan_ports")
     if (status.get("equipment_settings_ok") is not True or not isinstance(rows, list) or
             not isinstance(fans, list) or len(fans) != FOUNDER_PWM_PORTS or
             any(not isinstance(fan, dict) or type(fan.get("enabled")) is not bool for fan in fans)):
-        return None
+        return None, None
     ids = set()
     for row in rows:
         slot = row.get("id") if isinstance(row, dict) else None
         if not isinstance(slot, str) or slot not in FOUNDER_EQUIPMENT_IDS or slot in ids:
-            return None
+            return None, None
         ids.add(slot)
-    return len(ids) + sum(fan["enabled"] for fan in fans)
+    configured = rows + [fan for fan in fans if fan["enabled"]]
+    rule_count = 0
+    for row in configured:
+        mode = row.get("mode")
+        if mode not in ("automatic", "manual", "scheduled"):
+            return len(configured), None
+        if mode == "automatic":
+            automation = row.get("automation")
+            rules = automation.get("rules") if isinstance(automation, dict) else None
+            if (not isinstance(rules, list) or len(rules) > FOUNDER_RULES_PER_SLOT or
+                    any(not isinstance(rule, dict) for rule in rules)):
+                return len(configured), None
+            rule_count += len(rules)
+    return len(configured), rule_count
 
 
 def check_memory_floors(report, floors):
@@ -500,6 +516,8 @@ def main():
     parser.add_argument("--expect-equipment-revision", type=int, help="Require the qualified equipment revision")
     parser.add_argument("--min-configured-equipment", type=int,
                         help="Require this many configured auxiliary devices and enabled PWM ports per sample")
+    parser.add_argument("--min-automatic-rules", type=int,
+                        help="Require this many rules on configured automatic devices and enabled automatic PWM ports")
     parser.add_argument("--min-valid-sensors", type=int,
                         help="Require this many physical sensors with a valid signal in each status sample")
     parser.add_argument("--output", type=Path, help="New JSON Lines file")
@@ -544,7 +562,8 @@ def main():
     if args.report:
         if (args.origin or args.version or args.output or args.history_route or args.history_series or
                 args.snapshot_route or args.cube_id is not None or args.min_configured_equipment is not None or
-                args.min_valid_sensors is not None or args.expect_elf_sha256 is not None or
+                args.min_valid_sensors is not None or args.min_automatic_rules is not None or
+                args.expect_elf_sha256 is not None or
                 args.expect_slot is not None or args.expect_equipment_revision is not None):
             parser.error("--report does not take controller options")
         try:
@@ -604,6 +623,9 @@ def main():
         parser.error(f"--min-configured-equipment requires a count from 0 through {FOUNDER_EQUIPMENT_SLOTS}")
     if args.min_valid_sensors is not None and args.min_valid_sensors < 0:
         parser.error("--min-valid-sensors requires a non-negative count")
+    max_rules = FOUNDER_EQUIPMENT_SLOTS * FOUNDER_RULES_PER_SLOT
+    if args.min_automatic_rules is not None and not 0 <= args.min_automatic_rules <= max_rules:
+        parser.error(f"--min-automatic-rules requires a count from 0 through {max_rules}")
     origin = urlsplit(args.origin)
     if (origin.scheme not in ("http", "https") or not origin.hostname or
             origin.username or origin.password or origin.path not in ("", "/") or
@@ -651,7 +673,8 @@ def main():
         record(type="start", firmware=args.version, duration_s=args.duration, interval_s=args.interval,
                history_routes=history_routes, history_series=args.history_series, snapshot_routes=snapshot_routes,
                expected_cube_id=args.cube_id, min_configured_equipment=args.min_configured_equipment,
-               min_valid_sensors=args.min_valid_sensors, expected_elf_sha256=args.expect_elf_sha256,
+               min_valid_sensors=args.min_valid_sensors, min_automatic_rules=args.min_automatic_rules,
+               expected_elf_sha256=args.expect_elf_sha256,
                expected_slot=args.expect_slot, expected_equipment_revision=args.expect_equipment_revision)
         while True:
             status_started = time.monotonic()
@@ -712,16 +735,19 @@ def main():
                 if boot_session_id != expected_boot_session_id:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="boot_session_changed")
                     return 2
-                equipment_count = configured_equipment_count(status)
+                equipment_count, rule_count = equipment_inventory(status)
                 valid_sensor_count = sum(any(signal["valid"] is True for signal in device["signals"])
                                          for device in status["devices"])
                 equipment_below_minimum = args.min_configured_equipment is not None and (
                     equipment_count is None or equipment_count < args.min_configured_equipment)
                 sensors_below_minimum = (args.min_valid_sensors is not None and
                                          valid_sensor_count < args.min_valid_sensors)
-                if equipment_below_minimum or sensors_below_minimum:
+                rules_below_minimum = args.min_automatic_rules is not None and (
+                    rule_count is None or rule_count < args.min_automatic_rules)
+                if equipment_below_minimum or sensors_below_minimum or rules_below_minimum:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="inventory_below_requirement",
-                           configured_equipment_count=equipment_count, valid_sensor_count=valid_sensor_count)
+                           configured_equipment_count=equipment_count, automatic_rule_count=rule_count,
+                           valid_sensor_count=valid_sensor_count)
                     return 2
                 uptime = status["uptime_s"]
                 if type(uptime) is not int or uptime < 0:
@@ -767,7 +793,8 @@ def main():
                        history_http_timing=route_timings(status.get("history_http_timing"), HISTORY_ROUTES),
                        preview_http_timing=route_timings(status.get("preview_http_timing"), PREVIEW_ROUTES),
                        snapshot_http_timing=route_timings(status.get("snapshot_http_timing"), SNAPSHOT_ROUTES),
-                       configured_equipment_count=equipment_count, valid_sensor_count=valid_sensor_count)
+                       configured_equipment_count=equipment_count, automatic_rule_count=rule_count,
+                       valid_sensor_count=valid_sensor_count)
             except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
                 failures += 1
                 if isinstance(error, HTTPError):

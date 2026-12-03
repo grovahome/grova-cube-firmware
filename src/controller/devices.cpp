@@ -28,7 +28,7 @@ struct Device {
   Type type;
   uint8_t address;
   bool present = false, ready = false, valid = false;
-  uint32_t sampled = 0, probeAt = 0, vemlStarted = 0;
+  uint32_t sampled = 0, probeAt = 0, vemlStarted = 0, scdPolledAt = 0;
   bool probed = false, isBmp = false;
   bool shtPending = false;
   uint32_t shtStarted = 0;
@@ -204,6 +204,7 @@ static bool init(Device& d) {
         uint64_t serial = 0;
         ok = d.scd->getSerialNumber(serial) == 0 &&
              d.scd->startPeriodicMeasurement() == 0;
+        if (ok) d.scdPolledAt = millis();
       }
       break;
     case LTR:
@@ -332,7 +333,9 @@ static bool sample(Device& d) {
     case SCD: {
       uint16_t co2 = 0;
       bool ready = false;
+      d.scdPolledAt = millis();
       if (d.scd->getDataReadyStatus(ready) != 0) {
+        release(d);
         return false;
       }
       if (!ready) {
@@ -358,6 +361,9 @@ static bool sample(Device& d) {
   }
   if (ok) {
     saveSample(d, t, h, x, millis());
+  } else if (d.type == SCD) {
+    // Restart with stop_periodic_measurement before asking for the serial number again.
+    release(d);
   } else {
     d.ready = false;
   }
@@ -365,6 +371,11 @@ static bool sample(Device& d) {
 }
 static uint32_t sampleAgeMs(const Device& d) {
   return uint32_t(millis()) - d.sampled;
+}
+static bool samplingDue(const Device& d) {
+  if (!d.ready) return false;
+  if (d.type == SCD) return uint32_t(millis()) - d.scdPolledAt >= 1000;
+  return sampleAgeMs(d) >= 2000;
 }
 static bool usable(const Device& d) {
   return d.valid && sampleAgeMs(d) < founderAutomation::InputMaxAgeMs;
@@ -478,7 +489,7 @@ void loop() {
     return;
   }
   bool probeDue = !d.probed || millis() - d.probeAt >= (d.ready ? 10000U : 1000U);
-  const bool sampleDue = d.ready && sampleAgeMs(d) >= 2000;
+  const bool sampleDue = samplingDue(d);
   const bool shtReadDue = d.shtPending && millis() - d.shtStarted >= 10;
   const bool bmeDue = d.bme && d.bme->pollDue(millis());
   const bool ahtDue = d.type == AHT &&
@@ -513,7 +524,7 @@ void loop() {
       if (!d.ready && probeDue) {
         init(d);
       }
-      if (d.ready && sampleAgeMs(d) >= 2000) {
+      if (samplingDue(d)) {
         sample(d);
       }
     }

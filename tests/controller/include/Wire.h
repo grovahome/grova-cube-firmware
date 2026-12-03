@@ -32,6 +32,8 @@ struct FakeWire {
   unsigned long vemlStartedAt = 0, vemlFirstReadAt = 0;
   unsigned shtReadsAtVemlStart = 0, shtReadsAtVemlFirstRead = 0;
   unsigned scdStops = 0, scdStarts = 0, shtReadsAtScdStop = 0;
+  unsigned scdPolls = 0, scdPollFailures = 0;
+  bool scdDataReady = true, scdFailPoll = false;
   int failRegister = -1;
   uint8_t mask = 0, address = 0, pointer = 0;
   std::array<uint8_t, 256> memory{};

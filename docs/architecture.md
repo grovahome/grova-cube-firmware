@@ -280,6 +280,11 @@ calibration in two checked register reads before configuring the sensor.
 An NVM-copy bit still set at 250 ms triggers the normal reprobe.
 The vendor compensation remains in use. [BME280 register reference](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf#page=27)
 
+SCD41 checks for new periodic data at most once per second. A poll
+with data still pending keeps the existing sample timestamp. A failed
+read returns through stop and periodic restart before acquisition
+resumes. [SCD4x periodic command reference](https://sensirion.com/media/documents/E0F04247/631EF271/CD_DS_SCD40_SCD41_Datasheet_D1.pdf#page=9)
+
 Same-address devices on different mux ports are separate instances. A root-bus
 device with the same address as a downstream device cannot be isolated by this
 hardware; downstream candidates at that address are excluded while root is present.

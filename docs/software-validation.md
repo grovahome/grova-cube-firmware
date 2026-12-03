@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder SCD41 polling and bench rule qualification
+
+The host sensor fixture verifies the one-second SCD41 readiness poll
+interval while data is pending. The previous sample retains its
+timestamp, and SHT4x on another channel continues reporting. An injected
+I²C error returns acquisition through stop and restart, after which a
+fresh CO₂ reading appears on the original source.
+
+The paused recorder can require a minimum number of rules on enabled
+automatic PWM ports and automatic auxiliary devices. The full simulated
+inventory reports 42 rules in seven slots. Seven slots with two PWM ports
+in manual mode fail a 42-rule requirement before workload reads. A live
+`.92` preflight with a one-rule requirement stopped with zero automatic
+rules, zero equipment slots and three valid sensors.
+The controller host suite, 40 recorder tests, route checks,
+all three PlatformIO targets and first-flash verification passed for
+`founder-dev.20261203.155`.
+
 ## Founder scan freshness and analog port tests
 
 Every root discovery pass refreshes the selected signal aliases from the

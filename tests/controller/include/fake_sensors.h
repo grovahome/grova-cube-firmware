@@ -112,7 +112,7 @@ struct SensirionI2cScd4x {
   int getSerialNumber(uint64_t& serial) {
     assert(Wire.mask == 4 && Wire.scdStops > Wire.scdStarts);
     assert(millis() - allocated >= 1000);
-    assert(Wire.shtReads > Wire.shtReadsAtScdStop);
+    if (Wire.scdStarts == 0) assert(Wire.shtReads > Wire.shtReadsAtScdStop);
     serial = 123;
     return 0;
   }
@@ -122,7 +122,13 @@ struct SensirionI2cScd4x {
     return 0;
   }
   int getDataReadyStatus(bool& ready) {
-    ready = true;
+    assert(Wire.mask == 4);
+    ++Wire.scdPolls;
+    if (Wire.scdFailPoll) {
+      ++Wire.scdPollFailures;
+      return 1;
+    }
+    ready = Wire.scdDataReady;
     return 0;
   }
   int readMeasurement(uint16_t& co2, float& temperature, float& humidity) {

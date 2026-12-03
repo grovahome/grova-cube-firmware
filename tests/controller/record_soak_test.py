@@ -133,14 +133,41 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(rows[-1]["reason"], reason)
 
     def test_inventory_counts_all_five_auxiliary_and_two_enabled_pwm_slots(self):
-        status = {**PAUSED_STATUS, "equipment_settings_ok": True,
-                  "equipment": [{"id": f"dev{slot}"} for slot in range(1, 6)],
-                  "fan_ports": [{"enabled": True}, {"enabled": True}]}
-        self.assertEqual(record_soak.configured_equipment_count(status), 7)
-        self.assertIsNone(record_soak.configured_equipment_count(
+        automatic = {"mode": "automatic", "automation": {"rules": [{}] * 6}}
+        status = {**PAUSED_STATUS, "equipment_settings_ok": True, "uptime_s": 100,
+                  "equipment": [{"id": f"dev{slot}", **automatic} for slot in range(1, 6)],
+                  "fan_ports": [{"enabled": True, **automatic} for _ in range(2)]}
+        self.assertEqual(record_soak.equipment_inventory(status), (7, 42))
+        self.assertEqual(record_soak.equipment_inventory(
             {**status, "fan_ports": [{"enabled": True}, {"enabled": 1}]}
-        ))
-        self.assertIsNone(record_soak.configured_equipment_count({**status, "equipment": [{"id": "dev6"}]}))
+        ), (None, None))
+        self.assertEqual(record_soak.equipment_inventory({**status, "equipment": [{"id": "dev6"}]}),
+                         (None, None))
+        self.assertEqual(record_soak.equipment_inventory({
+            **status, "fan_ports": [{"enabled": False, **automatic}, {"enabled": True, "mode": "manual"}],
+        }), (6, 30))
+        self.assertEqual(record_soak.equipment_inventory({
+            **status, "fan_ports": [{"enabled": True, **automatic}, {"enabled": True, "mode": "automatic"}],
+        }), (7, None))
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "full-rules.jsonl"
+            result, requests, _ = self.record_responses(path, [
+                status_response(status), status_response({**status, "uptime_s": 101}),
+            ], 1, 1, ("--min-automatic-rules", "42"))
+            self.assertEqual((result, len(requests)), (0, 2))
+            report = record_soak.summarize(path)
+            self.assertEqual(report["min_automatic_rules"], 42)
+            self.assertEqual(report["automatic_rules_min"], 42)
+
+            path = Path(directory) / "manual-slots.jsonl"
+            manual = {**status, "fan_ports": [{"enabled": True, "mode": "manual"} for _ in range(2)]}
+            result, requests, rows = self.record_responses(path, [status_response(manual)], 5, 5,
+                ("--min-configured-equipment", "7", "--min-automatic-rules", "42", "--history-route", "live"))
+            self.assertEqual((result, len(requests)), (2, 1))
+            self.assertEqual(rows[-1]["reason"], "inventory_below_requirement")
+            self.assertEqual(rows[-1]["configured_equipment_count"], 7)
+            self.assertEqual(rows[-1]["automatic_rule_count"], 30)
 
     def test_history_workload_rotates_routes_and_keeps_final_status(self):
         responses = []

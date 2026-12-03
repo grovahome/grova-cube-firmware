@@ -85,6 +85,24 @@ int main() {
   const auto co2 = founderDevices::readInstance({"SCD41@ch2/0x62", SIGNAL_CLIMATE_CO2_PPM});
   assert(co2.quality == grovaSignal::Quality::Valid && co2.value == 525);
   assert(Wire.scdStops == 1 && Wire.scdStarts == 1);
+  const founderDevices::SignalRef co2Ref{"SCD41@ch2/0x62", SIGNAL_CLIMATE_CO2_PPM};
+  Wire.scdDataReady = false;
+  const auto firstPollCount = Wire.scdPolls;
+  const auto shtReadsBeforeScd = Wire.shtReads;
+  advance(3200);
+  assert(Wire.scdPolls - firstPollCount >= 2 && Wire.scdPolls - firstPollCount <= 4);
+  assert(Wire.shtReads > shtReadsBeforeScd);
+  assert(founderDevices::readInstance(co2Ref).sampledAtMs == co2.sampledAtMs);
+
+  Wire.scdFailPoll = true;
+  for (int n = 0; n < 4 && !Wire.scdPollFailures; ++n) advance(500);
+  assert(Wire.scdPollFailures == 1);
+  Wire.scdFailPoll = false;
+  Wire.scdDataReady = true;
+  assert(founderDevices::readInstance(co2Ref).sampledAtMs == co2.sampledAtMs);
+  advance(4500);
+  assert(Wire.scdStops == 2 && Wire.scdStarts == 2);
+  assert(founderDevices::readInstance(co2Ref).sampledAtMs > co2.sampledAtMs);
   Wire.scd = false;  // Isolate the existing SHT4x-only fault tests below.
   String inventory;
   assert(founderDevices::appendJson(inventory));
@@ -261,4 +279,5 @@ int main() {
                "root scan timeout recovery passed\n";
   std::cout << "Founder AHT20 reset, calibration, conversion, busy timeout and short-read recovery passed\n";
   std::cout << "Founder BME280 busy timeout, calibration short-read recovery and warm-up passed\n";
+  std::cout << "Founder SCD41 data-ready pacing and stop/restart on a failed poll passed\n";
 }
