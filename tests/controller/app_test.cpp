@@ -1081,12 +1081,25 @@ static void checkPreviewBodyLimits(WebServer& server) {
 }
 
 static void checkSnapshotHttpTiming(WebServer& server) {
-  assert(statusJson()["snapshot_http_timing"].isUnbound());
+  const auto beforeSetup = statusJson();
+  assert(beforeSetup["snapshot_http_timing"].isUnbound());
   webSetupNetwork = true;
-  server.request("/api/v1/virtual-sensors/configuration", HTTP_GET);
+  for (const char* path : {"/api/v1/status", "/api/status", "/api/v1/history", "/api/v1/history/daily",
+                           "/api/v1/history/weekly", "/api/v1/history/monthly", "/api/v1/history/summary",
+                           "/api/v1/configuration", "/api/v1/virtual-sensors/configuration",
+                           "/api/v1/events", "/api/v1/signals", "/api/v1/automation/preview"}) {
+    server.request(path, HTTP_GET);
+    assert(server.code == 403 && server.responseHeaders.at("Cache-Control") == "no-store");
+    JsonDocument error;
+    assert(!deserializeJson(error, server.body) && error["message"] == "Setup network");
+    assert(error.size() <= 2);
+  }
   webSetupNetwork = false;
-  assert(server.code == 403 && server.responseHeaders.at("Cache-Control") == "no-store");
-  assert(statusJson()["snapshot_http_timing"].isUnbound());
+  const auto afterSetup = statusJson();
+  for (const char* key : {"status_http_timing", "history_http_timing", "snapshot_http_timing",
+                         "preview_http_timing"}) {
+    assert(beforeSetup[key].isUnbound() && afterSetup[key].isUnbound());
+  }
 
   const auto originalOffset = simulatedTimerOffsetUs;
   simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 910;

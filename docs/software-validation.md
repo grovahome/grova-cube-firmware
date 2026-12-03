@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder setup interface data boundary
+
+`founder-dev.20261203.169` rejects operational status, history,
+snapshot, preview and control requests received through the setup
+interface. The HTTP host fixture exercises both status aliases,
+all five history routes, all four snapshot routes and the saved
+automation preview against the simulated setup interface. It checks
+the 403 responses, no-store caching and that the requests leave
+operational timing counters untouched. Normal LAN requests follow
+the existing paths.
+
+The complete Founder controller host suite, five HTTP route checks
+and the Founder build passed. Application image verification matched
+the embedded ELF SHA-256
+`f674d605a16e22bb4ea59070a9fcf7c81b08063348c41f7ac4febe1eb2376657`.
+Board 1 stayed on `.162` and board 2 continued the soak on `.156`.
+
 ## Founder command boot binding
 
 `founder-dev.20261203.168` accepts an optional `boot_session_id`

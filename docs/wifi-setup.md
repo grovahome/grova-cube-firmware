@@ -56,6 +56,9 @@ failed attempts. No CORS permission is granted. Responses contain no passwords.
 SSID rendering uses text nodes and JSON escaping. AP HTTP clients cannot invoke
 the existing control/configuration write routes. Initial setup also blocks MQTT
 control and encoder actions; normal operation resumes only after configuration.
+On Founder `.169` and later, ordinary status, history, snapshot and
+preview routes also return 403 on the setup interface. Provisioning
+uses its own WLAN status and scan routes.
 
 This is local HTTP and ordinary NVS storage, not HTTPS or encrypted flash. The
 home LAN and people with physical access to the OLED remain trusted. Existing

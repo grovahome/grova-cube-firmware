@@ -32,6 +32,9 @@ is handled separately by the server.
 Control accepts JSON, returns `ok` and `message`, and uses HTTP 200 for accepted
 commands and 400 for rejected application requests. The controller rejects
 control on the setup interface with 403 and non-JSON content with 415.
+On Founder `.169` and later, status, history, snapshots and
+previews also return HTTP 403 with `Cache-Control: no-store`
+on the setup interface. The setup page uses the WLAN routes.
 The command parser accepts one JSON object followed by optional JSON
 whitespace.
 The decoded command name and any command ID must be strings without

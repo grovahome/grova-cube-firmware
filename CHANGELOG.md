@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Keep Founder operational data routes on the normal LAN and limit the setup interface to provisioning.
 - Let Founder control clients bind a command to the controller boot session observed in status.
 - Drop retained or unverified Founder MQTT command frames before parsing their payloads.
 - Pin the expected boot session in bench recording and offline reports.

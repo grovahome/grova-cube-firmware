@@ -18,6 +18,13 @@ using founderApp::HistoryRoute;
 using founderApp::PreviewRoute;
 using founderApp::SnapshotRoute;
 
+static bool rejectSetupInterface(const char* body = R"({"message":"Setup network"})") {
+  if (!wifiWeb_setupRequest(server)) return false;
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(403, "application/json", body);
+  return true;
+}
+
 static bool hasJsonMediaType() {
   const String header = server.header("Content-Type");
   const char* value = header.c_str();
@@ -72,6 +79,7 @@ static founderApp::HttpResponseSample sendTimedJson(Build build, const char* una
 
 template<class Build>
 static void sendHistory(HistoryRoute route, Build build) {
+  if (rejectSetupInterface()) return;
   server.sendHeader("Cache-Control", "no-store");
   founderApp::recordHistoryHttp(route, sendTimedJson(build, founderHistory::HistoryMemoryError));
 }
@@ -82,6 +90,7 @@ static void sendHistoryTier(HistoryRoute route, int (*build)(const String&, cons
 }
 
 static void sendSnapshot(SnapshotRoute route, bool (*build)(String&), const char* unavailableBody) {
+  if (rejectSetupInterface(R"({"ok":false,"message":"Setup network"})")) return;
   server.sendHeader("Cache-Control", "no-store");
   founderApp::recordSnapshotHttp(route, sendTimedJson([&](String& output) {
     if (build(output)) return 200;
@@ -95,11 +104,8 @@ static constexpr char AutomationUnavailable[] = R"({"message":"Automation previe
 static void sendPostPreview(PreviewRoute route, int (*build)(const String&, String&),
                             size_t maxBodyBytes, const char* oversizedBody,
                             const char* unavailableBody) {
+  if (rejectSetupInterface()) return;
   server.sendHeader("Cache-Control", "no-store");
-  if (wifiWeb_setupRequest(server)) {
-    server.send(403, "application/json", R"({"message":"Setup network"})");
-    return;
-  }
   if (!hasJsonMediaType()) {
     server.send(415, "application/json", R"({"message":"Use application/json"})");
     return;
@@ -123,6 +129,7 @@ void begin() {
     }
   });
   auto status = []() {
+    if (rejectSetupInterface()) return;
     server.sendHeader("Cache-Control", "no-store");
     founderApp::recordStatusHttp(sendTimedJson([](String& output) {
       output = founderApp::status();
@@ -154,11 +161,6 @@ void begin() {
                  R"({"ok":false,"message":"Configuration unavailable"})");
   });
   server.on("/api/v1/virtual-sensors/configuration", HTTP_GET, []() {
-    if (wifiWeb_setupRequest(server)) {
-      server.sendHeader("Cache-Control", "no-store");
-      server.send(403, "application/json", "{\"ok\":false,\"message\":\"Setup network\"}");
-      return;
-    }
     sendSnapshot(SnapshotRoute::VirtualSensorConfig, founderVirtualSensors::backup,
                  R"({"ok":false,"message":"Configuration unavailable"})");
   });
@@ -171,11 +173,8 @@ void begin() {
                  R"({"message":"Signal snapshot unavailable"})");
   });
   server.on("/api/v1/automation/preview", HTTP_GET, []() {
+    if (rejectSetupInterface()) return;
     server.sendHeader("Cache-Control", "no-store");
-    if (wifiWeb_setupRequest(server)) {
-      server.send(403, "application/json", "{\"message\":\"Setup network\"}");
-      return;
-    }
     const auto slot = server.arg("slot");
     if (slot.length() != 1 || slot[0] < '0' || unsigned(slot[0] - '0') >= founderEquipment::LocalDeviceCount) {
       server.send(400, "application/json", "{\"message\":\"Invalid equipment slot\"}");
@@ -205,11 +204,7 @@ void begin() {
   server.on("/api/v1/status", HTTP_GET, status);
   server.on("/api/status", HTTP_GET, status);
   server.on("/api/v1/control", HTTP_POST, []() {
-    if (wifiWeb_setupRequest(server)) {
-      server.send(403, "application/json",
-                  "{\"ok\":false,\"message\":\"Setup network: controls disabled\"}");
-      return;
-    }
+    if (rejectSetupInterface(R"({"ok":false,"message":"Setup network: controls disabled"})")) return;
     if (!hasJsonMediaType()) {
       server.send(415, "application/json", "{\"ok\":false,\"message\":\"Use application/json\"}");
       return;

@@ -320,6 +320,11 @@ Register reference: [Micro Crystal application manual, rev 1.3](https://www.micr
 
 ## API and MQTT
 
+The Founder setup interface serves the provisioning page and its WLAN
+API. Operational data routes and control require the normal LAN
+interface. Requests on setup return 403 before serializing operational
+data or dispatching a command.
+
 GET `/api/v1/status` (alias `/api/status`) returns neutral capabilities,
 per-instance device data, six abstract signals, fan status and generic outputs.
 POST `/api/v1/control` requires JSON and is disabled on the setup interface.
