@@ -805,6 +805,10 @@ Since `.170`, `mqtt.tcp_connect_pending` indicates a TCP dial in
 progress. `mqtt.tcp_connect_failures` counts worker launch and
 connection failures since boot. `mqtt.last_tcp_connect_ms` and
 `mqtt.max_tcp_connect_ms` record completed TCP dial durations.
+Since `.171`, `mqtt.broker_handshake_pending` reports an MQTT
+handshake in progress after TCP. `mqtt.minimum_free_mqtt_connect_stack`
+reports the lowest free stack in bytes observed across completed
+connection workers.
 After the first call to service a connected session, `mqtt.last_service_us`
 and `mqtt.max_service_us` report elapsed microseconds inside the MQTT
 library's loop, including synchronous command callbacks. The maximum covers

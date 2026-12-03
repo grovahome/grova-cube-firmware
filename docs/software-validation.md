@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder MQTT handshake worker
+
+Founder `.171` runs the MQTT handshake after TCP in the connection
+worker. The loop can report TCP or handshake progress without calling
+the MQTT client while the worker owns it. The loop publishes
+availability and subscribes after taking ownership of a valid
+completed session. Status reports the lowest observed worker stack
+margin. The host scenario verifies that the connected state stays
+false until handoff and that obsolete sessions publish no availability
+or telemetry. Physical broker checks remain open.
+
+The Founder controller host suite, build and standalone image
+verification passed. The embedded ELF SHA-256 matched
+`a2353da4e38373d499745cbea143b31356b01adc342f4bee12be18ae819b9987`.
+
 ## Founder MQTT TCP dialing
 
 Founder `.170` moves TCP dialing to a single short-lived FreeRTOS

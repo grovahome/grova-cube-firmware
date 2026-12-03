@@ -156,12 +156,22 @@ static void testBrokerTcpDial(JsonDocument& config) {
   founderNetwork::loop();
   assert(testTasks::starts == 1 && testMqtt::connectCalls == 0);
   testMqtt::onTcpConnect = [] { uptime += 750; };
+  testMqtt::onConnect = [] {
+    assert(!founderNetwork::connected());
+    assert(networkStatus()["connected"] == false);
+    assert(networkStatus()["tcp_connect_pending"] == false);
+    assert(networkStatus()["broker_handshake_pending"] == true);
+    uptime += 250;
+  };
   testTasks::runPending();
-  assert(testTasks::deletes == 1 && testMqtt::connectCalls == 0);
+  assert(testTasks::deletes == 1 && testMqtt::connectCalls == 1);
+  assert(!founderNetwork::connected() && testMqtt::published.empty());
   founderNetwork::loop();
   assert(founderNetwork::connected() && testMqtt::connectCalls == 1 && testMqtt::tcpConnectCalls == 1);
-  assert(networkStatus()["last_tcp_connect_ms"] == 750 && networkStatus()["last_connect_ms"] == 0);
+  assert(networkStatus()["last_tcp_connect_ms"] == 750 && networkStatus()["last_connect_ms"] == 250);
+  assert(networkStatus()["minimum_free_mqtt_connect_stack"] == fakeStackHighWaterMark);
   assert(networkStatus()["tcp_connect_failures"] == 0 && networkStatus()["tcp_connect_pending"] == false);
+  testMqtt::onConnect = nullptr;
 
   config["port"] = 1884;
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
@@ -169,17 +179,20 @@ static void testBrokerTcpDial(JsonDocument& config) {
   assert(testTasks::pending);
   config["port"] = 1885;
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  const size_t afterDisable = testMqtt::published.size();
   testTasks::runPending();
   assert(testMqtt::tcpPort == 1884);
   founderNetwork::loop();
-  assert(!founderNetwork::connected() && testMqtt::connectCalls == 1);
+  assert(!founderNetwork::connected() && testMqtt::connectCalls == 2);
+  assert(testMqtt::published.size() == afterDisable);
   founderNetwork::loop();
   assert(testTasks::pending);
   wifiConnected = false;
   founderNetwork::loop();
   testTasks::runPending();
   founderNetwork::loop();
-  assert(!founderNetwork::connected() && testMqtt::connectCalls == 1);
+  assert(!founderNetwork::connected() && testMqtt::connectCalls == 3);
+  assert(testMqtt::published.size() == afterDisable);
   wifiConnected = true;
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
   testTasks::reject = true;
@@ -193,7 +206,7 @@ static void testBrokerTcpDial(JsonDocument& config) {
   testMqtt::tcpConnectSucceeds = false;
   testTasks::runPending();
   founderNetwork::loop();
-  assert(!founderNetwork::connected() && testMqtt::connectCalls == 1);
+  assert(!founderNetwork::connected() && testMqtt::connectCalls == 3);
   assert(networkStatus()["tcp_connect_failures"] == 2);
   uptime += 29999;
   founderNetwork::loop();
@@ -204,9 +217,9 @@ static void testBrokerTcpDial(JsonDocument& config) {
   testMqtt::tcpConnectSucceeds = true;
   testTasks::runPending();
   founderNetwork::loop();
-  assert(founderNetwork::connected() && testMqtt::connectCalls == 2);
+  assert(founderNetwork::connected() && testMqtt::connectCalls == 4);
   assert(testMqtt::tcpPort == 1885 && networkStatus()["max_tcp_connect_ms"] == 750);
-  std::cout << "Founder TCP dialing off-loop, stale socket discard and retry passed\n";
+  std::cout << "Founder TCP and MQTT handshake off-loop, stale session discard and retry passed\n";
 }
 
 static void testWriteBudget(JsonDocument& config) {

@@ -40,11 +40,6 @@ class BrokerTransport : public WiFiClient {
   int connect(IPAddress, uint16_t) override { return 0; }
   int connect(const char*, uint16_t) override { return 0; }
 
-  void adopt(WiFiClient& client) {
-    static_cast<WiFiClient&>(*this) = client;
-    client.stop();
-  }
-
   void beginService() {
     serviceStarted = millis();
     servicing = true;
@@ -107,19 +102,21 @@ class BrokerTransport : public WiFiClient {
       }
     }
     if (written != length) {
-      countFailure(shortWrites);
+      if (shortWrites.load(std::memory_order_relaxed) != UINT32_MAX) {
+        shortWrites.fetch_add(1, std::memory_order_relaxed);
+      }
       WiFiClient::stop();
     }
     return written;
   }
 
-  uint32_t failedWrites() const { return shortWrites; }
+  uint32_t failedWrites() const { return shortWrites.load(std::memory_order_relaxed); }
 
  private:
   static constexpr uint32_t ReceiveBudgetMs = 1000;
   static constexpr uint32_t WriteBudgetMs = 100;
   uint32_t serviceStarted = 0;
-  uint32_t shortWrites = 0;
+  std::atomic<uint32_t> shortWrites{0};
   bool servicing = false;
   bool timedOut = false;
   bool headerRead = false;
@@ -143,14 +140,16 @@ static struct {
   bool pending = false, usable = false, measured = false;
   uint32_t started = 0, lastMs = 0, maxMs = 0, failures = 0;
 } brokerLookup;
+enum class DialPhase : uint8_t { Tcp, Handshake, Complete };
 static struct {
-  // Only the worker accesses the client until it publishes completion.
-  WiFiClient client;
+  // The worker owns both transport and PubSubClient until completion.
   IPAddress address;
   uint16_t port = 0;
-  std::atomic<bool> complete{false};
-  bool pending = false, usable = false, success = false, measured = false;
-  uint32_t durationMs = 0, lastMs = 0, maxMs = 0, failures = 0;
+  char user[sizeof(Config::user)] = {}, password[sizeof(Config::password)] = {};
+  std::atomic<DialPhase> phase{DialPhase::Complete};
+  bool pending = false, usable = false, tcpSuccess = false, handshakeSuccess = false, measured = false;
+  uint32_t tcpFinishedAt = 0, tcpMs = 0, handshakeMs = 0, lastMs = 0, maxMs = 0, failures = 0;
+  uint32_t freeStackBytes = 0, minFreeStackBytes = UINT32_MAX;
 } brokerDial;
 static bool connectAttempted = false;
 static uint32_t lastConnectMs = 0, maxConnectMs = 0;
@@ -213,21 +212,43 @@ static bool resolveBrokerAddress(IPAddress& address) {
 
 static void dialBroker(void*) {
   const uint32_t started = millis();
-  brokerDial.success = brokerDial.client.connect(brokerDial.address, brokerDial.port, SocketTimeoutSeconds * 1000) == 1;
-  brokerDial.durationMs = uint32_t(millis()) - started;
-  brokerDial.complete.store(true, std::memory_order_release);
+  brokerDial.tcpSuccess = transport.WiFiClient::connect(brokerDial.address, brokerDial.port,
+                                                       SocketTimeoutSeconds * 1000) == 1;
+  brokerDial.tcpFinishedAt = millis();
+  brokerDial.tcpMs = brokerDial.tcpFinishedAt - started;
+  brokerDial.handshakeSuccess = false;
+  if (brokerDial.tcpSuccess) {
+    brokerDial.phase.store(DialPhase::Handshake, std::memory_order_relaxed);
+    mqtt.setServer(brokerDial.address, brokerDial.port);
+    transport.beginService();
+    brokerDial.handshakeSuccess = mqtt.connect(founderApp::deviceId(), brokerDial.user, brokerDial.password,
+                                               (base + "/availability").c_str(), 1, true, "offline");
+    transport.finishService();
+    brokerDial.handshakeMs = uint32_t(millis()) - brokerDial.tcpFinishedAt;
+    if (!brokerDial.handshakeSuccess && transport.fd() >= 0) transport.stop();
+  }
+  memset(brokerDial.password, 0, sizeof(brokerDial.password));
+  brokerDial.freeStackBytes = uxTaskGetStackHighWaterMark(nullptr);
+  brokerDial.phase.store(DialPhase::Complete, std::memory_order_release);
   vTaskDelete(nullptr);
 }
 
-static void discardBrokerSocket() {
-  brokerDial.usable = false;
-  if (brokerDial.pending && brokerDial.complete.load(std::memory_order_acquire)) {
-    brokerDial.pending = false;
-    brokerDial.client.stop();
+static void trimDisabledBrokerBuffer() {
+  if (!brokerDial.pending && !*config.host && mqtt.getBufferSize() != MQTT_MAX_PACKET_SIZE) {
+    mqtt.setBufferSize(MQTT_MAX_PACKET_SIZE);
   }
 }
 
-static bool prepareBrokerSocket() {
+static void discardBrokerSession() {
+  brokerDial.usable = false;
+  if (brokerDial.pending && brokerDial.phase.load(std::memory_order_acquire) == DialPhase::Complete) {
+    brokerDial.pending = false;
+    if (transport.fd() >= 0) transport.stop();
+    trimDisabledBrokerBuffer();
+  }
+}
+
+static bool prepareBrokerSession() {
   if (!brokerDial.pending) {
     IPAddress address;
     if (!resolveBrokerAddress(address)) return false;
@@ -236,31 +257,39 @@ static bool prepareBrokerSocket() {
     }
     brokerDial.address = address;
     brokerDial.port = config.port;
-    brokerDial.complete.store(false, std::memory_order_relaxed);
-    if (xTaskCreate(dialBroker, "mqtt-tcp", 4096, nullptr, 1, nullptr) != pdPASS) {
+    strcpy(brokerDial.user, config.user);
+    strcpy(brokerDial.password, config.password);
+    brokerDial.phase.store(DialPhase::Tcp, std::memory_order_relaxed);
+    brokerDial.pending = brokerDial.usable = true;
+    if (xTaskCreate(dialBroker, "mqtt-connect", 4096, nullptr, 1, nullptr) != pdPASS) {
+      brokerDial.pending = brokerDial.usable = false;
+      memset(brokerDial.password, 0, sizeof(brokerDial.password));
       countFailure(brokerDial.failures);
       return false;
     }
-    brokerDial.pending = brokerDial.usable = true;
   }
-  if (!brokerDial.complete.load(std::memory_order_acquire)) return false;
+  if (brokerDial.phase.load(std::memory_order_acquire) != DialPhase::Complete) return false;
 
-  brokerDial.pending = false;
   if (!brokerDial.usable) {
-    brokerDial.client.stop();
+    discardBrokerSession();
     return false;
   }
-  lastAttempt = millis();
+  brokerDial.pending = false;
+  lastAttempt = brokerDial.handshakeSuccess ? brokerDial.tcpFinishedAt : uint32_t(millis());
   brokerDial.measured = true;
-  brokerDial.lastMs = brokerDial.durationMs;
+  brokerDial.lastMs = brokerDial.tcpMs;
   if (brokerDial.lastMs > brokerDial.maxMs) brokerDial.maxMs = brokerDial.lastMs;
-  if (!brokerDial.success) {
+  if (brokerDial.freeStackBytes < brokerDial.minFreeStackBytes) {
+    brokerDial.minFreeStackBytes = brokerDial.freeStackBytes;
+  }
+  if (!brokerDial.tcpSuccess) {
     countFailure(brokerDial.failures);
     return false;
   }
-  mqtt.setServer(brokerDial.address, brokerDial.port);
-  transport.adopt(brokerDial.client);
-  return true;
+  connectAttempted = true;
+  lastConnectMs = brokerDial.handshakeMs;
+  if (lastConnectMs > maxConnectMs) maxConnectMs = lastConnectMs;
+  return brokerDial.handshakeSuccess;
 }
 
 static void publishStatus() {
@@ -374,42 +403,31 @@ bool configure(JsonObjectConst j) {
   if (prefs.putBytes("config", &next, sizeof(next)) != sizeof(next)) {
     return false;
   }
-  if (mqtt.connected()) {
-    mqtt.publish((base + "/availability").c_str(), "offline", true);
+  if (!brokerDial.pending) {
+    if (mqtt.connected()) {
+      mqtt.publish((base + "/availability").c_str(), "offline", true);
+    }
+    mqtt.disconnect();
   }
-  mqtt.disconnect();
   config = next;
   configurationOk = true;
   brokerLookup.usable = false;
-  discardBrokerSocket();
-  if (!*config.host && mqtt.getBufferSize() != MQTT_MAX_PACKET_SIZE) {
-    mqtt.setBufferSize(MQTT_MAX_PACKET_SIZE);
-  }
+  discardBrokerSession();
+  trimDisabledBrokerBuffer();
   lastAttempt = millis() - RetryIntervalMs;
   return true;
 }
 void loop() {
   if (!wifiOTA_isConnected() || wifiOTA_requiresSetup() || wifiOTA_isTesting()) {
     brokerLookup.usable = false;
-    discardBrokerSocket();
-    if (mqtt.connected()) {
+    discardBrokerSession();
+    if (!brokerDial.pending && mqtt.connected()) {
       mqtt.disconnect();
     }
     return;
   }
-  if (!mqtt.connected()) {
-    if (!prepareBrokerSocket()) return;
-    const uint32_t connectStarted = millis();
-    const bool connected = mqtt.connect(founderApp::deviceId(), config.user, config.password,
-                                        (base + "/availability").c_str(), 1, true, "offline");
-    connectAttempted = true;
-    const uint32_t connectFinished = millis();
-    lastConnectMs = connectFinished - connectStarted;
-    if (lastConnectMs > maxConnectMs) maxConnectMs = lastConnectMs;
-    if (!connected) {
-      lastAttempt = connectFinished;
-      return;
-    }
+  if (!connected()) {
+    if (!prepareBrokerSession()) return;
     if (!mqtt.subscribe((base + "/command").c_str(), 0) ||
         !mqtt.publish((base + "/availability").c_str(), "online", true)) {
       ++sessionSetupFailures;
@@ -436,7 +454,7 @@ void loop() {
   }
 }
 bool connected() {
-  return mqtt.connected();
+  return !brokerDial.pending && mqtt.connected();
 }
 void appendConfig(JsonObject j) {
   j["host"] = config.host;
@@ -460,11 +478,15 @@ void appendConfig(JsonObject j) {
     }
   }
   if (*config.host || brokerDial.failures || brokerDial.measured) {
-    j["tcp_connect_pending"] = brokerDial.pending && brokerDial.usable;
+    const auto phase = brokerDial.phase.load(std::memory_order_relaxed);
+    const bool active = brokerDial.pending && brokerDial.usable;
+    j["tcp_connect_pending"] = active && phase == DialPhase::Tcp;
+    j["broker_handshake_pending"] = active && phase == DialPhase::Handshake;
     j["tcp_connect_failures"] = brokerDial.failures;
     if (brokerDial.measured) {
       j["last_tcp_connect_ms"] = brokerDial.lastMs;
       j["max_tcp_connect_ms"] = brokerDial.maxMs;
+      j["minimum_free_mqtt_connect_stack"] = brokerDial.minFreeStackBytes;
     }
   }
   if (telemetryTiming.measured) {
