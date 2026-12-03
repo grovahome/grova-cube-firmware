@@ -1304,6 +1304,40 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (!strcmp(mode, "--command-boot-session")) {
+    const std::string beforeBoot = statusJson()["boot_session_id"] | "";
+    assert(beforeBoot.size() == 16);
+    founderApp::bootSafetyBegin("POWER_ON");
+    founderApp::settingsBegin();
+    founderOutputs::begin();
+    const std::string afterBoot = statusJson()["boot_session_id"] | "";
+    assert(afterBoot.size() == 16 && afterBoot != beforeBoot && restMode_isEnabled());
+    JsonDocument command;
+    command["cmd"] = "set_rest_mode";
+    command["enabled"] = false;
+    command["cmd_id"] = "boot-pinned";
+    command["expires_at_s"] = testEpoch + 10;
+    const auto submit = [&] {
+      String body, reply;
+      serializeJson(command, body);
+      return founderApp::command(body, reply, true);
+    };
+    const auto stored = testNvs::data;
+    command["boot_session_id"] = beforeBoot;
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
+    command["boot_session_id"] = std::string(afterBoot).append(1, '\0');
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
+    command["boot_session_id"] = nullptr;
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
+    command["boot_session_id"] = afterBoot;
+    assert(submit() && !restMode_isEnabled());
+    command["cmd"] = "stop_all";
+    command["cmd_id"] = "boot-unpinned-stop";
+    command.remove("boot_session_id");
+    assert(submit() && restMode_isEnabled());
+    std::cout << "Founder command boot binding rejected stale requests before state and deduplication\n";
+    return 0;
+  }
   if (!strcmp(mode, "--portable-profile-example")) {
     assert(argc == 3);
     std::ifstream file(argv[2], std::ios::binary);

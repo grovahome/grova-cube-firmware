@@ -36,6 +36,11 @@ The command parser accepts one JSON object followed by optional JSON
 whitespace.
 The decoded command name and any command ID must be strings without
 embedded zero bytes. An ID may use up to 47 bytes.
+For Founder HTTP and MQTT commands, an optional `boot_session_id`
+can bind the request to the boot observed in status. If supplied,
+the value must equal the controller's current boot ID. A mismatch
+rejects the command before settings, outputs or duplicate tracking
+can change. After a mismatch, refresh status and review the action.
 If detail construction fails, the response preserves its original
 HTTP status and `ok` value using a fixed JSON acknowledgment.
 After the first dispatched command, `control_http_timing` reports

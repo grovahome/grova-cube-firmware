@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder command boot binding
+
+`founder-dev.20261203.168` accepts an optional `boot_session_id`
+on HTTP and MQTT commands. A stale or malformed supplied value
+rejects the command before deduplication or any state change.
+The simulated restart test submits a command with a still-valid
+deadline and the previous boot ID. Operation stays paused and
+storage remains intact. Retrying the reviewed command with the
+current boot ID and the same command ID succeeds.
+
+The Founder controller host suite and the Founder build passed.
+Application image verification matched the embedded ELF SHA-256
+`996e4b45e5119b98814a172bd3e8f03df0504fc857b46206ed17bd9593e4ca5a`.
+
 ## Founder retained MQTT frame rejection
 
 `founder-dev.20261203.167` checks the MQTT fixed header before

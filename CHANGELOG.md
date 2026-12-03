@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Let Founder control clients bind a command to the controller boot session observed in status.
 - Drop retained or unverified Founder MQTT command frames before parsing their payloads.
 - Pin the expected boot session in bench recording and offline reports.
 - Skip Founder hardware clock writes outside the RTC calendar range and report the last successful-read state separately.

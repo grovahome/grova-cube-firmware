@@ -333,7 +333,7 @@ Old pump/light/grow commands are rejected, not redirected to a guessed channel.
 The optional broker is configured locally (host, port, user, password). Empty
 host disables MQTT. Broker password and WLAN setup key are absent from status.
 The Founder ESP32 client and the MQTT protocol read use a one-second
-timeout. Hostname resolution uses the network stack's separate timeout.
+timeout. Hostname resolution runs on lwIP outside the control loop.
 The MQTT client requests its 32 KiB packet buffer before the first
 connection attempt to a configured broker. An allocation failure waits
 for the normal retry interval. Disabling MQTT requests the smaller
@@ -342,6 +342,7 @@ The device ID, setup SSID and OTA hostname use all six factory MAC bytes.
 The older low-24-bit suffix could select only shared manufacturer bytes; the
 S3 path now avoids that collision and does not impersonate Cube 001 or 002.
 The controller uses `grova/v1/cubes/<id>/{telemetry,command,ack,availability}`.
+The transport drops retained publishes before command parsing.
 The command callback accepts up to 4096 bytes. Payloads with embedded zero
 bytes or an unsuccessful full copy are dropped before command parsing.
 Named virtual signals also have a compact snapshot topic documented in the
@@ -351,6 +352,8 @@ usable clock; expired or repeated IDs are rejected. Deduplication is bounded to
 16 RAM entries and does not promise durable exactly-once execution.
 A remote timed start may expire at most 60 seconds after the clock sample
 used to validate the deadline.
+Clients can include the `boot_session_id` from status to bind a
+pending command to that controller boot.
 The new MQTT packet does not claim compatibility with old automation controls;
 server hardware-profile/UI integration and Home Assistant discovery are pending.
 Broker transport and local control retain the LAN-only trust model of the

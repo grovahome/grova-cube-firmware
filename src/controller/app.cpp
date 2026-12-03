@@ -739,6 +739,16 @@ bool command(const String& body, String& response, bool remote) {
   if (!cmd || strlen(cmd) != commandName.size()) {
     return result(response, false, "Invalid command JSON");
   }
+  const JsonVariantConst bootField = j["boot_session_id"];
+  if (!bootField.isUnbound()) {
+    const auto requestedBoot = bootField.as<JsonString>();
+    if (requestedBoot.size() != sizeof(bootSessionId) - 1) {
+      return result(response, false, "Invalid command boot session");
+    }
+    if (!*bootSessionId || memcmp(requestedBoot.c_str(), bootSessionId, requestedBoot.size()) != 0) {
+      return result(response, false, "Controller boot session changed; refresh status");
+    }
+  }
   if (j["expires_at_s"].isNull() == false && !j["expires_at_s"].is<uint32_t>()) {
     return result(response, false, "Invalid deadline");
   }
