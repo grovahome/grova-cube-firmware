@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder MQTT transport diagnostics in System
+
+`founder-dev.20261203.161` shows active broker lookup, lookup
+duration and transport counters in System. The diagnostics download
+includes the same typed fields under `mqtt_transport`. The mocked
+browser fixture checks zero-duration measurements, recovered and
+older responses, malformed fields and the existing 4 KiB export cap.
+The counter values can be shared without including broker details or
+credentials in the JSON download.
+
+The embedded JavaScript syntax check, all ten browser suites and the
+Founder build passed. The standalone image passed verification and
+its embedded ELF SHA-256 matched
+`3cd612e84519344ca8d4963d4ca70272785df6cd71e89a408e2dc3d38ba76553`.
+The boards remained on `.156`.
+
 ## Founder offline bench identity
 
 The recorder's `--cube-id`, `--expect-elf-sha256`, `--expect-slot`

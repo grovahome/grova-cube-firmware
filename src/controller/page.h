@@ -1077,13 +1077,24 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
    (scan.scope_failure_count??'—')+' / '+(scan.transport_failure_count??'—'));
  }
  row(el('system'),'Speicher',Math.round(d.flash_bytes/1048576)+' MB Flash / '+Math.round(d.psram_bytes/1048576)+' MB PSRAM');
+ const mqttTransport=mqttTransportDiagnostics(d.mqtt);
  const mqttStatus=d.mqtt?.settings_ok===false?'Konfiguration nicht verfügbar':
-  d.mqtt_connected?'Verbunden':d.mqtt?.configured===false?'Deaktiviert':'Getrennt';
+  d.mqtt_connected?'Verbunden':d.mqtt?.configured===false?'Deaktiviert':
+  mqttTransport?.broker_lookup_pending?'Broker-Adresse wird ermittelt':'Getrennt';
  row(el('system'),'MQTT',mqttStatus);
  const mqttTiming=mqttConnectTiming(d.mqtt);
  if(mqttTiming){
   row(el('system'),'MQTT-Verbindungsversuch (zuletzt / Maximum)',
    measure(mqttTiming.last_connect_ms,'ms')+' / '+measure(mqttTiming.max_connect_ms,'ms'));
+ }
+ if(mqttTransport?.max_broker_lookup_ms!==undefined){
+  row(el('system'),'MQTT-Adressauflösung (zuletzt / Maximum)',
+   measure(mqttTransport.last_broker_lookup_ms,'ms')+' / '+measure(mqttTransport.max_broker_lookup_ms,'ms'));
+ }
+ const transportFailures=mqttTransportFailureKeys.map(key=>mqttTransport?.[key]);
+ if(transportFailures.some(value=>value>0)){
+  row(el('system'),'MQTT-Transportfehler (Auflösung / Empfang / Versand)',
+   transportFailures.map(value=>value??'—').join(' / '));
  }
  const telemetry=mqttTelemetryDiagnostics(d.mqtt);
  if(telemetry){
@@ -2302,18 +2313,30 @@ function mqttConnectTiming(mqtt){
  if(!Number.isSafeInteger(last)||!Number.isSafeInteger(max)||last<0||max<last)return null;
  return {last_connect_ms:last,max_connect_ms:max};
 }
+const mqttTransportFailureKeys=['broker_lookup_failures','receive_budget_disconnects','transport_write_failures'];
+const isUint32=value=>Number.isInteger(value)&&value>=0&&value<=0xffffffff;
+function mqttTransportDiagnostics(mqtt){
+ const values={};
+ if(typeof mqtt?.broker_lookup_pending==='boolean')values.broker_lookup_pending=mqtt.broker_lookup_pending;
+ const last=mqtt?.last_broker_lookup_ms,max=mqtt?.max_broker_lookup_ms;
+ if(isUint32(last)&&isUint32(max)&&max>=last){
+  values.last_broker_lookup_ms=last;
+  values.max_broker_lookup_ms=max;
+ }
+ for(const key of mqttTransportFailureKeys)if(isUint32(mqtt?.[key]))values[key]=mqtt[key];
+ return Object.keys(values).length?values:null;
+}
 function mqttTelemetryDiagnostics(mqtt){
  const values={};
- const counter=value=>Number.isInteger(value)&&value>=0&&value<=0xffffffff;
  const timing=mqtt?.telemetry_timing;
  for(const [lastKey,maxKey] of [['last_build_us','max_build_us'],['last_send_us','max_send_us'],['last_bytes','max_bytes']]){
   const last=timing?.[lastKey],max=timing?.[maxKey];
-  if(!counter(max)||(counter(last)&&last>max))continue;
+  if(!isUint32(max)||(isUint32(last)&&last>max))continue;
   values[maxKey]=max;
-  if(counter(last))values[lastKey]=last;
+  if(isUint32(last))values[lastKey]=last;
  }
  for(const key of ['telemetry_build_failures','telemetry_oversize_skips','telemetry_publish_failures']){
-  if(counter(mqtt?.[key]))values[key]=mqtt[key];
+  if(isUint32(mqtt?.[key]))values[key]=mqtt[key];
  }
  return Object.keys(values).length?values:null;
 }
@@ -2378,6 +2401,8 @@ function downloadDiagnostics(){
  if(mqttTiming)snapshot.mqtt_connect=mqttTiming;
  const mqttTelemetry=mqttTelemetryDiagnostics(state.mqtt);
  if(mqttTelemetry)snapshot.mqtt_telemetry=mqttTelemetry;
+ const mqttTransport=mqttTransportDiagnostics(state.mqtt);
+ if(mqttTransport)snapshot.mqtt_transport=mqttTransport;
  if(counter(state.loop_timing?.last_us)&&counter(state.loop_timing?.max_us)&&
     state.loop_timing.max_us>=state.loop_timing.last_us){
   snapshot.loop_timing={last_us:state.loop_timing.last_us,max_us:state.loop_timing.max_us};

@@ -797,6 +797,11 @@ since boot in `.160` and later. The transport retries temporary
 socket backpressure within one 100 ms budget per write and closes
 the connection if any bytes remain unsent. The recorder reports the
 observed counter increase independently of telemetry publish failures.
+Since `.161`, System displays an active broker lookup, the last and
+maximum lookup durations, and the lookup, receive and write failure
+counts when any are nonzero. The diagnostics download keeps the typed
+subset of these fields in `mqtt_transport`. The broker address and
+credentials are excluded.
 `mqtt.session_setup_failures` counts failed writes of the command
 subscription or retained online message after connecting. The controller
 closes that connection without sending MQTT DISCONNECT and retries at

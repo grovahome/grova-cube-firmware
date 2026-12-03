@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show Founder MQTT broker lookup timing and transport failure counts in System and the diagnostics download.
 - Verify every recorded Founder sample against the expected board, ELF, OTA slot and equipment revision in offline reports.
 - Pin exact physical sensor sources in Founder bench recordings and offline reports.
 - Apply one 100 ms retry budget per Founder MQTT socket write and close the connection after an incomplete write.
