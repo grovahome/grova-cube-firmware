@@ -24,6 +24,10 @@ The host runners require a C++17 compiler (`g++` by default). For Zig use
 `--compiler /path/to/zig --zig`. The JavaScript check requires Node.js and accepts
 `--node /path/to/node`. The runners create temporary executables and do not contact
 or control a board. Fake Arduino/sensor/storage headers are test adapters, not firmware.
+The controller host runner sends every checked-in example from
+`profiles/examples` through the production HTTP bindings preview in
+the simulated controller. It checks that Pause, stored configuration
+and reported output levels remain intact.
 
 The HTTP route test uses the Python standard library. It compares the
 [Founder route table](../docs/api.md#current-founder-esp32-s3-api) with the

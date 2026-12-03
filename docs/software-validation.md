@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder portable examples through HTTP
+
+The controller host suite reads the original files in
+`profiles/examples` and submits each to the production Founder
+bindings preview route in a paused simulation. It requires a valid
+response with both role catalogs, unchanged settings and revision,
+and zero reported output levels. The portable temperature ventilation
+example passed through HTTP and through the versioned Python schema
+check. Both checks run in CI.
+
 ## Founder portable profile integer compatibility
 
 `founder-dev.20261203.164` accepts numerically integral profile

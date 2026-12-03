@@ -1301,6 +1301,40 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (!strcmp(mode, "--portable-profile-example")) {
+    assert(argc == 3);
+    std::ifstream file(argv[2], std::ios::binary);
+    if (!file) {
+      std::cerr << "Cannot open profile example " << argv[2] << '\n';
+      return 1;
+    }
+    std::string input(founderProfile::MaxProfileBytes + 1, '\0');
+    file.read(input.data(), input.size());
+    assert(!file.bad());
+    String body;
+    assert(body.concat(input.data(), file.gcount()));
+    const auto stored = testNvs::data;
+    const auto revision = founderEquipment::localRevision();
+    founderWeb::begin();
+    assert(testWeb::started);
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    server.setRequestBody(body);
+    server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
+    if (server.code != 200) {
+      std::cerr << argv[2] << ": HTTP " << server.code << ' ' << server.body.c_str() << '\n';
+      return 1;
+    }
+    JsonDocument response;
+    assert(!deserializeJson(response, server.body));
+    assert(response["sensor_roles"].is<JsonObjectConst>() && response["device_roles"].is<JsonObjectConst>());
+    assert(founderEquipment::localRevision() == revision && testNvs::data == stored);
+    assert(restMode_isEnabled());
+    for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+    assert(manualFans[0] == 0 && manualFans[1] == 0);
+    std::cout << argv[2] << ": Founder portable profile preview passed in Pause\n";
+    return 0;
+  }
   if (!strcmp(mode, "--control-ack-memory")) {
     founderWeb::begin();
     assert(testWeb::started);
