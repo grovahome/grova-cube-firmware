@@ -29,6 +29,11 @@ registrations in the Founder web application and shared Wi-Fi module. Update the
 table when a registration changes. The setup fallback for unmatched GET requests
 is handled separately by the server.
 
+Since Founder `.182`, status declares `http_route_counts_omit_zero: true`.
+For the history, automation/profile preview and snapshot timing groups,
+a missing route means it has recorded zero responses since boot. Timing and
+count fields appear after the first recorded response.
+
 Control accepts JSON, returns `ok` and `message`, and uses HTTP 200 for accepted
 commands and 400 for rejected application requests. The controller rejects
 control on the setup interface with 403 and non-JSON content with 415.

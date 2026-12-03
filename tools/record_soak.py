@@ -182,6 +182,19 @@ def route_timings(value, routes):
     return timings
 
 
+def untouched_http_routes(status, history_routes, snapshot_routes):
+    if status.get("http_route_counts_omit_zero") is not True:
+        return None
+    untouched = {}
+    for group, routes in (("history", history_routes), ("snapshot", snapshot_routes)):
+        timings = status.get(f"{group}_http_timing", {})
+        if isinstance(timings, dict):
+            missing = [route for route in routes if route not in timings]
+            if missing:
+                untouched[group] = missing
+    return untouched or None
+
+
 def mqtt_telemetry_timing(row):
     timing = uint32_fields(row, MQTT_TELEMETRY_REQUIRED_FIELDS + ("last_send_us", "max_send_us"))
     if not all(field in timing for field in MQTT_TELEMETRY_REQUIRED_FIELDS):
@@ -421,12 +434,20 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         if control_timing is not None:
             update_timing_peaks(control_peaks, control_timing)
             control_counts.record(control_timing)
+        untouched = row.get("untouched_http_routes")
         for group, routes in route_groups.items():
             timings = route_timings(row.get(f"{group}_http_timing"), routes)
+            windows = route_counts[group]
+            zero_routes = untouched.get(group) if isinstance(untouched, dict) else None
+            if isinstance(zero_routes, list):
+                for route in routes:
+                    if route in zero_routes and route not in timings:
+                        if route not in windows:
+                            windows[route] = CountWindow()
+                        windows[route].record(dict.fromkeys(HTTP_COUNT_FIELDS, 0))
             for route, timing in timings.items():
                 update_timing_peaks(route_peaks[group].setdefault(route, {}), timing)
                 if "response_count" in timing:
-                    windows = route_counts[group]
                     if route not in windows:
                         windows[route] = CountWindow()
                     windows[route].record(timing)
@@ -1004,6 +1025,7 @@ def main():
                        mqtt_telemetry_counts=mqtt_telemetry_counts(mqtt_status),
                        status_http_timing=http_timing(status.get("status_http_timing")),
                        control_http_timing=http_timing(status.get("control_http_timing"), CONTROL_COUNT_FIELDS),
+                       untouched_http_routes=untouched_http_routes(status, history_routes, snapshot_routes),
                        history_http_timing=route_timings(status.get("history_http_timing"), HISTORY_ROUTES),
                        preview_http_timing=route_timings(status.get("preview_http_timing"), PREVIEW_ROUTES),
                        snapshot_http_timing=route_timings(status.get("snapshot_http_timing"), SNAPSHOT_ROUTES),

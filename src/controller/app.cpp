@@ -488,6 +488,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     frame["max_render_us"] = oledFrameTiming.maxRenderUs;
     frame["max_flush_us"] = oledFrameTiming.maxFlushUs;
   }
+  j["http_route_counts_omit_zero"] = true;
   appendRouteTimings(j, "history_http_timing", HistoryRouteNames, historyHttpTiming);
   if (statusHttpTiming.last.status) {
     statusHttpTiming.write(j["status_http_timing"].to<JsonObject>());

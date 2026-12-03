@@ -1092,6 +1092,7 @@ static void checkPreviewBodyLimits(WebServer& server) {
 
 static void checkSnapshotHttpTiming(WebServer& server) {
   const auto beforeSetup = statusJson();
+  assert(beforeSetup["http_route_counts_omit_zero"] == true);
   assert(beforeSetup["snapshot_http_timing"].isUnbound());
   webSetupNetwork = true;
   for (const char* path : {"/api/v1/status", "/api/status", "/api/v1/history", "/api/v1/history/daily",

@@ -529,6 +529,35 @@ class RecordSoakTest(unittest.TestCase):
                         "passed": expected == 0,
                     })
 
+    def test_first_successful_workload_read_counts_with_zero_baseline_from_firmware(self):
+        status = {**PAUSED_STATUS, "uptime_s": 100}
+        completed = {"last_status": 200, **dict.fromkeys(record_soak.HTTP_TIMING_FIELDS, 10),
+                     "response_count": 1, "unavailable_count": 0}
+        options = ("--snapshot-route", "events")
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (before, baseline) in enumerate((
+                ({"http_route_counts_omit_zero": True}, {"snapshot": ["events"]}),
+                ({}, None),
+                ({"http_route_counts_omit_zero": "true"}, None),
+                ({"http_route_counts_omit_zero": True, "snapshot_http_timing": {"events": False}}, None),
+            )):
+                with self.subTest(before=before):
+                    path = Path(directory) / f"cold-route-{index}.jsonl"
+                    first = {**status, **before}
+                    last = {**first, "uptime_s": 105, "snapshot_http_timing": {"events": completed}}
+                    result, _, rows = self.record_responses(path, [
+                        status_response(first), mock_response(b"{}"), status_response(last),
+                    ], 5, 5, options)
+                    self.assertEqual(result, 0)
+                    self.assertEqual(rows[1]["untouched_http_routes"], baseline)
+                    report = record_soak.summarize(path)
+                    self.assertTrue(report["workload_checks_passed"])
+                    self.assertEqual(record_soak.check_http_unavailable(report)["snapshot/events"], {
+                        "passed": baseline is not None,
+                        "responses_observed": 1 if baseline else None,
+                        "unavailable_observed": 0 if baseline else None,
+                    })
+
     def test_report_caps_loop_peak_and_requires_a_value_in_every_sample(self):
         first = {**PAUSED_STATUS, "uptime_s": 100, "loop_timing": {"max_us": 100}}
         with tempfile.TemporaryDirectory() as directory:

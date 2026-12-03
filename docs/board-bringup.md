@@ -241,6 +241,10 @@ free loop stack. Use these checks for the sensor soak, with rounded
 memory floors below the initial readings and a 45-second status gap.
 The nine-route rotation nominally revisits each route every 270
 seconds. The report permits a 300-second gap per route.
+For routine checks with firmware earlier than `.182`, allow two rotations
+if some routes have never been called since boot. That gives the report
+two observed response counts per route. From `.182`, the recorder
+can verify an explicit zero baseline for an untouched route.
 The populated equipment run still needs its own limits and physical
 qualification.
 

@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder zero baseline for untouched HTTP routes
+
+Founder `.182` explicitly declares that routes with no recorded responses
+have no timing entry. The recorder captures that baseline for selected
+history and snapshot workloads and can confirm a positive counter delta
+after the first read. Older statuses and a malformed timing entry supply
+no zero baseline. Simulated coverage includes all cases.
+
+The Founder host suite, 50 recorder tests and five route checks passed.
+The PlatformIO build passed and image verification matched the
+embedded ELF SHA-256
+`6eedaf9b629ace610bd379bbc37cc567551ba83b4abdcf5f2cc8c6746b28f2cc`.
+
 ## Founder browser time while paused
 
 Founder `.181` shows a browser-time action in System when the clock
