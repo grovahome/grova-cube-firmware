@@ -1,5 +1,25 @@
 # Software validation
 
+## Founder initial I2C isolation and discovery
+
+The host bus fixture starts with a selected channel retained by the mux
+and injects a timeout into the first mux probe. Root and downstream
+transactions stay gated. An explicit address NACK before mux detection
+permits direct root access. A later ACK and successful deselect establish
+mux isolation. After a deselect fault on a known mux, a successful root
+deselect restores downstream access.
+
+The sensor fixture times out during its first root scan and verifies
+that SHT4x, VEML7700 and SCD41 downstream commands begin after a complete
+retry. Once a root inventory exists, a later incomplete scan leaves the
+previous committed inventory in use. Physical bus fault recovery remains
+open.
+
+The controller host and route suites passed. The blank browser fixture
+matches the one verified for .147 byte-for-byte. The three PlatformIO
+targets and the offline first-flash package passed for
+`founder-dev.20261203.148`.
+
 ## Founder AHT20 cooperative acquisition
 
 The Founder implementation issues AHT20 reset, calibration and conversion

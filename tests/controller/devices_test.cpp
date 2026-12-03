@@ -54,6 +54,13 @@ int main() {
   Wire.shtTemperatureOffset[1] = 2048;
   founderDevices::begin();
   assert(founderDevices::rootScanStatus().completed == 0);
+  Wire.rootTimeoutAddress = 0x45;
+  advance(2000);
+  assert(founderDevices::rootScanStatus().transportFailures == 1);
+  assert(founderDevices::rootScanStatus().completed == 0);
+  assert(Wire.shtCommands == 0 && Wire.vemlStartedAt == 0 && Wire.scdStops == 0);
+  Wire.rootTimeoutAddress = -1;
+  nowMs += 10000;
   const unsigned initialRootProbes = Wire.rootProbes;
   founderDevices::loop();
   assert(Wire.rootProbes == initialRootProbes);
@@ -64,7 +71,7 @@ int main() {
   }
   const auto initialScan = founderDevices::rootScanStatus();
   assert(initialScan.completed == 1 && initialScan.completedAtMs == nowMs);
-  assert(initialScan.scopeFailures == 0 && initialScan.transportFailures == 0);
+  assert(initialScan.scopeFailures == 0 && initialScan.transportFailures == 1);
   advance(4000);
   assert(Wire.shtCommands >= 6 && Wire.shtReads >= 6);
   const auto rejectedLux = founderDevices::readInstance({"VEML7700@ch0/0x10", SIGNAL_LIGHT_LUX});

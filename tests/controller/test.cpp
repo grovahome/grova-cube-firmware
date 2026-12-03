@@ -116,8 +116,30 @@ int main(int argc, char**) {
   uint8_t encoded[7];
   assert(!rv3032::encode(0, encoded));
   assert(!rv3032::encode(4102444800UL, encoded));
-  // Bus scopes select exactly one channel and restore isolation, including failures.
+  // A transport error during the first probe leaves a possibly selected channel isolated from callers.
+  Wire.mask = 8;
+  Wire.muxProbeTimeout = true;
   founderBus::begin();
+  {
+    founderBus::Scope direct;
+    assert(!direct && !founderBus::hasMux() && Wire.mask == 8);
+  }
+  {
+    founderBus::Scope downstream(0);
+    assert(!downstream && Wire.mask == 8);
+  }
+  Wire.muxProbeTimeout = false;
+  Wire.mux = false;
+  Wire.mask = 0;
+  founderBus::refresh();
+  {
+    founderBus::Scope direct;
+    assert(direct && !founderBus::hasMux());
+  }
+  Wire.mux = true;
+  Wire.mask = 8;
+  // Bus scopes select exactly one channel and restore isolation, including failures.
+  founderBus::refresh();
   assert(founderBus::hasMux() && Wire.mask == 0);
   {
     founderBus::Scope channel(3);
@@ -145,6 +167,17 @@ int main(int argc, char**) {
   {
     founderBus::Scope channel(3);
     assert(channel && Wire.mask == 8);
+    Wire.failMask = true;
+  }
+  assert(!founderBus::hasMux() && Wire.mask == 8);
+  Wire.failMask = false;
+  {
+    founderBus::Scope direct;
+    assert(direct && founderBus::hasMux() && Wire.mask == 0);
+  }
+  {
+    founderBus::Scope recovered(3);
+    assert(recovered && Wire.mask == 8);
     Wire.failMask = true;
   }
   assert(!founderBus::hasMux() && Wire.mask == 8);

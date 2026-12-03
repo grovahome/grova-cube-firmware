@@ -44,6 +44,7 @@ struct Device {
 };
 static Device devices[72];
 static bool root[128] = {};
+static bool rootInventoryKnown = false;
 static uint32_t refreshed = 0;
 static unsigned cursor = 0;
 static constexpr unsigned CandidateCount = sizeof(candidates) / sizeof(candidates[0]);
@@ -424,6 +425,7 @@ void begin() {
   }
   refreshed = millis() - 10000;
   rootProbe = CandidateCount;
+  rootInventoryKnown = false;
 }
 void loop() {
   if (rootProbe < CandidateCount) {
@@ -441,6 +443,7 @@ void loop() {
         for (unsigned n = 0; n < CandidateCount; ++n) {
           root[candidates[n].address] = rootScan[n];
         }
+        rootInventoryKnown = true;
         ++scanStatus.completed;
         scanStatus.completedAtMs = millis();
       }
@@ -457,7 +460,7 @@ void loop() {
     return;
   }
   Device& d = devices[cursor++ % 72];
-  if (d.lane >= 0 && (!founderBus::hasMux() || root[d.address])) {
+  if (d.lane >= 0 && (!founderBus::hasMux() || !rootInventoryKnown || root[d.address])) {
     if (d.ready || d.valid || d.scd || d.shtPending || d.ahtPhase != AhtPhase::Idle) {
       release(d);
     }

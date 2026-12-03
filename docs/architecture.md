@@ -271,6 +271,11 @@ retried through discovery. See the [AHT20 reference timings](https://www.aosong.
 Same-address devices on different mux ports are separate instances. A root-bus
 device with the same address as a downstream device cannot be isolated by this
 hardware; downstream candidates at that address are excluded while root is present.
+Sensor discovery starts probing downstream channels after the first complete
+root inventory. Root transactions require an explicit address NACK from the
+undetected mux or a successful deselect from a known mux. A timeout keeps
+root access gated until the bus can establish its topology. After a known
+mux error, a successful root deselect restores downstream access.
 This does not certify live electrical hot-plugging or bus-short recovery.
 
 ## RV-3032 time

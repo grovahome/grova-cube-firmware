@@ -15,6 +15,7 @@ struct FakeWire {
   bool oledPowered = true;
   uint8_t oledContrast = 0;
   bool mux = true, rtc = true, failMask = false;
+  bool muxProbeTimeout = false;
   unsigned muxWrites = 0, rootProbes = 0;
   int rootTimeoutAddress = -1;
   bool veml = false, scd = false;
@@ -71,9 +72,9 @@ struct FakeWire {
     }
     if (address == 0x70) {
       if (!tx.empty()) ++muxWrites;
-      if (!mux || failMask) {
-        return 4;
-      }
+      if (muxProbeTimeout && tx.empty()) return 5;
+      if (!mux) return 2;
+      if (failMask) return 4;
       if (tx.size()) {
         mask = tx[0];
       }
