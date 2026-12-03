@@ -1747,14 +1747,14 @@ bool appendJson(String& out, uint32_t epoch) {
     }
   }
   if (!founderJson::appendObject(out, root, founderJson::ObjectLayout::Members)) return false;
-  root.clear();
-  if (!out.concat(',')) return false;
-
-  auto rows = root["equipment"].to<JsonArray>();
+  if (!out.concat(',') || !out.concat("\"equipment\":[")) return false;
+  auto row = root.to<JsonObject>();
+  bool comma = false;
   for (unsigned i = 0; i < Count; ++i) {
     if (devices[i].profile) {
       const auto& d = devices[i];
-      auto row = rows.add<JsonObject>();
+      // Reuse the document's slot storage across configured devices.
+      row.clear();
       char id[5];
       snprintf(id, sizeof(id), "dev%u", i + 1);
       row["id"] = id;
@@ -1834,8 +1834,10 @@ bool appendJson(String& out, uint32_t epoch) {
                       : founderOutputs::applied(d.output) > 0              ? "MANUAL"
                       : requested[i] > 0 && d.profile->timed               ? "RUNTIME_COMPLETE"
                                                                            : "OFF";
+      if ((comma && !out.concat(',')) || !founderJson::appendObject(out, root)) return false;
+      comma = true;
     }
   }
-  return founderJson::appendObject(out, root, founderJson::ObjectLayout::Members);
+  return out.concat(']');
 }
 }  // namespace founderEquipment

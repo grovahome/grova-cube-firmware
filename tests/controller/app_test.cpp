@@ -397,6 +397,20 @@ static void checkStatusCapacity() {
   std::cout << "Founder full equipment and event status: " << configBytes << " stored bytes, "
             << firstBytes << " and " << secondBytes << " HTTP body bytes\n";
 
+  for (const auto* path : {"/api/v1/status", "/api/status"}) {
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char LastRow[] = "{\"id\":\"dev5\",";
+      return size >= sizeof(LastRow) - 1 && !memcmp(data, LastRow, sizeof(LastRow) - 1);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    assert(recovered["equipment"].as<JsonArrayConst>() == first["equipment"].as<JsonArrayConst>());
+  }
+
   founderAutomation::Config missing{};
   missing.count = 1;
   missing.fallbackPercent = 10;
@@ -760,7 +774,7 @@ static void checkStatusWriteFailures(WebServer& server) {
   const auto epoch = founderClock::calendar().epoch;
   assert(!founderJson::appendObject(equipment, overflow, founderJson::ObjectLayout::Members));
   assert(equipment.length() == 0 && founderEquipment::appendJson(equipment, epoch));
-  for (const size_t limit : {size_t(0), size_t(64), equipment.length()}) {
+  for (const size_t limit : {size_t(0), size_t(64), equipment.length() - 1}) {
     String partial;
     testString::appendLimit = limit;
     assert(!founderEquipment::appendJson(partial, epoch));

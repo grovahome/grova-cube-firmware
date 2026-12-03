@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder equipment row status memory
+
+The status builder serializes one configured auxiliary equipment row at
+a time and reuses the document's allocation for the next row. Both
+status aliases returned the full fixture with seven equipment slots,
+42 rules and 64 events in 38,819 and 39,006 bytes. The blank status
+fixture was byte-identical to the previous host build. Forcing a write
+failure at the fifth auxiliary device returned HTTP 503 and
+`STATUS_MEMORY` on both aliases. The next request on each alias
+returned the same equipment array as the full fixture.
+
+All three PlatformIO targets, both host suites, ten browser suites,
+the embedded JavaScript and route checks, and offline image and
+first-flash package verification passed. Physical memory margin on
+`founder-dev.20261203.146` still requires
+the [populated bench run](board-bringup.md#pending-acceptance).
+
 ## Founder populated bench qualification
 
 The paused recorder can pin the expected controller ID and require

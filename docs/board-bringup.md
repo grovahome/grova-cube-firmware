@@ -26,7 +26,7 @@ See [software validation](software-validation.md) for the installed checkpoint a
 
 ## Founder performance acceptance records
 
-The software checkpoint on 2 December 2026 is `founder-dev.20261202.145`.
+The software checkpoint on 3 December 2026 is `founder-dev.20261203.146`.
 The recorded hardware checkpoints above remain the bench baseline.
 For each physical result, record the board ID and fitted assembly, running
 version, ELF fingerprint and OTA slot, equipment revision, supply and load

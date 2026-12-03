@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reuse the temporary Founder status JSON object across configured auxiliary equipment slots.
+
 - Qualify paused Founder recordings against the selected controller and minimum equipment and sensor counts.
 
 - Report bench response sizes and require complete route and memory coverage when checking acceptance limits.
