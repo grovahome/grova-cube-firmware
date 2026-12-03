@@ -1,5 +1,25 @@
 # Software validation
 
+## Founder I2C diagnostics and bench identity
+
+System distinguishes unknown topology, direct bus, pending isolation and
+an available mux. It shows when the first complete root scan is pending
+and the age of the latest completed scan. The bounded diagnostics export
+retains only the documented scan counters and mux states. Browser fixtures
+exercise an isolation failure, recovery and malformed fields. The export
+also retains the recognized `ntp` time source.
+
+The recorder can pin the ELF fingerprint, running OTA slot and equipment
+revision. Simulated mismatches stop before any workload request. Reports
+retain the expected and observed identity. The 38 recorder and 14 OTA
+checker tests passed. A 10.15-second read-only .92 run retained the
+expected ELF fingerprint, slot `ota_0` and equipment revision 16.
+All three status samples and the signal workload passed.
+
+The controller host suite, ten browser suites, all PlatformIO targets
+and first-flash package verification passed for
+`founder-dev.20261203.150`.
+
 ## Founder SNTP and RTC writeback range
 
 The host fixture exercises the production clock service with a simulated

@@ -102,6 +102,36 @@ class RecordSoakTest(unittest.TestCase):
             self.assertEqual(len(requests), 1)
             self.assertEqual(rows[-1]["reason"], "controller_state_changed")
 
+    def test_can_pin_qualified_elf_slot_and_equipment_revision(self):
+        fingerprint = "ab" * 32
+        status = {**PAUSED_STATUS, "uptime_s": 100, "firmware_elf_sha256": fingerprint,
+                  "firmware_ota": {"running_slot": "ota_0"}}
+        options = ("--expect-elf-sha256", fingerprint.upper(), "--expect-slot", "ota_0",
+                   "--expect-equipment-revision", "0", "--snapshot-route", "events")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "qualified.jsonl"
+            result, _, _ = self.record_responses(path, [
+                status_response(status), mock_response(b"{}"), status_response({**status, "uptime_s": 105})
+            ], 5, 5, options)
+            self.assertEqual(result, 0)
+            report = record_soak.summarize(path)
+            self.assertEqual(report["firmware_elf_sha256"], report["expected_elf_sha256"])
+            self.assertEqual(report["running_slot"], report["expected_slot"])
+            self.assertEqual(report["equipment_revision"], report["expected_equipment_revision"])
+            for index, (change, reason) in enumerate((
+                ({"firmware_elf_sha256": ELF_SHA256}, "firmware_build_mismatch"),
+                ({"firmware_ota": {"running_slot": "ota_1"}}, "ota_slot_mismatch"),
+                ({"firmware_ota": None}, "ota_slot_mismatch"),
+                ({"equipment_revision": 1}, "equipment_revision_mismatch"),
+            )):
+                with self.subTest(change=change):
+                    path = Path(directory) / f"unqualified-{index}.jsonl"
+                    result, requests, rows = self.record_responses(
+                        path, [status_response({**status, **change})], 5, 5, options)
+                    self.assertEqual(result, 2)
+                    self.assertEqual(len(requests), 1)
+                    self.assertEqual(rows[-1]["reason"], reason)
+
     def test_inventory_counts_all_five_auxiliary_and_two_enabled_pwm_slots(self):
         status = {**PAUSED_STATUS, "equipment_settings_ok": True,
                   "equipment": [{"id": f"dev{slot}"} for slot in range(1, 6)],

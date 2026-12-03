@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import re
 import time
 from collections import Counter
 from datetime import datetime, timezone
@@ -14,6 +15,8 @@ from urllib.request import HTTPRedirectHandler, build_opener
 
 
 STATUS_PATH = "/api/v1/status"
+OTA_SLOTS = ("ota_0", "ota_1")
+SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 HISTORY_PATHS = {
     "live": "/api/v1/history",
     "daily": "/api/v1/history/daily",
@@ -344,9 +347,13 @@ def summarize_rows(start, rows):
         "firmware": start["firmware"],
         "cube_id": first_sample.get("cube_id"),
         "firmware_elf_sha256": first_sample.get("firmware_elf_sha256"),
+        "running_slot": first_sample.get("running_slot"),
         "boot_session_id": first_sample.get("boot_session_id"),
         "equipment_revision": first_sample.get("equipment_revision"),
         "expected_cube_id": start.get("expected_cube_id"),
+        "expected_elf_sha256": start.get("expected_elf_sha256"),
+        "expected_slot": start.get("expected_slot"),
+        "expected_equipment_revision": start.get("expected_equipment_revision"),
         "min_configured_equipment": start.get("min_configured_equipment"),
         "min_valid_sensors": start.get("min_valid_sensors"),
         "requested_duration_s": start["duration_s"],
@@ -457,6 +464,9 @@ def main():
     parser.add_argument("origin", nargs="?", help="Controller origin, such as http://192.168.1.115")
     parser.add_argument("--version", help="Expected installed firmware version")
     parser.add_argument("--cube-id", help="Require this controller ID from the first status response")
+    parser.add_argument("--expect-elf-sha256", help="Require the ELF fingerprint of the qualified firmware")
+    parser.add_argument("--expect-slot", choices=OTA_SLOTS, help="Require the running OTA slot")
+    parser.add_argument("--expect-equipment-revision", type=int, help="Require the qualified equipment revision")
     parser.add_argument("--min-configured-equipment", type=int,
                         help="Require this many configured auxiliary devices and enabled PWM ports per sample")
     parser.add_argument("--min-valid-sensors", type=int,
@@ -494,7 +504,8 @@ def main():
     if args.report:
         if (args.origin or args.version or args.output or args.history_route or args.history_series or
                 args.snapshot_route or args.cube_id is not None or args.min_configured_equipment is not None or
-                args.min_valid_sensors is not None):
+                args.min_valid_sensors is not None or args.expect_elf_sha256 is not None or
+                args.expect_slot is not None or args.expect_equipment_revision is not None):
             parser.error("--report does not take controller options")
         try:
             report = summarize(args.report)
@@ -528,6 +539,12 @@ def main():
         parser.error("Recording requires origin, --version and --output")
     if args.cube_id is not None and (not args.cube_id or args.cube_id != args.cube_id.strip()):
         parser.error("--cube-id requires a non-empty controller ID")
+    if args.expect_elf_sha256 is not None:
+        if not SHA256_HEX.fullmatch(args.expect_elf_sha256):
+            parser.error("--expect-elf-sha256 must be 64 hexadecimal digits")
+        args.expect_elf_sha256 = args.expect_elf_sha256.lower()
+    if args.expect_equipment_revision is not None and not 0 <= args.expect_equipment_revision <= UINT32_MAX:
+        parser.error("--expect-equipment-revision must be an unsigned 32-bit integer")
     if (args.min_configured_equipment is not None and
             not 0 <= args.min_configured_equipment <= FOUNDER_EQUIPMENT_SLOTS):
         parser.error(f"--min-configured-equipment requires a count from 0 through {FOUNDER_EQUIPMENT_SLOTS}")
@@ -580,7 +597,8 @@ def main():
         record(type="start", firmware=args.version, duration_s=args.duration, interval_s=args.interval,
                history_routes=history_routes, history_series=args.history_series, snapshot_routes=snapshot_routes,
                expected_cube_id=args.cube_id, min_configured_equipment=args.min_configured_equipment,
-               min_valid_sensors=args.min_valid_sensors)
+               min_valid_sensors=args.min_valid_sensors, expected_elf_sha256=args.expect_elf_sha256,
+               expected_slot=args.expect_slot, expected_equipment_revision=args.expect_equipment_revision)
         while True:
             status_started = time.monotonic()
             elapsed = status_started - started
@@ -599,16 +617,27 @@ def main():
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="controller_state_changed")
                     return 2
                 equipment_revision = status.get("equipment_revision")
-                if type(equipment_revision) is not int or not 0 <= equipment_revision < 2**32:
+                if type(equipment_revision) is not int or not 0 <= equipment_revision <= UINT32_MAX:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="equipment_revision_unavailable")
                     return 2
                 elf_sha256 = status.get("firmware_elf_sha256")
                 if "firmware_elf_sha256" in status:
-                    if (not isinstance(elf_sha256, str) or len(elf_sha256) != 64 or
-                            any(char not in "0123456789abcdefABCDEF" for char in elf_sha256)):
+                    if not isinstance(elf_sha256, str) or not SHA256_HEX.fullmatch(elf_sha256):
                         record(type="aborted", elapsed_s=round(elapsed, 2), reason="invalid_firmware_build")
                         return 2
                     elf_sha256 = elf_sha256.lower()
+                ota = status.get("firmware_ota")
+                slot = ota.get("running_slot") if isinstance(ota, dict) else None
+                running_slot = slot if slot in OTA_SLOTS else None
+                for observed, expected, reason in (
+                    (equipment_revision, args.expect_equipment_revision, "equipment_revision_mismatch"),
+                    (elf_sha256, args.expect_elf_sha256, "firmware_build_mismatch"),
+                    (running_slot, args.expect_slot, "ota_slot_mismatch"),
+                ):
+                    if expected is not None and observed != expected:
+                        record(type="aborted", elapsed_s=round(elapsed, 2), reason=reason,
+                               expected=expected, observed=observed)
+                        return 2
                 boot_session_id = status.get("boot_session_id")
                 if "boot_session_id" in status and (not isinstance(boot_session_id, str) or
                         len(boot_session_id) != 16 or
@@ -661,6 +690,7 @@ def main():
                        cube_id=identity,
                        equipment_revision=equipment_revision,
                        firmware_elf_sha256=elf_sha256,
+                       running_slot=running_slot,
                        boot_session_id=boot_session_id,
                        healthy=status["healthy"], warning=status["warning"],
                        reset_reason=status.get("reset_reason"), free_heap=status.get("free_heap"),

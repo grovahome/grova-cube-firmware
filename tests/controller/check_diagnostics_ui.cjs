@@ -111,6 +111,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.minimum_free_loop_stack=768;
   d.wifi_rssi_dbm=-62;
   d.mqtt={configured:false,settings_ok:false};
+  d.time_source='ntp';
+  d.mux_present=false;
+  d.i2c_root_scan={mux_state:'isolation_required',completed_count:0,scope_failure_count:3,
+   transport_failure_count:1,inventory_age_ms:null};
   const fingerprint='a1'.repeat(32);
   d.firmware_elf_sha256=fingerprint;
   await page.evaluate(()=>refresh());
@@ -136,6 +140,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(ruleExport.mqtt_connect,undefined);
   assert.equal(ruleExport.minimum_free_loop_stack,768);
   assert.equal(ruleExport.firmware_elf_sha256,fingerprint);
+  assert.equal(ruleExport.time_source,'ntp');
+  assert.deepEqual(ruleExport.i2c_root_scan,d.i2c_root_scan);
   const [scrubbedDownload]=await Promise.all([
    page.waitForEvent('download'),page.evaluate(()=>{
     const current=state;
@@ -155,6 +161,8 @@ const {chromium}=require(args['--playwright']||'playwright');
        last_bytes:0,max_bytes:4294967296,secret:privateText},
       telemetry_build_failures:-1,telemetry_oversize_skips:true,telemetry_publish_failures:privateText},
      event_log:{events:[{name:privateText}]},
+     i2c_root_scan:{mux_state:privateText,completed_count:-1,scope_failure_count:true,
+      transport_failure_count:4294967296,inventory_age_ms:privateText},
      loop_timing:{last_us:0,max_us:9,max_stage_us:{web:2,mqtt:1.5,secret:privateText}}};
     try{downloadDiagnostics();}finally{state=current;}
    })
@@ -183,6 +191,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   const system=page.locator('#system');
   assert.match(await system.textContent(),/WLAN-Signalstärke-62 dBm/);
   assert.match(await system.textContent(),/MQTTKonfiguration nicht verfügbar/);
+  assert.match(await system.textContent(),/I²C-MultiplexerIsolation erforderlich/);
+  assert.match(await system.textContent(),/I²C-Root-ScanErster Durchlauf ausstehend/);
+  assert.match(await system.textContent(),/I²C-Scanfehler \(Isolation \/ Übertragung\)3 \/ 1/);
   assert.match(await system.textContent(),/Kleinster freier Stack der Hauptschleife768 B/);
   assert(await system.getByText(fingerprint,{exact:true}).isVisible());
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
@@ -194,11 +205,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   delete d.wifi_rssi_dbm;
   d.mqtt.settings_ok=true;
   delete d.minimum_free_loop_stack;
+  d.mux_present=true;
+  d.i2c_root_scan={mux_state:'available',completed_count:2,scope_failure_count:3,
+   transport_failure_count:1,inventory_age_ms:1500};
   d.firmware_elf_sha256=fingerprint.slice(1)+'\n';
   await page.evaluate(()=>refresh());
   assert.doesNotMatch(await system.textContent(),/Freier PSRAM|freier PSRAM/);
   assert.doesNotMatch(await system.textContent(),/WLAN-Signalstärke/);
   assert.match(await system.textContent(),/MQTTDeaktiviert/);
+  assert.match(await system.textContent(),/I²C-MultiplexerErkannt/);
+  assert.match(await system.textContent(),/Letzter I²C-Root-ScanVor 1,5 s/);
+  assert.doesNotMatch(await system.textContent(),/Erster Durchlauf ausstehend/);
   assert.doesNotMatch(await system.textContent(),/freier Stack der Hauptschleife/);
   assert.equal(await system.getByText('Firmware-Fingerabdruck (ELF SHA-256)',{exact:true}).count(),0);
   const [withoutPsram]=await Promise.all([

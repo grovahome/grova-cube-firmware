@@ -155,9 +155,11 @@ bool backupConfigured() {
 }
 }  // namespace founderRtc
 namespace founderBus {
+static const char* muxState = "available";
 bool hasMux() {
-  return true;
+  return strcmp(muxState, "available") == 0;
 }
+const char* muxStateName() { return muxState; }
 }  // namespace founderBus
 namespace founderDevices {
 static bool historyCapacityFixture = false;
@@ -4810,13 +4812,17 @@ int main(int argc, char** argv) {
   assert(status["environment"]["temperature_c"].as<float>() == 22);
   assert(status["automation_supported"].as<bool>());
   const auto emptyScan = status["i2c_root_scan"];
+  assert(emptyScan["mux_state"] == "available" && status["mux_present"] == true);
   assert(emptyScan["completed_count"] == 0 && emptyScan["inventory_age_ms"].isNull());
   founderDevices::scanStatus = {2, 3, 4, uint32_t(nowMs) - 123};
+  founderBus::muxState = "isolation_required";
   const auto observedScan = statusJson();
   const auto scan = observedScan["i2c_root_scan"];
+  assert(scan["mux_state"] == "isolation_required" && observedScan["mux_present"] == false);
   assert(scan["completed_count"] == 2 && scan["scope_failure_count"] == 3);
   assert(scan["transport_failure_count"] == 4 && scan["inventory_age_ms"] == 123);
   founderDevices::scanStatus = {};
+  founderBus::muxState = "available";
 
   // Assignment is atomic, local-only, persisted and electrically validated.
   const char* assignment =

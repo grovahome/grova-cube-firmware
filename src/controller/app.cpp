@@ -555,6 +555,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["mux_present"] = founderBus::hasMux();
   const auto scan = founderDevices::rootScanStatus();
   auto rootScan = j["i2c_root_scan"].to<JsonObject>();
+  rootScan["mux_state"] = founderBus::muxStateName();
   rootScan["completed_count"] = scan.completed;
   rootScan["scope_failure_count"] = scan.scopeFailures;
   rootScan["transport_failure_count"] = scan.transportFailures;

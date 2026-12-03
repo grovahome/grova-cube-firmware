@@ -120,6 +120,7 @@ int main(int argc, char**) {
   Wire.mask = 8;
   Wire.muxProbeTimeout = true;
   founderBus::begin();
+  assert(!strcmp(founderBus::muxStateName(), "unknown"));
   {
     founderBus::Scope direct;
     assert(!direct && !founderBus::hasMux() && Wire.mask == 8);
@@ -132,6 +133,7 @@ int main(int argc, char**) {
   Wire.mux = false;
   Wire.mask = 0;
   founderBus::refresh();
+  assert(!strcmp(founderBus::muxStateName(), "absent"));
   {
     founderBus::Scope direct;
     assert(direct && !founderBus::hasMux());
@@ -141,6 +143,7 @@ int main(int argc, char**) {
   // Bus scopes select exactly one channel and restore isolation, including failures.
   founderBus::refresh();
   assert(founderBus::hasMux() && Wire.mask == 0);
+  assert(!strcmp(founderBus::muxStateName(), "available"));
   {
     founderBus::Scope channel(3);
     assert(channel && Wire.mask == 8);
@@ -158,6 +161,7 @@ int main(int argc, char**) {
     assert(!broken);
   }
   assert(!founderBus::hasMux());
+  assert(!strcmp(founderBus::muxStateName(), "isolation_required"));
   Wire.failMask = false;
   {
     founderBus::Scope beforeRefresh(3);

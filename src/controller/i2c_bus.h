@@ -4,6 +4,7 @@ namespace founderBus {
 void begin();
 void refresh();
 bool hasMux();
+const char* muxStateName();
 // All drivers own a scope for the entire transaction or library call.
 // -1 = direct system bus, 0..7 = one isolated TCA9548A port.
 class Scope {

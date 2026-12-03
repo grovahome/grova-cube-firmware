@@ -5,19 +5,16 @@ import hashlib
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 from pathlib import Path
-import re
 from urllib.parse import urlsplit
 
 from firmware_image import verify_ota_image
-from record_soak import reports_all_outputs_off
+from record_soak import OTA_SLOTS, SHA256_HEX, reports_all_outputs_off
 
 
 STATUS_PATH = "/api/v1/status"
 EQUIPMENT_PATH = "/api/v1/configuration"
 EQUIPMENT_BACKUP_MAX_BYTES = 16 * 1024
 FOUNDER_PROFILE = "grova_founder_s3"
-OTA_SLOTS = ("ota_0", "ota_1")
-SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 
 
 def request_json(origin, path, max_bytes=None):

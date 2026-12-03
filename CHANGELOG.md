@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show Founder I²C topology and discovery timing in System and the diagnostics download.
+
+- Pin the qualified firmware fingerprint, OTA slot and equipment revision in paused bench recordings.
+
 - Validate SNTP notifications and wall-clock range before writing the Founder RTC.
 
 - Set an optional maximum gap between status samples in Founder acceptance reports.

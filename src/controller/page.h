@@ -1066,7 +1066,17 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
  renderFans(d);renderWarnings(d);renderEvents(d);
  el('wifiStatus').textContent=d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
- el('system').replaceChildren();row(el('system'),'Board-ID',d.cube_id);row(el('system'),'Firmware',d.firmware_version||'Unbekannt');row(el('system'),'Build',(d.firmware_build_date||'')+' '+(d.firmware_build_time||''));row(el('system'),'OTA',d.ota_ready?'Bereit im Heimnetz':'Nicht bereit');row(el('system'),'Softwarestatus',d.warning);row(el('system'),'Ausgangstreiber',d.outputs_ready?'Bereit':'Initialisierung fehlgeschlagen');row(el('system'),'Zeitquelle',d.time_source);row(el('system'),'Batterieumschaltung',d.rtc.backup_configured?'Konfiguriert':'Nicht konfiguriert');row(el('system'),'I²C-Multiplexer',d.mux_present?'Erkannt':'Nicht erkannt');row(el('system'),'Speicher',Math.round(d.flash_bytes/1048576)+' MB Flash / '+Math.round(d.psram_bytes/1048576)+' MB PSRAM');
+ el('system').replaceChildren();row(el('system'),'Board-ID',d.cube_id);row(el('system'),'Firmware',d.firmware_version||'Unbekannt');row(el('system'),'Build',(d.firmware_build_date||'')+' '+(d.firmware_build_time||''));row(el('system'),'OTA',d.ota_ready?'Bereit im Heimnetz':'Nicht bereit');row(el('system'),'Softwarestatus',d.warning);row(el('system'),'Ausgangstreiber',d.outputs_ready?'Bereit':'Initialisierung fehlgeschlagen');row(el('system'),'Zeitquelle',d.time_source);row(el('system'),'Batterieumschaltung',d.rtc.backup_configured?'Konfiguriert':'Nicht konfiguriert');
+ const scan=i2cRootDiagnostics(d.i2c_root_scan);
+ row(el('system'),'I²C-Multiplexer',muxLabels[scan?.mux_state]??(d.mux_present?'Erkannt':'Nicht erkannt'));
+ if(scan?.completed_count===0)row(el('system'),'I²C-Root-Scan','Erster Durchlauf ausstehend');
+ else if(Number.isFinite(scan?.inventory_age_ms))row(el('system'),'Letzter I²C-Root-Scan',
+  'Vor '+measure(scan.inventory_age_ms/1000,'s'));
+ if(scan?.scope_failure_count>0||scan?.transport_failure_count>0){
+  row(el('system'),'I²C-Scanfehler (Isolation / Übertragung)',
+   (scan.scope_failure_count??'—')+' / '+(scan.transport_failure_count??'—'));
+ }
+ row(el('system'),'Speicher',Math.round(d.flash_bytes/1048576)+' MB Flash / '+Math.round(d.psram_bytes/1048576)+' MB PSRAM');
  const mqttStatus=d.mqtt?.settings_ok===false?'Konfiguration nicht verfügbar':
   d.mqtt_connected?'Verbunden':d.mqtt?.configured===false?'Deaktiviert':'Getrennt';
  row(el('system'),'MQTT',mqttStatus);
@@ -2307,6 +2317,17 @@ function mqttTelemetryDiagnostics(mqtt){
  }
  return Object.keys(values).length?values:null;
 }
+const muxLabels={unknown:'Buszustand ungeklärt',absent:'Direktbus',isolation_required:'Isolation erforderlich',available:'Erkannt'};
+function i2cRootDiagnostics(scan){
+ const values={};
+ if(typeof scan?.mux_state==='string'&&Object.hasOwn(muxLabels,scan.mux_state))values.mux_state=scan.mux_state;
+ for(const key of ['completed_count','scope_failure_count','transport_failure_count','inventory_age_ms']){
+  const value=scan?.[key];
+  if(Number.isInteger(value)&&value>=0&&value<=0xffffffff)values[key]=value;
+ }
+ if(scan?.inventory_age_ms===null&&values.completed_count===0)values.inventory_age_ms=null;
+ return Object.keys(values).length?values:null;
+}
 function downloadDiagnostics(){
  if(!connected||!state)return;
  const snapshot={format:'grova-diagnostics',version:1,paused:state.rest_mode?.enabled===true};
@@ -2322,7 +2343,7 @@ function downloadDiagnostics(){
   firmware_build_env:['grova_founder_s3'],hardware_profile:['grova_founder_s3'],
   reset_reason:[...Object.keys(resetLabels),'UNKNOWN'],
   warning:['OK','SETTINGS','OUTPUT_INIT','FAN_FAULT','RESUME_FAILED','OTA_BOOT'],
-  time_source:['none','rtc','system']
+  time_source:['none','rtc','ntp','system']
  };
  for(const [key,values] of Object.entries(identifiers))if(values.includes(state[key]))snapshot[key]=state[key];
  const buildFields={
@@ -2346,6 +2367,8 @@ function downloadDiagnostics(){
   }
  }
  snapshot.sensors=sensorCounts(state);
+ const scan=i2cRootDiagnostics(state.i2c_root_scan);
+ if(scan)snapshot.i2c_root_scan=scan;
  snapshot.rule_inputs=ruleInputCounts(state);
  const virtualSettingsOk=state.virtual_sensors?.settings_ok;
  if(typeof virtualSettingsOk==='boolean')snapshot.virtual_sensor_settings_ok=virtualSettingsOk;

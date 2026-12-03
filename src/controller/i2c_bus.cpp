@@ -52,6 +52,15 @@ void refresh() {
 bool hasMux() {
   return mux == MuxState::Available;
 }
+const char* muxStateName() {
+  switch (mux) {
+    case MuxState::Unknown: return "unknown";
+    case MuxState::Absent: return "absent";
+    case MuxState::NeedsIsolation: return "isolation_required";
+    case MuxState::Available: return "available";
+  }
+  return "unknown";
+}
 Scope::Scope(int channel) {
   if (channel < -1 || channel > 7 || !mutex) {
     return;

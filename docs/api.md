@@ -814,6 +814,13 @@ root scope and transport failures during a probe. All three counters
 cover the current boot. `inventory_age_ms` measures elapsed time since
 the last complete scan and is null before that scan. An aborted scan
 leaves both the inventory and its timestamp intact.
+Its `mux_state` is `unknown` before topology detection, `absent` for a
+direct bus, `isolation_required` after a known mux loses isolation or
+`available` after a successful mux operation. `mux_present` remains the
+availability boolean. System diagnostics show the topology, last complete
+scan age and fault counts. The bounded download includes these fields
+when their values match the expected types.
+
 The `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
 when available. When `virtual_sensors.settings_ok` is explicitly false, a
 central warning links to the System diagnostics. The operation banner
