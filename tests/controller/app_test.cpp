@@ -2754,6 +2754,25 @@ int main(int argc, char** argv) {
     req["backup"]["hardware_profile"] = "wrong-board";
     assert(!send());
     assert(before == testNvs::data && !restMode_isEnabled());
+    for (const char* key : {"format", "hardware_profile"}) {
+      req["backup"].set(b.as<JsonObject>());
+      auto field = req["backup"][key];
+      auto text = field.as<std::string>();
+      text.append("\0suffix", 7);
+      field = text;
+      assert(!send());
+      assert(before == testNvs::data && !restMode_isEnabled() && founderOutputs::applied(3) == 60);
+    }
+    for (const char* key : {"id", "profile", "name", "output"}) {
+      req["backup"].set(b.as<JsonObject>());
+      auto field = req["backup"]["configuration"]["equipment"][0][key];
+      auto text = field.as<std::string>();
+      assert(!text.empty());
+      text.append("\0suffix", 7);
+      field = text;
+      assert(!send());
+      assert(before == testNvs::data && !restMode_isEnabled() && founderOutputs::applied(3) == 60);
+    }
     req["backup"].set(b.as<JsonObject>());
     auto backupFan = req["backup"]["configuration"]["fan_ports"][0];
     backupFan["mode"] = "automatic";
@@ -3269,6 +3288,16 @@ int main(int argc, char** argv) {
     };
     serializeJson(draft, draftBody);
     checkDraftPreview(200);
+    const String validDraft = draftBody;
+    draftBody = R"({"slot":0,)";
+    assert(draftBody.concat(validDraft.c_str() + 1));
+    previewServer.setRequestBody(draftBody);
+    checkPreview([&] {
+      previewServer.request("/api/v1/automation/preview", HTTP_POST);
+      return previewServer.code;
+    }, 400, true);
+    assert(previewServer.body == R"({"message":"Invalid preview draft"})");
+    draftBody = validDraft;
     checkUnavailablePreview(HTTP_POST, draftBody, R"({"message":"Automation preview unavailable"})");
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 0);
@@ -5059,6 +5088,10 @@ int main(int argc, char** argv) {
   assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"write-fails"})"));
   assert(founderOutputs::applied(1) == 0);
   testNvs::failKey = "";
+  const auto beforeInvalidTimedId = testNvs::data;
+  assert(!run(R"({"cmd":"run_device","id":"dev1\u0000other","runtime_ms":100,"event_id":"pulse-1"})"));
+  assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pulse-1\u0000other"})"));
+  assert(testNvs::data == beforeInvalidTimedId);
   assert(run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pulse-1"})"));
   assert(founderOutputs::applied(1) == 100 && gpio[5] == HIGH);
   assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":1000,"event_id":"extend"})"));

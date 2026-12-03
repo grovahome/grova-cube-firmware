@@ -186,7 +186,9 @@ canonical stored configuration remains bounded to 12 KiB.
 
 The backend first dry-validates the complete configuration using the production
 profile/voltage/assignment/plan/rule/protection parser, without NVS writes or output
-changes. It then durably pauses through the existing operation contract and saves
+changes. The backup format and hardware profile must match in full. Equipment
+identifiers and names containing embedded zero bytes are rejected during
+validation. It then durably pauses through the existing operation contract and saves
 the configuration. Imported start_plans or operation fields cannot release outputs.
 After success, and after reboot, operation stays paused until explicitly resumed.
 Configuration write failure retains the previous assignment and Pause; inability

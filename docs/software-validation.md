@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder equipment identity and draft validation
+
+Founder `.175` checks complete equipment identities in configuration
+and restore requests and validates the complete manual device and
+timed event IDs. The automation draft route uses the strict JSON reader.
+The host tests verify that malformed backup identities preserve active
+outputs, the revision and NVS, that duplicate draft fields return HTTP
+400 without side effects and that an invalid timed identifier leaves
+the valid event available.
+
+The full Founder controller host suite and PlatformIO build passed.
+Application image verification matched the embedded ELF SHA-256
+`5653805193885b04b18e5462821ef8f7dfe88917910ad87520d24563cef10a84`.
+These validation cases ran on the host.
+
 ## Founder MQTT settings text validation
 
 Founder `.174` validates the byte length and contents of the decoded

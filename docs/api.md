@@ -136,6 +136,9 @@ rule state and current cached readings. The first evaluation may report a
 pending delay. The UI identifies the waiting rule and its remaining delay at the time of evaluation. Select **Entwurf simulieren** in the last step of the device wizard to use it before saving. This request does not release Pause, store settings, or
 command outputs. Invalid or stale drafts return 400; oversized bodies
 return 413. The setup network is denied.
+The draft uses the same strict JSON object reader as control and
+portable profile previews. Equipment text fields used as names or
+identifiers reject embedded zero bytes.
 
 The optional `test_readings` array has one entry per selected device rule
 in priority order. A finite JSON number supplies a fresh simulated reading

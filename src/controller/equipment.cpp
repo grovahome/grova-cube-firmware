@@ -17,6 +17,7 @@
 #include "controller/json_response.h"
 #include "controller/outputs.h"
 #include "controller/schedule_policy.h"
+#include "controller/strict_json.h"
 #include "modules/fan.h"
 #include "modules/rest_mode.h"
 #include "modules/time_sync.h"
@@ -37,6 +38,10 @@ struct Device {
 };
 static Device devices[Count];
 static bool cleanText(const char*, size_t);
+static const char* completeText(JsonVariantConst value) {
+  const auto text = value.as<JsonString>();
+  return text && strlen(text.c_str()) == text.size() ? text.c_str() : nullptr;
+}
 struct FanPort {
   bool enabled = false;
   char name[40] = {};
@@ -53,15 +58,12 @@ static bool parseAutomation(JsonObjectConst row, founderAutomation::Config& next
                             bool analog, bool pulse, unsigned maximum, String& error,
                             bool allowClimateSignals = false) {
   if (!row["fan_role"].isNull()) {
-    if (!row["fan_role"].is<const char*>()) {
-      return false;
-    }
-    const char* value = row["fan_role"];
-    if (!strcmp(value, "circulation")) {
+    const auto value = row["fan_role"].as<JsonString>();
+    if (value == "circulation") {
       role = 0;
-    } else if (!strcmp(value, "intake")) {
+    } else if (value == "intake") {
       role = 1;
-    } else if (!strcmp(value, "exhaust")) {
+    } else if (value == "exhaust") {
       role = 2;
     } else {
       error = "Invalid fan function";
@@ -90,12 +92,12 @@ static bool parseMode(JsonVariantConst value, bool& automatic, String& error) {
   if (value.isNull()) {
     return true;
   }
-  if (!value.is<const char*>() ||
-      (strcmp(value, "manual") && strcmp(value, "scheduled") && strcmp(value, "automatic"))) {
+  const auto mode = value.as<JsonString>();
+  if (mode != "manual" && mode != "scheduled" && mode != "automatic") {
     error = "Expected manual or automatic fan mode";
     return false;
   }
-  automatic = !strcmp(value, "automatic");
+  automatic = mode == "automatic";
   return true;
 }
 static bool clockLossCandidate(const founderAutomation::Config& config, bool timed) {
@@ -152,13 +154,13 @@ static bool parseFans(JsonObjectConst root, FanPort (&next)[2], String& error) {
   }
   for (unsigned i = 0; i < 2; ++i) {
     auto row = root["fan_ports"][i];
-    if (!row["enabled"].is<bool>() || !row["name"].is<const char*>() ||
-        !cleanText(row["name"], 39)) {
+    const char* name = completeText(row["name"]);
+    if (!row["enabled"].is<bool>() || !cleanText(name, 39)) {
       error = "Invalid fan port configuration";
       return false;
     }
     next[i].enabled = row["enabled"];
-    strcpy(next[i].name, row["name"]);
+    strcpy(next[i].name, name);
     next[i].automatic = false;
     next[i].automation = founderAutomation::Config{};
     next[i].role = 0;
@@ -439,15 +441,18 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
   bool used[5] = {};
   bool slots[Count] = {};
   for (JsonObjectConst row : root["equipment"].as<JsonArrayConst>()) {
-    if (!row["id"].is<const char*>() || !row["profile"].is<const char*>() ||
-        !row["name"].is<const char*>() || !row["output"].is<const char*>()) {
+    const char* id = completeText(row["id"]);
+    const char* type = completeText(row["profile"]);
+    const char* name = completeText(row["name"]);
+    const char* output = completeText(row["output"]);
+    if (!id || !type || !name || !output) {
       error = "Missing device identity, profile, name or output";
       return false;
     }
-    int i = slot(row["id"]);
-    const Profile* p = profile(row["profile"]);
-    int out = channelIndex(row["output"]);
-    if (i < 0 || slots[i] || !p || out < 0 || used[out] || !cleanText(row["name"], 39)) {
+    const int i = slot(id);
+    const Profile* p = profile(type);
+    const int out = channelIndex(output);
+    if (i < 0 || slots[i] || !p || out < 0 || used[out] || !cleanText(name, 39)) {
       error = "Unknown profile/channel, duplicate assignment or invalid name";
       return false;
     }
@@ -458,7 +463,7 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
     Device& device = next[i];
     device.profile = p;
     device.output = out;
-    strcpy(device.name, row["name"]);
+    strcpy(device.name, name);
     if (!p->analog) {
       if (!row["voltage"].is<unsigned>() ||
           row["voltage"].as<unsigned>() != channels()[out].voltage) {
@@ -510,12 +515,13 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
     used[out] = true;
     slots[i] = true;
     if (!row["power_output"].isNull()) {
-      if (!p->optionalPower || !row["power_output"].is<const char*>() ||
+      const char* powerOutput = completeText(row["power_output"]);
+      if (!p->optionalPower || !powerOutput ||
           !row["power_voltage"].is<unsigned>()) {
         error = "This profile does not support a switched power companion";
         return false;
       }
-      int power = channelIndex(row["power_output"]);
+      const int power = channelIndex(powerOutput);
       if (power < 0 || used[power] || channels()[power].analog ||
           row["power_voltage"].as<unsigned>() != channels()[power].voltage) {
         error = "Invalid or occupied power output / wrong supply voltage";
@@ -814,10 +820,10 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
   const auto b = request["backup"];
   const auto c = b["configuration"];
   if (!request["expected_revision"].is<uint32_t>() || !b.is<JsonObjectConst>() ||
-      !b["format"].is<const char*>() || strcmp(b["format"], "grova-core-equipment") ||
+      b["format"].as<JsonString>() != "grova-core-equipment" ||
       !b["version"].is<unsigned>() || b["version"].as<unsigned>() != 1 ||
-      !b["hardware_profile"].is<const char*>() ||
-      strcmp(b["hardware_profile"], GROVA_BOARD_PROFILE_ID) || !c.is<JsonObjectConst>() ||
+      b["hardware_profile"].as<JsonString>() != GROVA_BOARD_PROFILE_ID ||
+      !c.is<JsonObjectConst>() ||
       !supportedConfigurationSchema(c["schema"]) ||
       !c["fan_ports"].is<JsonArrayConst>()) {
     message = "Invalid backup format, version or hardware profile";
@@ -1147,7 +1153,7 @@ int previewAutomationDraft(const String& body, String& output) {
   if (body.length() > founderAutomation::ConfigMaxBytes) {
     message = "Draft exceeds size limit";
     code = 413;
-  } else if (deserializeJson(request, body) || !request["slot"].is<unsigned>() ||
+  } else if (!founderJson::readStrictObject(body, request) || !request["slot"].is<unsigned>() ||
              request["slot"].as<unsigned>() >= LocalDeviceCount ||
              !request["configuration"]["expected_revision"].is<uint32_t>() ||
              (!request["test_readings"].isNull() && !request["test_readings"].is<JsonArrayConst>()) ||
@@ -1174,11 +1180,12 @@ int previewAutomationDraft(const String& body, String& output) {
 }
 
 bool operate(JsonObjectConst request, String& message) {
-  if (!request["id"].is<const char*>()) {
+  const char* id = completeText(request["id"]);
+  if (!id) {
     message = "Missing device id";
     return false;
   }
-  int i = slot(request["id"]);
+  const int i = slot(id);
   if (i < 0 || !devices[i].profile) {
     message = "Device is not configured";
     return false;
@@ -1200,8 +1207,8 @@ bool operate(JsonObjectConst request, String& message) {
     return false;
   }
   if (!strcmp(cmd, "run_device")) {
-    if (!d.profile->timed || !request["runtime_ms"].is<unsigned>() ||
-        !request["event_id"].is<const char*>()) {
+    const char* event = completeText(request["event_id"]);
+    if (!d.profile->timed || !request["runtime_ms"].is<unsigned>() || !event) {
       message = "Timed device requires runtime_ms and a unique event_id";
       return false;
     }
@@ -1212,7 +1219,7 @@ bool operate(JsonObjectConst request, String& message) {
       return false;
     }
     // Reserve durably BEFORE energizing. A later failed start consumes the event.
-    if (!reserve(i, request["event_id"])) {
+    if (!reserve(i, event)) {
       message = "Event already reserved or storage write failed";
       return false;
     }
