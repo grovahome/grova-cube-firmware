@@ -1,5 +1,26 @@
 # Software validation
 
+## Founder MQTT retry after a slow failure
+
+On `founder-dev.20261203.157`, a failed MQTT connection starts the
+30-second retry interval when the attempt returns. In the pinned
+Arduino ESP32 core, hostname lookup is synchronous and can wait for
+resolver coordination and then for a DNS result before TCP connection.
+The TCP and MQTT timeouts apply at their respective stages. The retry
+delay leaves time for other loop work between failures.
+
+The MQTT host fixture simulates a failed 31-second attempt crossing
+the 32-bit millisecond wrap. It verifies the measured duration, no
+immediate retry, no retry at 29,999 ms and successful reconnect at
+30,000 ms. Physical loop latency during hostname lookup and broker
+stalls remains open on a qualified bench.
+
+The complete Founder controller host suite and the `grova_founder_s3`
+build passed. The standalone application passed image verification
+and its embedded ELF SHA-256 matched the built ELF
+`aafa427357a8ee392a25b8d13cb45724517172b100b975ef53d35b4f5b3e0a04`.
+Both boards continued running `.156`.
+
 ## Founder offline inventory and status coverage
 
 The paused bench report accepts independent equipment, automatic rule

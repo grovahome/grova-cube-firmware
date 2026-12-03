@@ -142,7 +142,7 @@ int main(int argc, char** argv) {
   assert(status()["last_connect_ms"] == 125 && status()["max_connect_ms"] == 125);
   assert(status()["last_service_us"] == 0 && status()["max_service_us"] == 52);
 
-  uptime = 120000;
+  uptime = 120125;
   testMqtt::connectSucceeds = true;
   testMqtt::onConnect = [] { uptime += 25; };
   testMqtt::onService = [] { simulatedTimerOffsetUs += 75; };
@@ -169,22 +169,22 @@ int main(int argc, char** argv) {
   testMqtt::onConnect = nullptr;
   testMqtt::onService = [] { assert(false); };
   testMqtt::subscribeSucceeds = false;
-  uptime = 150000;
+  uptime = 150125;
   founderNetwork::loop();
   assert(!founderNetwork::connected() && testMqtt::transportStops == 1);
   assert(status()["session_setup_failures"] == 1 && packets.size() == beforeSetupFailures);
   testMqtt::subscribeSucceeds = true;
   testMqtt::publishSucceeds = false;
-  uptime = 179999;
+  uptime = 180124;
   founderNetwork::loop();
   assert(testMqtt::transportStops == 1 && packets.size() == beforeSetupFailures);
-  uptime = 180000;
+  uptime = 180125;
   founderNetwork::loop();
   assert(!founderNetwork::connected() && testMqtt::transportStops == 2);
   assert(status()["session_setup_failures"] == 2 && packets.size() == beforeSetupFailures);
   testMqtt::publishSucceeds = true;
   testMqtt::onService = nullptr;
-  uptime = 210000;
+  uptime = 210125;
   founderNetwork::loop();
   assert(founderNetwork::connected() && testMqtt::transportStops == 2);
   assert(status()["session_setup_failures"] == 2 && packets.size() == beforeSetupFailures + 3);
@@ -239,7 +239,7 @@ int main(int argc, char** argv) {
   testMqtt::publishSucceeds = true;
   const auto statusPacketLimit = testMqtt::bufferBytes - MQTT_MAX_HEADER_SIZE - 2 - packets[1].topic.size();
   statusBody.resize(statusPacketLimit, ' ');
-  uptime = 240000;
+  uptime = 240125;
   const auto beforeBoundary = packets.size();
   simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
   statusBuildDelayUs = 80;
@@ -291,6 +291,25 @@ int main(int argc, char** argv) {
   founderNetwork::loop();
   assert(founderNetwork::connected() && packets.size() == afterBoundary + 4);
   assert(packets[packets.size() - 2].topic == packets[1].topic);
+
+  // A failed hostname lookup can outlast the retry interval and wrap millis().
+  uptime = UINT32_MAX - 1000;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  testMqtt::connectSucceeds = false;
+  testMqtt::onConnect = [] { uptime += 31000; };
+  founderNetwork::loop();
+  const uint32_t failedAt = uptime;
+  assert(!founderNetwork::connected() && status()["last_connect_ms"] == 31000);
+  founderNetwork::loop();
+  assert(uptime == failedAt);
+  uptime = failedAt + 29999;
+  founderNetwork::loop();
+  assert(uptime == failedAt + 29999);
+  testMqtt::connectSucceeds = true;
+  testMqtt::onConnect = nullptr;
+  ++uptime;
+  founderNetwork::loop();
+  assert(founderNetwork::connected() && status()["max_connect_ms"] == 31000);
   std::cout << "Founder MQTT status packet boundary, independent snapshot, failures and retry passed\n";
   std::cout << "Founder MQTT status timing passed: build, publish, wrap and oversize skip\n";
   std::cout << "Founder MQTT acknowledgments retain outcome and count construction and transport failures\n";

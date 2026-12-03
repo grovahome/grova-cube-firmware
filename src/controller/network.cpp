@@ -26,6 +26,7 @@ static PubSubClient mqtt(transport);
 static constexpr uint16_t FullPacketBufferBytes = 32768;
 static constexpr unsigned MaxCommandPayloadBytes = 4096;
 static constexpr unsigned MaxCommandAckBytes = 2048;
+static constexpr uint32_t RetryIntervalMs = 30000;
 static String base;
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
 static bool connectAttempted = false;
@@ -165,7 +166,7 @@ bool configure(JsonObjectConst j) {
   if (!*config.host && mqtt.getBufferSize() != MQTT_MAX_PACKET_SIZE) {
     mqtt.setBufferSize(MQTT_MAX_PACKET_SIZE);
   }
-  lastAttempt = millis() - 30000;
+  lastAttempt = millis() - RetryIntervalMs;
   return true;
 }
 void loop() {
@@ -176,7 +177,7 @@ void loop() {
     return;
   }
   if (!mqtt.connected()) {
-    if (!*config.host || millis() - lastAttempt < 30000) {
+    if (!*config.host || uint32_t(millis()) - lastAttempt < RetryIntervalMs) {
       return;
     }
     lastAttempt = millis();
@@ -187,9 +188,14 @@ void loop() {
     const bool connected = mqtt.connect(founderApp::deviceId(), config.user, config.password,
                                         (base + "/availability").c_str(), 1, true, "offline");
     connectAttempted = true;
-    lastConnectMs = uint32_t(millis()) - connectStarted;
+    const uint32_t connectFinished = millis();
+    lastConnectMs = connectFinished - connectStarted;
     if (lastConnectMs > maxConnectMs) maxConnectMs = lastConnectMs;
-    if (!connected) return;
+    if (!connected) {
+      // A blocking hostname lookup can take longer than the retry interval.
+      lastAttempt = connectFinished;
+      return;
+    }
     if (!mqtt.subscribe((base + "/command").c_str(), 0) ||
         !mqtt.publish((base + "/availability").c_str(), "online", true)) {
       ++sessionSetupFailures;

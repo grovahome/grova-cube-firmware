@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Wait a full retry interval after a failed Founder MQTT connection attempt.
 - Verify equipment, rules and valid sensor counts in Founder bench reports. Check status coverage at both ends of a completed recording.
 - Keep the Founder read-only workload rotation on the status sampling cadence.
 
