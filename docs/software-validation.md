@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder MQTT connection-phase diagnostics
+
+Founder `.172` displays DNS, TCP dialing and broker handshake as
+distinct states in System. The diagnostics export and soak recorder
+retain the TCP timings and failure count and the worker stack margin.
+Older recordings and status responses remain readable. The diagnostics
+browser suite checks the phase transition and the typed export.
+
+The JavaScript syntax check, diagnostics browser suite, 49 recorder
+tests, five route checks and Founder build passed. Standalone image
+verification matched the embedded ELF SHA-256
+`f453db4f73fd27f920bb7ebb6143a62d5197c662a5007096152e5f029f22cacd`.
+
 ## Founder MQTT handshake worker
 
 Founder `.171` runs the MQTT handshake after TCP in the connection

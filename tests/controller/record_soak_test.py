@@ -924,6 +924,36 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["mqtt_broker_lookup_counts"]["delta"], {"broker_lookup_failures": 1})
         self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 150)
 
+    def test_tracks_tcp_worker_timing_stack_and_pending_phases(self):
+        statuses = [
+            {**PAUSED_STATUS, "uptime_s": 100},
+            {**PAUSED_STATUS, "uptime_s": 101,
+             "mqtt": {"tcp_connect_pending": True, "tcp_connect_failures": 0}},
+            {**PAUSED_STATUS, "uptime_s": 102,
+             "mqtt": {"broker_handshake_pending": True, "tcp_connect_failures": 1,
+                      "last_tcp_connect_ms": 10, "max_tcp_connect_ms": 150,
+                      "minimum_free_mqtt_connect_stack": 1800}},
+            {**PAUSED_STATUS, "uptime_s": 103,
+             "mqtt": {"tcp_connect_pending": 1, "broker_handshake_pending": False,
+                      "max_tcp_connect_ms": -1, "tcp_connect_failures": 2,
+                      "minimum_free_mqtt_connect_stack": 1300, "max_connect_ms": 200}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mqtt-tcp.jsonl"
+            result, _, rows = self.record_statuses(path, statuses)
+            self.assertEqual(result, 0)
+            samples = [row["mqtt_tcp_connect"] for row in rows if row["type"] == "sample"]
+            self.assertIsNone(samples[0])
+            self.assertEqual(samples[-1], {"broker_handshake_pending": False, "tcp_connect_failures": 2,
+                                           "minimum_free_mqtt_connect_stack": 1300})
+            summary = record_soak.summarize(path)
+        self.assertEqual(summary["mqtt_tcp_pending_samples"], 1)
+        self.assertEqual(summary["mqtt_handshake_pending_samples"], 1)
+        self.assertEqual(summary["mqtt_tcp_connect_peak_since_boot_ms"], 150)
+        self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 200)
+        self.assertEqual(summary["minimum_free_mqtt_connect_stack_bytes"], 1300)
+        self.assertEqual(summary["mqtt_tcp_connect_counts"]["delta"], {"tcp_connect_failures": 2})
+
     def test_records_mqtt_telemetry_timing_and_failure_deltas(self):
         skipped = {"last_build_us": 40, "max_build_us": 40, "last_bytes": 35000, "max_bytes": 35000}
         sent = {**skipped, "last_build_us": 9, "last_bytes": 400, "last_send_us": 13, "max_send_us": 13}

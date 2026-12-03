@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show and record the Founder MQTT TCP and broker handshake phases, TCP failures and the connection worker stack margin.
 - Complete the Founder MQTT broker handshake in the connection worker and report its stack margin.
 - Move Founder MQTT TCP dialing off the control loop and report it separately from the broker handshake.
 - Keep Founder operational data routes on the normal LAN and limit the setup interface to provisioning.

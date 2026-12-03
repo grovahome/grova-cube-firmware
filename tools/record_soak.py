@@ -42,6 +42,9 @@ MQTT_TELEMETRY_REQUIRED_FIELDS = ("last_build_us", "max_build_us", "last_bytes",
 MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_skips",
                                "telemetry_publish_failures")
 MQTT_LOOKUP_FIELDS = ("last_broker_lookup_ms", "max_broker_lookup_ms", "broker_lookup_failures")
+MQTT_TCP_FIELDS = ("last_tcp_connect_ms", "max_tcp_connect_ms", "tcp_connect_failures",
+                   "minimum_free_mqtt_connect_stack")
+MQTT_TCP_FLAGS = ("tcp_connect_pending", "broker_handshake_pending")
 MQTT_SERVICE_COUNT_FIELDS = ("receive_budget_disconnects",)
 MQTT_TRANSPORT_COUNT_FIELDS = ("transport_write_failures",)
 CUTOFF_TIMING_FIELDS = ("deadline_count", "last_lag_us", "max_lag_us")
@@ -286,7 +289,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     identity_matches = Counter()
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
     mqtt_lookup_peak = None
+    mqtt_tcp_peak = mqtt_connect_stack_min = None
     mqtt_lookup_pending_samples = 0
+    mqtt_connect_pending_samples = Counter()
     loop_timing_samples = 0
     stage_peaks = {}
     status_peaks = {}
@@ -296,6 +301,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_publish_peaks = {}
     mqtt_publish_counts = CountWindow(MQTT_TELEMETRY_COUNT_FIELDS)
     mqtt_lookup_counts = CountWindow(("broker_lookup_failures",))
+    mqtt_tcp_counts = CountWindow(("tcp_connect_failures",))
     mqtt_service_counts = CountWindow(MQTT_SERVICE_COUNT_FIELDS)
     mqtt_transport_counts = CountWindow(MQTT_TRANSPORT_COUNT_FIELDS)
     cutoff_counts = CountWindow(("deadline_count",))
@@ -365,6 +371,19 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         mqtt_lookup_counts.record(lookup_values)
         if isinstance(mqtt_lookup, dict) and mqtt_lookup.get("broker_lookup_pending") is True:
             mqtt_lookup_pending_samples += 1
+        mqtt_tcp = row.get("mqtt_tcp_connect")
+        tcp_values = uint32_fields(mqtt_tcp, MQTT_TCP_FIELDS)
+        tcp_max = tcp_values.get("max_tcp_connect_ms")
+        if tcp_max is not None:
+            mqtt_tcp_peak = tcp_max if mqtt_tcp_peak is None else max(mqtt_tcp_peak, tcp_max)
+        connect_stack = tcp_values.get("minimum_free_mqtt_connect_stack")
+        if connect_stack is not None:
+            mqtt_connect_stack_min = connect_stack if mqtt_connect_stack_min is None else min(
+                mqtt_connect_stack_min, connect_stack)
+        mqtt_tcp_counts.record(tcp_values)
+        if isinstance(mqtt_tcp, dict):
+            for flag in MQTT_TCP_FLAGS:
+                mqtt_connect_pending_samples[flag] += mqtt_tcp.get(flag) is True
         mqtt_service = row.get("mqtt_max_service_us")
         if type(mqtt_service) is int and mqtt_service >= 0:
             mqtt_service_peak = mqtt_service if mqtt_service_peak is None else max(mqtt_service_peak, mqtt_service)
@@ -477,6 +496,11 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "mqtt_broker_lookup_peak_since_boot_ms": mqtt_lookup_peak,
         "mqtt_broker_lookup_pending_samples": mqtt_lookup_pending_samples,
         "mqtt_broker_lookup_counts": mqtt_lookup_counts.summarize(),
+        "mqtt_tcp_connect_peak_since_boot_ms": mqtt_tcp_peak,
+        "minimum_free_mqtt_connect_stack_bytes": mqtt_connect_stack_min,
+        "mqtt_tcp_pending_samples": mqtt_connect_pending_samples["tcp_connect_pending"],
+        "mqtt_handshake_pending_samples": mqtt_connect_pending_samples["broker_handshake_pending"],
+        "mqtt_tcp_connect_counts": mqtt_tcp_counts.summarize(),
         "mqtt_service_peak_since_boot_us": mqtt_service_peak,
         "mqtt_service_counts": mqtt_service_counts.summarize(),
         "mqtt_transport_counts": mqtt_transport_counts.summarize(),
@@ -941,6 +965,10 @@ def main():
                 broker_lookup = uint32_fields(mqtt_status, MQTT_LOOKUP_FIELDS)
                 if type(mqtt_status.get("broker_lookup_pending")) is bool:
                     broker_lookup["broker_lookup_pending"] = mqtt_status["broker_lookup_pending"]
+                tcp_connect = uint32_fields(mqtt_status, MQTT_TCP_FIELDS)
+                for flag in MQTT_TCP_FLAGS:
+                    if type(mqtt_status.get(flag)) is bool:
+                        tcp_connect[flag] = mqtt_status[flag]
                 record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime, read_ms=status_read_ms,
                        bytes=status_bytes,
                        cube_id=identity,
@@ -961,6 +989,7 @@ def main():
                        mqtt_last_connect_ms=mqtt_status.get("last_connect_ms"),
                        mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),
                        mqtt_broker_lookup=broker_lookup or None,
+                       mqtt_tcp_connect=tcp_connect or None,
                        mqtt_last_service_us=mqtt_status.get("last_service_us"),
                        mqtt_max_service_us=mqtt_status.get("max_service_us"),
                        mqtt_service_counts=uint32_fields(mqtt_status, MQTT_SERVICE_COUNT_FIELDS) or None,

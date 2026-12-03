@@ -1080,16 +1080,27 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  const mqttTransport=mqttTransportDiagnostics(d.mqtt);
  const mqttStatus=d.mqtt?.settings_ok===false?'Konfiguration nicht verfügbar':
   d.mqtt_connected?'Verbunden':d.mqtt?.configured===false?'Deaktiviert':
-  mqttTransport?.broker_lookup_pending?'Broker-Adresse wird ermittelt':'Getrennt';
+  mqttTransport?.broker_lookup_pending?'Broker-Adresse wird ermittelt':
+  mqttTransport?.tcp_connect_pending?'TCP-Verbindung wird aufgebaut':
+  mqttTransport?.broker_handshake_pending?'Warte auf Broker-Antwort':'Getrennt';
  row(el('system'),'MQTT',mqttStatus);
  const mqttTiming=mqttConnectTiming(d.mqtt);
  if(mqttTiming){
-  row(el('system'),'MQTT-Verbindungsversuch (zuletzt / Maximum)',
+  const label=mqttTransport?.max_tcp_connect_ms===undefined?'MQTT-Verbindungsversuch':'MQTT-Broker-Antwort';
+  row(el('system'),label+' (zuletzt / Maximum)',
    measure(mqttTiming.last_connect_ms,'ms')+' / '+measure(mqttTiming.max_connect_ms,'ms'));
  }
  if(mqttTransport?.max_broker_lookup_ms!==undefined){
   row(el('system'),'MQTT-Adressauflösung (zuletzt / Maximum)',
    measure(mqttTransport.last_broker_lookup_ms,'ms')+' / '+measure(mqttTransport.max_broker_lookup_ms,'ms'));
+ }
+ if(mqttTransport?.max_tcp_connect_ms!==undefined){
+  row(el('system'),'MQTT-TCP-Aufbau (zuletzt / Maximum)',
+   measure(mqttTransport.last_tcp_connect_ms,'ms')+' / '+measure(mqttTransport.max_tcp_connect_ms,'ms'));
+ }
+ if(mqttTransport?.tcp_connect_failures>0)row(el('system'),'MQTT-TCP-Fehler',mqttTransport.tcp_connect_failures);
+ if(mqttTransport?.minimum_free_mqtt_connect_stack!==undefined){
+  row(el('system'),'Kleinster freier Stack beim MQTT-Aufbau',measure(mqttTransport.minimum_free_mqtt_connect_stack,'B'));
  }
  const transportFailures=mqttTransportFailureKeys.map(key=>mqttTransport?.[key]);
  if(transportFailures.some(value=>value>0)){
@@ -2330,13 +2341,20 @@ function timedCutoffDiagnostics(cutoff){
 }
 function mqttTransportDiagnostics(mqtt){
  const values={};
- if(typeof mqtt?.broker_lookup_pending==='boolean')values.broker_lookup_pending=mqtt.broker_lookup_pending;
- const last=mqtt?.last_broker_lookup_ms,max=mqtt?.max_broker_lookup_ms;
- if(isUint32(last)&&isUint32(max)&&max>=last){
-  values.last_broker_lookup_ms=last;
-  values.max_broker_lookup_ms=max;
+ for(const key of ['broker_lookup_pending','tcp_connect_pending','broker_handshake_pending']){
+  if(typeof mqtt?.[key]==='boolean')values[key]=mqtt[key];
  }
- for(const key of mqttTransportFailureKeys)if(isUint32(mqtt?.[key]))values[key]=mqtt[key];
+ for(const phase of ['broker_lookup','tcp_connect']){
+  const lastKey='last_'+phase+'_ms',maxKey='max_'+phase+'_ms';
+  const last=mqtt?.[lastKey],max=mqtt?.[maxKey];
+  if(isUint32(last)&&isUint32(max)&&max>=last){
+   values[lastKey]=last;
+   values[maxKey]=max;
+  }
+ }
+ for(const key of [...mqttTransportFailureKeys,'tcp_connect_failures','minimum_free_mqtt_connect_stack']){
+  if(isUint32(mqtt?.[key]))values[key]=mqtt[key];
+ }
  return Object.keys(values).length?values:null;
 }
 function mqttTelemetryDiagnostics(mqtt){

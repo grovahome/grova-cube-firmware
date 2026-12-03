@@ -809,6 +809,10 @@ Since `.171`, `mqtt.broker_handshake_pending` reports an MQTT
 handshake in progress after TCP. `mqtt.minimum_free_mqtt_connect_stack`
 reports the lowest free stack in bytes observed across completed
 connection workers.
+In `.172` and later, System shows these phases and metrics. The
+diagnostics download includes the typed fields in `mqtt_transport`.
+The offline report provides the TCP peak, failure count delta, pending
+sample counts for both phases and the smallest observed worker stack.
 After the first call to service a connected session, `mqtt.last_service_us`
 and `mqtt.max_service_us` report elapsed microseconds inside the MQTT
 library's loop, including synchronous command callbacks. The maximum covers
