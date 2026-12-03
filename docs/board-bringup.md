@@ -161,6 +161,24 @@ and 24-hour requirements to the same recording failed at zero configured
 slots, zero automatic rules and 100.16 seconds. The reference thresholds
 and observed memory values apply to this empty configuration.
 
+### Board 1 routine hardware checks
+
+On 3 December 2026, board 1 (`grova-core-7C4FADB7F060`) accepted
+the verified application-only OTA upgrade from `.156` in `ota_1`
+to `founder-dev.20261203.162` in `ota_0`. The SDK reported `valid`
+and the application reported `accepted`. The ELF SHA-256 matched
+`51a154e8659d87203b522ad4a6c179ac4e5ffca2f15667e5be4d5294c0b7ce55`.
+Equipment revision 16 and the equipment digest matched before and
+after the update. The board reported Pause and zero duty on all
+seven outputs.
+
+The board served the updated web application and completed a
+50.14-second read-only smoke covering all nine selected routes,
+eleven status samples, six history requests and four snapshot
+downloads. Three sensors remained valid. No read errors or uptime
+discontinuities were observed. Board 2 stayed on its existing
+image and continued the sensor soak.
+
 ### Board 2 sensor soak
 
 The owner fitted sensors and set up board 2 at a fixed location on

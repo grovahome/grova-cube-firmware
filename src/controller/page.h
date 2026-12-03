@@ -1111,6 +1111,12 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(d.reset_reason)row(el('system'),'Letzte Neustartursache',resetLabels[d.reset_reason]||'Unbekannt');
  const resumeBlocker=scheduleResumeBlockerLabel(d);
  if(resumeBlocker)row(el('system'),'Automatischer Wiederanlauf wartet',resumeBlocker);
+ const timedCutoff=timedCutoffDiagnostics(d.timed_digital_cutoff);
+ if(timedCutoff){
+  row(el('system'),'Digitale Zeitabschaltungen',timedCutoff.deadline_count);
+  row(el('system'),'Firmware-Timerverzögerung (zuletzt / Maximum)',
+   measure(timedCutoff.last_lag_us,'µs')+' / '+measure(timedCutoff.max_lag_us,'µs'));
+ }
  const fingerprint=firmwareFingerprint(d);
  if(fingerprint)row(el('system'),'Firmware-Fingerabdruck (ELF SHA-256)',fingerprint);
  const counts=sensorCounts(d);
@@ -2317,6 +2323,11 @@ function mqttConnectTiming(mqtt){
 }
 const mqttTransportFailureKeys=['broker_lookup_failures','receive_budget_disconnects','transport_write_failures'];
 const isUint32=value=>Number.isInteger(value)&&value>=0&&value<=0xffffffff;
+function timedCutoffDiagnostics(cutoff){
+ const count=cutoff?.deadline_count,last=cutoff?.last_lag_us,max=cutoff?.max_lag_us;
+ if(!isUint32(count)||count===0||!isUint32(last)||!isUint32(max)||max<last)return null;
+ return {deadline_count:count,last_lag_us:last,max_lag_us:max};
+}
 function mqttTransportDiagnostics(mqtt){
  const values={};
  if(typeof mqtt?.broker_lookup_pending==='boolean')values.broker_lookup_pending=mqtt.broker_lookup_pending;
@@ -2414,6 +2425,8 @@ function downloadDiagnostics(){
  const mqttTransport=mqttTransportDiagnostics(state.mqtt);
  if(mqttTransport)snapshot.mqtt_transport=mqttTransport;
  if(scheduleResumeBlockerLabel(state))snapshot.schedule_resume_blocker=state.schedule_resume_blocker;
+ const timedCutoff=timedCutoffDiagnostics(state.timed_digital_cutoff);
+ if(timedCutoff)snapshot.timed_digital_cutoff=timedCutoff;
  if(counter(state.loop_timing?.last_us)&&counter(state.loop_timing?.max_us)&&
     state.loop_timing.max_us>=state.loop_timing.last_us){
   snapshot.loop_timing={last_us:state.loop_timing.last_us,max_us:state.loop_timing.max_us};

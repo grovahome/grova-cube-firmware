@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder digital cutoff diagnostics in System
+
+`founder-dev.20261203.163` displays the number of timed digital
+expirations and the latest and maximum firmware timer lag in System.
+The export retains the same three validated fields under
+`timed_digital_cutoff`. The browser fixture verifies that a zero
+delay is displayed, inconsistent timing is excluded and unexpected
+fields stay out of the download.
+
+The embedded JavaScript syntax check, the diagnostics browser suite
+and the Founder build passed. Standalone image verification matched
+the embedded ELF SHA-256
+`fa5ece025c98fec3e6d51a8d24afdf09d5ce0ea3ae2289cd5556dab10f783c7a`.
+The firmware timer measurements remain distinct from physical cutoff
+latency, which requires the supervised hardware trace.
+
 ## Founder pending resume diagnostics
 
 `founder-dev.20261203.162` reports the first unmet prerequisite
@@ -12,7 +28,9 @@ The controller host suite, embedded JavaScript syntax check and the
 mocked diagnostics browser suite passed. The Founder build and image
 verification passed with the embedded ELF SHA-256 matching
 `51a154e8659d87203b522ad4a6c179ac4e5ffca2f15667e5be4d5294c0b7ce55`.
-Both boards remained on `.156`.
+Board 1 subsequently accepted `.162` and completed the 50.14-second
+routine smoke check. Board 2 continued the sensor soak on `.156`.
+[Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
 ## Founder MQTT transport diagnostics in System
 

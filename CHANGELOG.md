@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Include digital timer cutoff counts and firmware lag in Founder System diagnostics.
 - Show which prerequisite holds a pending automatic restart in Founder System diagnostics.
 - Show Founder MQTT broker lookup timing and transport failure counts in System and the diagnostics download.
 - Verify every recorded Founder sample against the expected board, ELF, OTA slot and equipment revision in offline reports.
