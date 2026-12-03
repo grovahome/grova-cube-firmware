@@ -177,6 +177,9 @@ checks. No status or workload errors, reboots or new 503 responses
 were observed. The controller rejected a manual clock request with
 HTTP 400 while valid NTP time was available and remained paused.
 MQTT was disabled on this board during routine checks.
+After the history warmed up, the SHT4x temperature, humidity and
+air VPD series each had 11 consecutive valid readings over
+300.039 seconds, satisfying the sensor-card mini-history check.
 
 Board 1 subsequently accepted the application-only update from `.172`
 in `ota_1` to `.177` in `ota_0`. The SDK and application reported
