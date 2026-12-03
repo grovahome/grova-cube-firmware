@@ -338,13 +338,19 @@ int main(int argc, char** argv) {
   assert(founderNetwork::connected() && testMqtt::transportStops == 2);
   assert(status()["session_setup_failures"] == 2 && packets.size() == beforeSetupFailures + 3);
 
-  const auto deliver = [](std::string payload) {
-    char topic[] = "grova/v1/cubes/grova-core-test/command";
+  const auto deliver = [](const std::string& payload, int header = 0x30) {
     assert(testMqtt::onMessage);
-    testMqtt::onMessage(topic, reinterpret_cast<byte*>(payload.data()), payload.size());
+    testMqtt::incomingPayload = payload;
+    testMqtt::incomingHeader = header;
+    testMqtt::deliverPublish = true;
+    founderNetwork::loop();
   };
   const std::string command = R"({"cmd":"unknown","cmd_id":"fixture"})";
   const auto beforeCommands = packets.size();
+  deliver(command, 0x31);
+  deliver(command, -1);
+  assert(receivedCommands.empty() && packets.size() == beforeCommands);
+  assert(status()["command_frame_drops"] == 2);
   testString::appendLimit = command.size() - 1;
   deliver(command);
   testString::appendLimit = testString::NoLimit;
@@ -355,6 +361,7 @@ int main(int argc, char** argv) {
   assert(receivedCommands.empty() && packets.size() == beforeCommands);
   deliver(limit);
   assert(receivedCommands.size() == 1 && receivedCommands[0] == limit);
+  assert(status()["command_frame_drops"] == 2);
   assert(packets.size() == beforeCommands + 1 && !packets.back().retained);
   assert(packets.back().topic == "grova/v1/cubes/grova-core-test/ack");
   JsonDocument ack;

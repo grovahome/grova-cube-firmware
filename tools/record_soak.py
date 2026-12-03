@@ -17,6 +17,7 @@ from urllib.request import HTTPRedirectHandler, build_opener
 STATUS_PATH = "/api/v1/status"
 OTA_SLOTS = ("ota_0", "ota_1")
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
+BOOT_SESSION_HEX = re.compile(r"[0-9a-f]{16}")
 HISTORY_PATHS = {
     "live": "/api/v1/history",
     "daily": "/api/v1/history/daily",
@@ -424,6 +425,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "equipment_revision": first_sample.get("equipment_revision"),
         "expected_cube_id": start.get("expected_cube_id"),
         "expected_elf_sha256": start.get("expected_elf_sha256"),
+        "expected_boot_session_id": start.get("expected_boot_session_id"),
         "expected_slot": start.get("expected_slot"),
         "expected_equipment_revision": start.get("expected_equipment_revision"),
         "min_configured_equipment": start.get("min_configured_equipment"),
@@ -624,6 +626,7 @@ def main():
     parser.add_argument("--version", help="Expected installed firmware version")
     parser.add_argument("--cube-id", help="Require this controller ID per sample (recording or report)")
     parser.add_argument("--expect-elf-sha256", help="Require this ELF fingerprint per sample (recording or report)")
+    parser.add_argument("--expect-boot-session", help="Require this boot session ID per sample (recording or report)")
     parser.add_argument("--expect-slot", choices=OTA_SLOTS,
                         help="Require this running OTA slot per sample (recording or report)")
     parser.add_argument("--expect-equipment-revision", type=int,
@@ -670,6 +673,10 @@ def main():
         if not SHA256_HEX.fullmatch(args.expect_elf_sha256):
             parser.error("--expect-elf-sha256 must be 64 hexadecimal digits")
         args.expect_elf_sha256 = args.expect_elf_sha256.lower()
+    if args.expect_boot_session is not None:
+        args.expect_boot_session = args.expect_boot_session.lower()
+        if not BOOT_SESSION_HEX.fullmatch(args.expect_boot_session):
+            parser.error("--expect-boot-session must be 16 hexadecimal digits")
     if args.expect_equipment_revision is not None and not 0 <= args.expect_equipment_revision <= UINT32_MAX:
         parser.error("--expect-equipment-revision must be an unsigned 32-bit integer")
     required_sources = list(dict.fromkeys(args.require_sensor_source or ()))
@@ -715,6 +722,7 @@ def main():
         identity = {
             "cube_id": args.cube_id,
             "firmware_elf_sha256": args.expect_elf_sha256,
+            "boot_session_id": args.expect_boot_session,
             "running_slot": args.expect_slot,
             "equipment_revision": args.expect_equipment_revision,
         }
@@ -828,6 +836,7 @@ def main():
                min_valid_sensors=args.min_valid_sensors, min_automatic_rules=args.min_automatic_rules,
                required_sensor_sources=required_sources,
                expected_elf_sha256=args.expect_elf_sha256,
+               expected_boot_session_id=args.expect_boot_session,
                expected_slot=args.expect_slot, expected_equipment_revision=args.expect_equipment_revision)
         while True:
             status_started = time.monotonic()
@@ -870,9 +879,12 @@ def main():
                         return 2
                 boot_session_id = status.get("boot_session_id")
                 if "boot_session_id" in status and (not isinstance(boot_session_id, str) or
-                        len(boot_session_id) != 16 or
-                        any(char not in "0123456789abcdef" for char in boot_session_id)):
+                        not BOOT_SESSION_HEX.fullmatch(boot_session_id)):
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="invalid_boot_session")
+                    return 2
+                if args.expect_boot_session is not None and boot_session_id != args.expect_boot_session:
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="boot_session_mismatch",
+                           expected=args.expect_boot_session, observed=boot_session_id)
                     return 2
                 if expected_equipment_revision is None:
                     expected_equipment_revision = equipment_revision

@@ -1,5 +1,34 @@
 # Software validation
 
+## Founder retained MQTT frame rejection
+
+`founder-dev.20261203.167` checks the MQTT fixed header before
+dispatching a command. A retained PUBLISH or a packet lacking a
+verified PUBLISH header increments the drop count and produces
+no acknowledgment. Valid live frames still use the existing
+payload, expiry and duplicate checks. PubSubClient is fixed to
+2.8 for the packet-per-service and byte-reader behavior.
+
+The controller and legacy host suites passed. The MQTT fixture
+verifies that retained and unverified frames do not reach the
+command callback and that a subsequent live command is processed.
+All three PlatformIO targets compiled. Standalone Founder image
+verification matched the embedded ELF SHA-256
+`b7646baf96b423e82da2c4705df1d08d8500d70959be877b6b593818f445da56`.
+Physical broker reconnect checks remain open.
+
+## Founder pinned bench boot session
+
+`--expect-boot-session` accepts the qualified 16-digit boot ID
+for recording and reporting. Missing or different boot IDs fail
+verification. The report checks each status sample independently
+of the recorded run's start metadata.
+
+All 48 recorder tests and five HTTP route checks passed. At 30.5
+minutes of the active board 2 recording, all 62 samples matched
+`9eee1c5b831ae75f` and the nine-route cadence remained within its
+limit. The 24-hour criterion remained open.
+
 ## Founder RTC calendar boundary and timing
 
 `founder-dev.20261203.166` skips RTC writes beyond the RV-3032

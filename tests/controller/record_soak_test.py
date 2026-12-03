@@ -197,8 +197,9 @@ class RecordSoakTest(unittest.TestCase):
     def test_can_pin_qualified_elf_slot_and_equipment_revision(self):
         fingerprint = "ab" * 32
         status = {**PAUSED_STATUS, "uptime_s": 100, "firmware_elf_sha256": fingerprint,
-                  "firmware_ota": {"running_slot": "ota_0"}}
+                  "firmware_ota": {"running_slot": "ota_0"}, "boot_session_id": "ab" * 8}
         options = ("--expect-elf-sha256", fingerprint.upper(), "--expect-slot", "ota_0",
+                   "--expect-boot-session", status["boot_session_id"].upper(),
                    "--expect-equipment-revision", "0", "--snapshot-route", "events")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "qualified.jsonl"
@@ -210,11 +211,14 @@ class RecordSoakTest(unittest.TestCase):
             self.assertEqual(report["firmware_elf_sha256"], report["expected_elf_sha256"])
             self.assertEqual(report["running_slot"], report["expected_slot"])
             self.assertEqual(report["equipment_revision"], report["expected_equipment_revision"])
+            self.assertEqual(report["boot_session_id"], report["expected_boot_session_id"])
             for index, (change, reason) in enumerate((
                 ({"firmware_elf_sha256": ELF_SHA256}, "firmware_build_mismatch"),
                 ({"firmware_ota": {"running_slot": "ota_1"}}, "ota_slot_mismatch"),
                 ({"firmware_ota": None}, "ota_slot_mismatch"),
                 ({"equipment_revision": 1}, "equipment_revision_mismatch"),
+                ({"boot_session_id": "cd" * 8}, "boot_session_mismatch"),
+                ({"boot_session_id": "invalid"}, "invalid_boot_session"),
             )):
                 with self.subTest(change=change):
                     path = Path(directory) / f"unqualified-{index}.jsonl"
@@ -226,7 +230,7 @@ class RecordSoakTest(unittest.TestCase):
 
     def test_offline_identity_pins_require_matching_evidence_in_every_sample(self):
         identity = {"cube_id": "test-controller", "firmware_elf_sha256": "ab" * 32,
-                    "running_slot": "ota_0", "equipment_revision": 0}
+                    "running_slot": "ota_0", "equipment_revision": 0, "boot_session_id": "ab" * 8}
         start = {"type": "start", "firmware": "test-build", "duration_s": 5, "interval_s": 5}
         first = {"type": "sample", "healthy": True, "elapsed_s": 0, **identity}
         end = {"type": "finished", "elapsed_s": 5}
@@ -234,6 +238,7 @@ class RecordSoakTest(unittest.TestCase):
             path = Path(directory) / "offline-board.jsonl"
             args = ["record_soak.py", "--report", str(path), "--cube-id", identity["cube_id"],
                     "--expect-elf-sha256", identity["firmware_elf_sha256"].upper(),
+                    "--expect-boot-session", identity["boot_session_id"].upper(),
                     "--expect-slot", "ota_0", "--expect-equipment-revision", "0"]
             for field, value, count in (
                 ("equipment_revision", 0, 2),
@@ -241,6 +246,8 @@ class RecordSoakTest(unittest.TestCase):
                 ("equipment_revision", 1, 1),
                 ("cube_id", "other-controller", 1),
                 ("firmware_elf_sha256", "cd" * 32, 1),
+                ("boot_session_id", "cd" * 8, 1),
+                ("boot_session_id", None, 1),
                 ("running_slot", "ota_1", 1),
                 ("running_slot", None, 1),
             ):

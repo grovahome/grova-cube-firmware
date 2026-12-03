@@ -216,6 +216,7 @@ qualification.
 ```powershell
 python tools/record_soak.py --report .cache/soak/board2-founder-156-20261203T092511Z.jsonl `
   --cube-id grova-core-7C4FADB7F400 --expect-slot ota_0 --expect-equipment-revision 0 `
+  --expect-boot-session 9eee1c5b831ae75f `
   --expect-elf-sha256 5a138e221e9e9b2586de6fad9f703c4f189c4f121288845044057499ab7244ed `
   --require-sensor-source SCD41@ch2/0x62 --require-sensor-source SHT4x@ch3/0x44 `
   --min-valid-sensors 2 --min-recorded-duration-s 86400 --max-sample-gap-s 45 `

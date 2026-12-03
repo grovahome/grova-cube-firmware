@@ -820,6 +820,9 @@ the normal interval. This leaves the broker's offline Will armed.
 built or written. If the detailed command response is unavailable, an
 acknowledgment can still carry the accepted or rejected result and its
 command ID. A short transport write closes the session.
+`mqtt.command_frame_drops` counts Founder command frames dropped
+before payload validation when a PUBLISH is marked retained or its
+header cannot be verified. Such frames generate no acknowledgment.
 
 `mqtt.telemetry_build_failures`, `mqtt.telemetry_oversize_skips` and
 `mqtt.telemetry_publish_failures` count skipped or unsuccessful publishes

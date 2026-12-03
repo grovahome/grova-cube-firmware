@@ -32,6 +32,9 @@ inline void (*onConnect)() = nullptr;
 inline void (*onService)() = nullptr;
 inline void (*onPublish)(const char*) = nullptr;
 inline void (*onMessage)(char*, byte*, unsigned) = nullptr;
+inline int incomingHeader = -1;
+inline std::string incomingPayload;
+inline bool deliverPublish = false;
 inline uint32_t transportTimeoutSeconds = 0;
 inline uint16_t protocolTimeoutSeconds = 0;
 inline uint16_t bufferBytes = MQTT_MAX_PACKET_SIZE;
@@ -42,6 +45,7 @@ class WiFiClient {
  public:
   virtual ~WiFiClient() = default;
   virtual int available() { return testMqtt::connected ? 1 : 0; }
+  virtual int read() { return testMqtt::incomingHeader; }
   virtual int fd() const { return testMqtt::connected ? 1 : -1; }
   virtual size_t write(uint8_t) { return 0; }
   virtual size_t write(const uint8_t*, size_t) { return 0; }
@@ -79,7 +83,16 @@ class PubSubClient {
   }
   void disconnect() { testMqtt::connected = false; }
   bool subscribe(const char*, uint8_t) { return testMqtt::subscribeSucceeds; }
-  void loop() { if (testMqtt::onService) testMqtt::onService(); }
+  void loop() {
+    if (testMqtt::onService) testMqtt::onService();
+    if (testMqtt::deliverPublish) {
+      testMqtt::deliverPublish = false;
+      testMqtt::transport->read();
+      char topic[] = "grova/v1/cubes/grova-core-test/command";
+      auto& payload = testMqtt::incomingPayload;
+      testMqtt::onMessage(topic, reinterpret_cast<byte*>(payload.data()), payload.size());
+    }
+  }
   bool publish(const char* topic, const char* payload, bool retained) {
     if (testMqtt::onPublish) testMqtt::onPublish(topic);
     if (!testMqtt::publishSucceeds ||

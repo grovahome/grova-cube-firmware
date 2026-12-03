@@ -37,6 +37,8 @@ class BrokerTransport : public WiFiClient {
     serviceStarted = millis();
     servicing = true;
     timedOut = false;
+    headerRead = false;
+    packetHeader = -1;
   }
 
   bool finishService() {
@@ -53,6 +55,24 @@ class BrokerTransport : public WiFiClient {
       return 0;
     }
     return WiFiClient::available();
+  }
+
+  int read() override {
+    const int byte = WiFiClient::read();
+    // PubSubClient 2.8 reads at most one packet per service pass and
+    // reads its fixed header via the byte-at-a-time Client interface.
+    if (servicing && !headerRead) {
+      headerRead = true;
+      packetHeader = byte;
+    }
+    return byte;
+  }
+
+  bool takeLivePublishHeader() {
+    constexpr int PacketTypeMask = 0xf0, PublishType = 0x30, RetainFlag = 0x01;
+    const int header = packetHeader;
+    packetHeader = -1;
+    return servicing && header >= 0 && (header & (PacketTypeMask | RetainFlag)) == PublishType;
   }
 
   size_t write(uint8_t byte) override {
@@ -90,6 +110,8 @@ class BrokerTransport : public WiFiClient {
   uint32_t shortWrites = 0;
   bool servicing = false;
   bool timedOut = false;
+  bool headerRead = false;
+  int packetHeader = -1;
 };
 static BrokerTransport transport;
 static PubSubClient mqtt(transport);
@@ -112,6 +134,7 @@ static bool connectAttempted = false;
 static uint32_t lastConnectMs = 0, maxConnectMs = 0;
 static uint32_t sessionSetupFailures = 0;
 static uint32_t commandAckFailures = 0;
+static uint32_t commandFrameDrops = 0;
 static uint32_t telemetryBuildFailures = 0, telemetryOversizeSkips = 0, telemetryPublishFailures = 0;
 static bool serviced = false;
 static uint32_t lastServiceUs = 0, maxServiceUs = 0;
@@ -227,6 +250,10 @@ void begin() {
   mqtt.setSocketTimeout(SocketTimeoutSeconds);
   transport.setTimeout(SocketTimeoutSeconds);
   mqtt.setCallback([](char*, byte* bytes, unsigned length) {
+    if (!transport.takeLivePublishHeader()) {
+      countFailure(commandFrameDrops);
+      return;
+    }
     if (length > MaxCommandPayloadBytes || (length && memchr(bytes, 0, length))) return;
     String body;
     if (length && !body.concat(reinterpret_cast<const char*>(bytes), length)) return;
@@ -349,6 +376,7 @@ void appendConfig(JsonObject j) {
   j["settings_ok"] = configurationOk;
   j["connected"] = connected();
   j["command_ack_failures"] = commandAckFailures;
+  j["command_frame_drops"] = commandFrameDrops;
   j["telemetry_build_failures"] = telemetryBuildFailures;
   j["telemetry_oversize_skips"] = telemetryOversizeSkips;
   j["telemetry_publish_failures"] = telemetryPublishFailures;

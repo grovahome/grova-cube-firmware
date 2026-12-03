@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Drop retained or unverified Founder MQTT command frames before parsing their payloads.
+- Pin the expected boot session in bench recording and offline reports.
 - Skip Founder hardware clock writes outside the RTC calendar range and report the last successful-read state separately.
 - Show how many samples the measurement card has collected toward its five-minute mini history.
 - Verify that each selected Founder bench workload route is read throughout a completed test.
