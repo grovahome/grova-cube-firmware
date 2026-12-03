@@ -117,6 +117,31 @@ static void testBrokerLookup(JsonDocument& config) {
   std::cout << "Founder MQTT asynchronous broker lookup, stale result rejection and retry passed\n";
 }
 
+static void testReceiveBudget(JsonDocument& config) {
+  uptime = UINT32_MAX - 500;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  testMqtt::onService = [] {
+    uptime += 999;
+    assert(testMqtt::transport->available() == 1);
+    assert(testMqtt::transportStops == 0);
+    ++uptime;
+    assert(testMqtt::transport->available() == 0);
+    assert(testMqtt::transport->available() == 0);
+    assert(testMqtt::transportStops == 1);
+  };
+  founderNetwork::loop();
+  assert(!founderNetwork::connected());
+  assert(networkStatus()["receive_budget_disconnects"] == 1);
+  assert(testMqtt::published.size() == 1);  // Session availability preceded the service pass.
+
+  testMqtt::onService = [] { assert(testMqtt::transport->available() == 1); };
+  uptime += 29000;
+  founderNetwork::loop();
+  assert(founderNetwork::connected() && testMqtt::transportStops == 1);
+  assert(networkStatus()["receive_budget_disconnects"] == 1);
+  std::cout << "Founder MQTT receive budget, deadline wrap and session recovery passed\n";
+}
+
 int main(int argc, char** argv) {
   const std::string scenario = argc > 1 ? argv[1] : "";
   if (scenario == "corrupt") {
@@ -142,8 +167,9 @@ int main(int argc, char** argv) {
   config["port"] = 1883;
   config["user"] = "";
   config["password"] = "";
-  if (scenario == "dns") {
-    testBrokerLookup(config);
+  if (scenario == "dns" || scenario == "receive-budget") {
+    if (scenario == "dns") testBrokerLookup(config);
+    else testReceiveBudget(config);
     return 0;
   }
   if (!scenario.empty()) {

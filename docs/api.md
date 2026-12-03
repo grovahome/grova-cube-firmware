@@ -787,6 +787,11 @@ library's loop, including synchronous command callbacks. The maximum covers
 calls since boot. The soak recorder includes these two fields in each sample
 and reports the largest observed maximum separately from the connection
 peak and the overall MQTT loop-stage peak.
+Since `.159`, `mqtt.receive_budget_disconnects` counts connections
+that the transport closed at a receive poll at or beyond 1,000 ms
+from the start of a connected service pass. The recorder reports
+its observed increase. The library's remaining per-byte timeout and
+synchronous processing still contribute to the measured service time.
 `mqtt.session_setup_failures` counts failed writes of the command
 subscription or retained online message after connecting. The controller
 closes that connection without sending MQTT DISCONNECT and retries at

@@ -1,5 +1,24 @@
 # Software validation
 
+## Founder MQTT connected receive budget
+
+`founder-dev.20261203.159` closes the MQTT transport on a receive
+poll at or beyond 1,000 ms from the start of connected-session service.
+This stops further bytes from extending the receive wait. PubSubClient
+can still wait for the remaining per-byte timeout before returning.
+The transport continues to allow normal traffic before the deadline.
+The controller exposes a disconnect counter, and the bench report
+records its observed increase.
+
+The complete controller host suite passed, including byte availability
+at 999 and 1,000 ms across clock wrap, exactly one disconnect, and
+session recovery. All 44 bench recorder and five HTTP route tests passed.
+The Founder build and standalone image verification passed with the
+embedded ELF SHA-256 matching
+`f046c11a9c4d1d5af692e3814e309c551d5372385ec2748ab6343c17102a3f95`.
+The boards remained on `.156`. End-to-end broker stalls, writes and
+physical cutoff timing remain open.
+
 ## Founder MQTT lookup outside the control loop
 
 `founder-dev.20261203.158` submits one broker address lookup to lwIP

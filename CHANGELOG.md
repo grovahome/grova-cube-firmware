@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Close a Founder MQTT session if receiving a packet continues beyond the service deadline.
 - Resolve the Founder MQTT broker in the lwIP thread and report lookup timing separately from connection timing.
 - Wait a full retry interval after a failed Founder MQTT connection attempt.
 - Verify equipment, rules and valid sensor counts in Founder bench reports. Check status coverage at both ends of a completed recording.

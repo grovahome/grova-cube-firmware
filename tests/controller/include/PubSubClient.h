@@ -40,6 +40,8 @@ inline bool denyBufferGrowth = false;
 
 class WiFiClient {
  public:
+  virtual ~WiFiClient() = default;
+  virtual int available() { return testMqtt::connected ? 1 : 0; }
   void setTimeout(uint32_t seconds) { testMqtt::transportTimeoutSeconds = seconds; }
   void stop() {
     ++testMqtt::transportStops;
@@ -47,9 +49,13 @@ class WiFiClient {
   }
 };
 
+namespace testMqtt {
+inline WiFiClient* transport = nullptr;
+}
+
 class PubSubClient {
  public:
-  explicit PubSubClient(WiFiClient&) {}
+  explicit PubSubClient(WiFiClient& client) { testMqtt::transport = &client; }
   void setServer(IPAddress address, uint16_t port) {
     testMqtt::serverAddress = uint32_t(address);
     testMqtt::serverPort = port;

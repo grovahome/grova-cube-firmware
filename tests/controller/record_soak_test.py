@@ -732,24 +732,31 @@ class RecordSoakTest(unittest.TestCase):
     def test_records_mqtt_connection_and_service_timings_when_present(self):
         statuses = [
             {**PAUSED_STATUS, "uptime_s": 100, "mqtt": {"last_connect_ms": 0, "max_connect_ms": 0,
-                                                      "last_service_us": 0, "max_service_us": 1200}},
+                                                      "last_service_us": 0, "max_service_us": 1200,
+                                                      "receive_budget_disconnects": 1}},
             {**PAUSED_STATUS, "uptime_s": 101, "mqtt": {"last_connect_ms": 20, "max_connect_ms": 125,
-                                                      "last_service_us": 9, "max_service_us": 2400}},
-            {**PAUSED_STATUS, "uptime_s": 102},
+                                                      "last_service_us": 9, "max_service_us": 2400,
+                                                      "receive_budget_disconnects": 3}},
+            {**PAUSED_STATUS, "uptime_s": 102, "mqtt": {"receive_budget_disconnects": True}},
+            {**PAUSED_STATUS, "uptime_s": 103},
         ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "mqtt.jsonl"
             result, requests, rows = self.record_statuses(path, statuses)
             self.assertEqual(result, 0)
-            self.assertEqual(requests, 3)
+            self.assertEqual(requests, 4)
             samples = [row for row in rows if row["type"] == "sample"]
-            self.assertEqual([row["mqtt_last_connect_ms"] for row in samples], [0, 20, None])
-            self.assertEqual([row["mqtt_max_connect_ms"] for row in samples], [0, 125, None])
-            self.assertEqual([row["mqtt_last_service_us"] for row in samples], [0, 9, None])
-            self.assertEqual([row["mqtt_max_service_us"] for row in samples], [1200, 2400, None])
+            self.assertEqual([row["mqtt_last_connect_ms"] for row in samples], [0, 20, None, None])
+            self.assertEqual([row["mqtt_max_connect_ms"] for row in samples], [0, 125, None, None])
+            self.assertEqual([row["mqtt_last_service_us"] for row in samples], [0, 9, None, None])
+            self.assertEqual([row["mqtt_max_service_us"] for row in samples], [1200, 2400, None, None])
+            self.assertEqual([row["mqtt_service_counts"] for row in samples], [
+                {"receive_budget_disconnects": 1}, {"receive_budget_disconnects": 3}, None, None,
+            ])
             summary = record_soak.summarize(path)
         self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 125)
         self.assertEqual(summary["mqtt_service_peak_since_boot_us"], 2400)
+        self.assertEqual(summary["mqtt_service_counts"]["delta"], {"receive_budget_disconnects": 2})
 
     def test_records_mqtt_broker_lookup_independently_of_connection_timing(self):
         statuses = [

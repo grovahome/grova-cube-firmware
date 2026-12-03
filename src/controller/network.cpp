@@ -24,7 +24,37 @@ static Config config;
 static Preferences prefs;
 static bool ready = false;
 static bool configurationOk = false;
-static WiFiClient transport;
+class BrokerTransport : public WiFiClient {
+ public:
+  void beginService() {
+    serviceStarted = millis();
+    servicing = true;
+    timedOut = false;
+  }
+
+  bool finishService() {
+    servicing = false;
+    return timedOut;
+  }
+
+  int available() override {
+    if (servicing && uint32_t(millis()) - serviceStarted >= ReceiveBudgetMs) {
+      if (!timedOut) {
+        timedOut = true;
+        WiFiClient::stop();
+      }
+      return 0;
+    }
+    return WiFiClient::available();
+  }
+
+ private:
+  static constexpr uint32_t ReceiveBudgetMs = 1000;
+  uint32_t serviceStarted = 0;
+  bool servicing = false;
+  bool timedOut = false;
+};
+static BrokerTransport transport;
 static PubSubClient mqtt(transport);
 static constexpr uint16_t FullPacketBufferBytes = 32768;
 static constexpr unsigned MaxCommandPayloadBytes = 4096;
@@ -48,6 +78,7 @@ static uint32_t commandAckFailures = 0;
 static uint32_t telemetryBuildFailures = 0, telemetryOversizeSkips = 0, telemetryPublishFailures = 0;
 static bool serviced = false;
 static uint32_t lastServiceUs = 0, maxServiceUs = 0;
+static uint32_t receiveBudgetDisconnects = 0;
 static struct {
   bool measured = false, sendMeasured = false, hasSendPeak = false;
   uint32_t lastBuildUs = 0, maxBuildUs = 0;
@@ -259,7 +290,9 @@ void loop() {
   }
   if (!mqtt.connected()) return;
   const int64_t serviceStarted = esp_timer_get_time();
+  transport.beginService();
   mqtt.loop();
+  if (transport.finishService()) countFailure(receiveBudgetDisconnects);
   serviced = true;
   lastServiceUs = uint32_t(esp_timer_get_time() - serviceStarted);
   if (lastServiceUs > maxServiceUs) maxServiceUs = lastServiceUs;
@@ -311,6 +344,7 @@ void appendConfig(JsonObject j) {
   if (serviced) {
     j["last_service_us"] = lastServiceUs;
     j["max_service_us"] = maxServiceUs;
+    j["receive_budget_disconnects"] = receiveBudgetDisconnects;
   }
 }
 }  // namespace founderNetwork
