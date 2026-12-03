@@ -5,6 +5,7 @@
 
 #include "controller/clock.h"
 #include "controller/rtc.h"
+#include "controller/rtc_codec.h"
 #include "modules/time_sync.h"
 
 #include <esp_sntp.h>
@@ -90,5 +91,40 @@ int main() {
   assert(rtcWrites == 2 && lastRtcWrite == NtpTime + 120 && isTimeSynced());
   time_loop();
   assert(rtcWrites == 2);
+
+  // The system epoch can represent dates beyond the hardware calendar.
+  uint8_t registers[7] = {};
+  uint32_t decoded = 0;
+  assert(rv3032::encode(rv3032::LatestEpoch, registers));
+  assert(rv3032::decode(registers, 0, 0, decoded) && decoded == rv3032::LatestEpoch);
+  assert(!rv3032::encode(rv3032::LatestEpoch + 1, registers));
+  wallClock = rv3032::LatestEpoch;
+  uptimeMs += 21600000u;
+  time_loop();
+  assert(rtcWrites == 3 && lastRtcWrite == rv3032::LatestEpoch);
+  wallClock = time_t(rv3032::LatestEpoch) + 1;
+  uptimeMs += 21600000u;
+  time_loop();
+  assert(rtcWrites == 3 && !rtc_lastWriteOk() && rtc_hasValidTime() && isTimeSynced());
+
+  const uint32_t beforeWrap = UINT32_MAX - 1000;
+  uptimeMs = beforeWrap;
+  wallClock = NtpTime + 180;
+  notifySync(NtpTime + 180);
+  time_loop();
+  const unsigned previousReads = rtcReads;
+  assert(rtcWrites == 4 && lastRtcWrite == NtpTime + 180);
+  uptimeMs = beforeWrap + 29999u;
+  time_loop();
+  assert(rtcReads == previousReads && rtcWrites == 4);
+  ++uptimeMs;
+  time_loop();
+  assert(rtcReads == previousReads + 1 && rtcWrites == 4);
+  uptimeMs = beforeWrap + 21599999u;
+  time_loop();
+  assert(rtcWrites == 4);
+  ++uptimeMs;
+  time_loop();
+  assert(rtcWrites == 5);
   std::cout << "Founder RTC recovery, SNTP notification and bounded RTC write passed\n";
 }

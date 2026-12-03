@@ -140,6 +140,9 @@ bool rtc_hasValidTime() {
 bool rtc_wasUsedForBoot() {
   return false;
 }
+bool rtc_lastReadOk() {
+  return true;
+}
 bool rtc_lastWriteOk() {
   return true;
 }
@@ -4509,6 +4512,8 @@ int main(int argc, char** argv) {
       founderApp::loop();
       assert(restMode_isEnabled());
       const auto withoutClock = statusJson();
+      assert(withoutClock["time_source"] == "none" && withoutClock["time_synced"] == false);
+      assert(withoutClock["rtc"]["last_read_ok"] == true);
       assert(withoutClock["schedule_resume_pending"] == !stayPaused);
       if (stayPaused) {
         assert(withoutClock["schedule_resume_blocker"].isUnbound());
@@ -4529,6 +4534,7 @@ int main(int argc, char** argv) {
         return 0;
       }
       assert(statusJson()["schedule_resume_pending"] == false);
+      assert(statusJson()["time_source"] == "ntp");
       assert(statusJson()["equipment"][1]["last_run"]["state"].as<std::string>() ==
              "INTERRUPTED_UNKNOWN");
       assert(statusJson()["equipment"][1]["last_run"]["command_elapsed_ms"].isNull());

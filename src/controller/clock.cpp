@@ -8,16 +8,18 @@
 #include "config.h"
 #include "controller/clock.h"
 #include "controller/rtc.h"
+#include "controller/rtc_codec.h"
 #include "modules/time_sync.h"
 static Preferences settings;
 static bool enabled = true, settingsOk = false, valid = false, readOk = false, writeOk = false,
             bootRtc = false;
 static std::atomic<uint32_t> ntpReceived{0};
 static bool ntpKnown = false;
-static constexpr time_t EarliestValidTime = 1704067200;
+static constexpr uint32_t ProbeIntervalMs = 30000;
+static constexpr uint32_t WriteIntervalMs = 6 * 60 * 60 * 1000;
 static uint32_t lastProbe = 0, lastWrite = 0;
 static uint32_t validatedEpoch(time_t stamp) {
-  return stamp >= EarliestValidTime && uint64_t(stamp) <= UINT32_MAX ? uint32_t(stamp) : 0;
+  return stamp >= time_t(rv3032::EarliestEpoch) && uint64_t(stamp) <= UINT32_MAX ? uint32_t(stamp) : 0;
 }
 static void synced(timeval* time) {
   if (time && validatedEpoch(time->tv_sec)) ntpReceived.store(1, std::memory_order_relaxed);
@@ -48,24 +50,28 @@ void time_begin() {
   configTzTime(TIMEZONE_TZ, "pool.ntp.org");
 }
 void time_loop() {
+  const uint32_t now = millis();
   const bool pendingSync = ntpReceived.exchange(0, std::memory_order_relaxed);
   const uint32_t syncStamp = pendingSync ? validatedEpoch(time(nullptr)) : 0;
   const bool networkSync = syncStamp != 0;
   if (networkSync) ntpKnown = true;
-  if (millis() - lastProbe >= 30000) {
-    lastProbe = millis();
+  if (now - lastProbe >= ProbeIntervalMs) {
+    lastProbe = now;
     if (!founderRtc::backupConfigured()) {
       founderRtc::begin();
     }
     readRtc();
   }
   if (enabled && ntpKnown &&
-      (networkSync || millis() - lastWrite >= 21600000UL ||
-       (!writeOk && millis() - lastWrite >= 30000))) {
-    lastWrite = millis();
+      (networkSync || now - lastWrite >= WriteIntervalMs ||
+       (!writeOk && now - lastWrite >= ProbeIntervalMs))) {
+    lastWrite = now;
     const uint32_t stamp = networkSync ? syncStamp : validatedEpoch(time(nullptr));
-    writeOk = stamp && founderRtc::write(stamp);
-    if (stamp) valid = writeOk;
+    writeOk = false;
+    if (stamp && stamp <= rv3032::LatestEpoch) {
+      writeOk = founderRtc::write(stamp);
+      valid = writeOk;
+    }
   }
 }
 static tm local() {

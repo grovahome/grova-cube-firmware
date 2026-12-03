@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder RTC calendar boundary and timing
+
+`founder-dev.20261203.166` skips RTC writes beyond the RV-3032
+calendar range and retains the result of the most recent valid
+hardware read. Status reports a missing time source when its
+captured epoch is invalid and exposes RTC read success separately.
+The clock fixture round-trips the last supported calendar second,
+rejects the following second for RTC writeback, and verifies the
+30-second probe and six-hour write intervals across millisecond wrap.
+
+The Founder controller host suite, build and standalone image
+verification passed. The embedded ELF SHA-256 matched
+`61c0988e67981b356b43f38bbdf61bd7cc5dc05cd76e1d825fed5ff8d4a7081c`.
+Board 1 continued on `.162` and board 2 continued its soak on `.156`.
+
 ## Founder mini history warm-up
 
 `founder-dev.20261203.165` shows sample progress on measurement

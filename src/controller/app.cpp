@@ -541,7 +541,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["ip"] = wifiOTA_getIP();
   j["mqtt_connected"] = founderNetwork::connected();
   j["time_synced"] = calendar.epoch != 0;
-  j["time_source"] = time_getSourceName();
+  j["time_source"] = calendar.epoch ? time_getSourceName() : "none";
   j["epoch_s"] = calendar.epoch;
   j["rest_mode"]["enabled"] = restMode_isEnabled();
   j["automation_supported"] = true;
@@ -578,6 +578,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["rtc"]["valid"] = rtc_hasValidTime();
   j["rtc"]["backup_configured"] = founderRtc::backupConfigured();
   j["rtc"]["used_for_boot"] = rtc_wasUsedForBoot();
+  j["rtc"]["last_read_ok"] = rtc_lastReadOk();
   j["rtc"]["last_write_ok"] = rtc_lastWriteOk();
   JsonArray signals = j["signals"].to<JsonArray>();
   for (int n = 0; n < SIGNAL_COUNT; ++n) {

@@ -763,6 +763,11 @@ The diagnostics download includes only
 the six documented boolean fields inside `settings_checks`. The separate
 `mqtt_settings_ok` boolean reflects `mqtt.settings_ok` when available.
 MQTT settings can be unavailable while local control remains available.
+When the status clock snapshot has no valid epoch, `time_source` is
+`none`. On Founder, `rtc.last_read_ok` reports whether the last
+hardware-clock read returned a usable calendar value. The RTC's valid
+read state can remain true if a system epoch exceeds its calendar range
+and writeback is skipped.
 The System view distinguishes this failure from configured but disconnected
 MQTT and from MQTT with no broker configured.
 When `schedule_resume_pending` is true, `schedule_resume_blocker`
