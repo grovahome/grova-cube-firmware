@@ -17,6 +17,12 @@ requirement.
 Both host suites, ten browser suites, all three PlatformIO targets,
 the embedded JavaScript, route, OTA and portable profile checks, and
 first-flash package verification passed for `founder-dev.20261203.156`.
+The verified application image's ELF fingerprint is
+`5a138e221e9e9b2586de6fad9f703c4f189c4f121288845044057499ab7244ed`.
+The stored .92 reference log passed a combined offline check for its
+100-second duration, five-second sample gap, 87,300 µs loop peak and
+the presence of all five memory readings. Its equipment export digest
+and paused status also matched on a final read-only check.
 
 ## Founder SCD41 polling and bench rule qualification
 
