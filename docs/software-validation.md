@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder MQTT settings text validation
+
+Founder `.174` validates the byte length and contents of the decoded
+host, user and password before writing MQTT settings. The host scenario
+checks the length boundaries, embedded zero and other control bytes,
+that invalid requests preserve the active connection and stored bytes,
+and that accepted settings keep the password out of status.
+
+The Founder controller host suite and build passed. Application image
+verification matched the embedded ELF SHA-256
+`94a938c0fd9a76034caaf6656852c5c3b518fca4ddca672cf8b95f5a3e99af04`.
+The scenario uses a simulated broker and storage.
+
 ## Founder shared strict JSON intake
 
 Founder `.173` shares the profile preview reader with HTTP and MQTT

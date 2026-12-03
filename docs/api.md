@@ -774,6 +774,11 @@ The diagnostics download includes only
 the six documented boolean fields inside `settings_checks`. The separate
 `mqtt_settings_ok` boolean reflects `mqtt.settings_ok` when available.
 MQTT settings can be unavailable while local control remains available.
+The Founder `set_mqtt_config` command validates the decoded host,
+user and password as complete text. Their byte limits are 128, 64
+and 128 respectively. Embedded zero bytes and ASCII control bytes
+below 32 are rejected before saved settings or the active MQTT
+connection can change.
 When the status clock snapshot has no valid epoch, `time_source` is
 `none`. On Founder, `rtc.last_read_ok` reports whether the last
 hardware-clock read returned a usable calendar value. The RTC's valid

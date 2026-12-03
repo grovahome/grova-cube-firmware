@@ -391,16 +391,26 @@ bool configure(JsonObjectConst j) {
       !j["user"].is<const char*>() || !j["password"].is<const char*>()) {
     return false;
   }
-  const char *host = j["host"], *user = j["user"], *password = j["password"];
-  unsigned port = j["port"];
-  if (!text(host, 128) || !text(user, 64) || !text(password, 128) || port < 1 || port > 65535) {
+  const auto host = j["host"].as<JsonString>();
+  const auto user = j["user"].as<JsonString>();
+  const auto password = j["password"].as<JsonString>();
+  const unsigned port = j["port"];
+  Config next;
+  const auto copyText = [](JsonString value, char* target, size_t capacity) {
+    if (value.size() >= capacity || !text(value.c_str(), value.size()) ||
+        strlen(value.c_str()) != value.size()) {
+      return false;
+    }
+    memcpy(target, value.c_str(), value.size() + 1);
+    return true;
+  };
+  if (port < 1 || port > 65535 ||
+      !copyText(host, next.host, sizeof(next.host)) ||
+      !copyText(user, next.user, sizeof(next.user)) ||
+      !copyText(password, next.password, sizeof(next.password))) {
     return false;
   }
-  Config next;
   next.port = port;
-  strcpy(next.host, host);
-  strcpy(next.user, user);
-  strcpy(next.password, password);
   if (prefs.putBytes("config", &next, sizeof(next)) != sizeof(next)) {
     return false;
   }

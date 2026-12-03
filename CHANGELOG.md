@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reject truncated or oversized decoded MQTT settings before saving or disconnecting the current session.
 - Validate standard JSON syntax and reject duplicate keys at Founder HTTP and MQTT command intake, using the same object reader as portable profile previews.
 - Show and record the Founder MQTT TCP and broker handshake phases, TCP failures and the connection worker stack margin.
 - Complete the Founder MQTT broker handshake in the connection worker and report its stack margin.

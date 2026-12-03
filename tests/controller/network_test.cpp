@@ -53,6 +53,37 @@ static JsonDocument networkStatus() {
   return mqtt;
 }
 
+static void testConfigurationText(JsonDocument& config) {
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  founderNetwork::loop();
+  assert(founderNetwork::connected());
+  const auto stored = testNvs::data.at("founder-mqtt/config");
+  const auto packets = testMqtt::published.size();
+  JsonDocument fixture;
+  assert(!deserializeJson(fixture, R"({"value":"before\u0000after"})"));
+  for (const char* field : {"host", "user", "password"}) {
+    JsonDocument invalid = config;
+    invalid[field] = fixture["value"];
+    assert(invalid[field].as<JsonString>().size() == 12);
+    assert(!founderNetwork::configure(invalid.as<JsonObjectConst>()));
+    invalid[field] = std::string(!strcmp(field, "user") ? 65 : 129, 'a');
+    assert(!founderNetwork::configure(invalid.as<JsonObjectConst>()));
+    invalid[field] = "line\nfeed";
+    assert(!founderNetwork::configure(invalid.as<JsonObjectConst>()));
+  }
+  assert(testNvs::data.at("founder-mqtt/config") == stored);
+  assert(founderNetwork::connected() && testMqtt::published.size() == packets);
+  assert(networkStatus()["host"] == "broker" && networkStatus()["password"].isUnbound());
+  config["host"] = std::string(128, 'h');
+  config["user"] = std::string(64, 'u');
+  config["password"] = std::string(128, 'p');
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(networkStatus()["host"].as<JsonString>().size() == 128);
+  assert(networkStatus()["user"].as<JsonString>().size() == 64);
+  assert(networkStatus()["password"].isUnbound());
+  std::cout << "Founder MQTT settings validate full decoded strings before writes or disconnect\n";
+}
+
 static void testBrokerLookup(JsonDocument& config) {
   uptime = UINT32_MAX - 1000;
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
@@ -291,6 +322,10 @@ int main(int argc, char** argv) {
   config["port"] = 1883;
   config["user"] = "";
   config["password"] = "";
+  if (scenario == "configuration-text") {
+    testConfigurationText(config);
+    return 0;
+  }
   if (scenario == "dns" || scenario == "tcp-dial" || scenario == "receive-budget" || scenario == "write-budget") {
     if (scenario == "dns") testBrokerLookup(config);
     else if (scenario == "tcp-dial") testBrokerTcpDial(config);
