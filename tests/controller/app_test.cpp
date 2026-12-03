@@ -1317,6 +1317,27 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (!strcmp(mode, "--command-json-shape")) {
+    const auto stored = testNvs::data;
+    String response;
+    for (const char* invalid : {
+             R"({"cmd":"set_rest_mode","enabled":true,"enabled":false,"cmd_id":"json-shape"})",
+             R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","\u0063md":"stop_all"})",
+             R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","extra":{"x":0,"x":1}})",
+             R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","extra":"\uD800"})",
+             R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","extra":01})",
+             R"({'cmd':'set_rest_mode','enabled':false,'cmd_id':'json-shape'})",
+         }) {
+      assert(!founderApp::command(invalid, response));
+      assert(response == R"({"ok":false,"message":"Invalid command JSON"})");
+      assert(restMode_isEnabled() && testNvs::data == stored);
+    }
+    assert(founderApp::command(" \n{\"cmd\":\"set_rest_mode\",\"enabled\":false,\"cmd_id\":\"json-shape\"}\t\r\n",
+                               response));
+    assert(!restMode_isEnabled());
+    std::cout << "Founder command JSON shape and duplicate keys checked before dispatch\n";
+    return 0;
+  }
   if (!strcmp(mode, "--command-boot-session")) {
     const std::string beforeBoot = statusJson()["boot_session_id"] | "";
     assert(beforeBoot.size() == 16);

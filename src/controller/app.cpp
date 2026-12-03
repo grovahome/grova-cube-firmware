@@ -20,6 +20,7 @@
 #include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/json_response.h"
+#include "controller/strict_json.h"
 #include "controller/i2c_bus.h"
 #include "controller/network.h"
 #include "controller/outputs.h"
@@ -700,38 +701,10 @@ static bool result(String& r, bool ok, const char* message) {
   return ok;
 }
 
-struct CommandJsonInput {
-  const char* next;
-  const char* end;
-
-  int read() {
-    return next == end ? -1 : static_cast<unsigned char>(*next++);
-  }
-
-  size_t readBytes(char* buffer, size_t length) {
-    length = std::min(length, static_cast<size_t>(end - next));
-    if (length) memcpy(buffer, next, length);
-    next += length;
-    return length;
-  }
-
-  bool onlyWhitespaceRemains() const {
-    for (const char* p = next; p != end; ++p) {
-      if (*p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') return false;
-    }
-    return true;
-  }
-};
-
 bool command(const String& body, String& response, bool remote) {
   response = "";
-  const char* data = body.c_str();
-  if (!data || !body.length() || body.length() > founderEquipment::BackupMaxBytes) {
-    return result(response, false, "Invalid command JSON");
-  }
-  CommandJsonInput input{data, data + body.length()};
   JsonDocument j;
-  if (deserializeJson(j, input) || !input.onlyWhitespaceRemains() || !j.is<JsonObject>()) {
+  if (body.length() > founderEquipment::BackupMaxBytes || !founderJson::readStrictObject(body, j)) {
     return result(response, false, "Invalid command JSON");
   }
   const auto commandName = j["cmd"].as<JsonString>();

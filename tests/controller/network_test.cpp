@@ -445,6 +445,8 @@ int main(int argc, char** argv) {
   JsonDocument ack;
   assert(!deserializeJson(ack, packets.back().payload.c_str()) && ack["cmd_id"] == "fixture");
   assert(ack["ok"] == false && status()["command_ack_failures"] == 0);
+  deliver(R"({"cmd":"unknown","cmd_id":"one","cmd_id":"two"})");
+  assert(!deserializeJson(ack, packets.back().payload.c_str()) && ack["cmd_id"].isUnbound());
   deliver(R"({"cmd":"unknown","cmd_id":"fixture\u0000suffix"})");
   assert(!deserializeJson(ack, packets.back().payload.c_str()) && ack["cmd_id"].isUnbound());
 

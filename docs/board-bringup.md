@@ -163,6 +163,19 @@ and observed memory values apply to this empty configuration.
 
 ### Board 1 routine hardware checks
 
+Later on 3 December 2026, the same board accepted the verified
+application-only update from `.162` in `ota_0` to `.172` in
+`ota_1`. The SDK reported `valid`, the app reported `accepted`
+and the ELF SHA-256 matched
+`f453db4f73fd27f920bb7ebb6143a62d5197c662a5007096152e5f029f22cacd`.
+Equipment revision 16 and its digest matched before and after the
+update. Pause and zero duty on all seven outputs were confirmed.
+
+The 50.17-second read-only check recorded 11 status samples, six
+history reads and four snapshot downloads. All nine selected routes
+responded. The three pinned sensor sources remained valid with no
+read errors or uptime discontinuities.
+
 On 3 December 2026, board 1 (`grova-core-7C4FADB7F060`) accepted
 the verified application-only OTA upgrade from `.156` in `ota_1`
 to `founder-dev.20261203.162` in `ota_0`. The SDK reported `valid`
@@ -203,11 +216,10 @@ routes. The earliest planned completion is 10:25:12 CET on
 configuration in place while recording. Use the log's terminal
 record and the offline report to determine the achieved duration.
 
-The latest interim check recorded 2,400.12 seconds and 81 status
-samples. Both pinned sources were valid throughout. Boot identity,
-memory floors, status cadence, all nine route gaps and HTTP counters
-passed their interim checks. The process was still running with zero
-status or workload errors. The 24-hour duration remained open.
+The five-hour interim check recorded 18,000.12 seconds and 601
+status samples. Both pinned sources were valid throughout. The
+record contained no uptime discontinuities, status errors, history
+errors or snapshot errors. The 24-hour duration remained open.
 
 The initial status reported 193,032 bytes of minimum internal heap,
 a 180,212-byte free internal heap block, 6,961,895 bytes of minimum

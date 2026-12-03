@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder shared strict JSON intake
+
+Founder `.173` shares the profile preview reader with HTTP and MQTT
+commands. It validates syntax, UTF-8 and escaped Unicode before dispatch
+and rejects duplicate object members after decoding. Host cases cover
+duplicate command and nested keys, escaped equal keys, invalid numbers
+and escapes, and reuse of the same command ID after rejection. The MQTT
+acknowledgment test verifies that an ambiguous command ID is omitted.
+
+The full Founder controller host suite and PlatformIO build passed.
+Application image verification matched the embedded ELF SHA-256
+`1ff474ad9a566065cbf21cc88cfedc8bfc8ea6a61c76dc3b9ae3fe28a3c34384`.
+The routine hardware result covers `.172`; see the [board 1 record](board-bringup.md#board-1-routine-hardware-checks).
+
 ## Founder MQTT connection-phase diagnostics
 
 Founder `.172` displays DNS, TCP dialing and broker handshake as

@@ -36,7 +36,10 @@ On Founder `.169` and later, status, history, snapshots and
 previews also return HTTP 403 with `Cache-Control: no-store`
 on the setup interface. The setup page uses the WLAN routes.
 The command parser accepts one JSON object followed by optional JSON
-whitespace.
+whitespace. It rejects duplicate object keys at any level, including
+equivalent escaped keys, and requires standard JSON syntax and valid
+Unicode. MQTT acknowledgments only include a command ID from JSON that
+passes these checks.
 The decoded command name and any command ID must be strings without
 embedded zero bytes. An ID may use up to 47 bytes.
 For Founder HTTP and MQTT commands, an optional `boot_session_id`
