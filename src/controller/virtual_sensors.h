@@ -38,7 +38,7 @@ const char* readClimatePage(unsigned index, grovaClimate::AirValues& values,
                             LeafAndCondensation* detail = nullptr);
 void loop();
 bool change(JsonObjectConst request, bool remove, String& message);
-void appendStatus(JsonObject status);
+bool appendStatus(String& output);
 bool appendTelemetry(String& output);
 bool telemetry(String& output);
 bool backup(String& output);

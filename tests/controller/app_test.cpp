@@ -2413,6 +2413,26 @@ int main(int argc, char** argv) {
       assert(published["signals"].size() == (slot == 0 ? 8 : 12));
       assert(published["air_vpd_kpa"].isUnbound() && published["temperature_source"].isUnbound());
     }
+    founderWeb::begin();
+    assert(testWeb::started);
+    auto& server = *testWeb::started;
+    static unsigned writtenVirtualRows;
+    for (const auto* path : {"/api/v1/status", "/api/status"}) {
+      writtenVirtualRows = 0;
+      testString::rejectConcat = [](const char* bytes, size_t length) {
+        constexpr char VirtualRow[] = "{\"source\":\"virtual/";
+        return length >= sizeof(VirtualRow) - 1 &&
+               !memcmp(bytes, VirtualRow, sizeof(VirtualRow) - 1) && ++writtenVirtualRows == 8;
+      };
+      server.request(path, HTTP_GET);
+      testString::rejectConcat = nullptr;
+      assert(writtenVirtualRows == 8 && server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+      server.request(path, HTTP_GET);
+      JsonDocument recovered;
+      assert(server.code == 200 && !deserializeJson(recovered, server.body));
+      assert(recovered["virtual_sensors"].as<JsonObjectConst>() ==
+             completeStatus["virtual_sensors"].as<JsonObjectConst>());
+    }
     assert(telemetry["items"][0]["signals"][0]["quality"] == "OK");
     const auto pressureSource = completeStatus["virtual_sensors"]["items"][0]["source"].as<const char*>();
     using Quantity = founderVirtualSensors::Quantity;

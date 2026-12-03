@@ -459,6 +459,24 @@ def check_memory_floors(report, floors):
     return checks
 
 
+def check_http_unavailable(report):
+    windows = {"status": report["status_http_counts"]}
+    for kind in ("history", "snapshot"):
+        for route in report[f"{kind}_workload"]["routes"]:
+            windows[f"{kind}/{route}"] = report[f"{kind}_http_counts"].get(route)
+    checks = {}
+    for route, window in windows.items():
+        delta = (window or {}).get("delta") or {}
+        responses = delta.get("response_count")
+        unavailable = delta.get("unavailable_count")
+        checks[route] = {
+            "responses_observed": responses,
+            "unavailable_observed": unavailable,
+            "passed": responses is not None and responses > 0 and unavailable == 0,
+        }
+    return checks
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", nargs="?", help="Controller origin, such as http://192.168.1.115")
@@ -485,6 +503,8 @@ def main():
                         help="Require a measured timed digital deadline lag within this limit in an offline report")
     parser.add_argument("--max-sample-gap-s", type=float, metavar="SECONDS",
                         help="Require the largest gap between status samples to be within this limit")
+    parser.add_argument("--require-no-http-unavailable", action="store_true",
+                        help="Require observed HTTP counters with zero new 503s on every selected route")
     for name in MEMORY_FLOORS:
         parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
                             help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
@@ -501,6 +521,8 @@ def main():
     gap_limit = args.max_sample_gap_s
     if gap_limit is not None and (not args.report or not math.isfinite(gap_limit) or gap_limit <= 0):
         parser.error("Sample gap requires --report and a finite positive limit in seconds")
+    if args.require_no_http_unavailable and not args.report:
+        parser.error("HTTP counter checks require --report")
     if args.report:
         if (args.origin or args.version or args.output or args.history_route or args.history_series or
                 args.snapshot_route or args.cube_id is not None or args.min_configured_equipment is not None or
@@ -528,10 +550,15 @@ def main():
                 "measured_s": measured, "required_max_s": gap_limit,
                 "passed": measured is not None and 0 <= measured <= gap_limit,
             }
-        if floors or cutoff_limit is not None or gap_limit is not None:
+        if args.require_no_http_unavailable:
+            checks = check_http_unavailable(report)
+            report["http_unavailable_checks"] = checks
+            report["http_unavailable_checks_passed"] = all(check["passed"] for check in checks.values())
+        if floors or cutoff_limit is not None or gap_limit is not None or args.require_no_http_unavailable:
             result = int(not report.get("memory_floors_passed", True) or
                          not report.get("cutoff_lag_check", {}).get("passed", True) or
                          not report.get("sample_gap_check", {}).get("passed", True) or
+                         not report.get("http_unavailable_checks_passed", True) or
                          not report["status_checks_passed"] or not report["workload_checks_passed"])
         print(json.dumps(report, indent=2))
         return result

@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Serialize named virtual sensors one row at a time after releasing the Founder status document.
+
+- Check firmware HTTP 503 counter deltas in paused Founder acceptance reports.
+
 - Show Founder I²C topology and discovery timing in System and the diagnostics download.
 
 - Pin the qualified firmware fingerprint, OTA slot and equipment revision in paused bench recordings.

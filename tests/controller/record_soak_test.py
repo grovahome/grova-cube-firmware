@@ -255,6 +255,45 @@ class RecordSoakTest(unittest.TestCase):
                         "measured_s": measured, "required_max_s": float(limit), "passed": expected == 0,
                     })
 
+    def test_report_requires_observed_http_responses_without_new_unavailable_counts(self):
+        def timing(responses, unavailable=0):
+            return {"last_status": 200, **dict.fromkeys(record_soak.HTTP_TIMING_FIELDS, 10),
+                    "response_count": responses, "unavailable_count": unavailable}
+
+        start = {"type": "start", "firmware": "test-build", "duration_s": 10, "interval_s": 5,
+                 "history_routes": ["live"], "snapshot_routes": ["events"]}
+        first = {"type": "sample", "elapsed_s": 0, "healthy": True, "status_http_timing": timing(10, 1),
+                 "history_http_timing": {"live": timing(2)}, "snapshot_http_timing": {"events": timing(2)}}
+        last = {**first, "elapsed_s": 10, "status_http_timing": timing(12, 1),
+                "history_http_timing": {"live": timing(3)}}
+        requests = [{"type": "history_request", "route": "live", "status": 200, "bytes": 4},
+                    {"type": "snapshot_request", "route": "events", "status": 200, "bytes": 4}]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "unavailable-count.jsonl"
+            for events, response_delta, unavailable_delta, expected in (
+                (timing(3), 1, 0, 0),
+                (timing(3, 1), 1, 1, 1),
+                (timing(2), 0, 0, 1),
+                (timing(1), None, None, 1),
+                (timing(record_soak.UINT32_MAX), None, None, 1),
+                (None, None, None, 1),
+            ):
+                with self.subTest(events=events):
+                    rows = [start, first, *requests, {**last, "snapshot_http_timing": {"events": events}},
+                            {"type": "finished", "elapsed_s": 10}]
+                    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                    args = ["record_soak.py", "--report", str(path), "--require-no-http-unavailable"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), expected)
+                    report = json.loads(stdout.getvalue())
+                    self.assertTrue(report["workload_checks_passed"])
+                    self.assertTrue(report["http_unavailable_checks"]["status"]["passed"])
+                    self.assertTrue(report["http_unavailable_checks"]["history/live"]["passed"])
+                    self.assertEqual(report["http_unavailable_checks"]["snapshot/events"], {
+                        "responses_observed": response_delta, "unavailable_observed": unavailable_delta,
+                        "passed": expected == 0,
+                    })
+
     def test_report_keeps_client_read_peaks_separate_from_server_timings(self):
         start = {"firmware": "test-build", "duration_s": 5, "interval_s": 5}
         report = record_soak.summarize_rows(start, [

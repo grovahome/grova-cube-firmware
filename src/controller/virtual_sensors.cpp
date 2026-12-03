@@ -873,77 +873,84 @@ bool change(JsonObjectConst request, bool remove, String& message) {
   return true;
 }
 
-static void appendSnapshot(JsonObject panel, bool detailed) {
-  loop();
-  const uint32_t now = millis();
-  panel["settings_ok"] = settingsValid;
-  panel["revision"] = settings.revision;
+static void fillSnapshotRow(JsonObject row, unsigned i, uint32_t now, bool detailed) {
+  const auto& entry = settings.definitions[i];
+  row["source"] = keys[i];
+  row["name"] = entry.name;
   if (detailed) {
-    panel["backup_restore_available"] = storage != nullptr;
-    panel["capacity"] = Capacity;
+    row["id"] = entry.id;
+    row["in_use"] = founderEquipment::usesVirtualSource(keys[i]) || isReferenced(i);
+    if (founderEquipment::usesVirtualSource(keys[i])) {
+      auto locks = row["rule_input_locks"].to<JsonObject>();
+      locks["margin"] = founderEquipment::usesVirtualSource(keys[i], founderAutomation::DewPointMarginSignal);
+      locks["leaf_vpd"] = leafRuleBound(keys[i]);
+      locks["co2"] = founderEquipment::usesVirtualSource(keys[i], founderAutomation::Co2DifferenceSignal);
+      locks["comparison"] = comparisonRuleBound(keys[i]);
+      locks["drying"] = dryingRuleBound(keys[i]);
+    }
+    if (stored.drying[i].mode != PressureMode::Off) appendDrying(row, stored.drying[i]);
+    if (stored.co2[i].enabled()) appendCo2(row, stored.co2[i]);
+    if (stored.references[i]) row["comparison_reference_id"] = stored.references[i];
+    if (stored.margins[i].dewPointId) appendMargin(row, stored.margins[i]);
+    if (stored.leaves[i].mode != LeafMode::Off) appendLeaf(row, stored.leaves[i]);
+    row["temperature_source"] = entry.temperature;
+    row["humidity_source"] = entry.humidity;
   }
-  auto items = panel["items"].to<JsonArray>();
-  for (unsigned i = 0; i < Capacity; ++i) {
-    const auto& entry = settings.definitions[i];
-    if (!entry.id) {
-      continue;
+  auto signals = row["signals"].to<JsonArray>();
+  for (unsigned q = 0; q < unsigned(Quantity::Count); ++q) {
+    const auto quantity = static_cast<Quantity>(q);
+    founderDevices::SignalSample sample;
+    if (!namedSample(i, quantity, now, sample)) continue;
+    const auto& info = quantityInfo(quantity);
+    auto signal = signals.add<JsonObject>();
+    signal["id"] = info.id;
+    signal["unit"] = info.unit;
+    signal["quality"] = grovaSignal::label(sample.quality);
+    if (sample.quality == grovaSignal::Quality::Valid) {
+      signal["value"] = sample.value;
+      if (detailed) row[info.statusField] = sample.value;
+    } else {
+      signal["value"] = nullptr;
+      if (detailed) row[info.statusField] = nullptr;
     }
-    auto row = items.add<JsonObject>();
-    row["source"] = keys[i];
-    row["name"] = entry.name;
-    if (detailed) {
-      row["id"] = entry.id;
-      row["in_use"] = founderEquipment::usesVirtualSource(keys[i]) || isReferenced(i);
-      if (founderEquipment::usesVirtualSource(keys[i])) {
-        auto locks = row["rule_input_locks"].to<JsonObject>();
-        locks["margin"] = founderEquipment::usesVirtualSource(keys[i], founderAutomation::DewPointMarginSignal);
-        locks["leaf_vpd"] = leafRuleBound(keys[i]);
-        locks["co2"] = founderEquipment::usesVirtualSource(keys[i], founderAutomation::Co2DifferenceSignal);
-        locks["comparison"] = comparisonRuleBound(keys[i]);
-        locks["drying"] = dryingRuleBound(keys[i]);
-      }
-      if (stored.drying[i].mode != PressureMode::Off) appendDrying(row, stored.drying[i]);
-      if (stored.co2[i].enabled()) appendCo2(row, stored.co2[i]);
-      if (stored.references[i]) row["comparison_reference_id"] = stored.references[i];
-      if (stored.margins[i].dewPointId) appendMargin(row, stored.margins[i]);
-      if (stored.leaves[i].mode != LeafMode::Off) appendLeaf(row, stored.leaves[i]);
-      row["temperature_source"] = entry.temperature;
-      row["humidity_source"] = entry.humidity;
+    if (detailed && info.qualityField) row[info.qualityField] = grovaSignal::label(sample.quality);
+    if (sample.ageMs == UINT32_MAX) {
+      signal["sampled_at_ms"] = nullptr;
+      signal["age_ms"] = nullptr;
+    } else {
+      signal["sampled_at_ms"] = sample.sampledAtMs;
+      signal["age_ms"] = sample.ageMs;
     }
-    auto signals = row["signals"].to<JsonArray>();
-    for (unsigned q = 0; q < unsigned(Quantity::Count); ++q) {
-      const auto quantity = static_cast<Quantity>(q);
-      founderDevices::SignalSample sample;
-      if (!namedSample(i, quantity, now, sample)) continue;
-      const auto& info = quantityInfo(quantity);
-      auto signal = signals.add<JsonObject>();
-      signal["id"] = info.id;
-      signal["unit"] = info.unit;
-      signal["quality"] = grovaSignal::label(sample.quality);
-      if (sample.quality == grovaSignal::Quality::Valid) {
-        signal["value"] = sample.value;
-        if (detailed) row[info.statusField] = sample.value;
-      } else {
-        signal["value"] = nullptr;
-        if (detailed) row[info.statusField] = nullptr;
-      }
-      if (detailed && info.qualityField) row[info.qualityField] = grovaSignal::label(sample.quality);
-      if (sample.ageMs == UINT32_MAX) {
-        signal["sampled_at_ms"] = nullptr;
-        signal["age_ms"] = nullptr;
-      } else {
-        signal["sampled_at_ms"] = sample.sampledAtMs;
-        signal["age_ms"] = sample.ageMs;
-      }
-      if (detailed && quantity == Quantity::AirVpd) {
-        row["sampled_at_ms"] = signal["sampled_at_ms"];
-        row["age_ms"] = signal["age_ms"];
-      }
+    if (detailed && quantity == Quantity::AirVpd) {
+      row["sampled_at_ms"] = signal["sampled_at_ms"];
+      row["age_ms"] = signal["age_ms"];
     }
   }
 }
-void appendStatus(JsonObject status) {
-  appendSnapshot(status["virtual_sensors"].to<JsonObject>(), true);
+
+bool appendStatus(String& output) {
+  loop();
+  const uint32_t now = millis();
+  JsonDocument document;
+  auto row = document.to<JsonObject>();
+  row["settings_ok"] = settingsValid;
+  row["revision"] = settings.revision;
+  row["backup_restore_available"] = storage != nullptr;
+  row["capacity"] = Capacity;
+  if (!output.concat("\"virtual_sensors\":") || !founderJson::appendObject(output, document)) {
+    return false;
+  }
+  output.remove(output.length() - 1);
+  if (!output.concat(",\"items\":[")) return false;
+  bool comma = false;
+  for (unsigned n = 0; n < Capacity; ++n) {
+    if (!settings.definitions[n].id) continue;
+    row.clear();
+    fillSnapshotRow(row, n, now, true);
+    if ((comma && !output.concat(',')) || !founderJson::appendObject(output, document)) return false;
+    comma = true;
+  }
+  return output.concat("]}");
 }
 
 bool appendTelemetry(String& output) {
@@ -951,7 +958,14 @@ bool appendTelemetry(String& output) {
   JsonDocument root;
   auto snapshot = root.to<JsonObject>();
   snapshot["version"] = 1;
-  appendSnapshot(snapshot, false);
+  loop();
+  const uint32_t now = millis();
+  snapshot["settings_ok"] = settingsValid;
+  snapshot["revision"] = settings.revision;
+  auto items = snapshot["items"].to<JsonArray>();
+  for (unsigned n = 0; n < Capacity; ++n) {
+    if (settings.definitions[n].id) fillSnapshotRow(items.add<JsonObject>(), n, now, false);
+  }
   if (root.overflowed()) {
     return false;
   }

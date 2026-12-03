@@ -1,5 +1,29 @@
 # Software validation
 
+## Founder virtual sensor row status memory
+
+The status writer releases its base document before writing named
+virtual sensors. It builds one named-sensor row at a time and reuses
+the temporary object. The full eight-sensor fixture retains matching
+signal arrays across detailed status and compact telemetry. Both
+status aliases return HTTP 503 and `STATUS_MEMORY` after an injected
+write failure at row eight, then return the complete virtual-sensor
+section on the following request. Blank status retains the same JSON
+fields and values. The controller host suite, all ten browser suites,
+three PlatformIO targets and first-flash package passed for
+`founder-dev.20261203.151`. The populated hardware memory measurement
+remains open.
+
+## Founder bench HTTP unavailable counter acceptance
+
+`--require-no-http-unavailable` checks firmware counters for status
+and each selected history or snapshot workload route. It requires a
+positive observed response delta and zero newly reported HTTP 503s.
+The 39 recorder tests cover successful deltas, an increment, no
+activity, absent observations, decreased counters and saturation.
+The stored .92 run passes its status and workload checks and reports
+unavailable counter evidence as missing.
+
 ## Founder I2C diagnostics and bench identity
 
 System distinguishes unknown topology, direct bus, pending isolation and
@@ -2350,6 +2374,11 @@ thresholds.
 Use `--max-sample-gap-s` to set the longest acceptable interval between
 two successful status reads. This check requires at least two samples.
 The standard run and workload checks apply with this limit.
+
+Use `--require-no-http-unavailable` on builds that expose firmware
+response counters. Select enough workload rotations to observe at least
+two counter snapshots and an increase in responses for every route.
+The check fails when the firmware's observed HTTP 503 count increases.
 
 ### Short history workload
 

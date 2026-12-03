@@ -623,7 +623,6 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   addClimateValue("wet_bulb_estimated_c", derived.values.wetBulbEstimatedC);
   addClimateValue("saturation_vapor_pressure_kpa", derived.values.saturationKpa);
   addClimateValue("vapor_pressure_kpa", derived.values.vaporKpa);
-  founderVirtualSensors::appendStatus(j.as<JsonObject>());
   j["temp_c"] = j["environment"]["temperature_c"];
   j["hum_pct"] = j["environment"]["humidity_pct"];
   j["environment"]["temperature_source"] = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).source;
@@ -662,6 +661,7 @@ String status() {
     if (!founderJson::appendObject(out, root)) return {};
   }
   out.remove(out.length() - 1);
+  if (!out.concat(',') || !founderVirtualSensors::appendStatus(out)) return {};
   if (!out.concat(',') || !founderOutputs::appendJson(out)) return {};
   if (!out.concat(',') || !founderDevices::appendJson(out)) return {};
   if (!out.concat(',') || !founderEquipment::appendJson(out, calendar.epoch)) return {};
