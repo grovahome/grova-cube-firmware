@@ -42,6 +42,12 @@ Unicode. MQTT acknowledgments only include a command ID from JSON that
 passes these checks.
 The decoded command name and any command ID must be strings without
 embedded zero bytes. An ID may use up to 47 bytes.
+On Founder `.180` and later, `set_manual_time` accepts an integer
+`epoch_s` from 1 January 2024 through 31 December 2099 UTC. The HTTP
+command requires Pause. Status reports `manual_time_available` for
+clock availability independently of Pause. The temporary source is
+`manual` and lasts until a valid NTP update or reboot. The usual
+explicit release is required to resume operation.
 For Founder HTTP and MQTT commands, an optional `boot_session_id`
 can bind the request to the boot observed in status. If supplied,
 the value must equal the controller's current boot ID. A mismatch

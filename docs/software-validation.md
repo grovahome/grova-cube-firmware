@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder paused manual time
+
+Founder `.180` accepts a bounded UTC epoch through the local API while
+operation is paused and valid NTP time is unavailable. It advances
+using the monotonic timer and a valid NTP update takes over. The
+clock tests verify both calendar boundaries, monotonic progression,
+preservation of the system and hardware clocks, and NTP takeover.
+Application tests verify local Pause and remote policy with no output
+changes or storage writes. The Founder host suite passed.
+The PlatformIO build passed and image verification matched the
+embedded ELF SHA-256
+`1a27ddaaed8c5f05a7e0a49ec23252d06c073d9b5fe5e5f229e2532d765b64ed`.
+
 ## Founder MQTT rejected frame diagnostics
 
 Founder `.179` displays rejected receive frames separately from

@@ -2,6 +2,7 @@
 #include <Preferences.h>
 #include <atomic>
 #include <esp_sntp.h>
+#include <esp_timer.h>
 #include <sys/time.h>
 #include <time.h>
 
@@ -15,6 +16,8 @@ static bool enabled = true, settingsOk = false, valid = false, readOk = false, w
             bootRtc = false;
 static std::atomic<uint32_t> ntpReceived{0};
 static bool ntpKnown = false;
+static uint32_t manualEpoch = 0;
+static int64_t manualStartedUs = 0;
 static constexpr uint32_t ProbeIntervalMs = 30000;
 static constexpr uint32_t WriteIntervalMs = 6 * 60 * 60 * 1000;
 static uint32_t lastProbe = 0, lastWrite = 0;
@@ -28,7 +31,7 @@ static void readRtc() {
   uint32_t stamp = 0;
   readOk = enabled && founderRtc::read(stamp);
   valid = readOk;
-  if (!readOk || ntpKnown || bootRtc) return;
+  if (!readOk || ntpKnown || bootRtc || manualEpoch) return;
   timeval tv = {};
   tv.tv_sec = stamp;
   if (stamp && validatedEpoch(tv.tv_sec) == stamp && settimeofday(&tv, nullptr) == 0) {
@@ -54,7 +57,10 @@ void time_loop() {
   const bool pendingSync = ntpReceived.exchange(0, std::memory_order_relaxed);
   const uint32_t syncStamp = pendingSync ? validatedEpoch(time(nullptr)) : 0;
   const bool networkSync = syncStamp != 0;
-  if (networkSync) ntpKnown = true;
+  if (networkSync) {
+    ntpKnown = true;
+    manualEpoch = 0;
+  }
   if (now - lastProbe >= ProbeIntervalMs) {
     lastProbe = now;
     if (!founderRtc::backupConfigured()) {
@@ -75,13 +81,29 @@ void time_loop() {
   }
 }
 static tm local() {
-  time_t now = time(nullptr);
+  const time_t now = founderClock::epoch();
   tm t = {};
   localtime_r(&now, &t);
   return t;
 }
 uint32_t founderClock::epoch() {
+  if (manualEpoch) {
+    const uint64_t stamp = uint64_t(manualEpoch) + (esp_timer_get_time() - manualStartedUs) / 1000000;
+    return stamp <= UINT32_MAX ? uint32_t(stamp) : 0;
+  }
   return bootRtc || ntpKnown ? validatedEpoch(time(nullptr)) : 0;
+}
+bool founderClock::manualTimeAvailable() {
+  return !ntpReceived.load(std::memory_order_relaxed) &&
+         (!ntpKnown || !validatedEpoch(time(nullptr)));
+}
+bool founderClock::setManualEpoch(uint32_t stamp) {
+  if (stamp < rv3032::EarliestEpoch || stamp > rv3032::LatestEpoch || !manualTimeAvailable()) {
+    return false;
+  }
+  manualStartedUs = esp_timer_get_time();
+  manualEpoch = stamp;
+  return true;
 }
 bool isTimeSynced() {
   return founderClock::epoch() != 0;
@@ -130,7 +152,7 @@ bool rtc_lastWriteOk() {
   return writeOk;
 }
 const char* time_getSourceName() {
-  return ntpKnown ? "ntp" : bootRtc ? "rtc" : "none";
+  return manualEpoch ? "manual" : ntpKnown ? "ntp" : bootRtc ? "rtc" : "none";
 }
 bool rtc_setEnabled(bool value) {
   if (!settingsOk || settings.putBool("rtc", value) != 1) {

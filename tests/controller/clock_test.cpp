@@ -9,6 +9,7 @@
 #include "modules/time_sync.h"
 
 #include <esp_sntp.h>
+#include <esp_timer.h>
 
 static constexpr uint32_t RtcTime = 1796284800;
 static constexpr uint32_t NtpTime = RtcTime + 90;
@@ -71,12 +72,29 @@ int main() {
   time_loop();
   assert(rtcWrites == 0 && strcmp(time_getSourceName(), "rtc") == 0);
 
+  // A manual clock uses monotonic time and leaves the system and RTC clocks intact.
+  assert(founderClock::manualTimeAvailable());
+  assert(!founderClock::setManualEpoch(rv3032::EarliestEpoch - 1));
+  assert(!founderClock::setManualEpoch(rv3032::LatestEpoch + 1));
+  assert(founderClock::setManualEpoch(rv3032::EarliestEpoch));
+  assert(founderClock::epoch() == rv3032::EarliestEpoch);
+  assert(founderClock::setManualEpoch(rv3032::LatestEpoch));
+  assert(founderClock::epoch() == rv3032::LatestEpoch);
+  assert(founderClock::setManualEpoch(RtcTime + 30));
+  simulatedTimerOffsetUs += 2130000;
+  time_loop();
+  assert(founderClock::epoch() == RtcTime + 32 && wallClock == RtcTime && rtcWrites == 0);
+  assert(isTimeSynced() && strcmp(time_getSourceName(), "manual") == 0);
+
   // A valid notification and current wall clock authorize the first write.
   wallClock = NtpTime;
   notifySync(NtpTime);
+  assert(!founderClock::manualTimeAvailable());
+  assert(!founderClock::setManualEpoch(RtcTime));
   time_loop();
   assert(rtcWrites == 1 && lastRtcWrite == NtpTime && rtc_lastWriteOk());
   assert(strcmp(time_getSourceName(), "ntp") == 0);
+  assert(founderClock::epoch() == NtpTime && !founderClock::setManualEpoch(RtcTime));
 
   // An out-of-range system clock must not wrap to a valid RTC epoch.
   wallClock = time_t(uint64_t(UINT32_MAX) + 1 + RtcTime);

@@ -543,6 +543,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["mqtt_connected"] = founderNetwork::connected();
   j["time_synced"] = calendar.epoch != 0;
   j["time_source"] = calendar.epoch ? time_getSourceName() : "none";
+  j["manual_time_available"] = founderClock::manualTimeAvailable();
   j["epoch_s"] = calendar.epoch;
   j["rest_mode"]["enabled"] = restMode_isEnabled();
   j["automation_supported"] = true;
@@ -907,6 +908,12 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     } else if (!remote && profile.is<const char*>()) {
       ok = founderDisplay::configure(j["rotation"], j["offset"], profile.as<const char*>());
     }
+  } else if (!strcmp(cmd, "set_manual_time") && !remote) {
+    if (!restMode_isEnabled()) return result(response, false, "Pause operation before setting the clock");
+    if (!j["epoch_s"].is<uint32_t>() || !founderClock::setManualEpoch(j["epoch_s"].as<uint32_t>())) {
+      return result(response, false, "Manual time unavailable or outside the supported range");
+    }
+    return result(response, true, "Manual time set; operation remains paused");
   } else if (!strcmp(cmd, "set_rtc_config") && j["enabled"].is<bool>()) {
     ok = rtc_setEnabled(j["enabled"]);
   } else if (!strcmp(cmd, "set_mqtt_config") && !remote) {

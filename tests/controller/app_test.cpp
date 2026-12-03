@@ -111,6 +111,7 @@ bool isTimeSynced() {
   return clockReady;
 }
 static unsigned long testEpoch = 1800000000;
+static bool manualClockAllowed = false, manualClockSet = false;
 static unsigned calendarReads = 0;
 static unsigned commandEpochReads = 0;
 unsigned long getEpochSeconds() {
@@ -119,6 +120,15 @@ unsigned long getEpochSeconds() {
 uint32_t founderClock::epoch() {
   ++commandEpochReads;
   return clockReady ? testEpoch : 0;
+}
+bool founderClock::manualTimeAvailable() {
+  return manualClockAllowed;
+}
+bool founderClock::setManualEpoch(uint32_t stamp) {
+  if (!manualClockAllowed || stamp < 1704067200 || stamp > 4102444799) return false;
+  testEpoch = stamp;
+  clockReady = manualClockSet = true;
+  return true;
 }
 founderClock::CalendarTime founderClock::calendar() {
   ++calendarReads;
@@ -150,7 +160,7 @@ bool rtc_setEnabled(bool) {
   return true;
 }
 const char* time_getSourceName() {
-  return "ntp";
+  return manualClockSet ? "manual" : "ntp";
 }
 namespace founderRtc {
 bool backupConfigured() {
@@ -1322,6 +1332,27 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (!strcmp(mode, "--manual-time")) {
+    const auto stored = testNvs::data;
+    const unsigned writes = outputDriverWrites;
+    constexpr char request[] = R"({"cmd":"set_manual_time","epoch_s":1796284800})";
+    assert(!run(request));
+    manualClockAllowed = true;
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":"1796284800"})"));
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":0})"));
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284800,"expires_at_s":1800000030,"cmd_id":"remote-clock"})", true));
+    assert(!manualClockSet && testNvs::data == stored && outputDriverWrites == writes);
+    assert(run(request));
+    const auto status = statusJson();
+    assert(status["time_source"] == "manual" && status["epoch_s"] == 1796284800 &&
+           status["manual_time_available"] == true);
+    assert(restMode_isEnabled() && testNvs::data == stored && outputDriverWrites == writes);
+    assert(founderApp::setRest(false));
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284999})"));
+    assert(testEpoch == 1796284800);
+    std::cout << "Founder manual clock checks Pause, remote policy and no output or storage writes\n";
+    return 0;
+  }
   if (!strcmp(mode, "--command-json-shape")) {
     const auto stored = testNvs::data;
     String response;

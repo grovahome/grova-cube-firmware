@@ -308,6 +308,11 @@ timestamp before write-back is enabled. The loop checks the wall-clock
 range again at each periodic write before converting it to the RTC format.
 When an RTC appears after startup, the first successful read can seed the
 system before a valid SNTP update.
+The paused controller can accept a manual UTC epoch through its local
+API when valid NTP time is unavailable. Founder advances the chosen
+epoch with the monotonic timer for the current boot. A later valid
+SNTP update replaces it. RTC writes continue to use SNTP and the
+system wall clock.
 Calendar writes use STOP, full write, restart, flag clearance and readback.
 A failed calendar write leaves STOP asserted so torn time is not used at boot.
 
