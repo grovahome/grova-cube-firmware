@@ -9,6 +9,7 @@
 using std::min;
 using std::max;
 unsigned long millis();
+void delay(unsigned long);
 #define PROGMEM
 namespace testString {
 inline constexpr size_t NoLimit = static_cast<size_t>(-1);

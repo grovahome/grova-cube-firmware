@@ -792,6 +792,11 @@ that the transport closed at a receive poll at or beyond 1,000 ms
 from the start of a connected service pass. The recorder reports
 its observed increase. The library's remaining per-byte timeout and
 synchronous processing still contribute to the measured service time.
+`mqtt.transport_write_failures` counts incomplete socket writes
+since boot in `.160` and later. The transport retries temporary
+socket backpressure within one 100 ms budget per write and closes
+the connection if any bytes remain unsent. The recorder reports the
+observed counter increase independently of telemetry publish failures.
 `mqtt.session_setup_failures` counts failed writes of the command
 subscription or retained online message after connecting. The controller
 closes that connection without sending MQTT DISCONNECT and retries at

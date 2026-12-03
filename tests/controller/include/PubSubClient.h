@@ -42,6 +42,9 @@ class WiFiClient {
  public:
   virtual ~WiFiClient() = default;
   virtual int available() { return testMqtt::connected ? 1 : 0; }
+  virtual int fd() const { return testMqtt::connected ? 1 : -1; }
+  virtual size_t write(uint8_t) { return 0; }
+  virtual size_t write(const uint8_t*, size_t) { return 0; }
   void setTimeout(uint32_t seconds) { testMqtt::transportTimeoutSeconds = seconds; }
   void stop() {
     ++testMqtt::transportStops;

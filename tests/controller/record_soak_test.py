@@ -733,11 +733,14 @@ class RecordSoakTest(unittest.TestCase):
         statuses = [
             {**PAUSED_STATUS, "uptime_s": 100, "mqtt": {"last_connect_ms": 0, "max_connect_ms": 0,
                                                       "last_service_us": 0, "max_service_us": 1200,
-                                                      "receive_budget_disconnects": 1}},
+                                                      "receive_budget_disconnects": 1,
+                                                      "transport_write_failures": 0}},
             {**PAUSED_STATUS, "uptime_s": 101, "mqtt": {"last_connect_ms": 20, "max_connect_ms": 125,
                                                       "last_service_us": 9, "max_service_us": 2400,
-                                                      "receive_budget_disconnects": 3}},
-            {**PAUSED_STATUS, "uptime_s": 102, "mqtt": {"receive_budget_disconnects": True}},
+                                                      "receive_budget_disconnects": 3,
+                                                      "transport_write_failures": 1}},
+            {**PAUSED_STATUS, "uptime_s": 102,
+             "mqtt": {"receive_budget_disconnects": True, "transport_write_failures": -1}},
             {**PAUSED_STATUS, "uptime_s": 103},
         ]
         with tempfile.TemporaryDirectory() as directory:
@@ -753,10 +756,14 @@ class RecordSoakTest(unittest.TestCase):
             self.assertEqual([row["mqtt_service_counts"] for row in samples], [
                 {"receive_budget_disconnects": 1}, {"receive_budget_disconnects": 3}, None, None,
             ])
+            self.assertEqual([row["mqtt_transport_counts"] for row in samples], [
+                {"transport_write_failures": 0}, {"transport_write_failures": 1}, None, None,
+            ])
             summary = record_soak.summarize(path)
         self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 125)
         self.assertEqual(summary["mqtt_service_peak_since_boot_us"], 2400)
         self.assertEqual(summary["mqtt_service_counts"]["delta"], {"receive_budget_disconnects": 2})
+        self.assertEqual(summary["mqtt_transport_counts"]["delta"], {"transport_write_failures": 1})
 
     def test_records_mqtt_broker_lookup_independently_of_connection_timing(self):
         statuses = [

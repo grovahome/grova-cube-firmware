@@ -42,6 +42,7 @@ MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_s
                                "telemetry_publish_failures")
 MQTT_LOOKUP_FIELDS = ("last_broker_lookup_ms", "max_broker_lookup_ms", "broker_lookup_failures")
 MQTT_SERVICE_COUNT_FIELDS = ("receive_budget_disconnects",)
+MQTT_TRANSPORT_COUNT_FIELDS = ("transport_write_failures",)
 CUTOFF_TIMING_FIELDS = ("deadline_count", "last_lag_us", "max_lag_us")
 UINT32_MAX = (1 << 32) - 1
 WORKLOAD_MIN_INTERVAL_S = 5
@@ -269,6 +270,7 @@ def summarize_rows(start, rows):
     mqtt_publish_counts = CountWindow(MQTT_TELEMETRY_COUNT_FIELDS)
     mqtt_lookup_counts = CountWindow(("broker_lookup_failures",))
     mqtt_service_counts = CountWindow(MQTT_SERVICE_COUNT_FIELDS)
+    mqtt_transport_counts = CountWindow(MQTT_TRANSPORT_COUNT_FIELDS)
     cutoff_counts = CountWindow(("deadline_count",))
     route_groups = {"history": HISTORY_ROUTES, "preview": PREVIEW_ROUTES, "snapshot": SNAPSHOT_ROUTES}
     route_peaks = {group: {} for group in route_groups}
@@ -331,6 +333,7 @@ def summarize_rows(start, rows):
         if type(mqtt_service) is int and mqtt_service >= 0:
             mqtt_service_peak = mqtt_service if mqtt_service_peak is None else max(mqtt_service_peak, mqtt_service)
         mqtt_service_counts.record(uint32_fields(row.get("mqtt_service_counts"), MQTT_SERVICE_COUNT_FIELDS))
+        mqtt_transport_counts.record(uint32_fields(row.get("mqtt_transport_counts"), MQTT_TRANSPORT_COUNT_FIELDS))
         mqtt_publish_timing = mqtt_telemetry_timing(row.get("mqtt_telemetry_timing"))
         if mqtt_publish_timing is not None:
             update_timing_peaks(mqtt_publish_peaks, mqtt_publish_timing)
@@ -429,6 +432,7 @@ def summarize_rows(start, rows):
         "mqtt_broker_lookup_counts": mqtt_lookup_counts.summarize(),
         "mqtt_service_peak_since_boot_us": mqtt_service_peak,
         "mqtt_service_counts": mqtt_service_counts.summarize(),
+        "mqtt_transport_counts": mqtt_transport_counts.summarize(),
         "mqtt_telemetry_peaks_since_boot": mqtt_publish_peaks,
         "mqtt_telemetry_counts": mqtt_publish_counts.summarize(),
         "timed_digital_cutoff_peak_since_boot_us": cutoff_lag_peak,
@@ -856,6 +860,7 @@ def main():
                        mqtt_last_service_us=mqtt_status.get("last_service_us"),
                        mqtt_max_service_us=mqtt_status.get("max_service_us"),
                        mqtt_service_counts=uint32_fields(mqtt_status, MQTT_SERVICE_COUNT_FIELDS) or None,
+                       mqtt_transport_counts=uint32_fields(mqtt_status, MQTT_TRANSPORT_COUNT_FIELDS) or None,
                        mqtt_telemetry_timing=mqtt_telemetry_timing(mqtt_status.get("telemetry_timing")),
                        mqtt_telemetry_counts=mqtt_telemetry_counts(mqtt_status),
                        status_http_timing=http_timing(status.get("status_http_timing")),

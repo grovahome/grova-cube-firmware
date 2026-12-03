@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder MQTT socket write budget
+
+`founder-dev.20261203.160` uses nonblocking socket sends. A partial
+write advances the buffer offset within the original 100 ms budget.
+Temporary backpressure yields one millisecond between attempts.
+A permanent socket error or an incomplete write closes the transport.
+The failure counter is available through status and the bench report.
+
+The host fixture checks completion after a partial send, an incomplete
+send under backpressure across clock wrap, immediate closure on a
+permanent socket error and reconnect. Both host suites, 44 recorder
+tests and five HTTP route tests passed. The Founder build and
+standalone image verification passed. The embedded ELF SHA-256 matched
+`f0207d8a6f24a2fedd130399fb74ffc7706e636dc3076e7c2d55fd00d8e95c4f`.
+The boards remained on `.156`. Real broker backpressure and GPIO
+cutoff timing await the qualified bench.
+
 ## Founder MQTT connected receive budget
 
 `founder-dev.20261203.159` closes the MQTT transport on a receive

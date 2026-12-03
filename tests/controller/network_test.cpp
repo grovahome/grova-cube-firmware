@@ -1,8 +1,10 @@
 #include <Preferences.h>
 #include <PubSubClient.h>
 #include <esp_timer.h>
+#include <lwip/sockets.h>
 #include <lwip/tcpip.h>
 #include <cassert>
+#include <cerrno>
 #include <iostream>
 
 #include "controller/app.h"
@@ -18,6 +20,7 @@ static uint32_t statusBuildDelayUs = 0;
 static bool commandDetailReady = true, commandAccepted = false;
 static std::vector<std::string> receivedCommands;
 unsigned long millis() { return uptime; }
+void delay(unsigned long duration) { uptime += uint32_t(duration); }
 bool wifiOTA_isConnected() { return wifiConnected; }
 bool wifiOTA_requiresSetup() { return false; }
 bool wifiOTA_isTesting() { return false; }
@@ -142,6 +145,50 @@ static void testReceiveBudget(JsonDocument& config) {
   std::cout << "Founder MQTT receive budget, deadline wrap and session recovery passed\n";
 }
 
+static void testWriteBudget(JsonDocument& config) {
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  founderNetwork::loop();
+  assert(founderNetwork::connected());
+  const uint8_t packet[] = {'a', 'b', 'c', 'd'};
+  testSocket::onSend = [](size_t remaining) {
+    if (testSocket::attempts == 1) {
+      errno = EAGAIN;
+      return -1;
+    }
+    return remaining == 4 ? 2 : int(remaining);
+  };
+  assert(testMqtt::transport->write(packet, sizeof(packet)) == sizeof(packet));
+  assert(testSocket::sent == "abcd" && testSocket::attempts == 3 && uptime == 1);
+  assert(networkStatus()["transport_write_failures"] == 0 && testMqtt::transportStops == 0);
+
+  uptime = UINT32_MAX - 50;
+  testSocket::onSend = [](size_t remaining) {
+    if (remaining == 4) {
+      uptime += 40;
+      return 2;
+    }
+    errno = EAGAIN;
+    return -1;
+  };
+  const uint32_t started = uptime;
+  assert(testMqtt::transport->write(packet, sizeof(packet)) == 2);
+  assert(uptime - started == 100 && testSocket::sent == "abcdab");
+  assert(!founderNetwork::connected() && testMqtt::transportStops == 1);
+  assert(networkStatus()["transport_write_failures"] == 1);
+  assert(testMqtt::transport->write(packet, sizeof(packet)) == 0);
+  assert(networkStatus()["transport_write_failures"] == 1);
+
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  founderNetwork::loop();
+  assert(founderNetwork::connected());
+  testSocket::onSend = [](size_t) { errno = ECONNRESET; return -1; };
+  const uint32_t failedAt = uptime;
+  assert(testMqtt::transport->write(uint8_t('e')) == 0);
+  assert(uptime == failedAt && !founderNetwork::connected());
+  assert(networkStatus()["transport_write_failures"] == 2);
+  std::cout << "Founder MQTT socket writes: partial writes, backpressure budget and recovery passed\n";
+}
+
 int main(int argc, char** argv) {
   const std::string scenario = argc > 1 ? argv[1] : "";
   if (scenario == "corrupt") {
@@ -167,9 +214,10 @@ int main(int argc, char** argv) {
   config["port"] = 1883;
   config["user"] = "";
   config["password"] = "";
-  if (scenario == "dns" || scenario == "receive-budget") {
+  if (scenario == "dns" || scenario == "receive-budget" || scenario == "write-budget") {
     if (scenario == "dns") testBrokerLookup(config);
-    else testReceiveBudget(config);
+    else if (scenario == "receive-budget") testReceiveBudget(config);
+    else testWriteBudget(config);
     return 0;
   }
   if (!scenario.empty()) {

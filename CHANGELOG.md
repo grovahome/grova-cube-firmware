@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Apply one 100 ms retry budget per Founder MQTT socket write and close the connection after an incomplete write.
 - Close a Founder MQTT session if receiving a packet continues beyond the service deadline.
 - Resolve the Founder MQTT broker in the lwIP thread and report lookup timing separately from connection timing.
 - Wait a full retry interval after a failed Founder MQTT connection attempt.

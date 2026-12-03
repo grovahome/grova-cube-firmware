@@ -5,9 +5,11 @@
 #include <WiFi.h>
 #include <esp_timer.h>
 #include <lwip/dns.h>
+#include <lwip/sockets.h>
 #include <lwip/tcpip.h>
 
 #include <atomic>
+#include <cerrno>
 #include <cstring>
 
 #include "controller/app.h"
@@ -24,6 +26,11 @@ static Config config;
 static Preferences prefs;
 static bool ready = false;
 static bool configurationOk = false;
+
+static void countFailure(uint32_t& count) {
+  if (count != UINT32_MAX) ++count;
+}
+
 class BrokerTransport : public WiFiClient {
  public:
   void beginService() {
@@ -48,9 +55,39 @@ class BrokerTransport : public WiFiClient {
     return WiFiClient::available();
   }
 
+  size_t write(uint8_t byte) override {
+    return write(&byte, 1);
+  }
+
+  size_t write(const uint8_t* bytes, size_t length) override {
+    const int socket = fd();
+    if (socket < 0) return 0;
+    const uint32_t started = millis();
+    size_t written = 0;
+    while (written < length && uint32_t(millis()) - started < WriteBudgetMs) {
+      const auto sent = lwip_send(socket, bytes + written, length - written, MSG_DONTWAIT);
+      if (sent > 0) {
+        written += size_t(sent);
+      } else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+        delay(1);
+      } else {
+        break;
+      }
+    }
+    if (written != length) {
+      countFailure(shortWrites);
+      WiFiClient::stop();
+    }
+    return written;
+  }
+
+  uint32_t failedWrites() const { return shortWrites; }
+
  private:
   static constexpr uint32_t ReceiveBudgetMs = 1000;
+  static constexpr uint32_t WriteBudgetMs = 100;
   uint32_t serviceStarted = 0;
+  uint32_t shortWrites = 0;
   bool servicing = false;
   bool timedOut = false;
 };
@@ -85,10 +122,6 @@ static struct {
   uint32_t lastSendUs = 0, maxSendUs = 0;
   uint32_t lastBytes = 0, maxBytes = 0;
 } telemetryTiming;
-
-static void countFailure(uint32_t& count) {
-  if (count != UINT32_MAX) ++count;
-}
 
 static void brokerAddressFound(const char*, const ip_addr_t* address, void*) {
   brokerLookup.address = address && IP_IS_V4(address) ? ip4_addr_get_u32(ip_2_ip4(address)) : 0;
@@ -319,6 +352,7 @@ void appendConfig(JsonObject j) {
   j["telemetry_build_failures"] = telemetryBuildFailures;
   j["telemetry_oversize_skips"] = telemetryOversizeSkips;
   j["telemetry_publish_failures"] = telemetryPublishFailures;
+  if (connectAttempted) j["transport_write_failures"] = transport.failedWrites();
   if (*config.host || brokerLookup.failures || brokerLookup.measured) {
     j["broker_lookup_pending"] = brokerLookup.pending && brokerLookup.usable;
     j["broker_lookup_failures"] = brokerLookup.failures;
