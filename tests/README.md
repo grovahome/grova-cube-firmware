@@ -44,6 +44,8 @@ every sample. `--max-sample-gap-s` includes the beginning and end of
 a completed recording.
 Repeat `--require-sensor-source SOURCE` in either mode to require a
 valid signal from every selected physical source.
+The board ID, ELF, slot and equipment revision pins also work with
+`--report` and require matching evidence in every sample.
 Run `python tests/controller/package_firmware_test.py` for the offline
 Founder first-flash package checks. After the Founder application build,
 CI also assembles and verifies a real first-flash package under

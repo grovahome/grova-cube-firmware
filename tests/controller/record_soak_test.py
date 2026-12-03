@@ -224,6 +224,40 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(len(requests), 1)
                     self.assertEqual(rows[-1]["reason"], reason)
 
+    def test_offline_identity_pins_require_matching_evidence_in_every_sample(self):
+        identity = {"cube_id": "test-controller", "firmware_elf_sha256": "ab" * 32,
+                    "running_slot": "ota_0", "equipment_revision": 0}
+        start = {"type": "start", "firmware": "test-build", "duration_s": 5, "interval_s": 5}
+        first = {"type": "sample", "healthy": True, "elapsed_s": 0, **identity}
+        end = {"type": "finished", "elapsed_s": 5}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "offline-board.jsonl"
+            args = ["record_soak.py", "--report", str(path), "--cube-id", identity["cube_id"],
+                    "--expect-elf-sha256", identity["firmware_elf_sha256"].upper(),
+                    "--expect-slot", "ota_0", "--expect-equipment-revision", "0"]
+            for field, value, count in (
+                ("equipment_revision", 0, 2),
+                ("equipment_revision", False, 1),
+                ("equipment_revision", 1, 1),
+                ("cube_id", "other-controller", 1),
+                ("firmware_elf_sha256", "cd" * 32, 1),
+                ("running_slot", "ota_1", 1),
+                ("running_slot", None, 1),
+            ):
+                with self.subTest(field=field, value=value):
+                    last = {**first, "elapsed_s": 5, field: value}
+                    if value is None:
+                        del last[field]
+                    path.write_text("".join(json.dumps(row) + "\n" for row in (start, first, last, end)),
+                                    encoding="utf-8")
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(count != 2))
+                    report = json.loads(stdout.getvalue())
+                    self.assertTrue(report["status_checks_passed"])
+                    self.assertEqual(report["controller_identity_checks"][field], {
+                        "expected": identity[field], "matching_samples": count, "passed": count == 2,
+                    })
+
     def test_inventory_counts_all_five_auxiliary_and_two_enabled_pwm_slots(self):
         automatic = {"mode": "automatic", "automation": {"rules": [{}] * 6}}
         status = {**PAUSED_STATUS, "equipment_settings_ok": True, "uptime_s": 100,

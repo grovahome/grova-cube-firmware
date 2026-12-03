@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder offline bench identity
+
+The recorder's `--cube-id`, `--expect-elf-sha256`, `--expect-slot`
+and `--expect-equipment-revision` options also apply to offline
+reports. Each selected pin compares every sample. A missing or
+changed value fails the report even if the first sample matched.
+The check uses the requested values supplied to the report.
+
+All 47 recorder tests and five HTTP route tests passed. Replaying the
+.115 board's 20.12-second `.156` reference log matched the qualified
+controller ID, ELF fingerprint, `ota_1` and revision 16 in all five
+samples. The same log failed an independent report requiring `ota_0`.
+
 ## Founder exact sensor qualification
 
 The recorder and offline report accept repeated `--require-sensor-source`

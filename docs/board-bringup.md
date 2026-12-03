@@ -111,6 +111,9 @@ For comparison with the full software capacity fixture, use
 bench and set the sensor minimum to the verified fitted assembly.
 Pass the same inventory requirements to `--report` to check each
 minimum independently against all recorded status samples.
+Pass the board ID, ELF, slot and equipment revision options to
+`--report` as well to verify each recorded sample against the
+qualified configuration.
 Repeat `--require-sensor-source` with each fitted source ID from
 `devices[].source` during recording and reporting. This checks that
 each selected sensor contributed a valid reading in every sample.

@@ -233,17 +233,17 @@ class CountWindow:
                 "decreased": self.decreased, "delta": delta}
 
 
-def summarize(path, required_sensor_sources=()):
+def summarize(path, required_sensor_sources=(), expected_identity=None):
     with path.open(encoding="utf-8") as source:
         # The recorder can still be appending the final line.
         rows = (json.loads(line) for line in source if line.endswith("\n"))
         start = next(rows, None)
         if not start or start.get("type") != "start":
             raise ValueError("Missing start record")
-        return summarize_rows(start, rows, required_sensor_sources)
+        return summarize_rows(start, rows, required_sensor_sources, expected_identity)
 
 
-def summarize_rows(start, rows, required_sensor_sources=()):
+def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=None):
     counts = Counter()
     last = start
     first_sample = last_sample = None
@@ -258,6 +258,8 @@ def summarize_rows(start, rows, required_sensor_sources=()):
     first_levels, last_levels, minima = {}, {}, {}
     observations = Counter()
     source_observations = dict.fromkeys(required_sensor_sources, 0)
+    identity_requirements = expected_identity or {}
+    identity_matches = Counter()
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
     mqtt_lookup_peak = None
     mqtt_lookup_pending_samples = 0
@@ -309,6 +311,10 @@ def summarize_rows(start, rows, required_sensor_sources=()):
             observed_sources = {source for source in sources if isinstance(source, str)}
             for source in source_observations.keys() & observed_sources:
                 source_observations[source] += 1
+        for field, expected in identity_requirements.items():
+            observed = row.get(field)
+            if type(observed) is type(expected) and observed == expected:
+                identity_matches[field] += 1
         unhealthy_samples += row["healthy"] is not True
         elapsed = row["elapsed_s"]
         gap = elapsed - previous_elapsed
@@ -407,6 +413,14 @@ def summarize_rows(start, rows, required_sensor_sources=()):
         "required_sensor_source_checks": {
             source: {"samples_with_valid_signal": observed, "passed": observed == counts["sample"] and observed > 0}
             for source, observed in source_observations.items()
+        },
+        "controller_identity_checks": {
+            field: {
+                "expected": expected,
+                "matching_samples": identity_matches[field],
+                "passed": identity_matches[field] == counts["sample"] and counts["sample"] > 0,
+            }
+            for field, expected in identity_requirements.items()
         },
         "requested_duration_s": start["duration_s"],
         "interval_s": start["interval_s"],
@@ -572,10 +586,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", nargs="?", help="Controller origin, such as http://192.168.1.115")
     parser.add_argument("--version", help="Expected installed firmware version")
-    parser.add_argument("--cube-id", help="Require this controller ID from the first status response")
-    parser.add_argument("--expect-elf-sha256", help="Require the ELF fingerprint of the qualified firmware")
-    parser.add_argument("--expect-slot", choices=OTA_SLOTS, help="Require the running OTA slot")
-    parser.add_argument("--expect-equipment-revision", type=int, help="Require the qualified equipment revision")
+    parser.add_argument("--cube-id", help="Require this controller ID per sample (recording or report)")
+    parser.add_argument("--expect-elf-sha256", help="Require this ELF fingerprint per sample (recording or report)")
+    parser.add_argument("--expect-slot", choices=OTA_SLOTS,
+                        help="Require this running OTA slot per sample (recording or report)")
+    parser.add_argument("--expect-equipment-revision", type=int,
+                        help="Require this equipment revision per sample (recording or report)")
     parser.add_argument("--min-configured-equipment", type=int,
                         help="Require this many configured auxiliary devices and enabled PWM ports per sample "
                              "(recording or report)")
@@ -610,6 +626,14 @@ def main():
         parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
                             help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
     args = parser.parse_args()
+    if args.cube_id is not None and (not args.cube_id or args.cube_id != args.cube_id.strip()):
+        parser.error("--cube-id requires a non-empty controller ID")
+    if args.expect_elf_sha256 is not None:
+        if not SHA256_HEX.fullmatch(args.expect_elf_sha256):
+            parser.error("--expect-elf-sha256 must be 64 hexadecimal digits")
+        args.expect_elf_sha256 = args.expect_elf_sha256.lower()
+    if args.expect_equipment_revision is not None and not 0 <= args.expect_equipment_revision <= UINT32_MAX:
+        parser.error("--expect-equipment-revision must be an unsigned 32-bit integer")
     required_sources = list(dict.fromkeys(args.require_sensor_source or ()))
     if any(not source or source != source.strip() for source in required_sources):
         parser.error("--require-sensor-source requires a non-empty exact physical source ID")
@@ -644,39 +668,50 @@ def main():
         parser.error("Recorded duration requires --report and a positive minimum in seconds")
     if args.report:
         if (args.origin or args.version or args.output or args.history_route or args.history_series or
-                args.snapshot_route or args.cube_id is not None or
-                args.expect_elf_sha256 is not None or
-                args.expect_slot is not None or args.expect_equipment_revision is not None):
-            parser.error("--report does not take controller options")
+                args.snapshot_route):
+            parser.error("--report does not take recording options")
+        identity = {
+            "cube_id": args.cube_id,
+            "firmware_elf_sha256": args.expect_elf_sha256,
+            "running_slot": args.expect_slot,
+            "equipment_revision": args.expect_equipment_revision,
+        }
+        identity = {field: value for field, value in identity.items() if value is not None}
         try:
-            report = summarize(args.report, required_sources)
+            report = summarize(args.report, required_sources, identity)
         except (OSError, ValueError, KeyError) as error:
             parser.error(str(error))
-        result = 0
+        required_checks = [check["passed"] for group in ("required_sensor_source_checks", "controller_identity_checks")
+                           for check in report[group].values()]
         if inventory_floors:
             checks = check_inventory_floors(report, inventory_floors)
             report["inventory_floor_checks"] = checks
             report["inventory_floors_passed"] = all(check["passed"] for check in checks.values())
+            required_checks.append(report["inventory_floors_passed"])
         if floors:
             checks = check_memory_floors(report, floors)
             report["memory_floor_checks"] = checks
             report["memory_floors_passed"] = all(check["passed"] for check in checks.values())
+            required_checks.append(report["memory_floors_passed"])
         if cutoff_limit is not None:
             measured = report["timed_digital_cutoff_peak_since_boot_us"]
             report["cutoff_lag_check"] = {
                 "measured_us": measured, "required_max_us": cutoff_limit,
                 "passed": measured is not None and measured < UINT32_MAX and measured <= cutoff_limit,
             }
+            required_checks.append(report["cutoff_lag_check"]["passed"])
         if gap_limit is not None:
             measured = report["max_sample_gap_s"]
             report["sample_gap_check"] = {
                 "measured_s": measured, "required_max_s": gap_limit,
                 "passed": measured is not None and 0 <= measured <= gap_limit,
             }
+            required_checks.append(report["sample_gap_check"]["passed"])
         if args.require_no_http_unavailable:
             checks = check_http_unavailable(report)
             report["http_unavailable_checks"] = checks
             report["http_unavailable_checks_passed"] = all(check["passed"] for check in checks.values())
+            required_checks.append(report["http_unavailable_checks_passed"])
         if loop_limit is not None:
             measured = (report["loop_peak"] or {}).get("max_us")
             observed = report["loop_timing_samples"]
@@ -684,35 +719,19 @@ def main():
                 "measured_us": measured, "required_max_us": loop_limit, "samples_with_value": observed,
                 "passed": observed == report["samples"] and measured is not None and measured <= loop_limit,
             }
+            required_checks.append(report["loop_peak_check"]["passed"])
         if duration_floor is not None:
             recorded = report["recorded_duration_s"]
             report["recorded_duration_check"] = {
                 "recorded_s": recorded, "required_min_s": duration_floor,
                 "passed": report["complete"] and recorded >= duration_floor,
             }
-        if (floors or inventory_floors or required_sources or cutoff_limit is not None or gap_limit is not None or
-                args.require_no_http_unavailable or loop_limit is not None or duration_floor is not None):
-            result = int(not report.get("memory_floors_passed", True) or
-                         not report.get("inventory_floors_passed", True) or
-                         not all(check["passed"] for check in report["required_sensor_source_checks"].values()) or
-                         not report.get("cutoff_lag_check", {}).get("passed", True) or
-                         not report.get("sample_gap_check", {}).get("passed", True) or
-                         not report.get("http_unavailable_checks_passed", True) or
-                         not report.get("loop_peak_check", {}).get("passed", True) or
-                         not report.get("recorded_duration_check", {}).get("passed", True) or
-                         not report["status_checks_passed"] or not report["workload_checks_passed"])
+            required_checks.append(report["recorded_duration_check"]["passed"])
         print(json.dumps(report, indent=2))
-        return result
+        return int(bool(required_checks) and
+                   not (all(required_checks) and report["status_checks_passed"] and report["workload_checks_passed"]))
     if not args.origin or not args.version or not args.output:
         parser.error("Recording requires origin, --version and --output")
-    if args.cube_id is not None and (not args.cube_id or args.cube_id != args.cube_id.strip()):
-        parser.error("--cube-id requires a non-empty controller ID")
-    if args.expect_elf_sha256 is not None:
-        if not SHA256_HEX.fullmatch(args.expect_elf_sha256):
-            parser.error("--expect-elf-sha256 must be 64 hexadecimal digits")
-        args.expect_elf_sha256 = args.expect_elf_sha256.lower()
-    if args.expect_equipment_revision is not None and not 0 <= args.expect_equipment_revision <= UINT32_MAX:
-        parser.error("--expect-equipment-revision must be an unsigned 32-bit integer")
     origin = urlsplit(args.origin)
     if (origin.scheme not in ("http", "https") or not origin.hostname or
             origin.username or origin.password or origin.path not in ("", "/") or
