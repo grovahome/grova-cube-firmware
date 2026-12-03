@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder MQTT rejected frame diagnostics
+
+Founder `.179` displays rejected receive frames separately from
+receive deadlines and includes the typed field in downloaded
+diagnostics. The recorder keeps an independent counter window so
+existing recordings still report their receive deadline deltas.
+The browser fixture covers present, malformed and absent fields.
+
+The diagnostics browser suite, JavaScript syntax, 49 recorder
+tests, five HTTP route tests and Founder build passed. Image
+verification matched the embedded ELF SHA-256
+`49c203067ffa59377c3339d2f008559686f537fdf570a60d3066f98a5d29f6a7`.
+
 ## Founder incremental MQTT receive
 
 Founder `.178` assembles connected MQTT frames in a bounded buffer

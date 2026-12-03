@@ -863,14 +863,17 @@ class RecordSoakTest(unittest.TestCase):
             {**PAUSED_STATUS, "uptime_s": 100, "mqtt": {"last_connect_ms": 0, "max_connect_ms": 0,
                                                       "last_service_us": 0, "max_service_us": 1200,
                                                       "receive_budget_disconnects": 1,
+                                                      "receive_frame_disconnects": 0,
                                                       "transport_write_failures": 0}},
             {**PAUSED_STATUS, "uptime_s": 101, "mqtt": {"last_connect_ms": 20, "max_connect_ms": 125,
                                                       "last_service_us": 9, "max_service_us": 2400,
                                                       "receive_budget_disconnects": 3,
+                                                      "receive_frame_disconnects": 4,
                                                       "transport_write_failures": 1}},
             {**PAUSED_STATUS, "uptime_s": 102,
-             "mqtt": {"receive_budget_disconnects": True, "transport_write_failures": -1}},
-            {**PAUSED_STATUS, "uptime_s": 103},
+             "mqtt": {"receive_budget_disconnects": True, "receive_frame_disconnects": "5",
+                      "transport_write_failures": -1}},
+            {**PAUSED_STATUS, "uptime_s": 103, "mqtt": {"receive_budget_disconnects": 3}},
         ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "mqtt.jsonl"
@@ -883,7 +886,11 @@ class RecordSoakTest(unittest.TestCase):
             self.assertEqual([row["mqtt_last_service_us"] for row in samples], [0, 9, None, None])
             self.assertEqual([row["mqtt_max_service_us"] for row in samples], [1200, 2400, None, None])
             self.assertEqual([row["mqtt_service_counts"] for row in samples], [
-                {"receive_budget_disconnects": 1}, {"receive_budget_disconnects": 3}, None, None,
+                {"receive_budget_disconnects": 1}, {"receive_budget_disconnects": 3}, None,
+                {"receive_budget_disconnects": 3},
+            ])
+            self.assertEqual([row["mqtt_receive_frame_counts"] for row in samples], [
+                {"receive_frame_disconnects": 0}, {"receive_frame_disconnects": 4}, None, None,
             ])
             self.assertEqual([row["mqtt_transport_counts"] for row in samples], [
                 {"transport_write_failures": 0}, {"transport_write_failures": 1}, None, None,
@@ -892,6 +899,7 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 125)
         self.assertEqual(summary["mqtt_service_peak_since_boot_us"], 2400)
         self.assertEqual(summary["mqtt_service_counts"]["delta"], {"receive_budget_disconnects": 2})
+        self.assertEqual(summary["mqtt_receive_frame_counts"]["delta"], {"receive_frame_disconnects": 4})
         self.assertEqual(summary["mqtt_transport_counts"]["delta"], {"transport_write_failures": 1})
 
     def test_records_mqtt_broker_lookup_independently_of_connection_timing(self):

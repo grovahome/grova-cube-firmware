@@ -1107,6 +1107,9 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   row(el('system'),'MQTT-Transportfehler (Auflösung / Empfang / Versand)',
    transportFailures.map(value=>value??'—').join(' / '));
  }
+ if(mqttTransport?.receive_frame_disconnects>0){
+  row(el('system'),'Abgewiesene MQTT-Empfangspakete',mqttTransport.receive_frame_disconnects);
+ }
  const telemetry=mqttTelemetryDiagnostics(d.mqtt);
  if(telemetry){
   const milliseconds=us=>us===undefined?'—':measure(us/1000,'ms');
@@ -2352,7 +2355,7 @@ function mqttTransportDiagnostics(mqtt){
    values[maxKey]=max;
   }
  }
- for(const key of [...mqttTransportFailureKeys,'tcp_connect_failures','minimum_free_mqtt_connect_stack']){
+ for(const key of [...mqttTransportFailureKeys,'tcp_connect_failures','minimum_free_mqtt_connect_stack','receive_frame_disconnects']){
   if(isUint32(mqtt?.[key]))values[key]=mqtt[key];
  }
  return Object.keys(values).length?values:null;

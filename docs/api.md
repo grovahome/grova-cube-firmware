@@ -840,6 +840,9 @@ loop passes and read up to 512 bytes per pass. The receive budget starts
 with the first byte and closes an incomplete frame after 1,000 ms.
 `mqtt.receive_frame_disconnects` counts frames the connected receiver
 rejects. The broker handshake still runs in the connection worker.
+From `.179`, System displays this counter separately and the
+diagnostics export includes it in `mqtt_transport`. The bench
+recorder reports its increase independently of receive deadlines.
 `mqtt.transport_write_failures` counts incomplete socket writes
 since boot in `.160` and later. The transport retries temporary
 socket backpressure within one 100 ms budget per write and closes

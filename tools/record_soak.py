@@ -46,6 +46,7 @@ MQTT_TCP_FIELDS = ("last_tcp_connect_ms", "max_tcp_connect_ms", "tcp_connect_fai
                    "minimum_free_mqtt_connect_stack")
 MQTT_TCP_FLAGS = ("tcp_connect_pending", "broker_handshake_pending")
 MQTT_SERVICE_COUNT_FIELDS = ("receive_budget_disconnects",)
+MQTT_RECEIVE_FRAME_COUNT_FIELDS = ("receive_frame_disconnects",)
 MQTT_TRANSPORT_COUNT_FIELDS = ("transport_write_failures",)
 CUTOFF_TIMING_FIELDS = ("deadline_count", "last_lag_us", "max_lag_us")
 UINT32_MAX = (1 << 32) - 1
@@ -303,6 +304,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_lookup_counts = CountWindow(("broker_lookup_failures",))
     mqtt_tcp_counts = CountWindow(("tcp_connect_failures",))
     mqtt_service_counts = CountWindow(MQTT_SERVICE_COUNT_FIELDS)
+    mqtt_receive_frame_counts = CountWindow(MQTT_RECEIVE_FRAME_COUNT_FIELDS)
     mqtt_transport_counts = CountWindow(MQTT_TRANSPORT_COUNT_FIELDS)
     cutoff_counts = CountWindow(("deadline_count",))
     route_groups = {"history": HISTORY_ROUTES, "preview": PREVIEW_ROUTES, "snapshot": SNAPSHOT_ROUTES}
@@ -388,6 +390,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         if type(mqtt_service) is int and mqtt_service >= 0:
             mqtt_service_peak = mqtt_service if mqtt_service_peak is None else max(mqtt_service_peak, mqtt_service)
         mqtt_service_counts.record(uint32_fields(row.get("mqtt_service_counts"), MQTT_SERVICE_COUNT_FIELDS))
+        mqtt_receive_frame_counts.record(uint32_fields(
+            row.get("mqtt_receive_frame_counts"), MQTT_RECEIVE_FRAME_COUNT_FIELDS))
         mqtt_transport_counts.record(uint32_fields(row.get("mqtt_transport_counts"), MQTT_TRANSPORT_COUNT_FIELDS))
         mqtt_publish_timing = mqtt_telemetry_timing(row.get("mqtt_telemetry_timing"))
         if mqtt_publish_timing is not None:
@@ -503,6 +507,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "mqtt_tcp_connect_counts": mqtt_tcp_counts.summarize(),
         "mqtt_service_peak_since_boot_us": mqtt_service_peak,
         "mqtt_service_counts": mqtt_service_counts.summarize(),
+        "mqtt_receive_frame_counts": mqtt_receive_frame_counts.summarize(),
         "mqtt_transport_counts": mqtt_transport_counts.summarize(),
         "mqtt_telemetry_peaks_since_boot": mqtt_publish_peaks,
         "mqtt_telemetry_counts": mqtt_publish_counts.summarize(),
@@ -993,6 +998,7 @@ def main():
                        mqtt_last_service_us=mqtt_status.get("last_service_us"),
                        mqtt_max_service_us=mqtt_status.get("max_service_us"),
                        mqtt_service_counts=uint32_fields(mqtt_status, MQTT_SERVICE_COUNT_FIELDS) or None,
+                       mqtt_receive_frame_counts=uint32_fields(mqtt_status, MQTT_RECEIVE_FRAME_COUNT_FIELDS) or None,
                        mqtt_transport_counts=uint32_fields(mqtt_status, MQTT_TRANSPORT_COUNT_FIELDS) or None,
                        mqtt_telemetry_timing=mqtt_telemetry_timing(mqtt_status.get("telemetry_timing")),
                        mqtt_telemetry_counts=mqtt_telemetry_counts(mqtt_status),

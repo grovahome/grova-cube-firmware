@@ -161,6 +161,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      mqtt:{settings_ok:false,broker:privateText,password:privateText,last_connect_ms:-1,max_connect_ms:0,
       broker_lookup_pending:privateText,last_broker_lookup_ms:2,max_broker_lookup_ms:1,
       broker_lookup_failures:true,receive_budget_disconnects:-1,transport_write_failures:4294967296,
+      receive_frame_disconnects:privateText,
       tcp_connect_pending:privateText,broker_handshake_pending:1,last_tcp_connect_ms:1,max_tcp_connect_ms:0,
       tcp_connect_failures:-1,minimum_free_mqtt_connect_stack:privateText,
       telemetry_timing:{last_build_us:180,max_build_us:100,last_send_us:true,max_send_us:privateText,
@@ -258,12 +259,14 @@ const {chromium}=require(args['--playwright']||'playwright');
    last_bytes:39000,max_bytes:39000,telemetry_build_failures:0,telemetry_oversize_skips:2,telemetry_publish_failures:1});
   assert.equal(timingExport.mqtt,undefined);
   Object.assign(d.mqtt,{broker_lookup_pending:false,tcp_connect_pending:true,broker_handshake_pending:false,
-   last_tcp_connect_ms:38,max_tcp_connect_ms:132,tcp_connect_failures:3,minimum_free_mqtt_connect_stack:904});
+   last_tcp_connect_ms:38,max_tcp_connect_ms:132,tcp_connect_failures:3,minimum_free_mqtt_connect_stack:904,
+   receive_frame_disconnects:2});
   await page.evaluate(()=>refresh());
   assert.match(await system.textContent(),/MQTTTCP-Verbindung wird aufgebaut/);
   assert.match(await system.textContent(),/MQTT-TCP-Aufbau \(zuletzt \/ Maximum\)38 ms \/ 132 ms/);
   assert.match(await system.textContent(),/MQTT-Broker-Antwort \(zuletzt \/ Maximum\)0 ms \/ 125 ms/);
   assert.match(await system.textContent(),/MQTT-TCP-Fehler3/);
+  assert.match(await system.textContent(),/Abgewiesene MQTT-Empfangspakete2/);
   assert.match(await system.textContent(),/Kleinster freier Stack beim MQTT-Aufbau904 B/);
   Object.assign(d.mqtt,{tcp_connect_pending:false,broker_handshake_pending:true});
   await page.evaluate(()=>refresh());
@@ -273,7 +276,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(worker,{broker_lookup_pending:false,tcp_connect_pending:false,broker_handshake_pending:true,
    last_broker_lookup_ms:0,max_broker_lookup_ms:7000,last_tcp_connect_ms:38,max_tcp_connect_ms:132,
    broker_lookup_failures:2,receive_budget_disconnects:0,transport_write_failures:1,tcp_connect_failures:3,
-   minimum_free_mqtt_connect_stack:904});
+   minimum_free_mqtt_connect_stack:904,receive_frame_disconnects:2});
   for(const key of ['tcp_connect_pending','broker_handshake_pending','last_tcp_connect_ms','max_tcp_connect_ms',
    'tcp_connect_failures','minimum_free_mqtt_connect_stack'])delete d.mqtt[key];
   delete d.mqtt.last_connect_ms;
@@ -287,12 +290,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   delete d.mqtt.max_broker_lookup_ms;
   delete d.mqtt.broker_lookup_failures;
   delete d.mqtt.receive_budget_disconnects;
+  delete d.mqtt.receive_frame_disconnects;
   delete d.mqtt.transport_write_failures;
   delete d.firmware_elf_sha256;
   await page.evaluate(()=>refresh());
   await page.waitForFunction(()=>state?.mqtt?.max_connect_ms===undefined);
   assert.doesNotMatch(await system.textContent(),/MQTT-Verbindungsversuch/);
   assert.doesNotMatch(await system.textContent(),/MQTT-Status/);
+  assert.doesNotMatch(await system.textContent(),/Abgewiesene MQTT-Empfangspakete/);
   assert.doesNotMatch(await system.textContent(),/MQTT-Adressauflösung|MQTT-Transportfehler|Broker-Adresse wird ermittelt/);
   d.schedule_resume_pending=true;
   d.schedule_resume_blocker='WAIT_TIME';
