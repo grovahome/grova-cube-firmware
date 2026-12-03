@@ -1231,7 +1231,12 @@ static void checkHistoryHttpTiming() {
 
 static void checkBackupHttpWriteFailures(WebServer& server) {
   for (const auto* path : {"/api/v1/configuration", "/api/v1/virtual-sensors/configuration"}) {
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char prefix[] = "{\"revision\":";
+      return size >= sizeof(prefix) - 1 && !memcmp(data, prefix, sizeof(prefix) - 1);
+    };
     server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
     JsonDocument backup;
     assert(server.code == 200 && !deserializeJson(backup, server.body));
     const String complete = server.body;
@@ -3770,7 +3775,12 @@ int main(int argc, char** argv) {
     assert(founderProfile::previewBindings(sizedProfile.c_str(), bindings) == 200);
     sizedProfile.push_back(' ');
     assert(founderProfile::previewBindings(sizedProfile.c_str(), bindings) == 413);
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char backup[] = "{\"format\":\"grova-core-equipment\"";
+      return size >= sizeof(backup) - 1 && !memcmp(data, backup, sizeof(backup) - 1);
+    };
     assert(previewProfile() == 200);
+    testString::rejectConcat = nullptr;
     std::string sizedRequest = request.c_str();
     sizedRequest.resize(14 * 1024, ' ');
     assert(founderProfile::previewImport(sizedRequest.c_str(), preview) == 200);

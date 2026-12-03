@@ -717,9 +717,8 @@ bool hasAssignments() {
 bool settingsReady() {
   return storage && configOk && eventsOk && plansOk;
 }
-static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
-                                   uint32_t version, String& bytes) {
-  JsonDocument root;
+static void appendConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
+                                uint32_t version, JsonObject root) {
   unsigned schema = 1;
   bool clockLossConfigured = false;
   const auto addClockLoss = [&](JsonObject row, bool enabled) {
@@ -783,18 +782,17 @@ static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&
     }
   }
   root["schema"] = clockLossConfigured ? MaxConfigurationSchema : schema;
+}
+static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
+                                   uint32_t version, String& bytes) {
+  JsonDocument root;
+  appendConfiguration(next, nextFans, version, root.to<JsonObject>());
   return founderJson::writeBoundedObject(bytes, root, founderAutomation::ConfigMaxBytes);
 }
-bool backup(String& output) {
-  if (!storage || !configOk) {
-    return false;
-  }
-  String bytes;
-  if (!serializeConfiguration(devices, fanPorts, revision, bytes)) return false;
-  JsonDocument config;
-  if (deserializeJson(config, bytes)) {
-    return false;
-  }
+bool buildBackupConfiguration(JsonObject config) {
+  if (!storage || !configOk || config.isNull()) return false;
+  appendConfiguration(devices, fanPorts, revision, config);
+  if (measureJson(config) > founderAutomation::ConfigMaxBytes) return false;
   for (JsonObject f : config["fan_ports"].as<JsonArray>()) {
     f.remove("automation_ready");
   }
@@ -803,6 +801,9 @@ bool backup(String& output) {
       e["plan"].as<JsonObject>().remove("since_token");
     }
   }
+  return true;
+}
+bool backup(String& output) {
   JsonDocument root;
   root["format"] = "grova-core-equipment";
   root["version"] = 1;
@@ -813,7 +814,7 @@ bool backup(String& output) {
   } else {
     root["created_at_s"] = nullptr;
   }
-  root["configuration"].set(config.as<JsonObject>());
+  if (!buildBackupConfiguration(root["configuration"].to<JsonObject>())) return false;
   return founderJson::writeBoundedObject(output, root, BackupMaxBytes);
 }
 bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) {

@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder direct equipment backup construction
+
+Founder `.177` builds the portable equipment configuration directly
+in a JSON object shared by equipment backup and profile import preview.
+It keeps the configuration and response size checks and strips runtime
+fields from the backup. Profile import still runs the normal storage
+size and write-preflight validation on the translated equipment draft.
+
+The host suite verifies that backup succeeds with temporary canonical
+output disabled and that profile import succeeds with a temporary
+serialized backup disabled. Existing tests cover backup response
+failure, complete recovery and the valid restore workflow.
+The PlatformIO build passed and image verification matched the
+embedded ELF SHA-256
+`e20e1d1ee4e615d8958d9e9a2aec57e60219671177ad1ba16396a8cba664a776`.
+
 ## Founder single-pass MQTT command decoding
 
 Founder `.176` uses the application command decoder once for each

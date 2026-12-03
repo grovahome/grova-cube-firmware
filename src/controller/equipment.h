@@ -32,6 +32,8 @@ bool usesVirtualSource(const char* source, int signal = -1);
 bool setFanManual(unsigned fan, unsigned percent);
 bool fanControlled(unsigned fan);
 constexpr unsigned BackupMaxBytes = 16384;
+// Fills an empty object. The caller checks overflow in the owning document.
+bool buildBackupConfiguration(JsonObject config);
 bool backup(String& output);
 int previewAutomation(unsigned slot, String& output);
 int previewAutomationDraft(const String& body, String& output);

@@ -378,13 +378,10 @@ int previewImport(const String& body, String& output) {
   }
 
   JsonDocument snapshot;
-  {
-    String backup;
-    if (!founderEquipment::backup(backup) || deserializeJson(snapshot, backup)) {
-      return failure(output, 503, "Local equipment configuration unavailable");
-    }
+  auto configuration = snapshot.to<JsonObject>();
+  if (!founderEquipment::buildBackupConfiguration(configuration) || snapshot.overflowed()) {
+    return failure(output, 503, "Local equipment configuration unavailable");
   }
-  auto configuration = snapshot["configuration"].as<JsonObject>();
   configuration["expected_revision"] = request["expected_revision"];
   configuration["start_plans"] = false;
   JsonDocument result;
