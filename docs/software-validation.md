@@ -1,5 +1,26 @@
 # Software validation
 
+## Founder SNTP and RTC writeback range
+
+The host fixture exercises the production clock service with a simulated
+wall clock and RTC. An RTC that becomes available after boot seeds the
+system from one successful read. An invalid SNTP notification does not
+authorize a write of the RTC-sourced time. A valid notification writes
+the current wall-clock sample. A timestamp above the API range leaves
+the RTC intact and makes calendar time unavailable to scheduling. The
+next valid synchronization writes once and restores calendar eligibility.
+The controller host suite and route checks passed. All three PlatformIO
+targets and the first-flash package passed for `founder-dev.20261203.149`.
+
+## Founder soak sample gap acceptance
+
+Offline reports accept `--max-sample-gap-s` to limit the observed time
+between consecutive successful status reads. The boundary passes, a
+larger gap fails, and fewer than two samples leave the check unsatisfied.
+The report also requires the existing run and workload checks when a
+gap limit is selected. All 37 recorder tests passed. The .92 reference
+recording reports a 5.0-second maximum gap and passes a 5-second limit.
+
 ## Founder initial I2C isolation and discovery
 
 The host bus fixture starts with a selected channel retained by the mux
@@ -2305,6 +2326,10 @@ unhealthy run, uptime discontinuities, a failed workload request or a
 selected route without a successful nonempty response. Allow enough time for
 the full route rotation. Standard offline reports remain available without
 thresholds.
+
+Use `--max-sample-gap-s` to set the longest acceptable interval between
+two successful status reads. This check requires at least two samples.
+The standard run and workload checks apply with this limit.
 
 ### Short history workload
 

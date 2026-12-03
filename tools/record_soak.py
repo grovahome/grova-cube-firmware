@@ -473,6 +473,8 @@ def main():
     parser.add_argument("--report", type=Path, help="Summarize a JSON Lines file without contacting the board")
     parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
                         help="Require a measured timed digital deadline lag within this limit in an offline report")
+    parser.add_argument("--max-sample-gap-s", type=float, metavar="SECONDS",
+                        help="Require the largest gap between status samples to be within this limit")
     for name in MEMORY_FLOORS:
         parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
                             help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
@@ -486,6 +488,9 @@ def main():
     cutoff_limit = args.max_cutoff_lag_us
     if cutoff_limit is not None and (not args.report or cutoff_limit < 0):
         parser.error("Cutoff lag requires --report and a non-negative microsecond limit")
+    gap_limit = args.max_sample_gap_s
+    if gap_limit is not None and (not args.report or not math.isfinite(gap_limit) or gap_limit <= 0):
+        parser.error("Sample gap requires --report and a finite positive limit in seconds")
     if args.report:
         if (args.origin or args.version or args.output or args.history_route or args.history_series or
                 args.snapshot_route or args.cube_id is not None or args.min_configured_equipment is not None or
@@ -506,9 +511,16 @@ def main():
                 "measured_us": measured, "required_max_us": cutoff_limit,
                 "passed": measured is not None and measured < UINT32_MAX and measured <= cutoff_limit,
             }
-        if floors or cutoff_limit is not None:
+        if gap_limit is not None:
+            measured = report["max_sample_gap_s"]
+            report["sample_gap_check"] = {
+                "measured_s": measured, "required_max_s": gap_limit,
+                "passed": measured is not None and 0 <= measured <= gap_limit,
+            }
+        if floors or cutoff_limit is not None or gap_limit is not None:
             result = int(not report.get("memory_floors_passed", True) or
                          not report.get("cutoff_lag_check", {}).get("passed", True) or
+                         not report.get("sample_gap_check", {}).get("passed", True) or
                          not report["status_checks_passed"] or not report["workload_checks_passed"])
         print(json.dumps(report, indent=2))
         return result

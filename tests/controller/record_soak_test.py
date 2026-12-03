@@ -203,6 +203,28 @@ class RecordSoakTest(unittest.TestCase):
         self.assertFalse(report["workload_checks_passed"])
         self.assertEqual(report["snapshot_workload"]["routes_without_success"], ["events"])
 
+    def test_report_checks_maximum_gap_between_status_samples(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sample-gap.jsonl"
+            start = {"type": "start", "firmware": "test-build", "duration_s": 10, "interval_s": 5}
+            first = {"type": "sample", "elapsed_s": 0, "healthy": True}
+            last = {"type": "sample", "elapsed_s": 10, "healthy": True}
+            end = {"type": "finished", "elapsed_s": 10}
+            for rows, limit, measured, expected in (
+                ([start, first, last, end], "10", 10, 0),
+                ([start, first, last, end], "9.99", 10, 1),
+                ([start, first, end], "10", None, 1),
+            ):
+                with self.subTest(limit=limit, measured=measured):
+                    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                    args = ["record_soak.py", "--report", str(path), "--max-sample-gap-s", limit]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), expected)
+                    report = json.loads(stdout.getvalue())
+                    self.assertEqual(report["sample_gap_check"], {
+                        "measured_s": measured, "required_max_s": float(limit), "passed": expected == 0,
+                    })
+
     def test_report_keeps_client_read_peaks_separate_from_server_timings(self):
         start = {"firmware": "test-build", "duration_s": 5, "interval_s": 5}
         report = record_soak.summarize_rows(start, [

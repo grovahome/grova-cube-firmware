@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <Preferences.h>
+#include <atomic>
 #include <esp_sntp.h>
 #include <sys/time.h>
 #include <time.h>
@@ -11,27 +12,26 @@
 static Preferences settings;
 static bool enabled = true, settingsOk = false, valid = false, readOk = false, writeOk = false,
             bootRtc = false;
-static volatile bool ntpReceived = false;
+static std::atomic<uint32_t> ntpReceived{0};
 static bool ntpKnown = false;
 static constexpr time_t EarliestValidTime = 1704067200;
 static uint32_t lastProbe = 0, lastWrite = 0;
-static void synced(timeval*) {
-  ntpReceived = true;
+static uint32_t validatedEpoch(time_t stamp) {
+  return stamp >= EarliestValidTime && uint64_t(stamp) <= UINT32_MAX ? uint32_t(stamp) : 0;
 }
-static bool restoreRtc() {
+static void synced(timeval* time) {
+  if (time && validatedEpoch(time->tv_sec)) ntpReceived.store(1, std::memory_order_relaxed);
+}
+static void readRtc() {
   uint32_t stamp = 0;
   readOk = enabled && founderRtc::read(stamp);
   valid = readOk;
-  if (!readOk) {
-    return false;
-  }
+  if (!readOk || ntpKnown || bootRtc) return;
   timeval tv = {};
   tv.tv_sec = stamp;
-  if (settimeofday(&tv, nullptr) != 0) {
-    return false;
+  if (stamp && validatedEpoch(tv.tv_sec) == stamp && settimeofday(&tv, nullptr) == 0) {
+    bootRtc = true;
   }
-  bootRtc = true;
-  return true;
 }
 void time_begin() {
   settingsOk = settings.begin("founder-time", false);
@@ -42,35 +42,30 @@ void time_begin() {
   setenv("TZ", TIMEZONE_TZ, 1);
   tzset();
   if (enabled) {
-    restoreRtc();
+    readRtc();
   }
   sntp_set_time_sync_notification_cb(synced);
   configTzTime(TIMEZONE_TZ, "pool.ntp.org");
 }
 void time_loop() {
-  bool networkSync = ntpReceived;
-  if (networkSync) {
-    ntpReceived = false;
-    ntpKnown = true;
-  }
+  const bool pendingSync = ntpReceived.exchange(0, std::memory_order_relaxed);
+  const uint32_t syncStamp = pendingSync ? validatedEpoch(time(nullptr)) : 0;
+  const bool networkSync = syncStamp != 0;
+  if (networkSync) ntpKnown = true;
   if (millis() - lastProbe >= 30000) {
     lastProbe = millis();
     if (!founderRtc::backupConfigured()) {
       founderRtc::begin();
     }
-    uint32_t stamp = 0;
-    readOk = enabled && founderRtc::read(stamp);
-    valid = readOk;
-    if (!ntpKnown && !bootRtc && readOk) {
-      restoreRtc();
-    }
+    readRtc();
   }
   if (enabled && ntpKnown &&
       (networkSync || millis() - lastWrite >= 21600000UL ||
        (!writeOk && millis() - lastWrite >= 30000))) {
     lastWrite = millis();
-    writeOk = founderRtc::write(uint32_t(time(nullptr)));
-    valid = writeOk;
+    const uint32_t stamp = networkSync ? syncStamp : validatedEpoch(time(nullptr));
+    writeOk = stamp && founderRtc::write(stamp);
+    if (stamp) valid = writeOk;
   }
 }
 static tm local() {
@@ -80,10 +75,7 @@ static tm local() {
   return t;
 }
 uint32_t founderClock::epoch() {
-  if (!bootRtc && !ntpKnown) return 0;
-  const time_t now = time(nullptr);
-  if (now < EarliestValidTime || uint64_t(now) > UINT32_MAX) return 0;
-  return uint32_t(now);
+  return bootRtc || ntpKnown ? validatedEpoch(time(nullptr)) : 0;
 }
 bool isTimeSynced() {
   return founderClock::epoch() != 0;
@@ -140,7 +132,7 @@ bool rtc_setEnabled(bool value) {
   }
   enabled = value;
   if (enabled && !ntpKnown && !bootRtc) {
-    restoreRtc();
+    readRtc();
   }
   if (!enabled) {
     readOk = false;

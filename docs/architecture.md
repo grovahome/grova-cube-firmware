@@ -282,8 +282,11 @@ This does not certify live electrical hot-plugging or bus-short recovery.
 
 Dedicated driver uses UTC calendar registers, validates BCD/calendar/leap dates,
 and refuses PORF, VLF and STOP states. RTC time seeds the system when valid.
-Only a real SNTP callback authorizes writing system time back to the RTC;
-Wi-Fi connectivity alone does not prove the clock was synchronized.
+An SNTP notification and the current wall clock must both carry a valid
+timestamp before write-back is enabled. The loop checks the wall-clock
+range again at each periodic write before converting it to the RTC format.
+When an RTC appears after startup, the first successful read can seed the
+system before a valid SNTP update.
 Calendar writes use STOP, full write, restart, flag clearance and readback.
 A failed calendar write leaves STOP asserted so torn time is not used at boot.
 

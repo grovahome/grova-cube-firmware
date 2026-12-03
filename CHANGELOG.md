@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Validate SNTP notifications and wall-clock range before writing the Founder RTC.
+
+- Set an optional maximum gap between status samples in Founder acceptance reports.
+
 - Require verified I²C mux isolation and a complete first root scan before Founder downstream sensor discovery.
 
 - Keep the Founder sensor loop responsive during AHT20 reset, calibration and conversion.

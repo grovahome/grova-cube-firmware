@@ -22,6 +22,13 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     schedule_binary=Path(temp)/'schedule_tests.exe'
     subprocess.run([a.compiler]+(['c++'] if a.zig else [])+['-std=c++17','-Wall','-Wextra','-Isrc','tests/controller/schedule_test.cpp','-o',str(schedule_binary)],cwd=root,check=True)
     subprocess.run([str(schedule_binary)],cwd=root,check=True)
+    clock_binary = Path(temp) / 'founder_clock_tests.exe'
+    subprocess.run([a.compiler] + (['c++'] if a.zig else []) + [
+        '-std=c++17', '-Wall', '-Wextra', '-Itests/controller/include', '-Itests/host/include',
+        '-Isrc', '-Iinclude', 'tests/controller/clock_test.cpp', 'src/controller/clock.cpp',
+        '-o', str(clock_binary),
+    ], cwd=root, check=True)
+    subprocess.run([str(clock_binary)], cwd=root, check=True)
     led_binary=Path(temp)/'led_tests.exe'
     subprocess.run([a.compiler]+(['c++'] if a.zig else [])+['-std=c++17','-Wall','-Wextra','-Isrc','tests/controller/led_test.cpp','-o',str(led_binary)],cwd=root,check=True)
     subprocess.run([str(led_binary)],cwd=root,check=True)
