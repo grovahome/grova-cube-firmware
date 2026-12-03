@@ -6,6 +6,12 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Qualify paused Founder recordings against the selected controller and minimum equipment and sensor counts.
+
+- Report bench response sizes and require complete route and memory coverage when checking acceptance limits.
+
+- Include the required 15-minute window in the paused-bench history summary request.
+
 - Include the controller ID and an optional largest-contiguous-PSRAM floor in offline bench reports.
 
 - Check the Founder bench recorder's read-only routes against the documented HTTP API in CI.

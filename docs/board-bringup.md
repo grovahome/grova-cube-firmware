@@ -58,6 +58,41 @@ completed six status samples and four workload reads with zero errors.
 The internal heap low-water mark fell to 177,228 bytes and the
 smallest sampled largest free PSRAM block was again 6,946,804 bytes.
 
+### Memory-margin bench availability on 3 December 2026
+
+Both controllers answered read-only status requests in Pause with zero
+reported duty on all seven outputs. The `grova-core-7C4FADB7F060` board
+still ran `founder-dev.20261202.92` in `ota_0` at revision 16. It reported
+SCD41 on mux channel 1, VEML7700 on channel 2 and SHT4x on channel 3,
+with zero configured auxiliary devices and both PWM ports disabled in
+equipment settings. The `grova-core-7C4FADB7F400` board still ran
+`founder-dev.20261201.87` in `ota_1` at revision 0, with zero detected
+sensors and zero configured equipment slots.
+
+The populated memory-margin run remains blocked. The available boards
+have earlier builds and empty equipment configurations. The fitted
+assembly, supply path and load isolation for the target test still need
+on-site confirmation before preparing the populated bench.
+
+For the acceptance run, select the qualified controller and the required
+equipment and sensor counts with `--cube-id`, `--min-configured-equipment`
+and `--min-valid-sensors`. A one-slot minimum on the .92 board stopped
+before any workload request with zero configured slots and three valid
+sensors. See the [recorder checks](software-validation.md#founder-populated-bench-qualification).
+
+The .92 board also completed a 100.08-second read-only reference run
+with 21 status samples, ten history reads and seven snapshot reads.
+All nine selected workload routes returned a successful response.
+There were zero read errors and no observed uptime discontinuities.
+Status peaked at 14,629 bytes and 165 ms at the client, daily history
+at 39,847 bytes, and the signal snapshot at 1,365 bytes. All 21 samples
+included every memory metric. The minima were 177,204 bytes for the
+heap low-water mark, 180,212 bytes for the largest free internal heap
+block, 6,916,459 bytes for the PSRAM low-water mark, 6,946,804 bytes for
+the largest free PSRAM block and 2,276 bytes for free loop stack.
+The report used 1-byte floors to exercise its presence checks.
+This run is evidence for the existing .92 inventory and read rotation.
+
 ### Pending acceptance
 
 | Pending check | Evidence to attach | Existing evidence |

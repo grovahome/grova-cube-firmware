@@ -40,10 +40,14 @@ MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_s
 CUTOFF_TIMING_FIELDS = ("deadline_count", "last_lag_us", "max_lag_us")
 UINT32_MAX = (1 << 32) - 1
 WORKLOAD_MIN_INTERVAL_S = 5
+SUMMARY_WINDOW_MINUTES = 15
 WORKLOAD_MAX_BODY = 1024 * 1024
 STATUS_MAX_BODY = 1024 * 1024
 HTTP_BODY_DEADLINE_S = 10
 FOUNDER_AUX_OUTPUT_IDS = frozenset(("OUT12_1", "OUT5_1", "OUT12_2", "0_10V_OUT_1", "0_10V_OUT_2"))
+FOUNDER_EQUIPMENT_IDS = frozenset(f"dev{slot}" for slot in range(1, 6))
+FOUNDER_PWM_PORTS = 2
+FOUNDER_EQUIPMENT_SLOTS = len(FOUNDER_EQUIPMENT_IDS) + FOUNDER_PWM_PORTS
 MEMORY_FLOORS = {
     "heap_low_water": "heap_low_water_min_bytes",
     "largest_heap_block": "largest_free_block_min_bytes",
@@ -60,6 +64,7 @@ SAMPLE_MINIMUMS = {
     "minimum_free_psram": "psram_low_water_min_bytes",
     "largest_free_psram_block": "largest_free_psram_block_min_bytes",
     "valid_sensor_count": "valid_sensors_min",
+    "configured_equipment_count": "configured_equipment_min",
 }
 
 
@@ -97,10 +102,11 @@ def read_status(get, url):
     with get(url, timeout=5) as response:
         if response.status != 200:
             raise ResponseBodyError("http_status")
-        status = json.loads(b"".join(bounded_chunks(response, STATUS_MAX_BODY, started)))
+        body = b"".join(bounded_chunks(response, STATUS_MAX_BODY, started))
+        status = json.loads(body)
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
-    return status
+    return status, len(body)
 
 
 def probe_workload(get, url):
@@ -229,9 +235,11 @@ def summarize_rows(start, rows):
     workload_errors = Counter()
     workload_routes = {"history_request": HISTORY_ROUTES, "snapshot_request": SNAPSHOT_ROUTES}
     workload_read_peaks = {kind: {} for kind in workload_routes}
-    status_read_peak = None
+    workload_size_peaks = {kind: {} for kind in workload_routes}
+    status_read_peak = status_size_peak = None
     previous_elapsed = max_sample_gap = None
     first_levels, last_levels, minima = {}, {}, {}
+    memory_observations = Counter()
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
     stage_peaks = {}
     status_peaks = {}
@@ -253,13 +261,21 @@ def summarize_rows(start, rows):
         if kind in workload_routes:
             workload_errors[kind] += "error" in row
             route = row.get("route")
-            if has_read_time and route in workload_routes[kind]:
-                peaks = workload_read_peaks[kind]
-                peaks[route] = max(peaks.get(route, 0), read_ms)
+            if route in workload_routes[kind]:
+                if has_read_time:
+                    peaks = workload_read_peaks[kind]
+                    peaks[route] = max(peaks.get(route, 0), read_ms)
+                size = row.get("bytes")
+                if "error" not in row and row.get("status") == 200 and type(size) is int and size > 0:
+                    peaks = workload_size_peaks[kind]
+                    peaks[route] = max(peaks.get(route, 0), size)
         if kind != "sample":
             continue
         if has_read_time:
             status_read_peak = read_ms if status_read_peak is None else max(status_read_peak, read_ms)
+        size = row.get("bytes")
+        if type(size) is int and size > 0:
+            status_size_peak = max(status_size_peak or 0, size)
 
         if first_sample is None:
             first_sample = row
@@ -274,6 +290,7 @@ def summarize_rows(start, rows):
             value = row.get(key)
             if type(value) is int and value >= 0:
                 minima[key] = min(minima.get(key, value), value)
+                memory_observations[SAMPLE_MINIMUMS[key]] += 1
                 if key in ("free_heap", "free_psram"):
                     first_levels.setdefault(key, value)
                     last_levels[key] = value
@@ -319,12 +336,19 @@ def summarize_rows(start, rows):
     complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
     errors = counts["error"]
     discontinuities = counts["uptime_discontinuity"]
+    history_routes = start.get("history_routes", [])
+    snapshot_routes = start.get("snapshot_routes", [])
+    missing_history = [route for route in history_routes if route not in workload_size_peaks["history_request"]]
+    missing_snapshots = [route for route in snapshot_routes if route not in workload_size_peaks["snapshot_request"]]
     return {
         "firmware": start["firmware"],
         "cube_id": first_sample.get("cube_id"),
         "firmware_elf_sha256": first_sample.get("firmware_elf_sha256"),
         "boot_session_id": first_sample.get("boot_session_id"),
         "equipment_revision": first_sample.get("equipment_revision"),
+        "expected_cube_id": start.get("expected_cube_id"),
+        "min_configured_equipment": start.get("min_configured_equipment"),
+        "min_valid_sensors": start.get("min_valid_sensors"),
         "requested_duration_s": start["duration_s"],
         "interval_s": start["interval_s"],
         "recorded_duration_s": last.get("elapsed_s", 0),
@@ -332,17 +356,20 @@ def summarize_rows(start, rows):
         "status_checks_passed": complete and counts["sample"] > 0 and
         not (errors or unhealthy_samples or discontinuities),
         "terminal_record": last["type"] if last["type"] in ("finished", "aborted") else None,
+        "abort_reason": last.get("reason") if last["type"] == "aborted" else None,
         "samples": counts["sample"],
         "errors": errors,
         "unhealthy_samples": unhealthy_samples,
         "uptime_discontinuities": discontinuities,
         "max_sample_gap_s": round(max_sample_gap, 2) if max_sample_gap is not None else None,
         "status_read_peak_ms": status_read_peak,
+        "status_response_peak_bytes": status_size_peak,
         "free_heap_first_bytes": first_levels.get("free_heap"),
         "free_heap_last_bytes": last_levels.get("free_heap"),
         "free_psram_first_bytes": first_levels.get("free_psram"),
         "free_psram_last_bytes": last_levels.get("free_psram"),
         **{summary_key: minima.get(key) for key, summary_key in SAMPLE_MINIMUMS.items()},
+        "memory_floor_sample_counts": {name: memory_observations[key] for name, key in MEMORY_FLOORS.items()},
         "loop_peak": loop_peak,
         "max_stage_us": stage_peaks,
         "mqtt_connect_peak_since_boot_ms": mqtt_connect_peak,
@@ -361,18 +388,23 @@ def summarize_rows(start, rows):
         "history_http_counts": {route: window.summarize() for route, window in route_counts["history"].items()},
         "preview_http_counts": {route: window.summarize() for route, window in route_counts["preview"].items()},
         "snapshot_http_counts": {route: window.summarize() for route, window in route_counts["snapshot"].items()},
+        "workload_checks_passed": not (missing_history or missing_snapshots or any(workload_errors.values())),
         "history_workload": {
-            "routes": start.get("history_routes", []),
+            "routes": history_routes,
             "series": start.get("history_series"),
             "requests": counts["history_request"],
             "errors": workload_errors["history_request"],
             "read_peaks_ms": workload_read_peaks["history_request"],
+            "response_peaks_bytes": workload_size_peaks["history_request"],
+            "routes_without_success": missing_history,
         },
         "snapshot_workload": {
-            "routes": start.get("snapshot_routes", []),
+            "routes": snapshot_routes,
             "requests": counts["snapshot_request"],
             "errors": workload_errors["snapshot_request"],
             "read_peaks_ms": workload_read_peaks["snapshot_request"],
+            "response_peaks_bytes": workload_size_peaks["snapshot_request"],
+            "routes_without_success": missing_snapshots,
         },
     }
 
@@ -390,14 +422,32 @@ def reports_all_outputs_off(status):
     return all(type(value) in (int, float) and value == 0 for value in duty)
 
 
+def configured_equipment_count(status):
+    rows = status.get("equipment")
+    fans = status.get("fan_ports")
+    if (status.get("equipment_settings_ok") is not True or not isinstance(rows, list) or
+            not isinstance(fans, list) or len(fans) != FOUNDER_PWM_PORTS or
+            any(not isinstance(fan, dict) or type(fan.get("enabled")) is not bool for fan in fans)):
+        return None
+    ids = set()
+    for row in rows:
+        slot = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(slot, str) or slot not in FOUNDER_EQUIPMENT_IDS or slot in ids:
+            return None
+        ids.add(slot)
+    return len(ids) + sum(fan["enabled"] for fan in fans)
+
+
 def check_memory_floors(report, floors):
     checks = {}
     for name, required in floors.items():
         measured = report[MEMORY_FLOORS[name]]
+        observed = report["memory_floor_sample_counts"][name]
         checks[name] = {
             "measured_bytes": measured,
             "required_min_bytes": required,
-            "passed": measured is not None and measured >= required,
+            "samples_with_value": observed,
+            "passed": observed == report["samples"] and measured is not None and measured >= required,
         }
     return checks
 
@@ -406,6 +456,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", nargs="?", help="Controller origin, such as http://192.168.1.115")
     parser.add_argument("--version", help="Expected installed firmware version")
+    parser.add_argument("--cube-id", help="Require this controller ID from the first status response")
+    parser.add_argument("--min-configured-equipment", type=int,
+                        help="Require this many configured auxiliary devices and enabled PWM ports per sample")
+    parser.add_argument("--min-valid-sensors", type=int,
+                        help="Require this many physical sensors with a valid signal in each status sample")
     parser.add_argument("--output", type=Path, help="New JSON Lines file")
     parser.add_argument("--duration", type=int, default=86400, help="Seconds to observe")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between reads")
@@ -432,7 +487,9 @@ def main():
     if cutoff_limit is not None and (not args.report or cutoff_limit < 0):
         parser.error("Cutoff lag requires --report and a non-negative microsecond limit")
     if args.report:
-        if args.origin or args.version or args.output or args.history_route or args.history_series or args.snapshot_route:
+        if (args.origin or args.version or args.output or args.history_route or args.history_series or
+                args.snapshot_route or args.cube_id is not None or args.min_configured_equipment is not None or
+                args.min_valid_sensors is not None):
             parser.error("--report does not take controller options")
         try:
             report = summarize(args.report)
@@ -452,12 +509,18 @@ def main():
         if floors or cutoff_limit is not None:
             result = int(not report.get("memory_floors_passed", True) or
                          not report.get("cutoff_lag_check", {}).get("passed", True) or
-                         not report["status_checks_passed"] or report["history_workload"]["errors"] > 0 or
-                         report["snapshot_workload"]["errors"] > 0)
+                         not report["status_checks_passed"] or not report["workload_checks_passed"])
         print(json.dumps(report, indent=2))
         return result
     if not args.origin or not args.version or not args.output:
         parser.error("Recording requires origin, --version and --output")
+    if args.cube_id is not None and (not args.cube_id or args.cube_id != args.cube_id.strip()):
+        parser.error("--cube-id requires a non-empty controller ID")
+    if (args.min_configured_equipment is not None and
+            not 0 <= args.min_configured_equipment <= FOUNDER_EQUIPMENT_SLOTS):
+        parser.error(f"--min-configured-equipment requires a count from 0 through {FOUNDER_EQUIPMENT_SLOTS}")
+    if args.min_valid_sensors is not None and args.min_valid_sensors < 0:
+        parser.error("--min-valid-sensors requires a non-negative count")
     origin = urlsplit(args.origin)
     if (origin.scheme not in ("http", "https") or not origin.hostname or
             origin.username or origin.password or origin.path not in ("", "/") or
@@ -473,21 +536,22 @@ def main():
     if args.history_series and not any(route != "live" for route in history_routes):
         parser.error("--history-series requires an aggregate or summary route")
     series_query = ""
+    summary_query = ""
     if args.history_series:
         source, signal = args.history_series
         series_query = "?" + urlencode({"source": source, "signal": signal})
+        summary_query = series_query + "&" + urlencode({"minutes": SUMMARY_WINDOW_MINUTES})
     base_url = args.origin.rstrip("/")
     url = base_url + STATUS_PATH
-    workload = [
-        ("history_request", route, HISTORY_PATHS[route] + (series_query if route != "live" else ""))
-        for route in history_routes
-    ]
+    history_queries = {"live": "", "summary": summary_query}
+    workload = [("history_request", route, HISTORY_PATHS[route] + history_queries.get(route, series_query))
+                for route in history_routes]
     workload.extend(("snapshot_request", route, SNAPSHOT_PATHS[route]) for route in snapshot_routes)
     get = build_opener(NoRedirect()).open
     next_workload_at = 0
     workload_index = 0
     started = time.monotonic()
-    expected_identity = None
+    expected_identity = args.cube_id
     expected_equipment_revision = None
     expected_elf_sha256 = None
     expected_boot_session_id = None
@@ -502,12 +566,14 @@ def main():
             output.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), **fields}) + "\n")
 
         record(type="start", firmware=args.version, duration_s=args.duration, interval_s=args.interval,
-               history_routes=history_routes, history_series=args.history_series, snapshot_routes=snapshot_routes)
+               history_routes=history_routes, history_series=args.history_series, snapshot_routes=snapshot_routes,
+               expected_cube_id=args.cube_id, min_configured_equipment=args.min_configured_equipment,
+               min_valid_sensors=args.min_valid_sensors)
         while True:
             status_started = time.monotonic()
             elapsed = status_started - started
             try:
-                status = read_status(get, url)
+                status, status_bytes = read_status(get, url)
                 status_read_ms = round((time.monotonic() - status_started) * 1000)
                 identity = status.get("cube_id")
                 if not isinstance(identity, str) or not identity or identity != identity.strip():
@@ -551,6 +617,17 @@ def main():
                 if boot_session_id != expected_boot_session_id:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="boot_session_changed")
                     return 2
+                equipment_count = configured_equipment_count(status)
+                valid_sensor_count = sum(any(signal["valid"] is True for signal in device["signals"])
+                                         for device in status["devices"])
+                equipment_below_minimum = args.min_configured_equipment is not None and (
+                    equipment_count is None or equipment_count < args.min_configured_equipment)
+                sensors_below_minimum = (args.min_valid_sensors is not None and
+                                         valid_sensor_count < args.min_valid_sensors)
+                if equipment_below_minimum or sensors_below_minimum:
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="inventory_below_requirement",
+                           configured_equipment_count=equipment_count, valid_sensor_count=valid_sensor_count)
+                    return 2
                 uptime = status["uptime_s"]
                 if type(uptime) is not int or uptime < 0:
                     raise ValueError("invalid uptime")
@@ -568,6 +645,7 @@ def main():
                 if not isinstance(mqtt_status, dict):
                     mqtt_status = {}
                 record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime, read_ms=status_read_ms,
+                       bytes=status_bytes,
                        cube_id=identity,
                        equipment_revision=equipment_revision,
                        firmware_elf_sha256=elf_sha256,
@@ -593,8 +671,7 @@ def main():
                        history_http_timing=route_timings(status.get("history_http_timing"), HISTORY_ROUTES),
                        preview_http_timing=route_timings(status.get("preview_http_timing"), PREVIEW_ROUTES),
                        snapshot_http_timing=route_timings(status.get("snapshot_http_timing"), SNAPSHOT_ROUTES),
-                       valid_sensor_count=sum(any(signal["valid"] for signal in device["signals"])
-                                              for device in status["devices"]))
+                       configured_equipment_count=equipment_count, valid_sensor_count=valid_sensor_count)
             except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
                 failures += 1
                 if isinstance(error, HTTPError):

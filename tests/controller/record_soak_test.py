@@ -18,6 +18,7 @@ PAUSED_STATUS = {
     "outputs": [{"id": port, "percent": 0} for port in
                 ("OUT12_1", "OUT5_1", "OUT12_2", "0_10V_OUT_1", "0_10V_OUT_2")],
     "fan1": {"current_pct": 0}, "fan2": {"current_pct": 0},
+    "fan_ports": [{"enabled": False}, {"enabled": False}],
     "healthy": True, "warning": "OK", "devices": [],
 }
 ELF_SHA256 = "12" * 32
@@ -40,7 +41,7 @@ class RecordSoakTest(unittest.TestCase):
         result, requests, rows = self.record_responses(path, responses, len(statuses) - 1, 1)
         return result, len(requests), rows
 
-    def record_responses(self, path, responses, duration, interval, history_options=()):
+    def record_responses(self, path, responses, duration, interval, options=()):
         elapsed = 0
 
         def advance(delay):
@@ -49,7 +50,7 @@ class RecordSoakTest(unittest.TestCase):
 
         argv = ["record_soak.py", "http://grova.test", "--version", "test-build",
                 "--output", str(path), "--duration", str(duration), "--interval", str(interval),
-                *history_options]
+                *options]
         with (patch.object(sys, "argv", argv),
               patch.object(record_soak, "build_opener") as opener,
               patch.object(record_soak.time, "monotonic", side_effect=lambda: elapsed),
@@ -60,6 +61,56 @@ class RecordSoakTest(unittest.TestCase):
             self.assertIsInstance(opener.call_args.args[0], record_soak.NoRedirect)
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
         return result, get_status.call_args_list, rows
+
+    def test_records_inventory_and_aborts_if_inventory_falls_below_minimum(self):
+        supplied = {**PAUSED_STATUS, "uptime_s": 100, "equipment_settings_ok": True,
+                    "equipment": [{"id": "dev1"}], "devices": [{"signals": [{"valid": True}]}]}
+        options = ("--cube-id", supplied["cube_id"], "--min-configured-equipment", "1",
+                   "--min-valid-sensors", "1", "--history-route", "live")
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (change, counts) in enumerate((
+                ({"equipment": []}, (0, 1)),
+                ({"equipment": [{"id": "dev1"}, {"id": "dev1"}]}, (None, 1)),
+                ({"equipment_settings_ok": False}, (None, 1)),
+                ({"devices": [{"signals": [{"valid": 1}]}]}, (1, 0)),
+            )):
+                with self.subTest(change=change):
+                    path = Path(directory) / f"inventory-{index}.jsonl"
+                    result, requests, rows = self.record_responses(path, [
+                        status_response(supplied), mock_response(b"{}"),
+                        status_response({**supplied, "uptime_s": 105, **change}),
+                    ], 10, 5, options)
+                    self.assertEqual(result, 2)
+                    self.assertEqual(len(requests), 3)
+                    self.assertEqual(rows[-1]["reason"], "inventory_below_requirement")
+                    self.assertEqual((rows[-1]["configured_equipment_count"], rows[-1]["valid_sensor_count"]),
+                                     counts)
+                    report = record_soak.summarize(path)
+                    self.assertEqual(report["expected_cube_id"], supplied["cube_id"])
+                    self.assertEqual(report["min_configured_equipment"], 1)
+                    self.assertEqual(report["min_valid_sensors"], 1)
+                    self.assertEqual(report["configured_equipment_min"], 1)
+                    self.assertEqual(report["valid_sensors_min"], 1)
+                    self.assertFalse(report["status_checks_passed"])
+
+    def test_wrong_controller_id_aborts_before_workload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wrong-cube.jsonl"
+            result, requests, rows = self.record_responses(path, [status_response(PAUSED_STATUS)], 5, 5,
+                ("--cube-id", "other-controller", "--snapshot-route", "events"))
+            self.assertEqual(result, 2)
+            self.assertEqual(len(requests), 1)
+            self.assertEqual(rows[-1]["reason"], "controller_state_changed")
+
+    def test_inventory_counts_all_five_auxiliary_and_two_enabled_pwm_slots(self):
+        status = {**PAUSED_STATUS, "equipment_settings_ok": True,
+                  "equipment": [{"id": f"dev{slot}"} for slot in range(1, 6)],
+                  "fan_ports": [{"enabled": True}, {"enabled": True}]}
+        self.assertEqual(record_soak.configured_equipment_count(status), 7)
+        self.assertIsNone(record_soak.configured_equipment_count(
+            {**status, "fan_ports": [{"enabled": True}, {"enabled": 1}]}
+        ))
+        self.assertIsNone(record_soak.configured_equipment_count({**status, "equipment": [{"id": "dev6"}]}))
 
     def test_history_workload_rotates_routes_and_keeps_final_status(self):
         responses = []
@@ -81,7 +132,7 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual([request.args[0].removeprefix("http://grova.test") for request in requests], [
             "/api/v1/status", "/api/v1/history", "/api/v1/status",
             "/api/v1/history/monthly?source=sensor%2Fa%3F&signal=air.temp", "/api/v1/status",
-            "/api/v1/history/summary?source=sensor%2Fa%3F&signal=air.temp", "/api/v1/status",
+            "/api/v1/history/summary?source=sensor%2Fa%3F&signal=air.temp&minutes=15", "/api/v1/status",
         ])
         self.assertTrue(all(request.kwargs == {"timeout": 5} for request in requests))
         reads = [row for row in rows if row["type"] == "history_request"]
@@ -91,7 +142,9 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(report["history_workload"], {
             "routes": ["live", "monthly", "summary"], "series": ["sensor/a?", "air.temp"],
             "requests": 3, "errors": 0, "read_peaks_ms": {"live": 0, "monthly": 0, "summary": 0},
+            "response_peaks_bytes": {"live": 2, "monthly": 2, "summary": 2}, "routes_without_success": [],
         })
+        self.assertTrue(report["workload_checks_passed"])
 
     def test_snapshot_workload_shares_cadence_and_records_only_size_and_status(self):
         paths = ["/api/v1/history", "/api/v1/events", "/api/v1/signals", "/api/v1/configuration",
@@ -126,22 +179,43 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(report["snapshot_workload"], {
             "routes": list(record_soak.SNAPSHOT_ROUTES), "requests": 4, "errors": 1,
             "read_peaks_ms": dict.fromkeys(record_soak.SNAPSHOT_ROUTES, 0),
+            "response_peaks_bytes": {"events": 21, "signals": 21, "virtual_sensor_configuration": 21},
+            "routes_without_success": ["equipment_configuration"],
         })
         self.assertEqual(report["history_workload"]["requests"], 1)
         self.assertTrue(report["status_checks_passed"])
+        self.assertFalse(report["workload_checks_passed"])
+
+    def test_report_with_limits_requires_a_successful_read_of_each_selected_route(self):
+        options = ("--history-route", "live", "--snapshot-route", "events")
+        status = {**PAUSED_STATUS, "uptime_s": 100, "minimum_free_heap": 500}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "short-workload.jsonl"
+            self.record_responses(path, [status_response(status), mock_response(b"{}"),
+                                         status_response({**status, "uptime_s": 105})], 5, 5, options)
+            args = ["record_soak.py", "--report", str(path), "--min-heap-low-water-bytes", "500"]
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(record_soak.main(), 1)
+            report = json.loads(stdout.getvalue())
+
+        self.assertTrue(report["status_checks_passed"])
+        self.assertTrue(report["memory_floors_passed"])
+        self.assertFalse(report["workload_checks_passed"])
+        self.assertEqual(report["snapshot_workload"]["routes_without_success"], ["events"])
 
     def test_report_keeps_client_read_peaks_separate_from_server_timings(self):
         start = {"firmware": "test-build", "duration_s": 5, "interval_s": 5}
         report = record_soak.summarize_rows(start, [
-            {"type": "sample", "elapsed_s": 0, "healthy": True, "read_ms": 220},
+            {"type": "sample", "elapsed_s": 0, "healthy": True, "read_ms": 220, "bytes": 2500},
             {"type": "history_request", "route": "live", "read_ms": 1200},
             {"type": "snapshot_request", "route": "events", "read_ms": 310},
             {"type": "snapshot_request", "route": "events", "read_ms": 400, "error": "http_status"},
             {"type": "snapshot_request", "route": "unknown", "read_ms": 9999},
-            {"type": "sample", "elapsed_s": 5, "healthy": True, "read_ms": True},
+            {"type": "sample", "elapsed_s": 5, "healthy": True, "read_ms": True, "bytes": 1500},
             {"type": "finished", "elapsed_s": 5},
         ])
         self.assertEqual(report["status_read_peak_ms"], 220)
+        self.assertEqual(report["status_response_peak_bytes"], 2500)
         self.assertEqual(report["history_workload"]["read_peaks_ms"], {"live": 1200})
         self.assertEqual(report["snapshot_workload"]["read_peaks_ms"], {"events": 400})
         self.assertEqual(report["snapshot_http_peaks_since_boot"], {})
@@ -294,9 +368,27 @@ class RecordSoakTest(unittest.TestCase):
                     continue
                 self.assertEqual(report["memory_floors_passed"], expected_code == 0)
                 self.assertEqual(report["memory_floor_checks"], {
-                    name: {"measured_bytes": measured, "required_min_bytes": required, "passed": passed}
+                    name: {"measured_bytes": measured, "required_min_bytes": required, "passed": passed,
+                           "samples_with_value": 0 if measured is None else 2}
                     for name, (measured, required, passed) in expected_checks.items()
                 })
+
+    def test_memory_floor_rejects_a_missing_sample_even_when_the_minimum_meets_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "missing-memory-sample.jsonl"
+            statuses = [
+                {**PAUSED_STATUS, "uptime_s": 100, "minimum_free_heap": 700},
+                {**PAUSED_STATUS, "uptime_s": 101},
+            ]
+            self.record_statuses(path, statuses)
+            args = ["record_soak.py", "--report", str(path), "--min-heap-low-water-bytes", "700"]
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(record_soak.main(), 1)
+        report = json.loads(stdout.getvalue())
+        self.assertTrue(report["status_checks_passed"])
+        self.assertEqual(report["memory_floor_checks"]["heap_low_water"], {
+            "measured_bytes": 700, "required_min_bytes": 700, "samples_with_value": 1, "passed": False,
+        })
 
     def test_memory_floors_require_completed_report(self):
         status = {**PAUSED_STATUS, "uptime_s": 100, "minimum_free_heap": 700}

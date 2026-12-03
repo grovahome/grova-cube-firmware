@@ -1,5 +1,25 @@
 # Software validation
 
+## Founder populated bench qualification
+
+The paused recorder can pin the expected controller ID and require
+minimum counts of configured equipment and physical sensors in every
+status sample. Equipment counts include the five auxiliary device slots
+and two enabled PWM ports. The inventory check stops before the next
+workload read if the equipment settings or counts fail the requirements.
+The report retains the requested and measured counts.
+
+Offline reports include client-observed status and workload body sizes.
+With any acceptance limit configured, the report requires a successful
+nonempty read from every selected route and a sample for every selected
+memory floor at every successful status read. The summary workload now
+sends the documented 15-minute history window explicitly, after the
+first .92 reference run returned HTTP 400 without the window.
+
+The 36 recorder tests and five route-contract tests passed. The live
+inventory rejection and the remaining hardware gate are recorded in
+the [bring-up log](board-bringup.md#memory-margin-bench-availability-on-3-december-2026).
+
 ## Founder bench route contract
 
 The CI route checker compares the bench recorder's status, history and
@@ -2181,6 +2201,11 @@ and `loop_stack_low_water_min_bytes`. The report includes the first, last and mi
 sampled free PSRAM and the minima for the PSRAM low-water mark and largest
 free block. A `null` aggregate means the log contains no value for it.
 A controller identity/version change or a released Pause aborts the run.
+Use `--cube-id` to check the controller from the first response.
+For a populated bench, use `--min-configured-equipment` and
+`--min-valid-sensors` to require counts in every sample. Equipment means
+configured auxiliary devices plus enabled PWM ports. A valid physical
+sensor has at least one signal flagged valid.
 When the status supplies `firmware_elf_sha256`, the recorder saves the
 fingerprint and requires it to remain stable. Firmware without the field
 can still be recorded using the required version label.
@@ -2220,13 +2245,16 @@ terminal record and a review of sensor and
 memory trends. The paused run does not measure cutoff latency under load.
 
 Add `--min-heap-low-water-bytes`, `--min-largest-heap-block-bytes`,
-`--min-loop-stack-low-water-bytes` or `--min-psram-low-water-bytes` to
+`--min-loop-stack-low-water-bytes`, `--min-psram-low-water-bytes` or
+`--min-largest-psram-block-bytes` to
 `--report` to check a minimum in bytes. The report includes the measured
-minimum and required floor for every selected metric. A floor check requires
-a recorded value. With any floor specified, the report exits with code 1
-for failed floors, an incomplete or unhealthy run, uptime discontinuities
-or requested history reads that failed. Standard offline reports remain
-available without thresholds.
+minimum, required floor and sample count for every selected metric. A floor
+check requires a value from every status sample. With an acceptance limit
+specified, the report exits with code 1 for a failed limit, an incomplete or
+unhealthy run, uptime discontinuities, a failed workload request or a
+selected route without a successful nonempty response. Allow enough time for
+the full route rotation. Standard offline reports remain available without
+thresholds.
 
 ### Short history workload
 
@@ -2246,10 +2274,11 @@ uses a five-second socket timeout and discards bodies in chunks with a
 1 MiB ceiling and an elapsed-time check during body reads.
 
 Without `--history-series`, aggregate routes exercise their catalogs. A
-series is required for `summary`, which uses the API's default window.
+series is required for `summary`, which requests a 15-minute window.
 The log stores each request's route, HTTP status and bytes read or error.
-The report includes workload request and error counts alongside the
-board's separate since-boot peaks. A history request failure makes the
+The report includes workload request and error counts and the largest
+successful response per route alongside the board's separate since-boot
+peaks. A history request failure makes the
 recorder exit nonzero and is counted separately from status checks.
 
 ## Curve and demand policy checkpoint
