@@ -1527,6 +1527,34 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(rows[-1]["reason"], "controller_state_changed")
                     self.assertFalse(record_soak.summarize(path)["status_checks_passed"])
 
+    def test_report_requires_explicit_pause_and_each_zero_output(self):
+        statuses = [{**PAUSED_STATUS, "uptime_s": uptime} for uptime in (100, 101)]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pause-evidence.jsonl"
+            result, _, rows = self.record_statuses(path, statuses)
+            self.assertEqual(result, 0)
+            recorded = rows[2]
+            outputs = recorded["output_duties"]
+            self.assertTrue(recorded["paused"])
+            self.assertEqual(outputs, {
+                "OUT12_1": 0, "OUT5_1": 0, "OUT12_2": 0, "0_10V_OUT_1": 0, "0_10V_OUT_2": 0,
+                "FAN1": 0, "FAN2": 0,
+            })
+            for change in ({}, {"paused": False}, {"paused": 1}, {"output_duties": None},
+                           {"output_duties": {**outputs, "FAN1": False}},
+                           {"output_duties": {**outputs, "FAN2": 8}},
+                           {"output_duties": {key: value for key, value in outputs.items() if key != "FAN2"}}):
+                with self.subTest(change=change):
+                    rows[2] = {**recorded, **change}
+                    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                    args = ["record_soak.py", "--report", str(path), "--require-recorded-pause"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), 1 if change else 0)
+                    report = json.loads(stdout.getvalue())
+                    self.assertEqual(report["paused_output_check"], {
+                        "matching_samples": 1 if change else 2, "required_samples": 2, "passed": not change,
+                    })
+
 
 if __name__ == "__main__":
     unittest.main()

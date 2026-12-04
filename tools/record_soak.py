@@ -65,6 +65,7 @@ WORKLOAD_MAX_BODY = 1024 * 1024
 STATUS_MAX_BODY = 1024 * 1024
 HTTP_BODY_DEADLINE_S = 10
 FOUNDER_AUX_OUTPUT_IDS = frozenset(("OUT12_1", "OUT5_1", "OUT12_2", "0_10V_OUT_1", "0_10V_OUT_2"))
+FOUNDER_OUTPUT_IDS = FOUNDER_AUX_OUTPUT_IDS | {"FAN1", "FAN2"}
 FOUNDER_EQUIPMENT_IDS = frozenset(f"dev{slot}" for slot in range(1, 6))
 FOUNDER_PWM_PORTS = 2
 FOUNDER_EQUIPMENT_SLOTS = len(FOUNDER_EQUIPMENT_IDS) + FOUNDER_PWM_PORTS
@@ -330,6 +331,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     last = start
     first_sample = last_sample = None
     unhealthy_samples = 0
+    paused_output_samples = 0
     workload_errors = Counter()
     workload_routes = {"history_request": HISTORY_ROUTES, "snapshot_request": SNAPSHOT_ROUTES}
     workload_read_peaks = {kind: {} for kind in workload_routes}
@@ -416,6 +418,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             if type(observed) is type(expected) and observed == expected:
                 identity_matches[field] += 1
         unhealthy_samples += row["healthy"] is not True
+        if row.get("paused") is True and all_output_duties_zero(row.get("output_duties")):
+            paused_output_samples += 1
         status_gaps.record(row["elapsed_s"])
         wall_gaps.record(wall_elapsed(row, started_at))
 
@@ -571,6 +575,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "samples": counts["sample"],
         "errors": errors,
         "unhealthy_samples": unhealthy_samples,
+        "paused_output_samples": paused_output_samples,
         "uptime_discontinuities": discontinuities,
         "max_sample_gap_s": status_gaps.maximum(coverage_end, minimum_samples=2),
         "max_wall_clock_gap_s": max_wall_gap,
@@ -645,17 +650,27 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     }
 
 
-def reports_all_outputs_off(status):
+def reported_output_duties(status):
     try:
         auxiliary = status["outputs"]
         if (not isinstance(auxiliary, list) or len(auxiliary) != len(FOUNDER_AUX_OUTPUT_IDS) or
                 {output["id"] for output in auxiliary} != FOUNDER_AUX_OUTPUT_IDS):
-            return False
-        duty = [output["percent"] for output in auxiliary]
-        duty.extend(status[fan]["current_pct"] for fan in ("fan1", "fan2"))
+            return None
+        duties = {output["id"]: output["percent"] for output in auxiliary}
+        duties["FAN1"] = status["fan1"]["current_pct"]
+        duties["FAN2"] = status["fan2"]["current_pct"]
+        return duties
     except (KeyError, TypeError):
-        return False
-    return all(type(value) in (int, float) and value == 0 for value in duty)
+        return None
+
+
+def all_output_duties_zero(duties):
+    return (isinstance(duties, dict) and duties.keys() == FOUNDER_OUTPUT_IDS and
+            all(type(value) in (int, float) and value == 0 for value in duties.values()))
+
+
+def reports_all_outputs_off(status):
+    return all_output_duties_zero(reported_output_duties(status))
 
 
 def equipment_inventory(status):
@@ -779,6 +794,8 @@ def main():
     parser.add_argument("--report", type=Path, help="Summarize a JSON Lines file without contacting the board")
     parser.add_argument("--interim", action="store_true",
                         help="Check the recorded portion of an open log without qualifying its duration")
+    parser.add_argument("--require-recorded-pause", action="store_true",
+                        help="Require explicit Pause and seven zero output duties in each recorded status sample")
     parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
                         help="Require a measured timed digital deadline lag within this limit in an offline report")
     parser.add_argument("--max-sample-gap-s", type=float, metavar="SECONDS",
@@ -849,6 +866,8 @@ def main():
         parser.error("Workload route gap requires --report and a finite positive limit in seconds")
     if args.require_no_http_unavailable and not args.report:
         parser.error("HTTP counter checks require --report")
+    if args.require_recorded_pause and not args.report:
+        parser.error("Recorded Pause evidence requires --report")
     loop_limit = args.max_loop_us
     if loop_limit is not None and (not args.report or not 0 <= loop_limit < UINT32_MAX):
         parser.error("Loop latency requires --report and an unsigned microsecond limit below saturation")
@@ -889,6 +908,13 @@ def main():
             parser.error(str(error))
         required_checks = [check["passed"] for group in ("required_sensor_source_checks", "controller_identity_checks")
                            for check in report[group].values()]
+        if args.require_recorded_pause:
+            observed = report["paused_output_samples"]
+            report["paused_output_check"] = {
+                "matching_samples": observed, "required_samples": report["samples"],
+                "passed": observed == report["samples"] and observed > 0,
+            }
+            required_checks.append(report["paused_output_check"]["passed"])
         if inventory_floors:
             checks = check_inventory_floors(report, inventory_floors)
             report["inventory_floor_checks"] = checks
@@ -1035,9 +1061,10 @@ def main():
                     return 2
                 if expected_identity is None:
                     expected_identity = identity
+                duties = reported_output_duties(status)
                 if (identity != expected_identity or status["firmware_version"] != args.version or
                         status["rest_mode"]["enabled"] is not True or
-                        not reports_all_outputs_off(status)):
+                        not all_output_duties_zero(duties)):
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="controller_state_changed")
                     return 2
                 equipment_revision = status.get("equipment_revision")
@@ -1136,6 +1163,7 @@ def main():
                        firmware_elf_sha256=elf_sha256,
                        running_slot=running_slot,
                        boot_session_id=boot_session_id,
+                       paused=status["rest_mode"]["enabled"], output_duties=duties,
                        healthy=status["healthy"], warning=status["warning"],
                        reset_reason=status.get("reset_reason"), free_heap=status.get("free_heap"),
                        minimum_free_heap=status.get("minimum_free_heap"),

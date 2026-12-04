@@ -48,6 +48,9 @@ and reports sample health separately as `interim_status_checks_passed`.
 The report keeps `complete` and `status_checks_passed` false while the
 terminal record is missing. Omit `--interim` when applying
 `--min-recorded-duration-s` for acceptance.
+Use `--require-recorded-pause` on recordings that contain output
+evidence. This verifies a true Pause flag and numeric zero for each
+of the seven uniquely named outputs in every status sample.
 Offline reports can enforce a minimum contiguous PSRAM block with
 `--min-largest-psram-block-bytes`.
 Use `--min-configured-equipment`, `--min-automatic-rules` and

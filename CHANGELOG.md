@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Retain reported Pause and all seven output duties for independent soak report checks.
 - Report MQTT virtual-signal publish timing and failures separately from the status snapshot.
 - Add portable examples for humidity exhaust, storage monitoring and two-location enclosure observation.
 - Measure Founder history capture latency separately from history HTTP responses and qualify it in offline bench reports.

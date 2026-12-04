@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder recorder output evidence
+
+The recorder stores the Pause flag and the seven named duties from each
+successful read. The offline `--require-recorded-pause` check
+requires explicit confirmation in every status sample. The report
+checks numeric zero, all seven names and a boolean Pause value.
+Existing recordings can still be analyzed with their previous criteria.
+
+The simulated tests cover missing output evidence, wrong types and
+nonzero duty. Board 1 supplied seven matching samples in a read-only
+30.16-second run on the pinned `.190` boot. This records the controller's
+reported output state. Electrical acceptance remains a separate bench measurement.
+The 114 Python tests and four profile examples passed. The `.198`
+checkpoint also passed all three PlatformIO builds, both host runners,
+ten browser suites and the compile-only legacy pump job.
+
 ## Founder virtual MQTT telemetry acceptance
 
 Founder `.198` reports virtual-signal snapshot build, size, send and

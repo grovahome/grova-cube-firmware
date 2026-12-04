@@ -145,6 +145,12 @@ The configuration had zero equipment slots and automatic rules.
 The locally recorded JSON Lines evidence is
 `.cache/soak/board1-founder-190-paused-baseline-20261204T110700Z.jsonl`.
 
+A separate 30.16-second read-only run on the same pinned boot recorded
+the Pause flag and all seven zero duties in all seven status samples.
+The independent output-evidence report returned success with zero read
+errors. The JSON Lines file is
+`.cache/soak/board1-founder-190-pause-evidence-20261204.jsonl`.
+
 ### Founder station migration on Board 1
 
 On 4 December 2026, Board 1 (`192.168.1.115`,
@@ -341,9 +347,9 @@ Keep the recorder host running through the terminal record and collect
 the completed offline report. Leave Board 2 on `.156` with its current
 equipment configuration and exclude it from OTA during the soak.
 
-The 20,070.17-second interim report retained the expected boot ID,
+The 20,820.14-second interim report retained the expected boot ID,
 both sensors, nine-route coverage and zero read errors or new HTTP
-503s across 670 healthy samples. The memory floors passed, and the
+503s across 695 healthy samples. The memory floors passed, and the
 largest monotonic and wall-clock gaps were 30.02 and 30.88 seconds.
 The active recorder continued appending to the log. The duration check
 requires a terminal record and at least 86,400 seconds.
@@ -364,6 +370,8 @@ qualification.
 
 For an interim check on the open file, replace
 `--min-recorded-duration-s 86400` with `--interim` in the command below.
+This recording started before per-sample output evidence was added.
+The original recorder enforced Pause and zero reported duty while collecting it.
 
 ```powershell
 python tools/record_soak.py --report .cache/soak/board2-founder-156-20261204T054554Z.jsonl `
