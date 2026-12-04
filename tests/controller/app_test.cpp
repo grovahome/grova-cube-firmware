@@ -1695,6 +1695,26 @@ int main(int argc, char** argv) {
     std::cout << "Founder MQTT output replay window, capacity, expiry and clock correction passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--pause-save-warning")) {
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"switch","name":"Light","output":"OUT12_1","voltage":12}]})"));
+    assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    assert(run(R"({"cmd":"set_device","id":"dev1","state":true})") && founderOutputs::applied(0) == 100);
+    testNvs::failKey = "founder-app/operation";
+    assert(!run(R"({"cmd":"stop_all"})"));
+    auto status = statusJson();
+    assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+    assert(status["healthy"] == false && status["warning"] == "PAUSE_SAVE_FAILED" &&
+           status["pause_save_failed"] == true && status["schedule_run_enabled"] == false);
+    founderApp::loop();
+    assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+    testNvs::failKey.clear();
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    status = statusJson();
+    assert(status["healthy"] == true && status["warning"] == "OK" &&
+           status["pause_save_failed"] == false && status["rest_mode"]["enabled"] == true);
+    std::cout << "Founder incomplete Pause storage warning, stop and explicit retry passed\n";
+    return 0;
+  }
   if (!strcmp(mode, "--pause-interlock")) {
     assert(run(R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Secured light","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}]})"));
     assert(!restMode_isEnabled() && statusJson()["schedule_run_enabled"] == true);

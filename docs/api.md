@@ -88,7 +88,10 @@ Explicit MQTT stops still use the ordinary identity and deadline checks.
 From `.205`, a global stop (`stop_all` or `set_rest_mode` with
 `enabled:true`) that reaches the command dispatcher can persist Pause
 while a Wi-Fi trial or OTA interlock is parking the outputs. The existing
-setup-interface access checks still apply.
+setup-interface access checks still apply. From `.211`, an incomplete
+Pause save sets `pause_save_failed:true` and, if no firmware boot fault
+takes precedence, reports `PAUSE_SAVE_FAILED`. The running controller
+stays paused. The dashboard offers a new Pause request to retry the save.
 
 For a Founder MQTT client, use fresh `grova/v1/cubes/<id>/telemetry`
 or HTTP status for the same controller when reviewing an action.

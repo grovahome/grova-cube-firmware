@@ -189,6 +189,7 @@ void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t st
   }
 }
 static bool resumePlans = false, resumeFailed = false, intentActive = false, bootReleased = false;
+static bool pauseSaveFailed = false;
 
 enum class BootAcceptance { Normal, Pending, Accepted, StateUnavailable, SafetyFailed, ConfirmationFailed };
 static BootAcceptance bootAcceptance = BootAcceptance::Normal;
@@ -252,6 +253,7 @@ void bootSafetyBegin(const char* resetReason) {
   latestOutputCommandEpoch = 0;
   restMode_begin();
   resumeFailed = false;
+  pauseSaveFailed = false;
   Preferences bootState;
   const bool previouslyReleased =
       bootState.begin("vgrow-rest", true) && !bootState.getBool("enabled", true);
@@ -358,9 +360,11 @@ bool setRest(bool enabled) {
     fan_forceOff();
   }
   const bool success = savedIntent && ok && first && second;
+  if (enabled) pauseSaveFailed = !success;
   if (success) {
     intentActive = !enabled;
     resumeFailed = false;
+    pauseSaveFailed = false;
   }
   return success;
 }
@@ -388,7 +392,7 @@ void loop() {
   founderHistory::loop();
 }
 bool hasFault() {
-  return bootAcceptanceBlocksOperation() || resumeFailed || !allSettingsReady() ||
+  return bootAcceptanceBlocksOperation() || resumeFailed || pauseSaveFailed || !allSettingsReady() ||
          !founderOutputs::ready() || fan_hasTachoFault();
 }
 struct ClimatePreview {
@@ -530,6 +534,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }
   bool settingsOk = allSettingsReady();
   j["warning"] = bootAcceptanceBlocksOperation() ? "OTA_BOOT"
+                 : pauseSaveFailed               ? "PAUSE_SAVE_FAILED"
                  : resumeFailed                  ? "RESUME_FAILED"
                  : !settingsOk                   ? "SETTINGS"
                  : !founderOutputs::ready()      ? "OUTPUT_INIT"
@@ -572,6 +577,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["manual_time_rtc_available"] = founderClock::manualRtcWriteAvailable();
   j["epoch_s"] = calendar.epoch;
   j["rest_mode"]["enabled"] = restMode_isEnabled();
+  j["pause_save_failed"] = pauseSaveFailed;
   j["automation_supported"] = true;
   j["schedule_timezone"] = "Europe/Berlin";
   j["schedule_resume_pending"] = resumePlans;

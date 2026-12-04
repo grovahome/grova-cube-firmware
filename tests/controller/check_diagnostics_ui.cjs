@@ -20,7 +20,12 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
-    if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;
+    if(p.cmd==='set_rest_mode'){
+     d.rest_mode.enabled=p.enabled;
+     if(p.enabled===true&&d.pause_save_failed===true){
+      d.pause_save_failed=false;d.warning='OK';d.healthy=true;
+     }
+    }
     if(p.cmd==='set_manual_time'){
      assert(d.rest_mode.enabled&&d.manual_time_available);
      assert.equal(p.boot_session_id,d.boot_session_id);
@@ -404,6 +409,22 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(optionalExport.optional_settings_checks,{climate_inputs:false,targets:true});
   delete d.optional_settings_checks;
   await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  d.pause_save_failed=true;
+  d.warning='PAUSE_SAVE_FAILED';
+  d.healthy=false;
+  d.rest_mode.enabled=true;
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#warningList').innerText(),/Pause konnte nicht vollständig gespeichert werden/);
+  const [pauseDownload]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())]);
+  const pauseReport=JSON.parse(fs.readFileSync(await pauseDownload.path(),'utf8'));
+  assert.equal(pauseReport.warning,'PAUSE_SAVE_FAILED');
+  assert.equal(pauseReport.pause_save_failed,true);
+  assert.equal(pauseReport.paused,true);
+  await page.getByRole('button',{name:'Pause erneut speichern',exact:true}).click();
+  await page.waitForFunction(()=>state.pause_save_failed===false);
+  assert.deepEqual(packets.splice(0),[{cmd:'set_rest_mode',enabled:true}]);
+  assert.equal(await page.locator('#resumeDialog').isVisible(),false);
   assert.equal(await page.locator('#warningPanel').isVisible(),false);
   const virtualSensors=d.virtual_sensors;
   delete d.virtual_sensors;

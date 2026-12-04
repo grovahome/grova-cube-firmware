@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder incomplete Pause persistence warning
+
+Founder `.211` reports an incomplete Pause save as a health warning while
+the live outputs remain off. The controller host test energizes a configured
+switch, fails the operation intent write and verifies zero drive, runtime
+Pause and the warning after Stop all. A subsequent successful explicit
+Pause clears the warning. The browser fixture records the typed warning in
+diagnostics and verifies that the retry sends a Pause request while the
+release confirmation stays closed.
+
 ## Founder full MQTT status qualification in offline reports
 
 The offline broker report can require evidence of full status publishes.

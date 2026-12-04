@@ -326,11 +326,14 @@ function settleEquipment(d){if(!pendingEquipment||busy)return;
 }
 async function send(payload){lastCommandUncertain=false;if(!connected){el('message').textContent='Board nicht erreichbar. Der tatsächliche Gerätezustand ist unbekannt.';return false;}if(busy){el('message').textContent='Ein Befehl wird noch verarbeitet.';return false;}busy=true;gateControls();let acknowledged=false;
  try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1'},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(!r.ok||!result.ok)throw Error(result.message||'Befehl abgelehnt');el('message').textContent=payload.cmd==='configure_equipment'?'Gespeichert; warte auf bestätigten Boardstand.':payload.cmd==='stop_all'?'Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.':payload.cmd==='set_rest_mode'?(payload.enabled?'Ausgänge gesperrt.':'Betrieb freigegeben. Gespeicherte Zeitpläne laufen wieder.'):'Gespeichert / übernommen.';await refresh();return true;
- }catch(e){if(!acknowledged){lastCommandUncertain=true;showOffline();el('message').textContent='Antwort fehlt. Ausführung unklar; Status wird neu abgefragt. Keine automatische Wiederholung.';}else el('message').textContent=e.message;return false;}finally{busy=false;gateControls();}}
+ }catch(e){if(!acknowledged){lastCommandUncertain=true;showOffline();el('message').textContent='Antwort fehlt. Ausführung unklar; Status wird neu abgefragt. Keine automatische Wiederholung.';}else{
+  el('message').textContent=e.message;
+  if(payload.cmd==='stop_all'||(payload.cmd==='set_rest_mode'&&payload.enabled===true))await refresh();
+ }return false;}finally{busy=false;gateControls();}}
 
 function toggleRest(){
  if(!state||el('rest').disabled)return;
- if(!state.rest_mode.enabled){send({cmd:'set_rest_mode',enabled:true});return;}
+ if(!state.rest_mode.enabled||state.pause_save_failed===true){send({cmd:'set_rest_mode',enabled:true});return;}
  const dialog=el('resumeDialog');
  dialog.dataset.revision=String(state.equipment_revision);
  dialog.dataset.bootSession=state.boot_session_id||'';
@@ -1113,12 +1116,14 @@ function renderNamedClimate(registry){
   climateSourceOptions(leaf,'climate.temperature_c',leaf.value);
  }
 }
-function gateControls(){el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=!connected||busy||equipmentSaving||!!pendingEquipment||(state?.rest_mode.enabled&&(!state.settings_ok||!state.outputs_ready));
+function gateControls(){el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=!connected||busy||equipmentSaving||!!pendingEquipment||(state?.rest_mode.enabled&&state.pause_save_failed!==true&&(!state.settings_ok||!state.outputs_ready));
  const resumeDialog=el('resumeDialog');
  const resumeBootChanged=resumeDialog.open&&resumeDialog.dataset.bootSession!==(state?.boot_session_id||'');
  const resumeChanged=resumeDialog.open&&resumeDialog.dataset.revision!==String(state?.equipment_revision);
- el('confirmResume').disabled=el('rest').disabled||!state?.rest_mode.enabled||resumeBootChanged||resumeChanged;
- if(resumeBootChanged)el('resumeDescription').textContent='Der Core wurde neu gestartet. Schließe den Dialog und prüfe die Freigabe erneut.';
+ const pauseSaveFailed=state?.pause_save_failed===true;
+ el('confirmResume').disabled=el('rest').disabled||!state?.rest_mode.enabled||resumeBootChanged||resumeChanged||pauseSaveFailed;
+ if(pauseSaveFailed)el('resumeDescription').textContent='Schließe den Dialog und speichere die Pause erneut.';
+ else if(resumeBootChanged)el('resumeDescription').textContent='Der Core wurde neu gestartet. Schließe den Dialog und prüfe die Freigabe erneut.';
  else if(resumeChanged)el('resumeDescription').textContent='Die Belegung wurde geändert. Schließe den Dialog und prüfe die Freigabe erneut.';
  else if(resumeDialog.open&&connected)updateResumeDialog();
  document.querySelectorAll('[data-add-device]').forEach(b=>b.disabled=!connected||busy||equipmentSaving||!!pendingEquipment||!state?.settings_ok||!availablePorts().length);
@@ -1171,7 +1176,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   pendingProfileSave=null;
   profileSave(d);
  }
- el('connection').textContent=d.wifi_direct?'Direkt verbunden · '+d.ip:d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Board bereit':'Board prüfen';el('rest').textContent=d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';el('lockState').textContent=d.rest_mode.enabled?'Ausgänge pausiert':'Ausgänge freigegeben';el('operationState').dataset.paused=String(d.rest_mode.enabled);el('lockHelp').textContent=d.rest_mode.enabled?'Betrieb pausiert. Einstellungen bleiben gespeichert; zum Fortsetzen freigeben.':d.equipment.some(e=>e.plan?.enabled||e.mode==='automatic')?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':d.fan_ports?.some(f=>f.enabled&&(f.plan?.enabled||f.mode==='automatic'))?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':'Manuelle Bedienung freigegeben.';
+ el('connection').textContent=d.wifi_direct?'Direkt verbunden · '+d.ip:d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Board bereit':'Board prüfen';el('rest').textContent=d.pause_save_failed===true?'Pause erneut speichern':d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';el('lockState').textContent=d.rest_mode.enabled?'Ausgänge pausiert':'Ausgänge freigegeben';el('operationState').dataset.paused=String(d.rest_mode.enabled);el('lockHelp').textContent=d.pause_save_failed===true?'Die Ausgänge sind pausiert. Die Pause konnte nicht vollständig gespeichert werden.':d.rest_mode.enabled?'Betrieb pausiert. Einstellungen bleiben gespeichert; zum Fortsetzen freigeben.':d.equipment.some(e=>e.plan?.enabled||e.mode==='automatic')?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':d.fan_ports?.some(f=>f.enabled&&(f.plan?.enabled||f.mode==='automatic'))?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':'Manuelle Bedienung freigegeben.';
  renderNextAction(d);renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
  renderFans(d);renderWarnings(d);
@@ -2363,8 +2368,8 @@ function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=
   const details=failed.length?' · '+failed.join(', '):'';
   entries.push({text:'Board prüfen · Einstellungen oder Speicher prüfen'+details,system:true});
  }else if(d.warning&&d.warning!=='OK'){
-  const warning={OUTPUT_INIT:'Ausgangstreiber nicht bereit',FAN_FAULT:'Drehzahlfehler',RESUME_FAILED:'Automatischer Wiederanlauf fehlgeschlagen',OTA_BOOT:'Firmware-Start konnte nicht bestätigt werden'}[d.warning];
-  entries.push({text:'Board prüfen · '+(warning||d.warning)});
+  const warning={OUTPUT_INIT:'Ausgangstreiber nicht bereit',FAN_FAULT:'Drehzahlfehler',RESUME_FAILED:'Automatischer Wiederanlauf fehlgeschlagen',PAUSE_SAVE_FAILED:'Pause konnte nicht vollständig gespeichert werden',OTA_BOOT:'Firmware-Start konnte nicht bestätigt werden'}[d.warning];
+  entries.push({text:'Board prüfen · '+(warning||d.warning),system:d.warning==='PAUSE_SAVE_FAILED'});
  }
  return entries;
 }
@@ -2556,12 +2561,12 @@ function downloadDiagnostics(){
   'missing_virtual_rule_references','unsupported_physical_rule_references'];
  for(const key of counters)if(counter(state[key]))snapshot[key]=state[key];
  const flags=['healthy','settings_ok','outputs_ready','equipment_settings_ok','oled_present','mux_present',
-  'time_synced','wifi_connected','mqtt_connected'];
+  'time_synced','wifi_connected','mqtt_connected','pause_save_failed'];
  for(const key of flags)if(typeof state[key]==='boolean')snapshot[key]=state[key];
  const identifiers={
   firmware_build_env:['grova_founder_s3'],hardware_profile:['grova_founder_s3'],
   reset_reason:[...Object.keys(resetLabels),'UNKNOWN'],
-  warning:['OK','SETTINGS','OUTPUT_INIT','FAN_FAULT','RESUME_FAILED','OTA_BOOT'],
+  warning:['OK','SETTINGS','OUTPUT_INIT','FAN_FAULT','RESUME_FAILED','PAUSE_SAVE_FAILED','OTA_BOOT'],
   time_source:['none','rtc','ntp','system','manual']
  };
  for(const [key,values] of Object.entries(identifiers))if(values.includes(state[key]))snapshot[key]=state[key];
