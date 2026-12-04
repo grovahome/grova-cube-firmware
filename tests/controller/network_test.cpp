@@ -15,6 +15,8 @@
 static uint32_t uptime = 0;
 static bool wifiConnected = true;
 static bool snapshotReady = true;
+static std::string snapshotBody = R"({"version":1,"items":[]})";
+static uint32_t snapshotBuildDelayUs = 0;
 static bool statusReady = true;
 static std::string statusBody = R"({"status":"ok"})";
 static uint32_t statusBuildDelayUs = 0;
@@ -48,7 +50,8 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
 
 namespace founderVirtualSensors {
 bool telemetry(String& output) {
-  output = R"({"version":1,"items":[]})";
+  simulatedTimerOffsetUs += snapshotBuildDelayUs;
+  output = snapshotBody.c_str();
   return snapshotReady;
 }
 }
@@ -360,6 +363,62 @@ static void testWriteBudget(JsonDocument& config) {
   std::cout << "Founder MQTT socket writes: partial writes, backpressure budget and recovery passed\n";
 }
 
+static void testVirtualTelemetry(JsonDocument& config) {
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  founderNetwork::loop();
+  assert(founderNetwork::connected());
+  assert(networkStatus()["virtual_telemetry_timing"].isUnbound());
+  snapshotBuildDelayUs = 100;
+  testMqtt::onPublish = [](const char* topic) {
+    if (!strcmp(topic, "grova/v1/cubes/grova-core-test/virtual-signals")) simulatedTimerOffsetUs += 50;
+  };
+  founderNetwork::loop();
+  auto report = networkStatus();
+  assert(report["virtual_telemetry_timing"]["last_build_us"] == 100);
+  assert(report["virtual_telemetry_timing"]["last_send_us"] == 50);
+  assert(report["virtual_telemetry_timing"]["last_bytes"] == snapshotBody.size());
+  const auto initialPackets = testMqtt::published.size();
+
+  uptime += 10000;
+  founderNetwork::loop();
+  snapshotReady = false;
+  founderNetwork::loop();
+  report = networkStatus();
+  assert(report["virtual_telemetry_timing"]["build_failures"] == 1);
+  assert(report["virtual_telemetry_timing"]["last_send_us"].isUnbound());
+  assert(report["virtual_telemetry_timing"]["max_send_us"] == 50);
+  assert(testMqtt::published.size() == initialPackets + 1);
+
+  uptime += 10000;
+  founderNetwork::loop();
+  snapshotReady = true;
+  const auto regularBody = snapshotBody;
+  snapshotBody.resize(testMqtt::bufferBytes, ' ');
+  founderNetwork::loop();
+  assert(networkStatus()["virtual_telemetry_timing"]["oversize_skips"] == 1);
+  assert(testMqtt::published.size() == initialPackets + 2);
+
+  uptime += 10000;
+  founderNetwork::loop();
+  snapshotBody = regularBody;
+  testMqtt::publishSucceeds = false;
+  founderNetwork::loop();
+  testMqtt::publishSucceeds = true;
+  report = networkStatus();
+  assert(report["virtual_telemetry_timing"]["publish_failures"] == 1);
+  assert(report["virtual_telemetry_timing"]["last_send_us"] == 50);
+  assert(report["telemetry_build_failures"] == 0 && report["telemetry_oversize_skips"] == 0 &&
+         report["telemetry_publish_failures"] == 0);
+  assert(testMqtt::published.size() == initialPackets + 3 && founderNetwork::connected());
+  uptime += 10000;
+  founderNetwork::loop();
+  founderNetwork::loop();
+  assert(testMqtt::published.size() == initialPackets + 5);
+  assert(testMqtt::published.back().topic == "grova/v1/cubes/grova-core-test/virtual-signals" &&
+         testMqtt::published.back().payload == snapshotBody && !testMqtt::published.back().retained);
+  std::cout << "Founder virtual MQTT metrics report independent timing and failures\n";
+}
+
 int main(int argc, char** argv) {
   const std::string scenario = argc > 1 ? argv[1] : "";
   if (scenario == "corrupt") {
@@ -387,6 +446,10 @@ int main(int argc, char** argv) {
   config["password"] = "";
   if (scenario == "configuration-text") {
     testConfigurationText(config);
+    return 0;
+  }
+  if (scenario == "virtual-telemetry") {
+    testVirtualTelemetry(config);
     return 0;
   }
   if (scenario == "dns" || scenario == "tcp-dial" || scenario == "receive-budget" || scenario == "write-budget") {

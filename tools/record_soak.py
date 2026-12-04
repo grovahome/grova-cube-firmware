@@ -41,6 +41,7 @@ CONTROL_COUNT_FIELDS = ("response_count", "fallback_count")
 MQTT_TELEMETRY_REQUIRED_FIELDS = ("last_build_us", "max_build_us", "last_bytes", "max_bytes")
 MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_skips",
                                "telemetry_publish_failures")
+MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS = ("build_failures", "oversize_skips", "publish_failures")
 MQTT_LOOKUP_FIELDS = ("last_broker_lookup_ms", "max_broker_lookup_ms", "broker_lookup_failures")
 MQTT_TCP_FIELDS = ("last_tcp_connect_ms", "max_tcp_connect_ms", "tcp_connect_failures",
                    "minimum_free_mqtt_connect_stack")
@@ -228,6 +229,12 @@ def mqtt_telemetry_counts(row):
     return counts if len(counts) == len(MQTT_TELEMETRY_COUNT_FIELDS) else None
 
 
+def mqtt_virtual_telemetry(row):
+    timing = mqtt_telemetry_timing(row)
+    counts = uint32_fields(row, MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS)
+    return ((timing or {}) | counts) or None
+
+
 def cutoff_timing(row):
     timing = uint32_fields(row, CUTOFF_TIMING_FIELDS)
     if (len(timing) == len(CUTOFF_TIMING_FIELDS) and timing["deadline_count"] > 0 and
@@ -353,6 +360,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     control_counts = CountWindow(CONTROL_COUNT_FIELDS)
     mqtt_publish_peaks = {}
     mqtt_publish_counts = CountWindow(MQTT_TELEMETRY_COUNT_FIELDS)
+    mqtt_virtual_peaks = {}
+    mqtt_virtual_counts = CountWindow(MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS)
     mqtt_lookup_counts = CountWindow(("broker_lookup_failures",))
     mqtt_tcp_counts = CountWindow(("tcp_connect_failures",))
     mqtt_service_counts = CountWindow(MQTT_SERVICE_COUNT_FIELDS)
@@ -454,6 +463,11 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         if mqtt_publish_timing is not None:
             update_timing_peaks(mqtt_publish_peaks, mqtt_publish_timing)
         mqtt_publish_counts.record(mqtt_telemetry_counts(row.get("mqtt_telemetry_counts")))
+        virtual_publish = row.get("mqtt_virtual_telemetry")
+        virtual_timing = mqtt_telemetry_timing(virtual_publish)
+        if virtual_timing is not None:
+            update_timing_peaks(mqtt_virtual_peaks, virtual_timing)
+        mqtt_virtual_counts.record(uint32_fields(virtual_publish, MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS))
         cutoff = cutoff_timing(row.get("timed_digital_cutoff"))
         if cutoff is not None:
             lag = cutoff["max_lag_us"]
@@ -592,6 +606,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "mqtt_transport_counts": mqtt_transport_counts.summarize(),
         "mqtt_telemetry_peaks_since_boot": mqtt_publish_peaks,
         "mqtt_telemetry_counts": mqtt_publish_counts.summarize(),
+        "mqtt_virtual_telemetry_peaks_since_boot": mqtt_virtual_peaks,
+        "mqtt_virtual_telemetry_counts": mqtt_virtual_counts.summarize(),
         "timed_digital_cutoff_peak_since_boot_us": cutoff_lag_peak,
         "timed_digital_cutoff_counts": cutoff_counts.summarize(),
         "status_http_peaks_since_boot": status_peaks,
@@ -1143,6 +1159,7 @@ def main():
                        mqtt_transport_counts=uint32_fields(mqtt_status, MQTT_TRANSPORT_COUNT_FIELDS) or None,
                        mqtt_telemetry_timing=mqtt_telemetry_timing(mqtt_status.get("telemetry_timing")),
                        mqtt_telemetry_counts=mqtt_telemetry_counts(mqtt_status),
+                       mqtt_virtual_telemetry=mqtt_virtual_telemetry(mqtt_status.get("virtual_telemetry_timing")),
                        status_http_timing=http_timing(status.get("status_http_timing")),
                        control_http_timing=http_timing(status.get("control_http_timing"), CONTROL_COUNT_FIELDS),
                        untouched_http_routes=untouched_http_routes(status, history_routes, snapshot_routes),

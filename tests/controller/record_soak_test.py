@@ -1163,13 +1163,18 @@ class RecordSoakTest(unittest.TestCase):
         first = {"telemetry_build_failures": 1, "telemetry_oversize_skips": 2,
                  "telemetry_publish_failures": 0}
         last = {**first, "telemetry_oversize_skips": 3, "telemetry_publish_failures": 2}
+        virtual_first = {"last_build_us": 6, "max_build_us": 6, "last_bytes": 60, "max_bytes": 60,
+                         "build_failures": 0, "oversize_skips": 0, "publish_failures": 0}
+        virtual_last = {**virtual_first, "last_send_us": 7, "max_send_us": 7, "publish_failures": 1}
         statuses = [
-            {**PAUSED_STATUS, "uptime_s": 100, "mqtt": {**first, "telemetry_timing": skipped}},
+            {**PAUSED_STATUS, "uptime_s": 100, "mqtt": {
+                **first, "telemetry_timing": skipped,
+                "virtual_telemetry_timing": {**virtual_first, "private_value": "hidden"}}},
             {**PAUSED_STATUS, "uptime_s": 101, "mqtt": {
                 **first, "telemetry_oversize_skips": True, "telemetry_timing": {**skipped, "last_bytes": True}}},
             {**PAUSED_STATUS, "uptime_s": 102, "mqtt": {"max_service_us": 20}},
             {**PAUSED_STATUS, "uptime_s": 103, "mqtt": {
-                **last, "telemetry_timing": sent, "max_service_us": 22}},
+                **last, "telemetry_timing": sent, "virtual_telemetry_timing": virtual_last, "max_service_us": 22}},
         ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "mqtt-telemetry.jsonl"
@@ -1181,6 +1186,11 @@ class RecordSoakTest(unittest.TestCase):
         samples = [row for row in rows if row["type"] == "sample"]
         self.assertEqual([row["mqtt_telemetry_timing"] for row in samples], [skipped, None, None, sent])
         self.assertEqual([row["mqtt_telemetry_counts"] for row in samples], [first, None, None, last])
+        self.assertEqual([row["mqtt_virtual_telemetry"] for row in samples], [virtual_first, None, None, virtual_last])
+        self.assertEqual(summary["mqtt_virtual_telemetry_peaks_since_boot"],
+                         {"max_build_us": 6, "max_send_us": 7, "max_bytes": 60})
+        self.assertEqual(summary["mqtt_virtual_telemetry_counts"]["delta"],
+                         {"build_failures": 0, "oversize_skips": 0, "publish_failures": 1})
         self.assertEqual(summary["mqtt_telemetry_peaks_since_boot"],
                          {"max_build_us": 40, "max_send_us": 13, "max_bytes": 35000})
         self.assertEqual(summary["mqtt_service_peak_since_boot_us"], 22)

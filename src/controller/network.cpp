@@ -249,17 +249,27 @@ static uint32_t lastConnectMs = 0, maxConnectMs = 0;
 static uint32_t sessionSetupFailures = 0;
 static uint32_t commandAckFailures = 0;
 static uint32_t commandFrameDrops = 0;
-static uint32_t telemetryBuildFailures = 0, telemetryOversizeSkips = 0, telemetryPublishFailures = 0;
 static bool serviced = false;
 static uint32_t lastServiceUs = 0, maxServiceUs = 0;
 static uint32_t receiveBudgetDisconnects = 0;
 static uint32_t receiveFrameDisconnects = 0;
-static struct {
+struct SnapshotMetrics {
   bool measured = false, sendMeasured = false, hasSendPeak = false;
   uint32_t lastBuildUs = 0, maxBuildUs = 0;
   uint32_t lastSendUs = 0, maxSendUs = 0;
   uint32_t lastBytes = 0, maxBytes = 0;
-} telemetryTiming;
+  uint32_t buildFailures = 0, oversizeSkips = 0, publishFailures = 0;
+
+  void appendTiming(JsonObject timing) const {
+    timing["last_build_us"] = lastBuildUs;
+    timing["max_build_us"] = maxBuildUs;
+    timing["last_bytes"] = lastBytes;
+    timing["max_bytes"] = maxBytes;
+    if (sendMeasured) timing["last_send_us"] = lastSendUs;
+    if (hasSendPeak) timing["max_send_us"] = maxSendUs;
+  }
+};
+static SnapshotMetrics statusTelemetry, virtualTelemetry;
 
 static void brokerAddressFound(const char*, const ip_addr_t* address, void*) {
   brokerLookup.address = address && IP_IS_V4(address) ? ip4_addr_get_u32(ip_2_ip4(address)) : 0;
@@ -393,12 +403,19 @@ static bool prepareBrokerSession() {
   return brokerDial.handshakeSuccess;
 }
 
-static void publishStatus() {
+static void publishSnapshot(bool virtualSignals) {
   const int64_t buildStart = esp_timer_get_time();
-  const String payload = founderApp::status();
+  String payload;
+  bool payloadBuilt = true;
+  if (virtualSignals) {
+    payloadBuilt = founderVirtualSensors::telemetry(payload);
+  } else {
+    payload = founderApp::status();
+  }
   String topic = base;
-  const bool built = payload.length() && topic.length() == base.length() && topic.concat("/telemetry");
-  auto& timing = telemetryTiming;
+  const bool built = payloadBuilt && payload.length() && topic.length() == base.length() &&
+                     topic.concat(virtualSignals ? "/virtual-signals" : "/telemetry");
+  auto& timing = virtualSignals ? virtualTelemetry : statusTelemetry;
   timing.measured = true;
   timing.sendMeasured = false;
   timing.lastBuildUs = uint32_t(esp_timer_get_time() - buildStart);
@@ -406,12 +423,12 @@ static void publishStatus() {
   if (timing.lastBuildUs > timing.maxBuildUs) timing.maxBuildUs = timing.lastBuildUs;
   if (timing.lastBytes > timing.maxBytes) timing.maxBytes = timing.lastBytes;
   if (!built) {
-    countFailure(telemetryBuildFailures);
+    countFailure(timing.buildFailures);
     return;
   }
   // PubSubClient reserves its maximum header plus two topic-length bytes.
   if (MQTT_MAX_HEADER_SIZE + 2 + topic.length() + payload.length() > mqtt.getBufferSize()) {
-    countFailure(telemetryOversizeSkips);
+    countFailure(timing.oversizeSkips);
     return;
   }
   const int64_t sendStart = esp_timer_get_time();
@@ -421,8 +438,8 @@ static void publishStatus() {
   timing.lastSendUs = uint32_t(esp_timer_get_time() - sendStart);
   if (timing.lastSendUs > timing.maxSendUs) timing.maxSendUs = timing.lastSendUs;
   if (!sent) {
-    countFailure(telemetryPublishFailures);
-    transport.stop();
+    countFailure(timing.publishFailures);
+    if (!virtualSignals) transport.stop();
   }
 }
 
@@ -563,14 +580,10 @@ void loop() {
   const uint32_t now = millis();
   if (virtualTelemetryPending) {
     virtualTelemetryPending = false;
-    String payload, topic = base;
-    if (founderVirtualSensors::telemetry(payload) &&
-        topic.length() == base.length() && topic.concat("/virtual-signals")) {
-      mqtt.publish(topic.c_str(), payload.c_str(), false);
-    }
+    publishSnapshot(true);
   } else if (now - lastTelemetry >= TelemetryIntervalMs) {
     lastTelemetry = now;
-    publishStatus();
+    publishSnapshot(false);
     virtualTelemetryPending = mqtt.connected();
   }
 }
@@ -586,9 +599,9 @@ void appendConfig(JsonObject j) {
   j["connected"] = connected();
   j["command_ack_failures"] = commandAckFailures;
   j["command_frame_drops"] = commandFrameDrops;
-  j["telemetry_build_failures"] = telemetryBuildFailures;
-  j["telemetry_oversize_skips"] = telemetryOversizeSkips;
-  j["telemetry_publish_failures"] = telemetryPublishFailures;
+  j["telemetry_build_failures"] = statusTelemetry.buildFailures;
+  j["telemetry_oversize_skips"] = statusTelemetry.oversizeSkips;
+  j["telemetry_publish_failures"] = statusTelemetry.publishFailures;
   if (connectAttempted) j["transport_write_failures"] = transport.failedWrites();
   if (*config.host || brokerLookup.failures || brokerLookup.measured) {
     j["broker_lookup_pending"] = brokerLookup.pending && brokerLookup.usable;
@@ -610,14 +623,13 @@ void appendConfig(JsonObject j) {
       j["minimum_free_mqtt_connect_stack"] = brokerDial.minFreeStackBytes;
     }
   }
-  if (telemetryTiming.measured) {
-    auto timing = j["telemetry_timing"].to<JsonObject>();
-    timing["last_build_us"] = telemetryTiming.lastBuildUs;
-    timing["max_build_us"] = telemetryTiming.maxBuildUs;
-    timing["last_bytes"] = telemetryTiming.lastBytes;
-    timing["max_bytes"] = telemetryTiming.maxBytes;
-    if (telemetryTiming.sendMeasured) timing["last_send_us"] = telemetryTiming.lastSendUs;
-    if (telemetryTiming.hasSendPeak) timing["max_send_us"] = telemetryTiming.maxSendUs;
+  if (statusTelemetry.measured) statusTelemetry.appendTiming(j["telemetry_timing"].to<JsonObject>());
+  if (virtualTelemetry.measured) {
+    auto timing = j["virtual_telemetry_timing"].to<JsonObject>();
+    virtualTelemetry.appendTiming(timing);
+    timing["build_failures"] = virtualTelemetry.buildFailures;
+    timing["oversize_skips"] = virtualTelemetry.oversizeSkips;
+    timing["publish_failures"] = virtualTelemetry.publishFailures;
   }
   if (connectAttempted) {
     j["last_connect_ms"] = lastConnectMs;

@@ -931,6 +931,13 @@ milliseconds and the three failure counts when failures occur. The
 bounded download includes available unsigned timings, payload sizes and
 failure counters under `mqtt_telemetry`.
 
+From `.198`, `mqtt.virtual_telemetry_timing` reports the same timing
+and size fields for the separate `virtual-signals` snapshot, plus
+`build_failures`, `oversize_skips` and `publish_failures`.
+The report appears after the first virtual publish cycle. The offline
+bench report preserves its peaks and observed counter changes apart
+from the `telemetry` topic.
+
 `i2c_root_scan` reports completed scans, failures acquiring an isolated
 root scope and transport failures during a probe. All three counters
 cover the current boot. `inventory_age_ms` measures elapsed time since

@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder virtual MQTT telemetry acceptance
+
+Founder `.198` reports virtual-signal snapshot build, size, send and
+failure metrics separately from the full status snapshot. The host
+fixtures cover a successful non-retained snapshot, unavailable
+signals, packet caps, separate periodic passes, library publish
+failure and recovery. The existing status topic and its counters
+continue to pass their earlier fixtures.
+
+Simulated recorder samples demonstrate separate peaks and counter
+deltas for both topics. The recorder copies only typed timing and
+failure fields. Live delivery through the test broker remains open.
+The Founder build and image check, controller host runner, ten browser
+suites, 113 Python tests and all four profiles passed.
+
 ## Founder exact sensor and virtual binding acceptance
 
 The device fixture uses two SHT4x sensors at the same address on
