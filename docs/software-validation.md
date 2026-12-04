@@ -14,6 +14,9 @@ revisions before updating Pause, storage or command tracking. The
 valid confirmation succeeds with the same command ID after rejection.
 The Founder S3 build, controller host runner, embedded JavaScript
 syntax and all ten browser suites passed.
+The `.199` first-flash package from clean commit `2bbe219` passed
+offline verification. Its merged image SHA-256 is
+`dbd05f388a62476b226637013f077e7a16dc4708a5d63f195163151e01f2667d`.
 
 ## Founder recorder output evidence
 
