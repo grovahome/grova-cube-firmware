@@ -219,9 +219,11 @@ static PubSubClient mqtt(transport);
 static constexpr uint16_t FullPacketBufferBytes = 32768;
 static constexpr unsigned MaxCommandAckBytes = 2048;
 static constexpr uint32_t RetryIntervalMs = 30000;
+static constexpr uint32_t TelemetryIntervalMs = 10000;
 static constexpr uint16_t SocketTimeoutSeconds = 1;
 static String base;
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
+static bool virtualTelemetryPending = false;
 static struct {
   // The loop owns the request until it queues it. lwIP publishes the result
   // before the loop may read it or reuse the hostname storage.
@@ -333,6 +335,7 @@ static void trimDisabledBrokerBuffer() {
 }
 
 static void discardBrokerSession() {
+  virtualTelemetryPending = false;
   brokerDial.usable = false;
   if (brokerDial.pending && brokerDial.phase.load(std::memory_order_acquire) == DialPhase::Complete) {
     brokerDial.pending = false;
@@ -533,6 +536,7 @@ void loop() {
     return;
   }
   if (!connected()) {
+    virtualTelemetryPending = false;
     if (!prepareBrokerSession()) return;
     if (!mqtt.subscribe((base + "/command").c_str(), 0) ||
         !mqtt.publish((base + "/availability").c_str(), "online", true)) {
@@ -540,7 +544,7 @@ void loop() {
       transport.stop();  // Leave the broker's offline Will armed.
       return;
     }
-    lastTelemetry = millis() - 10000;
+    lastTelemetry = millis() - TelemetryIntervalMs;
   }
   if (!mqtt.connected()) return;
   const int64_t serviceStarted = esp_timer_get_time();
@@ -552,13 +556,22 @@ void loop() {
   serviced = true;
   lastServiceUs = uint32_t(esp_timer_get_time() - serviceStarted);
   if (lastServiceUs > maxServiceUs) maxServiceUs = lastServiceUs;
-  if (mqtt.connected() && millis() - lastTelemetry >= 10000) {
-    lastTelemetry = millis();
-    publishStatus();
-    String virtualSignals;
-    if (mqtt.connected() && founderVirtualSensors::telemetry(virtualSignals)) {
-      mqtt.publish((base + "/virtual-signals").c_str(), virtualSignals.c_str(), false);
+  if (!mqtt.connected()) {
+    virtualTelemetryPending = false;
+    return;
+  }
+  const uint32_t now = millis();
+  if (virtualTelemetryPending) {
+    virtualTelemetryPending = false;
+    String payload, topic = base;
+    if (founderVirtualSensors::telemetry(payload) &&
+        topic.length() == base.length() && topic.concat("/virtual-signals")) {
+      mqtt.publish(topic.c_str(), payload.c_str(), false);
     }
+  } else if (now - lastTelemetry >= TelemetryIntervalMs) {
+    lastTelemetry = now;
+    publishStatus();
+    virtualTelemetryPending = mqtt.connected();
   }
 }
 bool connected() {

@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder MQTT publishes at most one periodic snapshot per pass
+
+Founder `.187` schedules the compact virtual-sensor publication for the
+next loop pass after the status publication attempt. Each pass services
+the connected session first. Skipped or oversized status leaves the
+virtual snapshot eligible while the session stays active. Disconnection
+clears pending work.
+
+The Founder controller host suite verified the separate passes, unchanged
+topic and cadence, snapshot build failures, status size limits, persistently
+lost connections, and fresh publication after reconnect. The Founder
+PlatformIO build and application image verification passed with ELF
+SHA-256 `10b40773783351109e1c6f8c5269a4a4a7d0b38a9016aa8cca33969decf9e785`.
+Board 1 needs a configured test broker for live timing.
+
 ## Founder first-flash application integrity and erased gaps
 
 First-flash verification applies the standalone OTA application checks to

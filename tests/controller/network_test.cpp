@@ -411,6 +411,8 @@ int main(int argc, char** argv) {
   testMqtt::onService = nullptr;
   assert(testMqtt::bufferBytes == 32768);
   const auto& packets = testMqtt::published;
+  assert(packets.size() == 2);
+  founderNetwork::loop();
   assert(packets.size() == 3);
   assert(packets[0].topic == "grova/v1/cubes/grova-core-test/availability" && packets[0].retained);
   assert(packets[1].topic == "grova/v1/cubes/grova-core-test/telemetry" && !packets[1].retained);
@@ -424,6 +426,8 @@ int main(int argc, char** argv) {
   snapshotReady = false;
   founderNetwork::loop();
   assert(packets.size() == 4 && packets.back().topic == packets[1].topic);
+  founderNetwork::loop();
+  assert(packets.size() == 4);
   uptime = 20000;
   snapshotReady = true;
   wifiConnected = false;
@@ -431,6 +435,8 @@ int main(int argc, char** argv) {
   assert(!founderNetwork::connected() && packets.size() == 4);
   wifiConnected = true;
   uptime = 30000;
+  founderNetwork::loop();
+  assert(packets.size() == 6 && packets.back().topic == packets[1].topic);
   founderNetwork::loop();
   assert(packets.size() == 7 && packets.back().topic == packets[2].topic);
 
@@ -476,14 +482,19 @@ int main(int argc, char** argv) {
   assert(founderNetwork::connected());
   assert(status()["last_connect_ms"] == 25 && status()["max_connect_ms"] == 125);
   assert(status()["last_service_us"] == 75 && status()["max_service_us"] == 75);
+  founderNetwork::loop();
   const auto afterReconnect = packets.size();
   statusReady = false;
   uptime += 10000;
+  founderNetwork::loop();
+  assert(packets.size() == afterReconnect);
   founderNetwork::loop();
   assert(packets.size() == afterReconnect + 1 && packets.back().topic == packets[2].topic);
   assert(status()["telemetry_build_failures"] == 1);
   statusReady = true;
   uptime += 10000;
+  founderNetwork::loop();
+  assert(packets.size() == afterReconnect + 2 && packets.back().topic == packets[1].topic);
   founderNetwork::loop();
   assert(packets.size() == afterReconnect + 3 && packets[afterReconnect + 1].topic == packets[1].topic);
 
@@ -512,6 +523,8 @@ int main(int argc, char** argv) {
   uptime = 210125;
   founderNetwork::loop();
   assert(founderNetwork::connected() && testMqtt::transportStops == 2);
+  assert(packets.size() == beforeSetupFailures + 2);
+  founderNetwork::loop();
   assert(status()["session_setup_failures"] == 2 && packets.size() == beforeSetupFailures + 3);
 
   const auto deliver = [](const std::string& payload, int header = 0x30,
@@ -593,6 +606,8 @@ int main(int argc, char** argv) {
     if (!strcmp(topic, "grova/v1/cubes/grova-core-test/telemetry")) simulatedTimerOffsetUs += 30;
   };
   founderNetwork::loop();
+  assert(packets.size() == beforeBoundary + 2 && packets.back().topic == packets[1].topic);
+  founderNetwork::loop();
   const auto afterBoundary = packets.size();
   assert(afterBoundary == beforeBoundary + 3);
   assert(packets[afterBoundary - 2].topic == packets[1].topic);
@@ -608,6 +623,8 @@ int main(int argc, char** argv) {
   statusBody += ' ';
   statusBuildDelayUs = 25;
   uptime += 10000;
+  founderNetwork::loop();
+  assert(packets.size() == afterBoundary);
   founderNetwork::loop();
   assert(packets.size() == afterBoundary + 1 && packets.back().topic == packets[2].topic);
   assert(founderNetwork::connected() && status()["telemetry_oversize_skips"] == 1);
@@ -634,6 +651,8 @@ int main(int argc, char** argv) {
   testMqtt::onPublish = nullptr;
   testMqtt::publishSucceeds = true;
   uptime += 10000;
+  founderNetwork::loop();
+  assert(packets.size() == afterBoundary + 3 && packets.back().topic == packets[1].topic);
   founderNetwork::loop();
   assert(founderNetwork::connected() && packets.size() == afterBoundary + 4);
   assert(packets[packets.size() - 2].topic == packets[1].topic);

@@ -708,7 +708,8 @@ basic statistics have not reached their sample threshold.
 
 When MQTT is configured, the controller publishes a complete snapshot on
 `grova/v1/cubes/<id>/virtual-signals` approximately every 10 seconds at
-QoS 0 without retention. The payload is capped at 16 KiB. Each entry
+QoS 0 without retention. From `.187`, this snapshot uses the loop pass
+after the periodic status attempt. The payload is capped at 16 KiB. Each entry
 contains its stable `source`, display `name` and the same `signals`
 array as HTTP status. For example:
 
