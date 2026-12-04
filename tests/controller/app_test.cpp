@@ -2573,7 +2573,8 @@ int main(int argc, char** argv) {
     assert(testWeb::started);
     auto& server = *testWeb::started;
     static unsigned writtenVirtualRows;
-    for (const auto* path : {"/api/v1/status", "/api/status"}) {
+    for (const auto* path : {"/api/v1/status", "/api/status", "/api/v1/signals"}) {
+      const bool compact = !strcmp(path, "/api/v1/signals");
       writtenVirtualRows = 0;
       testString::rejectConcat = [](const char* bytes, size_t length) {
         constexpr char VirtualRow[] = "{\"source\":\"virtual/";
@@ -2582,12 +2583,14 @@ int main(int argc, char** argv) {
       };
       server.request(path, HTTP_GET);
       testString::rejectConcat = nullptr;
-      assert(writtenVirtualRows == 8 && server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+      assert(writtenVirtualRows == 8 && server.code == 503);
+      assert(server.body == (compact ? R"({"message":"Signal snapshot unavailable"})"
+                                     : R"({"error":"STATUS_MEMORY"})"));
       server.request(path, HTTP_GET);
       JsonDocument recovered;
       assert(server.code == 200 && !deserializeJson(recovered, server.body));
       assert(recovered["virtual_sensors"].as<JsonObjectConst>() ==
-             completeStatus["virtual_sensors"].as<JsonObjectConst>());
+             (compact ? telemetry.as<JsonObjectConst>() : completeStatus["virtual_sensors"].as<JsonObjectConst>()));
     }
     assert(telemetry["items"][0]["signals"][0]["quality"] == "OK");
     const auto pressureSource = completeStatus["virtual_sensors"]["items"][0]["source"].as<const char*>();

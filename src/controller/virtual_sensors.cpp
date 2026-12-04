@@ -928,50 +928,47 @@ static void fillSnapshotRow(JsonObject row, unsigned i, uint32_t now, bool detai
   }
 }
 
-bool appendStatus(String& output) {
+static bool appendSnapshot(String& output, bool detailed) {
+  constexpr size_t MaxTelemetryBytes = 16 * 1024;
+  constexpr char Items[] = ",\"items\":[";
+  constexpr char End[] = "]}";
+  const size_t start = output.length();
   loop();
   const uint32_t now = millis();
   JsonDocument document;
   auto row = document.to<JsonObject>();
+  if (!detailed) row["version"] = 1;
   row["settings_ok"] = settingsValid;
   row["revision"] = settings.revision;
-  row["backup_restore_available"] = storage != nullptr;
-  row["capacity"] = Capacity;
-  if (!output.concat("\"virtual_sensors\":") || !founderJson::appendObject(output, document)) {
-    return false;
+  if (detailed) {
+    row["backup_restore_available"] = storage != nullptr;
+    row["capacity"] = Capacity;
+    if (!output.concat("\"virtual_sensors\":")) return false;
   }
+  if (!founderJson::appendObject(output, document)) return false;
   output.remove(output.length() - 1);
-  if (!output.concat(",\"items\":[")) return false;
+  if (!output.concat(Items)) return false;
   bool comma = false;
   for (unsigned n = 0; n < Capacity; ++n) {
     if (!settings.definitions[n].id) continue;
     row.clear();
-    fillSnapshotRow(row, n, now, true);
+    fillSnapshotRow(row, n, now, detailed);
+    if (!detailed) {
+      const size_t lengthWithClosing = output.length() + comma + measureJson(row) + sizeof(End) - 1;
+      if (lengthWithClosing - start > MaxTelemetryBytes || !output.reserve(lengthWithClosing)) return false;
+    }
     if ((comma && !output.concat(',')) || !founderJson::appendObject(output, document)) return false;
     comma = true;
   }
-  return output.concat("]}");
+  return output.concat(End);
+}
+
+bool appendStatus(String& output) {
+  return appendSnapshot(output, true);
 }
 
 bool appendTelemetry(String& output) {
-  constexpr size_t MaxPayloadBytes = 16 * 1024;
-  JsonDocument root;
-  auto snapshot = root.to<JsonObject>();
-  snapshot["version"] = 1;
-  loop();
-  const uint32_t now = millis();
-  snapshot["settings_ok"] = settingsValid;
-  snapshot["revision"] = settings.revision;
-  auto items = snapshot["items"].to<JsonArray>();
-  for (unsigned n = 0; n < Capacity; ++n) {
-    if (settings.definitions[n].id) fillSnapshotRow(items.add<JsonObject>(), n, now, false);
-  }
-  if (root.overflowed()) {
-    return false;
-  }
-  const size_t length = measureJson(root);
-  return length <= MaxPayloadBytes && output.reserve(output.length() + length) &&
-         founderJson::appendObject(output, root);
+  return appendSnapshot(output, false);
 }
 
 bool telemetry(String& output) {

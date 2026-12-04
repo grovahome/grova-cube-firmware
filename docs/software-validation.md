@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder compact virtual-sensor snapshot memory
+
+Founder `.183` builds the compact virtual-sensor snapshot for Signals
+and MQTT with the same reusable JSON row as the detailed status view.
+The compact output retains its 16 KiB cap and measures each row before
+appending it. At eight configured virtual sensors the host suite compares
+the Signals response to MQTT telemetry and checks a failed write in
+the last row. The HTTP handler returns 503 and recovers on the next read.
+Standalone telemetry preserves the previous output when construction fails.
+
+All three PlatformIO targets, both firmware host suites, the embedded
+JavaScript syntax check and all ten browser suites passed. The Founder
+application image verified with embedded ELF SHA-256
+`7d4465ae08028a83ca3ac0b9a9973e7a1ef1f63e80e4b582fc2e92078179c049`.
+The physical memory comparison remains open.
+
 ## Founder broker bench report limits
 
 The offline reporter checks separate TCP dial and protocol handshake

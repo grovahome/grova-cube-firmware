@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Build Founder compact virtual-sensor snapshots one row at a time for Signals and MQTT telemetry.
 - Qualify MQTT TCP and handshake timing, worker stack margin and observed broker sessions in offline bench reports.
 - Count empty history and snapshot responses as failed workload reads during recording and offline reporting.
 - Let bench reports verify the first workload read on a Founder route that has served no requests since boot.
