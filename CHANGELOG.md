@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Let offline bench reports require complete counters and zero new HTTP status send failures.
 - Bound Founder HTTP status writes to 250 ms shared by headers and body and count incomplete sends.
 - Qualify firmware response build, send and byte peaks for individual read-only HTTP routes in offline bench reports.
 - Let an explicit Founder Pause repair a damaged operation-intent record while keeping the controller paused.

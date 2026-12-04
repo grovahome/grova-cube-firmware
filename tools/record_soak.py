@@ -41,6 +41,7 @@ HTTP_PEAK_METRICS = ("build_us", "send_us", "bytes")
 TIMING_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
 HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *TIMING_PEAK_FIELDS)
 HTTP_COUNT_FIELDS = ("response_count", "unavailable_count")
+STATUS_SEND_FAILURE_FIELD = "status_http_send_failures"
 CONTROL_COUNT_FIELDS = ("response_count", "fallback_count")
 MQTT_TELEMETRY_REQUIRED_FIELDS = ("last_build_us", "max_build_us", "last_bytes", "max_bytes")
 MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_skips",
@@ -377,6 +378,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     status_peaks = {}
     control_peaks = {}
     status_counts = CountWindow()
+    status_send_failure_counts = CountWindow((STATUS_SEND_FAILURE_FIELD,))
     control_counts = CountWindow(CONTROL_COUNT_FIELDS)
     mqtt_publish_peaks = {}
     mqtt_publish_counts = CountWindow(MQTT_TELEMETRY_COUNT_FIELDS)
@@ -533,6 +535,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             status_counts.record(status_timing)
         elif isinstance(untouched, dict) and untouched.get("status") is True:
             status_counts.record(dict.fromkeys(HTTP_COUNT_FIELDS, 0))
+        status_send_failure_counts.record(uint32_fields(row, (STATUS_SEND_FAILURE_FIELD,)))
         control_timing = http_timing(row.get("control_http_timing"), CONTROL_COUNT_FIELDS)
         if control_timing is not None:
             update_timing_peaks(control_peaks, control_timing)
@@ -661,6 +664,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "preview_http_peaks_since_boot": route_peaks["preview"],
         "snapshot_http_peaks_since_boot": route_peaks["snapshot"],
         "status_http_counts": status_counts.summarize(),
+        "status_http_send_failure_counts": status_send_failure_counts.summarize(),
         "control_http_counts": control_counts.summarize(),
         "history_http_counts": {route: window.summarize() for route, window in route_counts["history"].items()},
         "preview_http_counts": {route: window.summarize() for route, window in route_counts["preview"].items()},
@@ -871,6 +875,8 @@ def main():
                         help="Limit the largest gap in coverage of each workload route in an offline report")
     parser.add_argument("--require-no-http-unavailable", action="store_true",
                         help="Require observed HTTP counters with zero new 503s on every selected route")
+    parser.add_argument("--require-no-status-send-failures", action="store_true",
+                        help="Require complete evidence of zero new controller-side HTTP status send failures")
     parser.add_argument("--max-http-peak", nargs=3, action="append", default=[],
                         metavar=("ROUTE", "METRIC", "LIMIT"),
                         help="Limit a since-boot build_us, send_us or bytes peak on status, history/ROUTE "
@@ -945,6 +951,8 @@ def main():
         parser.error("Workload route gap requires --report and a finite positive limit in seconds")
     if args.require_no_http_unavailable and not args.report:
         parser.error("HTTP counter checks require --report")
+    if args.require_no_status_send_failures and not args.report:
+        parser.error("--require-no-status-send-failures requires --report")
     http_limits = {}
     for route, metric, raw_limit in args.max_http_peak:
         if route not in HTTP_WORKLOAD_ROUTES or metric not in HTTP_PEAK_METRICS:
@@ -1066,6 +1074,15 @@ def main():
             report["http_unavailable_checks"] = checks
             report["http_unavailable_checks_passed"] = all(check["passed"] for check in checks.values())
             required_checks.append(report["http_unavailable_checks_passed"])
+        if args.require_no_status_send_failures:
+            window = report["status_http_send_failure_counts"] or {}
+            failed_sends = (window.get("delta") or {}).get(STATUS_SEND_FAILURE_FIELD)
+            samples = window.get("samples", 0)
+            report["status_http_send_failure_check"] = {
+                "failures_observed": failed_sends, "samples_with_counter": samples,
+                "passed": samples == report["samples"] and failed_sends == 0,
+            }
+            required_checks.append(report["status_http_send_failure_check"]["passed"])
         if http_limits:
             checks = check_http_peaks(report, http_limits)
             report["http_peak_checks"] = checks
@@ -1318,6 +1335,7 @@ def main():
                 for flag in MQTT_TCP_FLAGS:
                     if type(mqtt_status.get(flag)) is bool:
                         tcp_connect[flag] = mqtt_status[flag]
+                status_send_failures = uint32_fields(status, (STATUS_SEND_FAILURE_FIELD,))
                 record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime, read_ms=status_read_ms,
                        bytes=status_bytes,
                        cube_id=identity,
@@ -1354,6 +1372,7 @@ def main():
                                          *(field for field, _ in MQTT_PUBLISH_METRICS.values()))) or None,
                        mqtt_virtual_telemetry=mqtt_virtual_telemetry(mqtt_status),
                        status_http_timing=http_timing(status.get("status_http_timing")),
+                       status_http_send_failures=status_send_failures.get(STATUS_SEND_FAILURE_FIELD),
                        control_http_timing=http_timing(status.get("control_http_timing"), CONTROL_COUNT_FIELDS),
                        untouched_http_routes=untouched_http_routes(status, history_routes, snapshot_routes),
                        history_http_timing=route_timings(status.get("history_http_timing"), HISTORY_ROUTES),

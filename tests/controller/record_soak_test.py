@@ -688,6 +688,33 @@ class RecordSoakTest(unittest.TestCase):
                         record_soak.main()
                     self.assertEqual(failure.exception.code, 2)
 
+    def test_report_requires_zero_new_status_send_failures_with_complete_counters(self):
+        field = record_soak.STATUS_SEND_FAILURE_FIELD
+        with tempfile.TemporaryDirectory() as directory:
+            cases = (
+                ((5, 5, 5), 3, 0, True),
+                ((5, 6, 6), 3, 1, False),
+                ((5, None, 5), 2, 0, False),
+                ((False, False, False), 0, None, False),
+                ((5, 3, 5), 3, None, False),
+                ((record_soak.UINT32_MAX,) * 3, 3, None, False),
+            )
+            for case_index, (counters, samples, delta, passed) in enumerate(cases):
+                with self.subTest(counters=counters):
+                    path = Path(directory) / f"status-send-failures-{case_index}.jsonl"
+                    statuses = [{**PAUSED_STATUS, "uptime_s": 100 + index, field: counter}
+                                for index, counter in enumerate(counters)]
+                    result, _, rows = self.record_statuses(path, statuses)
+                    self.assertEqual(result, 0)
+                    self.assertEqual([row[field] for row in rows if row["type"] == "sample"],
+                                     [counter if type(counter) is int else None for counter in counters])
+                    options = ["record_soak.py", "--report", str(path), "--require-no-status-send-failures"]
+                    with patch.object(sys, "argv", options), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not passed))
+                    self.assertEqual(json.loads(stdout.getvalue())["status_http_send_failure_check"], {
+                        "failures_observed": delta, "samples_with_counter": samples, "passed": passed,
+                    })
+
     def test_report_caps_loop_peak_and_requires_a_value_in_every_sample(self):
         first = {**PAUSED_STATUS, "uptime_s": 100, "loop_timing": {"max_us": 100}}
         with tempfile.TemporaryDirectory() as directory:

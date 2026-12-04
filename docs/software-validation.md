@@ -15,6 +15,14 @@ program-memory HTTP 503 fallback and a subsequent complete JSON
 reply. Physical backpressure and concurrent workload timing remain
 open on the current build.
 
+The recorder preserves the typed status send-failure counter.
+`--require-no-status-send-failures` requires an unchanged counter over
+the sampled interval and evidence in every sample. The tests accept
+historical failures and reject a new failure, missing, malformed,
+decreasing or saturated counters. The active Board 2 `.156` recording
+continues to pass its existing interim limits and rejects the new
+qualification because the counter was added in `.215`.
+
 ## Founder HTTP response limits in bench reports
 
 Offline reports can cap selected firmware build, send and byte peaks

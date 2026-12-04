@@ -405,6 +405,11 @@ gaps were 30.03 seconds monotonic and 32.43 seconds wall clock.
 All nine routes met the 300-second coverage limit. The terminal
 record was still pending and Board 2 continued on `.156`.
 
+At 22:18 CET the same interim checks passed with 55,921.09 recorded
+seconds and 1,865 healthy status samples. The new HTTP status
+send-failure check requires telemetry from `.215` or later and is
+outside the evidence for this `.156` soak.
+
 The initial status reported 193,032 bytes of minimum internal heap,
 a 180,212-byte free internal heap block, 6,961,895 bytes of minimum
 PSRAM, a 6,946,804-byte free PSRAM block and 3,360 bytes of minimum

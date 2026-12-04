@@ -70,6 +70,10 @@ Repeat the option for different route and metric pairs. Each check needs
 counter evidence in every status sample and an observed counter increase.
 History and snapshot checks also require a successful recorded read of
 the selected route. These limits include peaks reached before recording.
+Use `--require-no-status-send-failures` to qualify a recording from
+Founder `.215` or later with complete status transport counters and
+zero new incomplete status sends. It complements
+`--require-no-http-unavailable`, which checks HTTP 503 responses.
 Repeat `--require-sensor-source SOURCE` in either mode to require a
 valid signal from every selected physical source.
 The board ID, ELF, slot and equipment revision pins also work with
