@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder named virtual signal evaluation time
+
+Founder `.209` evaluates all inputs to a named virtual sensor with one
+monotonic clock sample. Status, Signals and history likewise give their
+physical and virtual snapshots the same timestamp. The host advances the
+clock during serialization at the freshness limit of two physical inputs
+on separate sources. The selected physical input and named VPD stay
+available together, then both become stale when the next response starts.
+
 ## Founder shared timestamp for status signal quality
 
 Founder `.208` uses the same monotonic timestamp for selected signal

@@ -697,7 +697,7 @@ String status(StatusView view) {
     if (!founderJson::appendObject(out, root)) return {};
   }
   out.remove(out.length() - 1);
-  if (!out.concat(',') || !founderVirtualSensors::appendStatus(out)) return {};
+  if (!out.concat(',') || !founderVirtualSensors::appendStatus(out, now)) return {};
   if (!out.concat(',') || !founderOutputs::appendJson(out)) return {};
   if (!out.concat(',') || !founderDevices::appendJson(out, now)) return {};
   if (!out.concat(',') || !founderEquipment::appendJson(out, calendar.epoch)) return {};
@@ -708,10 +708,11 @@ String status(StatusView view) {
   return out;
 }
 bool signalsStatus(String& output) {
+  const uint32_t now = millis();
   String snapshot;
-  if (!snapshot.concat('{') || !founderDevices::appendJson(snapshot) ||
+  if (!snapshot.concat('{') || !founderDevices::appendJson(snapshot, now) ||
       !snapshot.concat(",\"virtual_sensors\":") ||
-      !founderVirtualSensors::appendTelemetry(snapshot) || !snapshot.concat('}')) return false;
+      !founderVirtualSensors::appendTelemetry(snapshot, now) || !snapshot.concat('}')) return false;
   output = std::move(snapshot);
   return true;
 }

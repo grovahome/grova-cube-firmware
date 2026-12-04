@@ -148,7 +148,7 @@ void loop() {
   founderDevices::forEachAirVpd(now, [](const char* source, float value) {
     history.put(source, FirstVirtualMetric + unsigned(Quantity::AirVpd), value);
   });
-  founderVirtualSensors::forEachSignal([](const char* source, Quantity quantity,
+  founderVirtualSensors::forEachSignal(now, [](const char* source, Quantity quantity,
                                           const founderDevices::SignalSample& sample) {
     if (sample.quality == grovaSignal::Quality::Valid) {
       history.put(source, FirstVirtualMetric + unsigned(quantity), sample.value);

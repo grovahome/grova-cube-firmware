@@ -27,7 +27,7 @@ const QuantityInfo& quantityInfo(Quantity quantity);
 bool knowsSignal(const char* source, Quantity quantity);
 founderAutomation::Reading readSignal(const char* source, Quantity quantity);
 using SignalVisitor = void (*)(const char*, Quantity, const founderDevices::SignalSample&);
-void forEachSignal(SignalVisitor visitor);
+void forEachSignal(uint32_t now, SignalVisitor visitor);
 bool visitSourceQuality(const char* quantity, uint32_t now, founderDevices::SourceQualityVisitor visitor, void* context);
 unsigned namedCount();
 struct LeafAndCondensation {
@@ -37,10 +37,10 @@ struct LeafAndCondensation {
 };
 const char* readClimatePage(unsigned index, grovaClimate::AirValues& values,
                             LeafAndCondensation* detail = nullptr);
-void loop();
+void loop(uint32_t now = millis());
 bool change(JsonObjectConst request, bool remove, String& message);
-bool appendStatus(String& output);
-bool appendTelemetry(String& output);
+bool appendStatus(String& output, uint32_t now = millis());
+bool appendTelemetry(String& output, uint32_t now = millis());
 bool telemetry(String& output);
 bool backup(String& output);
 bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly);

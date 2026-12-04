@@ -56,8 +56,11 @@ int getMinute() {
 int getDateKey() {
   return simulatedDateKey;
 }
+static unsigned millisStep = 0;
 unsigned long millis() {
-  return nowMs;
+  const auto now = nowMs;
+  nowMs += millisStep;
+  return now;
 }
 static int gpio[49] = {};
 static unsigned outputDriverWrites = 0;
@@ -1376,6 +1379,28 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (!strcmp(mode, "--virtual-signal-capture-time")) {
+    constexpr char TemperatureSource[] = "SHT4x@ch0/0x44";
+    const auto sampledAt = uint32_t(nowMs);
+    signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 24, TemperatureSource, sampledAt);
+    founderDevices::secondClimateSample = sampledAt;
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Climate","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
+    const auto capture = sampledAt + founderAutomation::InputMaxAgeMs - 1;
+    nowMs = capture;
+    millisStep = 1;
+    auto status = statusJson();
+    millisStep = 0;
+    assert(status["signals"][0]["quality"] == "OK" &&
+           status["virtual_sensors"]["items"][0]["quality"] == "OK" &&
+           status["virtual_sensors"]["items"][0]["air_vpd_kpa"].is<float>());
+    nowMs = capture + 1;
+    status = statusJson();
+    assert(status["signals"][0]["quality"] == "STALE" &&
+           status["virtual_sensors"]["items"][0]["quality"] == "STALE" &&
+           status["virtual_sensors"]["items"][0]["air_vpd_kpa"].isNull());
+    std::cout << "Founder named climate and physical status share the freshness boundary\n";
+    return 0;
+  }
   if (!strcmp(mode, "--status-signal-age")) {
     constexpr char Source[] = "SHT4x@ch0/0x44";
     signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 25, Source);

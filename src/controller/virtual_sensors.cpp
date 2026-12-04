@@ -533,11 +533,12 @@ bool visitSourceQuality(const char* quantity, uint32_t now, founderDevices::Sour
 }
 
 founderAutomation::Reading readSignal(const char* source, Quantity quantity) {
-  loop();
+  const uint32_t now = millis();
+  loop(now);
   const unsigned slot = findSource(source);
   founderDevices::SignalSample sample;
   if (slot < Capacity) {
-    namedSample(slot, quantity, millis(), sample);
+    namedSample(slot, quantity, now, sample);
   }
   return {sample.value, sample.quality == grovaSignal::Quality::Valid, sample.ageMs};
 }
@@ -548,9 +549,9 @@ unsigned namedCount() {
 
 const char* readClimatePage(unsigned index, grovaClimate::AirValues& values,
                             LeafAndCondensation* detail) {
-  loop();
-  values = {};
   const uint32_t now = millis();
+  loop(now);
+  values = {};
   for (unsigned slot = 0; slot < Capacity; ++slot) {
     if (!*keys[slot]) continue;
     if (index != 0) {
@@ -578,8 +579,7 @@ const char* readClimatePage(unsigned index, grovaClimate::AirValues& values,
   return nullptr;
 }
 
-void forEachSignal(SignalVisitor visitor) {
-  const uint32_t now = millis();
+void forEachSignal(uint32_t now, SignalVisitor visitor) {
   const auto visitRange = [&](unsigned slot, Quantity first, Quantity end) {
     for (unsigned q = unsigned(first); q < unsigned(end); ++q) {
       founderDevices::SignalSample sample;
@@ -640,37 +640,39 @@ void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix) 
   updateKeys();
 }
 
-void loop() {
-  const uint32_t now = millis();
+void loop(uint32_t now) {
   if (hasRead && now - readAt < RefreshMs) {
     return;
   }
   readAt = now;
   hasRead = true;
+  const auto read = [now](const char* source, SignalId quantity) {
+    return founderDevices::readInstance({source, quantity}, now);
+  };
   for (unsigned n = 0; n < graph.count; ++n) {
     const unsigned i = graph.order[n];
     const auto& entry = settings.definitions[i];
     readings[i] = !strcmp(entry.temperature, entry.humidity)
-                      ? founderDevices::readClimate(entry.temperature)
+                      ? founderDevices::readClimate(entry.temperature, now)
                       : founderVirtualClimate::evaluate(
-                            founderDevices::readInstance({entry.temperature, SIGNAL_CLIMATE_TEMPERATURE_C}),
-                            founderDevices::readInstance({entry.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT}));
+                            read(entry.temperature, SIGNAL_CLIMATE_TEMPERATURE_C),
+                            read(entry.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT));
     const unsigned referenceSlot = graph.reference[i];
     if (referenceSlot < Capacity) {
       const auto& reference = settings.definitions[referenceSlot];
       const auto& drying = stored.drying[i];
       founderVirtualClimate::MoistAirSamples localAir{
-          founderDevices::readInstance({entry.temperature, SIGNAL_CLIMATE_TEMPERATURE_C}),
-          founderDevices::readInstance({entry.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT}), {}};
+          read(entry.temperature, SIGNAL_CLIMATE_TEMPERATURE_C),
+          read(entry.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT), {}};
       founderVirtualClimate::MoistAirSamples referenceAir{
-          founderDevices::readInstance({reference.temperature, SIGNAL_CLIMATE_TEMPERATURE_C}),
-          founderDevices::readInstance({reference.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT}), {}};
+          read(reference.temperature, SIGNAL_CLIMATE_TEMPERATURE_C),
+          read(reference.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT), {}};
       temperatureDifferences[i] = founderVirtualClimate::difference(localAir.temperature, referenceAir.temperature);
       humidityDifferences[i] = founderVirtualClimate::difference(localAir.humidity, referenceAir.humidity);
       if (drying.mode != PressureMode::Off) {
         if (drying.mode == PressureMode::Measured) {
-          localAir.pressure = founderDevices::readInstance({drying.local, SIGNAL_CLIMATE_PRESSURE_HPA});
-          referenceAir.pressure = founderDevices::readInstance({drying.reference, SIGNAL_CLIMATE_PRESSURE_HPA});
+          localAir.pressure = read(drying.local, SIGNAL_CLIMATE_PRESSURE_HPA);
+          referenceAir.pressure = read(drying.reference, SIGNAL_CLIMATE_PRESSURE_HPA);
         }
         dryingPotentials[i] = founderVirtualClimate::dryingPotential(
             localAir, referenceAir, drying.mode == PressureMode::Standard);
@@ -679,17 +681,16 @@ void loop() {
     const auto& co2 = stored.co2[i];
     if (co2.enabled()) {
       co2Differences[i] = founderVirtualClimate::difference(
-          founderDevices::readInstance({co2.source, SIGNAL_CLIMATE_CO2_PPM}),
-          founderDevices::readInstance({co2.reference, SIGNAL_CLIMATE_CO2_PPM}));
+          read(co2.source, SIGNAL_CLIMATE_CO2_PPM),
+          read(co2.reference, SIGNAL_CLIMATE_CO2_PPM));
     }
     const auto& leaf = stored.leaves[i];
     if (leaf.mode != LeafMode::Off) {
-      const auto temperature = founderDevices::readInstance(
-          {entry.temperature, SIGNAL_CLIMATE_TEMPERATURE_C});
-      const auto humidity = founderDevices::readInstance({entry.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT});
+      const auto temperature = read(entry.temperature, SIGNAL_CLIMATE_TEMPERATURE_C);
+      const auto humidity = read(entry.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT);
       auto leafTemperature = temperature;
       if (leaf.mode == LeafMode::Measured) {
-        leafTemperature = founderDevices::readInstance({leaf.temperature, SIGNAL_CLIMATE_TEMPERATURE_C});
+        leafTemperature = read(leaf.temperature, SIGNAL_CLIMATE_TEMPERATURE_C);
       } else {
         leafTemperature.value += leaf.offsetK;
       }
@@ -699,8 +700,7 @@ void loop() {
     }
     const unsigned dependency = graph.dependency[i];
     if (dependency < Capacity) {
-      const auto surface = founderDevices::readInstance(
-          {stored.margins[i].surface, SIGNAL_CLIMATE_TEMPERATURE_C});
+      const auto surface = read(stored.margins[i].surface, SIGNAL_CLIMATE_TEMPERATURE_C);
       const auto& source = readings[dependency];
       founderDevices::SignalSample dewPoint;
       dewPoint.value = source.values.dewPointC;
@@ -942,13 +942,12 @@ static void fillSnapshotRow(JsonObject row, unsigned i, uint32_t now, bool detai
   }
 }
 
-static bool appendSnapshot(String& output, bool detailed) {
+static bool appendSnapshot(String& output, bool detailed, uint32_t now) {
   constexpr size_t MaxTelemetryBytes = 16 * 1024;
   constexpr char Items[] = ",\"items\":[";
   constexpr char End[] = "]}";
   const size_t start = output.length();
-  loop();
-  const uint32_t now = millis();
+  loop(now);
   JsonDocument document;
   auto row = document.to<JsonObject>();
   if (!detailed) row["version"] = 1;
@@ -977,12 +976,12 @@ static bool appendSnapshot(String& output, bool detailed) {
   return output.concat(End);
 }
 
-bool appendStatus(String& output) {
-  return appendSnapshot(output, true);
+bool appendStatus(String& output, uint32_t now) {
+  return appendSnapshot(output, true, now);
 }
 
-bool appendTelemetry(String& output) {
-  return appendSnapshot(output, false);
+bool appendTelemetry(String& output, uint32_t now) {
+  return appendSnapshot(output, false, now);
 }
 
 bool telemetry(String& output) {
