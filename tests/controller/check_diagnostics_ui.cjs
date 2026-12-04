@@ -177,7 +177,7 @@ const {chromium}=require(args['--playwright']||'playwright');
       telemetry_timing:{last_build_us:180,max_build_us:100,last_send_us:true,max_send_us:privateText,
        last_bytes:0,max_bytes:4294967296,secret:privateText},
       telemetry_build_failures:-1,telemetry_oversize_skips:true,telemetry_publish_failures:privateText,
-      telemetry_published_count:true,virtual_telemetry_published_count:-1,
+      telemetry_published_count:true,telemetry_compact_published_count:0,virtual_telemetry_published_count:-1,
       virtual_telemetry_timing:{max_build_us:privateText,build_failures:privateText,secret:privateText}},
      event_log:{events:[{name:privateText}]},
      i2c_root_scan:{mux_state:privateText,completed_count:-1,scope_failure_count:true,
@@ -251,7 +251,7 @@ const {chromium}=require(args['--playwright']||'playwright');
    broker_lookup_failures:2,receive_budget_disconnects:0,transport_write_failures:1,
    telemetry_timing:{last_build_us:2500,max_build_us:6000,max_send_us:10000,last_bytes:39000,max_bytes:39000},
    telemetry_build_failures:0,telemetry_oversize_skips:2,telemetry_publish_failures:1,
-   telemetry_published_count:7,virtual_telemetry_published_count:0,
+   telemetry_published_count:7,telemetry_compact_published_count:2,virtual_telemetry_published_count:0,
    virtual_telemetry_timing:{last_build_us:1000,max_build_us:2000,last_send_us:3000,max_send_us:4000,
     last_bytes:60,max_bytes:65,build_failures:0,oversize_skips:0,publish_failures:1,
     secret:'private-broker'}};
@@ -267,6 +267,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await system.textContent(),/MQTT-Signalaufbau.*1 ms \/ 2 ms/);
   assert.match(await system.textContent(),/MQTT-Signalversand.*3 ms \/ 4 ms/);
   assert.match(await system.textContent(),/Erfolgreiche MQTT-Sendungen.*7 \/ 0/);
+  assert.match(await system.textContent(),/Kompakte MQTT-Statussendungen2/);
   const [withMqttTiming]=await Promise.all([
    page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
   ]);
@@ -276,16 +277,18 @@ const {chromium}=require(args['--playwright']||'playwright');
    max_broker_lookup_ms:7000,broker_lookup_failures:2,receive_budget_disconnects:0,transport_write_failures:1});
   assert.deepEqual(timingExport.mqtt_telemetry,{last_build_us:2500,max_build_us:6000,max_send_us:10000,
    last_bytes:39000,max_bytes:39000,telemetry_build_failures:0,telemetry_oversize_skips:2,telemetry_publish_failures:1,
-   telemetry_published_count:7});
+   telemetry_published_count:7,telemetry_compact_published_count:2});
   assert.deepEqual(timingExport.mqtt_virtual_telemetry,{last_build_us:1000,max_build_us:2000,
    last_send_us:3000,max_send_us:4000,last_bytes:60,max_bytes:65,
    build_failures:0,oversize_skips:0,publish_failures:1,virtual_telemetry_published_count:0});
   assert.equal(timingExport.mqtt,undefined);
-  Object.assign(d.mqtt,{broker_lookup_pending:false,tcp_connect_pending:true,broker_handshake_pending:false,
+  Object.assign(d.mqtt,{telemetry_compact_published_count:8,
+   broker_lookup_pending:false,tcp_connect_pending:true,broker_handshake_pending:false,
    last_tcp_connect_ms:38,max_tcp_connect_ms:132,tcp_connect_failures:3,minimum_free_mqtt_connect_stack:904,
    receive_frame_disconnects:2});
   await page.evaluate(()=>refresh());
   assert.match(await system.textContent(),/MQTTTCP-Verbindung wird aufgebaut/);
+  assert.doesNotMatch(await system.textContent(),/Kompakte MQTT-Statussendungen/);
   assert.match(await system.textContent(),/MQTT-TCP-Aufbau \(zuletzt \/ Maximum\)38 ms \/ 132 ms/);
   assert.match(await system.textContent(),/MQTT-Broker-Antwort \(zuletzt \/ Maximum\)0 ms \/ 125 ms/);
   assert.match(await system.textContent(),/MQTT-TCP-Fehler3/);
@@ -309,6 +312,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   delete d.mqtt.telemetry_oversize_skips;
   delete d.mqtt.telemetry_publish_failures;
   delete d.mqtt.telemetry_published_count;
+  delete d.mqtt.telemetry_compact_published_count;
   delete d.mqtt.virtual_telemetry_timing;
   delete d.mqtt.virtual_telemetry_published_count;
   delete d.mqtt.broker_lookup_pending;

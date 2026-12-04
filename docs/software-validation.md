@@ -1,5 +1,12 @@
 # Software validation
 
+## Founder compact MQTT status diagnostics
+
+Founder `.212` shows the number of compact MQTT status sends in System
+and includes the typed count in the diagnostics download. The browser
+fixture verifies the count next to total sends and hides a malformed or
+inconsistent count.
+
 ## Founder incomplete Pause persistence warning
 
 Founder `.211` reports an incomplete Pause save as a health warning while

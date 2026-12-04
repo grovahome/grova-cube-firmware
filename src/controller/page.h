@@ -1239,6 +1239,9 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   if(failures.some(value=>value>0))row(el('system'),label+'fehler (Aufbau / Größe / Versand)',
    failures.map(value=>value??'—').join(' / '));
  }
+ if(telemetry?.telemetry_compact_published_count>0){
+  row(el('system'),'Kompakte MQTT-Statussendungen',telemetry.telemetry_compact_published_count);
+ }
  const published=[telemetry?.telemetry_published_count,virtualTelemetry?.virtual_telemetry_published_count];
  if(published.some(value=>value>0)||(d.mqtt?.configured===true&&published.some(value=>value!==undefined))){
   row(el('system'),'Erfolgreiche MQTT-Sendungen (Status / virtuelle Signale)',
@@ -2531,6 +2534,10 @@ function mqttTelemetryDiagnostics(mqtt,virtual=false){
  }
  const publishKey=virtual?'virtual_telemetry_published_count':'telemetry_published_count';
  if(isUint32(mqtt?.[publishKey]))values[publishKey]=mqtt[publishKey];
+ const compact=mqtt?.telemetry_compact_published_count;
+ if(!virtual&&isUint32(compact)&&compact<=values.telemetry_published_count){
+  values.telemetry_compact_published_count=compact;
+ }
  return Object.keys(values).length?values:null;
 }
 const muxLabels={unknown:'Buszustand ungeklärt',absent:'Direktbus',isolation_required:'Isolation erforderlich',available:'Erkannt'};

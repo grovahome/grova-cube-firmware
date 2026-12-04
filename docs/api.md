@@ -964,7 +964,10 @@ status cannot fit, the controller can send the operational summary with
 equipment revision, health, Pause and selected signal values. Retrieve
 detailed equipment, physical sensors and events from the local API. The
 `mqtt.telemetry_compact_published_count` counter counts successful sends
-of those summaries and is included in `mqtt.telemetry_published_count`.
+of those summaries and is included in `mqtt.telemetry_published_count`. From `.212`, System
+shows compact sends when the count is positive. The diagnostics download
+retains the count when it is an unsigned integer at most equal to total
+status sends.
 The packet limit includes
 the MQTT header and topic overhead inside the 32 KiB buffer. A failed
 build or oversized snapshot still allows the separate virtual-signals
