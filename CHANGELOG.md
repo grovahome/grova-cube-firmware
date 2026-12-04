@@ -6,6 +6,13 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Require the current boot ID for MQTT commands that can energize outputs, and retain their IDs through expiry so retries cannot replay output requests.
+- Accept a dispatched global Pause or Stop all while a WLAN trial or OTA interlock is holding outputs off.
+- Validate a supplied browser Origin on Founder control and JSON preview requests.
+- Keep the controller IP and broker connection details in local status and expose separate MQTT send counts and timings in System and bench reports.
+- Verify the placement and length of the first-flash OTA data image, and let post-update checks require a new boot ID and healthy settings.
+- Pin Python 3.11 and PlatformIO Core 6.1.19 for firmware CI.
+
 - Bind the Founder browser's operation release to the reviewed boot session and equipment revision.
 - Retain reported Pause and all seven output duties for independent soak report checks.
 - Report MQTT virtual-signal publish timing and failures separately from the status snapshot.

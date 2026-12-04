@@ -19,7 +19,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
+          python-version: "3.11"
 
       - name: Check Founder HTTP route documentation
         run: python tests/controller/http_routes_test.py
@@ -37,7 +37,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Install PlatformIO
-        run: python -m pip install --upgrade platformio
+        run: python -m pip install platformio==6.1.19
 
       - name: Test bench recorder with simulated status
         run: python tests/controller/record_soak_test.py

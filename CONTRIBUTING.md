@@ -5,7 +5,7 @@ user-visible behavior and distinguish software verification from physical accept
 
 ## Set up
 
-- Install PlatformIO Core, Python 3, a C++17 host compiler, and Node.js 22 with npm.
+- Install Python 3.11, PlatformIO Core 6.1.19, a C++17 host compiler, and Node.js 22 with npm to match CI.
 - Build `pio run -e grova_founder_s3` to compile the current application and install
   its dependencies, including the ArduinoJson headers used by host tests.
 - Run `npm ci` and `npx playwright install chromium` for browser tests. Linux may
