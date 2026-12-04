@@ -34,6 +34,11 @@ Schema 1 covers simple automatic rules. Advanced expressions, phase
 transitions, virtual-sensor definitions and dashboard presets remain
 future extensions.
 
+The importer supports schema 1. It rejects unknown older and newer
+schema versions before preparing a draft. A future schema revision
+needs an explicit version-specific migration and tests against
+schema 1 before import compatibility changes.
+
 ## Example profiles
 
 Open **Anwendungsprofil prüfen** in Founder Settings and select a
@@ -159,11 +164,17 @@ The downloaded equipment backup is available for a paused restore.
 python -m pip install jsonschema==4.25.1
 python tools/validate_profiles.py
 python tools/validate_profiles.py path/to/profile.json
+python tools/validate_profiles.py --firmware-version TARGET_VERSION path/to/profile.json
 python tests/controller/profile_format_test.py
 ```
 
 The validator checks JSON Schema and role references, the fallback and pulse
 rules for each device capability, and the 12 KiB file limit. It rejects
 duplicate JSON keys, non-finite numbers and unpaired Unicode surrogates.
-A passing result verifies the portable package. Board-specific compatibility
-and safe activation require the controller and its local output checks.
+With `--firmware-version`, it checks the optional firmware requirement
+using the same exact-version rule as Founder. Without that option it
+validates the portable file independently of its deployment target.
+CI passes the same conformance cases to the validator and both Founder
+preview routes. The browser validates file encoding and sends the profile
+to those routes for format and rule checks. Local binding validation and
+the ordinary release interlocks govern activation.

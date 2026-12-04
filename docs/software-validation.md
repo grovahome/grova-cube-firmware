@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder portable profile conformance
+
+The host profile validator and the controller runner share the same
+raw profile cases. They check version rejection, an explicit firmware
+match, byte and role limits, Unicode, duplicate keys, portable integer
+fields, unknown role references and rule ranges. The controller checks
+both production preview routes and verifies that successful previews
+leave stored configuration and paused output state intact. The import
+envelope has a separate byte limit from the standalone file. The backup
+browser suite covers invalid file encoding and the paused import flow.
+
 ## Founder profile catalog
 
 The repository catalog indexes the four curated profiles with their

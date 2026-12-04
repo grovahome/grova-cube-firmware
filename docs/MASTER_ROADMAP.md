@@ -4,7 +4,7 @@
 
 ### Status summary on 4 December 2026
 
-**27 of 116 items (23.3%) have reached software testing or hardware validation in the feature matrix.**
+**28 of 116 items (24.1%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. **85 of 116 items (73.3%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
@@ -12,14 +12,16 @@ or bench acceptance still open.
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
-| Software tested | 25 | 21.6% |
-| Partially implemented | 58 | 50.0% |
+| Software tested | 26 | 22.4% |
+| Partially implemented | 57 | 49.1% |
 | Not started | 31 | 26.7% |
 
 Of the 28 P0 items, 3 have reached software-tested status and
 25 are partially implemented. The immediate bench gates are listed below.
 
 ### Current checkpoint and recent changes
+
+- **HUB-001 (P2) · Software tested** CI and both production Founder profile previews pass shared schema-1 conformance cases. The host validator can check the same target firmware version as the controller. Unknown schema revisions are rejected before preparing a draft. [Validation](software-validation.md#founder-portable-profile-conformance)
 
 - **HUB-002 (P2) · Software tested** The Git-tracked catalog indexes all four curated profiles with versioned metadata, licenses and checked SHA-256 digests. CI validates the index and each package. The documented pull-request workflow covers review of new library entries. [Catalog](../profiles/catalog.json) [Validation](software-validation.md#founder-profile-catalog)
 
@@ -109,7 +111,7 @@ Of the 28 P0 items, 3 have reached software-tested status and
 - **PERF-001 / PERF-003 (P0)** status builds one temporary row at a time for equipment and named virtual sensors. Reports can pin board, build, slot and revision and require equipment, rules, sensors, memory, cadence, loop timing, route coverage, HTTP counts and duration. The `.92` read-only reference reached all nine routes in 100.08 seconds with zero read errors. [Status validation](software-validation.md#founder-virtual-sensor-row-status-memory)
 - **PERF-002 / CORE-004 / SENS-001 (P0)** AHT20, BME280 and VEML7700 initialization yield across sensor passes. SCD41 polls at a bounded cadence, and root discovery requires mux isolation and a complete initial inventory. Selected signals expire during root scans. System reports mux state, scan age and faults. [Sensor architecture](architecture.md#i2c-devices)
 - **CORE-002 / NET-003 / DIAG-002 (P0)** simulated coverage verifies digital cutoff retention, Pause on unknown resets, valid RTC writeback and both analog test ports' cooperative stop. [Pulse and reset](software-validation.md#founder-pulse-cutoff-and-unknown-reset-handling) [Clock](software-validation.md#founder-sntp-and-rtc-writeback-range) [Analog ports](software-validation.md#founder-scan-freshness-and-analog-port-tests)
-- **Next · PERF-003 (P0)** validate Board 2's 24-hour recording after 06:45:54 CET on 5 December 2026 once the terminal record is present. Board 2 stays on `.156` throughout the run. **PERF-001 / TEST-004 (P0)** Board 1 needs representative equipment and rules, verified supply and physical load isolation for the populated memory run. **PERF-002 (P0)** repeat the authenticated local broker reference with the current Founder build under the qualified workload. Include history capture, MQTT send limits and the observed handshake and worker stack metrics. For the next software-only completion, exercise **HUB-001 (P2)** with shared conformance examples at the portable validator and controller preview entry points. Exposing incomplete HTTP status sends in System remains open under **DIAG-001 (P0)**. [Active soak](board-bringup.md#board-2-sensor-soak) [Bench preflight](board-bringup.md#bench-availability-on-4-december-2026)
+- **Next · PERF-003 (P0)** validate Board 2's 24-hour recording after 06:45:54 CET on 5 December 2026 once the terminal record is present. Board 2 stays on `.156` throughout the run. **PERF-001 / TEST-004 (P0)** Board 1 needs representative equipment and rules, verified supply and physical load isolation for the populated memory run. **PERF-002 (P0)** repeat the authenticated local broker reference with the current Founder build under the qualified workload. Include history capture, MQTT send limits and the observed handshake and worker stack metrics. For the next software-only completion, implement **INS-003 (P2)** as a read-only climate score with configurable source ranges, weights and a coverage requirement. Exposing incomplete HTTP status sends in System remains open under **DIAG-001 (P0)**. [Active soak](board-bringup.md#board-2-sensor-soak) [Bench preflight](board-bringup.md#bench-availability-on-4-december-2026)
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
 Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The historical
@@ -596,7 +598,7 @@ fallback build, configuration readable by both builds and disconnected loads.
 
 | ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| HUB-001 | P2 | Partially implemented · A | JSON Schema v1 and semantic host validation run in CI. Controller validation, migration and catalog submission remain open. | PROF-001, CORE-006 | publish schema and shared validator with migrations | Identical format/bounds across browser, CI and firmware | valid/invalid fixtures and migrations | — |
+| HUB-001 | P2 | Software tested | [Schema 1](../profiles/schema.json) and shared conformance cases cover the host validator and both Founder preview routes. The browser passes UTF-8 profiles to the controller for validation. Version checks reject unsupported formats before a draft. Future schema revisions require explicit migration coverage. | PROF-001, CORE-006 | versioned schema, semantic validation and explicit version handling | Schema-1 format and bounds covered across browser, CI and firmware | Valid/invalid packages, exact firmware matching and unsupported format versions passed | — |
 | HUB-002 | P2 | Software tested | [Catalog schema 1](../profiles/catalog.json) indexes the four curated packages with version, category, license and SHA-256. CI verifies index completeness and package contents. The [submission workflow](PROFILE_FORMAT.md#profile-catalog) defines review and versioning for library additions. | HUB-001, PROF-004, HUB-004 | GitHub versioned index, checksums and reviewed submissions | CI rejects invalid packages; stable categories/metadata | Schema, invalid digest, missing license, duplicate version and completeness passed | — |
 | HUB-003 | P3 | Not started · N · A, S | No optional profile catalog client. | HUB-002, PROF-003, SEC-004 | validate download/metadata, then reuse offline import wizard | Offline installed profiles still work; failure cannot alter equipment | offline, incompatible/download integrity, cancel | — |
 | HUB-004 | P0 | Partially implemented · A, S, H | The paused import workflow has browser coverage. Settings rejects invalid UTF-8 and a leading BOM before requesting role candidates. Both previews validate portable rule ranges, references, fallback and pulse limits for bound and unbound roles. The import preview also checks bound rules against the local equipment configuration. Both previews validate the profile ID, version, required text metadata, exact firmware compatibility, safety notes, allowed top-level fields and role declarations. Host tests cover rejection without a draft and valid skipped entries. The import preview reuses parsed profile and candidate documents. Both requests enforce byte and nesting limits, require standard JSON numbers, double-quoted keys and valid string escapes, and reject duplicate keys and extra data after the request object. Both previews and the package validator reject malformed raw UTF-8 and unpaired Unicode surrogates. The portable integer fields accept values expressed with a decimal point or exponent when the value is integral and within range. The import canonicalizes those fields for local equipment validation. Remaining package validation and bench acceptance remain open. | CORE-006, PROF-001, SEC-003 | untrusted declarative import, hard resource/graph/compatibility gates | No activation or limit override without reviewed explicit consent | portable automation, metadata and safety note checks host-tested; byte and depth limits host-tested; paused save and rollback host-tested; parser fuzz, cycles and secrets remain | Bench proof import leaves outputs unenergized |

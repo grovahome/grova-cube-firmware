@@ -54,8 +54,11 @@ def load_profile(path):
     return decode_profile(read_profile_bytes(path))
 
 
-def validate_profile(profile, validator):
+def validate_profile(profile, validator, firmware_version=None):
     validator.validate(profile)
+    if (firmware_version is not None and "minimum_firmware_version" in profile and
+            profile["minimum_firmware_version"] != firmware_version):
+        raise ValueError("Profile firmware requirement does not match the target")
     sensors, devices = profile["sensor_roles"], profile["device_roles"]
     if sensors.keys() & devices.keys():
         raise ValueError("Sensor and device role IDs must be distinct")
@@ -134,11 +137,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", type=Path, help="Profile files; defaults to profiles/examples/*.json")
     parser.add_argument("--catalog", action="store_true", help="Verify the checked-in profile catalog")
+    parser.add_argument("--firmware-version", help="Check individual profiles against this exact target version")
     args = parser.parse_args()
     validator = profile_validator()
     if args.catalog:
-        if args.files:
-            parser.error("--catalog does not take profile file arguments")
+        if args.files or args.firmware_version is not None:
+            parser.error("--catalog does not take profile file or target firmware arguments")
         index = ROOT / "profiles" / "catalog.json"
         try:
             count = validate_catalog(index, validator)
@@ -151,7 +155,7 @@ def main():
     failed = False
     for path in files:
         try:
-            validate_profile(load_profile(path), validator)
+            validate_profile(load_profile(path), validator, args.firmware_version)
         except ValidationError as error:
             location = ".".join(str(part) for part in error.absolute_path) or "$"
             print(f"{path}: {location}: {error.message}", file=sys.stderr)

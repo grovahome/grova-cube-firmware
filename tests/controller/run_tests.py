@@ -1,6 +1,7 @@
 """Exercise production Founder drivers with a deterministic bus and GPIO adapter."""
 from pathlib import Path
 import argparse,subprocess,tempfile
+from profile_contract_cases import profile_cases
 p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_argument('--zig',action='store_true');p.add_argument('--status-output',type=Path);p.add_argument('--blank-output',type=Path);p.add_argument('--boot-frames',type=Path);a=p.parse_args()
 root=Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
@@ -94,6 +95,11 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--virtual-signal-capture-time'], cwd=root, check=True)
     for example in sorted((root / 'profiles' / 'examples').glob('*.json')):
         subprocess.run([str(api_binary), '--portable-profile-example', str(example)], cwd=root, check=True)
+    for name, raw, binding_status, import_status in profile_cases():
+        case = Path(temp) / f'{name}.json'
+        case.write_bytes(raw)
+        subprocess.run([str(api_binary), '--portable-profile-contract', str(case),
+                        str(binding_status), str(import_status)], cwd=root, check=True)
     result=subprocess.run([str(api_binary)]+(['status'] if a.status_output else []),cwd=root,check=True,text=True,capture_output=bool(a.status_output))
     if a.status_output:
         lines=result.stdout.splitlines();a.status_output.write_text(lines[0],encoding='utf-8');print('\n'.join(lines[1:]))

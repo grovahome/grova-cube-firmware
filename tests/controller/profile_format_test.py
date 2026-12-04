@@ -8,6 +8,8 @@ from pathlib import Path
 
 from jsonschema import ValidationError
 
+from profile_contract_cases import HOST_FIRMWARE_VERSION, profile_cases
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from validate_profiles import (CATALOG_METADATA, MAX_PROFILE_BYTES, ROOT, load_profile, profile_validator,
                                validate_catalog, validate_profile)
@@ -165,6 +167,21 @@ class ProfileCatalogTest(unittest.TestCase):
         self.write_catalog(self.entry, duplicate)
         with self.assertRaisesRegex(ValueError, "Duplicate catalog profile version"):
             validate_catalog(self.index, self.validator)
+
+
+class ProfileContractTest(unittest.TestCase):
+    def test_portable_validator_matches_controller_binding_contract(self):
+        validator = profile_validator()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "profile.json"
+            for name, raw, binding_status, _ in profile_cases():
+                with self.subTest(name=name):
+                    path.write_bytes(raw)
+                    if binding_status == 200:
+                        validate_profile(load_profile(path), validator, HOST_FIRMWARE_VERSION)
+                    else:
+                        with self.assertRaises((ValueError, ValidationError)):
+                            validate_profile(load_profile(path), validator, HOST_FIRMWARE_VERSION)
 
 
 if __name__ == "__main__":

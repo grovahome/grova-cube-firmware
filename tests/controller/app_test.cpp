@@ -1897,8 +1897,9 @@ int main(int argc, char** argv) {
     std::cout << "Founder explicit Pause revokes automatic recovery during WLAN and OTA interlocks\n";
     return 0;
   }
-  if (!strcmp(mode, "--portable-profile-example")) {
-    assert(argc == 3);
+  const bool profileContract = !strcmp(mode, "--portable-profile-contract");
+  if (!strcmp(mode, "--portable-profile-example") || profileContract) {
+    assert(argc == (profileContract ? 5 : 3));
     std::ifstream file(argv[2], std::ios::binary);
     if (!file) {
       std::cerr << "Cannot open profile example " << argv[2] << '\n';
@@ -1909,6 +1910,10 @@ int main(int argc, char** argv) {
     assert(!file.bad());
     String body;
     assert(body.concat(input.data(), file.gcount()));
+    if (profileContract) {
+      assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":true,"name":"Bench fan","mode":"manual"},{"enabled":false,"name":"Unused","mode":"manual"}]})"));
+      founderDevices::signalCatalog = R"("devices":[{"source":"SHT4x@ch0/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]}])";
+    }
     const auto stored = testNvs::data;
     const auto revision = founderEquipment::localRevision();
     founderWeb::begin();
@@ -1917,18 +1922,39 @@ int main(int argc, char** argv) {
     server.requestHeaders["Content-Type"] = "application/json";
     server.setRequestBody(body);
     server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
-    if (server.code != 200) {
+    const int expectedBindingStatus = profileContract ? std::stoi(argv[3]) : 200;
+    if (server.code != expectedBindingStatus) {
       std::cerr << argv[2] << ": HTTP " << server.code << ' ' << server.body.c_str() << '\n';
       return 1;
     }
     JsonDocument response;
     assert(!deserializeJson(response, server.body));
-    assert(response["sensor_roles"].is<JsonObjectConst>() && response["device_roles"].is<JsonObjectConst>());
+    if (expectedBindingStatus == 200) {
+      assert(response["sensor_roles"].is<JsonObjectConst>() && response["device_roles"].is<JsonObjectConst>());
+    }
+    if (profileContract) {
+      char suffix[180];
+      snprintf(suffix, sizeof(suffix), R"(,"sensor_bindings":{"air_temperature":"SHT4x@ch0/0x44"},"device_bindings":{"exhaust_fan":5},"expected_revision":%lu})",
+               static_cast<unsigned long>(revision));
+      String request = R"({"profile":)";
+      assert(request.concat(body) && request.concat(suffix));
+      server.setRequestBody(request);
+      server.request("/api/v1/profiles/import/preview", HTTP_POST);
+      const int expectedImportStatus = std::stoi(argv[4]);
+      if (server.code != expectedImportStatus) {
+        std::cerr << argv[2] << ": import HTTP " << server.code << ' ' << server.body.c_str() << '\n';
+        return 1;
+      }
+      assert(!deserializeJson(response, server.body));
+      assert(response["configuration"].is<JsonObjectConst>() == (expectedImportStatus == 200));
+      if (expectedImportStatus == 200) assert(response["configuration"]["start_plans"] == false);
+    }
     assert(founderEquipment::localRevision() == revision && testNvs::data == stored);
     assert(restMode_isEnabled());
     for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
     assert(manualFans[0] == 0 && manualFans[1] == 0);
-    std::cout << argv[2] << ": Founder portable profile preview passed in Pause\n";
+    std::cout << argv[2] << (profileContract ? ": both Founder HTTP outcomes matched the portable contract in Pause\n"
+                                             : ": Founder portable profile preview passed in Pause\n");
     return 0;
   }
   if (!strcmp(mode, "--control-ack-memory")) {

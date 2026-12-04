@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Check the portable profile contract across CI and the Founder HTTP previews, and let the host validator check an exact target firmware version.
 - Index the curated portable profiles with versioned metadata, licenses and checksums, and verify the catalog and submissions in CI.
 - Let offline bench reports require complete counters and zero new HTTP status send failures.
 - Bound Founder HTTP status writes to 250 ms shared by headers and body and count incomplete sends.
