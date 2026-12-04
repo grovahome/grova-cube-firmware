@@ -236,7 +236,11 @@ static bool authorize(WebServer& server) {
 
 void wifiWeb_register(WebServer& server) {
   static const char* headers[] = {
-      "Host", "X-GROVA-Setup-Key", "Content-Type", "X-GROVA-Setup-Request", "X-GROVA-Local-Request"};
+      "Host", "X-GROVA-Setup-Key", "Content-Type", "X-GROVA-Setup-Request", "X-GROVA-Local-Request",
+#if defined(GROVA_FOUNDER_APP)
+      "Origin",
+#endif
+  };
   server.collectHeaders(headers, sizeof(headers) / sizeof(*headers));
   server.on("/wifi", HTTP_GET, [&server]() { wifiWeb_page(server); });
   server.on("/api/v1/wifi", HTTP_GET, [&server]() {

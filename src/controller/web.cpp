@@ -2,6 +2,7 @@
 
 #include <WebServer.h>
 #include <esp_timer.h>
+#include <strings.h>
 
 #include "controller/app.h"
 #include "controller/automation.h"
@@ -23,6 +24,29 @@ static bool rejectSetupInterface(const char* body = R"({"message":"Setup network
   if (!wifiWeb_setupRequest(server)) return false;
   server.sendHeader("Cache-Control", "no-store");
   server.send(403, "application/json", body);
+  return true;
+}
+
+static size_t httpAuthorityLength(const char* authority, size_t length) {
+  if (length >= 3 && memcmp(authority + length - 3, ":80", 3) == 0) return length - 3;
+  return length;
+}
+
+static bool rejectForeignOrigin() {
+  if (!server.hasHeader("Origin")) return false;
+  constexpr char Scheme[] = "http://";
+  constexpr size_t SchemeLength = sizeof(Scheme) - 1;
+  const String origin = server.header("Origin");
+  const String host = server.header("Host");
+  const size_t hostLength = httpAuthorityLength(host.c_str(), host.length());
+  if (hostLength && origin.length() > SchemeLength &&
+      memcmp(origin.c_str(), Scheme, SchemeLength) == 0) {
+    const char* authority = origin.c_str() + SchemeLength;
+    if (httpAuthorityLength(authority, origin.length() - SchemeLength) == hostLength &&
+        strncasecmp(authority, host.c_str(), hostLength) == 0) return false;
+  }
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(403, "application/json", R"({"ok":false,"message":"Request origin must match the controller"})");
   return true;
 }
 
@@ -105,7 +129,7 @@ static constexpr char AutomationUnavailable[] = R"({"message":"Automation previe
 static void sendPostPreview(PreviewRoute route, int (*build)(const String&, String&),
                             size_t maxBodyBytes, const char* oversizedBody,
                             const char* unavailableBody) {
-  if (rejectSetupInterface()) return;
+  if (rejectSetupInterface() || rejectForeignOrigin()) return;
   server.sendHeader("Cache-Control", "no-store");
   if (!hasJsonMediaType()) {
     server.send(415, "application/json", R"({"message":"Use application/json"})");
@@ -205,7 +229,8 @@ void begin() {
   server.on("/api/v1/status", HTTP_GET, status);
   server.on("/api/status", HTTP_GET, status);
   server.on("/api/v1/control", HTTP_POST, []() {
-    if (rejectSetupInterface(R"({"ok":false,"message":"Setup network: controls disabled"})")) return;
+    if (rejectSetupInterface(R"({"ok":false,"message":"Setup network: controls disabled"})") ||
+        rejectForeignOrigin()) return;
     if (wifiOTA_directMode() && server.header("X-GROVA-Local-Request") != "1") {
       server.sendHeader("Cache-Control", "no-store");
       server.send(403, "application/json", R"({"ok":false,"message":"Direct control requires the local request header"})");

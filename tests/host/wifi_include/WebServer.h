@@ -47,6 +47,10 @@ public:
     return "plain";
   }
   String header(const char* name) { return requestHeaders[name]; }
+  bool hasHeader(const char* name) const {
+    const auto entry = requestHeaders.find(name);
+    return entry != requestHeaders.end() && entry->second.length() > 0;
+  }
   void sendHeader(const char* name, const char* value) {
     responseHeaders[name] = value;
     if (testWeb::afterHeader) testWeb::afterHeader();

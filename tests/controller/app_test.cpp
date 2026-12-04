@@ -1663,6 +1663,39 @@ int main(int argc, char** argv) {
     checkSnapshotHttpTiming(*testWeb::started);
     return 0;
   }
+  if (!strcmp(mode, "--http-origin")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.requestHeaders["Host"] = "grova.local:80";
+    server.requestHeaders["Content-Type"] = "application/json";
+    const auto stored = testNvs::data;
+    const auto outputWrites = outputDriverWrites;
+    for (const auto* origin : {"null", "https://grova.local", "http://grova.local:8000",
+                              "http://grova.local/path", "http://grova.local.example",
+                              "http://other.example"}) {
+      server.requestHeaders["Origin"] = origin;
+      for (const auto* route : {"/api/v1/control", "/api/v1/automation/preview",
+                               "/api/v1/profiles/bindings/preview", "/api/v1/profiles/import/preview"}) {
+        server.setRequestBody(R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"origin-check"})");
+        server.request(route, HTTP_POST);
+        assert(server.code == 403 && server.indexedArgumentReads == 0);
+        assert(server.responseHeaders["Cache-Control"] == "no-store");
+        assert(testNvs::data == stored && outputDriverWrites == outputWrites && restMode_isEnabled());
+      }
+    }
+    server.requestHeaders["Origin"] = "http://GROVA.local";
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 200 && !restMode_isEnabled());
+    server.setRequestBody("{}");
+    server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
+    assert(server.code == 400 && server.indexedArgumentReads == 1);
+    server.requestHeaders.erase("Origin");
+    server.setRequestBody(R"({"cmd":"stop_all"})");
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 200 && restMode_isEnabled());
+    std::cout << "Founder operational POST origin checks and local client compatibility passed\n";
+    return 0;
+  }
   if (!strcmp(mode, "--direct-http")) {
     directWifi = true;
     stationConnected = false;

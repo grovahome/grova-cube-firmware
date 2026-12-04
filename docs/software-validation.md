@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder operational POST origin checks
+
+From `.203`, Founder validates a nonempty browser Origin on control and
+the three JSON POST previews before copying the body. The host test sends
+opaque, foreign and lookalike origins, a mismatched scheme or port and a
+path-bearing value to each route. The rejected requests leave Pause,
+outputs and stored settings unchanged. The controller accepts the same
+command ID with the matching HTTP origin, accepts default-port and
+hostname case differences, and accepts a stop from a native client with
+no Origin header. The separate direct AP tests cover its local header
+and setup-interface checks.
+
 ## Founder MQTT status privacy
 
 Founder `.202` keeps the board IP and broker hostname, port and username

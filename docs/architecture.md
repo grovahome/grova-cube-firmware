@@ -337,6 +337,9 @@ operational data or dispatching a command.
 GET `/api/v1/status` (alias `/api/status`) returns neutral capabilities,
 per-instance device data, six abstract signals, fan status and generic outputs.
 POST `/api/v1/control` requires JSON and is disabled on the setup interface.
+From `.203`, control and the three JSON POST previews reject a nonempty
+browser Origin from a different scheme, host or port before reading the body.
+Local HTTP clients can omit Origin under the existing LAN trust policy.
 Commands: `set_rest_mode`, `set_output`, `set_fan_manual`, `set_fan_auto`,
 `set_fan_policy`, `set_targets`, `set_display_config`, `set_rtc_config`,
 `set_mqtt_config` (HTTP only).

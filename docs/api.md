@@ -101,7 +101,12 @@ status. It also reports peaks, the response count and
 `fallback_count` since boot. Processing includes command validation,
 operation and acknowledgment construction after the body checks.
 Control and the three POST previews require an `application/json` media
-type and a request body matching a positive `Content-Length`. Command and
+type and a request body matching a positive `Content-Length`.
+From Founder `.203`, a nonempty `Origin` header on these routes must
+match the controller's HTTP authority. Host comparison is case-insensitive
+and the default port 80 may be omitted. Foreign and opaque origins return
+403 before the handler reads the body. Native clients can omit `Origin`.
+Direct AP control also requires its existing local request header. Command and
 preview fields come from the body. Missing or inconsistent body lengths
 return 400. A control request with a declared body over 16 KiB returns
 HTTP 400 with `Invalid command JSON` before the application copies the
