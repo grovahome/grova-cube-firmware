@@ -31,7 +31,8 @@ bool wifiOTA_isTesting() { return false; }
 
 namespace founderApp {
 const char* deviceId() { return "grova-core-test"; }
-String status() {
+String status(StatusView view) {
+  assert(view == StatusView::Mqtt);
   simulatedTimerOffsetUs += statusBuildDelayUs;
   return statusReady ? statusBody.c_str() : "";
 }
@@ -56,9 +57,9 @@ bool telemetry(String& output) {
 }
 }
 
-static JsonDocument networkStatus() {
+static JsonDocument networkStatus(bool includeBrokerDetails = true) {
   JsonDocument mqtt;
-  founderNetwork::appendConfig(mqtt.to<JsonObject>());
+  founderNetwork::appendStatus(mqtt.to<JsonObject>(), includeBrokerDetails);
   return mqtt;
 }
 
@@ -66,6 +67,14 @@ static void testConfigurationText(JsonDocument& config) {
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
   founderNetwork::loop();
   assert(founderNetwork::connected());
+  const auto local = networkStatus();
+  assert(local["host"] == config["host"] && local["port"] == config["port"] &&
+         local["user"] == config["user"] && local["password"].isUnbound());
+  const auto telemetry = networkStatus(false);
+  for (const char* field : {"host", "port", "user", "password"}) {
+    assert(telemetry[field].isUnbound());
+  }
+  assert(telemetry["connected"] == true && telemetry["configured"] == true);
   const auto stored = testNvs::data.at("founder-mqtt/config");
   const auto packets = testMqtt::published.size();
   JsonDocument fixture;
@@ -436,7 +445,7 @@ int main(int argc, char** argv) {
     testNvs::failBegin = "founder-mqtt";
   }
   founderNetwork::begin();
-  const auto status = networkStatus;
+  const auto status = [] { return networkStatus(); };
   assert(status()["settings_ok"].is<bool>());
   assert(status()["settings_ok"].as<bool>() == (scenario != "corrupt" && scenario != "unavailable"));
   assert(status()["configured"] == false);

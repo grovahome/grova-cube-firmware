@@ -928,6 +928,11 @@ command ID. A short transport write closes the session.
 before payload validation when a PUBLISH is marked retained or its
 header cannot be verified. Such frames generate no acknowledgment.
 
+From Founder `.202`, `telemetry` preserves operational status, including
+controller and boot identity, health, measurements and equipment revision.
+The board IP and the broker's host, port and username appear only in local
+status. The broker password is never included in status.
+
 `mqtt.telemetry_build_failures`, `mqtt.telemetry_oversize_skips` and
 `mqtt.telemetry_publish_failures` count skipped or unsuccessful publishes
 to the Founder `telemetry` topic since boot. The packet limit includes

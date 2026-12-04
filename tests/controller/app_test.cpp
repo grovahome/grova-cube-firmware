@@ -244,8 +244,9 @@ bool connected() {
 bool configure(JsonObjectConst) {
   return true;
 }
-void appendConfig(JsonObject j) {
-  j["host"] = "";
+void appendStatus(JsonObject j, bool includeBrokerDetails) {
+  if (includeBrokerDetails) j["host"] = "bench-broker.example";
+  j["connected"] = false;
 }
 }  // namespace founderNetwork
 int getFanPercent() {
@@ -1498,8 +1499,18 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (!strcmp(mode, "--command-boot-session")) {
-    const std::string beforeBoot = statusJson()["boot_session_id"] | "";
+    const auto localStatus = statusJson();
+    const std::string beforeBoot = localStatus["boot_session_id"] | "";
     assert(beforeBoot.size() == 16);
+    assert(localStatus["mqtt"]["host"] == "bench-broker.example" &&
+           localStatus["ip"] == wifiOTA_getIP());
+    JsonDocument telemetry;
+    assert(!deserializeJson(telemetry, founderApp::status(founderApp::StatusView::Mqtt)));
+    assert(telemetry["ip"].isUnbound() && telemetry["mqtt"]["host"].isUnbound());
+    assert(telemetry["cube_id"] == localStatus["cube_id"] &&
+           telemetry["boot_session_id"] == beforeBoot &&
+           telemetry["equipment_revision"] == localStatus["equipment_revision"] &&
+           telemetry["mqtt"]["connected"] == false);
     founderApp::bootSafetyBegin("POWER_ON");
     founderApp::settingsBegin();
     founderOutputs::begin();

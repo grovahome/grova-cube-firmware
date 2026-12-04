@@ -360,6 +360,8 @@ The device ID, setup SSID and OTA hostname use all six factory MAC bytes.
 The older low-24-bit suffix could select only shared manufacturer bytes; the
 S3 path now avoids that collision and does not impersonate Cube 001 or 002.
 The controller uses `grova/v1/cubes/<id>/{telemetry,command,ack,availability}`.
+The MQTT status snapshot omits the board IP and broker host, port and
+username. It retains controller and boot identity for command binding.
 The transport drops retained publishes before command parsing.
 The command callback accepts up to 4096 bytes. Payloads with embedded zero
 bytes or an unsuccessful full copy are dropped before command parsing.

@@ -434,7 +434,8 @@ static const char* otaPartitionState(const esp_partition_t* partition) {
   }
 }
 
-static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime& calendar) {
+static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime& calendar,
+                               StatusView view) {
   j["cube_id"] = identity;
   j["firmware_name"] = "GROVA";
   j["firmware_version"] = GROVA_FIRMWARE_VERSION;
@@ -552,7 +553,9 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   if (wifiSignal < 0) j["wifi_rssi_dbm"] = wifiSignal;
   j["ota_ready"] = wifiOTA_otaReady();
   if (const char* error = wifiOTA_lastError()) j["ota_last_error"] = error;
-  j["ip"] = directWifi ? wifiOTA_setupIP() : wifiOTA_getIP();
+  if (view == StatusView::Local) {
+    j["ip"] = directWifi ? wifiOTA_setupIP() : wifiOTA_getIP();
+  }
   j["mqtt_connected"] = founderNetwork::connected();
   j["time_synced"] = calendar.epoch != 0;
   j["time_source"] = calendar.epoch ? time_getSourceName() : "none";
@@ -671,10 +674,10 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     f["tacho_fault"] = fan_getTachoFault(fan);
     f["reason"] = fan_getReasonName(fan);
   }
-  founderNetwork::appendConfig(j["mqtt"].to<JsonObject>());
+  founderNetwork::appendStatus(j["mqtt"].to<JsonObject>(), view == StatusView::Local);
 }
 
-String status() {
+String status(StatusView view) {
   String out;
   const auto calendar = founderClock::calendar();
   constexpr size_t ReservationStep = 1024;
@@ -683,7 +686,7 @@ String status() {
   {
     // The equipment and event documents can reuse the root document's heap.
     JsonDocument root;
-    populateStatusRoot(root, calendar);
+    populateStatusRoot(root, calendar, view);
     if (root.overflowed()) return {};
     if (reserveHint) out.reserve(reserveHint);
     if (!founderJson::appendObject(out, root)) return {};

@@ -410,7 +410,7 @@ static void publishSnapshot(bool virtualSignals) {
   if (virtualSignals) {
     payloadBuilt = founderVirtualSensors::telemetry(payload);
   } else {
-    payload = founderApp::status();
+    payload = founderApp::status(founderApp::StatusView::Mqtt);
   }
   String topic = base;
   const bool built = payloadBuilt && payload.length() && topic.length() == base.length() &&
@@ -592,10 +592,12 @@ void loop() {
 bool connected() {
   return !brokerDial.pending && mqtt.connected();
 }
-void appendConfig(JsonObject j) {
-  j["host"] = config.host;
-  j["port"] = config.port;
-  j["user"] = config.user;
+void appendStatus(JsonObject j, bool includeBrokerDetails) {
+  if (includeBrokerDetails) {
+    j["host"] = config.host;
+    j["port"] = config.port;
+    j["user"] = config.user;
+  }
   j["configured"] = *config.host != 0;
   j["settings_ok"] = configurationOk;
   j["connected"] = connected();

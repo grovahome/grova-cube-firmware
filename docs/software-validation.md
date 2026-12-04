@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder MQTT status privacy
+
+Founder `.202` keeps the board IP and broker hostname, port and username
+in local status. The MQTT network test checks which status view the
+publisher requests and verifies the broker-field filter with a configured
+session. The application suite checks the serialized local and MQTT views
+and verifies that the MQTT snapshot still carries the same controller ID,
+boot ID, equipment revision and connection state.
+
 ## Founder MQTT publish qualification
 
 Founder `.201` exposes separate counters for successful status and
