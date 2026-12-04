@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder first-flash OTA metadata layout
+
+The first-flash verifier requires a single OTA data partition of exactly
+two sectors at the address where the package places `boot_app0.bin`.
+That standalone component must occupy both sectors. Tests rebuild the
+matching merged table and manifest fingerprints, then reject absent,
+wrong-type, misplaced, undersized and duplicate OTA data partitions.
+A truncated component also fails with its updated manifest fingerprint.
+The local Founder first-flash package is verified with the same code.
+
 ## Founder explicit Pause during output interlocks
 
 Founder `.205` accepts explicit global Pause and Stop all at the dispatcher

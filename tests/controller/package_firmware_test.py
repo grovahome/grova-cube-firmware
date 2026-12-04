@@ -56,13 +56,17 @@ def bootloader_image(flash_settings, payload=b"boot", with_digest=True):
     return image(9, flash_settings, payload, with_digest)
 
 
-def data_partition(offset, size):
-    return struct.pack("<HBBII16sI", 0x50aa, 1, 2, offset, size, b"data", 0)
+def data_partition(offset, size, subtype=2):
+    return struct.pack("<HBBII16sI", 0x50aa, 1, subtype, offset, size, b"data", 0)
 
 
-def partition_table(offset=0x10000, size=0x640000, subtype=0x10, valid_checksum=True, before=(), after=()):
+OTA_DATA = (data_partition(0xe000, 0x2000, subtype=0),)
+
+
+def partition_table(offset=0x10000, size=0x640000, subtype=0x10, valid_checksum=True,
+                    before=(), after=(), ota_data=OTA_DATA):
     entry = struct.pack("<HBBII16sI", 0x50aa, 0, subtype, offset, size, b"app0", 0)
-    entries = b"".join((*before, entry, *after))
+    entries = b"".join((*ota_data, *before, entry, *after))
     checksum = hashlib.md5(entries, usedforsecurity=False).digest() if valid_checksum else bytes(16)
     return (entries + b"\xeb\xeb" + b"\xff" * 14 + checksum).ljust(0xc00, b"\xff")
 
@@ -88,6 +92,8 @@ class PackageFirmwareTest(unittest.TestCase):
             data = application_image(9)
         if name == "partitions.bin":
             data = partition_table()
+        if name == "boot_app0.bin":
+            data = data.ljust(0x2000, b"\xff")
         if name == FACTORY_IMAGE:
             data = b""
             for component, component_offset in sorted(PARTS.items(), key=lambda part: int(part[1], 16)):
@@ -337,10 +343,33 @@ class PackageFirmwareTest(unittest.TestCase):
 
     def test_accepts_partitions_adjacent_to_ota0(self):
         self.replace_partition_table(partition_table(
-            before=(data_partition(0xe000, 0x2000),),
             after=(data_partition(0x650000, 0x1000),)))
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_invalid_ota_data_partition(self):
+        for entries in (
+            (),
+            (data_partition(0xe000, 0x2000),),
+            (data_partition(0xc000, 0x2000, subtype=0),),
+            (data_partition(0xe000, 0x1000, subtype=0),),
+            (*OTA_DATA, data_partition(0xb000, 0x2000, subtype=0)),
+        ):
+            with self.subTest(entries=entries):
+                self.replace_partition_table(partition_table(ota_data=entries))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("OTA data partition", result.stderr)
+
+    def test_rejects_truncated_ota_data_component(self):
+        boot_file = self.package / "boot_app0.bin"
+        data = boot_file.read_bytes()[:-1]
+        boot_file.write_bytes(data)
+        entry = next(row for row in self.manifest["components"] if row["file"] == boot_file.name)
+        entry["sha256"] = hashlib.sha256(data).hexdigest()
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must occupy exactly two OTA data sectors", result.stderr)
 
     def test_accepts_partition_ending_at_flash_limit(self):
         self.replace_partition_table(partition_table(

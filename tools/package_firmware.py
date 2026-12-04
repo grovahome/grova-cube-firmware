@@ -18,6 +18,7 @@ COMPONENT_OFFSETS = {
 FACTORY_NAME = "grova-core-s3-first-flash.bin"
 FOUNDER_BOOTLOADER_FLASH_PARAMS = b"\x02\x4f"  # DIO, 16 MiB, 80 MHz
 FOUNDER_FLASH_BYTES = 16 * 1024 * 1024
+OTA_DATA_BYTES = 0x2000
 PARTITION_ENTRY = struct.Struct("<HBBII20x")
 PARTITION_CHECKSUM_MARKER = b"\xeb\xeb" + b"\xff" * 14
 
@@ -42,11 +43,12 @@ def verify_artifact(directory, entry, filename, offset):
     return data
 
 
-def verify_application_partition(table, application_offset, application_size):
+def verify_partition_layout(table, application_offset, application_size, ota_data_offset):
     # The ESP-IDF table reserves 0xc00 bytes for 32-byte records and padding.
     if not table or len(table) > 0xc00 or len(table) % PARTITION_ENTRY.size:
         raise ValueError("Invalid partition table size")
     ota0 = None
+    ota_data_ranges = []
     other_ranges = []
     checksum_seen = False
     for index in range(0, len(table), PARTITION_ENTRY.size):
@@ -73,6 +75,8 @@ def verify_application_partition(table, application_offset, application_size):
             ota0 = (offset, size)
         else:
             other_ranges.append((offset, end))
+            if (kind, subtype) == (0x01, 0x00):
+                ota_data_ranges.append((offset, size))
     else:
         raise ValueError("Missing partition table end marker")
     if ota0 is None or ota0[0] != application_offset:
@@ -86,6 +90,8 @@ def verify_application_partition(table, application_offset, application_size):
     for (_, previous_end), (start, _) in zip(other_ranges, other_ranges[1:]):
         if start < previous_end:
             raise ValueError("Partitions overlap outside ota_0")
+    if ota_data_ranges != [(ota_data_offset, OTA_DATA_BYTES)]:
+        raise ValueError("Expected one two-sector OTA data partition at the boot_app0.bin offset")
 
 
 def verify_merged_bootloader(standalone, merged):
@@ -151,10 +157,12 @@ def verify_package(directory):
         raise ValueError("Merged partition table differs from partitions.bin")
     boot_app = verified_components["boot_app0.bin"]
     boot_app_offset = COMPONENT_OFFSETS["boot_app0.bin"]
+    if len(boot_app) != OTA_DATA_BYTES:
+        raise ValueError("boot_app0.bin must occupy exactly two OTA data sectors")
     if merged[boot_app_offset:boot_app_offset + len(boot_app)] != boot_app:
         raise ValueError("Merged boot_app0.bin differs from its standalone file")
     verify_merged_bootloader(verified_components["bootloader.bin"], merged)
-    verify_application_partition(table, offset, len(application))
+    verify_partition_layout(table, offset, len(application), boot_app_offset)
     verify_erased_gaps(merged, verified_components)
 
 
