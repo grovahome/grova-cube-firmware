@@ -1199,6 +1199,29 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(counts["delta"], {"telemetry_build_failures": 0, "telemetry_oversize_skips": 1,
                                           "telemetry_publish_failures": 2})
 
+    def test_report_requires_full_mqtt_status_publishes(self):
+        timing = {"last_build_us": 1, "max_build_us": 2, "last_bytes": 12,
+                  "max_bytes": 14, "max_send_us": 4}
+        initial = {"telemetry_published_count": 10, "telemetry_compact_published_count": 2,
+                   "telemetry_timing": timing}
+        cases = ((11, 2, True), (10, 2, False), (11, 3, False), (11, 1, False),
+                 (11, None, False), (11, 12, False), (11, True, False))
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (total, compact, passed) in enumerate(cases):
+                with self.subTest(total=total, compact=compact):
+                    path = Path(directory) / f"full-status-{index}.jsonl"
+                    final = {**initial, "telemetry_published_count": total,
+                             "telemetry_compact_published_count": compact}
+                    statuses = [{**PAUSED_STATUS, "uptime_s": 100, "mqtt": initial},
+                                {**PAUSED_STATUS, "uptime_s": 101, "mqtt": final}]
+                    result, _, _ = self.record_statuses(path, statuses)
+                    self.assertEqual(result, 0)
+                    args = ["record_soak.py", "--report", str(path), "--require-full-mqtt-status"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not passed))
+                    check = json.loads(stdout.getvalue())["mqtt_checks"]["full_status_publish"]
+                    self.assertIs(check["passed"], passed)
+
     def test_report_requires_mqtt_failure_counter_coverage_and_zero_new_failures(self):
         first = {"telemetry_build_failures": 2, "telemetry_oversize_skips": 0,
                  "telemetry_publish_failures": 0, "virtual_telemetry_published_count": 0}

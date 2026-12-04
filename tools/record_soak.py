@@ -42,6 +42,7 @@ MQTT_TELEMETRY_REQUIRED_FIELDS = ("last_build_us", "max_build_us", "last_bytes",
 MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_skips",
                                "telemetry_publish_failures")
 MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS = ("build_failures", "oversize_skips", "publish_failures")
+MQTT_COMPACT_STATUS_COUNT = "telemetry_compact_published_count"
 MQTT_PUBLISH_METRICS = {
     "status": ("telemetry_published_count", "mqtt_telemetry"),
     "virtual": ("virtual_telemetry_published_count", "mqtt_virtual_telemetry"),
@@ -374,6 +375,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_publish_counts = CountWindow(MQTT_TELEMETRY_COUNT_FIELDS)
     mqtt_virtual_peaks = {}
     mqtt_virtual_counts = CountWindow(MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS)
+    compact_status_counts = CountWindow((MQTT_COMPACT_STATUS_COUNT,))
     snapshot_publish_counts = {kind: CountWindow((field,)) for kind, (field, _) in MQTT_PUBLISH_METRICS.items()}
     mqtt_lookup_counts = CountWindow(("broker_lookup_failures",))
     mqtt_tcp_counts = CountWindow(("tcp_connect_failures",))
@@ -484,6 +486,11 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             update_timing_peaks(mqtt_virtual_peaks, virtual_timing)
         mqtt_virtual_counts.record(uint32_fields(virtual_publish, MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS))
         publish_counts = row.get("mqtt_snapshot_publish_counts")
+        status_field = MQTT_PUBLISH_METRICS["status"][0]
+        status_counts_sample = uint32_fields(publish_counts, (status_field, MQTT_COMPACT_STATUS_COUNT))
+        if (len(status_counts_sample) == 2 and
+                status_counts_sample[MQTT_COMPACT_STATUS_COUNT] <= status_counts_sample[status_field]):
+            compact_status_counts.record(status_counts_sample)
         for kind, timing in (("status", mqtt_publish_timing), ("virtual", virtual_timing)):
             field, _ = MQTT_PUBLISH_METRICS[kind]
             count = uint32_fields(publish_counts, (field,))
@@ -631,6 +638,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "mqtt_telemetry_counts": mqtt_publish_counts.summarize(),
         "mqtt_virtual_telemetry_peaks_since_boot": mqtt_virtual_peaks,
         "mqtt_virtual_telemetry_counts": mqtt_virtual_counts.summarize(),
+        "mqtt_compact_status_counts": compact_status_counts.summarize(),
         "mqtt_snapshot_publish_counts": {kind: window.summarize()
                                          for kind, window in snapshot_publish_counts.items()},
         "timed_digital_cutoff_peak_since_boot_us": cutoff_lag_peak,
@@ -834,6 +842,8 @@ def main():
                         help="Require the completed recording to span this duration")
     parser.add_argument("--require-mqtt-connected", action="store_true",
                         help="Require at least one status with an active MQTT session in an offline report")
+    parser.add_argument("--require-full-mqtt-status", action="store_true",
+                        help="Require status publishes during the report window without a compact status publish")
     parser.add_argument("--require-no-mqtt-publish-failures", action="store_true",
                         help="Require complete MQTT snapshot counters with zero new build, size or send failures")
     for option, field, units, help_text in MQTT_WORKER_LIMITS:
@@ -921,6 +931,8 @@ def main():
             publish_limits[kind] = limit
     if args.require_mqtt_connected and not args.report:
         parser.error("--require-mqtt-connected requires --report")
+    if args.require_full_mqtt_status and not args.report:
+        parser.error("--require-full-mqtt-status requires --report")
     if args.require_no_mqtt_publish_failures and not args.report:
         parser.error("--require-no-mqtt-publish-failures requires --report")
     if args.report:
@@ -1030,6 +1042,18 @@ def main():
                 "samples_with_evidence": counts.get("samples", 0),
                 "passed": counts.get("samples") == report["samples"] and observed > 0 and
                 measured is not None and measured <= limit,
+            }
+        if args.require_full_mqtt_status:
+            field = MQTT_PUBLISH_METRICS["status"][0]
+            total = report["mqtt_snapshot_publish_counts"]["status"] or {}
+            compact = report["mqtt_compact_status_counts"] or {}
+            total_delta = (total.get("delta") or {}).get(field)
+            compact_delta = (compact.get("delta") or {}).get(MQTT_COMPACT_STATUS_COUNT)
+            mqtt_checks["full_status_publish"] = {
+                "publishes_observed": total_delta,
+                "compact_publishes_observed": compact_delta,
+                "passed": total.get("samples") == compact.get("samples") == report["samples"] and
+                total_delta is not None and total_delta > 0 and compact_delta == 0,
             }
         if args.require_no_mqtt_publish_failures:
             for kind, (_, timing) in MQTT_PUBLISH_METRICS.items():
@@ -1242,7 +1266,8 @@ def main():
                        mqtt_telemetry_timing=mqtt_telemetry_timing(mqtt_status.get("telemetry_timing")),
                        mqtt_telemetry_counts=mqtt_telemetry_counts(mqtt_status),
                        mqtt_snapshot_publish_counts=uint32_fields(
-                           mqtt_status, tuple(field for field, _ in MQTT_PUBLISH_METRICS.values())) or None,
+                           mqtt_status, (MQTT_COMPACT_STATUS_COUNT,
+                                         *(field for field, _ in MQTT_PUBLISH_METRICS.values()))) or None,
                        mqtt_virtual_telemetry=mqtt_virtual_telemetry(mqtt_status),
                        status_http_timing=http_timing(status.get("status_http_timing")),
                        control_http_timing=http_timing(status.get("control_http_timing"), CONTROL_COUNT_FIELDS),

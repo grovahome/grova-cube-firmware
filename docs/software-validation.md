@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder full MQTT status qualification in offline reports
+
+The offline broker report can require evidence of full status publishes.
+It needs complete typed status and compact counters, a positive total
+publish delta and a zero compact delta. Fixtures cover a historical
+compact publish before recording, a new compact publish, no progress,
+and missing, decreasing or inconsistent counters.
+
 ## Founder compact MQTT status under the packet budget
 
 The Founder host fixture builds a status with seven configured slots,

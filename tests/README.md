@@ -88,6 +88,11 @@ Use `--require-no-mqtt-publish-failures` to require complete counters
 and zero new snapshot build failures, oversize skips or send failures
 for either stream. Combine it with the send limits to qualify a run
 with observed publications.
+For a populated broker bench, add `--require-full-mqtt-status` to require
+observed status publishes with zero new compact publishes. It requires
+the compact counter from Founder `.210` and valid total/compact counters
+throughout the recording. Use it with the MQTT send timing and failure
+checks when full status delivery is part of the workload.
 Run `python tests/controller/package_firmware_test.py` for the offline
 Founder first-flash package checks. After the Founder application build,
 CI also assembles and verifies a real first-flash package under
