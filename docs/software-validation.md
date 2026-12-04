@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder consistent physical signal freshness snapshots
+
+Founder `.207` uses one monotonic timestamp when serializing physical
+measurement rows. Device validity, age, individual quantities and derived
+air VPD use the same freshness boundary. The history capture passes its
+own timestamp to both the physical signal and air VPD visitors. The
+device host fixture moves the clock across the ten-second boundary while
+serializing and then reads both history visitors with the original capture
+time. The next ordinary device read reports the sample as stale.
+
 ## Founder secondary OTA slot in first-flash packages
 
 The offline first-flash verifier requires a single secondary application

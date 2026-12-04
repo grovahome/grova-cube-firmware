@@ -9,9 +9,11 @@
 #include "controller/i2c_bus.h"
 #include "controller/virtual_climate.h"
 #include "modules/signal_registry.h"
-static unsigned long nowMs = 100;
+static unsigned long nowMs = 100, millisStep = 0;
 unsigned long millis() {
-  return nowMs;
+  const auto now = nowMs;
+  nowMs += millisStep;
+  return now;
 }
 void delay(unsigned long ms) {
   nowMs += ms;
@@ -175,6 +177,36 @@ int main() {
   assert(text.find("\"quality\":\"OK\"") != std::string::npos &&
          text.find("\"sampled_at_ms\":") != std::string::npos);
   assert(text.find("\"signals\":") != std::string::npos);
+  const auto originalNow = nowMs;
+  const uint32_t capturedAt = left.sampledAtMs + founderAutomation::InputMaxAgeMs - 1;
+  nowMs = capturedAt;
+  millisStep = 1;
+  String boundary;
+  assert(founderDevices::appendJson(boundary));
+  millisStep = 0;
+  assert(nowMs == capturedAt + 1);
+  const std::string boundaryJson = boundary.c_str();
+  const auto sourceOffset = boundaryJson.find("\"source\":\"" + source + "\"");
+  const auto start = boundaryJson.rfind("{\"type\"", sourceOffset);
+  const auto end = boundaryJson.find("{\"type\"", sourceOffset);
+  assert(sourceOffset != std::string::npos && start != std::string::npos);
+  const auto row = boundaryJson.substr(start, end - start);
+  assert(row.find("\"valid\":true") != std::string::npos &&
+         row.find("\"age_ms\":9999") != std::string::npos &&
+         row.find("\"quality\":\"STALE\"") == std::string::npos);
+  static unsigned physicalSamples = 0, airSamples = 0;
+  founderDevices::forEachSignal(capturedAt, [](const char* id, SignalId, float, bool valid) {
+    if (strcmp(id, "SHT4x@ch0/0x44") == 0) {
+      assert(valid);
+      ++physicalSamples;
+    }
+  });
+  founderDevices::forEachAirVpd(capturedAt, [](const char* id, float) {
+    if (strcmp(id, "SHT4x@ch0/0x44") == 0) ++airSamples;
+  });
+  assert(physicalSamples == 2 && airSamples == 1);
+  nowMs = originalNow;
+
   // Brief CRC failures retain the exact source and original sample timestamp.
   Wire.badCrc = true;
   advance(3000);

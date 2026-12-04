@@ -144,8 +144,8 @@ void loop() {
   }
   history.put("FAN1", SIGNAL_COUNT + 5, getFanPercent());
   history.put("FAN2", SIGNAL_COUNT + 6, getFan2Percent());
-  founderDevices::forEachSignal(collect);
-  founderDevices::forEachAirVpd([](const char* source, float value) {
+  founderDevices::forEachSignal(now, collect);
+  founderDevices::forEachAirVpd(now, [](const char* source, float value) {
     history.put(source, FirstVirtualMetric + unsigned(Quantity::AirVpd), value);
   });
   founderVirtualSensors::forEachSignal([](const char* source, Quantity quantity,

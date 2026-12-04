@@ -141,5 +141,5 @@ inline founderDevices::SignalSample leafVpd(const Reading& air,
 namespace founderDevices {
 founderVirtualClimate::Reading readClimate(const char* source);
 using AirVpdVisitor = void (*)(const char* source, float value);
-void forEachAirVpd(AirVpdVisitor visitor);
+void forEachAirVpd(uint32_t now, AirVpdVisitor visitor);
 }  // namespace founderDevices

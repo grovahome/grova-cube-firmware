@@ -389,8 +389,8 @@ static bool sample(Device& d) {
   }
   return ok;
 }
-static uint32_t sampleAgeMs(const Device& d) {
-  return uint32_t(millis()) - d.sampled;
+static uint32_t sampleAgeMs(const Device& d, uint32_t now = millis()) {
+  return now - d.sampled;
 }
 static bool samplingDue(const Device& d) {
   if (!d.ready) return false;
@@ -398,10 +398,11 @@ static bool samplingDue(const Device& d) {
   if (d.type == VEML && uint32_t(millis()) - d.vemlStarted < 200) return false;
   return sampleAgeMs(d) >= 2000;
 }
-static bool usable(const Device& d) {
-  return d.valid && sampleAgeMs(d) < founderAutomation::InputMaxAgeMs;
+static bool usable(const Device& d, uint32_t now) {
+  return d.valid && sampleAgeMs(d, now) < founderAutomation::InputMaxAgeMs;
 }
 static void publish() {
+  const uint32_t now = millis();
   const Device* bestT = nullptr;
   const Device* bestH = nullptr;
   const Device* pressure = nullptr;
@@ -412,7 +413,7 @@ static void publish() {
     return d.type == SHT ? 0 : d.type == AHT ? 1 : d.type == SCD ? 2 : 3;
   };
   for (const Device& d : devices) {
-    if (usable(d)) {
+    if (usable(d, now)) {
       if (isfinite(d.temperature) && (!bestT || rank(d) < rank(*bestT))) {
         bestT = &d;
       }
@@ -620,7 +621,7 @@ static SignalSample readMeasurement(const Device& device, SignalId quantity, uin
   return sample;
 }
 
-void forEachSignal(MeasurementVisitor visitor) {
+void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
   for (const auto& d : devices) {
     if (!d.present || !*d.source) {
       continue;
@@ -630,7 +631,7 @@ void forEachSignal(MeasurementVisitor visitor) {
       if (!supported(d, id)) {
         continue;
       }
-      const auto sample = readMeasurement(d, id);
+      const auto sample = readMeasurement(d, id, now);
       visitor(d.source, id, sample.value, sample.quality == grovaSignal::Quality::Valid);
     }
   }
@@ -675,12 +676,12 @@ founderVirtualClimate::Reading readClimate(const char* source) {
   return device ? cachedClimate(*device) : founderVirtualClimate::Reading{};
 }
 
-void forEachAirVpd(AirVpdVisitor visitor) {
+void forEachAirVpd(uint32_t now, AirVpdVisitor visitor) {
   for (const auto& device : devices) {
     if (!*device.source || !supported(device, SIGNAL_CLIMATE_HUMIDITY_PCT)) {
       continue;
     }
-    const auto climate = cachedClimate(device);
+    const auto climate = cachedClimate(device, now);
     if (climate.quality == grovaSignal::Quality::Valid) {
       visitor(device.source, climate.values.vpdKpa);
     }
@@ -713,6 +714,7 @@ bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor
 }
 
 bool appendJson(String& output) {
+  const uint32_t now = millis();
   JsonAppender j(output);
   j += "\"devices\":[";
   bool comma = false;
@@ -730,22 +732,23 @@ bool appendJson(String& output) {
       j += d.address;
       j += " ,\"ready\":";
       j += d.ready ? "true" : "false";
+      const bool fresh = usable(d, now);
       j += " ,\"valid\":";
-      j += usable(d) ? "true" : "false";
+      j += fresh ? "true" : "false";
       j += " ,\"age_ms\":";
       if (d.valid) {
-        j += sampleAgeMs(d);
+        j += sampleAgeMs(d, now);
       } else {
         j += "null";
       }
       j += " ,\"temperature_c\":";
-      if (usable(d) && isfinite(d.temperature)) j.fixed<2>(d.temperature);
+      if (fresh && isfinite(d.temperature)) j.fixed<2>(d.temperature);
       else j += "null";
       j += " ,\"humidity_pct\":";
-      if (usable(d) && isfinite(d.humidity)) j.fixed<2>(d.humidity);
+      if (fresh && isfinite(d.humidity)) j.fixed<2>(d.humidity);
       else j += "null";
       if (*d.source && supported(d, SIGNAL_CLIMATE_HUMIDITY_PCT)) {
-        const auto climate = cachedClimate(d);
+        const auto climate = cachedClimate(d, now);
         j += ",\"air_vpd_kpa\":";
         if (climate.quality == grovaSignal::Quality::Valid) j.fixed<3>(climate.values.vpdKpa);
         else j += "null";
@@ -764,7 +767,7 @@ bool appendJson(String& output) {
           j += ',';
         }
         signalComma = true;
-        const auto sample = readMeasurement(d, signal);
+        const auto sample = readMeasurement(d, signal, now);
         const bool valid = sample.quality == grovaSignal::Quality::Valid;
         j += "{\"id\":\"";
         j += signalRegistry_name(signal);

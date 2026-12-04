@@ -195,7 +195,7 @@ static RootScanStatus scanStatus;
 RootScanStatus rootScanStatus() {
   return scanStatus;
 }
-void forEachSignal(MeasurementVisitor visitor) {
+void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
   simulatedTimerOffsetUs += historyCaptureCostUs;
   if (historyCapacityFixture) {
     for (unsigned n = 0; n < 58; ++n) {
@@ -209,7 +209,7 @@ void forEachSignal(MeasurementVisitor visitor) {
     auto id = static_cast<SignalId>(n);
     auto v = signalRegistry_read(id);
     if (strcmp(v.source, "NONE")) {
-      visitor(v.source, id, v.value, v.valid && signalRegistry_ageMs(id) < 12000);
+      visitor(v.source, id, v.value, v.valid && now - uint32_t(v.updatedAtMs) < 12000);
     }
   }
 }
@@ -576,7 +576,7 @@ founderVirtualClimate::Reading readClimate(const char* source) {
   return founderVirtualClimate::evaluate(readInstance({source, SIGNAL_CLIMATE_TEMPERATURE_C}),
                                         readInstance({source, SIGNAL_CLIMATE_HUMIDITY_PCT}));
 }
-void forEachAirVpd(AirVpdVisitor visitor) {
+void forEachAirVpd(uint32_t, AirVpdVisitor visitor) {
   const auto temperature = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
   const auto climate = readClimate(temperature.source);
   if (climate.quality == grovaSignal::Quality::Valid) {
