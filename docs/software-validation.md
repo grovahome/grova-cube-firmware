@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder recorder wall-clock coverage
+
+The offline report can verify wall-clock gaps between status captures
+alongside the monotonic elapsed-time check. It includes the boundaries
+of completed captures and rejects missing or backward timestamps.
+Host tests simulate a gap visible only in the wall clock and both
+boundaries of the measurement. All 111 Python controller tests passed.
+
+An interim report of Board 2's active capture checked 86 healthy
+samples through 2,550.81 seconds in boot session `9eee1c5b831ae75f`.
+The largest elapsed and wall-clock gaps were 30.02 and 30.88 seconds.
+Both passed the 45-second limits. The 24-hour duration remained open.
+
 ## Founder MQTT publishes at most one periodic snapshot per pass
 
 Founder `.187` schedules the compact virtual-sensor publication for the

@@ -286,6 +286,21 @@ class GapWindow:
         return round(max(self.peak, finish - self.last), 2)
 
 
+def parse_timestamp(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        timestamp = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return timestamp if timestamp.tzinfo is not None else None
+
+
+def wall_elapsed(row, started):
+    timestamp = parse_timestamp(row.get("at"))
+    return (timestamp - started).total_seconds() if timestamp is not None and started is not None else None
+
+
 def summarize(path, required_sensor_sources=(), expected_identity=None):
     with path.open(encoding="utf-8") as source:
         # The recorder can still be appending the final line.
@@ -308,6 +323,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     workload_gaps = {kind: {} for kind in workload_routes}
     status_read_peak = status_size_peak = None
     status_gaps = GapWindow()
+    wall_gaps = GapWindow()
+    started_at = parse_timestamp(start.get("at"))
     first_levels, last_levels, minima = {}, {}, {}
     observations = Counter()
     source_observations = dict.fromkeys(required_sensor_sources, 0)
@@ -382,6 +399,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 identity_matches[field] += 1
         unhealthy_samples += row["healthy"] is not True
         status_gaps.record(row["elapsed_s"])
+        wall_gaps.record(wall_elapsed(row, started_at))
 
         for key in SAMPLE_MINIMUMS:
             value = row.get(key)
@@ -471,6 +489,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     first_sample = first_sample or {}
     complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
     finished_elapsed = last["elapsed_s"] if last["type"] == "finished" else None
+    finish_wall_elapsed = wall_elapsed(last, started_at) if last["type"] == "finished" else None
+    max_wall_gap = None
+    if last["type"] != "finished" or finish_wall_elapsed is not None:
+        max_wall_gap = wall_gaps.maximum(finish_wall_elapsed, minimum_samples=2)
     errors = counts["error"]
     discontinuities = counts["uptime_discontinuity"]
     history_routes = start.get("history_routes", [])
@@ -520,6 +542,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "unhealthy_samples": unhealthy_samples,
         "uptime_discontinuities": discontinuities,
         "max_sample_gap_s": status_gaps.maximum(finished_elapsed, minimum_samples=2),
+        "max_wall_clock_gap_s": max_wall_gap,
         "status_read_peak_ms": status_read_peak,
         "status_response_peak_bytes": status_size_peak,
         "free_heap_first_bytes": first_levels.get("free_heap"),
@@ -723,6 +746,8 @@ def main():
                         help="Require a measured timed digital deadline lag within this limit in an offline report")
     parser.add_argument("--max-sample-gap-s", type=float, metavar="SECONDS",
                         help="Limit the largest gap in status coverage, including the start and finish")
+    parser.add_argument("--max-wall-clock-gap-s", type=float, metavar="SECONDS",
+                        help="Limit gaps between recorder wall-clock timestamps in an offline report")
     parser.add_argument("--max-workload-route-gap-s", type=float, metavar="SECONDS",
                         help="Limit the largest gap in coverage of each workload route in an offline report")
     parser.add_argument("--require-no-http-unavailable", action="store_true",
@@ -773,9 +798,13 @@ def main():
     cutoff_limit = args.max_cutoff_lag_us
     if cutoff_limit is not None and (not args.report or cutoff_limit < 0):
         parser.error("Cutoff lag requires --report and a non-negative microsecond limit")
-    gap_limit = args.max_sample_gap_s
-    if gap_limit is not None and (not args.report or not math.isfinite(gap_limit) or gap_limit <= 0):
-        parser.error("Sample gap requires --report and a finite positive limit in seconds")
+    sample_gap_limits = (
+        (args.max_sample_gap_s, "max_sample_gap_s", "sample_gap_check", "Sample gap"),
+        (args.max_wall_clock_gap_s, "max_wall_clock_gap_s", "wall_clock_gap_check", "Wall-clock gap"),
+    )
+    for limit, _, _, label in sample_gap_limits:
+        if limit is not None and (not args.report or not 0 < limit < math.inf):
+            parser.error(f"{label} requires --report and a finite positive limit in seconds")
     workload_gap_limit = args.max_workload_route_gap_s
     if workload_gap_limit is not None and (not args.report or not 0 < workload_gap_limit < math.inf):
         parser.error("Workload route gap requires --report and a finite positive limit in seconds")
@@ -833,13 +862,15 @@ def main():
                 "passed": measured is not None and measured < UINT32_MAX and measured <= cutoff_limit,
             }
             required_checks.append(report["cutoff_lag_check"]["passed"])
-        if gap_limit is not None:
-            measured = report["max_sample_gap_s"]
-            report["sample_gap_check"] = {
-                "measured_s": measured, "required_max_s": gap_limit,
-                "passed": measured is not None and 0 <= measured <= gap_limit,
+        for limit, field, name, _ in sample_gap_limits:
+            if limit is None:
+                continue
+            measured = report[field]
+            report[name] = {
+                "measured_s": measured, "required_max_s": limit,
+                "passed": measured is not None and 0 <= measured <= limit,
             }
-            required_checks.append(report["sample_gap_check"]["passed"])
+            required_checks.append(report[name]["passed"])
         if workload_gap_limit is not None:
             checks = check_workload_gaps(report, workload_gap_limit, args.history_route, args.snapshot_route)
             report["workload_route_gap_checks"] = checks

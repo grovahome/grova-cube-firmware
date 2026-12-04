@@ -326,6 +326,7 @@ python tools/record_soak.py --report .cache/soak/board2-founder-156-20261204T054
   --expect-elf-sha256 5a138e221e9e9b2586de6fad9f703c4f189c4f121288845044057499ab7244ed `
   --require-sensor-source SCD41@ch2/0x62 --require-sensor-source SHT4x@ch3/0x44 `
   --min-valid-sensors 2 --min-recorded-duration-s 86400 --max-sample-gap-s 45 `
+  --max-wall-clock-gap-s 45 `
   --max-workload-route-gap-s 300 `
   --min-heap-low-water-bytes 131072 --min-largest-heap-block-bytes 98304 `
   --min-psram-low-water-bytes 4194304 --min-largest-psram-block-bytes 4194304 `

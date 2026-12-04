@@ -48,6 +48,9 @@ Use `--min-configured-equipment`, `--min-automatic-rules` and
 `--min-valid-sensors` with `--report` to verify those minimums across
 every sample. `--max-sample-gap-s` includes the beginning and end of
 a completed recording.
+Use `--max-wall-clock-gap-s` to check the same edges against the
+recorder's timezone-aware timestamps. Missing or backward timestamps
+fail this independent check.
 `--max-workload-route-gap-s` checks the coverage of each history and
 snapshot route separately. Give explicit `--history-route` or
 `--snapshot-route` options to require particular routes in the report.

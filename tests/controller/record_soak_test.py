@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError
 from unittest.mock import patch
@@ -489,6 +490,41 @@ class RecordSoakTest(unittest.TestCase):
                     })
                     self.assertTrue(report["started_at_utc"].endswith("+00:00"))
                     self.assertTrue(report["finished_at_utc"].endswith("+00:00"))
+
+    def test_report_checks_wall_clock_gaps_independently_of_elapsed_time(self):
+        origin = datetime(2026, 12, 4, tzinfo=timezone.utc)
+
+        def stamp(seconds):
+            return (origin + timedelta(seconds=seconds)).isoformat() if seconds is not None else None
+
+        start = {"type": "start", "firmware": "test-build", "duration_s": 10, "interval_s": 5,
+                 "at": stamp(0)}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "wall-clock.jsonl"
+            for times, finish, measured in (
+                ((0, 5, 10), 10, 5),
+                ((0, 5, 125), 125, 120),
+                ((12, 17, 22), 22, 12),
+                ((0, 5, 10), 23, 13),
+                ((0, 5, 4), 10, None),
+                ((0, None, 10), 10, None),
+                ((0, 5, 10), None, None),
+            ):
+                with self.subTest(times=times, finish=finish):
+                    rows = [start, *({"type": "sample", "elapsed_s": elapsed, "healthy": True, "at": stamp(at)}
+                                     for elapsed, at in zip((0, 5, 10), times)),
+                            {"type": "finished", "elapsed_s": 10, "at": stamp(finish)}]
+                    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                    args = ["record_soak.py", "--report", str(path), "--max-sample-gap-s", "6",
+                            "--max-wall-clock-gap-s", "6"]
+                    expected = measured is not None and measured <= 6
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not expected))
+                    report = json.loads(stdout.getvalue())
+                    self.assertTrue(report["sample_gap_check"]["passed"])
+                    self.assertEqual(report["wall_clock_gap_check"], {
+                        "measured_s": measured, "required_max_s": 6.0, "passed": expected,
+                    })
 
     def test_report_requires_observed_http_responses_without_new_unavailable_counts(self):
         def timing(responses, unavailable=0):
