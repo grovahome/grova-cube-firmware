@@ -48,6 +48,7 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
     if not table or len(table) > 0xc00 or len(table) % PARTITION_ENTRY.size:
         raise ValueError("Invalid partition table size")
     ota0 = None
+    ota1 = []
     ota_data_ranges = []
     other_ranges = []
     checksum_seen = False
@@ -77,6 +78,8 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
             other_ranges.append((offset, end))
             if (kind, subtype) == (0x01, 0x00):
                 ota_data_ranges.append((offset, size))
+            if (kind, subtype) == (0x00, 0x11):
+                ota1.append((offset, size))
     else:
         raise ValueError("Missing partition table end marker")
     if ota0 is None or ota0[0] != application_offset:
@@ -92,6 +95,15 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
             raise ValueError("Partitions overlap outside ota_0")
     if ota_data_ranges != [(ota_data_offset, OTA_DATA_BYTES)]:
         raise ValueError("Expected one two-sector OTA data partition at the boot_app0.bin offset")
+    if len(ota1) != 1:
+        raise ValueError("Expected one secondary ota_1 application partition")
+    ota1_offset, ota1_size = ota1[0]
+    if ota1_offset < application_end or ota1_offset % 0x10000:
+        raise ValueError("ota_1 must start on a 64 KiB boundary after ota_0")
+    if ota1_size < application_size:
+        raise ValueError("firmware.bin does not fit the ota_1 application partition")
+    if ota1_size % 0x1000:
+        raise ValueError("ota_1 size must cover whole flash sectors")
 
 
 def verify_merged_bootloader(standalone, merged):

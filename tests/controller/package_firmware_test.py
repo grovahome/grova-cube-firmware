@@ -60,13 +60,18 @@ def data_partition(offset, size, subtype=2):
     return struct.pack("<HBBII16sI", 0x50aa, 1, subtype, offset, size, b"data", 0)
 
 
+def app_partition(offset, size, subtype):
+    return struct.pack("<HBBII16sI", 0x50aa, 0, subtype, offset, size, b"app", 0)
+
+
 OTA_DATA = (data_partition(0xe000, 0x2000, subtype=0),)
+OTA1 = (app_partition(0x650000, 0x640000, subtype=0x11),)
 
 
 def partition_table(offset=0x10000, size=0x640000, subtype=0x10, valid_checksum=True,
-                    before=(), after=(), ota_data=OTA_DATA):
-    entry = struct.pack("<HBBII16sI", 0x50aa, 0, subtype, offset, size, b"app0", 0)
-    entries = b"".join((*ota_data, *before, entry, *after))
+                    before=(), after=(), ota_data=OTA_DATA, ota1=OTA1):
+    entry = app_partition(offset, size, subtype)
+    entries = b"".join((*ota_data, *before, entry, *ota1, *after))
     checksum = hashlib.md5(entries, usedforsecurity=False).digest() if valid_checksum else bytes(16)
     return (entries + b"\xeb\xeb" + b"\xff" * 14 + checksum).ljust(0xc00, b"\xff")
 
@@ -342,10 +347,23 @@ class PackageFirmwareTest(unittest.TestCase):
         self.assertIn("Merged partition table differs", result.stderr)
 
     def test_accepts_partitions_adjacent_to_ota0(self):
-        self.replace_partition_table(partition_table(
-            after=(data_partition(0x650000, 0x1000),)))
+        self.replace_partition_table(partition_table())
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_invalid_secondary_ota_slot(self):
+        for slots, error in (
+            ((), "one secondary ota_1"),
+            ((*OTA1, app_partition(0xc90000, 0x1000, subtype=0x11)), "one secondary ota_1"),
+            ((app_partition(0x650001, 0x640000, subtype=0x11),), "64 KiB boundary"),
+            ((app_partition(0x650000, 0x100, subtype=0x11),), "does not fit the ota_1"),
+            ((app_partition(0x650000, 0x1001, subtype=0x11),), "whole flash sectors"),
+        ):
+            with self.subTest(error=error):
+                self.replace_partition_table(partition_table(ota1=slots))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
 
     def test_rejects_invalid_ota_data_partition(self):
         for entries in (
@@ -392,8 +410,8 @@ class PackageFirmwareTest(unittest.TestCase):
 
     def test_accepts_adjacent_non_ota0_partitions_in_reverse_order(self):
         self.replace_partition_table(partition_table(after=(
-            data_partition(0x651000, 0x1000),
-            data_partition(0x650000, 0x1000),
+            data_partition(0xc91000, 0x1000),
+            data_partition(0xc90000, 0x1000),
         )))
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)

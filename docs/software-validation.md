@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder secondary OTA slot in first-flash packages
+
+The offline first-flash verifier requires a single secondary application
+slot after ota_0. The slot must start on a 64 KiB boundary, cover whole
+flash sectors, fit the checked application and stay within the board's
+flash capacity. Synthetic packages exercise missing and duplicate slots,
+alignment, size and overlap. The real package uses the platform's
+default 16 MiB table and passed offline verification.
+
 ## Founder MQTT snapshot failure checks in offline reports
 
 The offline bench report can require zero new status and virtual-signal
