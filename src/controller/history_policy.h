@@ -5,6 +5,7 @@
 #include <string.h>
 namespace founderHistory {
 constexpr unsigned Capacity = 120, MaxSeries = 64;
+static_assert(Capacity <= UINT8_MAX, "Retained samples must fit in a byte");
 constexpr uint32_t IntervalMs = 30000;
 constexpr uint32_t MaxCaptureGapMs = IntervalMs + IntervalMs / 2;
 constexpr uint32_t ShortEstimateMs = 5 * 60000;
@@ -15,6 +16,7 @@ struct Series {
   char source[40] = {};
   uint8_t metric = 0;
   bool used = false;
+  uint8_t retainedSamples = 0;
   float values[Capacity];
 };
 struct Summary {
@@ -49,6 +51,7 @@ class Recorder {
     last = 0;
     for (auto& s : series) {
       s.used = false;
+      s.retainedSamples = 0;
       for (auto& v : s.values) {
         v = NAN;
       }
@@ -69,16 +72,10 @@ class Recorder {
     }
     omitted = 0;
     for (auto& s : series) {
+      if (!s.used) continue;
+      if (isfinite(s.values[current])) --s.retainedSamples;
       s.values[current] = NAN;
-      if (s.used) {
-        bool valid = false;
-        for (float v : s.values) {
-          valid = valid || isfinite(v);
-        }
-        if (!valid) {
-          s.used = false;
-        }
-      }
+      s.used = s.retainedSamples != 0;
     }
     return true;
   }
@@ -98,6 +95,7 @@ class Recorder {
           s.source[sizeof(s.source) - 1] = 0;
           s.metric = metric;
           s.used = true;
+          s.retainedSamples = 0;
           for (auto& v : s.values) {
             v = NAN;
           }
@@ -109,7 +107,13 @@ class Recorder {
       ++omitted;
       return false;
     }
-    target->values[current] = isfinite(value) ? value : NAN;
+    if (isfinite(target->values[current])) --target->retainedSamples;
+    if (isfinite(value)) {
+      target->values[current] = value;
+      ++target->retainedSamples;
+    } else {
+      target->values[current] = NAN;
+    }
     return true;
   }
   Summary summarize(const Series& selected, uint32_t window) const {

@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder history ring pruning
+
+Founder `.193` tracks the count of finite samples retained for each
+live series. Advancing a capture checks the outgoing value once per
+active series. Replacing a value within the same capture adjusts the
+count for both the previous and the new value.
+
+The ring suite covers finite replacement, non-finite replacement,
+expiration of the last valid sample, immediate slot reuse and a full
+120-capture series across rollover. The controller host runner also
+checks the existing live history and aggregate APIs with the same policy.
+The Founder build and image verifier passed. The build still reports
+126,348 bytes of static RAM, matching `.192`. Hardware capture timing
+remains open.
+
 ## Founder dashboard cards and chart acceptance
 
 Founder `.192` exports the plotted aggregate means for one or two

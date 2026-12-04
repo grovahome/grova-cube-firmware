@@ -38,7 +38,8 @@ The fixed RAM ring has 120 captures, at most one per 30 seconds, about one hour.
 There is no synthetic backfill. Timestamps retain UTC only when valid; plotting
 uses monotonic capture order and handles millis wrap. At most 64 series, including
 seven reserved output series, are retained. Series with no valid values left in
-the window are pruned; omitted series count is visible. Output values are driver
+the window are pruned using a per-series count updated as captures are
+written and overwritten. The omitted series count is visible. Output values are driver
 actuation setpoints, not measured voltage/light/flow. Short pump impulses can fall
 between captures; the durable watering journal remains the evidence for those runs.
 

@@ -21,6 +21,27 @@ int main() {
   assert(h.count == Capacity && !h.series[0].used);
   assert(h.stamps[h.position(0)].uptime == 100 + 3 * IntervalMs);
   h.begin();
+  assert(h.start(0, 0));
+  assert(h.put("replaced", 0, 41) && h.put("replaced", 0, 42));
+  assert(h.put("missing", 0, 10) && h.put("missing", 0, INFINITY));
+  assert(h.series[0].retainedSamples == 1 && h.series[0].values[h.current] == 42);
+  assert(h.series[1].used && h.series[1].retainedSamples == 0);
+  assert(h.start(IntervalMs, 0));
+  assert(!h.series[1].used);
+  assert(h.put("replaced", 0, 43) && h.put("replaced", 0, NAN));
+  assert(h.series[0].used && h.series[0].retainedSamples == 1);
+  for (unsigned n = 2; n < Capacity; ++n) assert(h.start(n * IntervalMs, 0));
+  assert(h.series[0].used);
+  assert(h.start(Capacity * IntervalMs, 0));
+  assert(!h.series[0].used && h.series[0].retainedSamples == 0);
+  assert(h.put("reused", 1, 7));
+  assert(!strcmp(h.series[0].source, "reused") && h.series[0].retainedSamples == 1);
+  for (unsigned n = 1; n <= Capacity; ++n) {
+    assert(h.start((Capacity + n) * IntervalMs, 0));
+    assert(h.put("reused", 1, float(n)));
+  }
+  assert(h.series[0].retainedSamples == Capacity);
+  h.begin();
   assert(h.start(UINT32_MAX - 10000, 0));
   assert(!h.start(10000, 0));
   assert(h.start(20000, 0));
