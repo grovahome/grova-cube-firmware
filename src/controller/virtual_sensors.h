@@ -28,6 +28,7 @@ bool knowsSignal(const char* source, Quantity quantity);
 founderAutomation::Reading readSignal(const char* source, Quantity quantity);
 using SignalVisitor = void (*)(const char*, Quantity, const founderDevices::SignalSample&);
 void forEachSignal(SignalVisitor visitor);
+bool visitSourceQuality(const char* quantity, uint32_t now, founderDevices::SourceQualityVisitor visitor, void* context);
 unsigned namedCount();
 struct LeafAndCondensation {
   float leafVpd = NAN;

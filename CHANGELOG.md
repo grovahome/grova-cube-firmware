@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Build Founder profile binding candidates directly from sensor caches and reuse the import response's configuration object.
 - Reject malformed controller health before a bench workload and reject concatenated recordings in offline reports.
 - Build Founder compact virtual-sensor snapshots one row at a time for Signals and MQTT telemetry.
 - Qualify MQTT TCP and handshake timing, worker stack margin and observed broker sessions in offline bench reports.

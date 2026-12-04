@@ -607,14 +607,14 @@ bool supportsReference(SignalRef ref) {
   }
   return false;
 }
-static SignalSample readMeasurement(const Device& device, SignalId quantity) {
+static SignalSample readMeasurement(const Device& device, SignalId quantity, uint32_t now = millis()) {
   if (!device.valid) {
     return {};
   }
   SignalSample sample;
   sample.value = measurement(device, quantity);
   sample.sampledAtMs = device.sampled;
-  sample.ageMs = sampleAgeMs(device);
+  sample.ageMs = now - device.sampled;
   sample.quality = grovaSignal::classify(sample.value, device.valid, sample.ageMs,
                                          founderAutomation::InputMaxAgeMs);
   return sample;
@@ -655,13 +655,13 @@ SignalSample readInstance(SignalRef ref) {
   return device ? readMeasurement(*device, ref.quantity) : SignalSample{};
 }
 
-static founderVirtualClimate::Reading cachedClimate(const Device& device) {
+static founderVirtualClimate::Reading cachedClimate(const Device& device, uint32_t now = millis()) {
   founderVirtualClimate::Reading reading;
   if (!device.valid) {
     return reading;
   }
   reading.sampledAtMs = device.sampled;
-  reading.ageMs = sampleAgeMs(device);
+  reading.ageMs = now - device.sampled;
   reading.quality = grovaSignal::classify(device.climate.vpdKpa, true, reading.ageMs,
                                          founderAutomation::InputMaxAgeMs);
   if (reading.quality == grovaSignal::Quality::Valid) {
@@ -691,6 +691,27 @@ founderAutomation::Reading readSignal(SignalId id, const char* source) {
   const auto sample = readInstance({source, id});
   return {sample.value, sample.quality == grovaSignal::Quality::Valid, sample.ageMs};
 }
+
+bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor visitor, void* context) {
+  const bool airVpd = !strcmp(quantity, "climate.air_vpd_kpa");
+  int id = SIGNAL_CLIMATE_HUMIDITY_PCT;
+  if (!airVpd) {
+    for (id = 0; id < SIGNAL_COUNT; ++id) {
+      if (!strcmp(quantity, signalRegistry_name(static_cast<SignalId>(id)))) break;
+    }
+    if (id == SIGNAL_COUNT) return true;
+  }
+  const auto signal = static_cast<SignalId>(id);
+  for (const auto& device : devices) {
+    if (!device.present || !*device.source || !supported(device, signal)) continue;
+    const char* quality = airVpd
+        ? (cachedClimate(device, now).quality == grovaSignal::Quality::Valid ? "OK" : "UNAVAILABLE")
+        : grovaSignal::label(readMeasurement(device, signal, now).quality);
+    if (!visitor(context, device.source, quality)) return false;
+  }
+  return true;
+}
+
 bool appendJson(String& output) {
   JsonAppender j(output);
   j += "\"devices\":[";

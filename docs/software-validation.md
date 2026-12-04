@@ -1,5 +1,25 @@
 # Software validation
 
+## Founder profile preview memory
+
+Founder `.184` reads candidate IDs and quality directly from the physical
+and named measurement caches at a shared observation time. Candidate
+ordering, unavailable physical VPD and the 12 KiB candidate limit are
+preserved. Import releases the candidate document after validating
+bindings and builds the proposed equipment in the response document.
+The usual read-only equipment validator checks that same object.
+
+Host tests cover stale physical candidates, unavailable air VPD,
+same-quantity sensors on separate mux lanes, eight named candidates
+against the Signals snapshot, a 48-source preview and candidate cap
+rejection. Import tests verify Pause, durable settings and the existing
+draft and error response contracts.
+
+The Founder PlatformIO build, controller host suite, 107 Python tests,
+profile validation, JavaScript syntax and ten browser suites passed.
+The Founder application image verified with ELF SHA-256
+`79e54ae7b636543177d87554bdb044f7fcad0c6841be324d3acd311b5248160e`.
+
 ## Founder bench recording boundaries
 
 The paused recorder requires a boolean health flag and a string warning

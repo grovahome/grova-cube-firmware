@@ -286,6 +286,9 @@ response contains `equipment_revision` and `missing_required_candidates`.
 An empty candidate list for an optional role does not set that flag.
 Both previews return 503 when the shared candidate report exceeds 12 KiB.
 The binding preview always returns complete candidate lists on success.
+Both previews derive source quality from the physical and named sensor
+caches at a single observation time. A physically present air VPD source
+without a usable reading retains the `UNAVAILABLE` label.
 The binding preview also checks portable rule ranges, references and
 pulse settings. Local equipment validation occurs in the import preview
 after binding. Both endpoints are read-only. The setup network

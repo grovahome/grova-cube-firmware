@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <vector>
 
 #include "controller/i2c_bus.h"
 #include "controller/virtual_climate.h"
@@ -137,6 +138,33 @@ int main() {
   assert(firstClimate.quality == Quality::Valid && secondClimate.quality == Quality::Valid);
   assert(firstClimate.values.vpdKpa < secondClimate.values.vpdKpa);
   assert(firstClimate.sampledAtMs == left.sampledAtMs);
+  using Choices = std::vector<std::pair<std::string, std::string>>;
+  const auto collect = [](void* context, const char* source, const char* quality) {
+    static_cast<Choices*>(context)->emplace_back(source, quality);
+    return true;
+  };
+  const auto choiceFor = [](const Choices& choices, const std::string& source) -> std::string {
+    for (const auto& choice : choices) {
+      if (choice.first == source) return choice.second;
+    }
+    return {};
+  };
+  Choices choices;
+  assert(founderDevices::visitSourceQuality("climate.temperature_c", nowMs, collect, &choices));
+  assert(choiceFor(choices, firstTemp.source) == "OK" && choiceFor(choices, secondTemp.source) == "OK");
+  assert(choiceFor(choices, "VEML7700@ch0/0x10").empty());
+  choices.clear();
+  const auto staleAt = left.sampledAtMs + founderAutomation::InputMaxAgeMs;
+  assert(founderDevices::visitSourceQuality("climate.temperature_c", staleAt, collect, &choices));
+  assert(choiceFor(choices, firstTemp.source) == "STALE");
+  choices.clear();
+  assert(founderDevices::visitSourceQuality("climate.air_vpd_kpa", staleAt, collect, &choices));
+  assert(choiceFor(choices, firstTemp.source) == "UNAVAILABLE");
+  assert(!founderDevices::visitSourceQuality("climate.air_vpd_kpa", nowMs,
+      [](void*, const char*, const char* quality) {
+        assert(!strcmp(quality, "OK"));
+        return false;
+      }, nullptr));
   assert(text.find("\"air_vpd_kpa\":") != std::string::npos);
   assert(readInstance({secondTemp.source, SIGNAL_CLIMATE_HUMIDITY_PCT}).quality == Quality::Valid);
   const auto unsupported = readInstance({secondTemp.source, SIGNAL_CLIMATE_CO2_PPM});

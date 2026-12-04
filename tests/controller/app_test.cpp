@@ -202,6 +202,24 @@ static const char* signalCatalog = "\"devices\":[]";
 bool appendJson(String& j) {
   return j.concat(signalCatalog);
 }
+bool visitSourceQuality(const char* quantity, uint32_t, SourceQualityVisitor visitor, void* context) {
+  JsonDocument inventory;
+  const std::string snapshot = std::string("{") + signalCatalog + "}";
+  if (deserializeJson(inventory, snapshot)) return false;
+  for (const auto device : inventory["devices"].as<JsonArrayConst>()) {
+    const auto* source = device["source"].as<const char*>();
+    if (!source) continue;
+    const char* quality = nullptr;
+    for (const auto signal : device["signals"].as<JsonArrayConst>()) {
+      if (signal["id"] == quantity) quality = signal["quality"].as<const char*>();
+    }
+    if (!quality && !strcmp(quantity, "climate.air_vpd_kpa") && !device["air_vpd_kpa"].isUnbound()) {
+      quality = device["air_vpd_kpa"].isNull() ? "UNAVAILABLE" : "OK";
+    }
+    if (quality && !visitor(context, source, quality)) return false;
+  }
+  return true;
+}
 }  // namespace founderDevices
 namespace founderNetwork {
 bool connected() {
@@ -2568,6 +2586,21 @@ int main(int argc, char** argv) {
       assert(published["signals"].as<JsonArrayConst>() == http["signals"].as<JsonArrayConst>());
       assert(published["signals"].size() == (slot == 0 ? 8 : 12));
       assert(published["air_vpd_kpa"].isUnbound() && published["temperature_source"].isUnbound());
+    }
+    const char* profile = R"({"format":"grova-application-profile","schema_version":1,
+      "id":"bench-vpd","version":"1.0.0","name":"Bench VPD","description":"Named sensor check",
+      "category":"bench","author":"GROVA","license":"GPL-3.0-only","safety_notes":["Preview only"],
+      "sensor_roles":{"vpd":{"label":"VPD","quantity":"climate.air_vpd_kpa","required":true}},
+      "device_roles":{},"automation":{}})";
+    String bindings;
+    assert(founderProfile::previewBindings(profile, bindings) == 200);
+    JsonDocument candidates;
+    assert(!deserializeJson(candidates, bindings));
+    const auto sources = candidates["sensor_roles"]["vpd"]["candidates"].as<JsonArrayConst>();
+    assert(sources.size() == 8);
+    for (unsigned slot = 0; slot < sources.size(); ++slot) {
+      assert(sources[slot]["source"] == telemetry["items"][slot]["source"]);
+      assert(sources[slot]["quality"] == telemetry["items"][slot]["signals"][0]["quality"]);
     }
     founderWeb::begin();
     assert(testWeb::started);

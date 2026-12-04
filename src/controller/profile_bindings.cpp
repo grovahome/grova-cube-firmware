@@ -5,10 +5,11 @@
 
 #include "firmware_info.h"
 
-#include "controller/app.h"
+#include "controller/devices.h"
 #include "controller/equipment.h"
 #include "controller/json_response.h"
 #include "controller/strict_json.h"
+#include "controller/virtual_sensors.h"
 
 namespace founderProfile {
 namespace {
@@ -172,28 +173,16 @@ bool chargeCandidate(JsonObjectConst candidate, size_t& bytesRemaining) {
   return true;
 }
 
-bool appendCandidates(JsonArray target, JsonArrayConst devices, const char* quantity, bool physical,
-                      size_t& bytesRemaining) {
-  for (const auto device : devices) {
-    if (!device["source"].is<const char*>()) continue;
-    bool matched = false;
-    for (const auto signal : device["signals"].as<JsonArrayConst>()) {
-      if (signal["id"] != quantity) continue;
-      auto row = target.add<JsonObject>();
-      row["source"] = device["source"];
-      row["quality"] = signal["quality"];
-      if (!chargeCandidate(row, bytesRemaining)) return false;
-      matched = true;
-      break;
-    }
-    if (physical && !matched && !strcmp(quantity, "climate.air_vpd_kpa") && !device["air_vpd_kpa"].isUnbound()) {
-      auto row = target.add<JsonObject>();
-      row["source"] = device["source"];
-      row["quality"] = device["air_vpd_kpa"].isNull() ? "UNAVAILABLE" : "OK";
-      if (!chargeCandidate(row, bytesRemaining)) return false;
-    }
-  }
-  return true;
+struct CandidateRows {
+  JsonArray target;
+  size_t& bytesRemaining;
+};
+
+bool appendSourceCandidate(void* context, const char* source, const char* quality) {
+  auto& candidates = *static_cast<CandidateRows*>(context);
+  auto row = candidates.target.add<JsonObject>();
+  if (!row["source"].set(source) || !row["quality"].set(quality)) return false;
+  return chargeCandidate(row, candidates.bytesRemaining);
 }
 int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String& output) {
   if (profile["format"] != "grova-application-profile" ||
@@ -256,13 +245,8 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
   if (const char* error = portableAutomationError(profile)) {
     return failure(output, 400, error);
   }
-  JsonDocument snapshot;
-  if (sensors.size()) {
-    String signals;
-    if (!founderApp::signalsStatus(signals) || deserializeJson(snapshot, signals)) {
-      return failure(output, 503, "Signal catalog unavailable");
-    }
-  }
+  if (sensors.size()) founderVirtualSensors::loop();
+  const uint32_t now = millis();
   result["equipment_revision"] = founderEquipment::localRevision();
   auto sensorResults = result["sensor_roles"].to<JsonObject>();
   auto deviceResults = result["device_roles"].to<JsonObject>();
@@ -276,9 +260,9 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
     row["quantity"] = role["quantity"];
     auto choices = row["candidates"].to<JsonArray>();
     const char* quantity = role["quantity"];
-    if (!appendCandidates(choices, snapshot["devices"].as<JsonArrayConst>(), quantity, true, candidateBytesRemaining) ||
-        !appendCandidates(choices, snapshot["virtual_sensors"]["items"].as<JsonArrayConst>(), quantity, false,
-                          candidateBytesRemaining)) {
+    CandidateRows candidates{choices, candidateBytesRemaining};
+    if (!founderDevices::visitSourceQuality(quantity, now, appendSourceCandidate, &candidates) ||
+        !founderVirtualSensors::visitSourceQuality(quantity, now, appendSourceCandidate, &candidates)) {
       return failure(output, 503, "Profile binding preview unavailable");
     }
     missing |= role["required"].as<bool>() && !choices.size();
@@ -376,16 +360,17 @@ int previewImport(const String& body, String& output) {
       return failure(output, 400, "A required device role is unassigned");
     }
   }
+  candidates.clear();
 
-  JsonDocument snapshot;
-  auto configuration = snapshot.to<JsonObject>();
-  if (!founderEquipment::buildBackupConfiguration(configuration) || snapshot.overflowed()) {
+  JsonDocument result;
+  auto changes = result["changes"].to<JsonArray>();
+  result["equipment_revision"] = request["expected_revision"];
+  auto configuration = result["configuration"].to<JsonObject>();
+  if (!founderEquipment::buildBackupConfiguration(configuration) || result.overflowed()) {
     return failure(output, 503, "Local equipment configuration unavailable");
   }
   configuration["expected_revision"] = request["expected_revision"];
   configuration["start_plans"] = false;
-  JsonDocument result;
-  auto changes = result["changes"].to<JsonArray>();
   const auto sensorRoles = profile["sensor_roles"].as<JsonObjectConst>();
   for (const auto item : profile["automation"].as<JsonObjectConst>()) {
     const auto automation = item.value().as<JsonObjectConst>();
@@ -441,13 +426,11 @@ int previewImport(const String& body, String& output) {
     row["automation"].set(config);
   }
   String message;
-  if (snapshot.overflowed() || result.overflowed()) return failure(output, 503, "Profile preview unavailable");
+  if (result.overflowed()) return failure(output, 503, "Profile preview unavailable");
   if (!changes.size()) return failure(output, 400, "Profile does not configure a bound device");
   if (!founderEquipment::configure(configuration, message, true)) {
     return failure(output, 400, message.length() ? message.c_str() : "Local rule validation failed");
   }
-  result["equipment_revision"] = request["expected_revision"];
-  result["configuration"].set(configuration);
   if (!founderJson::writeBoundedObject(output, result, founderEquipment::BackupMaxBytes)) {
     return failure(output, 503, "Profile preview unavailable");
   }

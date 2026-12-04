@@ -518,6 +518,20 @@ const QuantityInfo& quantityInfo(Quantity quantity) {
   return Quantities[unsigned(quantity)];
 }
 
+bool visitSourceQuality(const char* quantity, uint32_t now, founderDevices::SourceQualityVisitor visitor, void* context) {
+  unsigned id = 0;
+  for (; id < unsigned(Quantity::Count); ++id) {
+    if (!strcmp(quantity, Quantities[id].id)) break;
+  }
+  if (id == unsigned(Quantity::Count)) return true;
+  for (unsigned slot = 0; slot < Capacity; ++slot) {
+    founderDevices::SignalSample sample;
+    if (!settings.definitions[slot].id || !namedSample(slot, static_cast<Quantity>(id), now, sample)) continue;
+    if (!visitor(context, keys[slot], grovaSignal::label(sample.quality))) return false;
+  }
+  return true;
+}
+
 founderAutomation::Reading readSignal(const char* source, Quantity quantity) {
   loop();
   const unsigned slot = findSource(source);
