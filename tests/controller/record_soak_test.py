@@ -657,6 +657,32 @@ class RecordSoakTest(unittest.TestCase):
                         "passed": expected == 0,
                     })
 
+    def test_report_checks_history_capture_peak_and_observed_count(self):
+        timing = {"capture_count": 5, "last_capture_us": 200, "max_capture_us": 300}
+        first = {**PAUSED_STATUS, "uptime_s": 100, "history_capture_timing": timing}
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (limit, second_timing, peak, captured, expected) in enumerate((
+                (400, {**timing, "capture_count": 6, "max_capture_us": 400}, 400, 1, 0),
+                (399, {**timing, "capture_count": 6, "max_capture_us": 400}, 400, 1, 1),
+                (400, timing, 300, 0, 1),
+                (400, {**timing, "capture_count": 2}, 300, 0, 1),
+                (400, {**timing, "capture_count": 6, "last_capture_us": 500}, 300, 0, 1),
+                (400, None, 300, 0, 1),
+            )):
+                with self.subTest(limit=limit, timing=second_timing):
+                    path = Path(directory) / f"capture-{index}.jsonl"
+                    self.record_statuses(path, [first, {
+                        **first, "uptime_s": 130, "history_capture_timing": second_timing,
+                    }])
+                    args = ["record_soak.py", "--report", str(path), "--max-history-capture-us", str(limit)]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), expected)
+                    report = json.loads(stdout.getvalue())
+                    self.assertEqual(report["history_capture_check"], {
+                        "measured_us": peak, "required_max_us": limit,
+                        "captures_observed": captured, "passed": expected == 0,
+                    })
+
     def test_report_keeps_client_read_peaks_separate_from_server_timings(self):
         start = {"firmware": "test-build", "duration_s": 5, "interval_s": 5}
         report = record_soak.summarize_rows(start, [

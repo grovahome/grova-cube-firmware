@@ -1023,6 +1023,12 @@ The soak recorder retains these fields and reports the observed peak and
 count delta. An offline `--report` with `--max-cutoff-lag-us` requires
 an available, unsaturated peak at or below the requested limit.
 
+`history_capture_timing` appears after the first history capture.
+It reports `capture_count`, `last_capture_us` and
+`max_capture_us` since boot. The measurement covers live ring pruning,
+source collection and the available aggregate tiers. The counter
+saturates at the unsigned 32-bit maximum.
+
 `history_http_timing` reports the most recent response and independent
 peaks since boot for each requested history route. Its keys are `live`,
 `daily`, `weekly`, `monthly` and `summary`. A route is omitted until it

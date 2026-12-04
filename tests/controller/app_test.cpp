@@ -190,11 +190,13 @@ const char* muxStateName() { return muxState; }
 }  // namespace founderBus
 namespace founderDevices {
 static bool historyCapacityFixture = false;
+static unsigned historyCaptureCostUs = 0;
 static RootScanStatus scanStatus;
 RootScanStatus rootScanStatus() {
   return scanStatus;
 }
 void forEachSignal(MeasurementVisitor visitor) {
+  simulatedTimerOffsetUs += historyCaptureCostUs;
   if (historyCapacityFixture) {
     for (unsigned n = 0; n < 58; ++n) {
       char source[40];
@@ -1373,6 +1375,31 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (!strcmp(mode, "--history-capture-timing")) {
+    founderHistory::begin();
+    assert(statusJson()["history_capture_timing"].isUnbound());
+    simulatedTimerOffsetUs = int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+    founderDevices::historyCaptureCostUs = 240;
+    founderHistory::loop();
+    auto status = statusJson();
+    assert(status["history_capture_timing"]["capture_count"] == 1);
+    assert(status["history_capture_timing"]["last_capture_us"] == 240);
+    assert(status["history_capture_timing"]["max_capture_us"] == 240);
+    ++nowMs;
+    founderDevices::historyCaptureCostUs = 120;
+    founderHistory::loop();
+    assert(statusJson()["history_capture_timing"]["capture_count"] == 1);
+    nowMs += 30000;
+    founderHistory::loop();
+    status = statusJson();
+    assert(status["history_capture_timing"]["capture_count"] == 2);
+    assert(status["history_capture_timing"]["last_capture_us"] == 120);
+    assert(status["history_capture_timing"]["max_capture_us"] == 240);
+    founderHistory::begin();
+    assert(statusJson()["history_capture_timing"].isUnbound());
+    std::cout << "Founder history timing records captures independently of HTTP and resets on boot\n";
+    return 0;
+  }
   if (optionalStartup) {
     const auto original = testNvs::data;
     const auto baseline = statusJson();

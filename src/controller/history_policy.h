@@ -57,10 +57,9 @@ class Recorder {
       }
     }
   }
+  bool due(uint32_t now) const { return !sampled || uint32_t(now - last) >= IntervalMs; }
   bool start(uint32_t now, uint32_t epoch) {
-    if (sampled && uint32_t(now - last) < IntervalMs) {
-      return false;
-    }
+    if (!due(now)) return false;
     sampled = true;
     last = now;
     current = next;

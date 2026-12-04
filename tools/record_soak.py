@@ -183,6 +183,13 @@ def http_timing(row, count_fields=HTTP_COUNT_FIELDS):
     return None
 
 
+def history_capture_timing(row):
+    timing = uint32_fields(row, ("capture_count", "last_capture_us", "max_capture_us"))
+    if len(timing) == 3 and timing["capture_count"] and timing["last_capture_us"] <= timing["max_capture_us"]:
+        return timing
+    return None
+
+
 def route_timings(value, routes):
     if not isinstance(value, dict):
         return {}
@@ -337,6 +344,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_lookup_pending_samples = 0
     mqtt_connect_pending_samples = Counter()
     loop_timing_samples = 0
+    capture_peak_us = None
+    capture_counts = CountWindow(("capture_count",))
     stage_peaks = {}
     status_peaks = {}
     control_peaks = {}
@@ -461,6 +470,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         if isinstance(stages, dict):
             for stage, duration in uint32_fields(stages, stages).items():
                 stage_peaks[stage] = max(stage_peaks.get(stage, 0), duration)
+        capture = history_capture_timing(row.get("history_capture_timing"))
+        if capture is not None:
+            capture_peak_us = max(capture_peak_us or 0, capture["max_capture_us"])
+            capture_counts.record(capture)
         status_timing = http_timing(row.get("status_http_timing"))
         if status_timing is not None:
             update_timing_peaks(status_peaks, status_timing)
@@ -560,6 +573,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "inventory_sample_counts": {key: observations[summary] for key, summary in INVENTORY_MINIMUMS.items()},
         "loop_peak": loop_peak,
         "loop_timing_samples": loop_timing_samples,
+        "history_capture_peak_us": capture_peak_us,
+        "history_capture_counts": capture_counts.summarize(),
         "max_stage_us": stage_peaks,
         "mqtt_connect_peak_since_boot_ms": mqtt_connect_peak,
         "mqtt_connected_samples": mqtt_connected_samples,
@@ -760,6 +775,8 @@ def main():
                         help="Require observed HTTP counters with zero new 503s on every selected route")
     parser.add_argument("--max-loop-us", type=int, metavar="MICROSECONDS",
                         help="Require the controller's since-boot loop peak to stay within this limit")
+    parser.add_argument("--max-history-capture-us", type=int, metavar="MICROSECONDS",
+                        help="Limit the since-boot history capture peak and require a capture during the recording")
     parser.add_argument("--min-recorded-duration-s", type=int, metavar="SECONDS",
                         help="Require the completed recording to span this duration")
     parser.add_argument("--require-mqtt-connected", action="store_true",
@@ -819,6 +836,9 @@ def main():
     loop_limit = args.max_loop_us
     if loop_limit is not None and (not args.report or not 0 <= loop_limit < UINT32_MAX):
         parser.error("Loop latency requires --report and an unsigned microsecond limit below saturation")
+    capture_limit = args.max_history_capture_us
+    if capture_limit is not None and (not args.report or not 0 <= capture_limit < UINT32_MAX):
+        parser.error("History capture latency requires --report and an unsigned microsecond limit below saturation")
     duration_floor = args.min_recorded_duration_s
     if duration_floor is not None and (not args.report or duration_floor <= 0):
         parser.error("Recorded duration requires --report and a positive minimum in seconds")
@@ -897,6 +917,16 @@ def main():
                 "passed": observed == report["samples"] and measured is not None and measured <= loop_limit,
             }
             required_checks.append(report["loop_peak_check"]["passed"])
+        if capture_limit is not None:
+            counts = report["history_capture_counts"] or {}
+            measured = report["history_capture_peak_us"]
+            captured = (counts.get("delta") or {}).get("capture_count", 0)
+            report["history_capture_check"] = {
+                "measured_us": measured, "required_max_us": capture_limit, "captures_observed": captured,
+                "passed": counts.get("samples") == report["samples"] and captured > 0 and
+                measured is not None and measured <= capture_limit,
+            }
+            required_checks.append(report["history_capture_check"]["passed"])
         if duration_floor is not None:
             recorded = report["recorded_duration_s"]
             report["recorded_duration_check"] = {
@@ -1099,6 +1129,7 @@ def main():
                        minimum_free_psram=status.get("minimum_free_psram"),
                        largest_free_psram_block=status.get("largest_free_psram_block"),
                        loop_timing=status.get("loop_timing"),
+                       history_capture_timing=history_capture_timing(status.get("history_capture_timing")),
                        timed_digital_cutoff=cutoff_timing(status.get("timed_digital_cutoff")),
                        mqtt_last_connect_ms=mqtt_status.get("last_connect_ms"),
                        mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),

@@ -1,6 +1,7 @@
 #include "controller/history.h"
 
 #include <ArduinoJson.h>
+#include <esp_timer.h>
 #include <new>
 #ifdef ARDUINO_ARCH_ESP32
 #include <esp_heap_caps.h>
@@ -23,6 +24,7 @@
 #include "modules/time_sync.h"
 namespace founderHistory {
 static Recorder history;
+static uint32_t captureCount = 0, lastCaptureUs = 0, maxCaptureUs = 0;
 static DailyRecorder* daily = nullptr;
 static WeeklyRecorder* weekly = nullptr;
 static MonthlyRecorder* monthly = nullptr;
@@ -123,6 +125,7 @@ static void initTier(Tier*& tier) {
 
 void begin() {
   history.begin();
+  captureCount = lastCaptureUs = maxCaptureUs = 0;
   initTier(daily);
   initTier(weekly);
   initTier(monthly);
@@ -131,9 +134,10 @@ static void collect(const char* source, SignalId signal, float value, bool valid
   history.put(source, unsigned(signal), valid ? value : NAN);
 }
 void loop() {
-  if (!history.start(millis(), isTimeSynced() ? getEpochSeconds() : 0)) {
-    return;
-  }
+  const auto now = uint32_t(millis());
+  if (!history.due(now)) return;
+  const auto started = esp_timer_get_time();
+  history.start(now, isTimeSynced() ? getEpochSeconds() : 0);
   for (unsigned n = 0; n < 5; ++n) {
     history.put(founderEquipment::channels()[n].id, SIGNAL_COUNT + n,
                 founderOutputs::ready() ? founderOutputs::applied(n) : NAN);
@@ -153,6 +157,16 @@ void loop() {
   if (daily) daily->capture(history);
   if (weekly) weekly->capture(history);
   if (monthly) monthly->capture(history);
+  lastCaptureUs = uint32_t(esp_timer_get_time() - started);
+  maxCaptureUs = std::max(maxCaptureUs, lastCaptureUs);
+  if (captureCount != UINT32_MAX) ++captureCount;
+}
+void appendCaptureTiming(JsonDocument& status) {
+  if (!captureCount) return;
+  auto timing = status["history_capture_timing"].to<JsonObject>();
+  timing["capture_count"] = captureCount;
+  timing["last_capture_us"] = lastCaptureUs;
+  timing["max_capture_us"] = maxCaptureUs;
 }
 static const char* metricName(unsigned metric) {
   if (metric >= FirstVirtualMetric) {

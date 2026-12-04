@@ -6,6 +6,7 @@ namespace founderHistory {
 constexpr char HistoryMemoryError[] = R"({"error":"HISTORY_MEMORY"})";
 void begin();
 void loop();
+void appendCaptureTiming(JsonDocument& status);
 int liveJson(String& output);
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
                             bool analog, unsigned minutes, const founderAutomation::Condition& condition);

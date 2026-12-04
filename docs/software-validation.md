@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder history capture timing
+
+Founder `.197` measures the live capture and all available aggregate
+updates separately from the history HTTP requests. The host fixture
+checks two captures with different durations across the 32-bit
+microsecond boundary. It also checks that intervening loops leave the
+counters alone and that initialization resets them.
+
+The recorder copies typed capture timing into the log. The optional
+`--max-history-capture-us` report check applies the requested since-boot
+peak cap and requires a capture during the recording. The simulated
+cases cover equality, an excessive peak, a stalled or regressing count
+and missing or malformed timing. The actual capture peak on a populated
+controller remains open.
+The Founder build and image check, controller host runner, ten browser
+suites and 113 Python tests passed.
+
 ## Founder aggregate retention acceptance
 
 All three aggregate recorders were tested across an uptime wrap and
