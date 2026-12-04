@@ -108,6 +108,23 @@ sensors. See the [recorder checks](software-validation.md#founder-populated-benc
 For a 24-hour soak, apply `--min-recorded-duration-s 86400` to the offline
 report in addition to the selected memory, cadence and response checks.
 
+### Bench availability on 4 December 2026
+
+Board 1 (`.115`) reported Founder `.182`, Pause, zero configured
+equipment slots, no automatic rules and both PWM ports disabled.
+A pinned read-only recorder preflight passed three status samples with
+zero output duty and three valid sensors. The populated memory check
+requires a representative equipment and rule configuration, verified
+supply and physical load isolation.
+
+Board 1 had no test broker configured. The report with TCP dial,
+handshake, worker stack and connected-session checks rejected the
+preflight because those measurements were absent. For a live test, use
+the known test broker on Board 1, capture the connection and select
+limits appropriate for that fixture. Start within the qualified boot
+session before the connection attempts if the scenario needs to include
+their effect on the since-boot peaks. [Report options](../tests/README.md#hardware-free-checks)
+
 For comparison with the full software capacity fixture, use
 `--min-configured-equipment 7 --min-automatic-rules 42` on the qualified
 bench and set the sensor minimum to the verified fitted assembly.
@@ -239,22 +256,31 @@ duties zero. The first status and history reads passed. The earlier
 board 1 reference was stopped after 290.12 seconds and 30 status
 samples with zero status errors.
 
-The board 2 log is
-`.cache/soak/board2-founder-156-20261203T092511Z.jsonl`. It records
-status every 30 seconds and rotates five history and four snapshot
-routes. The earliest planned completion is 10:25:12 CET on
-4 December 2026. Leave the board's running image and equipment
-configuration in place while recording. Use the log's terminal
-record and the offline report to determine the achieved duration.
+The first log, `.cache/soak/board2-founder-156-20261203T092511Z.jsonl`,
+contains 31,590.11 seconds, 1,054 status samples and 1,054 successful
+workload reads across nine routes. Every sample matched the pinned
+identity and both sensor sources. The record contains zero unhealthy
+samples, uptime discontinuities, read errors or new HTTP 503 responses.
+The largest status and route gaps were 30.02 and 270.30 seconds,
+respectively. All configured memory floors passed. The internal heap
+low-water mark was 174,148 bytes and the smallest sampled free block
+was 172,020 bytes. The PSRAM low-water mark was 6,882,595 bytes and
+the smallest sampled free block was 6,946,804 bytes. The loop stack
+low-water mark was 3,360 bytes.
 
-The latest interim check recorded 21,090.17 seconds and 704 status
-samples. Every sample matched the pinned identity and both sensor
-sources. The record contained no unhealthy status, uptime
-discontinuities, status or workload errors, or new HTTP 503
-responses. The measured status gap peaked at 30.02 seconds, and the
-largest workload route gap was 270.14 seconds. The memory floor
-checks passed for this sensor-only configuration. The 24-hour
-duration remains open.
+The last read was at 19:11:42 CET on 3 December. Windows logged a
+shutdown request at 19:12:04 CET (System event 1074), then logged OS
+shutdown (event 13). The file has no terminal record and failed the
+86,400-second duration check. Board 2 answered on 4 December with the
+same boot ID and advancing uptime.
+
+A fresh read-only recording started at 06:45:54 CET on 4 December in
+`.cache/soak/board2-founder-156-20261204T054554Z.jsonl`.
+It uses the same identity pins, 30-second status cadence and nine-route
+rotation. Its earliest completion is 06:45:54 CET on 5 December.
+Keep the recorder host running through the terminal record and collect
+the completed offline report. Leave Board 2 on `.156` with its current
+equipment configuration and exclude it from OTA during the soak.
 
 The initial status reported 193,032 bytes of minimum internal heap,
 a 180,212-byte free internal heap block, 6,961,895 bytes of minimum
@@ -271,7 +297,7 @@ The populated equipment run still needs its own limits and physical
 qualification.
 
 ```powershell
-python tools/record_soak.py --report .cache/soak/board2-founder-156-20261203T092511Z.jsonl `
+python tools/record_soak.py --report .cache/soak/board2-founder-156-20261204T054554Z.jsonl `
   --cube-id grova-core-7C4FADB7F400 --expect-slot ota_0 --expect-equipment-revision 0 `
   --expect-boot-session 9eee1c5b831ae75f `
   --expect-elf-sha256 5a138e221e9e9b2586de6fad9f703c4f189c4f121288845044057499ab7244ed `

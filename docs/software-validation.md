@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder broker bench report limits
+
+The offline reporter checks separate TCP dial and protocol handshake
+peaks since boot and the lowest sampled connection worker stack margin.
+It can also require a sample with an active MQTT session. Simulated
+coverage includes boundary values, a zero-duration handshake, missing and
+malformed metrics, a saturated duration and an unobserved session.
+An empty history or snapshot response now fails the workload at capture
+time and in reports of earlier recordings, even if a previous request to
+the same route succeeded.
+
+All 105 Python controller tests and portable profile validation passed.
+A read-only Board 1 preflight on `.182` completed three healthy status
+samples, with three valid sensors and the expected boot ID. The MQTT
+qualification report correctly failed all four checks because no broker
+was configured or observed. [Hardware record](board-bringup.md#bench-availability-on-4-december-2026)
+
 ## Founder zero baseline for untouched HTTP routes
 
 Founder `.182` explicitly declares that routes with no recorded responses

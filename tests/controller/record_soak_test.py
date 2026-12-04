@@ -616,15 +616,26 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(rows[-1]["reason"], reason)
                     self.assertEqual(record_soak.summarize(path)["history_workload"]["errors"], 1)
 
-    def test_read_probe_bounds_body_and_rejects_short_read(self):
+    def test_read_probe_bounds_body_and_rejects_short_or_empty_read(self):
         for body, headers, error in ((b"1234", {}, "body_limit"),
-                                     (b"12", {"Content-Length": "3"}, "body_length")):
+                                     (b"12", {"Content-Length": "3"}, "body_length"),
+                                     (b"", {}, "empty_body")):
             with self.subTest(error=error), patch.object(record_soak, "WORKLOAD_MAX_BODY", 3):
                 response = io.BytesIO(body)
                 response.status = 200
                 response.headers = headers
                 self.assertEqual(record_soak.probe_workload(lambda *args, **kwargs: response, "unused"),
                                  {"status": 200, "error": error})
+
+    def test_report_counts_legacy_empty_read_after_success_as_workload_failure(self):
+        start = {"firmware": "test-build", "duration_s": 10, "interval_s": 5, "history_routes": ["live"]}
+        request = {"type": "history_request", "route": "live", "status": 200, "bytes": 2, "elapsed_s": 1}
+        report = record_soak.summarize_rows(start, [
+            request, {**request, "bytes": 0, "elapsed_s": 6}, {"type": "finished", "elapsed_s": 10},
+        ])
+        self.assertEqual(report["history_workload"]["routes_without_success"], [])
+        self.assertEqual(report["history_workload"]["errors"], 1)
+        self.assertFalse(report["workload_checks_passed"])
 
     def test_status_body_limits_and_short_read_abort_before_the_first_sample(self):
         cases = (
@@ -990,6 +1001,35 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["mqtt_connect_peak_since_boot_ms"], 200)
         self.assertEqual(summary["minimum_free_mqtt_connect_stack_bytes"], 1300)
         self.assertEqual(summary["mqtt_tcp_connect_counts"]["delta"], {"tcp_connect_failures": 2})
+
+    def test_report_qualifies_observed_mqtt_worker_metrics(self):
+        measured = {"connected": True, "max_tcp_connect_ms": 150, "max_connect_ms": 0,
+                    "minimum_free_mqtt_connect_stack": 1300}
+        options = ("--max-mqtt-tcp-connect-ms", "150", "--max-mqtt-handshake-ms", "10",
+                   "--min-mqtt-connect-stack-bytes", "1300", "--require-mqtt-connected")
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (change, failed_checks) in enumerate((
+                ({}, set()),
+                ({"connected": "true"}, {"connected"}),
+                ({"max_tcp_connect_ms": 151, "minimum_free_mqtt_connect_stack": 1299},
+                 {"mqtt_tcp_connect_peak_since_boot_ms", "minimum_free_mqtt_connect_stack_bytes"}),
+                ({"max_connect_ms": record_soak.UINT32_MAX}, {"mqtt_connect_peak_since_boot_ms"}),
+                ({"max_tcp_connect_ms": True, "max_connect_ms": None, "minimum_free_mqtt_connect_stack": -1},
+                 {"mqtt_tcp_connect_peak_since_boot_ms", "mqtt_connect_peak_since_boot_ms",
+                  "minimum_free_mqtt_connect_stack_bytes"}),
+            )):
+                with self.subTest(change=change):
+                    path = Path(directory) / f"mqtt-qualification-{index}.jsonl"
+                    statuses = [{**PAUSED_STATUS, "uptime_s": 100},
+                                {**PAUSED_STATUS, "uptime_s": 101, "mqtt": {**measured, **change}}]
+                    result, _, rows = self.record_statuses(path, statuses)
+                    self.assertEqual(result, 0)
+                    self.assertFalse(rows[1]["mqtt_connected"])
+                    args = ["record_soak.py", "--report", str(path), *options]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(bool(failed_checks)))
+                    checks = json.loads(stdout.getvalue())["mqtt_checks"]
+                    self.assertEqual({field for field, check in checks.items() if not check["passed"]}, failed_checks)
 
     def test_records_mqtt_telemetry_timing_and_failure_deltas(self):
         skipped = {"last_build_us": 40, "max_build_us": 40, "last_bytes": 35000, "max_bytes": 35000}

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Qualify MQTT TCP and handshake timing, worker stack margin and observed broker sessions in offline bench reports.
+- Count empty history and snapshot responses as failed workload reads during recording and offline reporting.
 - Let bench reports verify the first workload read on a Founder route that has served no requests since boot.
 - Offer a confirmed browser-time action in Founder System when the controller is paused and has no valid NTP time.
 - Let a paused Founder controller accept manual UTC time on its local API when valid NTP time is unavailable.

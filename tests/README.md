@@ -55,6 +55,14 @@ The board ID, ELF, slot and equipment revision pins also work with
 `--report` and require matching evidence in every sample.
 Use `--expect-boot-session` in either mode to require the boot ID
 from the qualified run.
+For a broker bench report, `--max-mqtt-tcp-connect-ms` and
+`--max-mqtt-handshake-ms` cap the reported since-boot peaks.
+`--min-mqtt-connect-stack-bytes` requires an observed connection worker
+stack low-water mark. `--require-mqtt-connected` requires at least one
+status sample with an active MQTT session. Select fixture-specific limits
+and pin the controller and boot session for comparison. A configured limit
+requires a valid measurement, and a connected sample alone establishes
+only that a session was active at that sample.
 Run `python tests/controller/package_firmware_test.py` for the offline
 Founder first-flash package checks. After the Founder application build,
 CI also assembles and verifies a real first-flash package under

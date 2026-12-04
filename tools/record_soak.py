@@ -45,6 +45,14 @@ MQTT_LOOKUP_FIELDS = ("last_broker_lookup_ms", "max_broker_lookup_ms", "broker_l
 MQTT_TCP_FIELDS = ("last_tcp_connect_ms", "max_tcp_connect_ms", "tcp_connect_failures",
                    "minimum_free_mqtt_connect_stack")
 MQTT_TCP_FLAGS = ("tcp_connect_pending", "broker_handshake_pending")
+MQTT_WORKER_LIMITS = (
+    ("--max-mqtt-tcp-connect-ms", "mqtt_tcp_connect_peak_since_boot_ms", "MILLISECONDS",
+     "Cap the observed MQTT TCP dial peak"),
+    ("--max-mqtt-handshake-ms", "mqtt_connect_peak_since_boot_ms", "MILLISECONDS",
+     "Cap the observed MQTT broker handshake peak"),
+    ("--min-mqtt-connect-stack-bytes", "minimum_free_mqtt_connect_stack_bytes", "BYTES",
+     "Require a minimum free MQTT connection worker stack margin"),
+)
 MQTT_SERVICE_COUNT_FIELDS = ("receive_budget_disconnects",)
 MQTT_RECEIVE_FRAME_COUNT_FIELDS = ("receive_frame_disconnects",)
 MQTT_TRANSPORT_COUNT_FIELDS = ("transport_write_failures",)
@@ -139,6 +147,8 @@ def probe_workload(get, url):
             if status != 200:
                 return {"status": status, "error": "http_status"}
             size = sum(len(chunk) for chunk in bounded_chunks(response, WORKLOAD_MAX_BODY, started))
+            if size == 0:
+                return {"status": status, "error": "empty_body"}
             return {"status": status, "bytes": size}
     except HTTPError as error:
         error.close()
@@ -304,6 +314,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
     mqtt_lookup_peak = None
     mqtt_tcp_peak = mqtt_connect_stack_min = None
+    mqtt_connected_samples = 0
     mqtt_lookup_pending_samples = 0
     mqtt_connect_pending_samples = Counter()
     loop_timing_samples = 0
@@ -330,14 +341,15 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         read_ms = row.get("read_ms")
         has_read_time = type(read_ms) is int and read_ms >= 0
         if kind in workload_routes:
-            workload_errors[kind] += "error" in row
             route = row.get("route")
+            size = row.get("bytes")
+            successful = "error" not in row and row.get("status") == 200 and type(size) is int and size > 0
+            workload_errors[kind] += not successful
             if route in workload_routes[kind]:
                 if has_read_time:
                     peaks = workload_read_peaks[kind]
                     peaks[route] = max(peaks.get(route, 0), read_ms)
-                size = row.get("bytes")
-                if "error" not in row and row.get("status") == 200 and type(size) is int and size > 0:
+                if successful:
                     peaks = workload_size_peaks[kind]
                     peaks[route] = max(peaks.get(route, 0), size)
                     gaps = workload_gaps[kind]
@@ -375,8 +387,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 if key in ("free_heap", "free_psram"):
                     first_levels.setdefault(key, value)
                     last_levels[key] = value
-        mqtt_connect = row.get("mqtt_max_connect_ms")
-        if type(mqtt_connect) is int and mqtt_connect >= 0:
+        mqtt_connected_samples += row.get("mqtt_connected") is True
+        mqtt_connect = uint32_fields(row, ("mqtt_max_connect_ms",)).get("mqtt_max_connect_ms")
+        if mqtt_connect is not None:
             mqtt_connect_peak = mqtt_connect if mqtt_connect_peak is None else max(mqtt_connect_peak, mqtt_connect)
         mqtt_lookup = row.get("mqtt_broker_lookup")
         lookup_values = uint32_fields(mqtt_lookup, MQTT_LOOKUP_FIELDS)
@@ -518,6 +531,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "loop_timing_samples": loop_timing_samples,
         "max_stage_us": stage_peaks,
         "mqtt_connect_peak_since_boot_ms": mqtt_connect_peak,
+        "mqtt_connected_samples": mqtt_connected_samples,
         "mqtt_broker_lookup_peak_since_boot_ms": mqtt_lookup_peak,
         "mqtt_broker_lookup_pending_samples": mqtt_lookup_pending_samples,
         "mqtt_broker_lookup_counts": mqtt_lookup_counts.summarize(),
@@ -713,6 +727,11 @@ def main():
                         help="Require the controller's since-boot loop peak to stay within this limit")
     parser.add_argument("--min-recorded-duration-s", type=int, metavar="SECONDS",
                         help="Require the completed recording to span this duration")
+    parser.add_argument("--require-mqtt-connected", action="store_true",
+                        help="Require at least one status with an active MQTT session in an offline report")
+    for option, field, units, help_text in MQTT_WORKER_LIMITS:
+        parser.add_argument(option, dest=field, type=int, metavar=units,
+                            help=f"{help_text} in an offline report")
     for name in MEMORY_FLOORS:
         parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
                             help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
@@ -764,6 +783,16 @@ def main():
     duration_floor = args.min_recorded_duration_s
     if duration_floor is not None and (not args.report or duration_floor <= 0):
         parser.error("Recorded duration requires --report and a positive minimum in seconds")
+    mqtt_limits = []
+    for option, field, _, _ in MQTT_WORKER_LIMITS:
+        limit = getattr(args, field)
+        if limit is None:
+            continue
+        if not args.report or not 0 <= limit < UINT32_MAX:
+            parser.error(f"{option} requires --report and an unsigned limit below saturation")
+        mqtt_limits.append((field, limit, option.startswith("--min-")))
+    if args.require_mqtt_connected and not args.report:
+        parser.error("--require-mqtt-connected requires --report")
     if args.report:
         if args.origin or args.version or args.output or args.history_series:
             parser.error("--report does not take recording options")
@@ -832,6 +861,22 @@ def main():
                 "passed": report["complete"] and recorded >= duration_floor,
             }
             required_checks.append(report["recorded_duration_check"]["passed"])
+        mqtt_checks = {}
+        for field, limit, minimum in mqtt_limits:
+            measured = report[field]
+            within_limit = measured is not None and measured < UINT32_MAX
+            if within_limit:
+                within_limit = measured >= limit if minimum else measured <= limit
+            mqtt_checks[field] = {
+                "measured": measured, "required_min" if minimum else "required_max": limit,
+                "passed": within_limit,
+            }
+        if args.require_mqtt_connected:
+            observed = report["mqtt_connected_samples"]
+            mqtt_checks["connected"] = {"samples_connected": observed, "passed": observed > 0}
+        if mqtt_checks:
+            report["mqtt_checks"] = mqtt_checks
+            required_checks.extend(check["passed"] for check in mqtt_checks.values())
         print(json.dumps(report, indent=2))
         return int(bool(required_checks) and
                    not (all(required_checks) and report["status_checks_passed"] and report["workload_checks_passed"]))
@@ -1014,6 +1059,7 @@ def main():
                        timed_digital_cutoff=cutoff_timing(status.get("timed_digital_cutoff")),
                        mqtt_last_connect_ms=mqtt_status.get("last_connect_ms"),
                        mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),
+                       mqtt_connected=mqtt_status.get("connected") is True,
                        mqtt_broker_lookup=broker_lookup or None,
                        mqtt_tcp_connect=tcp_connect or None,
                        mqtt_last_service_us=mqtt_status.get("last_service_us"),
