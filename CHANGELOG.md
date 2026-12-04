@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show daily, weekly and monthly measurement averages in the Founder chart and let users collapse its evaluation and target range controls.
 - Let paused Founder users explicitly save confirmed browser time to the hardware clock for offline startup.
 - Load Founder equipment records at their exact stored length using strict JSON validation.
 - Check bench status gaps against recorder wall-clock timestamps as well as elapsed time.

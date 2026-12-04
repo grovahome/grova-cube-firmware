@@ -1,5 +1,26 @@
 # Software validation
 
+## Founder aggregate ranges in the measurement chart
+
+Founder `.190` adds diagram ranges of up to 24 hours, seven days and
+30 days using the existing mean buckets. A second series of the same
+quantity aligns on bucket uptime. Invalid buckets remain gaps, and a
+late reply for a previously selected range cannot replace the chart.
+The live evaluation and target controls between Events and Outliers
+are now collapsible under **Auswertung und Zielbereich**.
+
+The browser tests switch between all four data sources, compare two
+sensors with gaps, change the range during a pending request and handle
+an unavailable monthly tier. The read-only Board 1 endpoints confirmed
+the five-minute, half-hour and hourly bucket contracts. A mobile-width
+browser running the new page read and plotted genuine Board 1 values
+in all three aggregate ranges and collapsed the analysis controls.
+
+The controller host suite, all ten browser suites, 111 Python tests,
+JavaScript syntax, portable profile validation and the Founder build
+passed. The verified application image contains ELF SHA-256
+`60ed9d692d3beeeb66006228e452b4bbac97adc0fed28bd5b426b8dd460bcd3f`.
+
 ## Founder explicit manual hardware time
 
 Founder `.189` can store confirmed browser time in the enabled RV-3032

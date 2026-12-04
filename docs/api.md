@@ -614,6 +614,12 @@ even when the rolling history retains only part of the month.
 `GET /api/v1/history/monthly` uses the same catalog and per-series contract,
 with up to 720 hourly buckets.
 
+From `.190`, the dashboard's diagram range selects the live series or
+the daily, weekly and monthly mean buckets. A comparison uses the same
+tier and matches the primary timeline by bucket uptime. Missing values
+remain gaps. The chart preserves the rolling limit of 30 days and
+shows only data retained since boot.
+
 `GET /api/v1/history/daily` and `GET /api/v1/history/weekly` list the
 series retained in the respective tiers. Each entry contains `source`,
 `signal`, `unit` and `kind`. An unallocated tier reports `available:false`.

@@ -7,7 +7,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  const namedSource='virtual/000000000000/1';
  let calendarReady=true,calendarSamples=1700,previousSamples=1500;
- let calendarWeekReady=true,calendarWeekSamples=11000;
+ let calendarWeekReady=true,calendarWeekSamples=11000,monthlyAvailable=true;
  let calendarMonthReady=true,calendarMonthSamples=60000;
  d.virtual_sensors={settings_ok:true,capacity:8,revision:1,items:[{
   id:1,source:namedSource,name:'Nordfenster',temperature_source:'SHT4x@ch0/0x44',
@@ -27,8 +27,10 @@ const {chromium}=require(args['--playwright']||'playwright');
    if(['/api/v1/history/daily','/api/v1/history/weekly','/api/v1/history/monthly'].includes(url.pathname)){
     const weekly=url.pathname.endsWith('/weekly');
     const monthly=url.pathname.endsWith('/monthly');
-    const sensor={source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',kind:'sensor'};
-    if(!url.search)return route.fulfill({json:{available:true,series:[sensor]}});
+    const sensor={source:url.searchParams.get('source')||'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',kind:'sensor'};
+    if(!url.search)return route.fulfill({json:{available:!monthly||monthlyAvailable,
+     series:[sensor,{...sensor,source:'SHT4x@ch1/0x44'}]}});
+    const mean=sensor.source==='SHT4x@ch0/0x44'?22:30;
     const summary=monthly
       ?{window_hours:168,complete_window:true,valid:108,captures:120,samples_required:10080}
       :weekly
@@ -49,7 +51,7 @@ const {chromium}=require(args['--playwright']||'playwright');
       {start_epoch_s:1790805600,end_epoch_s:1793487600,samples_valid:calendarMonthSamples,samples_expected:89400,
        buckets_retained:700,buckets_expected:745,buckets_used:670,minimum:calendarMonthSamples>=44700?18:null,
        maximum:calendarMonthSamples>=44700?29:null,mean:calendarMonthSamples>=44700?23:null}:null}:{}),buckets:[
-     {uptime_ms:0,epoch_s:null,captures:monthly?120:weekly?60:10,valid:monthly?108:weekly?54:9,minimum:21,maximum:23,mean:22},
+     {uptime_ms:0,epoch_s:null,captures:monthly?120:weekly?60:10,valid:monthly?108:weekly?54:9,minimum:mean-1,maximum:mean+1,mean},
      {uptime_ms:monthly?3600000:weekly?1800000:300000,epoch_s:null,captures:2,valid:0,minimum:null,maximum:null,mean:null}
     ]}});
    }
@@ -99,6 +101,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>!!historyData&&!historyBusy);assert.equal(historyRequests,1);assert.equal(await page.locator('#trendHistory').evaluate(node=>node.open),true);
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('fehlen noch Messpunkte'));
   assert.match(await page.locator('#trendWindowSummary').innerText(),/Trend nicht verfügbar/);
+  await page.locator('#trendAnalysis summary').click();
+  assert(await page.getByLabel('Auswertungszeitraum').isHidden());
+  await page.locator('#trendAnalysis summary').click();
+  assert(await page.getByLabel('Auswertungszeitraum').isVisible());
   windowReady=true;
   await page.getByLabel('Auswertungszeitraum').selectOption('5');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel 25 °C'));
@@ -391,6 +397,46 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(download.suggestedFilename(),'grova-verlauf-monthly.csv');
   const csv=fs.readFileSync(await download.path(),'utf8');
   assert.equal(csv,'uptime_ms,epoch_s,captures,valid,minimum,maximum,mean\r\n0,,120,108,21,23,22\r\n3600000,,2,0,,,\r\n');
+  await page.locator('#trendRange').selectOption('weekly');
+  await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 30 Minuten');
+  await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.temperature_c');
+  await page.waitForFunction(()=>trendWindowData().series[0]?.values[0]===22);
+  assert.match(await page.locator('#trendSummary').innerText(),/Min 22 °C.*der Mittelwerte/);
+  assert(await page.locator('#trendAnalysis').isHidden());
+  await page.locator('#trendCompare').selectOption('SHT4x@ch1/0x44|climate.temperature_c');
+  await page.waitForFunction(()=>trendWindowData().series.length===2);
+  assert.deepEqual(await page.evaluate(()=>trendWindowData().series.map(series=>series.values)),[[22,null],[30,null]]);
+  await page.locator('#trendRange').selectOption('monthly');
+  await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 1 Stunde');
+  assert.equal(await page.locator('#trendCompare').inputValue(),'SHT4x@ch1/0x44|climate.temperature_c');
+  assert.equal(await page.evaluate(()=>trendWindowData().samples[1].uptime_ms),3600000);
+  await page.locator('#trendRange').selectOption('daily');
+  await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 5 Minuten');
+  let weeklyStarted,releaseWeekly;
+  const startedWeekly=new Promise(resolve=>weeklyStarted=resolve);
+  const holdWeekly=new Promise(resolve=>releaseWeekly=resolve);
+  const deferredPattern='**/api/v1/history/weekly?*';
+  await page.route(deferredPattern,async route=>{
+   weeklyStarted();
+   await holdWeekly;
+   return route.fallback();
+  });
+  await page.locator('#trendRange').selectOption('weekly');
+  await startedWeekly;
+  await page.locator('#trendRange').selectOption('monthly');
+  await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 1 Stunde');
+  const finishedWeekly=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/history/weekly');
+  releaseWeekly();
+  await finishedWeekly;
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
+  assert.equal(await page.evaluate(()=>trendWindowData().samples[1].uptime_ms),3600000);
+  await page.unroute(deferredPattern);
+  monthlyAvailable=false;
+  await page.locator('#trendRange').selectOption('monthly');
+  await page.waitForFunction(()=>el('trendStatus').textContent==='Zeitraum nicht verfügbar.');
+  assert.equal(await page.evaluate(()=>trendWindowData().series.length),0);
+  await page.locator('#trendRange').selectOption('60');
+  assert(await page.locator('#trendAnalysis').isVisible());
   await page.evaluate(()=>showOffline());assert((await page.locator('#trendStatus').innerText()).includes('zuletzt geladen'));assert.equal(packets.length,0);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('History UI passed: overview read-only load, concrete sources, unit/range, null gaps, selected-source retention, stale failure, reboot reset, limits and mobile');
