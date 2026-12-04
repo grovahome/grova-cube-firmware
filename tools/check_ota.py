@@ -14,7 +14,8 @@ from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BOD
 
 
 EQUIPMENT_PATH = "/api/v1/configuration"
-EQUIPMENT_BACKUP_MAX_BYTES = 16 * 1024
+VIRTUAL_SENSORS_PATH = "/api/v1/virtual-sensors/configuration"
+BACKUP_MAX_BYTES = 16 * 1024
 FOUNDER_PROFILE = "grova_founder_s3"
 
 
@@ -27,7 +28,8 @@ def request_json(origin, path, max_bytes=STATUS_MAX_BODY):
 
     connection_type = HTTPSConnection if url.scheme == "https" else HTTPConnection
     connection = connection_type(url.hostname, url.port, timeout=5)
-    source = "Status" if path == STATUS_PATH else "Equipment export"
+    source = {STATUS_PATH: "Status", EQUIPMENT_PATH: "Equipment export",
+              VIRTUAL_SENSORS_PATH: "Virtual sensor export"}[path]
     started = time.monotonic()
     try:
         connection.request("GET", path)
@@ -63,13 +65,27 @@ def equipment_digest(backup, revision, firmware_version):
     reported_revision = configuration.get("revision")
     if type(reported_revision) is not int or reported_revision != revision:
         raise ValueError("Equipment export revision does not match status")
-    canonical = json.dumps(configuration, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return json_digest(configuration)
+
+
+def json_digest(document):
+    canonical = json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def virtual_sensor_digest(backup, board_id):
+    if (not isinstance(backup, dict) or backup.get("format") != "grova-virtual-climate" or
+            type(backup.get("version")) is not int or not 1 <= backup["version"] <= 6 or
+            backup.get("controller") != board_id.removeprefix("grova-core-") or
+            type(backup.get("next_id")) is not int or not 0 < backup["next_id"] < 2**32 or
+            not isinstance(backup.get("items"), list)):
+        raise ValueError("Expected the virtual sensor export for this Founder controller")
+    return json_digest(backup)
 
 
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
                  expected_boot_session=None, previous_boot_session=None, require_accepted=False,
-                 require_healthy=False):
+                 require_healthy=False, require_virtual_settings=False):
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if status.get("cube_id") != board_id:
@@ -122,6 +138,13 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         report["boot_session_id"] = boot_session
     if require_healthy:
         report.update(healthy=True, settings_ok=True)
+    if require_virtual_settings:
+        virtual = status.get("virtual_sensors")
+        virtual_revision = virtual.get("revision") if isinstance(virtual, dict) else None
+        if (type(virtual_revision) is not int or not 0 <= virtual_revision < 2**32 or
+                virtual.get("settings_ok") is not True):
+            raise ValueError("Valid virtual sensor settings and revision are required")
+        report["virtual_sensors_revision"] = virtual_revision
     ota = status.get("firmware_ota")
     slot = ota.get("running_slot") if isinstance(ota, dict) else None
     if slot in OTA_SLOTS:
@@ -159,6 +182,9 @@ def main():
     equipment = parser.add_mutually_exclusive_group()
     equipment.add_argument("--equipment", action="store_true", help="Read and hash the equipment export")
     equipment.add_argument("--expect-equipment-sha256", help="Compare the equipment export to a prior check")
+    virtual = parser.add_mutually_exclusive_group()
+    virtual.add_argument("--virtual-sensors", action="store_true", help="Read and hash the named virtual sensor export")
+    virtual.add_argument("--expect-virtual-sensors-sha256", help="Compare the virtual sensor export to a prior check")
     args = parser.parse_args()
     if not args.board_id.strip():
         parser.error("--board-id must be nonempty")
@@ -178,6 +204,12 @@ def main():
         if not SHA256_HEX.fullmatch(expected_equipment):
             parser.error("--expect-equipment-sha256 must be 64 hexadecimal digits")
         expected_equipment = expected_equipment.lower()
+    expected_virtual = args.expect_virtual_sensors_sha256
+    if expected_virtual is not None:
+        if not SHA256_HEX.fullmatch(expected_virtual):
+            parser.error("--expect-virtual-sensors-sha256 must be 64 hexadecimal digits")
+        expected_virtual = expected_virtual.lower()
+    read_virtual = args.virtual_sensors or expected_virtual is not None
     try:
         application = verify_ota_image(args.application) if args.application else None
         if application:
@@ -186,17 +218,26 @@ def main():
             return check_status(get_status(args.origin), args.board_id, args.revision, expected_elf,
                                 expected_slot=args.expect_slot, expected_boot_session=args.expect_boot_session,
                                 previous_boot_session=args.previous_boot_session,
-                                require_accepted=args.require_accepted, require_healthy=args.require_healthy)
+                                require_accepted=args.require_accepted, require_healthy=args.require_healthy,
+                                require_virtual_settings=read_virtual)
 
         report = checkpoint()
+        digests = {}
         if args.equipment or expected_equipment:
-            backup = request_json(args.origin, EQUIPMENT_PATH, EQUIPMENT_BACKUP_MAX_BYTES)
+            backup = request_json(args.origin, EQUIPMENT_PATH, BACKUP_MAX_BYTES)
             digest = equipment_digest(backup, args.revision, report["firmware_version"])
             if expected_equipment and digest != expected_equipment:
                 raise ValueError("Equipment configuration SHA-256 does not match")
-            if checkpoint() != report:
-                raise ValueError("Controller identity or boot session changed while reading the equipment export")
-            report["equipment_sha256"] = digest
+            digests["equipment_sha256"] = digest
+        if read_virtual:
+            backup = request_json(args.origin, VIRTUAL_SENSORS_PATH, BACKUP_MAX_BYTES)
+            digest = virtual_sensor_digest(backup, args.board_id)
+            if expected_virtual and digest != expected_virtual:
+                raise ValueError("Virtual sensor configuration SHA-256 does not match")
+            digests["virtual_sensors_sha256"] = digest
+        if digests and checkpoint() != report:
+            raise ValueError("Controller identity, configuration or boot session changed while reading the exports")
+        report.update(digests)
         if application:
             report["application_sha256"] = application["application_sha256"]
     except (ValueError, OSError, HTTPException) as error:

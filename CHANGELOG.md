@@ -10,7 +10,7 @@ releases; installed versions and physical acceptance are tracked in
 - Accept a dispatched global Pause or Stop all while a WLAN trial or OTA interlock is holding outputs off.
 - Validate a supplied browser Origin on Founder control and JSON preview requests.
 - Keep the controller IP and broker connection details in local status and expose separate MQTT send counts and timings in System and bench reports.
-- Verify the first-flash OTA data region and both application slots, and let post-update checks require a new boot ID and healthy settings.
+- Verify the first-flash OTA data region and both application slots, and let post-update checks require a new boot ID, healthy settings and matching virtual-sensor configuration.
 - Classify freshness against one snapshot time across status aliases, physical and virtual sensors, and history captures.
 - Qualify zero new MQTT snapshot build, size and send failures in offline bench reports.
 - Pin Python 3.11 and PlatformIO Core 6.1.19 for firmware CI.

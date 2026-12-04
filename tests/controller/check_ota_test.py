@@ -59,7 +59,7 @@ class CheckOtaTest(unittest.TestCase):
         self.image = Path(directory.name) / "firmware.bin"
 
     def run_check(self, status, *options, http_status=200, expect_request=True, equipment=None,
-                  after_status=None, expect_followup=True):
+                  virtual=None, after_status=None, expect_followup=True):
         argv = ["check_ota.py", "http://controller.test:8080", "--board-id", BOARD,
                 "--revision", "0", *options]
         with (patch.object(sys, "argv", argv),
@@ -72,19 +72,21 @@ class CheckOtaTest(unittest.TestCase):
             client = connection.return_value
             paths = ["/api/v1/status"]
             responses = [response]
-            if equipment is not None:
-                equipment_response = io.BytesIO(json.dumps(equipment).encode("utf-8"))
-                equipment_response.status = 200
-                equipment_response.headers = {"Content-Length": str(equipment_response.getbuffer().nbytes)}
-                responses.append(equipment_response)
-                paths.append("/api/v1/configuration")
-                if expect_followup:
-                    last_status = status if after_status is None else after_status
-                    last_response = io.BytesIO(json.dumps(last_status).encode("utf-8"))
-                    last_response.status = 200
-                    last_response.headers = {"Content-Length": str(last_response.getbuffer().nbytes)}
-                    responses.append(last_response)
-                    paths.append("/api/v1/status")
+            for path, backup in ((check_ota.EQUIPMENT_PATH, equipment), (check_ota.VIRTUAL_SENSORS_PATH, virtual)):
+                if backup is None:
+                    continue
+                backup_response = io.BytesIO(json.dumps(backup).encode("utf-8"))
+                backup_response.status = 200
+                backup_response.headers = {"Content-Length": str(backup_response.getbuffer().nbytes)}
+                responses.append(backup_response)
+                paths.append(path)
+            if len(paths) > 1 and expect_followup:
+                last_status = status if after_status is None else after_status
+                last_response = io.BytesIO(json.dumps(last_status).encode("utf-8"))
+                last_response.status = 200
+                last_response.headers = {"Content-Length": str(last_response.getbuffer().nbytes)}
+                responses.append(last_response)
+                paths.append("/api/v1/status")
             client.getresponse.side_effect = responses
             try:
                 result = check_ota.main()
@@ -318,6 +320,41 @@ class CheckOtaTest(unittest.TestCase):
                     equipment=backup, after_status={**status, **changes})
                 self.assertEqual((result, stdout), (2, ""))
                 self.assertIn(message, stderr)
+
+    def test_virtual_snapshot_is_pinned_and_compared_without_exposing_content(self):
+        expected = {"settings_ok": True, "revision": 4}
+        status = {**STATUS, "virtual_sensors": expected, "boot_session_id": "1234567890abcdef"}
+        virtual = {"format": "grova-virtual-climate", "version": 1,
+                   "controller": BOARD.removeprefix("grova-core-"), "next_id": 2,
+                   "items": [{"id": 1, "name": "private-zone"}]}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                     "firmware_version": STATUS["firmware_version"],
+                     "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        result, stdout, stderr = self.run_check(
+            status, "--virtual-sensors", "--equipment", virtual=virtual, equipment=equipment)
+        self.assertEqual(result, 0, stderr)
+        self.assertNotIn("private-zone", stdout)
+        receipt = json.loads(stdout)
+        self.assertEqual(receipt["virtual_sensors_revision"], 4)
+        digest = receipt["virtual_sensors_sha256"]
+        self.assertIn("equipment_sha256", receipt)
+        reordered = dict(reversed(list(virtual.items())))
+        result, _, stderr = self.run_check(
+            status, "--expect-virtual-sensors-sha256", digest.upper(), virtual=reordered)
+        self.assertEqual(result, 0, stderr)
+        for backup, message in (
+            ({**virtual, "items": []}, "Virtual sensor configuration SHA-256 does not match"),
+            ({**virtual, "controller": "AAAAAAAAAAAA"}, "virtual sensor export for this Founder"),
+        ):
+            result, stdout, stderr = self.run_check(
+                status, "--expect-virtual-sensors-sha256", digest, virtual=backup, expect_followup=False)
+            self.assertEqual((result, stdout), (2, ""))
+            self.assertIn(message, stderr)
+        for change in ({"revision": 5}, {"settings_ok": False}):
+            result, stdout, _ = self.run_check(
+                status, "--virtual-sensors", virtual=virtual,
+                after_status={**status, "virtual_sensors": {**expected, **change}})
+            self.assertEqual((result, stdout), (2, ""))
 
     def test_matches_slot_and_explicit_accepted_boot(self):
         ota = {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted",

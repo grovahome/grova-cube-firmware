@@ -503,7 +503,10 @@ Add `--equipment` before the update to include `equipment_sha256` in the
 receipt. The command reads the equipment export between two status checks.
 It checks the export's revision and build, verifies that the controller
 remains paused with the same identity and hashes only the configuration
-payload. A reported `boot_session_id` and running OTA slot must match
+payload. Add `--virtual-sensors` to hash the named virtual-sensor settings
+alongside or separately from equipment. The checker also pins their status
+revision across the read. The receipt contains the revision and digest.
+A reported `boot_session_id` and running OTA slot must match
 across both status reads. Add `--expect-boot-session BOOT_ID` to compare
 with a known ID within the same boot. Save the preflight's boot ID for the
 post-update check. Use `--previous-boot-session BOOT_ID` after the update
@@ -526,7 +529,9 @@ After reconnect, repeat the board check with the same revision and add
 local image again and compares its ELF fingerprint with the running build.
 Use `--expect-elf-sha256 ELF_SHA256` if you already have the expected
 fingerprint. Add `--expect-equipment-sha256` with the prior receipt's digest
-to verify the configuration payload after restart. For the first boot after
+to verify the equipment payload after restart. Use
+`--expect-virtual-sensors-sha256` with the preflight digest to verify the
+named virtual-sensor configuration. For the first boot after
 the update, add `--expect-slot ota_0` or `--expect-slot ota_1` with the
 intended slot, and add `--require-accepted` to require both application
 acceptance and SDK state `valid`. The receipt includes the verified OTA

@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder virtual sensor OTA receipt
+
+The OTA checker can hash the named virtual-sensor export and require a
+previous digest. It keeps the virtual settings revision, controller
+identity, boot and Pause stable across the export window. Mocked tests
+cover changed contents, a wrong board and a revision or health change.
+A read-only Board 1 check on `.190` compared both equipment and virtual
+sensor digests on the same paused boot. The virtual-sensor revision
+was 44 and the export had no named sensors.
+
 ## Founder named virtual signal evaluation time
 
 Founder `.209` evaluates all inputs to a named virtual sensor with one
