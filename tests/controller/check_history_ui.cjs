@@ -51,8 +51,9 @@ const {chromium}=require(args['--playwright']||'playwright');
       {start_epoch_s:1790805600,end_epoch_s:1793487600,samples_valid:calendarMonthSamples,samples_expected:89400,
        buckets_retained:700,buckets_expected:745,buckets_used:670,minimum:calendarMonthSamples>=44700?18:null,
        maximum:calendarMonthSamples>=44700?29:null,mean:calendarMonthSamples>=44700?23:null}:null}:{}),buckets:[
-     {uptime_ms:0,epoch_s:null,captures:monthly?120:weekly?60:10,valid:monthly?108:weekly?54:9,minimum:mean-1,maximum:mean+1,mean},
-     {uptime_ms:monthly?3600000:weekly?1800000:300000,epoch_s:null,captures:2,valid:0,minimum:null,maximum:null,mean:null}
+     {uptime_ms:0,epoch_s:weekly?d.epoch_s:null,time_consistent:!weekly,captures:monthly?120:weekly?60:10,valid:monthly?108:weekly?54:9,minimum:mean-1,maximum:mean+1,mean},
+     ...(weekly&&mean===30?[{uptime_ms:3600000,epoch_s:null,captures:2,valid:1,minimum:37,maximum:37,mean:37}]:
+      [{uptime_ms:monthly?3600000:weekly?1800000:300000,epoch_s:null,captures:2,valid:0,minimum:null,maximum:null,mean:null}])
     ]}});
    }
    if(url.pathname==='/api/v1/history/summary'){
@@ -296,6 +297,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   assert.equal(markerPositions.length,2);
   assert(markerPositions[0]<markerPositions[1]);
+  const repeatedEvent={uptime_ms:15000,type:'INPUT_LOST',epoch_s:null};
+  d.event_log={volatile:true,capacity:64,count:2,total:8,overwritten:0,events:[
+   {...repeatedEvent,sequence:8},{...repeatedEvent,sequence:7}
+  ]};
+  await page.evaluate(()=>refresh());
+  const repeatedLabels=await eventItems.allTextContents();
+  assert.equal(repeatedLabels.length,2);
+  assert.match(repeatedLabels[0],/^#7.*15 s ab Diagrammbeginn.*nicht verfügbar/);
+  assert.match(repeatedLabels[1],/^#8.*15 s ab Diagrammbeginn.*nicht verfügbar/);
   await page.locator('#trendEvents summary').click();
   await page.evaluate(()=>refreshHistory());
   assert.equal(await compare.inputValue(),secondTemperature);
@@ -406,6 +416,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#trendCompare').selectOption('SHT4x@ch1/0x44|climate.temperature_c');
   await page.waitForFunction(()=>trendWindowData().series.length===2);
   assert.deepEqual(await page.evaluate(()=>trendWindowData().series.map(series=>series.values)),[[22,null],[30,null]]);
+  const [aggregateDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#trendCsv').click()]);
+  assert.equal(aggregateDownload.suggestedFilename(),'grova-diagramm-weekly.csv');
+  assert.equal(fs.readFileSync(await aggregateDownload.path(),'utf8'),
+   'uptime_ms,epoch_s,mean:SHT4x@ch0/0x44|climate.temperature_c [C],mean:SHT4x@ch1/0x44|climate.temperature_c [C]\r\n'+
+   '0,,22,30\r\n1800000,,,\r\n');
   await page.locator('#trendRange').selectOption('monthly');
   await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 1 Stunde');
   assert.equal(await page.locator('#trendCompare').inputValue(),'SHT4x@ch1/0x44|climate.temperature_c');
@@ -435,6 +450,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#trendRange').selectOption('monthly');
   await page.waitForFunction(()=>el('trendStatus').textContent==='Zeitraum nicht verfügbar.');
   assert.equal(await page.evaluate(()=>trendWindowData().series.length),0);
+  assert(await page.locator('#trendCsv').isDisabled());
   await page.locator('#trendRange').selectOption('60');
   assert(await page.locator('#trendAnalysis').isVisible());
   await page.evaluate(()=>showOffline());assert((await page.locator('#trendStatus').innerText()).includes('zuletzt geladen'));assert.equal(packets.length,0);

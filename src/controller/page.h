@@ -107,7 +107,7 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 </details>
 </section>
 <section class="card" aria-label="Nächste geplante Aktion"><h3>Nächste geplante Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
-<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><button id="trendCsv" type="button" onclick="downloadLiveHistoryCsv()" disabled>Live-Verlauf als CSV</button><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
+<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
 <option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option><option value="15" selected>Letzte 15 Minuten</option>
 <option value="30">Letzte 30 Minuten</option><option value="60">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
 <form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
@@ -1137,7 +1137,8 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  el('connection').textContent=d.wifi_direct?'Direkt verbunden · '+d.ip:d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Board bereit':'Board prüfen';el('rest').textContent=d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';el('lockState').textContent=d.rest_mode.enabled?'Ausgänge pausiert':'Ausgänge freigegeben';el('operationState').dataset.paused=String(d.rest_mode.enabled);el('lockHelp').textContent=d.rest_mode.enabled?'Betrieb pausiert. Einstellungen bleiben gespeichert; zum Fortsetzen freigeben.':d.equipment.some(e=>e.plan?.enabled||e.mode==='automatic')?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':d.fan_ports?.some(f=>f.enabled&&(f.plan?.enabled||f.mode==='automatic'))?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':'Manuelle Bedienung freigegeben.';
  renderNextAction(d);renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
- renderFans(d);renderWarnings(d);renderEvents(d);
+ renderFans(d);renderWarnings(d);
+ const historyEventsChanged=renderEvents(d);
  el('wifiStatus').textContent=d.wifi_direct?'GROVA-Direktmodus · '+d.ip:d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
  if(d.time_source==='manual')row(el('clock'),'Zeitquelle','Manuell bis zum nächsten NTP-Abgleich oder Neustart');
  el('system').replaceChildren();row(el('system'),'Board-ID',d.cube_id);row(el('system'),'Firmware',d.firmware_version||'Unbekannt');row(el('system'),'Build',(d.firmware_build_date||'')+' '+(d.firmware_build_time||''));row(el('system'),'OTA',d.ota_ready?'Bereit im Heimnetz':'Nicht bereit');row(el('system'),'Softwarestatus',d.warning);row(el('system'),'Ausgangstreiber',d.outputs_ready?'Bereit':'Initialisierung fehlgeschlagen');row(el('system'),'Zeitquelle',d.time_source);row(el('system'),'Batterieumschaltung',d.rtc.backup_configured?'Konfiguriert':'Nicht konfiguriert');
@@ -1260,7 +1261,10 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  el('devices').textContent=JSON.stringify(d.devices,null,2);gateControls();
  if(currentView==='overview'){
   if(!wasConnected||restarted){refreshHistory();refreshDailyHistory();}
-  else if(historyConfigChanged&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
+  else if(el('trendHistory').open){
+   if(historyConfigChanged||(historyEventsChanged&&el('trendEvents').open))drawHistory();
+   if(historyConfigChanged)refreshHistorySummary();
+  }
  }
  }catch(e){
   if(visibilityEpoch===statusVisibilityEpoch)showOffline();
@@ -3118,7 +3122,7 @@ function changeTrendRange(){
  el('trendResolution').textContent=(tier?'Mittelwerte je '+trendTiers[tier].step:'Messpunkte alle 30 Sekunden')+
   ' · seit dem letzten Neustart';
  el('trendAnalysis').hidden=!!tier;
- el('trendCsv').hidden=!!tier;
+ el('trendCsv').textContent=tier?'Mittelwerte als CSV':'Live-Verlauf als CSV';
  el('trendPointDetails').querySelector('summary').textContent=tier?'Einzelne Zeitabschnitte':'Einzelne Messpunkte';
  if(tier){
   el('trendSpikes').hidden=true;
@@ -3223,7 +3227,7 @@ function drawHistoryEvents(ctx,origin,duration,left,top,w,h){
   const time=e.epoch_s?new Date(e.epoch_s*1000).toLocaleTimeString('de-DE',{
    hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:state.schedule_timezone||'Europe/Berlin'
   }):'+'+measure(((e.uptime_ms-origin)>>>0)/1000,'s')+' ab Diagrammbeginn';
-  item.textContent=time+' · '+eventText(e);
+  item.textContent=(Number.isInteger(e.sequence)?'#'+e.sequence+' · ':'')+time+' · '+eventText(e);
   list.append(item);
  }
  ctx.restore();
@@ -3245,15 +3249,17 @@ function liveHistoryWindow(){
 function trendWindowData(){
  return trendHistoryTier()?(trendAggregate||{samples:[],series:[]}):liveHistoryWindow();
 }
-function downloadLiveHistoryCsv(){
- const {samples,series}=liveHistoryWindow();
+function downloadTrendHistoryCsv(){
+ const {samples,series}=trendWindowData(),tier=trendHistoryTier();
  if(!series.length||!samples.length)return;
- const headers=['uptime_ms','epoch_s',...series.map(s=>'value:'+seriesKey(s)+' ['+s.unit+']')];
+ const valueColumn=tier?'mean:':'value:';
+ const headers=['uptime_ms','epoch_s',...series.map(s=>valueColumn+seriesKey(s)+' ['+s.unit+']')];
  const number=value=>Number.isFinite(value)?value:'';
  const rows=[headers,...samples.map((sample,n)=>[
-  number(sample.uptime_ms),number(sample.epoch_s),...series.map(s=>number(s.values[n]))
+  number(sample.uptime_ms),sample.time_consistent===false?'':number(sample.epoch_s),
+  ...series.map(s=>number(s.values[n]))
  ])];
- downloadCsv(rows,'grova-verlauf-live.csv');
+ downloadCsv(rows,tier?'grova-diagramm-'+tier+'.csv':'grova-verlauf-live.csv');
 }
 let historyPointUptime=null;
 function selectHistoryPoint(){
@@ -3483,7 +3489,25 @@ const resetLabels={POWER_ON:'Einschalten',EXTERNAL:'Externer Reset',SOFTWARE:'So
   SDIO:'SDIO-Reset'};
 const eventLabels={BOOT:'Core gestartet – RAM-Protokoll neu begonnen',CONFIGURATION_SAVED:'Geräte und Regeln gespeichert',PAUSED:'Betrieb pausiert',RELEASED:'Betrieb freigegeben',INPUT_LOST:'Messwert nicht verfügbar',INPUT_RECOVERED:'Messwert wieder verfügbar',BELOW_MINIMUM:'Minimum unterschritten',ABOVE_MAXIMUM:'Maximum überschritten',LIMIT_CLEARED:'Vorherige Grenzwertwarnung beendet',FALLBACK_REQUIRED:'Ersatzverhalten erforderlich; Betrieb gesperrt',FALLBACK_ACTIVE:'Ersatzverhalten aktiv',FALLBACK_ENDED:'Ersatzverhalten nicht mehr erforderlich'};
 function eventText(e){let text=eventLabels[e.type]||e.type;if(e.reset_reason)text+=' · '+(resetLabels[e.reset_reason]||'Unbekannt');if(e.input_state)text+=' · '+(diagnosticLabels[e.input_state]||e.input_state);if(e.name)text+=' · '+e.name;if(e.priority)text+=' · Priorität '+e.priority;if(e.source)text+=' · '+(signalNames[e.signal]||e.signal)+' · '+displaySignalSource(e.source);if(e.value!==null&&e.value!==undefined)text+=' · '+measure(e.value,e.unit);if(e.limit!==undefined)text+=' · Grenze: '+measure(e.limit,e.unit);if(e.percent!==undefined)text+=' · '+(e.percent===0?'Aus':e.percent===100?'Ein':e.percent+' %');if(e.revision!==undefined)text+=' · Revision '+e.revision;return text;}
-function renderEvents(d){const log=d.event_log||{events:[],count:0,overwritten:0};el('eventMeta').textContent=log.count+' Einträge'+(log.overwritten?' · '+log.overwritten+' ältere Einträge ersetzt':'')+' · nur seit diesem Neustart';const signature=JSON.stringify(log);if(el('eventList').dataset.signature===signature)return;el('eventList').dataset.signature=signature;el('eventList').replaceChildren();if(!log.events.length){el('eventList').textContent='Noch keine Ereignisse.';return;}for(const e of log.events){const box=document.createElement('div'),date=document.createElement('p'),text=document.createElement('p');date.className='sub';date.textContent='#'+e.sequence+' · '+(e.epoch_s?new Date(e.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Uhrzeit unbekannt · '+measure(e.uptime_ms/1000,'s')+' seit Start');text.textContent=eventText(e);box.append(date,text);el('eventList').append(box);}}
+function renderEvents(d){
+ const log=d.event_log||{events:[],count:0,overwritten:0},list=el('eventList');
+ el('eventMeta').textContent=log.count+' Einträge'+(log.overwritten?' · '+log.overwritten+' ältere Einträge ersetzt':'')+' · nur seit diesem Neustart';
+ const signature=JSON.stringify(log);
+ if(list.dataset.signature===signature)return false;
+ list.dataset.signature=signature;
+ list.replaceChildren();
+ if(!log.events.length)list.textContent='Noch keine Ereignisse.';
+ for(const e of log.events){
+  const box=document.createElement('div'),date=document.createElement('p'),text=document.createElement('p');
+  date.className='sub';
+  date.textContent='#'+e.sequence+' · '+(e.epoch_s?new Date(e.epoch_s*1000).toLocaleString('de-DE',{
+   timeZone:d.schedule_timezone||'Europe/Berlin'
+  }):'Uhrzeit unbekannt · '+measure(e.uptime_ms/1000,'s')+' seit Start');
+  text.textContent=eventText(e);
+  box.append(date,text);list.append(box);
+ }
+ return true;
+}
 function downloadEventLog(){if(!state?.event_log)return;const snapshot={cube_id:state.cube_id,firmware_version:state.firmware_version,downloaded_at:new Date().toISOString(),connection_live:connected,...state.event_log};const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='grova-ereignisse.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function automationText(e){const a=e.automation_status||{},rules=e.automation?.rules||[],rule=rules[a.winning_rule];const name=rule?(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source):'';const labels={NOT_CONFIGURED:'Keine Sensorregel eingerichtet',SENSOR_MISSING:'Messwert fehlt / veraltet · Ersatzverhalten',TARGET_REACHED:'Zielbereich erreicht',TARGET_CONTROL:'Zielregelung',CONDITION_FALSE:'Gespeicherte Bedingung nicht erfüllt',CONDITION_UNKNOWN:'Gespeicherte Bedingung unbekannt',BELOW_MINIMUM:'Warnung: unter Minimum',ABOVE_MAXIMUM:'Warnung: über Maximum'};return (a.cooldown_remaining_s&&a.demand_percent&&!e.remaining_ms?'Mindestpause · noch '+a.cooldown_remaining_s+' s · ':'')+(labels[a.reason]||'Sensorregelung bereit')+(name?' · '+name:'')+(a.warning_mask&& !['BELOW_MINIMUM','ABOVE_MAXIMUM'].includes(a.reason)?' · Grenzwertwarnung':'');}
 function automationInfo(e){if(!e.automation?.rules?.length)return 'Noch keine Sensorregel eingerichtet. Gerät bleibt aus.';return e.automation.rules.map((r,i)=>(i+1)+'. '+(signalNames[r.signal]||r.signal)+' → Ziel '+r.target+(r.minimum!==undefined?' · Min '+r.minimum:'')+(r.maximum!==undefined?' · Max '+r.maximum:'')).join(' / ');}

@@ -17,12 +17,18 @@ The time-window and target-range controls apply to **Messreihe**.
 **Live-Verlauf als CSV** downloads the displayed raw samples for the selected
 series. Column headers identify the source, signal and unit. Missing values
 and unknown UTC timestamps stay empty. Uptime is relative to controller boot.
+For the 24-hour, seven-day and 30-day chart ranges, **Mittelwerte als CSV**
+downloads the plotted bucket means for the selected series. Comparison
+values align by bucket uptime, and missing values or inconsistent bucket
+timestamps produce empty cells.
 
 Open **Ereignisse im Diagramm** to show dotted markers for retained controller
 events inside the plotted window. Events align by monotonic uptime, even if
 the clock was unset or adjusted. The list gives the recorded local time where
 available and otherwise shows the offset from the left edge of the chart.
-Markers reflect the bounded event log and can overlap.
+The sequence number matches the entry in the event log and its JSON
+export. The open timeline refreshes when a status response contains
+new events. Markers reflect the bounded event log and can overlap.
 
 Open **Einzelne Messpunkte** and move the slider by touch or keyboard to
 inspect one capture. It shows the timestamp and the recorded value or gap

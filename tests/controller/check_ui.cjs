@@ -221,7 +221,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>refresh());
   const metrics=page.locator('#signals > article');
   await metrics.nth(2).waitFor({state:'attached'});
-  for(const [width,columns] of [[320,1],[390,2],[1180,3]]){
+  for(const [width,columns] of [[320,1],[390,2],[768,2],[1180,3]]){
    await page.setViewportSize({width,height:844});
    await page.evaluate(()=>showView('overview'));
    const boxes=await metrics.evaluateAll(cards=>cards.map(card=>({top:card.offsetTop,left:card.offsetLeft})));

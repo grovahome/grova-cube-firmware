@@ -1,5 +1,26 @@
 # Software validation
 
+## Founder dashboard cards and chart acceptance
+
+Founder `.192` exports the plotted aggregate means for one or two
+selected series. The CSV names each source, signal and unit. A browser
+fixture checks a comparison bucket with a different uptime, an unknown
+or inconsistent clock, empty readings and an unavailable tier. The
+existing tests cover compatible units, live range and CSV agreement,
+keyboard point selection, gaps and rolling in-window event markers.
+
+An open event timeline updates with new status data. Its two identical
+sensor-loss records at the same uptime remain individually identifiable
+by sequence number. Date-free events use the elapsed chart time.
+
+The dashboard card fixture checks one column at 320 px, two columns
+at 390 and 768 px and three columns at 1180 px. Age, exact source, stale
+and offline states, keyboard navigation and the source-specific history
+link have browser coverage.
+All ten browser suites, the Founder host runner, 112 Python tests,
+embedded JavaScript syntax, portable profile validation and the
+Founder build and standalone image checks passed.
+
 ## Founder dashboard background polling
 
 Founder `.191` skips automatic status and history requests while the

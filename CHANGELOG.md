@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Export the selected aggregate chart as CSV and show event record numbers on its timeline.
 - Suspend automatic Founder dashboard requests in hidden tabs and recheck the controller when a tab returns.
 - Check the recorded portion of a running Founder soak with a separate interim report.
 - Show daily, weekly and monthly measurement averages in the Founder chart and let users collapse its evaluation and target range controls.
