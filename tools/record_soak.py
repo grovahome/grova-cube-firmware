@@ -42,6 +42,10 @@ MQTT_TELEMETRY_REQUIRED_FIELDS = ("last_build_us", "max_build_us", "last_bytes",
 MQTT_TELEMETRY_COUNT_FIELDS = ("telemetry_build_failures", "telemetry_oversize_skips",
                                "telemetry_publish_failures")
 MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS = ("build_failures", "oversize_skips", "publish_failures")
+MQTT_PUBLISH_METRICS = {
+    "status": ("telemetry_published_count", "mqtt_telemetry"),
+    "virtual": ("virtual_telemetry_published_count", "mqtt_virtual_telemetry"),
+}
 MQTT_LOOKUP_FIELDS = ("last_broker_lookup_ms", "max_broker_lookup_ms", "broker_lookup_failures")
 MQTT_TCP_FIELDS = ("last_tcp_connect_ms", "max_tcp_connect_ms", "tcp_connect_failures",
                    "minimum_free_mqtt_connect_stack")
@@ -364,6 +368,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_publish_counts = CountWindow(MQTT_TELEMETRY_COUNT_FIELDS)
     mqtt_virtual_peaks = {}
     mqtt_virtual_counts = CountWindow(MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS)
+    snapshot_publish_counts = {kind: CountWindow((field,)) for kind, (field, _) in MQTT_PUBLISH_METRICS.items()}
     mqtt_lookup_counts = CountWindow(("broker_lookup_failures",))
     mqtt_tcp_counts = CountWindow(("tcp_connect_failures",))
     mqtt_service_counts = CountWindow(MQTT_SERVICE_COUNT_FIELDS)
@@ -472,6 +477,13 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         if virtual_timing is not None:
             update_timing_peaks(mqtt_virtual_peaks, virtual_timing)
         mqtt_virtual_counts.record(uint32_fields(virtual_publish, MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS))
+        publish_counts = row.get("mqtt_snapshot_publish_counts")
+        for kind, timing in (("status", mqtt_publish_timing), ("virtual", virtual_timing)):
+            field, _ = MQTT_PUBLISH_METRICS[kind]
+            count = uint32_fields(publish_counts, (field,))
+            # Once a publish succeeds, the since-boot send peak must be present on each sample.
+            if count.get(field) == 0 or (timing is not None and "max_send_us" in timing):
+                snapshot_publish_counts[kind].record(count)
         cutoff = cutoff_timing(row.get("timed_digital_cutoff"))
         if cutoff is not None:
             lag = cutoff["max_lag_us"]
@@ -613,6 +625,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "mqtt_telemetry_counts": mqtt_publish_counts.summarize(),
         "mqtt_virtual_telemetry_peaks_since_boot": mqtt_virtual_peaks,
         "mqtt_virtual_telemetry_counts": mqtt_virtual_counts.summarize(),
+        "mqtt_snapshot_publish_counts": {kind: window.summarize()
+                                         for kind, window in snapshot_publish_counts.items()},
         "timed_digital_cutoff_peak_since_boot_us": cutoff_lag_peak,
         "timed_digital_cutoff_counts": cutoff_counts.summarize(),
         "status_http_peaks_since_boot": status_peaks,
@@ -817,6 +831,9 @@ def main():
     for option, field, units, help_text in MQTT_WORKER_LIMITS:
         parser.add_argument(option, dest=field, type=int, metavar=units,
                             help=f"{help_text} in an offline report")
+    for kind in MQTT_PUBLISH_METRICS:
+        parser.add_argument(f"--max-mqtt-{kind}-send-us", type=int, metavar="MICROSECONDS",
+                            help=f"Limit the since-boot MQTT {kind} send peak and require a publish during the recording")
     for name in MEMORY_FLOORS:
         parser.add_argument(f"--min-{name.replace('_', '-')}-bytes", type=int, metavar="BYTES",
                             help=f"Require this {name.replace('_', ' ')} minimum in an offline report")
@@ -887,6 +904,13 @@ def main():
         if not args.report or not 0 <= limit < UINT32_MAX:
             parser.error(f"{option} requires --report and an unsigned limit below saturation")
         mqtt_limits.append((field, limit, option.startswith("--min-")))
+    publish_limits = {}
+    for kind in MQTT_PUBLISH_METRICS:
+        limit = getattr(args, f"max_mqtt_{kind}_send_us")
+        if limit is not None:
+            if not args.report or not 0 <= limit < UINT32_MAX:
+                parser.error(f"--max-mqtt-{kind}-send-us requires --report and an unsigned limit below saturation")
+            publish_limits[kind] = limit
     if args.require_mqtt_connected and not args.report:
         parser.error("--require-mqtt-connected requires --report")
     if args.report:
@@ -985,6 +1009,17 @@ def main():
             mqtt_checks[field] = {
                 "measured": measured, "required_min" if minimum else "required_max": limit,
                 "passed": within_limit,
+            }
+        for kind, limit in publish_limits.items():
+            field, timing = MQTT_PUBLISH_METRICS[kind]
+            counts = report["mqtt_snapshot_publish_counts"][kind] or {}
+            observed = (counts.get("delta") or {}).get(field, 0)
+            measured = report[f"{timing}_peaks_since_boot"].get("max_send_us")
+            mqtt_checks[f"{kind}_publish"] = {
+                "measured_us": measured, "required_max_us": limit, "publishes_observed": observed,
+                "samples_with_evidence": counts.get("samples", 0),
+                "passed": counts.get("samples") == report["samples"] and observed > 0 and
+                measured is not None and measured <= limit,
             }
         if args.require_mqtt_connected:
             observed = report["mqtt_connected_samples"]
@@ -1187,6 +1222,8 @@ def main():
                        mqtt_transport_counts=uint32_fields(mqtt_status, MQTT_TRANSPORT_COUNT_FIELDS) or None,
                        mqtt_telemetry_timing=mqtt_telemetry_timing(mqtt_status.get("telemetry_timing")),
                        mqtt_telemetry_counts=mqtt_telemetry_counts(mqtt_status),
+                       mqtt_snapshot_publish_counts=uint32_fields(
+                           mqtt_status, tuple(field for field, _ in MQTT_PUBLISH_METRICS.values())) or None,
                        mqtt_virtual_telemetry=mqtt_virtual_telemetry(mqtt_status.get("virtual_telemetry_timing")),
                        status_http_timing=http_timing(status.get("status_http_timing")),
                        control_http_timing=http_timing(status.get("control_http_timing"), CONTROL_COUNT_FIELDS),

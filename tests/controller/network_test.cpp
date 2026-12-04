@@ -367,13 +367,17 @@ static void testVirtualTelemetry(JsonDocument& config) {
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
   founderNetwork::loop();
   assert(founderNetwork::connected());
-  assert(networkStatus()["virtual_telemetry_timing"].isUnbound());
+  auto report = networkStatus();
+  assert(report["virtual_telemetry_timing"].isUnbound());
+  assert(report["telemetry_published_count"] == 1);
+  assert(report["virtual_telemetry_published_count"] == 0);
   snapshotBuildDelayUs = 100;
   testMqtt::onPublish = [](const char* topic) {
     if (!strcmp(topic, "grova/v1/cubes/grova-core-test/virtual-signals")) simulatedTimerOffsetUs += 50;
   };
   founderNetwork::loop();
-  auto report = networkStatus();
+  report = networkStatus();
+  assert(report["virtual_telemetry_published_count"] == 1);
   assert(report["virtual_telemetry_timing"]["last_build_us"] == 100);
   assert(report["virtual_telemetry_timing"]["last_send_us"] == 50);
   assert(report["virtual_telemetry_timing"]["last_bytes"] == snapshotBody.size());
@@ -406,6 +410,8 @@ static void testVirtualTelemetry(JsonDocument& config) {
   testMqtt::publishSucceeds = true;
   report = networkStatus();
   assert(report["virtual_telemetry_timing"]["publish_failures"] == 1);
+  assert(report["telemetry_published_count"] == 4);
+  assert(report["virtual_telemetry_published_count"] == 1);
   assert(report["virtual_telemetry_timing"]["last_send_us"] == 50);
   assert(report["telemetry_build_failures"] == 0 && report["telemetry_oversize_skips"] == 0 &&
          report["telemetry_publish_failures"] == 0);
@@ -413,6 +419,9 @@ static void testVirtualTelemetry(JsonDocument& config) {
   uptime += 10000;
   founderNetwork::loop();
   founderNetwork::loop();
+  report = networkStatus();
+  assert(report["telemetry_published_count"] == 5);
+  assert(report["virtual_telemetry_published_count"] == 2);
   assert(testMqtt::published.size() == initialPackets + 5);
   assert(testMqtt::published.back().topic == "grova/v1/cubes/grova-core-test/virtual-signals" &&
          testMqtt::published.back().payload == snapshotBody && !testMqtt::published.back().retained);

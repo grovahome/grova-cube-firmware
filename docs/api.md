@@ -950,6 +950,12 @@ milliseconds and the three failure counts when failures occur. The
 bounded download includes available unsigned timings, payload sizes and
 failure counters under `mqtt_telemetry`.
 
+From `.201`, `mqtt.telemetry_published_count` and
+`mqtt.virtual_telemetry_published_count` count successful client sends
+since boot and start at zero. They exclude build failures, oversize skips
+and socket write failures. These QoS 0 counters measure the controller's
+send result. Delivery to subscribers requires separate broker evidence.
+
 From `.198`, `mqtt.virtual_telemetry_timing` reports the same timing
 and size fields for the separate `virtual-signals` snapshot, plus
 `build_failures`, `oversize_skips` and `publish_failures`.

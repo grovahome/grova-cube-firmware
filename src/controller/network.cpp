@@ -32,7 +32,7 @@ static bool ready = false;
 static bool configurationOk = false;
 static constexpr unsigned MaxCommandPayloadBytes = 4096;
 
-static void countFailure(uint32_t& count) {
+static void incrementCounter(uint32_t& count) {
   if (count != UINT32_MAX) ++count;
 }
 
@@ -258,7 +258,7 @@ struct SnapshotMetrics {
   uint32_t lastBuildUs = 0, maxBuildUs = 0;
   uint32_t lastSendUs = 0, maxSendUs = 0;
   uint32_t lastBytes = 0, maxBytes = 0;
-  uint32_t buildFailures = 0, oversizeSkips = 0, publishFailures = 0;
+  uint32_t buildFailures = 0, oversizeSkips = 0, publishFailures = 0, publishedCount = 0;
 
   void appendTiming(JsonObject timing) const {
     timing["last_build_us"] = lastBuildUs;
@@ -293,7 +293,7 @@ static bool resolveBrokerAddress(IPAddress& address) {
     strcpy(brokerLookup.host, config.host);
     brokerLookup.complete.store(false, std::memory_order_relaxed);
     if (tcpip_try_callback(startBrokerLookup, nullptr) != ERR_OK) {
-      countFailure(brokerLookup.failures);
+      incrementCounter(brokerLookup.failures);
       return false;
     }
     brokerLookup.pending = brokerLookup.usable = true;
@@ -307,7 +307,7 @@ static bool resolveBrokerAddress(IPAddress& address) {
   brokerLookup.lastMs = lastAttempt - brokerLookup.started;
   if (brokerLookup.lastMs > brokerLookup.maxMs) brokerLookup.maxMs = brokerLookup.lastMs;
   if (brokerLookup.address == 0) {
-    countFailure(brokerLookup.failures);
+    incrementCounter(brokerLookup.failures);
     return false;
   }
   address = IPAddress{brokerLookup.address};
@@ -375,7 +375,7 @@ static bool prepareBrokerSession() {
     if (xTaskCreate(dialBroker, "mqtt-connect", 4096, nullptr, 1, nullptr) != pdPASS) {
       brokerDial.pending = brokerDial.usable = false;
       memset(brokerDial.password, 0, sizeof(brokerDial.password));
-      countFailure(brokerDial.failures);
+      incrementCounter(brokerDial.failures);
       return false;
     }
   }
@@ -394,7 +394,7 @@ static bool prepareBrokerSession() {
     brokerDial.minFreeStackBytes = brokerDial.freeStackBytes;
   }
   if (!brokerDial.tcpSuccess) {
-    countFailure(brokerDial.failures);
+    incrementCounter(brokerDial.failures);
     return false;
   }
   connectAttempted = true;
@@ -423,12 +423,12 @@ static void publishSnapshot(bool virtualSignals) {
   if (timing.lastBuildUs > timing.maxBuildUs) timing.maxBuildUs = timing.lastBuildUs;
   if (timing.lastBytes > timing.maxBytes) timing.maxBytes = timing.lastBytes;
   if (!built) {
-    countFailure(timing.buildFailures);
+    incrementCounter(timing.buildFailures);
     return;
   }
   // PubSubClient reserves its maximum header plus two topic-length bytes.
   if (MQTT_MAX_HEADER_SIZE + 2 + topic.length() + payload.length() > mqtt.getBufferSize()) {
-    countFailure(timing.oversizeSkips);
+    incrementCounter(timing.oversizeSkips);
     return;
   }
   const int64_t sendStart = esp_timer_get_time();
@@ -437,8 +437,10 @@ static void publishSnapshot(bool virtualSignals) {
   timing.hasSendPeak = true;
   timing.lastSendUs = uint32_t(esp_timer_get_time() - sendStart);
   if (timing.lastSendUs > timing.maxSendUs) timing.maxSendUs = timing.lastSendUs;
-  if (!sent) {
-    countFailure(timing.publishFailures);
+  if (sent) {
+    incrementCounter(timing.publishedCount);
+  } else {
+    incrementCounter(timing.publishFailures);
     if (!virtualSignals) transport.stop();
   }
 }
@@ -471,7 +473,7 @@ void begin() {
   transport.setTimeout(SocketTimeoutSeconds);
   mqtt.setCallback([](char*, byte* bytes, unsigned length) {
     if (!transport.takeLivePublishHeader()) {
-      countFailure(commandFrameDrops);
+      incrementCounter(commandFrameDrops);
       return;
     }
     if (length > MaxCommandPayloadBytes || (length && memchr(bytes, 0, length))) return;
@@ -568,8 +570,8 @@ void loop() {
   transport.beginService();
   mqtt.loop();
   const auto receive = transport.finishService();
-  if (receive == BrokerTransport::ReceiveResult::Deadline) countFailure(receiveBudgetDisconnects);
-  if (receive == BrokerTransport::ReceiveResult::InvalidFrame) countFailure(receiveFrameDisconnects);
+  if (receive == BrokerTransport::ReceiveResult::Deadline) incrementCounter(receiveBudgetDisconnects);
+  if (receive == BrokerTransport::ReceiveResult::InvalidFrame) incrementCounter(receiveFrameDisconnects);
   serviced = true;
   lastServiceUs = uint32_t(esp_timer_get_time() - serviceStarted);
   if (lastServiceUs > maxServiceUs) maxServiceUs = lastServiceUs;
@@ -602,6 +604,8 @@ void appendConfig(JsonObject j) {
   j["telemetry_build_failures"] = statusTelemetry.buildFailures;
   j["telemetry_oversize_skips"] = statusTelemetry.oversizeSkips;
   j["telemetry_publish_failures"] = statusTelemetry.publishFailures;
+  j["telemetry_published_count"] = statusTelemetry.publishedCount;
+  j["virtual_telemetry_published_count"] = virtualTelemetry.publishedCount;
   if (connectAttempted) j["transport_write_failures"] = transport.failedWrites();
   if (*config.host || brokerLookup.failures || brokerLookup.measured) {
     j["broker_lookup_pending"] = brokerLookup.pending && brokerLookup.usable;

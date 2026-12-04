@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder MQTT publish qualification
+
+Founder `.201` exposes separate counters for successful status and
+virtual-signal MQTT client sends, including a zero baseline. The host
+transport fixture verifies that failed builds, oversize skips and socket
+write failures leave the corresponding count unchanged. A subsequent
+successful send increments only that stream's count.
+
+The recorder's offline `--max-mqtt-status-send-us` and
+`--max-mqtt-virtual-send-us` checks each require a positive observed
+counter delta and a since-boot send peak within the configured cap.
+Fixtures cover both passing streams, missing or stationary counters,
+counter decrease or saturation, and missing or over-limit send peaks.
+An older recording stays readable without the new options. QoS 0 send
+success is measured at the controller. Broker and subscriber acceptance
+still requires a live test fixture.
+
 ## Founder required MQTT boot session
 
 Founder build `founder-dev.20261204.200` rejects an unbound or stale MQTT

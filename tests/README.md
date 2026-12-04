@@ -79,7 +79,11 @@ stack low-water mark. `--require-mqtt-connected` requires at least one
 status sample with an active MQTT session. Select fixture-specific limits
 and pin the controller and boot session for comparison. A configured limit
 requires a valid measurement, and a connected sample alone establishes
-only that a session was active at that sample.
+only that a session was active at that sample. Use `--max-mqtt-status-send-us`
+and `--max-mqtt-virtual-send-us` to cap each stream's since-boot send peak
+on `.201` or later. Each selected limit requires a successful client send
+during the sampled interval and complete counter coverage. The peak includes
+failed send attempts. These checks do not measure subscriber delivery.
 Run `python tests/controller/package_firmware_test.py` for the offline
 Founder first-flash package checks. After the Founder application build,
 CI also assembles and verifies a real first-flash package under

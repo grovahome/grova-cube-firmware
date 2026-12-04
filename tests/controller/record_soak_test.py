@@ -1199,6 +1199,41 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(counts["delta"], {"telemetry_build_failures": 0, "telemetry_oversize_skips": 1,
                                           "telemetry_publish_failures": 2})
 
+    def test_report_requires_independent_mqtt_publish_progress_and_send_peaks(self):
+        status_timing = {"last_build_us": 12, "max_build_us": 12, "last_bytes": 120,
+                         "max_bytes": 120, "max_send_us": 50}
+        virtual_timing = {**status_timing, "max_send_us": 20}
+        first_mqtt = {"telemetry_published_count": 0, "virtual_telemetry_published_count": 5,
+                      "virtual_telemetry_timing": virtual_timing}
+        last_mqtt = {"telemetry_published_count": 1, "virtual_telemetry_published_count": 7,
+                     "telemetry_timing": status_timing, "virtual_telemetry_timing": virtual_timing}
+        cases = (
+            ({}, {}, set()),
+            ({}, {"telemetry_published_count": 0}, {"status_publish"}),
+            ({}, {"virtual_telemetry_published_count": 5}, {"virtual_publish"}),
+            ({}, {"virtual_telemetry_published_count": 4}, {"virtual_publish"}),
+            ({"telemetry_published_count": None}, {}, {"status_publish"}),
+            ({}, {"virtual_telemetry_published_count": record_soak.UINT32_MAX}, {"virtual_publish"}),
+            ({}, {"telemetry_timing": {**status_timing, "max_send_us": 51}}, {"status_publish"}),
+            ({}, {"virtual_telemetry_timing": {**virtual_timing, "max_send_us": True}}, {"virtual_publish"}),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (first, last, failed_checks) in enumerate(cases):
+                path = Path(directory) / f"publish-qualification-{index}.jsonl"
+                with self.subTest(first=first, last=last):
+                    statuses = [
+                        {**PAUSED_STATUS, "uptime_s": 100, "mqtt": {**first_mqtt, **first}},
+                        {**PAUSED_STATUS, "uptime_s": 101, "mqtt": {**last_mqtt, **last}},
+                    ]
+                    result, _, _ = self.record_statuses(path, statuses)
+                    self.assertEqual(result, 0)
+                    args = ["record_soak.py", "--report", str(path),
+                            "--max-mqtt-status-send-us", "50", "--max-mqtt-virtual-send-us", "20"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(bool(failed_checks)))
+                    checks = json.loads(stdout.getvalue())["mqtt_checks"]
+                    self.assertEqual({key for key, check in checks.items() if not check["passed"]}, failed_checks)
+
     def test_records_timed_cutoff_peak_deltas_and_report_limit(self):
         exact = {"deadline_count": 1, "last_lag_us": 0, "max_lag_us": 0}
         late = {"deadline_count": 3, "last_lag_us": 2000, "max_lag_us": 3000}
