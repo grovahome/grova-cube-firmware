@@ -131,6 +131,20 @@ broker. The bench still requires a representative configuration,
 on-site confirmation of supply and load isolation, and a reachable
 test broker before the corresponding live measurements.
 
+A 100.11-second paused reference on `.190` captured 21 status samples
+and rotated nine history and snapshot routes at a five-second cadence.
+All samples matched the expected board, slot, ELF, boot session and
+revision. The three qualified sensors remained valid and all seven
+reported output duties were zero. The report found zero read errors or
+new HTTP 503s. The largest status gaps were 5.02 seconds monotonic and
+5.03 seconds wall clock. The internal heap, PSRAM and loop stack low-water
+marks were 175,100, 6,863,507 and 2,340 bytes, respectively. During the
+reference, the largest status body was 16,132 bytes. The existing
+since-boot loop peak was 489.373 ms, attributed to the web stage.
+The configuration had zero equipment slots and automatic rules.
+The locally recorded JSON Lines evidence is
+`.cache/soak/board1-founder-190-paused-baseline-20261204T110700Z.jsonl`.
+
 ### Founder station migration on Board 1
 
 On 4 December 2026, Board 1 (`192.168.1.115`,

@@ -40,6 +40,11 @@ Each limit may warn only or demand a specific output. The first active limit act
 in priority order overrides all normal target demands and lower limit actions.
 Runtime status includes winning rule, reason, demand and a per-rule warning mask.
 
+In the device review, **Zusätzliche Bedingungen** shows a readable
+expression and renders each branch's verdict after simulation. Adding
+a condition focuses its operator. Removing a condition focuses the next
+remaining operator or the preceding one at the end of the group.
+
 The history overview can evaluate time within the saved warning limits when
 both limits are set for the exact selected source and measurement. If several
 rules supply limits, their pairs must agree. See [history](history-backup.md).

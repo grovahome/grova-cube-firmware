@@ -1,5 +1,30 @@
 # Software validation
 
+## Founder CI acceptance
+
+The branch workflow for `15760a3` passed the legacy V1, Founder S3
+bring-up and Founder S3 application builds, the two host runners, all
+ten browser suites, JavaScript syntax, routes, profiles, recorder, OTA
+and package checks. The embedded pump job compiled the test program
+with upload and execution disabled. [GitHub Actions](https://github.com/grovahome/grova-cube-firmware/actions/runs/47321873720)
+
+The local Founder `.192` first-flash package was assembled with
+PlatformIO's Python from the same clean commit. Offline verification
+passed for the merged image and its components. The merged image
+SHA-256 is
+`efbeda364561e9eec56c734cb385855f13766cb398374bbe0e963d769b33cedc`.
+
+## Founder nested condition editor acceptance
+
+Founder `.194` keeps focus in the group when a condition is added or
+removed. The browser test adds a condition with the keyboard and removes
+it by touch at 390 px. It checks the focused operator, expression display,
+branch verdicts, disabled writes during simulation, and the rejection
+of a calendar condition combined with clock-independent automation.
+After a valid save in Pause the fixture reloads the same group.
+The Founder S3 build, JavaScript syntax and all ten browser suites
+passed.
+
 ## Founder history ring pruning
 
 Founder `.193` tracks the count of finite samples retained for each

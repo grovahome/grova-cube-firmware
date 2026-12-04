@@ -12,7 +12,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
-  const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
+  const page=await browser.newPage({viewport:{width:1100,height:950},hasTouch:true});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/automation/preview')){
@@ -226,12 +226,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   await operators.nth(0).selectOption('and');
   await operators.nth(2).selectOption('not');
   await operators.nth(3).selectOption('is_valid');
-  await conditions.getByRole('button',{name:'Bedingung hinzufügen',exact:true}).click();
+  await conditions.getByRole('button',{name:'Bedingung hinzufügen',exact:true}).press('Space');
   assert.equal(await operators.count(),5);
+  assert(await operators.nth(4).evaluate(input=>input===document.activeElement));
   await operators.nth(4).selectOption('is_invalid');
   assert.match(await conditions.locator('#draftConditionText').innerText(),/UND Regel 1.*messwert ungültig/i);
-  await conditions.getByRole('button',{name:'Bedingung entfernen',exact:true}).last().click();
+  await conditions.getByRole('button',{name:'Bedingung entfernen',exact:true}).last().tap();
   assert.equal(await operators.count(),4);
+  assert(await operators.nth(2).evaluate(input=>input===document.activeElement));
   assert.match(await conditions.locator('#draftConditionText').innerText(),/Regel 1.*über dem Sollwert UND NICHT .*messwert gültig/i);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await page.locator('#wizardReview').getByRole('button',{name:'Entwurf simulieren'}).click();

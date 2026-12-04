@@ -1954,22 +1954,26 @@ function simulationConditionEditor(parent,rules,clear,initial){
      if(op!=='not'){
       child.remove=button(child.box,'Bedingung entfernen',()=>{
        if(children.length<=2)return;
-       children.splice(children.indexOf(child),1);
+       const index=children.indexOf(child);
+       children.splice(index,1);
        child.box.remove();
        renumber();
        changed();
+       children[Math.min(index,children.length-1)].operator.focus();
       });
      }
      children.push(child);
+     return child;
     }
     for(const child of initialChildren)addChild(child);
     renumber();
     if(op!=='not'){
      const add=button(args,'Bedingung hinzufügen',()=>{
       if(tree.querySelectorAll('.simulation-condition').length>=maxNodes)return;
-      addChild();
+      const child=addChild();
       renumber();
       changed();
+      child.operator.focus();
      });
      add.className='condition-add';
     }
@@ -2067,7 +2071,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
    changed();
   };
   update(saved);
-  return {box,legend,read:()=>read()};
+  return {box,legend,operator,read:()=>read()};
  }
  const root=buildNode(tree,1,'Bedingung',initial);
  const read=root.read;
