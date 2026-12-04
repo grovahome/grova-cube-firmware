@@ -955,7 +955,14 @@ status. The broker password is never included in status.
 
 `mqtt.telemetry_build_failures`, `mqtt.telemetry_oversize_skips` and
 `mqtt.telemetry_publish_failures` count skipped or unsuccessful publishes
-to the Founder `telemetry` topic since boot. The packet limit includes
+to the Founder `telemetry` topic since boot. From `.210`, if the full
+status cannot fit, the controller can send the operational summary with
+`mqtt_status_compact:true`. It retains controller and boot identity,
+equipment revision, health, Pause and selected signal values. Retrieve
+detailed equipment, physical sensors and events from the local API. The
+`mqtt.telemetry_compact_published_count` counter counts successful sends
+of those summaries and is included in `mqtt.telemetry_published_count`.
+The packet limit includes
 the MQTT header and topic overhead inside the 32 KiB buffer. A failed
 build or oversized snapshot still allows the separate virtual-signals
 publish. A failed in-budget publish closes the MQTT transport and retries

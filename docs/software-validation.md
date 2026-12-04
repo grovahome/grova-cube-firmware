@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder compact MQTT status under the packet budget
+
+The Founder host fixture builds a status with seven configured slots,
+42 rules and a full event ring. Full HTTP status retains all the detail.
+With the MQTT packet budget, the same configuration produces a marked
+summary retaining board and boot IDs, the current equipment revision,
+Pause and selected signals. The summary fits the payload allowance.
+Another fixture checks the full MQTT payload when it fits and an error
+when even the summary cannot fit. Simulated transport verifies that a
+successful summary is counted as both a compact and a status publish.
+
 ## Founder virtual sensor OTA receipt
 
 The OTA checker can hash the named virtual-sensor export and require a

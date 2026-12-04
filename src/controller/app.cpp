@@ -591,6 +591,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     action["variable"] = next.variable;
   }
   j["output_roles_assigned"] = founderEquipment::hasAssignments();
+  j["equipment_revision"] = founderEquipment::localRevision();
   j["mux_present"] = founderBus::hasMux();
   const auto scan = founderDevices::rootScanStatus();
   auto rootScan = j["i2c_root_scan"].to<JsonObject>();
@@ -681,7 +682,8 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   founderNetwork::appendStatus(j["mqtt"].to<JsonObject>(), view == StatusView::Local);
 }
 
-String status(StatusView view) {
+String status(StatusView view, StatusBudget* budget) {
+  if (budget) budget->compact = false;
   String out;
   const uint32_t now = millis();
   const auto calendar = founderClock::calendar();
@@ -693,16 +695,32 @@ String status(StatusView view) {
     JsonDocument root;
     populateStatusRoot(root, calendar, view, now);
     if (root.overflowed()) return {};
-    if (reserveHint) out.reserve(reserveHint);
+    const size_t reservation = budget ? std::min(reserveHint, budget->maxBytes) : reserveHint;
+    if (reservation) out.reserve(reservation);
     if (!founderJson::appendObject(out, root)) return {};
   }
-  out.remove(out.length() - 1);
-  if (!out.concat(',') || !founderVirtualSensors::appendStatus(out, now)) return {};
-  if (!out.concat(',') || !founderOutputs::appendJson(out)) return {};
-  if (!out.concat(',') || !founderDevices::appendJson(out, now)) return {};
-  if (!out.concat(',') || !founderEquipment::appendJson(out, calendar.epoch)) return {};
-  if (!out.concat(',') || !founderEvents::appendJson(out)) return {};
-  if (!out.concat(',') || !fanControl_appendJson(out) || !out.concat('}')) return {};
+  const size_t rootEnd = out.length() - 1;
+  out.remove(rootEnd);
+  const auto section = [&] {
+    return (!budget || out.length() < budget->maxBytes) && out.concat(',');
+  };
+  const bool complete =
+      section() && founderVirtualSensors::appendStatus(out, now) &&
+      section() && founderOutputs::appendJson(out) &&
+      section() && founderDevices::appendJson(out, now) &&
+      section() && founderEquipment::appendJson(out, calendar.epoch) &&
+      section() && founderEvents::appendJson(out) &&
+      section() && fanControl_appendJson(out) &&
+      (!budget || out.length() < budget->maxBytes) && out.concat('}');
+  if (!complete) {
+    constexpr char CompactEnd[] = ",\"mqtt_status_compact\":true}";
+    if (!budget || rootEnd + sizeof(CompactEnd) - 1 > budget->maxBytes) return {};
+    // Discard all partial sections. The root remains a complete operational summary.
+    out.remove(rootEnd);
+    if (!out.concat(CompactEnd)) return {};
+    budget->compact = true;
+    return out;
+  }
   const size_t used = std::min(size_t(out.length()), MaxReservation);
   reserveHint = ((used + ReservationStep - 1) / ReservationStep) * ReservationStep;
   return out;

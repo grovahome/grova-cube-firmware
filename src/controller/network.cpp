@@ -270,6 +270,7 @@ struct SnapshotMetrics {
   }
 };
 static SnapshotMetrics statusTelemetry, virtualTelemetry;
+static uint32_t compactStatusPublishes = 0;
 
 static void brokerAddressFound(const char*, const ip_addr_t* address, void*) {
   brokerLookup.address = address && IP_IS_V4(address) ? ip4_addr_get_u32(ip_2_ip4(address)) : 0;
@@ -405,16 +406,23 @@ static bool prepareBrokerSession() {
 
 static void publishSnapshot(bool virtualSignals) {
   const int64_t buildStart = esp_timer_get_time();
-  String payload;
-  bool payloadBuilt = true;
-  if (virtualSignals) {
-    payloadBuilt = founderVirtualSensors::telemetry(payload);
-  } else {
-    payload = founderApp::status(founderApp::StatusView::Mqtt);
-  }
   String topic = base;
-  const bool built = payloadBuilt && payload.length() && topic.length() == base.length() &&
-                     topic.concat(virtualSignals ? "/virtual-signals" : "/telemetry");
+  const bool topicBuilt = topic.length() == base.length() &&
+                          topic.concat(virtualSignals ? "/virtual-signals" : "/telemetry");
+  // PubSubClient reserves its maximum header plus two topic-length bytes.
+  const size_t overhead = MQTT_MAX_HEADER_SIZE + 2 + topic.length();
+  const size_t capacity = mqtt.getBufferSize();
+  founderApp::StatusBudget budget{capacity > overhead ? capacity - overhead : 0};
+  String payload;
+  bool payloadBuilt = false;
+  if (topicBuilt) {
+    if (virtualSignals) {
+      payloadBuilt = founderVirtualSensors::telemetry(payload);
+    } else {
+      payload = founderApp::status(founderApp::StatusView::Mqtt, &budget);
+      payloadBuilt = payload.length() > 0;
+    }
+  }
   auto& timing = virtualSignals ? virtualTelemetry : statusTelemetry;
   timing.measured = true;
   timing.sendMeasured = false;
@@ -422,12 +430,11 @@ static void publishSnapshot(bool virtualSignals) {
   timing.lastBytes = payload.length();
   if (timing.lastBuildUs > timing.maxBuildUs) timing.maxBuildUs = timing.lastBuildUs;
   if (timing.lastBytes > timing.maxBytes) timing.maxBytes = timing.lastBytes;
-  if (!built) {
+  if (!payloadBuilt || !payload.length()) {
     incrementCounter(timing.buildFailures);
     return;
   }
-  // PubSubClient reserves its maximum header plus two topic-length bytes.
-  if (MQTT_MAX_HEADER_SIZE + 2 + topic.length() + payload.length() > mqtt.getBufferSize()) {
+  if (overhead + payload.length() > capacity) {
     incrementCounter(timing.oversizeSkips);
     return;
   }
@@ -439,6 +446,7 @@ static void publishSnapshot(bool virtualSignals) {
   if (timing.lastSendUs > timing.maxSendUs) timing.maxSendUs = timing.lastSendUs;
   if (sent) {
     incrementCounter(timing.publishedCount);
+    if (budget.compact) incrementCounter(compactStatusPublishes);
   } else {
     incrementCounter(timing.publishFailures);
     if (!virtualSignals) transport.stop();
@@ -607,6 +615,7 @@ void appendStatus(JsonObject j, bool includeBrokerDetails) {
   j["telemetry_oversize_skips"] = statusTelemetry.oversizeSkips;
   j["telemetry_publish_failures"] = statusTelemetry.publishFailures;
   j["telemetry_published_count"] = statusTelemetry.publishedCount;
+  j["telemetry_compact_published_count"] = compactStatusPublishes;
   j["virtual_telemetry_published_count"] = virtualTelemetry.publishedCount;
   if (connectAttempted) j["transport_write_failures"] = transport.failedWrites();
   if (*config.host || brokerLookup.failures || brokerLookup.measured) {

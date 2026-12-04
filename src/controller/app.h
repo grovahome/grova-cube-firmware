@@ -27,7 +27,12 @@ void recordControlHttp(const HttpResponseSample& response, bool usedFallback);
 constexpr char StatusMemoryError[] = R"({"error":"STATUS_MEMORY"})";
 // An empty result indicates failure to construct the status snapshot.
 enum class StatusView { Local, Mqtt };
-String status(StatusView view = StatusView::Local);
+struct StatusBudget {
+  explicit StatusBudget(size_t limit) : maxBytes(limit) {}
+  size_t maxBytes;
+  bool compact = false;
+};
+String status(StatusView view = StatusView::Local, StatusBudget* budget = nullptr);
 bool signalsStatus(String& output);
 constexpr size_t CommandIdMaxBytes = 47;
 struct CommandReceipt {

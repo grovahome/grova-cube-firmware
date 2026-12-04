@@ -9,7 +9,7 @@ releases; installed versions and physical acceptance are tracked in
 - Require the current boot ID for MQTT commands that can energize outputs, and retain their IDs through expiry so retries cannot replay output requests.
 - Accept a dispatched global Pause or Stop all while a WLAN trial or OTA interlock is holding outputs off.
 - Validate a supplied browser Origin on Founder control and JSON preview requests.
-- Keep the controller IP and broker connection details in local status and expose separate MQTT send counts and timings in System and bench reports.
+- Keep the controller IP and broker connection details in local status and expose separate MQTT send counts and timings in System and bench reports. Send a marked MQTT status summary when full detail exceeds the packet budget.
 - Verify the first-flash OTA data region and both application slots, and let post-update checks require a new boot ID, healthy settings and matching virtual-sensor configuration.
 - Classify freshness against one snapshot time across status aliases, physical and virtual sensors, and history captures.
 - Qualify zero new MQTT snapshot build, size and send failures in offline bench reports.

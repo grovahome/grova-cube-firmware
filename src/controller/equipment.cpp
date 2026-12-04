@@ -1669,7 +1669,6 @@ bool appendJson(String& out, uint32_t epoch) {
   }
   root["missing_virtual_rule_references"] = missingVirtualRuleReferences;
   root["unsupported_physical_rule_references"] = unsupportedPhysicalRuleReferences;
-  root["equipment_revision"] = revision;
   auto fans = root["fan_ports"].to<JsonArray>();
   for (const auto& fan : fanPorts) {
     auto row = fans.add<JsonObject>();

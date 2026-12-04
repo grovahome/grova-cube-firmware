@@ -447,6 +447,24 @@ static void checkStatusCapacity() {
   assert(events[founderEvents::Capacity - 1]["revision"] == 1);
   assert(first["outputs"].size() == devices.size());
   assert(restMode_isEnabled());
+
+  founderApp::StatusBudget mqttBudget{32 * 1024 - 64};
+  const String compact = founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget);
+  JsonDocument summary;
+  assert(mqttBudget.compact && compact.length() <= mqttBudget.maxBytes && !deserializeJson(summary, compact));
+  assert(summary["mqtt_status_compact"] == true && summary["equipment"].isUnbound() &&
+         summary["event_log"].isUnbound() && summary["ip"].isUnbound());
+  assert(summary["cube_id"].as<std::string>() == first["cube_id"].as<std::string>());
+  assert(summary["boot_session_id"].as<std::string>() == first["boot_session_id"].as<std::string>());
+  assert(summary["equipment_revision"].as<unsigned>() == first["equipment_revision"].as<unsigned>());
+  assert(summary["rest_mode"]["enabled"] == true && summary["signals"].size() == SIGNAL_COUNT);
+  mqttBudget.maxBytes = 64 * 1024;
+  const String full = founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget);
+  assert(!mqttBudget.compact && !deserializeJson(summary, full));
+  assert(summary["event_log"]["events"].size() == founderEvents::Capacity &&
+         summary["equipment"].size() == devices.size() && summary["mqtt_status_compact"].isUnbound());
+  mqttBudget.maxBytes = 64;
+  assert(!founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget).length() && !mqttBudget.compact);
   std::cout << "Founder full equipment and event status: " << configBytes << " stored bytes, "
             << firstBytes << " and " << secondBytes << " HTTP body bytes\n";
 

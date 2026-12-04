@@ -17,7 +17,7 @@ static bool wifiConnected = true;
 static bool snapshotReady = true;
 static std::string snapshotBody = R"({"version":1,"items":[]})";
 static uint32_t snapshotBuildDelayUs = 0;
-static bool statusReady = true;
+static bool statusReady = true, statusCompact = false;
 static std::string statusBody = R"({"status":"ok"})";
 static uint32_t statusBuildDelayUs = 0;
 static bool commandDetailReady = true, commandAccepted = false;
@@ -31,8 +31,9 @@ bool wifiOTA_isTesting() { return false; }
 
 namespace founderApp {
 const char* deviceId() { return "grova-core-test"; }
-String status(StatusView view) {
-  assert(view == StatusView::Mqtt);
+String status(StatusView view, StatusBudget* budget) {
+  assert(view == StatusView::Mqtt && budget && budget->maxBytes < testMqtt::bufferBytes);
+  budget->compact = statusCompact;
   simulatedTimerOffsetUs += statusBuildDelayUs;
   return statusReady ? statusBody.c_str() : "";
 }
@@ -426,9 +427,11 @@ static void testVirtualTelemetry(JsonDocument& config) {
          report["telemetry_publish_failures"] == 0);
   assert(testMqtt::published.size() == initialPackets + 3 && founderNetwork::connected());
   uptime += 10000;
+  statusCompact = true;
   founderNetwork::loop();
   founderNetwork::loop();
   report = networkStatus();
+  assert(report["telemetry_compact_published_count"] == 1);
   assert(report["telemetry_published_count"] == 5);
   assert(report["virtual_telemetry_published_count"] == 2);
   assert(testMqtt::published.size() == initialPackets + 5);
