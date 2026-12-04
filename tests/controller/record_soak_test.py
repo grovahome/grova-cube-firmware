@@ -473,6 +473,47 @@ class RecordSoakTest(unittest.TestCase):
                         "measured_s": maximum, "required_max_s": 10.0, "passed": expected == 0,
                     })
 
+    def test_interim_report_checks_open_recording_through_its_last_row(self):
+        start = {"type": "start", "firmware": "test-build", "duration_s": 30, "interval_s": 5,
+                 "history_routes": ["live"]}
+        sample = {"type": "sample", "healthy": True, "minimum_free_heap": 700}
+        workload = {"type": "history_request", "route": "live", "status": 200, "bytes": 4}
+        beginning = datetime(2026, 12, 4, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "interim.jsonl"
+            args = ["record_soak.py", "--report", str(path), "--max-sample-gap-s", "8",
+                    "--max-wall-clock-gap-s", "8", "--max-workload-route-gap-s", "8",
+                    "--min-heap-low-water-bytes", "600"]
+            for last, elapsed, interim_passed in (
+                (workload, 6, True),
+                (workload, 15, False),
+                (sample, 10, False),
+                ({**sample, "healthy": False}, 6, False),
+                ({"type": "error"}, 6, False),
+                ({"type": "aborted", "reason": "fixture"}, 6, None),
+                ({"type": "finished"}, 6, None),
+            ):
+                with self.subTest(last=last, elapsed=elapsed):
+                    rows = [(start, 0), (sample, 0), (workload, 1), (sample, 5), (last, elapsed)]
+                    path.write_text("".join(json.dumps({
+                        **row, "elapsed_s": stamp, "at": (beginning + timedelta(seconds=stamp)).isoformat(),
+                    }) + "\n" for row, stamp in rows), encoding="utf-8")
+                    for options in ([], ["--interim"]):
+                        with patch.object(sys, "argv", [*args, *options]), redirect_stdout(io.StringIO()) as stdout:
+                            self.assertEqual(record_soak.main(), 0 if options and interim_passed else 1)
+                        report = json.loads(stdout.getvalue())
+                        self.assertFalse(report["complete"])
+                        self.assertFalse(report["status_checks_passed"])
+                        if options and interim_passed is not None:
+                            self.assertIs(report["interim_status_checks_passed"], last.get("healthy") is not False
+                                          and last["type"] != "error")
+                        else:
+                            self.assertNotIn("interim_status_checks_passed", report)
+            with (patch.object(sys, "argv", [*args, "--interim", "--min-recorded-duration-s", "30"]),
+                  redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as result):
+                record_soak.main()
+            self.assertEqual(result.exception.code, 2)
+
     def test_report_checks_completed_duration_against_an_independent_floor(self):
         statuses = [{**PAUSED_STATUS, "uptime_s": uptime} for uptime in (100, 101)]
         with tempfile.TemporaryDirectory() as directory:

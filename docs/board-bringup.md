@@ -125,6 +125,12 @@ limits appropriate for that fixture. Start within the qualified boot
 session before the connection attempts if the scenario needs to include
 their effect on the since-boot peaks. [Report options](../tests/README.md#hardware-free-checks)
 
+The 11:52 CET read-only recheck on `.190` still showed Pause, revision
+16, zero configured equipment and no configured or connected MQTT
+broker. The bench still requires a representative configuration,
+on-site confirmation of supply and load isolation, and a reachable
+test broker before the corresponding live measurements.
+
 ### Founder station migration on Board 1
 
 On 4 December 2026, Board 1 (`192.168.1.115`,
@@ -321,11 +327,12 @@ Keep the recorder host running through the terminal record and collect
 the completed offline report. Leave Board 2 on `.156` with its current
 equipment configuration and exclude it from OTA during the soak.
 
-The 5,340.17-second interim report retained the expected boot ID,
+The 18,480.09-second interim report retained the expected boot ID,
 both sensors, nine-route coverage and zero read errors or new HTTP
-503s across 179 healthy samples. The memory floors passed, and the
+503s across 617 healthy samples. The memory floors passed, and the
 largest monotonic and wall-clock gaps were 30.02 and 30.88 seconds.
-Duration acceptance awaits the completed recording.
+The active recorder continued appending to the log. The duration check
+requires a terminal record and at least 86,400 seconds.
 
 The initial status reported 193,032 bytes of minimum internal heap,
 a 180,212-byte free internal heap block, 6,961,895 bytes of minimum
@@ -340,6 +347,9 @@ two observed response counts per route. From `.182`, the recorder
 can verify an explicit zero baseline for an untouched route.
 The populated equipment run still needs its own limits and physical
 qualification.
+
+For an interim check on the open file, replace
+`--min-recorded-duration-s 86400` with `--interim` in the command below.
 
 ```powershell
 python tools/record_soak.py --report .cache/soak/board2-founder-156-20261204T054554Z.jsonl `

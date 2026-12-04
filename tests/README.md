@@ -42,6 +42,12 @@ Run `python tests/controller/record_soak_test.py` for the bench recorder's
 simulated status and offline report tests. This suite uses the Python standard library.
 Supply one recording per report. An open log can be inspected during the
 run, and duration acceptance requires the completed log.
+Use `--report FILE --interim` to check an open log with the usual limits.
+The interim check measures coverage through the last complete JSON line
+and reports sample health separately as `interim_status_checks_passed`.
+The report keeps `complete` and `status_checks_passed` false while the
+terminal record is missing. Omit `--interim` when applying
+`--min-recorded-duration-s` for acceptance.
 Offline reports can enforce a minimum contiguous PSRAM block with
 `--min-largest-psram-block-bytes`.
 Use `--min-configured-equipment`, `--min-automatic-rules` and

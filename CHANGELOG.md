@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Check the recorded portion of a running Founder soak with a separate interim report.
 - Show daily, weekly and monthly measurement averages in the Founder chart and let users collapse its evaluation and target range controls.
 - Let paused Founder users explicitly save confirmed browser time to the hardware clock for offline startup.
 - Load Founder equipment records at their exact stored length using strict JSON validation.

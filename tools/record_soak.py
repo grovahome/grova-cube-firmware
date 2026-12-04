@@ -301,17 +301,17 @@ def wall_elapsed(row, started):
     return (timestamp - started).total_seconds() if timestamp is not None and started is not None else None
 
 
-def summarize(path, required_sensor_sources=(), expected_identity=None):
+def summarize(path, required_sensor_sources=(), expected_identity=None, *, interim=False):
     with path.open(encoding="utf-8") as source:
         # The recorder can still be appending the final line.
         rows = (json.loads(line) for line in source if line.endswith("\n"))
         start = next(rows, None)
         if not start or start.get("type") != "start":
             raise ValueError("Missing start record")
-        return summarize_rows(start, rows, required_sensor_sources, expected_identity)
+        return summarize_rows(start, rows, required_sensor_sources, expected_identity, interim=interim)
 
 
-def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=None):
+def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=None, *, interim=False):
     counts = Counter()
     last = start
     first_sample = last_sample = None
@@ -488,13 +488,17 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     windows[route].record(timing)
     first_sample = first_sample or {}
     complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
-    finished_elapsed = last["elapsed_s"] if last["type"] == "finished" else None
-    finish_wall_elapsed = wall_elapsed(last, started_at) if last["type"] == "finished" else None
+    terminal_record = last["type"] if last["type"] in ("finished", "aborted") else None
+    interim = interim and terminal_record is None
+    has_coverage_end = terminal_record == "finished" or interim
+    coverage_end = last.get("elapsed_s", 0) if has_coverage_end else None
+    coverage_wall_end = wall_elapsed(last, started_at) if has_coverage_end else None
     max_wall_gap = None
-    if last["type"] != "finished" or finish_wall_elapsed is not None:
-        max_wall_gap = wall_gaps.maximum(finish_wall_elapsed, minimum_samples=2)
+    if not has_coverage_end or coverage_wall_end is not None:
+        max_wall_gap = wall_gaps.maximum(coverage_wall_end, minimum_samples=2)
     errors = counts["error"]
     discontinuities = counts["uptime_discontinuity"]
+    healthy_samples = counts["sample"] > 0 and not (errors or unhealthy_samples or discontinuities)
     history_routes = start.get("history_routes", [])
     snapshot_routes = start.get("snapshot_routes", [])
     missing_history = [route for route in history_routes if route not in workload_size_peaks["history_request"]]
@@ -533,15 +537,15 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "started_at_utc": start.get("at"),
         "finished_at_utc": last.get("at") if last["type"] == "finished" else None,
         "complete": complete,
-        "status_checks_passed": complete and counts["sample"] > 0 and
-        not (errors or unhealthy_samples or discontinuities),
-        "terminal_record": last["type"] if last["type"] in ("finished", "aborted") else None,
+        "status_checks_passed": complete and healthy_samples,
+        "terminal_record": terminal_record,
+        **({"interim_status_checks_passed": healthy_samples} if interim else {}),
         "abort_reason": last.get("reason") if last["type"] == "aborted" else None,
         "samples": counts["sample"],
         "errors": errors,
         "unhealthy_samples": unhealthy_samples,
         "uptime_discontinuities": discontinuities,
-        "max_sample_gap_s": status_gaps.maximum(finished_elapsed, minimum_samples=2),
+        "max_sample_gap_s": status_gaps.maximum(coverage_end, minimum_samples=2),
         "max_wall_clock_gap_s": max_wall_gap,
         "status_read_peak_ms": status_read_peak,
         "status_response_peak_bytes": status_size_peak,
@@ -587,7 +591,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "snapshot_http_counts": {route: window.summarize() for route, window in route_counts["snapshot"].items()},
         "workload_checks_passed": not (missing_history or missing_snapshots or any(workload_errors.values())),
         "max_workload_route_gaps_s": {
-            f"{kind.removesuffix('_request')}/{route}": window.maximum(finished_elapsed)
+            f"{kind.removesuffix('_request')}/{route}": window.maximum(coverage_end)
             for kind, routes in workload_gaps.items() for route, window in routes.items()
         },
         "history_workload": {
@@ -742,6 +746,8 @@ def main():
     parser.add_argument("--snapshot-route", action="append", choices=SNAPSHOT_ROUTES,
                         help="Rotate a download during recording or require its coverage in a gap report")
     parser.add_argument("--report", type=Path, help="Summarize a JSON Lines file without contacting the board")
+    parser.add_argument("--interim", action="store_true",
+                        help="Check the recorded portion of an open log without qualifying its duration")
     parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
                         help="Require a measured timed digital deadline lag within this limit in an offline report")
     parser.add_argument("--max-sample-gap-s", type=float, metavar="SECONDS",
@@ -816,6 +822,8 @@ def main():
     duration_floor = args.min_recorded_duration_s
     if duration_floor is not None and (not args.report or duration_floor <= 0):
         parser.error("Recorded duration requires --report and a positive minimum in seconds")
+    if args.interim and (not args.report or duration_floor is not None):
+        parser.error("--interim requires --report and cannot qualify a completed duration")
     mqtt_limits = []
     for option, field, _, _ in MQTT_WORKER_LIMITS:
         limit = getattr(args, field)
@@ -840,7 +848,7 @@ def main():
         }
         identity = {field: value for field, value in identity.items() if value is not None}
         try:
-            report = summarize(args.report, required_sources, identity)
+            report = summarize(args.report, required_sources, identity, interim=args.interim)
         except (OSError, ValueError, KeyError) as error:
             parser.error(str(error))
         required_checks = [check["passed"] for group in ("required_sensor_source_checks", "controller_identity_checks")
@@ -912,9 +920,10 @@ def main():
         if mqtt_checks:
             report["mqtt_checks"] = mqtt_checks
             required_checks.extend(check["passed"] for check in mqtt_checks.values())
+        status_passed = report.get("interim_status_checks_passed", report["status_checks_passed"])
+        checks_passed = all(required_checks) and status_passed and report["workload_checks_passed"]
         print(json.dumps(report, indent=2))
-        return int(bool(required_checks) and
-                   not (all(required_checks) and report["status_checks_passed"] and report["workload_checks_passed"]))
+        return int((args.interim or bool(required_checks)) and not checks_passed)
     if not args.origin or not args.version or not args.output:
         parser.error("Recording requires origin, --version and --output")
     origin = urlsplit(args.origin)

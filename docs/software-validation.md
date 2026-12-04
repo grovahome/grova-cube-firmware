@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder interim soak checks
+
+The offline recorder accepts `--interim` for open recordings. It uses
+the latest complete row as the end of coverage for monotonic status,
+wall-clock status and workload-route gaps. A checked open recording
+reports interim status health separately from completed status acceptance.
+Aborted and short finished recordings still fail qualification.
+
+The simulated tests cover healthy and unhealthy samples, status read
+errors, late workload reads and missing workload coverage near the end
+of the recorded portion. The interim check passed on the running Board 2
+sensor recording after 617 healthy samples. The 86,400-second duration
+check correctly failed while the recording was open.
+
 ## Founder aggregate ranges in the measurement chart
 
 Founder `.190` adds diagram ranges of up to 24 hours, seven days and
