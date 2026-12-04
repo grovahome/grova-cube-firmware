@@ -321,9 +321,9 @@ Keep the recorder host running through the terminal record and collect
 the completed offline report. Leave Board 2 on `.156` with its current
 equipment configuration and exclude it from OTA during the soak.
 
-The 3,480.17-second interim report retained the expected boot ID,
+The 5,340.17-second interim report retained the expected boot ID,
 both sensors, nine-route coverage and zero read errors or new HTTP
-503s across 117 healthy samples. The memory floors passed, and the
+503s across 179 healthy samples. The memory floors passed, and the
 largest monotonic and wall-clock gaps were 30.02 and 30.88 seconds.
 Duration acceptance awaits the completed recording.
 

@@ -2,8 +2,26 @@
 
 ## Übergabe für den nächsten Chat
 
-- **Board checkpoint:** Board 1 (.115) runs `.190` and passed verified OTA acceptance and the live history chart check. Board 2 (.118) is running `.156` in the same boot session. Windows shutdown ended the first read-only capture after 31,590.11 seconds, with 1,054 healthy status samples, 1,054 successful workload reads, both sensors valid and zero new HTTP 503s. A fresh read-only capture started at 06:45:54 CET on 4 December. Board 2 is excluded from OTA during the soak. [Board 1](board-bringup.md#founder-history-chart-on-board-1) [Board 2](board-bringup.md#board-2-sensor-soak)
-- **TEST-005 / SEC-004 (P0)** all three PlatformIO targets, both firmware host suites, ten browser suites and 103 Python controller tests passed for the checkpoint. The first-flash package from clean commit `b3cf2d5` passed offline verification. [Validation](software-validation.md#founder-roadmap-checkpoint-on-3-december-2026)
+### Status summary on 4 December 2026
+
+**14 of 116 items (12.1%) have reached software testing or hardware validation in the feature matrix.**
+Each row counts once. Partial implementation includes tested subsets with
+broader work or bench acceptance still open.
+
+| Matrix status | Items | Share |
+| --- | ---: | ---: |
+| Hardware validated | 2 | 1.7% |
+| Software tested | 12 | 10.3% |
+| Partially implemented | 69 | 59.5% |
+| Not started | 33 | 28.4% |
+
+Of the 28 P0 items, 1 has reached software-tested status and
+27 are partially implemented. The immediate bench gates are listed below.
+
+### Current checkpoint and recent changes
+
+- **Board checkpoint:** Board 1 (.115) runs `.190` in `ota_1` and passed the live history chart check. A read-only recheck confirmed Pause, seven zero output duties and a matching equipment digest. Board 2 (.118) runs `.156` with no OTA during the soak. Its active recording reached 5,340.17 seconds and 179 healthy status samples, with both sensors valid, the same boot ID, and zero read errors or new HTTP 503s. [Board 1](board-bringup.md#founder-history-chart-on-board-1) [Board 2](board-bringup.md#board-2-sensor-soak)
+- **TEST-005 / SEC-004 (P0)** the current `.190` checkpoint passed all three PlatformIO targets, Founder host coverage, ten browser suites, 111 Python controller tests and portable profile validation. The first-flash package built from clean commit `77fbaf7` passed offline verification. [Validation](software-validation.md#founder-aggregate-ranges-in-the-measurement-chart)
 - **UI-007 / HIST-002** `.190` switches the existing chart between live values and the 24-hour, seven-day and 30-day aggregate tiers. The evaluation and target controls can be collapsed. [Validation](software-validation.md#founder-aggregate-ranges-in-the-measurement-chart)
 - **NET-003 / UI-010 (P0)** `.189` offers an explicit, verified hardware-clock write from paused local setup. Failed writes retain the running time, and NTP retains priority on return. [Validation](software-validation.md#founder-explicit-manual-hardware-time)
 - **CORE-006 / CFG-001 (P0)** `.188` validates the exact persisted equipment record with the strict JSON reader and allocates only its stored length. Host tests cover recovery and Pause on corrupted records. [Validation](software-validation.md#founder-exact-stored-equipment-json)
@@ -44,8 +62,9 @@
 - **Next · PERF-003 (P0)** collect and validate Board 2's new 24-hour recording after 06:45:54 CET on 5 December 2026, once the terminal record is present. **PERF-001 / TEST-004 (P0)** Board 1 needs a representative equipment and rule configuration, verified supply and physical load isolation for the populated memory run. **PERF-002 (P0)** Board 1 has no test broker configured for the live timing and worker stack measurement. [Active soak](board-bringup.md#board-2-sensor-soak) [Bench preflight](board-bringup.md#bench-availability-on-4-december-2026)
 
 Audit baseline: `4fa7c7a` on GitHub `main`, dated 29 November 2026.
-Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The installed
-`founder-dev.20261125.1` checkpoint and subsequent changes are tracked separately.
+Target: `grova_founder_s3` on the GROVA Core ESP32-S3. The historical
+`founder-dev.20261125.1` checkpoint and later board installs are recorded in
+[board bring-up](board-bringup.md).
 This document is the feature matrix and the prioritized implementation backlog.
 
 ## Product boundary
