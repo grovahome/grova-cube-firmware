@@ -333,6 +333,7 @@ function toggleRest(){
  if(!state.rest_mode.enabled){send({cmd:'set_rest_mode',enabled:true});return;}
  const dialog=el('resumeDialog');
  dialog.dataset.revision=String(state.equipment_revision);
+ dialog.dataset.bootSession=state.boot_session_id||'';
  updateResumeDialog();
  el('confirmResume').disabled=false;
  dialog.showModal();
@@ -388,9 +389,12 @@ function updateResumeDialog(){
  el('resumeDescription').textContent=devices.length?'Diese Geräte können je nach Zeitplan oder Messwert anlaufen.':'Die Ausgänge werden für die manuelle Bedienung freigegeben.';
 }
 function resumeOperation(){
- if(el('confirmResume').disabled||el('rest').disabled||!state?.rest_mode.enabled)return;
- el('resumeDialog').close();
- send({cmd:'set_rest_mode',enabled:false});
+ const dialog=el('resumeDialog');
+ if(!dialog.open||el('confirmResume').disabled||el('rest').disabled||!state?.rest_mode.enabled)return;
+ const payload={cmd:'set_rest_mode',enabled:false,expected_revision:Number(dialog.dataset.revision)};
+ if(dialog.dataset.bootSession)payload.boot_session_id=dialog.dataset.bootSession;
+ dialog.close();
+ send(payload);
 }
 function saveMqtt(){send({cmd:'set_mqtt_config',host:el('mqttHost').value,port:Number(el('mqttPort').value),user:el('mqttUser').value,password:el('mqttPassword').value});el('mqttPassword').value='';}
 function updateDisplayOffset(reset){
@@ -1111,9 +1115,11 @@ function renderNamedClimate(registry){
 }
 function gateControls(){el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=!connected||busy||equipmentSaving||!!pendingEquipment||(state?.rest_mode.enabled&&(!state.settings_ok||!state.outputs_ready));
  const resumeDialog=el('resumeDialog');
+ const resumeBootChanged=resumeDialog.open&&resumeDialog.dataset.bootSession!==(state?.boot_session_id||'');
  const resumeChanged=resumeDialog.open&&resumeDialog.dataset.revision!==String(state?.equipment_revision);
- el('confirmResume').disabled=el('rest').disabled||!state?.rest_mode.enabled||resumeChanged;
- if(resumeChanged)el('resumeDescription').textContent='Die Belegung wurde geändert. Schließe den Dialog und prüfe die Freigabe erneut.';
+ el('confirmResume').disabled=el('rest').disabled||!state?.rest_mode.enabled||resumeBootChanged||resumeChanged;
+ if(resumeBootChanged)el('resumeDescription').textContent='Der Core wurde neu gestartet. Schließe den Dialog und prüfe die Freigabe erneut.';
+ else if(resumeChanged)el('resumeDescription').textContent='Die Belegung wurde geändert. Schließe den Dialog und prüfe die Freigabe erneut.';
  else if(resumeDialog.open&&connected)updateResumeDialog();
  document.querySelectorAll('[data-add-device]').forEach(b=>b.disabled=!connected||busy||equipmentSaving||!!pendingEquipment||!state?.settings_ok||!availablePorts().length);
  el('bulkEquipment').disabled=!connected||busy||equipmentSaving||!!pendingEquipment;

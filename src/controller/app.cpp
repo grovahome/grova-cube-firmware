@@ -747,6 +747,12 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
       return result(response, false, "Controller boot session changed; refresh status");
     }
   }
+  const JsonVariantConst expectedRevision = j["expected_revision"];
+  if (!strcmp(cmd, "set_rest_mode") && j["enabled"].is<bool>() && j["enabled"] == false &&
+      !expectedRevision.isUnbound() &&
+      (!expectedRevision.is<uint32_t>() || expectedRevision.as<uint32_t>() != founderEquipment::localRevision())) {
+    return result(response, false, "Equipment configuration changed; review operation release again");
+  }
   if (j["expires_at_s"].isNull() == false && !j["expires_at_s"].is<uint32_t>()) {
     return result(response, false, "Invalid deadline");
   }

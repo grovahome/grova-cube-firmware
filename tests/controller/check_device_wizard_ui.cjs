@@ -130,9 +130,18 @@ const { chromium } = require(args['--playwright'] || 'playwright');
     assert.equal(await page.locator('#confirmResume').isDisabled(),true);
     await page.getByRole('dialog').getByRole('button',{name:'Abbrechen'}).click();
     await page.locator('#rest').click();
+    d.boot_session_id='0000000000000002';
+    d.uptime_s+=10;
+    await page.evaluate(()=>refresh());
+    assert.equal(await page.locator('#confirmResume').isDisabled(),true);
+    assert.match(await page.locator('#resumeDescription').innerText(),/Core wurde neu gestartet/);
+    assert.equal(requests.length,2);
+    await page.getByRole('dialog').getByRole('button',{name:'Abbrechen'}).click();
+    await page.locator('#rest').click();
     await page.locator('#confirmResume').click();
     await idle();
-    assert.deepEqual(requests.at(-1),{cmd:'set_rest_mode',enabled:false});
+    assert.deepEqual(requests.at(-1),{cmd:'set_rest_mode',enabled:false,
+      expected_revision:d.equipment_revision,boot_session_id:d.boot_session_id});
     assert.deepEqual(errors,[]);
     console.log('Device wizard passed: free ports, existing wiring, map shortcuts, two daily slots, separate resume and responsive views');
   } finally {

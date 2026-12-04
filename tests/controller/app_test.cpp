@@ -1523,10 +1523,17 @@ int main(int argc, char** argv) {
     command["boot_session_id"] = nullptr;
     assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
     command["boot_session_id"] = afterBoot;
+    const auto currentRevision = founderEquipment::localRevision();
+    command["expected_revision"] = currentRevision + 1;
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
+    command["expected_revision"] = nullptr;
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
+    command["expected_revision"] = currentRevision;
     assert(submit() && !restMode_isEnabled());
     command["cmd"] = "stop_all";
     command["cmd_id"] = "boot-unpinned-stop";
     command.remove("boot_session_id");
+    command["expected_revision"] = currentRevision + 1;
     assert(submit() && restMode_isEnabled());
     std::cout << "Founder command boot binding rejected stale requests before state and deduplication\n";
     return 0;

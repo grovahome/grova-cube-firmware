@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder reviewed operation release
+
+Founder `.199` ties browser confirmation to the boot session and
+equipment revision that the user reviewed. A changed status disables
+an open confirmation. The actual command carries both values, so the
+controller can reject a change between review and dispatch.
+
+The browser fixture checks changed revisions and a changed boot
+session at the same revision. Neither case sends a control request.
+The controller host rejects stale boot IDs and stale or malformed
+revisions before updating Pause, storage or command tracking. The
+valid confirmation succeeds with the same command ID after rejection.
+The Founder S3 build, controller host runner, embedded JavaScript
+syntax and all ten browser suites passed.
+
 ## Founder recorder output evidence
 
 The recorder stores the Pause flag and the seven named duties from each

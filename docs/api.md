@@ -74,6 +74,10 @@ can bind the request to the boot observed in status. If supplied,
 the value must equal the controller's current boot ID. A mismatch
 rejects the command before settings, outputs or duplicate tracking
 can change. After a mismatch, refresh status and review the action.
+From `.199`, `set_rest_mode` with `enabled:false` also accepts an
+optional `expected_revision` and checks it against the current
+equipment revision. The browser supplies both pins from the release
+dialog. A rejected release leaves Pause and duplicate tracking unchanged.
 If detail construction fails, the response preserves its original
 HTTP status and `ok` value using a fixed JSON acknowledgment.
 After the first dispatched command, `control_http_timing` reports
