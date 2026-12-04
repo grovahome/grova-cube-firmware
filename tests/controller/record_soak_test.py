@@ -1199,6 +1199,43 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(counts["delta"], {"telemetry_build_failures": 0, "telemetry_oversize_skips": 1,
                                           "telemetry_publish_failures": 2})
 
+    def test_report_requires_complete_selected_loop_stage_peaks(self):
+        baseline = {"max_us": 2500, "max_stage_us": {"web": 2000, "mqtt": 0}}
+        cases = (({"web": 2000, "mqtt": 110}, set()),
+                 ({"web": 2001, "mqtt": 110}, {"web"}),
+                 ({"web": 2000}, {"mqtt"}),
+                 ({"web": True, "mqtt": 111}, {"web", "mqtt"}))
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (stages, failed) in enumerate(cases):
+                with self.subTest(stages=stages):
+                    path = Path(directory) / f"loop-stages-{index}.jsonl"
+                    statuses = [{**PAUSED_STATUS, "uptime_s": 100, "loop_timing": baseline},
+                                {**PAUSED_STATUS, "uptime_s": 101,
+                                 "loop_timing": {**baseline, "max_stage_us": stages}}]
+                    result, _, _ = self.record_statuses(path, statuses)
+                    self.assertEqual(result, 0)
+                    args = ["record_soak.py", "--report", str(path),
+                            "--max-loop-stage-us", "web", "2000", "--max-loop-stage-us", "mqtt", "110"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(bool(failed)))
+                    checks = json.loads(stdout.getvalue())["loop_stage_checks"]
+                    self.assertEqual({stage for stage, check in checks.items() if not check["passed"]}, failed)
+
+    def test_report_rejects_invalid_or_duplicate_stage_limits_before_reading(self):
+        cases = ((("diag", "10"), "requires a distinct stage"),
+                 (("web", "invalid"), "requires an integer"),
+                 (("web", "-1"), "an unsigned limit"),
+                 (("web", str(record_soak.UINT32_MAX)), "below saturation"),
+                 (("web", "10", "--max-loop-stage-us", "web", "11"), "requires a distinct stage"))
+        for options, message in cases:
+            with self.subTest(options=options):
+                args = ["record_soak.py", "--report", "missing.jsonl", "--max-loop-stage-us", *options]
+                with (patch.object(sys, "argv", args), redirect_stderr(io.StringIO()) as stderr,
+                      self.assertRaises(SystemExit) as failure):
+                    record_soak.main()
+                self.assertEqual(failure.exception.code, 2)
+                self.assertIn(message, stderr.getvalue())
+
     def test_report_requires_full_mqtt_status_publishes(self):
         timing = {"last_build_us": 1, "max_build_us": 2, "last_bytes": 12,
                   "max_bytes": 14, "max_send_us": 4}

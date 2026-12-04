@@ -67,6 +67,10 @@ Repeat `--require-sensor-source SOURCE` in either mode to require a
 valid signal from every selected physical source.
 The board ID, ELF, slot and equipment revision pins also work with
 `--report` and require matching evidence in every sample.
+Use `--max-loop-stage-us STAGE MICROSECONDS` to cap an individual
+since-boot loop stage. Repeat the option with a different stage name
+to check several limits. Each selected stage must have a typed value
+in every status sample. Choose limits for the qualified workload.
 Use `--max-history-capture-us` to cap the measured since-boot history
 capture time. The report checks timing in every status sample and
 requires an observed increase in the capture counter during the run.

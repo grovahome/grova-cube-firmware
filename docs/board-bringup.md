@@ -363,8 +363,10 @@ At 16:58 CET the interim report passed again after 36,750.16 seconds
 and 1,226 healthy samples, with both sensors, the same boot ID, no read
 errors or new 503s and all nine routes covered. The largest monotonic and
 wall-clock gaps were 30.02 and 32.41 seconds. The recorder was still
-appending. The duration check requires a terminal record and at least
-86,400 seconds.
+appending. The 17:53 CET recheck passed after 40,020.11 seconds and 1,335 healthy
+status samples. It retained the same boot ID and both qualified sensors,
+with zero read errors or new 503s. The log was still open. The duration
+check requires a terminal record and at least 86,400 seconds.
 
 The initial status reported 193,032 bytes of minimum internal heap,
 a 180,212-byte free internal heap block, 6,961,895 bytes of minimum

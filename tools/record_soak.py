@@ -15,6 +15,7 @@ from urllib.request import HTTPRedirectHandler, build_opener
 
 
 STATUS_PATH = "/api/v1/status"
+LOOP_STAGES = ("wifi_ota", "sensors", "clock", "display_input", "web", "serial", "mqtt", "control")
 OTA_SLOTS = ("ota_0", "ota_1")
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 BOOT_SESSION_HEX = re.compile(r"[0-9a-f]{16}")
@@ -367,6 +368,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     capture_peak_us = None
     capture_counts = CountWindow(("capture_count",))
     stage_peaks = {}
+    stage_samples = Counter()
     status_peaks = {}
     control_peaks = {}
     status_counts = CountWindow()
@@ -513,6 +515,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         if isinstance(stages, dict):
             for stage, duration in uint32_fields(stages, stages).items():
                 stage_peaks[stage] = max(stage_peaks.get(stage, 0), duration)
+                if stage in LOOP_STAGES:
+                    stage_samples[stage] += 1
         capture = history_capture_timing(row.get("history_capture_timing"))
         if capture is not None:
             capture_peak_us = max(capture_peak_us or 0, capture["max_capture_us"])
@@ -620,6 +624,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "history_capture_peak_us": capture_peak_us,
         "history_capture_counts": capture_counts.summarize(),
         "max_stage_us": stage_peaks,
+        "loop_stage_samples": dict(stage_samples),
         "mqtt_connect_peak_since_boot_ms": mqtt_connect_peak,
         "mqtt_connected_samples": mqtt_connected_samples,
         "mqtt_broker_lookup_peak_since_boot_ms": mqtt_lookup_peak,
@@ -836,6 +841,9 @@ def main():
                         help="Require observed HTTP counters with zero new 503s on every selected route")
     parser.add_argument("--max-loop-us", type=int, metavar="MICROSECONDS",
                         help="Require the controller's since-boot loop peak to stay within this limit")
+    parser.add_argument("--max-loop-stage-us", nargs=2, action="append", default=[],
+                        metavar=("STAGE", "MICROSECONDS"),
+                        help="Limit a selected since-boot stage peak with recorded values in every sample")
     parser.add_argument("--max-history-capture-us", type=int, metavar="MICROSECONDS",
                         help="Limit the since-boot history capture peak and require a capture during the recording")
     parser.add_argument("--min-recorded-duration-s", type=int, metavar="SECONDS",
@@ -906,6 +914,17 @@ def main():
     loop_limit = args.max_loop_us
     if loop_limit is not None and (not args.report or not 0 <= loop_limit < UINT32_MAX):
         parser.error("Loop latency requires --report and an unsigned microsecond limit below saturation")
+    stage_limits = {}
+    for stage, raw_limit in args.max_loop_stage_us:
+        if stage not in LOOP_STAGES or stage in stage_limits:
+            parser.error(f"--max-loop-stage-us requires a distinct stage from {', '.join(LOOP_STAGES)}")
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            parser.error("--max-loop-stage-us requires an integer microsecond limit")
+        if not args.report or not 0 <= limit < UINT32_MAX:
+            parser.error("--max-loop-stage-us requires --report and an unsigned limit below saturation")
+        stage_limits[stage] = limit
     capture_limit = args.max_history_capture_us
     if capture_limit is not None and (not args.report or not 0 <= capture_limit < UINT32_MAX):
         parser.error("History capture latency requires --report and an unsigned microsecond limit below saturation")
@@ -1005,6 +1024,17 @@ def main():
                 "passed": observed == report["samples"] and measured is not None and measured <= loop_limit,
             }
             required_checks.append(report["loop_peak_check"]["passed"])
+        if stage_limits:
+            checks = {}
+            for stage, limit in stage_limits.items():
+                measured = report["max_stage_us"].get(stage)
+                observed = report["loop_stage_samples"].get(stage, 0)
+                checks[stage] = {
+                    "measured_us": measured, "required_max_us": limit, "samples_with_value": observed,
+                    "passed": observed == report["samples"] and measured is not None and measured <= limit,
+                }
+            report["loop_stage_checks"] = checks
+            required_checks.extend(check["passed"] for check in checks.values())
         if capture_limit is not None:
             counts = report["history_capture_counts"] or {}
             measured = report["history_capture_peak_us"]

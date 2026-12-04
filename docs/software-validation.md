@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder loop stage limits in bench reports
+
+Offline reports can cap selected since-boot loop-stage peaks with
+`--max-loop-stage-us STAGE MICROSECONDS`. Every selected stage must have
+a typed value in every status sample. Host fixtures cover missing,
+invalid and over-limit readings and reject invalid or duplicate limits.
+A Board 2 interim report reproduced the recorded web peak of
+2,444,585 microseconds and rejected a one-microsecond lower limit. This
+exercises the report boundary on the existing sensor workload.
+
 ## Founder compact MQTT status diagnostics
 
 Founder `.212` shows the number of compact MQTT status sends in System

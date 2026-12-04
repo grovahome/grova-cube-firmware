@@ -12,7 +12,7 @@ releases; installed versions and physical acceptance are tracked in
 - Keep the controller IP and broker connection details in local status and expose separate MQTT send counts and timings in System and bench reports. Send a marked MQTT status summary when full detail exceeds the packet budget.
 - Verify the first-flash OTA data region and both application slots, and let post-update checks require a new boot ID, healthy settings and matching virtual-sensor configuration.
 - Classify freshness against one snapshot time across status aliases, physical and virtual sensors, and history captures.
-- Qualify zero new MQTT snapshot build, size and send failures in offline bench reports.
+- Qualify zero new MQTT snapshot failures, full status publishes and individual loop-stage peaks in offline bench reports.
 - Pin Python 3.11 and PlatformIO Core 6.1.19 for firmware CI.
 
 - Bind the Founder browser's operation release to the reviewed boot session and equipment revision.
