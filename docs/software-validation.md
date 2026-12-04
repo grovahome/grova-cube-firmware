@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder profile catalog
+
+The repository catalog indexes the four curated profiles with their
+license, version, category and the SHA-256 of the exact profile file.
+The catalog validator reuses package validation and rejects mismatched
+metadata and profiles omitted from the index. CI runs both validators.
+Tests exercise the checked-in catalog, a second version from the library,
+an invalid digest, a missing license, an invalid schema, duplicate
+versions and a path outside the managed profile folders.
+
 ## Founder status socket write budget
 
 Founder `.215` gives both status aliases one 250 ms budget for the

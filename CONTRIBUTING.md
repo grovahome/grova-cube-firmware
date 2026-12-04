@@ -57,4 +57,6 @@ the [changelog](CHANGELOG.md). Target `main` for current controller work. The fr
 is retained as a reference and does not receive routine feature changes.
 Keep physical acceptance claims limited to tests that were actually performed.
 
+For profile submissions, follow the [profile catalog review and validation workflow](docs/PROFILE_FORMAT.md#profile-catalog).
+
 The firmware is distributed under the [GPL-3.0 license](LICENSE).

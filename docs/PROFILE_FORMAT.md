@@ -53,6 +53,28 @@ Their preview selections stay in the browser, and dashboard cards
 are configured separately. Every example passes the schema validator
 and Founder binding preview fixture in CI.
 
+## Profile catalog
+
+The repository's [catalog](../profiles/catalog.json) indexes the curated
+examples and reviewed library submissions. Catalog schema 1 lists the
+profile ID, profile version, name, category, author, license, path and
+lowercase SHA-256 of the exact UTF-8 file bytes. Use the index and profile
+from the same Git commit or tag. Select a specific profile version when
+using the catalog with the existing local import workflow.
+
+Submit a library profile as a pull request with a file named
+`profiles/library/<id>-<version>.json` and its entry in the catalog.
+Use a stable category and include the license and installation-specific
+safety notes. Reviewers check the license, required bindings, measured
+inputs, fallback behavior and applicability of the safety notes before
+accepting a submission. Publish changes to a reviewed library profile
+under a new version.
+
+`python tools/validate_profiles.py --catalog` checks that the catalog
+lists every profile in the managed folders exactly once, verifies the
+digest and metadata, and runs the portable schema and semantic
+validation on each package. The validation also runs in CI.
+
 ## Validation and activation contract
 
 - Validate type, size, schema, compatibility, units, numeric ranges and graph

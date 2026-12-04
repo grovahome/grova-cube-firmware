@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -7,7 +9,8 @@ from pathlib import Path
 from jsonschema import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from validate_profiles import MAX_PROFILE_BYTES, ROOT, load_profile, profile_validator, validate_profile
+from validate_profiles import (CATALOG_METADATA, MAX_PROFILE_BYTES, ROOT, load_profile, profile_validator,
+                               validate_catalog, validate_profile)
 
 
 class ProfileFormatTest(unittest.TestCase):
@@ -93,6 +96,75 @@ class ProfileFormatTest(unittest.TestCase):
                         load_profile(sample)
             sample.write_text(r'{"value":"\uD83C\uDF31"}', encoding="utf-8")
             self.assertEqual(load_profile(sample), {"value": "\U0001f331"})
+
+
+class ProfileCatalogTest(unittest.TestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.directory = Path(workspace.name)
+        self.index = self.directory / "catalog.json"
+        self.validator = profile_validator()
+        self.profile = load_profile(ROOT / "profiles/examples/temperature-ventilation.json")
+        self.entry = self.write_profile("examples/temperature-ventilation.json", self.profile)
+
+    def write_profile(self, relative, profile):
+        file = self.directory / relative
+        file.parent.mkdir(exist_ok=True)
+        raw = json.dumps(profile).encode("utf-8")
+        file.write_bytes(raw)
+        return {**{key: profile.get(key, "") for key in CATALOG_METADATA},
+                "path": relative, "sha256": hashlib.sha256(raw).hexdigest()}
+
+    def write_catalog(self, *entries):
+        self.index.write_text(json.dumps({
+            "format": "grova-profile-catalog", "schema_version": 1, "profiles": entries,
+        }), encoding="utf-8")
+
+    def test_checked_in_catalog_and_reviewed_library_package(self):
+        self.assertGreater(validate_catalog(ROOT / "profiles/catalog.json", self.validator), 0)
+        later = {**self.profile, "version": "0.2.0", "category": "ventilation"}
+        entry = self.write_profile("library/temperature-ventilation-0.2.0.json", later)
+        self.write_catalog(self.entry, entry)
+        self.assertEqual(validate_catalog(self.index, self.validator), 2)
+
+    def test_catalog_rejects_bad_paths_digests_and_metadata(self):
+        for changes, message in (
+            ({"path": "../temperature-ventilation.json"}, "Unknown catalog profile path"),
+            ({"sha256": "f" * 64}, "SHA-256 mismatch"),
+            ({"sha256": "not-a-hash"}, "SHA-256 mismatch"),
+            ({"category": "mislabeled"}, "Catalog metadata mismatch"),
+        ):
+            with self.subTest(changes=changes):
+                self.write_catalog({**self.entry, **changes})
+                with self.assertRaisesRegex(ValueError, message):
+                    validate_catalog(self.index, self.validator)
+        self.write_catalog(self.entry)
+        (self.directory / self.entry["path"]).write_bytes(b"{}")
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            validate_catalog(self.index, self.validator)
+
+    def test_catalog_revalidates_profile_schema_with_matching_digest(self):
+        for field in ("license", "sensor_roles"):
+            with self.subTest(field=field):
+                profile = self.profile.copy()
+                del profile[field]
+                self.write_catalog(self.write_profile(self.entry["path"], profile))
+                with self.assertRaisesRegex(ValidationError, field):
+                    validate_catalog(self.index, self.validator)
+        profile = {**self.profile, "license": "   "}
+        self.write_catalog(self.write_profile(self.entry["path"], profile))
+        with self.assertRaisesRegex(ValueError, "needs a license"):
+            validate_catalog(self.index, self.validator)
+
+    def test_catalog_rejects_unindexed_profiles_and_duplicate_versions(self):
+        duplicate = self.write_profile("library/temperature-ventilation-0.1.0.json", self.profile)
+        self.write_catalog(self.entry)
+        with self.assertRaisesRegex(ValueError, "Unindexed profiles"):
+            validate_catalog(self.index, self.validator)
+        self.write_catalog(self.entry, duplicate)
+        with self.assertRaisesRegex(ValueError, "Duplicate catalog profile version"):
+            validate_catalog(self.index, self.validator)
 
 
 if __name__ == "__main__":

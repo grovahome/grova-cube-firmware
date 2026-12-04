@@ -1,8 +1,10 @@
 """Validate portable GROVA profiles against the versioned exchange contract."""
 
 import argparse
+import hashlib
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -10,6 +12,8 @@ from jsonschema import Draft202012Validator, ValidationError
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_PROFILE_BYTES = 12 * 1024
+CATALOG_METADATA = ("id", "version", "name", "category", "author", "license")
+CATALOG_FOLDERS = ("examples", "library")
 
 
 def unique_object(pairs):
@@ -28,11 +32,15 @@ def finite_float(text):
     return value
 
 
-def load_profile(path):
+def read_profile_bytes(path):
     with path.open("rb") as file:
         raw = file.read(MAX_PROFILE_BYTES + 1)
     if len(raw) > MAX_PROFILE_BYTES:
         raise ValueError(f"Profile exceeds {MAX_PROFILE_BYTES} bytes")
+    return raw
+
+
+def decode_profile(raw):
     profile = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
                          parse_float=finite_float, parse_constant=finite_float)
     try:
@@ -40,6 +48,10 @@ def load_profile(path):
     except UnicodeEncodeError as error:
         raise ValueError("Unpaired Unicode surrogate in profile") from error
     return profile
+
+
+def load_profile(path):
+    return decode_profile(read_profile_bytes(path))
 
 
 def validate_profile(profile, validator):
@@ -72,11 +84,69 @@ def profile_validator():
     return Draft202012Validator(schema)
 
 
+def validate_catalog(path, validator):
+    catalog = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    if (not isinstance(catalog, dict) or catalog.keys() != {"format", "schema_version", "profiles"} or
+            catalog["format"] != "grova-profile-catalog" or type(catalog["schema_version"]) is not int or
+            catalog["schema_version"] != 1 or not isinstance(catalog["profiles"], list) or
+            not catalog["profiles"]):
+        raise ValueError("Expected a non-empty profile catalog with schema version 1")
+
+    directory = path.parent.resolve()
+    expected = {file.relative_to(directory).as_posix() for folder in CATALOG_FOLDERS
+                for file in (directory / folder).glob("*.json")}
+    paths, versions = set(), set()
+    for entry in catalog["profiles"]:
+        if (not isinstance(entry, dict) or entry.keys() != {*CATALOG_METADATA, "path", "sha256"} or
+                any(not isinstance(value, str) for value in entry.values())):
+            raise ValueError("Profile catalog entries require metadata, path and SHA-256")
+        relative_path = entry["path"]
+        if relative_path not in expected:
+            raise ValueError(f"Unknown catalog profile path: {relative_path!r}")
+        if relative_path in paths:
+            raise ValueError(f"Duplicate catalog path: {relative_path}")
+        if (entry["id"], entry["version"]) in versions:
+            raise ValueError(f"Duplicate catalog profile version: {entry['id']} {entry['version']}")
+        file = directory / relative_path
+        if file.resolve() != file or not file.is_file():
+            raise ValueError(f"Catalog profile must be a regular file: {relative_path}")
+        raw = read_profile_bytes(file)
+        if not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]) or hashlib.sha256(raw).hexdigest() != entry["sha256"]:
+            raise ValueError(f"SHA-256 mismatch for {relative_path}")
+        profile = decode_profile(raw)
+        validate_profile(profile, validator)
+        if any(entry[field] != profile[field] for field in CATALOG_METADATA):
+            raise ValueError(f"Catalog metadata mismatch for {relative_path}")
+        if not profile["license"].strip() or not profile["category"].strip():
+            raise ValueError(f"Catalog profile needs a license and category: {relative_path}")
+        profile_id, version = profile["id"], profile["version"]
+        if relative_path not in (f"examples/{profile_id}.json", f"library/{profile_id}-{version}.json"):
+            raise ValueError(f"Catalog profile path must match its identity: {relative_path}")
+        paths.add(relative_path)
+        versions.add((profile_id, version))
+    missing = expected - paths
+    if missing:
+        raise ValueError(f"Unindexed profiles: {', '.join(sorted(missing))}")
+    return len(paths)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", type=Path, help="Profile files; defaults to profiles/examples/*.json")
+    parser.add_argument("--catalog", action="store_true", help="Verify the checked-in profile catalog")
     args = parser.parse_args()
     validator = profile_validator()
+    if args.catalog:
+        if args.files:
+            parser.error("--catalog does not take profile file arguments")
+        index = ROOT / "profiles" / "catalog.json"
+        try:
+            count = validate_catalog(index, validator)
+        except (ValidationError, ValueError, OSError, RuntimeError) as error:
+            print(f"{index}: {error}", file=sys.stderr)
+            return 1
+        print(f"{index}: {count} profiles verified")
+        return 0
     files = args.files or sorted((ROOT / "profiles" / "examples").glob("*.json"))
     failed = False
     for path in files:

@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Index the curated portable profiles with versioned metadata, licenses and checksums, and verify the catalog and submissions in CI.
 - Let offline bench reports require complete counters and zero new HTTP status send failures.
 - Bound Founder HTTP status writes to 250 ms shared by headers and body and count incomplete sends.
 - Qualify firmware response build, send and byte peaks for individual read-only HTTP routes in offline bench reports.
