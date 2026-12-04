@@ -1516,6 +1516,7 @@ int main(int argc, char** argv) {
       return founderApp::command(body, reply, true);
     };
     const auto stored = testNvs::data;
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
     command["boot_session_id"] = beforeBoot;
     assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
     command["boot_session_id"] = std::string(afterBoot).append(1, '\0');
@@ -1535,7 +1536,34 @@ int main(int argc, char** argv) {
     command.remove("boot_session_id");
     command["expected_revision"] = currentRevision + 1;
     assert(submit() && restMode_isEnabled());
-    std::cout << "Founder command boot binding rejected stale requests before state and deduplication\n";
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5},{"id":"dev2","profile":"switch","name":"Light","output":"OUT12_1","voltage":12},{"id":"dev3","profile":"fan_0_10v","name":"Analog fan","output":"0_10V_OUT_1"}],"fan_ports":[{"enabled":true,"name":"PWM fan"},{"enabled":false,"name":"Unused"}]})"));
+    assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    nowMs = 600000;
+    const auto checkBootRequired = [&](const char* payload) {
+      assert(!deserializeJson(command, payload));
+      command["expires_at_s"] = testEpoch + 20;
+      const auto storedBefore = testNvs::data;
+      const auto writes = outputDriverWrites;
+      assert(!submit());
+      command["boot_session_id"] = beforeBoot;
+      assert(!submit() && testNvs::data == storedBefore && outputDriverWrites == writes);
+      command["boot_session_id"] = afterBoot;
+      assert(submit());
+    };
+    checkBootRequired(R"({"cmd":"set_device","cmd_id":"switch","id":"dev2","state":true})");
+    assert(founderOutputs::applied(0) == 100);
+    checkBootRequired(R"({"cmd":"set_device","cmd_id":"analog","id":"dev3","percent":40})");
+    assert(founderOutputs::applied(3) == 40);
+    checkBootRequired(R"({"cmd":"set_fan_manual","cmd_id":"pwm","fan":1,"percent":30})");
+    assert(manualFans[0] == 30);
+    checkBootRequired(R"({"cmd":"run_device","cmd_id":"pulse","id":"dev1","runtime_ms":100,"event_id":"boot-test"})");
+    assert(founderOutputs::applied(1) == 100);
+    assert(run(R"({"cmd":"stop_device","cmd_id":"device-stop","id":"dev1","expires_at_s":1800000010})", true));
+    assert(founderOutputs::applied(1) == 0);
+    assert(run(R"({"cmd":"set_fan_manual","cmd_id":"fan-stop","fan":1,"percent":0,"expires_at_s":1800000010})", true));
+    assert(manualFans[0] == 0);
+    checkBootRequired(R"({"cmd":"set_rtc_config","cmd_id":"rtc","enabled":true})");
+    std::cout << "Founder MQTT boot binding and unbound stop compatibility passed\n";
     return 0;
   }
   if (!strcmp(mode, "--portable-profile-example")) {
@@ -5344,18 +5372,26 @@ int main(int argc, char** argv) {
   assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pulse-1"})"));
   founderEquipment::begin();  // Already-consumed event also rejected after reload.
   assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pulse-1"})"));
-  assert(!run(
-      R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"far","cmd_id":"far","expires_at_s":1800000061})",
-      true));
+  const std::string currentBoot = statusJson()["boot_session_id"] | "";
+  const auto boundRun = [&](const char* payload) {
+    JsonDocument command;
+    assert(!deserializeJson(command, payload));
+    command["boot_session_id"] = currentBoot;
+    String body;
+    serializeJson(command, body);
+    return run(body.c_str(), true);
+  };
+  assert(!boundRun(
+      R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"far","cmd_id":"far","expires_at_s":1800000061})"));
   assert(run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pulse-2"})"));
   assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
   assert(founderOutputs::applied(1) == 0);
   const char* remotePulse =
       R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"remote-pulse","cmd_id":"remote-pulse","expires_at_s":1800000060})";
   const auto epochsBeforePulse = commandEpochReads;
-  assert(run(remotePulse, true));
+  assert(boundRun(remotePulse));
   assert(commandEpochReads == epochsBeforePulse + 1);
-  assert(!run(remotePulse, true));
+  assert(!boundRun(remotePulse));
   assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
   assert(run(R"({"cmd":"set_device","id":"dev2","percent":42})"));
   assert(founderOutputs::applied(0) == 100 && founderOutputs::applied(3) == 42);

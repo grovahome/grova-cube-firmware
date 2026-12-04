@@ -131,6 +131,11 @@ broker. The bench still requires a representative configuration,
 on-site confirmation of supply and load isolation, and a reachable
 test broker before the corresponding live measurements.
 
+The 16:58 CET read-only recheck still showed `.190`, Pause, revision 16,
+zero equipment slots and MQTT neither configured nor connected. Supply
+and load isolation still required on-site verification. The populated
+memory run and live broker measurements therefore remain pending.
+
 A 100.11-second paused reference on `.190` captured 21 status samples
 and rotated nine history and snapshot routes at a five-second cadence.
 All samples matched the expected board, slot, ELF, boot session and
@@ -351,8 +356,12 @@ The 21,300.09-second interim report retained the expected boot ID,
 both sensors, nine-route coverage and zero read errors or new HTTP
 503s across 711 healthy samples. The memory floors passed, and the
 largest monotonic and wall-clock gaps were 30.02 and 30.88 seconds.
-The active recorder continued appending to the log. The duration check
-requires a terminal record and at least 86,400 seconds.
+At 16:58 CET the interim report passed again after 36,750.16 seconds
+and 1,226 healthy samples, with both sensors, the same boot ID, no read
+errors or new 503s and all nine routes covered. The largest monotonic and
+wall-clock gaps were 30.02 and 32.41 seconds. The recorder was still
+appending. The duration check requires a terminal record and at least
+86,400 seconds.
 
 The initial status reported 193,032 bytes of minimum internal heap,
 a 180,212-byte free internal heap block, 6,961,895 bytes of minimum

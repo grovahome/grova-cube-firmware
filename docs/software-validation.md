@@ -1,5 +1,25 @@
 # Software validation
 
+## Founder required MQTT boot session
+
+Founder build `founder-dev.20261204.200` rejects an unbound or stale MQTT
+release, timed start, device setpoint, positive PWM fan demand or RTC
+configuration before duplicate tracking. The controller host suite simulates
+a reboot, tests missing and stale IDs with storage and output writes held
+constant, and sends the same command ID with the current boot ID to exercise
+the accepted path. Local HTTP release and deadline-bound MQTT stops still
+work without the boot ID. A timed start still uses a single clock sample
+and honors the 60-second deadline ceiling and durable pulse event reservation.
+
+The sibling dashboard's `publish_and_wait` at `47ca083` still sends the
+legacy command payload, `cmd_id` and expiry. It stores the Founder
+telemetry, and already correlates ACKs by controller and command ID.
+Its legacy release omits the boot ID and its fan override omits the
+Founder fan channel. A Founder-aware client needs to capture the
+observed ID when reviewing a command and use the Founder fields. The
+[API contract](api.md#current-founder-esp32-s3-api) specifies the
+migration. Live broker reconnect and broker policy qualification are pending.
+
 ## Founder reviewed operation release
 
 Founder `.199` ties browser confirmation to the boot session and

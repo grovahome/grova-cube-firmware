@@ -370,8 +370,11 @@ usable clock; expired or repeated IDs are rejected. Deduplication is bounded to
 16 RAM entries and does not promise durable exactly-once execution.
 A remote timed start may expire at most 60 seconds after the clock sample
 used to validate the deadline.
-Clients can include the `boot_session_id` from status to bind a
-pending command to that controller boot.
+From Founder `.200`, remote commands that release Pause, set device
+demand, start a timed output, request positive fan demand or change
+RTC configuration require the `boot_session_id` observed in status
+or MQTT telemetry. Stop commands can omit it while keeping the existing
+identity and deadline requirements. See the [client contract](api.md#current-founder-esp32-s3-api).
 The new MQTT packet does not claim compatibility with old automation controls;
 server hardware-profile/UI integration and Home Assistant discovery are pending.
 Broker transport and local control retain the LAN-only trust model of the

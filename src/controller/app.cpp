@@ -738,6 +738,16 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     return result(response, false, "Invalid command JSON");
   }
   const JsonVariantConst bootField = j["boot_session_id"];
+  // Device setpoints depend on the configured output type. For an unbound stop, use stop_device.
+  // RTC configuration can change the clock available to automation.
+  const bool requiresBoot = remote &&
+      ((!strcmp(cmd, "set_rest_mode") && j["enabled"].is<bool>() && j["enabled"] == false) ||
+       !strcmp(cmd, "run_device") || !strcmp(cmd, "set_device") ||
+       (!strcmp(cmd, "set_fan_manual") && j["percent"].as<int>() > 0) ||
+       !strcmp(cmd, "set_rtc_config"));
+  if (bootField.isUnbound() && requiresBoot) {
+    return result(response, false, "Command requires current boot_session_id; refresh status");
+  }
   if (!bootField.isUnbound()) {
     const auto requestedBoot = bootField.as<JsonString>();
     if (requestedBoot.size() != sizeof(bootSessionId) - 1) {

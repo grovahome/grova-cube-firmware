@@ -69,11 +69,26 @@ requires the enabled, detected RTC and verifies the calendar readback
 before installing the manual source. A failed hardware write leaves the
 current runtime time in place. A valid NTP update replaces the manual
 source and resumes normal RTC synchronization.
-For Founder HTTP and MQTT commands, an optional `boot_session_id`
-can bind the request to the boot observed in status. If supplied,
-the value must equal the controller's current boot ID. A mismatch
-rejects the command before settings, outputs or duplicate tracking
-can change. After a mismatch, refresh status and review the action.
+Founder commands accept a `boot_session_id` from the controller status.
+If supplied, it must equal the current boot ID. From `.200`, MQTT requires
+it for `set_rest_mode` with `enabled:false`, `run_device`, every
+`set_device`, positive `set_fan_manual` demand, and `set_rtc_config`
+because clock availability can affect automation. Omission is still
+accepted over HTTP and for MQTT `stop_all`, `stop_device`,
+`set_rest_mode` with `enabled:true`, and zero fan demand. Use
+`stop_device` for a device stop without a boot ID.
+Missing required IDs and mismatches are rejected before settings,
+outputs or duplicate tracking can change.
+
+For a Founder MQTT client, use fresh `grova/v1/cubes/<id>/telemetry`
+or HTTP status for the same controller when reviewing an action.
+Publish a non-retained command with that boot ID, a unique `cmd_id`
+and a short `expires_at_s`. For example, the JSON body for a reviewed
+release has `cmd:"set_rest_mode"`, `enabled:false`, the observed
+`boot_session_id` and `expected_revision`, plus the command ID and
+deadline. After a boot mismatch, refresh status and review the action
+again before creating a new command. The ACK uses the same `cmd_id`
+for a rejected command with a valid ID.
 From `.199`, `set_rest_mode` with `enabled:false` also accepts an
 optional `expected_revision` and checks it against the current
 equipment revision. The browser supplies both pins from the release
