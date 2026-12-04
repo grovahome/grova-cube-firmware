@@ -141,6 +141,24 @@ the recorded preflight ID while that same boot was still running. At
 19:34 CET Board 1 still reported .190, Pause, zero configured equipment
 slots and no configured MQTT broker.
 
+At 19:41 CET Board 1 connected to an isolated aMQTT 0.11.3 test broker
+on the Windows bench host (`192.168.1.112:11883`). The listener used
+temporary credentials and a publish allowlist for Board 1 telemetry,
+virtual signals, availability and acknowledgments. An observer received
+both `telemetry` and `virtual-signals`. On Founder `.190`, status
+reported since-boot peaks of 6 ms for TCP dial and 887 ms for the MQTT
+handshake, a worker stack low-water mark of 2,600 bytes, zero TCP dial
+failures and zero transport write failures. Board 1 stayed in Pause
+with zero reported outputs, revision 16, no configured slots and the
+same boot ID. The broker settings were restored to disabled and the
+temporary listener shut down.
+
+The existing server listener at `192.168.1.94:1883` answered on TCP and
+is documented as the GROVA deployment broker. The Windows test can
+be repeated independently using the local ignored helper
+`.cache/mqtt-bench-once.py`. The short `.190` reference leaves the
+populated `.212` workload and its sustained timing checks pending.
+
 A 100.11-second paused reference on `.190` captured 21 status samples
 and rotated nine history and snapshot routes at a five-second cadence.
 All samples matched the expected board, slot, ELF, boot session and
