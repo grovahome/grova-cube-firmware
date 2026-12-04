@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder weighted climate score
+
+Founder `.216` evaluates selected climate series in one retained window
+and exposes the weighted contribution for each series. The host test
+uses 45 observed seconds in a 60-second window, an exact inclusive
+temperature bound, a half-covered target range for humidity and weights
+of 3 and 1. It verifies the 75% coverage boundary and the resulting
+87.5-point score. Missing and stale series withhold the total. Invalid
+weights, duplicate series, unsupported output metrics, inverted ranges
+and oversized requests are rejected. The preview leaves storage and
+output drive untouched.
+
+The browser suite checks explicit calculation, exact source selection,
+duplicate rejection, displaying normalized weights and points, and
+the insufficient-data state. The tests use simulated data.
+
 ## Founder portable profile conformance
 
 The host profile validator and the controller runner share the same

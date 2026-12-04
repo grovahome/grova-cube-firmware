@@ -4,6 +4,7 @@
 namespace founderAutomation { struct Config; struct Condition; }
 namespace founderHistory {
 constexpr char HistoryMemoryError[] = R"({"error":"HISTORY_MEMORY"})";
+constexpr size_t MaxClimateScoreRequestBytes = 2048;
 void begin();
 void loop();
 void appendCaptureTiming(JsonDocument& status);
@@ -16,4 +17,5 @@ int weeklyJson(const String& source, const String& signal, String& output);
 int summaryJson(const String& source, const String& signal, const String& minutes, const String& lower,
                 const String& upper, String& output, const String& lightThreshold = "",
                 const String& spikeDelta = "");
+int climateScoreJson(const String& body, String& output);
 }  // namespace founderHistory

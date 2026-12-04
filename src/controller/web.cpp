@@ -241,6 +241,11 @@ void begin() {
       return founderHistory::summaryJson(source, signal, minutes, lower, upper, output, lightThreshold, spikeDelta);
     });
   });
+  server.on("/api/v1/history/climate-score", HTTP_POST, []() {
+    sendPostPreview(PreviewRoute::ClimateScore, founderHistory::climateScoreJson,
+                    founderHistory::MaxClimateScoreRequestBytes, R"({"error":"CLIMATE_SCORE_SIZE"})",
+                    founderHistory::HistoryMemoryError);
+  });
   server.on("/api/v1/configuration", HTTP_GET, []() {
     sendSnapshot(SnapshotRoute::EquipmentConfig, founderEquipment::backup,
                  R"({"ok":false,"message":"Configuration unavailable"})");

@@ -87,6 +87,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--pause-save-warning'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--pause-release-storage'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-send-budget'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--climate-score'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-json-shape'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--manual-time'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--optional-startup'], cwd=root, check=True)

@@ -116,6 +116,23 @@ trend. Stale data and gaps limit the check. The result is a read-only
 observation from retained data. It triggers no equipment action or event.
 Switching series clears the threshold.
 
+## Climate score
+
+Open **Klimabewertung** under **Messwertverlauf**. Choose a recent window
+and add up to three distinct climate series. Enter an inclusive target
+range in each series' unit and an integer weight from 1 to 100.
+**Klimabewertung berechnen** shows the score from 0 to 100 and each
+series' coverage, normalized weight, observed time in range as a
+percentage, and contribution in points. Editing the analysis clears
+the previous result. The selections are used for this browser session.
+
+The [preview](api.md#current-founder-esp32-s3-api) uses the most recent
+capture as its window end. It estimates time in range between valid
+adjacent captures and excludes data gaps. Every chosen series needs
+at least 75% observed coverage. Missing or stale data suppress the
+score, and the interface shows the reason. The calculation does not
+change equipment configuration or control outputs.
+
 ## Daily and weekly history
 
 Open **Verlauf nach Zeitraum**, choose **Bis zu 24 Stunden** or **Bis zu 7 Tage**

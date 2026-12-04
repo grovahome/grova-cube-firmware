@@ -15,6 +15,7 @@ the legacy V1 firmware.
 | `GET /api/v1/history` | Bounded RAM history with null gaps for missing readings. |
 | `GET /api/v1/history/daily`, `GET /api/v1/history/weekly`, `GET /api/v1/history/monthly` | Aggregate catalogs and per-series history. |
 | `GET /api/v1/history/summary` | Statistics for a selected series and recent window. |
+| `POST /api/v1/history/climate-score` | Read-only weighted time-in-range score for selected climate series. |
 | `GET /api/v1/configuration` | Credential-free equipment backup. |
 | `GET /api/v1/virtual-sensors/configuration` | Separate virtual-sensor backup. |
 | `GET /api/v1/automation/preview` | Evaluate a saved automatic slot. |
@@ -727,6 +728,25 @@ The rate expresses that same signed change per minute using the measured
 elapsed time. Unavailable results are null. Invalid selections return 400,
 and series absent from the retained history return 404.
 
+`POST /api/v1/history/climate-score` evaluates one to three distinct
+retained climate series over the same recent window. Send a JSON object
+with `window_min` (1, 5, 15, 30 or 60) and a `components` array. Each
+component needs `source` and `signal` from history, finite inclusive
+`lower` and `upper` bounds in the series unit, and an integer `weight`
+from 1 to 100. The JSON body is limited to 2 KiB.
+
+The response includes `score_percent`, `window_min`, `latest_uptime_ms`,
+`current`, `minimum_coverage_percent` and `components`. Each component
+includes its input values, `unit`, `weight_percent`, `coverage_percent`,
+`observed_s`, `inside_s`, `in_range_percent`, `points` and a `reason`.
+The weight is normalized against the total. Points are the fraction of
+observed time inside the target range multiplied by the normalized weight
+in percent. A missing series, stale recorder or less than 75% coverage on
+any component leaves the total score null. A valid selection with
+insufficient data returns HTTP 200 and the available details.
+Malformed selections return HTTP 400 and oversized requests return
+HTTP 413. The preview changes no stored settings or outputs.
+
 `trend_per_minute` is the least-squares slope through all valid captures at
 their measured uptimes, in the series unit per minute. It uses the same
 freshness, coverage and endpoint requirements as `change` and needs at least
@@ -1124,8 +1144,8 @@ JSON passed to the HTTP server. Request parsing and any network time after the
 send call are outside these counters.
 
 `preview_http_timing` uses the same fields for `automation_saved`
-(automation GET), `automation_draft` (automation POST), `profile_bindings`
-and `profile_import`. Each row first appears after a request reaches its
+(automation GET), `automation_draft` (automation POST), `profile_bindings`,
+`profile_import` and `climate_score`. Each row first appears after a request reaches its
 preview builder. Setup-network, media-type, body-size, body-framing and
 slot-syntax rejections occur before measurement. A declared body above
 12 KiB for automation draft or profile bindings, or above 14 KiB for

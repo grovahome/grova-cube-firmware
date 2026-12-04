@@ -13,7 +13,7 @@ void recordLoopStage(LoopStage stage, uint32_t durationUs);
 void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t stageUs);
 void recordOledFrame(uint32_t renderUs, uint32_t flushUs, bool flushOk);
 enum class HistoryRoute { Live, Daily, Weekly, Monthly, Summary, Count };
-enum class PreviewRoute { AutomationSaved, AutomationDraft, ProfileBindings, ProfileImport, Count };
+enum class PreviewRoute { AutomationSaved, AutomationDraft, ProfileBindings, ProfileImport, ClimateScore, Count };
 enum class SnapshotRoute { Events, Signals, EquipmentConfig, VirtualSensorConfig, Count };
 struct HttpResponseSample {
   unsigned status;

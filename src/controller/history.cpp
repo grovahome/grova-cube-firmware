@@ -17,6 +17,7 @@
 #include "controller/history_buckets.h"
 #include "controller/json_response.h"
 #include "controller/outputs.h"
+#include "controller/strict_json.h"
 #include "controller/virtual_climate.h"
 #include "controller/virtual_sensors.h"
 #include "modules/fan.h"
@@ -608,6 +609,101 @@ int summaryJson(const String& source, const String& signal, const String& minute
     return 503;
   }
   return 200;
+}
+
+int climateScoreJson(const String& body, String& output) {
+  constexpr unsigned MaxComponents = 3;
+  constexpr unsigned MinCoveragePercent = 75;
+  const auto invalid = [&] {
+    output = R"({"error":"INVALID_CLIMATE_SCORE"})";
+    return 400;
+  };
+  JsonDocument request;
+  if (body.length() > MaxClimateScoreRequestBytes ||
+      !founderJson::readStrictObject(body, request, 3) || request.size() != 2 ||
+      !request["window_min"].is<unsigned>()) return invalid();
+  const unsigned window = request["window_min"];
+  const auto components = request["components"].as<JsonArrayConst>();
+  if ((window != 1 && window != 5 && window != 15 && window != 30 && window != 60) ||
+      !components.size() || components.size() > MaxComponents) return invalid();
+
+  struct Component {
+    JsonString source, signal;
+    double lower, upper;
+    unsigned weight;
+  };
+  Component parsed[MaxComponents]{};
+  unsigned count = 0, totalWeight = 0;
+  for (JsonObjectConst item : components) {
+    const auto source = item["source"].as<JsonString>(), signal = item["signal"].as<JsonString>();
+    const double lower = item["lower"].as<double>(), upper = item["upper"].as<double>();
+    const unsigned weight = item["weight"].as<unsigned>();
+    if (item.size() != 5 || !source.size() || source.size() >= sizeof(Series::source) ||
+        signal.size() <= 8 || signal.size() > 64 || !item["lower"].is<double>() ||
+        !item["upper"].is<double>() || !isfinite(lower) || !isfinite(upper) || lower > upper ||
+        !item["weight"].is<unsigned>() || !weight || weight > 100 ||
+        memchr(source.c_str(), '\0', source.size()) || memchr(signal.c_str(), '\0', signal.size()) ||
+        memcmp(signal.c_str(), "climate.", 8) != 0) return invalid();
+    for (unsigned previous = 0; previous < count; ++previous) {
+      if (source == parsed[previous].source && signal == parsed[previous].signal) return invalid();
+    }
+    parsed[count++] = {source, signal, lower, upper, weight};
+    totalWeight += weight;
+  }
+
+  const uint32_t windowMs = window * 60000U;
+  const bool current = history.count && uint32_t(millis() - history.last) < 2 * IntervalMs;
+  JsonDocument report;
+  report["window_min"] = window;
+  report["minimum_coverage_percent"] = MinCoveragePercent;
+  report["latest_uptime_ms"] = history.last;
+  report["current"] = current;
+  auto rows = report["components"].to<JsonArray>();
+  double score = 0;
+  bool complete = true;
+  for (unsigned index = 0; index < count; ++index) {
+    const auto& item = parsed[index];
+    const Series* selected = nullptr;
+    for (const auto& series : history.series) {
+      if (series.used && item.source == series.source && item.signal == metricName(series.metric)) {
+        selected = &series;
+        break;
+      }
+    }
+    const auto dwell = current && selected ? history.dwell(*selected, windowMs, item.lower, item.upper)
+                                           : RangeDwell{};
+    const double share = double(item.weight) / totalWeight;
+    const double inside = fmin(dwell.insideMs, dwell.observedMs);
+    const bool covered = dwell.observedMs * 100 >= windowMs * MinCoveragePercent;
+    auto row = rows.add<JsonObject>();
+    row["source"] = item.source;
+    row["signal"] = item.signal;
+    row["unit"] = selected ? metricUnit(selected->metric) : nullptr;
+    row["lower"] = item.lower;
+    row["upper"] = item.upper;
+    row["weight"] = item.weight;
+    row["weight_percent"] = 100 * share;
+    row["coverage_percent"] = 100.0 * dwell.observedMs / windowMs;
+    row["observed_s"] = dwell.observedMs / 1000.0;
+    row["inside_s"] = inside / 1000.0;
+    row["reason"] = !selected ? "SERIES_MISSING" : !current ? "STALE" :
+                    !covered ? "INSUFFICIENT_COVERAGE" : "OK";
+    if (covered) {
+      const double inRange = 100 * inside / dwell.observedMs;
+      row["in_range_percent"] = inRange;
+      row["points"] = inRange * share;
+      score += inRange * share;
+    } else {
+      row["in_range_percent"] = nullptr;
+      row["points"] = nullptr;
+    }
+    complete &= covered;
+  }
+  if (complete) report["score_percent"] = fmin(100.0, score);
+  else report["score_percent"] = nullptr;
+  if (founderJson::writeBoundedObject(output, report, 4096)) return 200;
+  output = HistoryMemoryError;
+  return 503;
 }
 
 int liveJson(String& output) {

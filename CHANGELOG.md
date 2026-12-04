@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show a read-only climate score with configurable target ranges, weights and coverage for selected measurement series.
 - Check the portable profile contract across CI and the Founder HTTP previews, and let the host validator check an exact target firmware version.
 - Index the curated portable profiles with versioned metadata, licenses and checksums, and verify the catalog and submissions in CI.
 - Let offline bench reports require complete counters and zero new HTTP status send failures.

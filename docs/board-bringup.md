@@ -410,6 +410,11 @@ seconds and 1,865 healthy status samples. The new HTTP status
 send-failure check requires telemetry from `.215` or later and is
 outside the evidence for this `.156` soak.
 
+At 22:32 CET the pinned interim report passed with 56,760.14 recorded
+seconds and 1,893 healthy samples. Both sensors, all nine read routes,
+the boot session and the memory floors passed. There were zero
+read errors or new HTTP 503s. The terminal record was still pending.
+
 The initial status reported 193,032 bytes of minimum internal heap,
 a 180,212-byte free internal heap block, 6,961,895 bytes of minimum
 PSRAM, a 6,946,804-byte free PSRAM block and 3,360 bytes of minimum

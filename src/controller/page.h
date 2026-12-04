@@ -127,7 +127,18 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <fieldset><legend>Zeit nach Helligkeit</legend>
 <label>Lichtschwelle (lx)<input type="number" id="lightThreshold" min="0" step="any"></label>
 <button type="submit">Lichtschwelle auswerten</button>
-<p id="lightThresholdResult" class="sub" role="status"></p></fieldset></form></details>
+<p id="lightThresholdResult" class="sub" role="status"></p></fieldset></form>
+<details id="climateScore" ontoggle="if(this.open)openClimateScore()"><summary>Klimabewertung</summary>
+<form id="climateScoreForm" onsubmit="event.preventDefault();calculateClimateScore()" oninput="clearClimateScore()">
+<label>Bewertungszeitraum<select id="climateScoreWindow">
+<option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option>
+<option value="15" selected>Letzte 15 Minuten</option><option value="30">Letzte 30 Minuten</option>
+<option value="60">Letzte Stunde</option></select></label>
+<div id="climateScoreInputs"></div>
+<button type="button" id="climateScoreAdd" onclick="addClimateScoreComponent(true)" disabled>Messgröße hinzufügen</button>
+<button type="submit" id="climateScoreSubmit" disabled>Klimabewertung berechnen</button>
+<p id="climateScoreResult" role="status"></p><ul id="climateScoreBreakdown" hidden></ul>
+</form></details></details>
 <details class="card" id="dailyHistory"><summary>Verlauf nach Zeitraum</summary>
 <label>Zeitraum<select id="historyTier" onchange="refreshDailyHistory()">
 <option value="daily">Bis zu 24 Stunden · 5 Minuten</option>
@@ -307,6 +318,7 @@ async function apiRequest(url,options={}){
 }
 function showOffline(){const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  trendAggregateAt=-Infinity;
+ if(wasConnected&&el('climateScore').open){clearClimateScore('Board nicht erreichbar.');syncClimateScore();}
  if(wasConnected&&currentView==='overview'&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
  const sensorNotice=el('sensorConnectionNotice');
  sensorNotice.textContent=el('sensorList').childElementCount?
@@ -1158,6 +1170,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   rememberedPhysicalSensors.clear();
   ++historySession;
   historyData=null;historyFetchedAt=null;historyPointUptime=null;
+  clearClimateScore();syncClimateScore();
   trendAggregate=null;trendAggregateCatalog=null;++trendAggregateRequest;
   trendAggregateBusy=false;trendAggregateAt=-Infinity;
   el('trendSeries').replaceChildren();
@@ -1172,6 +1185,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  const historyConfigChanged=state?.equipment_revision!==d.equipment_revision||
   state?.equipment_settings_ok!==d.equipment_settings_ok;
  state=d;connected=true;refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
+ syncClimateScore();
  if(profileSave&&profileSave===pendingProfileSave){
   pendingProfileSave=null;
   profileSave(d);
@@ -2971,6 +2985,7 @@ async function refreshHistory(){
   if(session!==historySession)return;
   if(!response.ok||!Array.isArray(h.samples)||!Array.isArray(h.series))throw Error('Verlauf momentan nicht verfügbar.');
   historyData=h;historyFetchedAt=performance.now();
+  syncClimateScore();
   updateCardTrends();
   const keys=new Set(h.series.map(seriesKey));
   for(const link of document.querySelectorAll('#signals [data-series],#sensorList [data-series]')){
@@ -2986,6 +3001,94 @@ async function refreshHistory(){
   historyBusy=false;
   if(session!==historySession)refreshHistory();
  }
+}
+let climateScoreGeneration=0,climateScoreBusy=false;
+function climateScoreSeries(){return (historyData?.series||[]).filter(s=>s.kind==='sensor'&&s.signal.startsWith('climate.'));}
+function clearClimateScore(message=''){
+ ++climateScoreGeneration;
+ el('climateScoreResult').textContent=message;
+ const breakdown=el('climateScoreBreakdown');breakdown.replaceChildren();breakdown.hidden=true;
+}
+function syncClimateScore(){
+ if(!el('climateScore').open)return;
+ const series=climateScoreSeries(),inputs=el('climateScoreInputs');
+ const choices=series.map(s=>[seriesKey(s),seriesLabel(s)+' ('+unitLabel(s.unit)+')']);
+ const signature=JSON.stringify(choices);
+ for(const select of inputs.querySelectorAll('select')){
+  if(select.dataset.choices===signature)continue;
+  const current=select.value;
+  select.replaceChildren(new Option('Messgröße auswählen',''),...choices.map(([key,label])=>new Option(label,key)));
+  if(choices.some(([key])=>key===current))select.value=current;
+  else if(current)clearClimateScore();
+  select.dataset.choices=signature;
+ }
+ for(const remove of inputs.querySelectorAll('button'))remove.disabled=inputs.childElementCount<2;
+ el('climateScoreAdd').disabled=!connected||inputs.childElementCount>=Math.min(3,series.length);
+ el('climateScoreSubmit').disabled=!connected||!series.length||climateScoreBusy;
+}
+function addClimateScoreComponent(focus=false){
+ const inputs=el('climateScoreInputs');
+ if(inputs.childElementCount>=3)return;
+ const component=document.createElement('fieldset'),legend=document.createElement('legend');
+ legend.textContent='Messgröße';
+ const label=document.createElement('label'),select=document.createElement('select');
+ label.textContent='Messreihe';select.required=true;label.append(select);component.append(legend,label);
+ const fields=document.createElement('div');fields.className='grid';component.append(fields);
+ const lower=numberField(fields,'','Zielbereich von','','','','any'),upper=numberField(fields,'','Zielbereich bis','','','','any');
+ const weight=numberField(fields,'','Gewicht',1,1,100);
+ [lower,upper,weight].forEach(input=>{input.required=true;});
+ const remove=button(component,'Messgröße entfernen',()=>{
+  component.remove();clearClimateScore();syncClimateScore();inputs.querySelector('select')?.focus();
+ });remove.type='button';
+ inputs.append(component);clearClimateScore();syncClimateScore();
+ if(focus)select.focus();
+}
+function openClimateScore(){
+ if(!el('climateScoreInputs').childElementCount)addClimateScoreComponent();
+ syncClimateScore();
+}
+async function calculateClimateScore(){
+ if(!connected||climateScoreBusy)return;
+ clearClimateScore();
+ const series=climateScoreSeries(),fields=[...el('climateScoreInputs').children];
+ const selected=fields.map(field=>series.find(s=>seriesKey(s)===field.querySelector('select').value));
+ if(selected.some(s=>!s)||new Set(selected.map(seriesKey)).size!==selected.length){
+  clearClimateScore('Wähle für jede Messgröße eine eigene Messreihe.');return;
+ }
+ const components=fields.map((field,index)=>{
+  const [lower,upper,weight]=[...field.querySelectorAll('input')].map(input=>input.valueAsNumber);
+  const {source,signal}=selected[index];return {source,signal,lower,upper,weight};
+ });
+ if(components.some(({lower,upper,weight})=>!Number.isFinite(lower)||!Number.isFinite(upper)||
+    lower>upper||!Number.isInteger(weight)||weight<1||weight>100)){
+  clearClimateScore('Prüfe die Grenzen und wähle ein ganzzahliges Gewicht von 1 bis 100.');return;
+ }
+ const window_min=Number(el('climateScoreWindow').value),generation=climateScoreGeneration;
+ climateScoreBusy=true;syncClimateScore();
+ const result=el('climateScoreResult');result.textContent='Klimabewertung wird berechnet …';
+ try{
+  const {response,data}=await apiRequest('/api/v1/history/climate-score',{
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({window_min,components})
+  });
+  if(generation!==climateScoreGeneration||!connected)return;
+  if(!response.ok||!Array.isArray(data.components)||data.components.length!==components.length)throw Error();
+  result.textContent=(Number.isFinite(data.score_percent)?'Klimabewertung '+measure(data.score_percent,'%'):
+   'Klimabewertung nicht verfügbar. Benötigte Abdeckung je Messgröße: '+measure(data.minimum_coverage_percent,'%')+'.')
+   +' · '+measure(window_min,'min');
+  const reasons={SERIES_MISSING:'Messreihe fehlt',STALE:'Verlauf veraltet',INSUFFICIENT_COVERAGE:'zu wenige gültige Messwerte'};
+  const breakdown=el('climateScoreBreakdown');
+  data.components.forEach((item,index)=>{
+   const li=document.createElement('li');
+   li.textContent=seriesLabel(selected[index])+' · Gewicht '+measure(item.weight_percent,'%')+
+    ' · Abdeckung '+measure(item.coverage_percent,'%')+
+    (Number.isFinite(item.points)?' · '+measure(item.in_range_percent,'%')+' im Zielbereich · '+measure(item.points)+' Punkte':
+     ' · '+(reasons[item.reason]||'nicht auswertbar'));
+   breakdown.append(li);
+  });
+  breakdown.hidden=false;
+ }catch{
+  if(generation===climateScoreGeneration)result.textContent='Klimabewertung konnte nicht geladen werden.';
+ }finally{climateScoreBusy=false;syncClimateScore();}
 }
 let historySummaryRequest=0, historyTargetKey='', historyTarget=null;
 const historyTargets=new Map(),maxHistoryTargets=64;

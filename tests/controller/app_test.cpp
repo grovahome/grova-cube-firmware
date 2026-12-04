@@ -1400,6 +1400,74 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (!strcmp(mode, "--climate-score")) {
+    constexpr char Path[] = "/api/v1/history/climate-score";
+    constexpr char Request[] = R"({"window_min":1,"components":[{"source":"climate-probe","signal":"climate.temperature_c","lower":24,"upper":24,"weight":3},{"source":"climate-probe","signal":"climate.humidity_pct","lower":50,"upper":60,"weight":1}]})";
+    founderHistory::begin();
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    const auto stored = testNvs::data;
+    const unsigned writes = outputDriverWrites;
+    JsonDocument report;
+    const auto score = [&](const String& body, int expected = 200) {
+      server.setRequestBody(body);
+      server.request(Path, HTTP_POST);
+      assert(server.code == expected && server.responseHeaders.at("Cache-Control") == "no-store");
+      assert(!deserializeJson(report, server.body));
+    };
+    const auto capture = [](float humidity) {
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 24, "climate-probe");
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, humidity, "climate-probe");
+      founderHistory::loop();
+    };
+    capture(40);
+    score(Request);
+    assert(report["score_percent"].isNull());
+    assert(report["components"][0]["reason"] == "INSUFFICIENT_COVERAGE");
+    nowMs += 45000;
+    capture(60);
+    score(Request);
+    assert(report["minimum_coverage_percent"] == 75 && report["score_percent"] == 87.5);
+    assert(report["components"][0]["coverage_percent"] == 75 &&
+           report["components"][0]["inside_s"] == 45 && report["components"][0]["points"] == 75);
+    assert(report["components"][1]["inside_s"] == 22.5 && report["components"][1]["points"] == 12.5);
+
+    JsonDocument request;
+    assert(!deserializeJson(request, Request));
+    const auto editedScore = [&](int expected = 200) {
+      String encoded;
+      serializeJson(request, encoded);
+      score(encoded, expected);
+    };
+    request["window_min"] = 5;
+    editedScore();
+    assert(report["score_percent"].isNull() && report["components"][0]["coverage_percent"] == 15 &&
+           report["components"][0]["reason"] == "INSUFFICIENT_COVERAGE");
+    request["window_min"] = 1;
+    request["components"][1]["source"] = "not-recorded";
+    editedScore();
+    assert(report["score_percent"].isNull() && report["components"][1]["reason"] == "SERIES_MISSING");
+    request["components"][1]["source"] = "climate-probe";
+    request["components"][1]["weight"] = 0;
+    editedScore(400);
+    request["components"][1]["weight"] = 1;
+    request["components"][1]["signal"] = "climate.temperature_c";
+    editedScore(400);
+    request["components"][1]["signal"] = "actuation.percent";
+    editedScore(400);
+    request["components"][1]["signal"] = "climate.humidity_pct";
+    request["components"][1]["lower"] = 61;
+    editedScore(400);
+    score(std::string(founderHistory::MaxClimateScoreRequestBytes + 1, ' ').c_str(), 413);
+    nowMs += 60000;
+    score(Request);
+    assert(report["current"] == false && report["score_percent"].isNull() &&
+           report["components"][0]["reason"] == "STALE");
+    assert(restMode_isEnabled() && testNvs::data == stored && outputDriverWrites == writes);
+    std::cout << "Founder climate score weights, coverage boundary, missing data, invalid inputs and read-only preview passed\n";
+    return 0;
+  }
   if (!strcmp(mode, "--virtual-signal-capture-time")) {
     constexpr char TemperatureSource[] = "SHT4x@ch0/0x44";
     const auto sampledAt = uint32_t(nowMs);
