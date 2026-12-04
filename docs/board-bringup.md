@@ -135,6 +135,9 @@ The 16:58 CET read-only recheck still showed `.190`, Pause, revision 16,
 zero equipment slots and MQTT neither configured nor connected. Supply
 and load isolation still required on-site verification. The populated
 memory run and live broker measurements therefore remain pending.
+A later read-only OTA checker run on .190 confirmed health, valid settings
+and the equipment digest while paused. The new-boot check correctly rejected
+the recorded preflight ID while that same boot was still running.
 
 A 100.11-second paused reference on `.190` captured 21 status samples
 and rotated nine history and snapshot routes at a five-second cadence.
@@ -502,7 +505,11 @@ It checks the export's revision and build, verifies that the controller
 remains paused with the same identity and hashes only the configuration
 payload. A reported `boot_session_id` and running OTA slot must match
 across both status reads. Add `--expect-boot-session BOOT_ID` to compare
-with a known ID within the same boot. An OTA restart establishes a new ID.
+with a known ID within the same boot. Save the preflight's boot ID for the
+post-update check. Use `--previous-boot-session BOOT_ID` after the update
+to require a different, valid boot ID. Use `--require-healthy` to require
+both controller health and valid settings across the check, including the
+second status read after an equipment export.
 
 Before sending the standalone application, verify the file offline:
 

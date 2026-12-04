@@ -68,7 +68,8 @@ def equipment_digest(backup, revision, firmware_version):
 
 
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
-                 expected_boot_session=None, require_accepted=False):
+                 expected_boot_session=None, previous_boot_session=None, require_accepted=False,
+                 require_healthy=False):
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if status.get("cube_id") != board_id:
@@ -78,6 +79,8 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         raise ValueError("Expected the Founder S3 hardware profile and build environment")
     if status.get("ota_ready") is not True:
         raise ValueError("Controller is not ready for OTA")
+    if require_healthy and (status.get("healthy") is not True or status.get("settings_ok") is not True):
+        raise ValueError("Controller must report healthy operation and valid settings")
     rest = status.get("rest_mode")
     if not isinstance(rest, dict) or rest.get("enabled") is not True or not reports_all_outputs_off(status):
         raise ValueError("Expected Pause and seven reported zero outputs")
@@ -100,6 +103,11 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         raise ValueError("Invalid boot session ID")
     if expected_boot_session is not None and expected_boot_session != boot_session:
         raise ValueError("Boot session ID does not match")
+    if previous_boot_session is not None:
+        if boot_session is None:
+            raise ValueError("Boot session ID unavailable to prove a new boot")
+        if boot_session == previous_boot_session:
+            raise ValueError("Controller is still in the preflight boot session")
     report = {
         "cube_id": board_id,
         "hardware_profile": FOUNDER_PROFILE,
@@ -112,6 +120,8 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
     }
     if boot_session is not None:
         report["boot_session_id"] = boot_session
+    if require_healthy:
+        report.update(healthy=True, settings_ok=True)
     ota = status.get("firmware_ota")
     slot = ota.get("running_slot") if isinstance(ota, dict) else None
     if slot in OTA_SLOTS:
@@ -139,7 +149,11 @@ def main():
     expected_build.add_argument("--expect-elf-sha256", help="Expected running ELF fingerprint after OTA")
     expected_build.add_argument("--application", type=Path, help="Verify this image and match its ELF fingerprint after OTA")
     parser.add_argument("--expect-slot", choices=OTA_SLOTS, help="Expected running OTA slot")
-    parser.add_argument("--expect-boot-session", help="Expected running boot session ID from status")
+    boot_session = parser.add_mutually_exclusive_group()
+    boot_session.add_argument("--expect-boot-session", help="Expected running boot session ID from status")
+    boot_session.add_argument("--previous-boot-session", help="Require a new boot ID relative to the preflight")
+    parser.add_argument("--require-healthy", action="store_true",
+                        help="Require healthy operation and valid settings in status")
     parser.add_argument("--require-accepted", action="store_true",
                         help="Require application acceptance and valid SDK boot state")
     equipment = parser.add_mutually_exclusive_group()
@@ -150,8 +164,10 @@ def main():
         parser.error("--board-id must be nonempty")
     if not 0 <= args.revision < 2**32:
         parser.error("--revision must be an unsigned 32-bit integer")
-    if args.expect_boot_session is not None and not BOOT_SESSION_HEX.fullmatch(args.expect_boot_session):
-        parser.error("--expect-boot-session must be 16 lowercase hexadecimal digits")
+    for option, session_id in (("--expect-boot-session", args.expect_boot_session),
+                               ("--previous-boot-session", args.previous_boot_session)):
+        if session_id is not None and not BOOT_SESSION_HEX.fullmatch(session_id):
+            parser.error(f"{option} must be 16 lowercase hexadecimal digits")
     expected_elf = args.expect_elf_sha256
     if expected_elf is not None:
         if not SHA256_HEX.fullmatch(expected_elf):
@@ -169,7 +185,8 @@ def main():
         def checkpoint():
             return check_status(get_status(args.origin), args.board_id, args.revision, expected_elf,
                                 expected_slot=args.expect_slot, expected_boot_session=args.expect_boot_session,
-                                require_accepted=args.require_accepted)
+                                previous_boot_session=args.previous_boot_session,
+                                require_accepted=args.require_accepted, require_healthy=args.require_healthy)
 
         report = checkpoint()
         if args.equipment or expected_equipment:

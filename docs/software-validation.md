@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder post-update boot and health checks
+
+The read-only OTA checker can require a valid boot ID different from the
+preflight ID and verify health and settings status. The tests cover a new
+boot, a missing ID, an unchanged boot, invalid health fields, and a health
+change during the equipment export. Board 1 on `.190` passed the health
+and equipment check in Pause. Its existing boot ID was rejected when used
+as preflight evidence for a requested new boot.
+
 ## Founder first-flash OTA metadata layout
 
 The first-flash verifier requires a single OTA data partition of exactly

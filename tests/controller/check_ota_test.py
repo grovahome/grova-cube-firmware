@@ -271,9 +271,36 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual((result, stdout), (2, ""))
         self.assertIn("16 lowercase hexadecimal digits", stderr)
 
+    def test_requires_new_boot_and_healthy_status_when_requested(self):
+        previous = "1234567890abcdef"
+        current = "fedcba0987654321"
+        healthy = {**STATUS, "healthy": True, "settings_ok": True}
+        ready = {**healthy, "boot_session_id": current}
+        options = ("--previous-boot-session", previous, "--require-healthy")
+        result, stdout, stderr = self.run_check(ready, *options)
+        self.assertEqual(result, 0, stderr)
+        report = json.loads(stdout)
+        self.assertEqual(report["boot_session_id"], current)
+        self.assertIs(report["healthy"], True)
+        self.assertIs(report["settings_ok"], True)
+        for status, message in (
+            (healthy, "unavailable to prove a new boot"),
+            ({**ready, "boot_session_id": previous}, "still in the preflight boot session"),
+            ({**ready, "healthy": 1}, "healthy operation and valid settings"),
+            ({**ready, "settings_ok": False}, "healthy operation and valid settings"),
+        ):
+            with self.subTest(status=status):
+                result, stdout, stderr = self.run_check(status, *options)
+                self.assertEqual((result, stdout), (2, ""))
+                self.assertIn(message, stderr)
+        result, stdout, stderr = self.run_check(
+            ready, "--previous-boot-session", "invalid", expect_request=False)
+        self.assertEqual((result, stdout), (2, ""))
+        self.assertIn("16 lowercase hexadecimal digits", stderr)
+
     def test_equipment_receipt_requires_same_paused_controller_on_both_sides(self):
-        status = {**STATUS, "boot_session_id": "1234567890abcdef",
-                  "firmware_ota": {"running_slot": "ota_1"}}
+        status = {**STATUS, "boot_session_id": "1234567890abcdef", "healthy": True,
+                  "settings_ok": True, "firmware_ota": {"running_slot": "ota_1"}}
         backup = {"format": "grova-core-equipment", "version": 1,
                   "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
                   "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
@@ -283,10 +310,12 @@ class CheckOtaTest(unittest.TestCase):
             ({"firmware_elf_sha256": "b2" * 32}, "boot session changed"),
             ({"equipment_revision": 1}, "Equipment revision does not match"),
             ({"rest_mode": {"enabled": False}}, "Pause"),
+            ({"healthy": False}, "healthy operation and valid settings"),
         ):
             with self.subTest(changes=changes):
                 result, stdout, stderr = self.run_check(
-                    status, "--equipment", equipment=backup, after_status={**status, **changes})
+                    status, "--equipment", "--require-healthy",
+                    equipment=backup, after_status={**status, **changes})
                 self.assertEqual((result, stdout), (2, ""))
                 self.assertIn(message, stderr)
 
