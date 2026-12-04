@@ -148,6 +148,22 @@ zero read errors, uptime discontinuities or new HTTP 503 responses.
 The bench result covers migration of the existing station setup.
 Direct access still needs first-time phone and radio acceptance.
 
+### Founder history chart on Board 1
+
+On 4 December 2026, Board 1 (`192.168.1.115`) accepted the
+application-only OTA from `.185` in `ota_0` to `.190` in `ota_1`.
+The running ELF matched
+`60ed9d692d3beeeb66006228e452b4bbac97adc0fed28bd5b426b8dd460bcd3f`.
+SDK state was `valid` and application state was `accepted`.
+The boot ID changed to `9d259a86c4178fab`. Equipment revision 16,
+its backup digest, Pause and seven zero output duties matched
+the preflight.
+
+A read-only browser check of the installed page opened the 24-hour,
+seven-day and 30-day chart ranges and collapsed and reopened the
+analysis controls. The history began filling again after the restart.
+Board 2's recorder remained active on `.156`, with its original boot ID.
+
 For comparison with the full software capacity fixture, use
 `--min-configured-equipment 7 --min-automatic-rules 42` on the qualified
 bench and set the sensor minimum to the verified fitted assembly.
