@@ -1,5 +1,28 @@
 # Software validation
 
+## Founder direct access commissioning
+
+Founder `.185` persists direct access after a successful Pause write.
+A single versioned Wi-Fi record holds either the direct choice or
+validated station credentials. The AP stays available through failed
+network trials and restarts in direct mode. On successful station handover
+it serves provisioning during the existing five-second address notice,
+then closes. The older Wi-Fi record continues through the station path.
+
+Host integration covers failed Pause and Wi-Fi writes, reboot, corrupt
+records, requests on the wrong interface or HTTP authority, station
+handover, direct status and history, and paused control. The OLED host
+suite opens its ordinary menu in direct mode and displays network
+credentials on the Network page. An active direct AP supports existing
+clock-loss automation rules after prior time qualification.
+Browser tests confirm the direct choice, the pause message and the
+local link. The physical first-time phone and radio checks remain open.
+
+All three PlatformIO targets, both firmware host suites, all ten
+browser suites, JavaScript syntax and 107 Python tests passed.
+The Founder application image verified with ELF SHA-256
+`28e030b5dc2b35a19aa904351f8c51c5740921fc8797670c55a41101fe94e6d9`.
+
 ## Founder profile preview memory
 
 Founder `.184` reads candidate IDs and quality directly from the physical

@@ -312,7 +312,7 @@ static void navigateDevice(int turn, bool pressed) {
 }
 
 void navigate(int turn, bool pressed, bool held) {
-  if ((!turn && !pressed && !held) || wifiOTA_setupActive()) {
+  if ((!turn && !pressed && !held) || wifiOTA_provisioningActive()) {
     return;
   }
   const uint32_t now = millis();
@@ -580,7 +580,8 @@ static void home() {
       }
       text(0, wide ? 44 : 100, value);
     } else {
-      text(0, wide ? 44 : 100, wifiOTA_isConnected() ? "Wi-Fi on" : "No Wi-Fi");
+      text(0, wide ? 44 : 100, wifiOTA_isConnected() ? "Wi-Fi on" :
+           wifiOTA_directMode() && wifiOTA_setupActive() ? "Direct AP" : "No Wi-Fi");
     }
   }
   footer(wide ? "Press: Menu" : "Press Menu");
@@ -815,6 +816,23 @@ static void calculatedClimate(bool wide) {
   footer(wide ? "Turn: Page Press:Back" : "Turn/Back");
 }
 
+static void accessPointDetails(bool commissioning) {
+  const char* lines[] = {commissioning ? "GROVA Wi-Fi Setup" : "", wifiOTA_setupSSID(),
+                         wifiOTA_setupPassword(), wifiOTA_setupIP(),
+                         commissioning ? wifiOTA_setupState() : "",
+                         commissioning && wifiOTA_isConnected() ? wifiOTA_getIP() : ""};
+  const size_t width = (oled.width() - LeftInset) / 6;
+  const int bottom = oled.height() - (commissioning ? 0 : 11);
+  int y = commissioning ? 5 : 17;
+  for (const char* line : lines) {
+    for (size_t i = 0, length = strlen(line); i < length; i += width) {
+      if (y + 8 > bottom) return;
+      text(0, y, line + i);
+      y += 8;
+    }
+  }
+}
+
 static void detail() {
   const bool wide = oled.width() >= 128;
   if (detailPage == Detail::Climate) {
@@ -825,7 +843,8 @@ static void detail() {
     }
   }
   static constexpr const char* titles[] = {"Climate", "Outputs", "Fans", "Network"};
-  text(0, 5, titles[static_cast<unsigned>(detailPage)]);
+  const bool directNetwork = detailPage == Detail::Network && wifiOTA_directMode() && wifiOTA_setupActive();
+  text(0, 5, directNetwork ? "Direct AP" : titles[static_cast<unsigned>(detailPage)]);
   divider(13);
   char value[24];
   switch (detailPage) {
@@ -890,7 +909,9 @@ static void detail() {
       }
       break;
     case Detail::Network:
-      if (wifiOTA_isConnected()) {
+      if (directNetwork) {
+        accessPointDetails(false);
+      } else if (wifiOTA_isConnected()) {
         text(0, 17, wide ? "Wi-Fi connected" : "Wi-Fi OK");
         text(0, 29, wide ? "Open in browser" : "Web IP");
         const char* ip = wifiOTA_getIP();
@@ -915,23 +936,6 @@ static void detail() {
   }
 }
 
-static void setupScreen() {
-  const char* lines[] = {"GROVA Wi-Fi Setup", wifiOTA_setupSSID(), wifiOTA_setupPassword(),
-                         wifiOTA_setupIP(), wifiOTA_setupState(),
-                         wifiOTA_isConnected() ? wifiOTA_getIP() : ""};
-  const size_t width = (oled.width() - LeftInset) / 6;
-  int y = 5;
-  for (const char* line : lines) {
-    for (size_t i = 0, length = strlen(line); i < length; i += width) {
-      if (y + 8 > oled.height()) {
-        return;
-      }
-      text(0, y, line + i);
-      y += 8;
-    }
-  }
-}
-
 static int bounce(uint32_t travel, int limit) {
   const uint32_t step = travel % (2 * limit);
   return step <= unsigned(limit) ? step : 2 * limit - step;
@@ -951,7 +955,7 @@ void loop(bool synchronousBoot) {
   const bool displayWasReady = ready;
   founderOutputTest::loop();
   updateClimate();
-  const bool setup = wifiOTA_setupActive();
+  const bool setup = wifiOTA_provisioningActive();
   if (setup) {
     lastInputAt = millis();
   }
@@ -1036,7 +1040,7 @@ void loop(bool synchronousBoot) {
     } else if (idle) {
       saver(now - lastInputAt - IdleTimeoutMs);
     } else if (setup) {
-      setupScreen();
+      accessPointDetails(true);
     } else {
       switch (screen) {
         case Screen::Home: home(); break;

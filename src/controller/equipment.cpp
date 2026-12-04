@@ -1398,7 +1398,7 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
 void loop(const founderClock::CalendarTime& calendar) {
   const bool operationReady = manualAllowed();
   const bool allowed = operationReady && calendar.epoch;
-  const bool canArmClockLoss = operationReady && !wifiOTA_setupActive();
+  const bool canArmClockLoss = operationReady && !wifiOTA_provisioningActive();
   const auto finishOrPause = [&](unsigned slot, RunState result) {
     if (finishRun(slot, result, calendar.epoch)) return true;
     stopAll();
@@ -1613,7 +1613,7 @@ void stopAll() {
   }
 }
 static bool automationTimeAllows(uint32_t epoch, unsigned slot) {
-  return epoch || (clockLossArmed[slot] && !wifiOTA_setupActive());
+  return epoch || (clockLossArmed[slot] && !wifiOTA_provisioningActive());
 }
 void recordEvents(const founderClock::CalendarTime& calendar) {
   founderEvents::operation(restMode_isEnabled());

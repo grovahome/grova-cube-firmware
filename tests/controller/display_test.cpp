@@ -135,6 +135,8 @@ void fan_stopTest() {
   simulatedPercent = 0;
 }
 static bool setupActive = true;
+static bool directMode = false;
+bool wifiOTA_directMode() { return directMode; }
 bool wifiOTA_setupActive() {
   return setupActive;
 }
@@ -333,7 +335,7 @@ int main() {
   testGraphics::textCalls = 0;
   founderDisplay::loop(true);
   assert(testGraphics::textCalls == 0);
-  setupActive = false;
+  directMode = true;
   founderDisplay::navigate(1, false);
   founderDisplay::loop();
   assert(testGraphics::lines.find("Press: Menu") != std::string::npos);
@@ -376,6 +378,14 @@ int main() {
       assert(false);
     }
   };
+  check(0, true, "Turn/Press  Hold:Home");
+  check(3, true, "Network");
+  check(-1, true, "192.168.4.1");
+  assert(testGraphics::lines.find("GROVA-test") != std::string::npos);
+  assert(testGraphics::lines.find("test-only") != std::string::npos);
+  assert(testGraphics::lines.find("Direct AP") != std::string::npos);
+  directMode = setupActive = false;
+  founderDisplay::navigate(0, false, true);
   check(0, true, "Turn/Press  Hold:Home");
   check(0, true, "Temperature");
   check(0, true, "Turn/Press  Hold:Home");

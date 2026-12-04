@@ -4,6 +4,10 @@ void wifiOTA_begin();
 void wifiOTA_loop();
 
 bool wifiOTA_isConnected();
+bool wifiOTA_directMode();
+#if defined(GROVA_FOUNDER_APP)
+bool wifiOTA_useDirect();
+#endif
 // Returns the negative station RSSI in dBm, or zero when unavailable.
 int wifiOTA_signalStrengthDbm();
 // Coordinator has initialized OTA and is servicing it on a validated WLAN.
@@ -15,6 +19,9 @@ bool wifiOTA_setupActive();
 unsigned wifiOTA_setupCloseDelayMs();
 bool wifiOTA_requiresSetup();
 bool wifiOTA_isTesting();
+inline bool wifiOTA_provisioningActive() {
+  return wifiOTA_setupActive() && (!wifiOTA_directMode() || wifiOTA_isTesting());
+}
 bool wifiOTA_storageReady();
 const char* wifiOTA_setupSSID();
 const char* wifiOTA_setupIP();

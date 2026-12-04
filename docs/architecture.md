@@ -325,10 +325,12 @@ Register reference: [Micro Crystal application manual, rev 1.3](https://www.micr
 
 ## API and MQTT
 
-The Founder setup interface serves the provisioning page and its WLAN
-API. Operational data routes and control require the normal LAN
-interface. Requests on setup return 403 before serializing operational
-data or dispatching a command.
+The Founder provisioning interface serves the setup page and WLAN API.
+Operational routes are available on the normal LAN and on the protected
+AP after an explicit direct commissioning. The direct interface uses
+the AP IP as its HTTP authority and requires the local request header
+for control. The provisioning interface returns 403 before serializing
+operational data or dispatching a command.
 
 GET `/api/v1/status` (alias `/api/status`) returns neutral capabilities,
 per-instance device data, six abstract signals, fan status and generic outputs.

@@ -76,6 +76,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--status-reservation'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-capacity'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--snapshot-http-timing'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--direct-http'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--control-ack-memory'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-boot-session'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-json-shape'], cwd=root, check=True)

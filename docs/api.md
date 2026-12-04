@@ -7,7 +7,7 @@ the legacy V1 firmware.
 
 | Method and route | Purpose |
 | --- | --- |
-| `GET /` | Founder dashboard or the Wi-Fi setup page when requested through the setup interface. |
+| `GET /` | Founder dashboard on the station or direct interface and Wi-Fi setup on the provisioning interface. |
 | `GET /wifi` | Wi-Fi setup page. |
 | `GET /api/v1/status`, `GET /api/status` | System health, time, signals and sources, devices, outputs, automation and recent events. The second route is an alias. |
 | `GET /api/v1/signals` | Physical inventory and compact named virtual measurements. |
@@ -22,6 +22,7 @@ the legacy V1 firmware.
 | `POST /api/v1/profiles/bindings/preview` | List options for binding portable roles. |
 | `POST /api/v1/profiles/import/preview` | Validate role selections and produce an equipment draft. |
 | `GET /api/v1/wifi`, `POST /api/v1/wifi`, `GET /api/v1/wifi/scan`, `POST /api/v1/wifi/scan` | Provisioning status, connection trial and scan. See the [setup contract](wifi-setup.md). |
+| `POST /api/v1/wifi/direct` | Complete first-time setup in the paused direct access point mode. |
 | `POST /api/v1/control` | JSON application commands for operation, assignments and settings. |
 
 CI compares the method and path entries in this table with the explicit route
@@ -36,10 +37,17 @@ count fields appear after the first recorded response.
 
 Control accepts JSON, returns `ok` and `message`, and uses HTTP 200 for accepted
 commands and 400 for rejected application requests. The controller rejects
-control on the setup interface with 403 and non-JSON content with 415.
+control on the provisioning interface with 403 and non-JSON content with 415.
 On Founder `.169` and later, status, history, snapshots and
 previews also return HTTP 403 with `Cache-Control: no-store`
-on the setup interface. The setup page uses the WLAN routes.
+on the provisioning interface. The setup page uses the WLAN routes.
+From `.185`, `POST /api/v1/wifi/direct` requires a first-time setup request
+through the controller AP with `X-GROVA-Setup-Request: 1`. A successful
+request saves a paused direct configuration. A direct-mode request must
+arrive through the AP at its literal HTTP address. Direct control also
+requires `X-GROVA-Local-Request: 1`. Direct status reports
+`wifi_direct: true` and includes the AP address in `ip`. Station
+connectivity remains represented by `wifi_connected`.
 The command parser accepts one JSON object followed by optional JSON
 whitespace. It rejects duplicate object keys at any level, including
 equivalent escaped keys, and requires standard JSON syntax and valid

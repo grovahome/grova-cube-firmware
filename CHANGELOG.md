@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Let a new Founder controller save a paused direct Wi-Fi setup and add a home WLAN later with a verified handover.
 - Build Founder profile binding candidates directly from sensor caches and reuse the import response's configuration object.
 - Reject malformed controller health before a bench workload and reject concatenated recordings in offline reports.
 - Build Founder compact virtual-sensor snapshots one row at a time for Signals and MQTT telemetry.

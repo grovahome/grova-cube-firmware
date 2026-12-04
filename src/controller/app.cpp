@@ -536,11 +536,13 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["healthy"] = !hasFault();
   const bool wifiConnected = wifiOTA_isConnected();
   j["wifi_connected"] = wifiConnected;
+  const bool directWifi = wifiOTA_directMode();
+  j["wifi_direct"] = directWifi;
   const int wifiSignal = wifiConnected ? wifiOTA_signalStrengthDbm() : 0;
   if (wifiSignal < 0) j["wifi_rssi_dbm"] = wifiSignal;
   j["ota_ready"] = wifiOTA_otaReady();
   if (const char* error = wifiOTA_lastError()) j["ota_last_error"] = error;
-  j["ip"] = wifiOTA_getIP();
+  j["ip"] = directWifi ? wifiOTA_setupIP() : wifiOTA_getIP();
   j["mqtt_connected"] = founderNetwork::connected();
   j["time_synced"] = calendar.epoch != 0;
   j["time_source"] = calendar.epoch ? time_getSourceName() : "none";

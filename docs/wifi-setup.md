@@ -3,6 +3,30 @@
 Status: 2026-10-06. OTA-installed on Cube 002 / PCB v1 only, on the
 `grova-core-v1` line. Cube 001 stays frozen.
 
+## Founder direct access
+
+On a Founder controller in first-time setup, join the password-protected
+GROVA Wi-Fi network and choose **Direktmodus starten**. The controller
+persists Pause before saving direct mode. Open the controller at the
+displayed IP address. The dashboard, history, configuration and local
+controls work over the AP. Use the normal operation review to enable
+outputs. Calendar actions still require valid time.
+
+The AP and its saved password remain available after reboot. Its IP and
+password appear on the OLED under Settings → Network. To add home
+Wi-Fi, open the WLAN page in the web settings. Timeout or a failed
+credential write keeps the direct configuration. The new network must
+provide a stable address before its credentials replace the direct record
+and the AP closes. The brief grace period shows the new address.
+
+The Founder AP uses its per-controller WPA password. In direct mode,
+operational HTTP accepts requests received on the AP with its literal IP
+as the Host. Direct control requires `X-GROVA-Local-Request: 1` in addition
+to the regular JSON content type. The web application supplies that
+header. AP clients share the local operator trust of the development
+controller. Individual credentials and roles remain open. OTA and
+broker connections use the station WLAN after a successful handover.
+
 ## User flow
 
 1. With no valid saved or compiled network, the Cube starts a protected
@@ -53,7 +77,7 @@ enterprise Wi-Fi and additional settings are outside this change.
 The AP uses a per-device random password. Scan and credential-write endpoints
 require that password in `X-GROVA-Setup-Key`, with a 30-second lockout after five
 failed attempts. No CORS permission is granted. Responses contain no passwords.
-SSID rendering uses text nodes and JSON escaping. AP HTTP clients cannot invoke
+SSID rendering uses text nodes and JSON escaping. Provisioning AP HTTP clients cannot invoke
 the existing control/configuration write routes. Initial setup also blocks MQTT
 control and encoder actions; normal operation resumes only after configuration.
 On Founder `.169` and later, ordinary status, history, snapshot and

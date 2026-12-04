@@ -91,9 +91,12 @@ const char* wifiOTA_lastError() {
   return otaLastError;
 }
 static bool stationConnected = true;
+static bool directWifi = false;
 bool wifiOTA_isConnected() {
   return stationConnected;
 }
+bool wifiOTA_directMode() { return directWifi; }
+const char* wifiOTA_setupIP() { return "192.168.4.1"; }
 static int stationRssi = 0;
 int wifiOTA_signalStrengthDbm() {
   return stationRssi;
@@ -1520,6 +1523,36 @@ int main(int argc, char** argv) {
     founderWeb::begin();
     assert(testWeb::started);
     checkSnapshotHttpTiming(*testWeb::started);
+    return 0;
+  }
+  if (!strcmp(mode, "--direct-http")) {
+    directWifi = true;
+    stationConnected = false;
+    assert(restMode_setEnabled(true, true));
+    founderWeb::begin();
+    assert(testWeb::started);
+    auto& server = *testWeb::started;
+    server.request("/api/v1/status", HTTP_GET);
+    JsonDocument status;
+    assert(server.code == 200 && !deserializeJson(status, server.body));
+    assert(status["wifi_direct"] == true && status["wifi_connected"] == false &&
+           status["ip"] == "192.168.4.1");
+    server.request("/api/v1/history", HTTP_GET);
+    assert(server.code == 200);
+    server.requestHeaders["Content-Type"] = "application/json";
+    server.setRequestBody(R"({"cmd":"set_targets","temperature_c":27,"humidity_pct":63})");
+    const auto prior = testNvs::data;
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 403 && testNvs::data == prior && server.indexedArgumentReads == 0);
+    server.requestHeaders["X-GROVA-Local-Request"] = "1";
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 200 && testNvs::data != prior && restMode_isEnabled());
+    webSetupNetwork = true;
+    server.request("/api/v1/status", HTTP_GET);
+    assert(server.code == 403);
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 403 && server.indexedArgumentReads == 0);
+    std::cout << "Founder direct status, history and paused local control request checks passed\n";
     return 0;
   }
   if (argc > 1 && !strcmp(argv[1], "--co2-comparison")) {
@@ -3069,6 +3102,10 @@ int main(int argc, char** argv) {
       assert(manualFans[0] == 0 && founderOutputs::applied(3) == 50);
       assert(statusJson()["fan_ports"][0]["override_remaining_s"] == 0);
       setupPortalActive = true;
+      directWifi = true;
+      founderApp::loop();
+      assert(founderOutputs::applied(3) == 50);
+      directWifi = false;
       founderApp::loop();
       assert(founderOutputs::applied(3) == 0);
       setupPortalActive = false;

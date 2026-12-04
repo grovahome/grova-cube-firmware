@@ -44,6 +44,7 @@ bool founderEquipment::settingsReady() { return true; }
 bool wifiOTA_requiresSetup() { return false; }
 bool wifiOTA_isTesting() { return false; }
 bool wifiOTA_setupActive() { return setupActive; }
+bool wifiOTA_directMode() { return false; }
 bool sensors_hasFault() { return false; }
 float getTargetTemp() { return 24; }
 float getTargetHum() { return 55; }

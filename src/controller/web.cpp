@@ -11,6 +11,7 @@
 #include "controller/page.h"
 #include "controller/profile_bindings.h"
 #include "controller/virtual_sensors.h"
+#include "modules/wifi_ota.h"
 #include "modules/wifi_web.h"
 namespace founderWeb {
 static WebServer server(80);
@@ -205,6 +206,11 @@ void begin() {
   server.on("/api/status", HTTP_GET, status);
   server.on("/api/v1/control", HTTP_POST, []() {
     if (rejectSetupInterface(R"({"ok":false,"message":"Setup network: controls disabled"})")) return;
+    if (wifiOTA_directMode() && server.header("X-GROVA-Local-Request") != "1") {
+      server.sendHeader("Cache-Control", "no-store");
+      server.send(403, "application/json", R"({"ok":false,"message":"Direct control requires the local request header"})");
+      return;
+    }
     if (!hasJsonMediaType()) {
       server.send(415, "application/json", "{\"ok\":false,\"message\":\"Use application/json\"}");
       return;
