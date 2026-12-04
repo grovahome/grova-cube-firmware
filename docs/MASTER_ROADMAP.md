@@ -16,6 +16,11 @@ or bench acceptance still open.
 | Partially implemented | 57 | 49.1% |
 | Not started | 30 | 25.9% |
 
+**12 of 116 items (10.3%) have reached their final listed validation milestone.**
+These are the two hardware-validated items and ten software-tested items with
+no separate bench check. The other 17 software-tested items carry the **H**
+flag for outstanding hardware validation.
+
 Of the 28 P0 items, 3 have reached software-tested status and
 25 are partially implemented. The immediate bench gates are listed below.
 
@@ -28,7 +33,7 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 - **HUB-002 (P2) · Software tested** The Git-tracked catalog indexes all four curated profiles with versioned metadata, licenses and checked SHA-256 digests. CI validates the index and each package. The documented pull-request workflow covers review of new library entries. [Catalog](../profiles/catalog.json) [Validation](software-validation.md#founder-profile-catalog)
 
-- **Board checkpoint:** Board 1 (.115) runs `.190` in `ota_1` and passed the live history chart check and paused read-only baseline. Board 2 (.118) runs `.156` with no OTA during the soak. Its interim report passed at 56,760.14 seconds (15 h 46 min) and 1,893 healthy status samples, with both sensors valid, the same boot ID, and zero read errors or new HTTP 503s. [Board 1](board-bringup.md#bench-availability-on-4-december-2026) [Board 2](board-bringup.md#board-2-sensor-soak)
+- **Board checkpoint:** Board 1 (.115) runs `.190` in `ota_1` and passed the live history chart check and paused read-only baseline. Board 2 (.118) runs `.156` with no OTA during the soak. Its 4 December interim report passed at 57,000.28 seconds (15 h 50 min) and 1,901 healthy status samples, with both sensors valid, the same boot ID, and zero read errors or new HTTP 503s. The 24-hour acceptance is pending. [Board 1](board-bringup.md#bench-availability-on-4-december-2026) [Board 2](board-bringup.md#board-2-sensor-soak)
 - **CFG-001 / DIAG-004 (P0)** `.214` lets an explicit Pause repair a corrupt operation-intent record. The browser uses the existing Pause retry, keeps operation paused and requires a separate review to release it. [Validation](software-validation.md#founder-operation-intent-repair)
 - **PERF-002 / PERF-003 (P0)** Offline reports can require firmware build, send and byte limits per read-only route. Board 2's retained evidence exercised the check with a since-boot status send peak of 3.94 s and a build peak of 17.8 ms. [Validation](software-validation.md#founder-http-response-limits-in-bench-reports)
 - **PERF-002 (P0)** `.215` gives both status aliases one socket write budget for the header and body. The controller host verifies timeout, connection close and recovery. [Validation](software-validation.md#founder-status-socket-write-budget)
