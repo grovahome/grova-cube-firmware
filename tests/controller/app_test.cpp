@@ -1630,6 +1630,37 @@ int main(int argc, char** argv) {
     std::cout << "Founder MQTT output replay window, capacity, expiry and clock correction passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--pause-interlock")) {
+    assert(run(R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Secured light","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}]})"));
+    assert(!restMode_isEnabled() && statusJson()["schedule_run_enabled"] == true);
+    testing = true;
+    assert(restMode_setEnabled(true, false));
+    founderApp::loop();
+    assert(statusJson()["schedule_resume_pending"] == true);
+    assert(!run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    auto status = statusJson();
+    assert(status["schedule_resume_pending"] == false && status["schedule_run_enabled"] == false);
+    testing = false;
+    founderApp::loop();
+    assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+
+    assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    founderOutputs::inhibit();
+    assert(restMode_setEnabled(true, false));
+    assert(run(R"({"cmd":"stop_all","cmd_id":"interlocked-stop","expires_at_s":1800000010})", true));
+    assert(founderOutputs::inhibited() && restMode_isEnabled());
+    assert(!run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    founderApp::bootSafetyBegin("POWER_ON");
+    founderApp::settingsBegin();
+    founderOutputs::begin();
+    founderApp::loop();
+    status = statusJson();
+    assert(status["schedule_resume_pending"] == false && status["schedule_run_enabled"] == false);
+    assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+    std::cout << "Founder explicit Pause revokes automatic recovery during WLAN and OTA interlocks\n";
+    return 0;
+  }
   if (!strcmp(mode, "--portable-profile-example")) {
     assert(argc == 3);
     std::ifstream file(argv[2], std::ios::binary);

@@ -770,11 +770,15 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
   if (!cmd || strlen(cmd) != commandName.size()) {
     return result(response, false, "Invalid command JSON");
   }
+  const bool restCommand = !strcmp(cmd, "set_rest_mode") && j["enabled"].is<bool>();
+  const bool releaseRequested = restCommand && !j["enabled"].as<bool>();
+  const bool stopAllRequested = !strcmp(cmd, "stop_all");
+  const bool pauseRequested = (restCommand && !releaseRequested) || stopAllRequested;
   const JsonVariantConst bootField = j["boot_session_id"];
   // Device setpoints depend on the configured output type. For an unbound stop, use stop_device.
   // RTC configuration can change the clock available to automation.
   const bool requiresBoot = remote &&
-      ((!strcmp(cmd, "set_rest_mode") && j["enabled"].is<bool>() && j["enabled"] == false) ||
+      (releaseRequested ||
        !strcmp(cmd, "run_device") || !strcmp(cmd, "set_device") ||
        (!strcmp(cmd, "set_fan_manual") && j["percent"].as<int>() > 0) ||
        !strcmp(cmd, "set_rtc_config"));
@@ -791,8 +795,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     }
   }
   const JsonVariantConst expectedRevision = j["expected_revision"];
-  if (!strcmp(cmd, "set_rest_mode") && j["enabled"].is<bool>() && j["enabled"] == false &&
-      !expectedRevision.isUnbound() &&
+  if (releaseRequested && !expectedRevision.isUnbound() &&
       (!expectedRevision.is<uint32_t>() || expectedRevision.as<uint32_t>() != founderEquipment::localRevision())) {
     return result(response, false, "Equipment configuration changed; review operation release again");
   }
@@ -817,13 +820,15 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     }
   }
   recent.remember(request);
-  if (wifiOTA_requiresSetup() || wifiOTA_isTesting() || founderOutputs::inhibited()) {
+  // A global stop can revoke saved run intent while a temporary interlock parks the outputs.
+  if (!pauseRequested &&
+      (wifiOTA_requiresSetup() || wifiOTA_isTesting() || founderOutputs::inhibited())) {
     return result(response, false, "Setup or OTA interlock active");
   }
   bool ok = false;
-  if (!strcmp(cmd, "set_rest_mode") && j["enabled"].is<bool>()) {
-    ok = setRest(j["enabled"].as<bool>());
-  } else if (!strcmp(cmd, "stop_all")) {
+  if (restCommand) {
+    ok = setRest(pauseRequested);
+  } else if (stopAllRequested) {
     bool paused = setRest(true);
     founderEquipment::stopAll();
     founderOutputs::stopAll();

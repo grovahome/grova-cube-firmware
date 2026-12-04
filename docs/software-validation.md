@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder explicit Pause during output interlocks
+
+Founder `.205` accepts explicit global Pause and Stop all at the dispatcher
+while WLAN setup, a connection trial or OTA has already parked the outputs.
+The host starts a schedule, parks it during a connection trial, proves
+that release remains blocked, persists a local Pause and clears the trial.
+A separate phase persists a deadline-bound MQTT Stop all while the OTA
+inhibit is latched and verifies Pause and zero drive after a simulated
+restart. HTTP setup-interface and direct AP authorization tests still run.
+
 ## Founder MQTT output replay window
 
 Founder `.204` reserves boot-bound MQTT command IDs until their deadlines.
