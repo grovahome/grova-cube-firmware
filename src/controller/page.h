@@ -1222,17 +1222,22 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(mqttTransport?.receive_frame_disconnects>0){
   row(el('system'),'Abgewiesene MQTT-Empfangspakete',mqttTransport.receive_frame_disconnects);
  }
- const telemetry=mqttTelemetryDiagnostics(d.mqtt);
- if(telemetry){
-  const milliseconds=us=>us===undefined?'—':measure(us/1000,'ms');
-  if(telemetry.max_build_us!==undefined)row(el('system'),'MQTT-Statusaufbau (zuletzt / Maximum)',
-   milliseconds(telemetry.last_build_us)+' / '+milliseconds(telemetry.max_build_us));
-  if(telemetry.max_send_us!==undefined)row(el('system'),'MQTT-Statusversand (zuletzt / Maximum)',
-   milliseconds(telemetry.last_send_us)+' / '+milliseconds(telemetry.max_send_us));
-  const failures=[telemetry.telemetry_build_failures,telemetry.telemetry_oversize_skips,
-   telemetry.telemetry_publish_failures];
-  if(failures.some(value=>value>0))row(el('system'),'MQTT-Statusfehler (Aufbau / Größe / Versand)',
+ const telemetry=mqttTelemetryDiagnostics(d.mqtt),virtualTelemetry=mqttTelemetryDiagnostics(d.mqtt,true);
+ const milliseconds=us=>us===undefined?'—':measure(us/1000,'ms');
+ for(const [label,metrics,failurePrefix] of [['MQTT-Status',telemetry,'telemetry_'],['MQTT-Signal',virtualTelemetry,'']]){
+  if(!metrics)continue;
+  if(metrics.max_build_us!==undefined)row(el('system'),label+'aufbau (zuletzt / Maximum)',
+   milliseconds(metrics.last_build_us)+' / '+milliseconds(metrics.max_build_us));
+  if(metrics.max_send_us!==undefined)row(el('system'),label+'versand (zuletzt / Maximum)',
+   milliseconds(metrics.last_send_us)+' / '+milliseconds(metrics.max_send_us));
+  const failures=mqttTelemetryFailureKeys.map(key=>metrics[failurePrefix+key]);
+  if(failures.some(value=>value>0))row(el('system'),label+'fehler (Aufbau / Größe / Versand)',
    failures.map(value=>value??'—').join(' / '));
+ }
+ const published=[telemetry?.telemetry_published_count,virtualTelemetry?.virtual_telemetry_published_count];
+ if(published.some(value=>value>0)||(d.mqtt?.configured===true&&published.some(value=>value!==undefined))){
+  row(el('system'),'Erfolgreiche MQTT-Sendungen (Status / virtuelle Signale)',
+   published.map(value=>value??'—').join(' / '));
  }
  if(d.reset_reason)row(el('system'),'Letzte Neustartursache',resetLabels[d.reset_reason]||'Unbekannt');
  const resumeBlocker=scheduleResumeBlockerLabel(d);
@@ -2504,18 +2509,23 @@ function mqttTransportDiagnostics(mqtt){
  }
  return Object.keys(values).length?values:null;
 }
-function mqttTelemetryDiagnostics(mqtt){
+const mqttTelemetryFailureKeys=['build_failures','oversize_skips','publish_failures'];
+function mqttTelemetryDiagnostics(mqtt,virtual=false){
  const values={};
- const timing=mqtt?.telemetry_timing;
+ const timing=virtual?mqtt?.virtual_telemetry_timing:mqtt?.telemetry_timing;
  for(const [lastKey,maxKey] of [['last_build_us','max_build_us'],['last_send_us','max_send_us'],['last_bytes','max_bytes']]){
   const last=timing?.[lastKey],max=timing?.[maxKey];
   if(!isUint32(max)||(isUint32(last)&&last>max))continue;
   values[maxKey]=max;
   if(isUint32(last))values[lastKey]=last;
  }
- for(const key of ['telemetry_build_failures','telemetry_oversize_skips','telemetry_publish_failures']){
-  if(isUint32(mqtt?.[key]))values[key]=mqtt[key];
+ const failureSource=virtual?timing:mqtt;
+ for(const field of mqttTelemetryFailureKeys){
+  const key=virtual?field:'telemetry_'+field;
+  if(isUint32(failureSource?.[key]))values[key]=failureSource[key];
  }
+ const publishKey=virtual?'virtual_telemetry_published_count':'telemetry_published_count';
+ if(isUint32(mqtt?.[publishKey]))values[publishKey]=mqtt[publishKey];
  return Object.keys(values).length?values:null;
 }
 const muxLabels={unknown:'Buszustand ungeklärt',absent:'Direktbus',isolation_required:'Isolation erforderlich',available:'Erkannt'};
@@ -2591,6 +2601,8 @@ function downloadDiagnostics(){
  if(mqttTiming)snapshot.mqtt_connect=mqttTiming;
  const mqttTelemetry=mqttTelemetryDiagnostics(state.mqtt);
  if(mqttTelemetry)snapshot.mqtt_telemetry=mqttTelemetry;
+ const mqttVirtualTelemetry=mqttTelemetryDiagnostics(state.mqtt,true);
+ if(mqttVirtualTelemetry)snapshot.mqtt_virtual_telemetry=mqttVirtualTelemetry;
  const mqttTransport=mqttTransportDiagnostics(state.mqtt);
  if(mqttTransport)snapshot.mqtt_transport=mqttTransport;
  if(scheduleResumeBlockerLabel(state))snapshot.schedule_resume_blocker=state.schedule_resume_blocker;

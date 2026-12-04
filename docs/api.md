@@ -969,6 +969,10 @@ System diagnostics show the latest and peak build and send times in
 milliseconds and the three failure counts when failures occur. The
 bounded download includes available unsigned timings, payload sizes and
 failure counters under `mqtt_telemetry`.
+From `.206`, System also shows virtual-signal build and send timings and
+the separate successful-send counts. The diagnostics download keeps the
+virtual metrics and its counter under `mqtt_virtual_telemetry` and the
+status send count under `mqtt_telemetry`.
 
 From `.201`, `mqtt.telemetry_published_count` and
 `mqtt.virtual_telemetry_published_count` count successful client sends

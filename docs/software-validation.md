@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder MQTT publish diagnostics in System
+
+Founder `.206` shows independent status and virtual-signal build and send
+timings, failures and successful send totals. The diagnostic download
+preserves both sets of unsigned counters, including a valid zero, while
+excluding private or unrecognized fields. Browser fixtures cover absent
+legacy metrics, valid timing and counts, malformed values and an injected
+private field.
+
 ## Founder post-update boot and health checks
 
 The read-only OTA checker can require a valid boot ID different from the
