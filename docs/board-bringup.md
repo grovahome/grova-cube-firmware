@@ -137,7 +137,9 @@ and load isolation still required on-site verification. The populated
 memory run and live broker measurements therefore remain pending.
 A later read-only OTA checker run on .190 confirmed health, valid settings
 and the equipment digest while paused. The new-boot check correctly rejected
-the recorded preflight ID while that same boot was still running.
+the recorded preflight ID while that same boot was still running. At
+19:34 CET Board 1 still reported .190, Pause, zero configured equipment
+slots and no configured MQTT broker.
 
 A 100.11-second paused reference on `.190` captured 21 status samples
 and rotated nine history and snapshot routes at a five-second cadence.
@@ -366,7 +368,10 @@ wall-clock gaps were 30.02 and 32.41 seconds. The recorder was still
 appending. The 17:53 CET recheck passed after 40,020.11 seconds and 1,335 healthy
 status samples. It retained the same boot ID and both qualified sensors,
 with zero read errors or new 503s. The log was still open. The duration
-check requires a terminal record and at least 86,400 seconds.
+check requires a terminal record and at least 86,400 seconds. At 19:34 CET
+the report passed again after 46,110.06 seconds and 1,538 healthy status
+samples, with both sensors, the same boot ID and zero read errors or new
+503s. The log remained open.
 
 The initial status reported 193,032 bytes of minimum internal heap,
 a 180,212-byte free internal heap block, 6,961,895 bytes of minimum
