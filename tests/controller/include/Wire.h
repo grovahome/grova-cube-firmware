@@ -15,6 +15,7 @@ struct FakeWire {
   bool oledPowered = true;
   uint8_t oledContrast = 0;
   bool mux = true, rtc = true, failMask = false;
+  bool rtcShortCalendar = false;
   bool muxProbeTimeout = false;
   unsigned muxWrites = 0, rootProbes = 0;
   int rootTimeoutAddress = -1;
@@ -243,6 +244,7 @@ struct FakeWire {
     if (a != 0x51 || !rtc) {
       return 0;
     }
+    if (rtcShortCalendar && pointer == 0x01 && count == 7) return 0;
     rx.clear();
     cursor = 0;
     for (int i = 0; i < count; ++i) {

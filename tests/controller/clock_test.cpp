@@ -18,6 +18,7 @@ static time_t wallClock = 0;
 static unsigned rtcReads = 0, rtcWrites = 0;
 static uint32_t lastRtcWrite = 0;
 static bool rtcReadable = false;
+static bool rtcPresent = true, rtcWritable = true;
 static void (*onSync)(timeval*) = nullptr;
 
 unsigned long millis() { return uptimeMs; }
@@ -34,7 +35,7 @@ void sntp_set_time_sync_notification_cb(void (*callback)(timeval*)) { onSync = c
 
 namespace founderRtc {
 bool begin() { return true; }
-bool present() { return true; }
+bool present() { return rtcPresent; }
 bool backupConfigured() { return true; }
 bool read(uint32_t& stamp) {
   ++rtcReads;
@@ -45,7 +46,7 @@ bool read(uint32_t& stamp) {
 bool write(uint32_t stamp) {
   ++rtcWrites;
   lastRtcWrite = stamp;
-  return true;
+  return rtcWritable;
 }
 }  // namespace founderRtc
 
@@ -56,9 +57,34 @@ static void notifySync(uint32_t stamp) {
   onSync(&event);
 }
 
-int main() {
+int main(int argc, char** argv) {
   time_begin();
   assert(rtcReads == 1 && !isTimeSynced());
+  if (argc > 1 && !strcmp(argv[1], "--manual-rtc")) {
+    rtcPresent = false;
+    assert(!founderClock::manualRtcWriteAvailable() && !founderClock::setManualEpoch(RtcTime, true));
+    rtcPresent = true;
+    assert(rtc_setEnabled(false));
+    assert(!founderClock::manualRtcWriteAvailable() && !founderClock::setManualEpoch(RtcTime, true));
+    assert(rtc_setEnabled(true) && founderClock::manualRtcWriteAvailable());
+    assert(!founderClock::setManualEpoch(rv3032::LatestEpoch + 1, true));
+    assert(founderClock::setManualEpoch(RtcTime - 10) && rtcWrites == 0);
+    rtcWritable = false;
+    assert(!founderClock::setManualEpoch(RtcTime, true) && rtcWrites == 1);
+    assert(!rtc_lastWriteOk() && founderClock::epoch() == RtcTime - 10);
+    rtcWritable = true;
+    assert(founderClock::setManualEpoch(RtcTime, true) && rtcWrites == 2);
+    assert(rtc_lastWriteOk() && rtc_hasValidTime() && lastRtcWrite == RtcTime);
+    assert(founderClock::epoch() == RtcTime && wallClock == 0);
+    wallClock = NtpTime;
+    notifySync(NtpTime);
+    assert(!founderClock::manualRtcWriteAvailable() && !founderClock::setManualEpoch(RtcTime, true));
+    assert(rtcWrites == 2);
+    time_loop();
+    assert(lastRtcWrite == NtpTime && rtcWrites == 3 && founderClock::epoch() == NtpTime);
+    std::cout << "Founder explicitly verified manual RTC time, preserved RAM time on failure and switched to NTP\n";
+    return 0;
+  }
 
   // A delayed RTC recovery seeds the clock from the same successful read.
   rtcReadable = true;

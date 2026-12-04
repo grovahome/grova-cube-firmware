@@ -97,9 +97,19 @@ bool founderClock::manualTimeAvailable() {
   return !ntpReceived.load(std::memory_order_relaxed) &&
          (!ntpKnown || !validatedEpoch(time(nullptr)));
 }
-bool founderClock::setManualEpoch(uint32_t stamp) {
+bool founderClock::manualRtcWriteAvailable() {
+  return settingsOk && enabled && founderRtc::present() && manualTimeAvailable();
+}
+bool founderClock::setManualEpoch(uint32_t stamp, bool writeRtc) {
   if (stamp < rv3032::EarliestEpoch || stamp > rv3032::LatestEpoch || !manualTimeAvailable()) {
     return false;
+  }
+  if (writeRtc) {
+    if (!manualRtcWriteAvailable()) return false;
+    lastWrite = millis();
+    writeOk = founderRtc::write(stamp);
+    valid = writeOk;
+    if (!writeOk) return false;
   }
   manualStartedUs = esp_timer_get_time();
   manualEpoch = stamp;

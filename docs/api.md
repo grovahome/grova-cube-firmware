@@ -63,6 +63,12 @@ clock availability independently of Pause. The temporary source is
 explicit release is required to resume operation.
 From `.181`, System offers **Browserzeit übernehmen**. It confirms the
 displayed browser time and binds the command to the current boot.
+From `.189`, status marks `manual_time_rtc_available` when the hardware
+clock can accept this action. The optional boolean `write_rtc: true`
+requires the enabled, detected RTC and verifies the calendar readback
+before installing the manual source. A failed hardware write leaves the
+current runtime time in place. A valid NTP update replaces the manual
+source and resumes normal RTC synchronization.
 For Founder HTTP and MQTT commands, an optional `boot_session_id`
 can bind the request to the boot observed in status. If supplied,
 the value must equal the controller's current boot ID. A mismatch

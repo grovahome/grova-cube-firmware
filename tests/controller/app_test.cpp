@@ -115,6 +115,8 @@ bool isTimeSynced() {
 }
 static unsigned long testEpoch = 1800000000;
 static bool manualClockAllowed = false, manualClockSet = false;
+static bool manualRtcPresent = false, manualRtcWorks = true;
+static unsigned manualRtcWrites = 0;
 static unsigned calendarReads = 0;
 static unsigned commandEpochReads = 0;
 unsigned long getEpochSeconds() {
@@ -127,8 +129,16 @@ uint32_t founderClock::epoch() {
 bool founderClock::manualTimeAvailable() {
   return manualClockAllowed;
 }
-bool founderClock::setManualEpoch(uint32_t stamp) {
+bool founderClock::manualRtcWriteAvailable() {
+  return manualClockAllowed && manualRtcPresent;
+}
+bool founderClock::setManualEpoch(uint32_t stamp, bool writeRtc) {
   if (!manualClockAllowed || stamp < 1704067200 || stamp > 4102444799) return false;
+  if (writeRtc) {
+    if (!manualRtcWriteAvailable()) return false;
+    ++manualRtcWrites;
+    if (!manualRtcWorks) return false;
+  }
   testEpoch = stamp;
   clockReady = manualClockSet = true;
   return true;
@@ -1367,12 +1377,25 @@ int main(int argc, char** argv) {
     assert(run(request));
     const auto status = statusJson();
     assert(status["time_source"] == "manual" && status["epoch_s"] == 1796284800 &&
-           status["manual_time_available"] == true);
+           status["manual_time_available"] == true && status["manual_time_rtc_available"] == false);
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284900,"write_rtc":true})"));
+    assert(manualRtcWrites == 0 && testEpoch == 1796284800);
+    manualRtcPresent = true;
+    assert(statusJson()["manual_time_rtc_available"] == true);
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284900,"write_rtc":1})"));
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284900,"write_rtc":true,"expires_at_s":1800000030,"cmd_id":"remote-rtc"})", true));
+    assert(manualRtcWrites == 0);
+    manualRtcWorks = false;
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284900,"write_rtc":true})"));
+    assert(manualRtcWrites == 1 && testEpoch == 1796284800);
+    manualRtcWorks = true;
+    assert(run(R"({"cmd":"set_manual_time","epoch_s":1796284900,"write_rtc":true})"));
+    assert(manualRtcWrites == 2 && testEpoch == 1796284900);
     assert(restMode_isEnabled() && testNvs::data == stored && outputDriverWrites == writes);
     assert(founderApp::setRest(false));
-    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284999})"));
-    assert(testEpoch == 1796284800);
-    std::cout << "Founder manual clock checks Pause, remote policy and no output or storage writes\n";
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284999,"write_rtc":true})"));
+    assert(manualRtcWrites == 2 && testEpoch == 1796284900);
+    std::cout << "Founder manual clock checks Pause, remote policy and explicit verified hardware write\n";
     return 0;
   }
   if (!strcmp(mode, "--command-json-shape")) {

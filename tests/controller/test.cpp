@@ -226,6 +226,13 @@ int main(int argc, char**) {
   assert(!founderRtc::read(stamp));
   Wire.failRegister = -1;
   assert(founderRtc::write(1709208000));
+  Wire.rtcShortCalendar = true;
+  assert(!founderRtc::write(1735689599));
+  assert(Wire.memory[0x11] & 1);
+  Wire.rtcShortCalendar = false;
+  assert(!founderRtc::read(stamp));
+  assert(founderRtc::write(1709208000));
+  assert(founderRtc::read(stamp) && stamp == 1709208000);
   Wire.rootTimeoutAddress = founder::RTC_ADDRESS;
   assert(!founderRtc::read(stamp));
   assert(!founderRtc::present() && founderRtc::backupConfigured());

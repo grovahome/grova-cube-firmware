@@ -248,7 +248,7 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 </section></section>
 <section id="view-settings" aria-label="Einstellungen" hidden><div class="heading"><h2>System</h2></div><div class="settings stack">
 <section class="card"><h3>WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi">WLAN einrichten oder wechseln →</a></section>
-<section class="card"><h3>Uhrzeit</h3><div id="clock"></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled>Browserzeit übernehmen</button><p id="manualClockHint" class="sub" hidden>Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
+<section class="card"><h3>Uhrzeit</h3><div id="clock"></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled>Browserzeit übernehmen</button><label id="manualRtcOption" hidden><input id="manualRtcWrite" type="checkbox" disabled> Auch in der Hardware-Uhr speichern</label><p id="manualClockHint" class="sub" hidden>Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
 <section class="card"><h3>Anwendungsprofil prüfen</h3>
 <p class="sub">Datei auswählen und Sensoren und Geräte den Profilrollen zuordnen.</p>
 <label>Profildatei<input id="applicationProfileFile" type="file" accept=".json,application/json" onchange="previewApplicationProfile(this.files[0])"></label>
@@ -366,10 +366,14 @@ function updateOnboarding(){
 async function useBrowserTime(){
  if(el('manualClock').disabled)return;
  const epoch_s=Math.floor(Date.now()/1000),boot_session_id=state.boot_session_id;
+ const writeRtc=!el('manualRtcWrite').disabled&&el('manualRtcWrite').checked;
  const date=new Date(epoch_s*1000).toLocaleString('de-DE',{timeZone:state.schedule_timezone||'Europe/Berlin'});
- if(confirm('Browserzeit '+date+' übernehmen? Der Betrieb bleibt pausiert.')&&
-    await send({cmd:'set_manual_time',epoch_s,boot_session_id})){
-  el('message').textContent='Browserzeit übernommen. Der Betrieb bleibt pausiert.';
+ const request={cmd:'set_manual_time',epoch_s,boot_session_id};
+ if(writeRtc)request.write_rtc=true;
+ if(confirm('Browserzeit '+date+(writeRtc?' auch in der Hardware-Uhr speichern?':' übernehmen?')+
+    ' Der Betrieb bleibt pausiert.')&&await send(request)){
+  el('message').textContent=writeRtc?'Browserzeit in der Hardware-Uhr gespeichert und geprüft. Der Betrieb bleibt pausiert.':
+   'Browserzeit übernommen. Der Betrieb bleibt pausiert.';
  }
 }
 function updateResumeDialog(){
@@ -1087,6 +1091,10 @@ function gateControls(){el('downloadDiagnostics').disabled=!connected||!state;ga
  el('manualClock').hidden=!manualClockAvailable;
  el('manualClock').disabled=!manualClockAvailable||busy||state?.rest_mode?.enabled!==true||
   !/^[0-9a-f]{16}$/.test(state?.boot_session_id||'');
+ const hardwareClockAvailable=manualClockAvailable&&state?.manual_time_rtc_available===true;
+ el('manualRtcOption').hidden=!hardwareClockAvailable;
+ el('manualRtcWrite').disabled=!hardwareClockAvailable||el('manualClock').disabled;
+ if(!hardwareClockAvailable)el('manualRtcWrite').checked=false;
  el('manualClockHint').hidden=!manualClockAvailable||state?.rest_mode?.enabled!==false;
  updateOnboarding();
 }

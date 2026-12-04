@@ -13,7 +13,9 @@ controls work over the AP. From `.186`, the first-time link guides you
 through device assignment, optional profile review and the existing
 operation review. You can go straight to the overview for monitoring.
 When the controller can accept manual time, the guide links to the
-clock settings. Calendar actions still require valid time.
+clock settings. The optional hardware-clock checkbox saves the confirmed
+time for offline startup when the RTC is enabled and detected. Calendar
+actions still require valid time.
 
 The AP and its saved password remain available after reboot. Its IP and
 password appear on the OLED under Settings → Network. To add home

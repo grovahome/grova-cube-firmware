@@ -311,10 +311,12 @@ system before a valid SNTP update.
 The paused controller can accept a manual UTC epoch through its local
 API when valid NTP time is unavailable. Founder advances the chosen
 epoch with the monotonic timer for the current boot. A later valid
-SNTP update replaces it. RTC writes continue to use SNTP and the
-system wall clock.
+SNTP update replaces it. Automatic RTC synchronization uses the system
+wall clock after valid SNTP. An explicit paused command can also write
+and verify a manual time on the RTC for later offline startup.
 Calendar writes use STOP, full write, restart, flag clearance and readback.
-A failed calendar write leaves STOP asserted so torn time is not used at boot.
+The driver attempts to reassert STOP after a failed verification so
+the next boot can reject an incomplete calendar write.
 
 The RAM PMU mirror selects level-switching backup with charging disabled;
 automatic EEPROM refresh is disabled in RAM so that setting remains active.

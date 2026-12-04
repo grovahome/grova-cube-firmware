@@ -434,6 +434,20 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(packets,[{cmd:'set_manual_time',epoch_s:epoch,boot_session_id:d.boot_session_id}]);
   assert.match(await page.locator('#clock').innerText(),/Manuell bis zum nächsten NTP-Abgleich/);
   assert.match(await page.locator('#message').textContent(),/Browserzeit übernommen/);
+  assert(await page.locator('#manualRtcOption').isHidden());
+  d.manual_time_rtc_available=true;
+  await page.evaluate(()=>refresh());
+  const writeRtc=page.getByRole('checkbox',{name:'Auch in der Hardware-Uhr speichern'});
+  assert(await writeRtc.isVisible()&&await writeRtc.isEnabled());
+  await writeRtc.check();
+  const acceptRtc=page.waitForEvent('dialog').then(dialog=>{
+   assert.match(dialog.message(),/Hardware-Uhr speichern.*Betrieb bleibt pausiert/);
+   return dialog.accept();
+  });
+  await Promise.all([manualClock.click(),acceptRtc]);
+  await page.waitForFunction(()=>!busy);
+  assert.deepEqual(packets[1],{cmd:'set_manual_time',epoch_s:epoch,boot_session_id:d.boot_session_id,write_rtc:true});
+  assert.match(await page.locator('#message').textContent(),/Hardware-Uhr gespeichert und geprüft/);
   const [manualDiagnostics]=await Promise.all([
    page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
   ]);
@@ -441,6 +455,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.manual_time_available=false;d.time_source='ntp';
   await page.evaluate(()=>refresh());
   assert(await page.locator('#manualClock').isHidden());
+  assert(await page.locator('#manualRtcOption').isHidden());
   assert.deepEqual(errors,[]);console.log('Diagnostics UI passed: values, rules, recovery, offline, mobile and confirmed browser time in Pause');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder explicit manual hardware time
+
+Founder `.189` can store confirmed browser time in the enabled RV-3032
+while paused and without valid NTP. Temporary manual time remains the
+default. An explicit hardware write is verified before changing the
+running manual source. A failed verification attempts to reassert the
+RTC STOP bit. A later NTP update replaces the manual source.
+
+Host tests cover an absent or disabled RTC, the calendar range, a failed
+write with the old time preserved, a successful write, NTP takeover,
+and a readback failure through the production driver. App and browser
+checks verify the Pause and local command gates and the confirmation
+for the hardware write. Physical power-loss retention remains open.
+
+The controller host suite, all ten browser suites, JavaScript syntax
+and Founder PlatformIO build passed. The verified image contains ELF
+SHA-256 `7dd362b2f3ba74993c441e46bec38b361573231ea2554071267c6c43850b721b`.
+
 ## Founder exact stored equipment JSON
 
 Founder `.188` allocates only the stored equipment record length
