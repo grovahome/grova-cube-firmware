@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder MQTT snapshot failure checks in offline reports
+
+The offline bench report can require zero new status and virtual-signal
+build, oversize or send failures. It requires both counter sets for each
+recorded status. The recorder can capture a zero virtual counter baseline
+when firmware reports the explicit successful-send count at zero and has
+yet to attempt a virtual snapshot. Tests cover unchanged pre-existing
+failures, a new failure, a counter decrease and incomplete samples.
+Combine the failure option with the separate send limits to prove that
+both streams sent snapshots during the recording.
+
 ## Founder MQTT publish diagnostics in System
 
 Founder `.206` shows independent status and virtual-signal build and send

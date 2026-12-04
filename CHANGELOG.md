@@ -11,6 +11,7 @@ releases; installed versions and physical acceptance are tracked in
 - Validate a supplied browser Origin on Founder control and JSON preview requests.
 - Keep the controller IP and broker connection details in local status and expose separate MQTT send counts and timings in System and bench reports.
 - Verify the placement and length of the first-flash OTA data image, and let post-update checks require a new boot ID and healthy settings.
+- Qualify zero new MQTT snapshot build, size and send failures in offline bench reports.
 - Pin Python 3.11 and PlatformIO Core 6.1.19 for firmware CI.
 
 - Bind the Founder browser's operation release to the reviewed boot session and equipment revision.

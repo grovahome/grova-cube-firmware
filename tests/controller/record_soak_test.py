@@ -1199,6 +1199,36 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(counts["delta"], {"telemetry_build_failures": 0, "telemetry_oversize_skips": 1,
                                           "telemetry_publish_failures": 2})
 
+    def test_report_requires_mqtt_failure_counter_coverage_and_zero_new_failures(self):
+        first = {"telemetry_build_failures": 2, "telemetry_oversize_skips": 0,
+                 "telemetry_publish_failures": 0, "virtual_telemetry_published_count": 0}
+        virtual = {"build_failures": 0, "oversize_skips": 0, "publish_failures": 0}
+        last = {**first, "virtual_telemetry_published_count": 1, "virtual_telemetry_timing": virtual}
+        cases = (
+            ({}, {}, set()),
+            ({}, {"telemetry_build_failures": 3}, {"status_publish_failures"}),
+            ({}, {"telemetry_build_failures": 1}, {"status_publish_failures"}),
+            ({}, {"virtual_telemetry_timing": {**virtual, "oversize_skips": 1}}, {"virtual_publish_failures"}),
+            ({"virtual_telemetry_published_count": None}, {}, {"virtual_publish_failures"}),
+            ({}, {"virtual_telemetry_timing": None}, {"virtual_publish_failures"}),
+            ({"telemetry_oversize_skips": None}, {}, {"status_publish_failures"}),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (before, after, failures) in enumerate(cases):
+                with self.subTest(before=before, after=after):
+                    path = Path(directory) / f"mqtt-failures-{index}.jsonl"
+                    statuses = [
+                        {**PAUSED_STATUS, "uptime_s": 100, "mqtt": {**first, **before}},
+                        {**PAUSED_STATUS, "uptime_s": 101, "mqtt": {**last, **after}},
+                    ]
+                    result, _, _ = self.record_statuses(path, statuses)
+                    self.assertEqual(result, 0)
+                    args = ["record_soak.py", "--report", str(path), "--require-no-mqtt-publish-failures"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(bool(failures)))
+                    checks = json.loads(stdout.getvalue())["mqtt_checks"]
+                    self.assertEqual({key for key, check in checks.items() if not check["passed"]}, failures)
+
     def test_report_requires_independent_mqtt_publish_progress_and_send_peaks(self):
         status_timing = {"last_build_us": 12, "max_build_us": 12, "last_bytes": 120,
                          "max_bytes": 120, "max_send_us": 50}

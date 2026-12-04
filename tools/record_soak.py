@@ -234,7 +234,13 @@ def mqtt_telemetry_counts(row):
     return counts if len(counts) == len(MQTT_TELEMETRY_COUNT_FIELDS) else None
 
 
-def mqtt_virtual_telemetry(row):
+def mqtt_virtual_telemetry(mqtt_status):
+    row = mqtt_status.get("virtual_telemetry_timing")
+    if "virtual_telemetry_timing" not in mqtt_status:
+        # With the explicit success counter, omitted timing means no build has been attempted.
+        baseline = uint32_fields(mqtt_status, ("virtual_telemetry_published_count",))
+        if baseline.get("virtual_telemetry_published_count") == 0:
+            return dict.fromkeys(MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS, 0)
     timing = mqtt_telemetry_timing(row)
     counts = uint32_fields(row, MQTT_VIRTUAL_TELEMETRY_COUNT_FIELDS)
     return ((timing or {}) | counts) or None
@@ -828,6 +834,8 @@ def main():
                         help="Require the completed recording to span this duration")
     parser.add_argument("--require-mqtt-connected", action="store_true",
                         help="Require at least one status with an active MQTT session in an offline report")
+    parser.add_argument("--require-no-mqtt-publish-failures", action="store_true",
+                        help="Require complete MQTT snapshot counters with zero new build, size or send failures")
     for option, field, units, help_text in MQTT_WORKER_LIMITS:
         parser.add_argument(option, dest=field, type=int, metavar=units,
                             help=f"{help_text} in an offline report")
@@ -913,6 +921,8 @@ def main():
             publish_limits[kind] = limit
     if args.require_mqtt_connected and not args.report:
         parser.error("--require-mqtt-connected requires --report")
+    if args.require_no_mqtt_publish_failures and not args.report:
+        parser.error("--require-no-mqtt-publish-failures requires --report")
     if args.report:
         if args.origin or args.version or args.output or args.history_series:
             parser.error("--report does not take recording options")
@@ -1021,6 +1031,15 @@ def main():
                 "passed": counts.get("samples") == report["samples"] and observed > 0 and
                 measured is not None and measured <= limit,
             }
+        if args.require_no_mqtt_publish_failures:
+            for kind, (_, timing) in MQTT_PUBLISH_METRICS.items():
+                counts = report[f"{timing}_counts"] or {}
+                delta = counts.get("delta")
+                observed = counts.get("samples", 0)
+                mqtt_checks[f"{kind}_publish_failures"] = {
+                    "observed_deltas": delta, "samples_with_counters": observed,
+                    "passed": observed == report["samples"] and delta is not None and not any(delta.values()),
+                }
         if args.require_mqtt_connected:
             observed = report["mqtt_connected_samples"]
             mqtt_checks["connected"] = {"samples_connected": observed, "passed": observed > 0}
@@ -1224,7 +1243,7 @@ def main():
                        mqtt_telemetry_counts=mqtt_telemetry_counts(mqtt_status),
                        mqtt_snapshot_publish_counts=uint32_fields(
                            mqtt_status, tuple(field for field, _ in MQTT_PUBLISH_METRICS.values())) or None,
-                       mqtt_virtual_telemetry=mqtt_virtual_telemetry(mqtt_status.get("virtual_telemetry_timing")),
+                       mqtt_virtual_telemetry=mqtt_virtual_telemetry(mqtt_status),
                        status_http_timing=http_timing(status.get("status_http_timing")),
                        control_http_timing=http_timing(status.get("control_http_timing"), CONTROL_COUNT_FIELDS),
                        untouched_http_routes=untouched_http_routes(status, history_routes, snapshot_routes),

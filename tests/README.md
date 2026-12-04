@@ -84,6 +84,10 @@ and `--max-mqtt-virtual-send-us` to cap each stream's since-boot send peak
 on `.201` or later. Each selected limit requires a successful client send
 during the sampled interval and complete counter coverage. The peak includes
 failed send attempts. These checks do not measure subscriber delivery.
+Use `--require-no-mqtt-publish-failures` to require complete counters
+and zero new snapshot build failures, oversize skips or send failures
+for either stream. Combine it with the send limits to qualify a run
+with observed publications.
 Run `python tests/controller/package_firmware_test.py` for the offline
 Founder first-flash package checks. After the Founder application build,
 CI also assembles and verifies a real first-flash package under
