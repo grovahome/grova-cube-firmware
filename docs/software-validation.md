@@ -1,5 +1,28 @@
 # Software validation
 
+## Founder exact sensor and virtual binding acceptance
+
+The device fixture uses two SHT4x sensors at the same address on
+separate mux lanes. It checks loss, stale detection, recovery and a
+swap of the simulated readings between lanes. The existing source IDs
+continue to resolve the respective lane.
+
+The virtual sensor fixture restores two complete exact VPD input pairs
+from a backup. Selecting a third physical source during a simulated
+loss leaves the first definition unavailable and the independent
+definition at its original value. Republishing the missing pair
+restores its VPD. Bench acceptance with the two fitted pairs remains open.
+
+## Founder curated profile examples
+
+Four checked-in profiles pass JSON Schema v1 and the Founder HTTP
+binding preview. The controller host fixture verifies that each
+preview preserves Pause, all seven output duties, the equipment
+revision and stored configuration. The two observation examples
+declare sensor roles only. The temperature and humidity fan examples
+declare explicit operating assumptions and fallback. Installation
+qualification remains open. [Example guide](PROFILE_FORMAT.md#example-profiles)
+
 ## Founder history capture timing
 
 Founder `.197` measures the live capture and all available aggregate

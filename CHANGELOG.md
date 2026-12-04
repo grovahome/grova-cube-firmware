@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Add portable examples for humidity exhaust, storage monitoring and two-location enclosure observation.
 - Measure Founder history capture latency separately from history HTTP responses and qualify it in offline bench reports.
 - Show the saved rules and dependent virtual sensors that prevent removal of a named sensor.
 - Report invalid optional Founder preferences and clear the warning after a successful save.

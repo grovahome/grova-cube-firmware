@@ -1,7 +1,7 @@
 # Portable application profiles
 
-Schema version 1 has a host validator and a worked example. Controller import,
-role binding and activation are tracked in the [master roadmap](MASTER_ROADMAP.md).
+Schema version 1 has a host validator and tested examples. Founder supports
+role preview and paused import for the simple automation format.
 
 ## Existing exchange format
 
@@ -20,8 +20,8 @@ The format discriminator is `grova-application-profile`. The [JSON
 schema](../profiles/schema.json) specifies identity, version and license,
 description, sensor and device roles, simple automatic rules and safety
 notes. `minimum_firmware_version` is an optional compatibility declaration
-for profiles targeting a known importer. The example omits it because
-controller import is still under development.
+for profiles targeting an exact importer version. The examples use
+the schema version and omit that optional version pin.
 
 Profiles use semantic roles such as `air_temperature` and `exhaust_fan`.
 Sensor roles specify a GROVA signal quantity and device roles specify
@@ -30,10 +30,28 @@ whether a mapping is required. Rules refer to these roles. The local
 controller owns deployment-specific bindings. Pin numbers, physical
 assignments, network identities and credentials have no fields in this format.
 
-The [temperature ventilation example](../profiles/examples/temperature-ventilation.json)
-shows a variable-speed rule with fallback. Schema 1 covers this simple
-rule model. Advanced expressions, phase transitions, virtual-sensor
-definitions and dashboard presets remain future extensions.
+Schema 1 covers simple automatic rules. Advanced expressions, phase
+transitions, virtual-sensor definitions and dashboard presets remain
+future extensions.
+
+## Example profiles
+
+Open **Anwendungsprofil prüfen** in Founder Settings and select a
+profile JSON file. Review bindings against the installed sensors and
+equipment. For the automation examples, review targets, delays and
+sensor fallback during the paused import before releasing operation.
+
+| Example | Binding and limits |
+| --- | --- |
+| [Temperature ventilation](../profiles/examples/temperature-ventilation.json) | Bind an exact air temperature reading and a variable exhaust fan. Verify the fan's actual cooling effect and tune the example target. |
+| [Humidity exhaust](../profiles/examples/humidity-exhaust.json) | Bind enclosure humidity and a variable exhaust fan. Verify that incoming air dries the enclosure before using this rule. |
+| [Storage sensor checklist](../profiles/examples/storage-monitoring.json) | Use the preview to verify the storage temperature and humidity sources, then select those sources on the dashboard. |
+| [Two-location enclosure observation](../profiles/examples/enclosure-observation.json) | Use the preview to identify two distinct temperature sources. Humidity is optional. Live-animal applications require qualified limits and independent safeguards. |
+
+The observation examples leave device roles and automation empty.
+Their preview selections stay in the browser, and dashboard cards
+are configured separately. Every example passes the schema validator
+and Founder binding preview fixture in CI.
 
 ## Validation and activation contract
 

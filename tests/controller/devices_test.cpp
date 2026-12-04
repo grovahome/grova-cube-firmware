@@ -217,6 +217,13 @@ int main() {
   const auto fresh = readInstance(firstTemp);
   assert(fresh.quality == Quality::Valid && fresh.value == left.value &&
          fresh.sampledAtMs > stale.sampledAtMs);
+  std::swap(Wire.shtTemperatureOffset[0], Wire.shtTemperatureOffset[1]);
+  advance(3000);
+  assert(readInstance(firstTemp).value == right.value);
+  assert(readInstance(secondTemp).value == left.value);
+  const auto selected = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
+  assert(selected.valid && !strcmp(selected.source, firstTemp.source) && selected.value == right.value);
+  std::swap(Wire.shtTemperatureOffset[0], Wire.shtTemperatureOffset[1]);
   assert(Wire.mask == 0);
   const auto beforeScopeFailure = founderDevices::rootScanStatus();
   nowMs += 10000;

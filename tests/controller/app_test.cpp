@@ -2040,6 +2040,23 @@ int main(int argc, char** argv) {
     assert(zone["comparison_reference_id"] == 1 && zone["leaf_vpd"]["mode"] == "estimated");
     assert(zone["temperature_difference_quality"] == "OK" && zone["temperature_difference_k"] == -10);
     assert(zone["humidity_difference_quality"] == "OK" && zone["humidity_difference_pp"] == -25);
+    const auto reference = status["virtual_sensors"]["items"][0];
+    const auto referenceVpd = reference["air_vpd_kpa"].as<float>();
+    const auto zoneVpd = zone["air_vpd_kpa"].as<float>();
+    assert(reference["temperature_source"] == "SHT4x@ch1/0x44" &&
+           reference["humidity_source"] == "SHT4x@ch1/0x44");
+    assert(zone["temperature_source"] == local && zone["humidity_source"] == local);
+    assert(fabsf(referenceVpd - 1.061f) < 0.002f && fabsf(zoneVpd - 1.16672f) < 0.0001f);
+    nowMs += 250;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 40, "SHT4x@ch2/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 20, "SHT4x@ch2/0x44");
+    status = statusJson();
+    assert(status["virtual_sensors"]["items"][0]["air_vpd_kpa"].as<float>() == referenceVpd);
+    assert(status["virtual_sensors"]["items"][1]["quality"] == "MISSING");
+    assert(status["virtual_sensors"]["items"][1]["air_vpd_kpa"].isNull());
+    nowMs += 250;
+    publish();
+    assert(statusJson()["virtual_sensors"]["items"][1]["air_vpd_kpa"].as<float>() == zoneVpd);
     founderApp::loop();
     nowMs += 3000;
     publish();
