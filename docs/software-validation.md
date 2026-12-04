@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder first-flash application integrity and erased gaps
+
+First-flash verification applies the standalone OTA application checks to
+the packaged application bytes. The component and merged-image hashes
+remain required. The merged image also checks for erased bytes outside
+the declared components. The packager stages and verifies files
+before replacing an existing output package.
+
+All 110 Python controller tests passed. The test fixtures cover
+invalid application checksums or digests with matching manifest hashes,
+unexpected bytes between components and after the application, and
+preserving an existing package when staging fails. Real packages
+for the `.182` checkpoint and `.186` passed offline verification.
+The `.186` merged image SHA-256 is
+`c197682e3928e59c275c49e9a29703ec4e1a008ec10d26e88582830514efce14`.
+
 ## Founder guided setup handoff
 
 Founder `.186` opens the existing device wizard from either first-time

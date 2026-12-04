@@ -8,9 +8,13 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import package_firmware
+
 PARTS = {
     "bootloader.bin": "0x0",
     "partitions.bin": "0x8000",
@@ -21,15 +25,15 @@ FACTORY_IMAGE = "grova-core-s3-first-flash.bin"
 FLASH_BYTES = 16 * 1024 * 1024
 
 
-def application_image(chip_id):
+def image_header(chip_id):
     header = bytearray(24)
     header[0] = 0xe9
     header[12:14] = chip_id.to_bytes(2, "little")
     return bytes(header)
 
 
-def bootloader_image(flash_settings, payload=b"boot", with_digest=True):
-    header = bytearray(application_image(9))
+def image(chip_id, flash_settings, payload, with_digest=True):
+    header = bytearray(image_header(chip_id))
     header[1] = 1
     header[2:4] = flash_settings
     header[23] = int(with_digest)
@@ -39,6 +43,17 @@ def bootloader_image(flash_settings, payload=b"boot", with_digest=True):
         checksum ^= byte
     image = image.ljust(len(image) | 15, b"\x00") + bytes([checksum])
     return image + hashlib.sha256(image).digest() if with_digest else image
+
+
+def application_image(chip_id):
+    descriptor = bytearray(256)
+    descriptor[:4] = b"\x32\x54\xcd\xab"
+    descriptor[144:176] = hashlib.sha256(b"test ELF").digest()
+    return image(chip_id, b"\x00\x20", descriptor)
+
+
+def bootloader_image(flash_settings, payload=b"boot", with_digest=True):
+    return image(9, flash_settings, payload, with_digest)
 
 
 def data_partition(offset, size):
@@ -94,6 +109,21 @@ class PackageFirmwareTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Verified", result.stdout)
 
+    def test_rejected_staging_preserves_the_existing_package(self):
+        marker = b"existing package"
+        path = self.package / "manifest.json"
+        path.write_bytes(marker)
+
+        def rejected(staged, _packages):
+            (staged / "manifest.json").write_bytes(b"rejected package")
+            self.assertEqual(staged.parent.parent, self.package.parent)
+            raise ValueError("Rejected staging")
+
+        with patch.object(package_firmware, "assemble_package", side_effect=rejected):
+            with self.assertRaisesRegex(ValueError, "Rejected staging"):
+                package_firmware.create_package(self.package, self.package)
+        self.assertEqual(path.read_bytes(), marker)
+
     def test_rejects_wrong_target(self):
         self.manifest["environment"] = "grova_core_v1"
         result = self.verify()
@@ -119,6 +149,26 @@ class PackageFirmwareTest(unittest.TestCase):
                 result = self.verify()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(expected, result.stderr)
+
+    def test_rejects_corrupt_application_even_when_both_artifacts_match_the_manifest(self):
+        original = application_image(9)
+        offset = int(PARTS["firmware.bin"], 16)
+        factory = self.package / FACTORY_IMAGE
+        prefix = factory.read_bytes()[:offset]
+        for data, error in (
+            (image_header(9), "Invalid OTA segment count"),
+            (original[:-33] + bytes([original[-33] ^ 1]) + original[-32:], "Invalid OTA image checksum"),
+            (original[:-1] + bytes([original[-1] ^ 1]), "Invalid OTA image SHA-256"),
+        ):
+            with self.subTest(error=error):
+                (self.package / "firmware.bin").write_bytes(data)
+                factory.write_bytes(prefix + data)
+                entry = next(row for row in self.manifest["components"] if row["file"] == "firmware.bin")
+                entry["sha256"] = hashlib.sha256(data).hexdigest()
+                self.manifest["factory_image"]["sha256"] = hashlib.sha256(prefix + data).hexdigest()
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
 
     def test_rejects_missing_or_duplicate_component(self):
         original = list(self.manifest["components"])
@@ -162,7 +212,7 @@ class PackageFirmwareTest(unittest.TestCase):
         self.manifest["components"][0]["sha256"] = hashlib.sha256(standalone).hexdigest()
         path = self.package / FACTORY_IMAGE
         with path.open("r+b") as factory:
-            factory.write(merged)
+            factory.write(merged.ljust(int(PARTS["partitions.bin"], 16), b"\xff"))
         self.manifest["factory_image"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
 
     def test_accepts_merged_bootloader_flash_header_update(self):
@@ -226,11 +276,25 @@ class PackageFirmwareTest(unittest.TestCase):
 
     def test_allows_merged_image_at_the_flash_size_limit(self):
         path = self.package / FACTORY_IMAGE
-        with path.open("r+b") as image:
-            image.truncate(FLASH_BYTES)
+        with path.open("ab") as image:
+            image.write(b"\xff" * (FLASH_BYTES - image.tell()))
         self.manifest["factory_image"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_non_erased_bytes_outside_components_with_matching_hash(self):
+        path = self.package / FACTORY_IMAGE
+        original = path.read_bytes()
+        for data, detail in (
+            (original[:0x9000] + b"\x00" + original[0x9001:], "before boot_app0.bin"),
+            (original + b"\xff\x00", "after firmware.bin"),
+        ):
+            with self.subTest(detail=detail):
+                path.write_bytes(data)
+                self.manifest["factory_image"]["sha256"] = hashlib.sha256(data).hexdigest()
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(detail, result.stderr)
 
     def replace_partition_table(self, table, update_merged=True):
         (self.package / "partitions.bin").write_bytes(table)

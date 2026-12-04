@@ -2,8 +2,9 @@
 from pathlib import Path
 import argparse, hashlib, json, shutil, struct, subprocess, sys
 from datetime import datetime, timezone
+from tempfile import TemporaryDirectory
 
-from firmware_image import verify_image_header
+from firmware_image import verify_image_header, verify_ota_image_data
 
 ROOT=Path(__file__).resolve().parents[1]
 ENV='grova_founder_s3'
@@ -37,7 +38,7 @@ def verify_artifact(directory, entry, filename, offset):
     if entry.get("sha256") != hashlib.sha256(data).hexdigest():
         raise ValueError(f"SHA-256 mismatch for {filename}")
     if filename == "firmware.bin":
-        verify_image_header(data, filename)
+        verify_ota_image_data(data, filename)
     return data
 
 
@@ -108,6 +109,18 @@ def verify_merged_bootloader(standalone, merged):
         raise ValueError("Merged bootloader differs from the expected Founder image")
 
 
+def verify_erased_gaps(merged, components):
+    previous_end = 0
+    for filename, offset in sorted(COMPONENT_OFFSETS.items(), key=lambda entry: entry[1]):
+        if offset < previous_end:
+            raise ValueError(f"Merged component overlaps {filename}")
+        if merged.count(b"\xff", previous_end, offset) != offset - previous_end:
+            raise ValueError(f"Unexpected data before {filename} in the merged image")
+        previous_end = offset + len(components[filename])
+    if merged.count(b"\xff", previous_end) != len(merged) - previous_end:
+        raise ValueError("Unexpected data after firmware.bin in the merged image")
+
+
 def verify_package(directory):
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     if not isinstance(manifest, dict):
@@ -142,51 +155,10 @@ def verify_package(directory):
         raise ValueError("Merged boot_app0.bin differs from its standalone file")
     verify_merged_bootloader(verified_components["bootloader.bin"], merged)
     verify_application_partition(table, offset, len(application))
+    verify_erased_gaps(merged, verified_components)
 
 
-p=argparse.ArgumentParser(description=__doc__)
-p.add_argument('--skip-build',action='store_true',help='Only package an already verified local build')
-p.add_argument('--platformio-home',type=Path,default=Path.home()/'.platformio')
-p.add_argument("--output-dir", type=Path, help="Destination for a new package (default: dist/core-s3)")
-p.add_argument("--verify", type=Path, metavar="DIRECTORY", help="Verify an existing first-flash package")
-a=p.parse_args()
-if a.verify:
-    if a.skip_build or a.output_dir:
-        p.error("--verify cannot be combined with --skip-build or --output-dir")
-    try:
-        verify_package(a.verify)
-    except (OSError, ValueError) as error:
-        p.error(str(error))
-    print(f"Verified Founder S3 package: {a.verify}")
-    sys.exit(0)
-if not a.skip_build:
-    subprocess.run([sys.executable,'-m','platformio','run','-e',ENV],cwd=ROOT,check=True)
-build=ROOT/'.pio/build'/ENV
-packages=a.platformio_home/'packages'
-parts = []
-for name, offset in COMPONENT_OFFSETS.items():
-    source = (packages / "framework-arduinoespressif32/tools/partitions" / name
-              if name == "boot_app0.bin" else build / name)
-    parts.append((name, offset, source))
-for name,offset,path in parts:
-    if not path.is_file(): raise SystemExit(f'Missing build component: {path}')
-out = (a.output_dir or ROOT / "dist/core-s3").resolve()
-out.mkdir(parents=True, exist_ok=True)
-for name,offset,path in parts:shutil.copyfile(path,out/name)
-factory = out / FACTORY_NAME
-# Match PlatformIO: ROM bootloader header uses DIO even with QIO application flash.
-command=[sys.executable,str(packages/'tool-esptoolpy/esptool.py'),'--chip','esp32s3','merge_bin',
-         '--flash_mode','dio','--flash_freq','80m','--flash_size','16MB','-o',str(factory)]
-for name,offset,path in parts:command.extend([hex(offset),str(out/name)])
-subprocess.run(command,cwd=ROOT,check=True)
-manifest={**TARGET,
-          'generated_utc':datetime.now(timezone.utc).isoformat(),
-          'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
-          'source_dirty':bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=normal'],cwd=ROOT,text=True).strip()),
-          'physical_acceptance':'OPEN','factory_image':{'file':factory.name,'offset':'0x0','sha256':sha(factory)},
-          'components':[{'file':name,'offset':hex(offset),'sha256':sha(out/name)} for name,offset,path in parts]}
-(out/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
-(out/'README.txt').write_text("""GROVA Founder S3 - first flash only
+PACKAGE_README = """GROVA Founder S3 - first flash only
 ==================================
 Target: ESP32-S3-WROOM-1-N16R8. OLED: SSD1317, 128 SEG x 64 COM.
 Hardware acceptance remains OPEN. Resolve GPIO46/BOOT entry before flashing.
@@ -207,6 +179,81 @@ Display default: rotation 0, offset 80 (provisional 64-MUX panel profile).
 
 Verify this directory from the firmware repository with
   python tools/package_firmware.py --verify <package directory>
-""",encoding='utf-8')
-print(f'Packaged {factory} ({factory.stat().st_size} bytes)')
-print(f'SHA-256: {manifest["factory_image"]["sha256"]}')
+"""
+
+
+def assemble_package(package, packages):
+    source_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    source_dirty = bool(subprocess.check_output(
+        ["git", "status", "--porcelain", "--untracked-files=normal"], cwd=ROOT, text=True).strip())
+    build = ROOT / ".pio/build" / ENV
+    for name in COMPONENT_OFFSETS:
+        source = (packages / "framework-arduinoespressif32/tools/partitions" / name
+                  if name == "boot_app0.bin" else build / name)
+        if not source.is_file():
+            raise ValueError(f"Missing build component: {source}")
+        shutil.copyfile(source, package / name)
+    factory = package / FACTORY_NAME
+    # The ROM bootloader header uses DIO even with QIO application flash.
+    command = [sys.executable, str(packages / "tool-esptoolpy/esptool.py"), "--chip", "esp32s3", "merge_bin",
+               "--flash_mode", "dio", "--flash_freq", "80m", "--flash_size", "16MB", "-o", str(factory)]
+    for name, offset in COMPONENT_OFFSETS.items():
+        command.extend([hex(offset), str(package / name)])
+    subprocess.run(command, cwd=ROOT, check=True)
+    manifest = {
+        **TARGET,
+        "generated_utc": datetime.now(timezone.utc).isoformat(),
+        "source_commit": source_commit,
+        "source_dirty": source_dirty,
+        "physical_acceptance": "OPEN",
+        "factory_image": {"file": factory.name, "offset": "0x0", "sha256": sha(factory)},
+        "components": [{"file": name, "offset": hex(offset), "sha256": sha(package / name)}
+                       for name, offset in COMPONENT_OFFSETS.items()],
+    }
+    (package / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    verify_package(package)
+    (package / "README.txt").write_text(PACKAGE_README, encoding="utf-8")
+    return manifest["factory_image"]["sha256"]
+
+
+def create_package(destination, packages):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".founder-package-", dir=destination.parent) as temporary:
+        staged = Path(temporary) / "package"
+        staged.mkdir()
+        digest = assemble_package(staged, packages)
+        if destination.exists():
+            for name in (*COMPONENT_OFFSETS, FACTORY_NAME, "README.txt", "manifest.json"):
+                (staged / name).replace(destination / name)
+        else:
+            staged.rename(destination)
+    return digest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--skip-build", action="store_true", help="Package an existing local build")
+    parser.add_argument("--platformio-home", type=Path, default=Path.home() / ".platformio")
+    parser.add_argument("--output-dir", type=Path, help="Destination for the package (default: dist/core-s3)")
+    parser.add_argument("--verify", type=Path, metavar="DIRECTORY", help="Verify an existing first-flash package")
+    args = parser.parse_args()
+    if args.verify and (args.skip_build or args.output_dir):
+        parser.error("--verify cannot be combined with --skip-build or --output-dir")
+    try:
+        if args.verify:
+            verify_package(args.verify)
+            print(f"Verified Founder S3 package: {args.verify}")
+            return
+        if not args.skip_build:
+            subprocess.run([sys.executable, "-m", "platformio", "run", "-e", ENV], cwd=ROOT, check=True)
+        destination = (args.output_dir or ROOT / "dist/core-s3").resolve()
+        digest = create_package(destination, args.platformio_home.resolve() / "packages")
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    factory = destination / FACTORY_NAME
+    print(f"Packaged {factory} ({factory.stat().st_size} bytes)")
+    print(f"SHA-256: {digest}")
+
+
+if __name__ == "__main__":
+    main()

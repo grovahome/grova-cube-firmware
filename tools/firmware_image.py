@@ -30,9 +30,13 @@ def verify_image_header(data, filename):
 def verify_ota_image(path):
     with path.open("rb") as image_file:
         data = image_file.read(FOUNDER_OTA_SLOT_BYTES + 1)
+    return verify_ota_image_data(data, path.name)
+
+
+def verify_ota_image_data(data, filename):
     if len(data) > FOUNDER_OTA_SLOT_BYTES:
         raise ValueError("Application exceeds the Founder S3 OTA slot capacity")
-    verify_image_header(data, path.name)
+    verify_image_header(data, filename)
     segment_count = data[1]
     if not 1 <= segment_count <= 16 or data[23] != 1:
         raise ValueError("Invalid OTA segment count or missing image digest")

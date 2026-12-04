@@ -412,6 +412,10 @@ within flash. Partition ranges must be disjoint. They may touch at a boundary.
 Every declared partition must have a nonzero size and fit within the
 Founder's 16 MiB flash. A partition may end exactly at the flash limit.
 Each binary must also fit within that capacity.
+The package verifier checks the standalone application's descriptor,
+checksum and embedded SHA-256. Gaps outside packaged components must
+contain erased bytes. The packager verifies staged files before replacing
+the destination package.
 Consult the package README and the [release trust boundaries](architecture.md#firmware-release-trust-boundaries) before use.
 Do not erase flash or reuse the merged first-flash image for ordinary updates
 of a configured board: that would discard provisioning data.
