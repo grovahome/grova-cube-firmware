@@ -139,7 +139,7 @@ inline founderDevices::SignalSample leafVpd(const Reading& air,
 }  // namespace founderVirtualClimate
 
 namespace founderDevices {
-founderVirtualClimate::Reading readClimate(const char* source);
+founderVirtualClimate::Reading readClimate(const char* source, uint32_t now = millis());
 using AirVpdVisitor = void (*)(const char* source, float value);
 void forEachAirVpd(uint32_t now, AirVpdVisitor visitor);
 }  // namespace founderDevices

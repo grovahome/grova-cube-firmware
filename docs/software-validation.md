@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder shared timestamp for status signal quality
+
+Founder `.208` uses the same monotonic timestamp for selected signal
+aliases, the climate preview and detailed physical devices in a status
+response. A selected sample that crosses the freshness boundary between
+sensor passes retains its source and age but the response marks its value
+unavailable. The environment shorthand and legacy temperature and
+humidity fields follow the same gate. The host checks both sides of the
+boundary and confirms that status does not change the underlying cached
+sample.
+
 ## Founder consistent physical signal freshness snapshots
 
 Founder `.207` uses one monotonic timestamp when serializing physical

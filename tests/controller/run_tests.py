@@ -87,6 +87,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--manual-time'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--optional-startup'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-capture-timing'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--status-signal-age'], cwd=root, check=True)
     for example in sorted((root / 'profiles' / 'examples').glob('*.json')):
         subprocess.run([str(api_binary), '--portable-profile-example', str(example)], cwd=root, check=True)
     result=subprocess.run([str(api_binary)]+(['status'] if a.status_output else []),cwd=root,check=True,text=True,capture_output=bool(a.status_output))

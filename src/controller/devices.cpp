@@ -608,7 +608,7 @@ bool supportsReference(SignalRef ref) {
   }
   return false;
 }
-static SignalSample readMeasurement(const Device& device, SignalId quantity, uint32_t now = millis()) {
+static SignalSample readMeasurement(const Device& device, SignalId quantity, uint32_t now) {
   if (!device.valid) {
     return {};
   }
@@ -651,12 +651,12 @@ bool knowsInstance(SignalRef ref) {
   return findSignal(ref) != nullptr;
 }
 
-SignalSample readInstance(SignalRef ref) {
+SignalSample readInstance(SignalRef ref, uint32_t now) {
   const auto* device = findSignal(ref);
-  return device ? readMeasurement(*device, ref.quantity) : SignalSample{};
+  return device ? readMeasurement(*device, ref.quantity, now) : SignalSample{};
 }
 
-static founderVirtualClimate::Reading cachedClimate(const Device& device, uint32_t now = millis()) {
+static founderVirtualClimate::Reading cachedClimate(const Device& device, uint32_t now) {
   founderVirtualClimate::Reading reading;
   if (!device.valid) {
     return reading;
@@ -671,9 +671,9 @@ static founderVirtualClimate::Reading cachedClimate(const Device& device, uint32
   return reading;
 }
 
-founderVirtualClimate::Reading readClimate(const char* source) {
+founderVirtualClimate::Reading readClimate(const char* source, uint32_t now) {
   const auto* device = findSignal({source, SIGNAL_CLIMATE_HUMIDITY_PCT});
-  return device ? cachedClimate(*device) : founderVirtualClimate::Reading{};
+  return device ? cachedClimate(*device, now) : founderVirtualClimate::Reading{};
 }
 
 void forEachAirVpd(uint32_t now, AirVpdVisitor visitor) {
@@ -713,8 +713,7 @@ bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor
   return true;
 }
 
-bool appendJson(String& output) {
-  const uint32_t now = millis();
+bool appendJson(String& output, uint32_t now) {
   JsonAppender j(output);
   j += "\"devices\":[";
   bool comma = false;

@@ -42,7 +42,7 @@ RootScanStatus rootScanStatus();
 // Validate against supported connector and sensor combinations before discovery.
 bool supportsReference(SignalRef ref);
 bool knowsInstance(SignalRef ref);
-SignalSample readInstance(SignalRef ref);
+SignalSample readInstance(SignalRef ref, uint32_t now = millis());
 founderAutomation::Reading readSignal(SignalId signal, const char* source);
 using MeasurementVisitor = void (*)(const char*, SignalId, float, bool);
 void forEachSignal(uint32_t now, MeasurementVisitor visitor);
@@ -50,5 +50,5 @@ using SourceQualityVisitor = bool (*)(void* context, const char* source, const c
 bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor visitor, void* context);
 void begin();
 void loop();
-bool appendJson(String& json);
+bool appendJson(String& json, uint32_t now = millis());
 }  // namespace founderDevices

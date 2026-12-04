@@ -215,7 +215,7 @@ void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
 }
 
 static const char* signalCatalog = "\"devices\":[]";
-bool appendJson(String& j) {
+bool appendJson(String& j, uint32_t) {
   return j.concat(signalCatalog);
 }
 bool visitSourceQuality(const char* quantity, uint32_t, SourceQualityVisitor visitor, void* context) {
@@ -549,13 +549,13 @@ bool knowsInstance(SignalRef ref) {
   const auto value = signalRegistry_read(ref.quantity);
   return ref.source && value.valid && !strcmp(value.source, ref.source);
 }
-SignalSample readInstance(SignalRef ref) {
+SignalSample readInstance(SignalRef ref, uint32_t now) {
   if (isSecondClimate(ref) || isSecondCo2(ref)) {
     SignalSample sample;
     const bool co2 = ref.quantity == SIGNAL_CLIMATE_CO2_PPM;
     sample.value = co2 ? 720 : ref.quantity == SIGNAL_CLIMATE_TEMPERATURE_C ? 30 : 75;
     sample.sampledAtMs = co2 ? secondCo2Sample : secondClimateSample;
-    sample.ageMs = uint32_t(nowMs) - sample.sampledAtMs;
+    sample.ageMs = now - sample.sampledAtMs;
     sample.quality = grovaSignal::classify(sample.value, true, sample.ageMs,
                                           founderAutomation::InputMaxAgeMs);
     return sample;
@@ -567,18 +567,18 @@ SignalSample readInstance(SignalRef ref) {
   SignalSample sample;
   sample.value = value.value;
   sample.sampledAtMs = value.updatedAtMs;
-  sample.ageMs = uint32_t(nowMs) - sample.sampledAtMs;
+  sample.ageMs = now - sample.sampledAtMs;
   sample.quality = grovaSignal::classify(sample.value, true, sample.ageMs,
                                          founderAutomation::InputMaxAgeMs);
   return sample;
 }
-founderVirtualClimate::Reading readClimate(const char* source) {
-  return founderVirtualClimate::evaluate(readInstance({source, SIGNAL_CLIMATE_TEMPERATURE_C}),
-                                        readInstance({source, SIGNAL_CLIMATE_HUMIDITY_PCT}));
+founderVirtualClimate::Reading readClimate(const char* source, uint32_t now) {
+  return founderVirtualClimate::evaluate(readInstance({source, SIGNAL_CLIMATE_TEMPERATURE_C}, now),
+                                        readInstance({source, SIGNAL_CLIMATE_HUMIDITY_PCT}, now));
 }
-void forEachAirVpd(uint32_t, AirVpdVisitor visitor) {
+void forEachAirVpd(uint32_t now, AirVpdVisitor visitor) {
   const auto temperature = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
-  const auto climate = readClimate(temperature.source);
+  const auto climate = readClimate(temperature.source, now);
   if (climate.quality == grovaSignal::Quality::Valid) {
     visitor(temperature.source, climate.values.vpdKpa);
   }
@@ -1376,6 +1376,28 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (!strcmp(mode, "--status-signal-age")) {
+    constexpr char Source[] = "SHT4x@ch0/0x44";
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 25, Source);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 60, Source);
+    nowMs += founderAutomation::InputMaxAgeMs - 1;
+    auto status = statusJson();
+    assert(status["signals"][0]["valid"] == true && status["signals"][0]["value"] == 25);
+    assert(status["environment"]["temperature_c"] == 25 && status["temp_c"] == 25);
+    assert(status["virtual_climate"]["quality"] == "OK");
+    ++nowMs;
+    status = statusJson();
+    assert(status["signals"][0]["valid"] == false && status["signals"][0]["quality"] == "STALE" &&
+           status["signals"][0]["value"].isNull() && status["signals"][0]["source"] == Source &&
+           status["signals"][0]["age_ms"] == founderAutomation::InputMaxAgeMs);
+    assert(status["environment"]["temperature_c"].isNull() && status["temp_c"].isNull());
+    assert(status["virtual_climate"]["quality"] == "STALE" &&
+           status["virtual_climate"]["air_vpd_kpa"].isNull());
+    assert(status["signals"][2]["quality"] == "MISSING" && status["signals"][2]["age_ms"].isNull());
+    assert(signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).valid);
+    std::cout << "Founder status aliases and climate preview share the physical freshness boundary\n";
+    return 0;
+  }
   if (!strcmp(mode, "--history-capture-timing")) {
     founderHistory::begin();
     assert(statusJson()["history_capture_timing"].isUnbound());

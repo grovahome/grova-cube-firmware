@@ -398,7 +398,7 @@ struct ClimatePreview {
   founderVirtualClimate::Reading reading;
 };
 
-static ClimatePreview climatePreview() {
+static ClimatePreview climatePreview(uint32_t now = millis()) {
   ClimatePreview preview;
   if (*climateInputs.temperature) {
     preview.temperatureSource = climateInputs.temperature;
@@ -414,11 +414,11 @@ static ClimatePreview climatePreview() {
   }
   if (!strcmp(preview.temperatureSource, preview.humiditySource)) {
     preview.commonSource = preview.temperatureSource;
-    preview.reading = founderDevices::readClimate(preview.commonSource);
+    preview.reading = founderDevices::readClimate(preview.commonSource, now);
   } else {
     preview.reading = founderVirtualClimate::evaluate(
-        founderDevices::readInstance({preview.temperatureSource, SIGNAL_CLIMATE_TEMPERATURE_C}),
-        founderDevices::readInstance({preview.humiditySource, SIGNAL_CLIMATE_HUMIDITY_PCT}));
+        founderDevices::readInstance({preview.temperatureSource, SIGNAL_CLIMATE_TEMPERATURE_C}, now),
+        founderDevices::readInstance({preview.humiditySource, SIGNAL_CLIMATE_HUMIDITY_PCT}, now));
   }
   return preview;
 }
@@ -444,7 +444,7 @@ static const char* otaPartitionState(const esp_partition_t* partition) {
 }
 
 static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime& calendar,
-                               StatusView view) {
+                               StatusView view, uint32_t now) {
   j["cube_id"] = identity;
   j["firmware_name"] = "GROVA";
   j["firmware_version"] = GROVA_FIRMWARE_VERSION;
@@ -598,7 +598,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   rootScan["completed_count"] = scan.completed;
   rootScan["scope_failure_count"] = scan.scopeFailures;
   rootScan["transport_failure_count"] = scan.transportFailures;
-  if (scan.completed) rootScan["inventory_age_ms"] = uint32_t(millis()) - scan.completedAtMs;
+  if (scan.completed) rootScan["inventory_age_ms"] = now - scan.completedAtMs;
   else rootScan["inventory_age_ms"] = nullptr;
   j["rtc"]["type"] = "RV-3032";
   j["rtc"]["enabled"] = rtc_isEnabled();
@@ -608,35 +608,30 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["rtc"]["used_for_boot"] = rtc_wasUsedForBoot();
   j["rtc"]["last_read_ok"] = rtc_lastReadOk();
   j["rtc"]["last_write_ok"] = rtc_lastWriteOk();
+  static constexpr const char* keys[] = {"temperature_c", "humidity_pct", "pressure_hpa",
+                                         "co2_ppm", "lux", "uv_index"};
   JsonArray signals = j["signals"].to<JsonArray>();
+  JsonObject environment = j["environment"].to<JsonObject>();
   for (int n = 0; n < SIGNAL_COUNT; ++n) {
-    auto id = static_cast<SignalId>(n);
-    auto v = signalRegistry_read(id);
+    const auto id = static_cast<SignalId>(n);
+    const auto reading = signalRegistry_read(id);
+    const uint32_t age = reading.valid ? now - uint32_t(reading.updatedAtMs) : UINT32_MAX;
+    const auto quality = grovaSignal::classify(reading.value, reading.valid, age, founderAutomation::InputMaxAgeMs);
+    const bool valid = quality == grovaSignal::Quality::Valid;
     JsonObject item = signals.add<JsonObject>();
     item["id"] = signalRegistry_name(id);
     item["unit"] = signalRegistry_unit(id);
-    item["valid"] = v.valid;
-    item["source"] = v.source;
-    if (v.valid) {
-      item["value"] = v.value;
-      item["age_ms"] = signalRegistry_ageMs(id);
-    } else {
-      item["value"] = nullptr;
-      item["age_ms"] = nullptr;
-    }
-  }
-  const char* keys[] = {"temperature_c", "humidity_pct", "pressure_hpa",
-                        "co2_ppm",       "lux",          "uv_index"};
-  for (int n = 0; n < SIGNAL_COUNT; ++n) {
-    auto v = signalRegistry_read(static_cast<SignalId>(n));
-    if (v.valid) {
-      j["environment"][keys[n]] = v.value;
-    } else {
-      j["environment"][keys[n]] = nullptr;
-    }
+    item["valid"] = valid;
+    item["quality"] = grovaSignal::label(quality);
+    item["source"] = reading.source;
+    if (age != UINT32_MAX) item["age_ms"] = age;
+    else item["age_ms"] = nullptr;
+    if (valid) item["value"] = reading.value;
+    else item["value"] = nullptr;
+    environment[keys[n]] = item["value"];
   }
   auto climate = j["virtual_climate"].to<JsonObject>();
-  const auto preview = climatePreview();
+  const auto preview = climatePreview(now);
   climate["input_mode"] = *climateInputs.temperature ? "fixed" : "auto";
   climate["temperature_source"] = preview.temperatureSource;
   climate["humidity_source"] = preview.humiditySource;
@@ -688,6 +683,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
 
 String status(StatusView view) {
   String out;
+  const uint32_t now = millis();
   const auto calendar = founderClock::calendar();
   constexpr size_t ReservationStep = 1024;
   constexpr size_t MaxReservation = 32 * ReservationStep;
@@ -695,7 +691,7 @@ String status(StatusView view) {
   {
     // The equipment and event documents can reuse the root document's heap.
     JsonDocument root;
-    populateStatusRoot(root, calendar, view);
+    populateStatusRoot(root, calendar, view, now);
     if (root.overflowed()) return {};
     if (reserveHint) out.reserve(reserveHint);
     if (!founderJson::appendObject(out, root)) return {};
@@ -703,7 +699,7 @@ String status(StatusView view) {
   out.remove(out.length() - 1);
   if (!out.concat(',') || !founderVirtualSensors::appendStatus(out)) return {};
   if (!out.concat(',') || !founderOutputs::appendJson(out)) return {};
-  if (!out.concat(',') || !founderDevices::appendJson(out)) return {};
+  if (!out.concat(',') || !founderDevices::appendJson(out, now)) return {};
   if (!out.concat(',') || !founderEquipment::appendJson(out, calendar.epoch)) return {};
   if (!out.concat(',') || !founderEvents::appendJson(out)) return {};
   if (!out.concat(',') || !fanControl_appendJson(out) || !out.concat('}')) return {};

@@ -398,6 +398,11 @@ returns HTTP 503 with `{"message":"Signal snapshot unavailable"}`.
 
 ### Physical signal references
 
+From Founder `.208`, the selected `signals` rows, climate preview and
+physical inventory use one monotonic reference time per status response.
+A stale selected signal reports `quality: "STALE"` with its source and
+age. Its value and the corresponding environment shorthand are null.
+
 In `GET /api/v1/status`, use the parent `devices[].source` and the child
 `devices[].signals[].id` together. For example, source `SHT4x@ch0/0x44` and
 quantity `climate.temperature_c` identify one exact reading. A device whose
