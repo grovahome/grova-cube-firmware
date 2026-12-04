@@ -613,10 +613,11 @@ class RecordSoakTest(unittest.TestCase):
         options = ("--snapshot-route", "events")
         with tempfile.TemporaryDirectory() as directory:
             for index, (before, baseline) in enumerate((
-                ({"http_route_counts_omit_zero": True}, {"snapshot": ["events"]}),
+                ({"http_route_counts_omit_zero": True}, {"status": True, "snapshot": ["events"]}),
                 ({}, None),
                 ({"http_route_counts_omit_zero": "true"}, None),
-                ({"http_route_counts_omit_zero": True, "snapshot_http_timing": {"events": False}}, None),
+                ({"http_route_counts_omit_zero": True, "snapshot_http_timing": {"events": False}},
+                 {"status": True}),
             )):
                 with self.subTest(before=before):
                     path = Path(directory) / f"cold-route-{index}.jsonl"
@@ -629,11 +630,63 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(rows[1]["untouched_http_routes"], baseline)
                     report = record_soak.summarize(path)
                     self.assertTrue(report["workload_checks_passed"])
+                    snapshot_baseline = "snapshot" in (baseline or {})
                     self.assertEqual(record_soak.check_http_unavailable(report)["snapshot/events"], {
-                        "passed": baseline is not None,
-                        "responses_observed": 1 if baseline else None,
-                        "unavailable_observed": 0 if baseline else None,
+                        "passed": snapshot_baseline,
+                        "responses_observed": 1 if snapshot_baseline else None,
+                        "unavailable_observed": 0 if snapshot_baseline else None,
                     })
+
+    def test_report_caps_http_peaks_with_complete_workload_evidence(self):
+        def timing(count, build=10, send=20, size=30):
+            return {"last_status": 200, "response_count": count, "unavailable_count": 0,
+                    "last_build_us": build, "max_build_us": build, "last_send_us": send,
+                    "max_send_us": send, "last_bytes": size, "max_bytes": size}
+
+        start = {"type": "start", "firmware": "test-build", "duration_s": 10, "interval_s": 5,
+                 "history_routes": ["live"], "snapshot_routes": ["events"]}
+        first = {"type": "sample", "elapsed_s": 0, "healthy": True,
+                 "untouched_http_routes": {"status": True, "history": ["live"], "snapshot": ["events"]}}
+        middle = {"type": "sample", "elapsed_s": 5, "healthy": True, "status_http_timing": timing(1),
+                  "history_http_timing": {"live": timing(1, send=32)},
+                  "untouched_http_routes": {"snapshot": ["events"]}}
+        last = {"type": "sample", "elapsed_s": 10, "healthy": True, "status_http_timing": timing(2),
+                "history_http_timing": {"live": timing(2, send=32)},
+                "snapshot_http_timing": {"events": timing(1, size=45)}}
+        history = {"type": "history_request", "route": "live", "status": 200, "bytes": 30}
+        snapshot = {"type": "snapshot_request", "route": "events", "status": 200, "bytes": 45}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "http-peaks.jsonl"
+            options = ["record_soak.py", "--report", str(path),
+                       "--max-http-peak", "status", "build_us", "10",
+                       "--max-http-peak", "history/live", "send_us", "32",
+                       "--max-http-peak", "snapshot/events", "bytes", "45"]
+            for changed_last, snapshot_rows, changed_options, rejected in (
+                ({}, [snapshot], options, ()),
+                ({}, [snapshot], [*options[:-1], "44"], ("snapshot/events",)),
+                ({"history_http_timing": {"live": timing(0)}}, [snapshot], options, ("history/live",)),
+                ({"status_http_timing": {**timing(2), "max_build_us": True}}, [snapshot], options, ("status",)),
+                ({"snapshot_http_timing": {}}, [snapshot], options, ("snapshot/events",)),
+                ({}, [], options, ("snapshot/events",)),
+            ):
+                with self.subTest(rejected=rejected, changed_last=changed_last, snapshot_rows=snapshot_rows):
+                    rows = [start, first, history, middle, *snapshot_rows, {**last, **changed_last},
+                            {"type": "finished", "elapsed_s": 10}]
+                    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                    with patch.object(sys, "argv", changed_options), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(bool(rejected)))
+                    checks = json.loads(stdout.getvalue())["http_peak_checks"]
+                    self.assertEqual(tuple(route for route, metrics in checks.items()
+                                           if not all(check["passed"] for check in metrics.values())), rejected)
+            for extra in (
+                ("status", "build_us", "20"), ("history/unknown", "build_us", "20"),
+                ("status", "elapsed", "20"), ("status", "bytes", "not-a-number"),
+                ("status", "bytes", str(record_soak.UINT32_MAX)),
+            ):
+                with self.subTest(extra=extra), patch.object(sys, "argv", [*options, "--max-http-peak", *extra]):
+                    with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as failure:
+                        record_soak.main()
+                    self.assertEqual(failure.exception.code, 2)
 
     def test_report_caps_loop_peak_and_requires_a_value_in_every_sample(self):
         first = {**PAUSED_STATUS, "uptime_s": 100, "loop_timing": {"max_us": 100}}

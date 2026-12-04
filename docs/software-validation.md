@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder HTTP response limits in bench reports
+
+Offline reports can cap selected firmware build, send and byte peaks
+on status and each recorded history or snapshot route. The simulated
+fixtures verify exact limits, missing or invalid telemetry, counter
+decreases, a zero baseline before the first response and workload
+reads for the selected routes.
+
+The open Board 2 `.156` recording exercised the checks at 55,440.11
+seconds and 1,849 status samples. It recorded a status build peak of
+17,811 µs, a status send peak of 3,936,481 µs, a weekly history send
+peak of 2,404,101 µs and a Signals response peak of 1,086 bytes.
+A test limit of 4,000,000 µs passed for the status send and
+3,900,000 µs rejected it. These thresholds exercise the report
+against retained evidence. Timing acceptance for the current
+populated configuration remains open.
+
 ## Founder operation intent repair
 
 Founder `.214` keeps an invalid operation record a required settings

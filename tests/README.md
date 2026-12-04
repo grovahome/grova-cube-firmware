@@ -63,6 +63,13 @@ fail this independent check.
 `--max-workload-route-gap-s` checks the coverage of each history and
 snapshot route separately. Give explicit `--history-route` or
 `--snapshot-route` options to require particular routes in the report.
+Use `--max-http-peak ROUTE METRIC LIMIT` to cap the controller's since-boot
+HTTP response peak. Routes are `status`, `history/ROUTE` and
+`snapshot/ROUTE`. The metrics are `build_us`, `send_us` and `bytes`.
+Repeat the option for different route and metric pairs. Each check needs
+counter evidence in every status sample and an observed counter increase.
+History and snapshot checks also require a successful recorded read of
+the selected route. These limits include peaks reached before recording.
 Repeat `--require-sensor-source SOURCE` in either mode to require a
 valid signal from every selected physical source.
 The board ID, ELF, slot and equipment revision pins also work with

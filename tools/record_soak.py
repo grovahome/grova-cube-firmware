@@ -35,6 +35,9 @@ SNAPSHOT_PATHS = {
     "virtual_sensor_configuration": "/api/v1/virtual-sensors/configuration",
 }
 SNAPSHOT_ROUTES = tuple(SNAPSHOT_PATHS)
+HTTP_WORKLOAD_ROUTES = ("status", *(f"history/{route}" for route in HISTORY_ROUTES),
+                        *(f"snapshot/{route}" for route in SNAPSHOT_ROUTES))
+HTTP_PEAK_METRICS = ("build_us", "send_us", "bytes")
 TIMING_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
 HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *TIMING_PEAK_FIELDS)
 HTTP_COUNT_FIELDS = ("response_count", "unavailable_count")
@@ -213,6 +216,8 @@ def untouched_http_routes(status, history_routes, snapshot_routes):
     if status.get("http_route_counts_omit_zero") is not True:
         return None
     untouched = {}
+    if "status_http_timing" not in status:
+        untouched["status"] = True
     for group, routes in (("history", history_routes), ("snapshot", snapshot_routes)):
         timings = status.get(f"{group}_http_timing", {})
         if isinstance(timings, dict):
@@ -521,15 +526,17 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         if capture is not None:
             capture_peak_us = max(capture_peak_us or 0, capture["max_capture_us"])
             capture_counts.record(capture)
+        untouched = row.get("untouched_http_routes")
         status_timing = http_timing(row.get("status_http_timing"))
         if status_timing is not None:
             update_timing_peaks(status_peaks, status_timing)
             status_counts.record(status_timing)
+        elif isinstance(untouched, dict) and untouched.get("status") is True:
+            status_counts.record(dict.fromkeys(HTTP_COUNT_FIELDS, 0))
         control_timing = http_timing(row.get("control_http_timing"), CONTROL_COUNT_FIELDS)
         if control_timing is not None:
             update_timing_peaks(control_peaks, control_timing)
             control_counts.record(control_timing)
-        untouched = row.get("untouched_http_routes")
         for group, routes in route_groups.items():
             timings = route_timings(row.get(f"{group}_http_timing"), routes)
             windows = route_counts[group]
@@ -782,6 +789,31 @@ def check_http_unavailable(report):
     return checks
 
 
+def check_http_peaks(report, limits):
+    checks = {}
+    for (key, metric), maximum in limits.items():
+        group, _, route = key.partition("/")
+        peaks = report[f"{group}_http_peaks_since_boot"]
+        window = report[f"{group}_http_counts"]
+        if route:
+            peaks = peaks.get(route, {})
+            window = window.get(route)
+            read_observed = route in report[f"{group}_workload"]["response_peaks_bytes"]
+        else:
+            read_observed = report["samples"] > 0
+        window = window or {}
+        measured = peaks.get(f"max_{metric}")
+        samples = window.get("samples", 0)
+        responses = (window.get("delta") or {}).get("response_count")
+        checks.setdefault(key, {})[metric] = {
+            "measured": measured, "required_max": maximum, "samples_with_evidence": samples,
+            "responses_observed": responses, "read_observed": read_observed,
+            "passed": read_observed and samples == report["samples"] and
+            responses is not None and responses > 0 and measured is not None and measured <= maximum,
+        }
+    return checks
+
+
 def check_workload_gaps(report, maximum, history_routes, snapshot_routes):
     checks = {}
     for kind, requested in (("history", history_routes), ("snapshot", snapshot_routes)):
@@ -839,6 +871,10 @@ def main():
                         help="Limit the largest gap in coverage of each workload route in an offline report")
     parser.add_argument("--require-no-http-unavailable", action="store_true",
                         help="Require observed HTTP counters with zero new 503s on every selected route")
+    parser.add_argument("--max-http-peak", nargs=3, action="append", default=[],
+                        metavar=("ROUTE", "METRIC", "LIMIT"),
+                        help="Limit a since-boot build_us, send_us or bytes peak on status, history/ROUTE "
+                             "or snapshot/ROUTE in an offline report (repeatable)")
     parser.add_argument("--max-loop-us", type=int, metavar="MICROSECONDS",
                         help="Require the controller's since-boot loop peak to stay within this limit")
     parser.add_argument("--max-loop-stage-us", nargs=2, action="append", default=[],
@@ -909,6 +945,20 @@ def main():
         parser.error("Workload route gap requires --report and a finite positive limit in seconds")
     if args.require_no_http_unavailable and not args.report:
         parser.error("HTTP counter checks require --report")
+    http_limits = {}
+    for route, metric, raw_limit in args.max_http_peak:
+        if route not in HTTP_WORKLOAD_ROUTES or metric not in HTTP_PEAK_METRICS:
+            parser.error("--max-http-peak requires a supported status, history or snapshot route "
+                         "and build_us, send_us or bytes")
+        if (route, metric) in http_limits:
+            parser.error("--max-http-peak requires distinct route and metric pairs")
+        try:
+            maximum = int(raw_limit)
+        except ValueError:
+            parser.error("--max-http-peak requires an integer limit")
+        if not args.report or not 0 <= maximum < UINT32_MAX:
+            parser.error("--max-http-peak requires --report and an unsigned limit below saturation")
+        http_limits[route, metric] = maximum
     if args.require_recorded_pause and not args.report:
         parser.error("Recorded Pause evidence requires --report")
     loop_limit = args.max_loop_us
@@ -1016,6 +1066,10 @@ def main():
             report["http_unavailable_checks"] = checks
             report["http_unavailable_checks_passed"] = all(check["passed"] for check in checks.values())
             required_checks.append(report["http_unavailable_checks_passed"])
+        if http_limits:
+            checks = check_http_peaks(report, http_limits)
+            report["http_peak_checks"] = checks
+            required_checks.extend(check["passed"] for metrics in checks.values() for check in metrics.values())
         if loop_limit is not None:
             measured = (report["loop_peak"] or {}).get("max_us")
             observed = report["loop_timing_samples"]
