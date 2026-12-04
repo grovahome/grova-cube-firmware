@@ -4,15 +4,15 @@
 
 ### Status summary on 4 December 2026
 
-**21 of 116 items (18.1%) have reached software testing or hardware validation in the feature matrix.**
+**22 of 116 items (19.0%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. Partial implementation includes tested subsets with
 broader work or bench acceptance still open.
 
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
-| Software tested | 19 | 16.4% |
-| Partially implemented | 62 | 53.4% |
+| Software tested | 20 | 17.2% |
+| Partially implemented | 61 | 52.6% |
 | Not started | 33 | 28.4% |
 
 Of the 28 P0 items, 3 have reached software-tested status and
@@ -22,6 +22,7 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 - **Board checkpoint:** Board 1 (.115) runs `.190` in `ota_1` and passed the live history chart check. The read-only recheck on 4 December confirmed Pause, no configured equipment and no test broker. Board 2 (.118) runs `.156` with no OTA during the soak. Its active recording reached 18,480.09 seconds and 617 healthy status samples, with both sensors valid, the same boot ID, and zero read errors or new HTTP 503s. [Board 1](board-bringup.md#bench-availability-on-4-december-2026) [Board 2](board-bringup.md#board-2-sensor-soak)
 - **PERF-003 (P0)** `--report --interim` checks sample health and all selected limits through the latest complete row of an open recording. Board 2 passed the interim checks. The 24-hour command still requires the completed recording. [Validation](software-validation.md#founder-interim-soak-checks)
+- **HIST-002** software acceptance covers coverage, rollover and clock correction on all three aggregate tiers. Persistence and long-running physical qualification remain open. [Validation](software-validation.md#founder-aggregate-retention-acceptance)
 - **UI-004** `.196` completes software acceptance of source-specific sensor status and removal impact. The editor names direct and affected dependent rules before removal. [Validation](software-validation.md#founder-sensor-dependency-acceptance)
 - **DIAG-004 (P0)** `.195` completes software acceptance of startup checks. Corrupt optional climate inputs and targets use defaults and produce a repairable warning. The host distinguishes missing optional hardware or an unavailable clock from storage and output failures that block release. [Validation](software-validation.md#founder-startup-diagnostics-acceptance)
 - **TEST-005 (P0)** the branch CI run for `.192` passed all three targets, host and browser suites, route and profile checks, offline package verification and the compile-only legacy pump job. The first-flash package also verified locally from the clean source commit. [Validation](software-validation.md#founder-ci-acceptance)
@@ -445,7 +446,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | PROF-006 | P3 | Not started · N · A, S | One configuration space per controller. | PROF-002, AUTO-009, PERF-001 | bounded zone namespace and resource ownership | Zones isolated; shared output arbitration deterministic | zone caps, name collisions, simultaneous demand | Multi-zone physical topology |
 | PROF-007 | P2 | Not started · G · A, S | Equipment export/restore exists, but portable lifecycle operations absent. | PROF-001, PROF-003, SEC-003 | profile store, revision diff, clone/export via allowlisted data | Preview, version comparison and rollback preserve secrets and avoid actuation | round-trip, clone, archive, version restore | — |
 | HIST-001 | P1 | Software tested · H | 120 RAM captures at 30 s, 64 series including seven outputs, null gaps and omitted-series count documented and host-tested. | — | history_policy, history, web; benchmark buffer and serialization at limits | Reproduce time window, unit isolation, pruning and peak-memory budget | history and browser regression plus high-series benchmark | Measure heap and loop latency on full setup |
-| HIST-002 | P2 | Partially implemented · A, S, H | Last-hour RAM history, a 24-hour PSRAM tier at five-minute resolution and a seven-day tier at half-hour resolution are available. A 30-day PSRAM tier adds hourly buckets. Persistent long-term storage remains open. | HIST-001, HIST-003, PERF-001 | reuse recorder, bounded aggregates for day/week/month and optional long term | Per-tier coverage and retention match configured bounds | rollover, retention, gaps, clock correction | PSRAM, sustained recording |
+| HIST-002 | P2 | Software tested · H | Five-minute, half-hour and hourly buckets cover 24 hours, seven days and 30 days in PSRAM. [Host acceptance](software-validation.md#founder-aggregate-retention-acceptance) covers retention, series recycling, gaps and clock correction. Longer persistent history is tracked under HIST-004 and HIST-005. | HIST-001, HIST-003, PERF-001 | reuse recorder, bounded aggregates for day/week/month and optional long term | Per-tier coverage and retention match configured bounds | rollover, retention, gaps, clock correction | PSRAM, sustained recording |
 | HIST-003 | P2 | Software tested | Acceptance complete for numeric history aggregates and time in a manually selected range. Daily, weekly and monthly buckets expose min/max/mean and capture counts. Automatic target binding is tracked under INS-001. | HIST-001, SENS-001 | summarize valid points and time over observed spans | Missing spans never count as zero or in-range | [Host and browser regression](software-validation.md#history-aggregate-and-target-range-acceptance) covers gaps, irregular spacing and boundaries | — |
 | HIST-004 | P0 | Partially implemented · H, A | Bounded RAM ring, buffered serialization and flash-free history. Per-series retained counts make pruning one pass over the 64 slots as a capture advances. [Validation](software-validation.md#founder-history-ring-pruning) Bounded persistent storage and peak benchmarking remain open. | HIST-001, PERF-001, PERF-002 | measure actual heap, then choose PSRAM and batched writes for longer tiers | History cannot starve control or exceed documented memory/wear limits | resource stress, allocation failure, slow renderer | PSRAM fragmentation and latency over time |
 | HIST-005 | P2 | Partially implemented · A, S | JSON and browser-side CSV export for selected aggregates. Configurable retention and time-series integration remain open. | HIST-002, HIST-004, SEC-003 | opt-in retention and streaming export formats; optional MQTT/Influx adapters | Retention survives reboot as configured; exporting never bypasses privacy or delays control | export schema, disk/flash full, power interruption | Flash-wear and interrupted-write checks |

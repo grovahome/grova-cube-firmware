@@ -5,6 +5,38 @@
 #include "controller/history_policy.h"
 #include "controller/history_buckets.h"
 using namespace founderHistory;
+
+template<unsigned BucketCount, uint32_t BucketIntervalMs>
+static void checkBucketClockCorrection(Recorder& live, BucketRecorder<BucketCount, BucketIntervalMs>& tier) {
+  constexpr uint32_t StartUptime = UINT32_MAX - IntervalMs / 2;
+  constexpr uint32_t StartEpoch = 1800000000;
+  constexpr uint32_t ClockStepSeconds = 120;
+  live.begin();
+  tier.reset();
+  assert(live.start(StartUptime, StartEpoch));
+  assert(live.put("clock-probe", 0, 2));
+  tier.capture(live);
+  assert(live.start(StartUptime + IntervalMs, StartEpoch + IntervalMs / 1000 - ClockStepSeconds));
+  assert(live.put("clock-probe", 0, 4));
+  tier.capture(live);
+  assert(live.start(StartUptime + BucketIntervalMs, StartEpoch + BucketIntervalMs / 1000 - ClockStepSeconds));
+  assert(live.put("clock-probe", 0, 8));
+  tier.capture(live);
+
+  assert(tier.count == 2);
+  const auto& first = tier.stamps[tier.position(0)];
+  const auto& second = tier.stamps[tier.position(1)];
+  assert(first.time.uptime == StartUptime && uint32_t(second.time.uptime - first.time.uptime) == BucketIntervalMs);
+  assert(!first.timeConsistent && first.captures == 2);
+  assert(second.timeConsistent && second.captures == 1);
+  assert(second.time.epoch == StartEpoch + BucketIntervalMs / 1000 - ClockStepSeconds);
+  const auto elapsed = tier.summarizeCompleted(tier.series[0], 1);
+  assert(elapsed.valid == 2 && elapsed.mean == 3);
+  const auto calendar = tier.summarizeCalendar(tier.series[0],
+      StartEpoch - ClockStepSeconds, second.time.epoch, live.stamps[live.current]);
+  assert(calendar.bucketsRetained == 1 && calendar.buckets == 0 && calendar.valid == 0);
+}
+
 int main() {
   Recorder h;
   h.begin();
@@ -352,6 +384,10 @@ int main() {
     assert(week.bucketsRetained == civilHours - 1);
     assert(week.minimum == 1 && week.maximum == civilHours - 1);
   }
+  checkBucketClockCorrection(h, daily);
+  checkBucketClockCorrection(h, weekly);
+  checkBucketClockCorrection(h, monthly);
+  std::cout << "All aggregate tiers preserve uptime buckets across wall-clock correction and wrap\n";
   std::cout << "Monthly history: gaps, rollover, capacity and expired series reuse passed\n";
   std::cout << "Weekly history: raw sample weighting, missing measurements and bounded retention passed\n";
   std::cout << "Daily history: min/max/mean and counts, gaps, uptime wrap and series rollover passed\n";

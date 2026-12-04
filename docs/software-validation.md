@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder aggregate retention acceptance
+
+All three aggregate recorders were tested across an uptime wrap and
+a backwards wall-clock correction within the first bucket. Their
+cadence, counts and completed rolling means followed uptime. Calendar
+summaries excluded the inconsistent bucket, and the following bucket
+used the corrected clock. Existing fixtures cover retention capacity,
+gaps, expired series reuse and daylight-saving boundaries. Full-length
+physical recordings remain open.
+
 ## Founder sensor dependency acceptance
 
 Founder `.196` names the existing dependencies that lock a named
