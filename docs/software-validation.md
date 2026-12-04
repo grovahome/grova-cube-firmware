@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder exact stored equipment JSON
+
+Founder `.188` allocates only the stored equipment record length
+and validates all its bytes with the same strict object reader used
+by HTTP intake. Duplicate keys, appended data and embedded zero bytes
+fail the equipment readiness check. The record is preserved for
+recovery and the outputs stay in Pause with their assignments cleared.
+
+The controller host suite reloaded valid equipment across all existing
+fixtures. It also injected each invalid record into an installation
+with a configured fan, checked Pause and zero outputs, then restored
+the original record and verified the fan configuration.
+
+The Founder PlatformIO build and application image verification
+passed with ELF SHA-256
+`27c67062b4333e6c760231e8440e59276b597e694f77e5886e44f339f5c42487`.
+
 ## Founder recorder wall-clock coverage
 
 The offline report can verify wall-clock gaps between status captures

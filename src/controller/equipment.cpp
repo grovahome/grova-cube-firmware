@@ -558,6 +558,15 @@ static void apply(const Device (&next)[Count]) {
     deviceDecision[i] = {};
   }
 }
+
+static bool readStoredConfiguration(JsonDocument& configuration) {
+  const size_t size = settings.getBytesLength("configuration");
+  if (!size || size > founderAutomation::ConfigMaxBytes) return false;
+  std::unique_ptr<char[]> bytes(new (std::nothrow) char[size]);
+  return bytes && settings.getBytes("configuration", bytes.get(), size) == size &&
+         founderJson::readStrictObject(bytes.get(), size, configuration);
+}
+
 void begin() {
   founderEvents::begin();
   founderHistory::begin();
@@ -601,19 +610,12 @@ void begin() {
   memset(&ledger, 0, sizeof(ledger));
   ledger.schema = 1;
   if (storage && settings.isKey("configuration")) {
-    size_t size = settings.getBytesLength("configuration");
-    std::unique_ptr<char[]> bytes(new (std::nothrow) char[(founderAutomation::ConfigMaxBytes + 1)]);
     JsonDocument root;
     String error;
-    configOk = bool(bytes) && size > 0 && size <= founderAutomation::ConfigMaxBytes &&
-               settings.getBytes("configuration", bytes.get(), size) == size;
-    if (configOk) {
-      bytes[size] = 0;
-      configOk = !deserializeJson(root, bytes.get()) && supportedConfigurationSchema(root["schema"]) &&
-                 root["revision"].is<uint32_t>() &&
-                 parse(root.as<JsonObjectConst>(), initial, error) &&
-                 parseFans(root.as<JsonObjectConst>(), initialFans, error);
-    }
+    configOk = readStoredConfiguration(root) && supportedConfigurationSchema(root["schema"]) &&
+               root["revision"].is<uint32_t>() &&
+               parse(root.as<JsonObjectConst>(), initial, error) &&
+               parseFans(root.as<JsonObjectConst>(), initialFans, error);
     if (configOk) {
       revision = root["revision"];
     } else {

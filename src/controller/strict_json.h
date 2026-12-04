@@ -98,8 +98,8 @@ inline const char* utf8ScalarEnd(const char* cursor, const char* end) {
 
 class ObjectReader {
  public:
-  explicit ObjectReader(const String& body)
-      : current_(body.c_str()), end_(current_ + body.length()), checkedThrough_(current_) {}
+  ObjectReader(const char* data, size_t length)
+      : current_(data), end_(data + length), checkedThrough_(data) {}
 
   int read() {
     if (current_ == end_) return -1;
@@ -166,13 +166,18 @@ inline size_t countObjectMembers(JsonVariantConst value) {
 }
 }  // namespace strictDetail
 
-inline bool readStrictObject(const String& body, JsonDocument& document,
+inline bool readStrictObject(const char* data, size_t length, JsonDocument& document,
                              uint8_t depth = ARDUINOJSON_DEFAULT_NESTING_LIMIT) {
-  if (!body.length() || !body.c_str()) return false;
-  strictDetail::ObjectReader reader(body);
+  if (!data || !length) return false;
+  strictDetail::ObjectReader reader(data, length);
   // ArduinoJson merges repeated keys. The raw count must match the decoded tree.
   return !deserializeJson(document, reader, DeserializationOption::NestingLimit(depth)) &&
          document.is<JsonObjectConst>() && reader.onlyWhitespaceRemains() &&
          reader.memberCount() == strictDetail::countObjectMembers(document.as<JsonVariantConst>());
+}
+
+inline bool readStrictObject(const String& body, JsonDocument& document,
+                             uint8_t depth = ARDUINOJSON_DEFAULT_NESTING_LIMIT) {
+  return readStrictObject(body.c_str(), body.length(), document, depth);
 }
 }  // namespace founderJson

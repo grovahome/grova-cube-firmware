@@ -5286,6 +5286,25 @@ int main(int argc, char** argv) {
   assert(founderEquipment::hasAssignments());
   founderEquipment::begin();
   assert(founderEquipment::fanEnabled(1));
+  const auto cleanConfiguration = testNvs::data.at("founder-devices/configuration");
+  const std::string storedConfiguration(cleanConfiguration.begin(), cleanConfiguration.end());
+  for (const auto& damaged : {
+      storedConfiguration + "{}",
+      storedConfiguration + std::string(1, '\0'),
+      "{\"schema\":1," + storedConfiguration.substr(1),
+  }) {
+    auto& record = testNvs::data["founder-devices/configuration"];
+    record.assign(damaged.begin(), damaged.end());
+    founderEquipment::begin();
+    assert(!founderEquipment::settingsReady() && !founderEquipment::hasAssignments());
+    assert(!founderEquipment::fanEnabled(1) && !founderApp::setRest(false) && restMode_isEnabled());
+    for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+    assert(record == std::vector<uint8_t>(damaged.begin(), damaged.end()));
+    record = cleanConfiguration;
+    founderEquipment::begin();
+    assert(founderEquipment::settingsReady() && founderEquipment::fanEnabled(1));
+  }
+  std::cout << "Stored equipment JSON: exact byte boundary, duplicate, trailing data and recovery passed\n";
   testNvs::failKey = "founder-devices/configuration";
   assert(!run(
       R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"Zuluft"},{"enabled":false,"name":"Abluft"}]})"));
