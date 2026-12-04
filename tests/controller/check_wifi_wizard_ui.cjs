@@ -69,7 +69,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     await page.reload();
     await page.locator('#directStart').click();
     await page.locator('#appLink').waitFor();
-    assert.equal(await page.locator('#appLink').getAttribute('href'),'http://192.168.4.1/');
+    assert.equal(await page.locator('#appLink').getAttribute('href'),'http://192.168.4.1/#onboarding');
     assert.match(await page.locator('#message').innerText(),/Ausgänge sind pausiert/);
     assert.equal(directRequests,1);
     assert.equal(submissions.length,2);

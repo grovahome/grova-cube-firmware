@@ -1,5 +1,25 @@
 # Software validation
 
+## Founder guided setup handoff
+
+Founder `.186` opens the existing device wizard from either first-time
+network choice. Once an assignment is visible in status, the guide
+offers the existing profile file input and operation review. The
+user can also open the overview for passive monitoring. The guide only
+shows while the controller reports Pause and never saves a setting
+by navigation alone.
+
+The mocked device and Wi-Fi browser suites cover the direct-mode link,
+an empty installation, assignment wizard navigation, focus on the
+optional profile input, review cancellation, returning to the overview
+and the absence of control writes during this flow. The hardware
+first-time onboarding check remains open.
+
+All three PlatformIO targets, all ten browser suites, JavaScript
+syntax, 107 Python tests and portable profile validation passed.
+The Founder image verified with ELF SHA-256
+`d7f091c173f5cda68abf2ebeb80ab0723be7d0795dc03399c76cbf0a0cf4717b`.
+
 ## Founder direct access commissioning
 
 Founder `.185` persists direct access after a successful Pause write.

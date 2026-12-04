@@ -56,6 +56,7 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 .dashboard-card-toggle{margin:4px 0 8px;font-size:14px}
 #sensorList .sensor-uses{margin:4px 0 10px}
 #signals .card-wide{grid-column:1/-1}
+body[data-show-onboarding] #view-overview .heading [data-add-device]{display:none}
 #signals .metric{line-height:1.2;overflow-wrap:anywhere}
 .metric-age{display:block;margin-top:5px}
 .metric-trend canvas{display:block;width:100%;max-width:144px;height:22px;margin-top:3px}
@@ -73,6 +74,15 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <section class="safety" id="operationState" aria-label="Ausgangssicherheit"><div><strong id="lockState">Ausgangszustand wird geladen</strong><p id="lockHelp" class="sub"></p></div><div class="actions"><button id="rest" onclick="toggleRest()" disabled>Ausgänge freigeben</button></div></section>
 <dialog id="resumeDialog" aria-labelledby="resumeTitle"><form method="dialog"><h3 id="resumeTitle">Betrieb fortsetzen?</h3><p id="resumeDescription"></p><ul id="resumeDevices"></ul><div class="actions"><button value="cancel" autofocus>Abbrechen</button><button id="confirmResume" type="button" class="primary" onclick="resumeOperation()">Betrieb freigeben</button></div></form></dialog>
 <section id="warningPanel" class="safety" aria-labelledby="warningHeading" hidden><h2 id="warningHeading">Warnungen <span id="warningCount"></span></h2><p id="warningStatus" class="sub"></p><div id="warningList" class="stack"></div></section>
+<section id="onboarding" class="card" aria-labelledby="onboardingTitle" hidden>
+<h2 id="onboardingTitle">Core einrichten</h2><p id="onboardingStep" class="sub"></p>
+<div class="actions">
+<button type="button" id="onboardingDevice" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button>
+<button type="button" id="onboardingProfile" onclick="openOnboardingSetting('applicationProfileFile')" hidden>Optionales Profil prüfen</button>
+<button type="button" id="onboardingTime" onclick="openOnboardingSetting('manualClock')" hidden>Uhrzeit einstellen</button>
+<button type="button" id="onboardingReview" onclick="toggleRest()" hidden>Freigabe prüfen</button>
+<button type="button" onclick="closeOnboarding()">Zur Übersicht</button>
+</div></section>
 <section id="view-overview" aria-label="Übersicht">
 <div class="heading"><div><h2>Übersicht</h2><p class="sub">Messwerte und Gerätezustände auf einen Blick.</p></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
 <div class="overview-stack">
@@ -324,6 +334,34 @@ function toggleRest(){
  updateResumeDialog();
  el('confirmResume').disabled=false;
  dialog.showModal();
+}
+function closeOnboarding(){
+ if(location.hash==='#onboarding')history.replaceState(null,'',location.pathname+location.search);
+ updateOnboarding();
+ showView('overview');
+}
+function openOnboardingSetting(field){
+ showView('settings');
+ if(currentView==='settings')el(field).focus();
+}
+function updateOnboarding(){
+ const panel=el('onboarding');
+ if(location.hash==='#onboarding'&&connected&&state?.rest_mode?.enabled===false){
+  history.replaceState(null,'',location.pathname+location.search);
+ }
+ panel.hidden=location.hash!=='#onboarding'||!connected||state?.rest_mode?.enabled!==true||!!wizard;
+ document.body.toggleAttribute('data-show-onboarding',!panel.hidden);
+ if(panel.hidden)return;
+ const hasEquipment=state.equipment.length>0||state.fan_ports?.some(f=>f.enabled);
+ const chooseClock=state.time_synced===false&&!el('manualClock').disabled;
+ el('onboardingStep').textContent=hasEquipment?
+  'Die Geräte sind zugeordnet. Prüfe bei Bedarf ein Profil und bestätige anschließend die Freigabe.':
+  'Ordne angeschlossene Geräte zu. Wenn du nur Messwerte ansehen willst, kannst du direkt zur Übersicht.';
+ el('onboardingProfile').hidden=!hasEquipment;
+ el('onboardingProfile').disabled=busy||equipmentSaving||!!pendingEquipment;
+ el('onboardingReview').hidden=!hasEquipment;
+ el('onboardingReview').disabled=el('rest').disabled;
+ el('onboardingTime').hidden=!chooseClock;
 }
 async function useBrowserTime(){
  if(el('manualClock').disabled)return;
@@ -1050,6 +1088,7 @@ function gateControls(){el('downloadDiagnostics').disabled=!connected||!state;ga
  el('manualClock').disabled=!manualClockAvailable||busy||state?.rest_mode?.enabled!==true||
   !/^[0-9a-f]{16}$/.test(state?.boot_session_id||'');
  el('manualClockHint').hidden=!manualClockAvailable||state?.rest_mode?.enabled!==false;
+ updateOnboarding();
 }
 async function refresh(){if(statusBusy)return false;statusBusy=true;
  // Only a status request started after the missing reply can resolve it.

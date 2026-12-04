@@ -41,7 +41,7 @@ a{color:var(--accent)}.card{padding:16px;border:1px solid var(--line);border-rad
 <script>
 const el=id=>document.getElementById(id);
 let stage=1,busy=false,scanning=false,storageReady=false,refreshing=false,connectedIp='',pendingSsid='',attemptAt=0;
-let directIp='',directAvailable=false,directBusy=false;
+let directIp='',directAvailable=false,directBusy=false,pendingOnboarding=false;
 const errors={
  connection_failed:'Verbindung fehlgeschlagen. Prüfe WLAN-Name, Passwort und Reichweite.',
  storage_failed:'Speichern fehlgeschlagen. Bisherige Zugangsdaten bleiben erhalten.',
@@ -86,7 +86,7 @@ async function refresh(){
    pendingSsid='';connectedIp=s.ip;stage=3;el('password').value='';el('returnLink').hidden=true;
    el('message').textContent='Verbunden mit '+s.ssid+'. Die WLAN-Daten wurden gespeichert.';
    el('destination').textContent=s.requires_key?'Öffne den Core im gewählten WLAN.':'Wechsle mit deinem Handy ins gewählte WLAN. Öffne den Core anschließend über den Link.';
-   if(connectedIp&&connectedIp!=='-'){el('appLink').href='http://'+connectedIp+'/';el('appLink').textContent='Core öffnen · '+connectedIp;el('appLink').hidden=false;}
+   if(connectedIp&&connectedIp!=='-'){el('appLink').href='http://'+connectedIp+'/'+(pendingOnboarding?'#onboarding':'');el('appLink').textContent='Core öffnen · '+connectedIp;el('appLink').hidden=false;}
   }else if(s.error){
    pendingSsid='';
    el('message').textContent=((s.error==='connection_failed'&&radioErrors[s.disconnect_reason])||errors[s.error]||s.error);
@@ -117,7 +117,7 @@ el('directStart').onclick=async()=>{
   stage=3;el('returnLink').hidden=true;
   el('message').textContent='Direktmodus gespeichert. Die Ausgänge sind pausiert.';
   el('destination').textContent='Bleib mit dem GROVA-WLAN verbunden und öffne den Core.';
-  el('appLink').href='http://'+address+'/';el('appLink').textContent='Core öffnen · '+address;el('appLink').hidden=false;
+  el('appLink').href='http://'+address+'/#onboarding';el('appLink').textContent='Core öffnen · '+address;el('appLink').hidden=false;
  }catch(e){
   el('message').textContent=e.rejected?e.message:'Antwort fehlt. Prüfe den Direktmodus am Core unter '+address+'.';
  }finally{directBusy=false;controls();}
@@ -151,7 +151,7 @@ el('wifiForm').onsubmit=async e=>{
  if(stage===1){el('next').click();return;}
  if(busy||directBusy||scanning||!storageReady)return;
  const ssid=el('ssid').value,password=el('password').value;
- pendingSsid=ssid;attemptAt=Date.now();busy=true;controls();
+ pendingSsid=ssid;pendingOnboarding=directAvailable;attemptAt=Date.now();busy=true;controls();
  el('message').textContent='Der Core prüft die Verbindung. Das kann bis zu 30 Sekunden dauern.';
  try{await api('/api/v1/wifi',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({ssid,password})});await refresh();}
  catch(e){

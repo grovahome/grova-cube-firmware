@@ -9,8 +9,11 @@ On a Founder controller in first-time setup, join the password-protected
 GROVA Wi-Fi network and choose **Direktmodus starten**. The controller
 persists Pause before saving direct mode. Open the controller at the
 displayed IP address. The dashboard, history, configuration and local
-controls work over the AP. Use the normal operation review to enable
-outputs. Calendar actions still require valid time.
+controls work over the AP. From `.186`, the first-time link guides you
+through device assignment, optional profile review and the existing
+operation review. You can go straight to the overview for monitoring.
+When the controller can accept manual time, the guide links to the
+clock settings. Calendar actions still require valid time.
 
 The AP and its saved password remain available after reboot. Its IP and
 password appear on the OLED under Settings → Network. To add home
