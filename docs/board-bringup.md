@@ -159,6 +159,13 @@ be repeated independently using the local ignored helper
 `.cache/mqtt-bench-once.py`. The short `.190` reference leaves the
 populated `.212` workload and its sustained timing checks pending.
 
+At 22:02 CET a read-only recheck still found Board 1 on `.190` in
+Pause at revision 16, with no assigned outputs and no active MQTT
+session. The populated memory and current-build broker workloads
+remain pending until the bench has a representative equipment and
+rule configuration and on-site confirmation of supply and physical
+load isolation. Reported zero duty gives the software state only.
+
 A 100.11-second paused reference on `.190` captured 21 status samples
 and rotated nine history and snapshot routes at a five-second cadence.
 All samples matched the expected board, slot, ELF, boot session and
@@ -390,6 +397,13 @@ check requires a terminal record and at least 86,400 seconds. At 19:34 CET
 the report passed again after 46,110.06 seconds and 1,538 healthy status
 samples, with both sensors, the same boot ID and zero read errors or new
 503s. The log remained open.
+
+At 22:02 CET the interim report passed after 54,960.14 seconds and
+1,833 healthy status samples with the same boot ID, both fitted
+sensors, and zero read errors or new HTTP 503s. The largest status
+gaps were 30.03 seconds monotonic and 32.43 seconds wall clock.
+All nine routes met the 300-second coverage limit. The terminal
+record was still pending and Board 2 continued on `.156`.
 
 The initial status reported 193,032 bytes of minimum internal heap,
 a 180,212-byte free internal heap block, 6,961,895 bytes of minimum

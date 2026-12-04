@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Save the Founder Pause records before clearing persisted fan requests, and secure the Rest gate before recording a fresh operation release.
+
 - Require the current boot ID for MQTT commands that can energize outputs, and retain their IDs through expiry so retries cannot replay output requests.
 - Accept a dispatched global Pause or Stop all during an output interlock and surface an incomplete Pause save with a retry action.
 - Validate a supplied browser Origin on Founder control and JSON preview requests.

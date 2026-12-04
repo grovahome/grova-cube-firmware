@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder Pause and release write order
+
+Founder `.213` closes the stored Rest gate before a fresh release can
+replace a Pause intent. It saves both zero fan requests before writing
+Run intent and opens the Rest gate last. Pause stops drive immediately
+and attempts both independent Pause writes before saving the fan requests.
+
+The controller host test restarts a configured controller during an
+active schedule after a failed Rest write on Pause and after a failed
+final Rest write on release. It verifies that the surviving Pause
+record blocks automatic operation, that a fan save failure blocks
+release, and that a separate successful release restores eligibility
+on restart. A full-length intent record with a damaged complement
+keeps the controller paused and reports an application settings fault.
+Physical interrupted-write validation remains open.
+
 ## Founder loop stage limits in bench reports
 
 Offline reports can cap selected since-boot loop-stage peaks with

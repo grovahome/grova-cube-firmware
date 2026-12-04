@@ -341,6 +341,8 @@ bool setRest(bool enabled) {
                    !allSettingsReady() || !founderOutputs::ready())) {
     return false;
   }
+  bool restSaved = true;
+  bool intentSaved = false;
   if (enabled) {
     intentActive = false;
     restMode_setEnabled(true, false);
@@ -348,21 +350,28 @@ bool setRest(bool enabled) {
     founderOutputs::stopAll();
     founderEquipment::stopAll();
     fan_forceOff();
+    restSaved = restMode_setEnabled(true, true);
+    intentSaved = saveOperationIntent(true);
+  } else if (restMode_isEnabled() && !intentActive && !restMode_setEnabled(true, true)) {
+    // A Pause can survive with only one valid record. Close the Rest gate
+    // before replacing a Pause intent with a new release.
+    return false;
   }
-  const bool savedIntent = saveOperationIntent(enabled);
-  // Desired operation and Rest must BOTH acknowledge release. A torn save stays paused.
   const bool first = fan_setManual(1, 0, true);
   const bool second = fan_setManual(2, 0, true);
-  const bool ok = restMode_setEnabled(enabled || !savedIntent || !first || !second, true);
+  if (!enabled) {
+    intentSaved = first && second && saveOperationIntent(false);
+    restSaved = restMode_setEnabled(!intentSaved, true);
+  }
   founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
-  if (enabled || !savedIntent || !ok || !first || !second) {
+  const bool success = intentSaved && restSaved && first && second;
+  if (enabled || !success) {
     founderEquipment::stopAll();
     fan_forceOff();
   }
-  const bool success = savedIntent && ok && first && second;
+  intentActive = success && !enabled;
   if (enabled) pauseSaveFailed = !success;
   if (success) {
-    intentActive = !enabled;
     resumeFailed = false;
     pauseSaveFailed = false;
   }

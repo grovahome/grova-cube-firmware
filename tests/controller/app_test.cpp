@@ -1715,6 +1715,76 @@ int main(int argc, char** argv) {
     std::cout << "Founder incomplete Pause storage warning, stop and explicit retry passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--pause-release-storage")) {
+    constexpr char Release[] = R"({"cmd":"set_rest_mode","enabled":false})";
+    constexpr char Pause[] = R"({"cmd":"stop_all"})";
+    constexpr char RestKey[] = "vgrow-rest/enabled";
+    constexpr char IntentKey[] = "founder-app/operation";
+    minuteOfDay = 490;
+    assert(run(R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Light","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}]})"));
+    founderApp::loop();
+    assert(founderOutputs::applied(0) == 100);
+
+    const auto releaseRecord = testNvs::data.at(IntentKey);
+    testNvs::failKey = RestKey;
+    assert(!run(Pause));
+    assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+    const auto pauseRecord = testNvs::data.at(IntentKey);
+    assert(pauseRecord != releaseRecord);
+    assert(!run(Release));
+    assert(testNvs::data.at(IntentKey) == pauseRecord);
+    testNvs::failKey.clear();
+
+    const auto reboot = [] {
+      founderApp::bootSafetyBegin("POWER_ON");
+      founderApp::settingsBegin();
+      founderOutputs::begin();
+      founderEquipment::begin();
+      assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+      founderApp::loop();
+    };
+    const auto checkPaused = [] {
+      assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+      const auto status = statusJson();
+      assert(status["schedule_resume_pending"] == false && status["schedule_run_enabled"] == false);
+    };
+    reboot();
+    checkPaused();
+
+    testNvs::afterWrite = [&](const std::string& key) {
+      if (key != IntentKey) return;
+      const auto& rest = testNvs::data.at(RestKey);
+      assert(rest.size() == 1 && rest.front() == 1);
+      // Simulate losing the final Rest write after the Run record commits.
+      testNvs::failKey = RestKey;
+    };
+    assert(!run(Release));
+    testNvs::afterWrite = {};
+    assert(testNvs::data.at(IntentKey) == releaseRecord);
+    testNvs::failKey.clear();
+    reboot();
+    checkPaused();
+
+    failFanSave = true;
+    assert(run(Pause) == false);
+    assert(!run(Release));
+    assert(testNvs::data.at(IntentKey) == pauseRecord);
+    failFanSave = false;
+    reboot();
+    checkPaused();
+    assert(run(Release));
+    reboot();
+    assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
+
+    // A full-length record with a damaged complement must fail closed as well.
+    testNvs::data.at(IntentKey).back() ^= 1;
+    reboot();
+    checkPaused();
+    assert(statusJson()["settings_checks"]["application"] == false);
+    assert(!run(Release));
+    std::cout << "Founder split Pause/release storage, cold restart and explicit retry passed\n";
+    return 0;
+  }
   if (!strcmp(mode, "--pause-interlock")) {
     assert(run(R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Secured light","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}]})"));
     assert(!restMode_isEnabled() && statusJson()["schedule_run_enabled"] == true);
