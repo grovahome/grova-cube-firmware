@@ -110,7 +110,7 @@ report in addition to the selected memory, cadence and response checks.
 
 ### Bench availability on 4 December 2026
 
-Board 1 (`.115`) reported Founder `.182`, Pause, zero configured
+Before the station migration test, Board 1 (`.115`) reported Founder `.182`, Pause, zero configured
 equipment slots, no automatic rules and both PWM ports disabled.
 A pinned read-only recorder preflight passed three status samples with
 zero output duty and three valid sensors. The populated memory check
@@ -124,6 +124,29 @@ the known test broker on Board 1, capture the connection and select
 limits appropriate for that fixture. Start within the qualified boot
 session before the connection attempts if the scenario needs to include
 their effect on the since-boot peaks. [Report options](../tests/README.md#hardware-free-checks)
+
+### Founder station migration on Board 1
+
+On 4 December 2026, Board 1 (`192.168.1.115`,
+`grova-core-7C4FADB7F060`) accepted the application-only OTA from
+`.182` in `ota_1` to `founder-dev.20261204.185` in `ota_0`.
+The check matched ELF SHA-256
+`28e030b5dc2b35a19aa904351f8c51c5740921fc8797670c55a41101fe94e6d9`
+and SDK state `valid` with application state `accepted`. The new
+boot session was `f5a45fd50c91e285`.
+
+The existing station configuration reconnected at the same IP and
+reported `wifi_connected: true` and `wifi_direct: false`. The
+equipment revision remained 16 and the canonical equipment digest
+remained
+`5a2301acc38cf832ac4d8d2e7a66ee31b420dd566144179115b1951491718e23`.
+Both checks reported Pause and seven zero output duties.
+
+The 50.16-second read-only smoke recorded 11 healthy status samples,
+all nine workload routes and three pinned valid sensors. It observed
+zero read errors, uptime discontinuities or new HTTP 503 responses.
+The bench result covers migration of the existing station setup.
+Direct access still needs first-time phone and radio acceptance.
 
 For comparison with the full software capacity fixture, use
 `--min-configured-equipment 7 --min-automatic-rules 42` on the qualified
