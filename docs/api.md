@@ -92,6 +92,10 @@ setup-interface access checks still apply. From `.211`, an incomplete
 Pause save sets `pause_save_failed:true` and, if no firmware boot fault
 takes precedence, reports `PAUSE_SAVE_FAILED`. The running controller
 stays paused. The dashboard offers a new Pause request to retry the save.
+From `.214`, the same flag also marks a malformed operation-intent record
+at boot. The application settings check fails until Pause successfully
+rewrites that record. This repair keeps the controller paused. Release
+requires a separate request and the usual review.
 
 For a Founder MQTT client, use fresh `grova/v1/cubes/<id>/telemetry`
 or HTTP status for the same controller when reviewing an action.

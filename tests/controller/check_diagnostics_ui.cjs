@@ -24,6 +24,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      d.rest_mode.enabled=p.enabled;
      if(p.enabled===true&&d.pause_save_failed===true){
       d.pause_save_failed=false;d.warning='OK';d.healthy=true;
+      d.settings_ok=true;d.settings_checks.application=true;
      }
     }
     if(p.cmd==='set_manual_time'){
@@ -417,6 +418,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.pause_save_failed=true;
   d.warning='PAUSE_SAVE_FAILED';
   d.healthy=false;
+  d.settings_ok=false;
+  d.settings_checks.application=false;
   d.rest_mode.enabled=true;
   await page.evaluate(()=>refresh());
   assert.match(await page.locator('#warningList').innerText(),/Pause konnte nicht vollständig gespeichert werden/);
@@ -424,11 +427,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   const pauseReport=JSON.parse(fs.readFileSync(await pauseDownload.path(),'utf8'));
   assert.equal(pauseReport.warning,'PAUSE_SAVE_FAILED');
   assert.equal(pauseReport.pause_save_failed,true);
+  assert.equal(pauseReport.settings_checks.application,false);
   assert.equal(pauseReport.paused,true);
   await page.getByRole('button',{name:'Pause erneut speichern',exact:true}).click();
   await page.waitForFunction(()=>state.pause_save_failed===false);
   assert.deepEqual(packets.splice(0),[{cmd:'set_rest_mode',enabled:true}]);
   assert.equal(await page.locator('#resumeDialog').isVisible(),false);
+  assert.equal(await page.getByRole('button',{name:'Betrieb fortsetzen',exact:true}).isEnabled(),true);
   assert.equal(await page.locator('#warningPanel').isVisible(),false);
   const virtualSensors=d.virtual_sensors;
   delete d.virtual_sensors;

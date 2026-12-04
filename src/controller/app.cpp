@@ -189,7 +189,16 @@ void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t st
   }
 }
 static bool resumePlans = false, resumeFailed = false, intentActive = false, bootReleased = false;
+static bool operationIntentValid = true;
 static bool pauseSaveFailed = false;
+
+static bool pauseNeedsSave() {
+  return pauseSaveFailed || !operationIntentValid;
+}
+
+static bool applicationSettingsReady() {
+  return settingsReady && operationIntentValid;
+}
 
 enum class BootAcceptance { Normal, Pending, Accepted, StateUnavailable, SafetyFailed, ConfirmationFailed };
 static BootAcceptance bootAcceptance = BootAcceptance::Normal;
@@ -236,7 +245,11 @@ static constexpr uint32_t IntentRun = 0x47525631, IntentPause = 0x50415553;
 static bool saveOperationIntent(bool paused) {
   const uint32_t marker = paused ? IntentPause : IntentRun;
   const uint32_t record[2] = {marker, ~marker};
-  return settingsReady && prefs.putBytes("operation", record, sizeof(record)) == sizeof(record);
+  if (!settingsReady || prefs.putBytes("operation", record, sizeof(record)) != sizeof(record)) {
+    return false;
+  }
+  operationIntentValid = true;
+  return true;
 }
 void bootSafetyBegin(const char* resetReason) {
   founderOutputs::preinit();
@@ -266,7 +279,7 @@ void bootSafetyBegin(const char* resetReason) {
   resumeFailed = !restMode_setEnabled(true, previouslyReleased && requirePause);
 }
 static bool allSettingsReady() {
-  return settingsReady && founderEquipment::settingsReady() && restMode_settingsReady() &&
+  return applicationSettingsReady() && founderEquipment::settingsReady() && restMode_settingsReady() &&
          time_settingsReady() && fanPolicy_settingsReady() && wifiOTA_storageReady();
 }
 
@@ -298,6 +311,7 @@ void settingsBegin() {
   settingsReady = prefs.begin("founder-app", false);
   founderVirtualSensors::begin(prefs, settingsReady, suffix);
   intentActive = resumePlans = false;
+  operationIntentValid = true;
   climateInputs = ClimateInputs{};
   climateInputsOk = true;
   if (settingsReady && prefs.isKey("climate-inputs")) {
@@ -312,7 +326,7 @@ void settingsBegin() {
     if (prefs.getBytesLength("operation") != sizeof(record) ||
         prefs.getBytes("operation", record, sizeof(record)) != sizeof(record) ||
         (record[0] != IntentRun && record[0] != IntentPause) || record[1] != ~record[0]) {
-      settingsReady = false;
+      operationIntentValid = false;
     } else {
       intentActive = resumePlans = bootReleased && record[0] == IntentRun;
       if (resumeFailed && record[0] == IntentRun) {
@@ -363,8 +377,9 @@ bool setRest(bool enabled) {
     intentSaved = first && second && saveOperationIntent(false);
     restSaved = restMode_setEnabled(!intentSaved, true);
   }
-  founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
   const bool success = intentSaved && restSaved && first && second;
+  if (!success) restMode_setEnabled(true, false);
+  founderOutputs::interlock(restMode_isEnabled(), wifiOTA_requiresSetup());
   if (enabled || !success) {
     founderEquipment::stopAll();
     fan_forceOff();
@@ -543,7 +558,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }
   bool settingsOk = allSettingsReady();
   j["warning"] = bootAcceptanceBlocksOperation() ? "OTA_BOOT"
-                 : pauseSaveFailed               ? "PAUSE_SAVE_FAILED"
+                 : pauseNeedsSave()              ? "PAUSE_SAVE_FAILED"
                  : resumeFailed                  ? "RESUME_FAILED"
                  : !settingsOk                   ? "SETTINGS"
                  : !founderOutputs::ready()      ? "OUTPUT_INIT"
@@ -551,7 +566,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
                                                  : "OK";
   j["settings_ok"] = settingsOk;
   auto checks = j["settings_checks"].to<JsonObject>();
-  checks["application"] = settingsReady;
+  checks["application"] = applicationSettingsReady();
   checks["equipment"] = founderEquipment::settingsReady();
   checks["pause"] = restMode_settingsReady();
   checks["clock"] = time_settingsReady();
@@ -586,7 +601,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["manual_time_rtc_available"] = founderClock::manualRtcWriteAvailable();
   j["epoch_s"] = calendar.epoch;
   j["rest_mode"]["enabled"] = restMode_isEnabled();
-  j["pause_save_failed"] = pauseSaveFailed;
+  j["pause_save_failed"] = pauseNeedsSave();
   j["automation_supported"] = true;
   j["schedule_timezone"] = "Europe/Berlin";
   j["schedule_resume_pending"] = resumePlans;
@@ -985,7 +1000,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
         !strcmp(next.humidity, climateInputs.humidity)) {
       return result(response, true, "Climate inputs unchanged");
     }
-    if (!settingsReady ||
+    if (!applicationSettingsReady() ||
         prefs.putBytes("climate-inputs", &next, sizeof(next)) != sizeof(next)) {
       return result(response, false, "Could not save climate inputs");
     }
@@ -997,7 +1012,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     Targets next;
     next.temperature = j["temperature_c"];
     next.humidity = j["humidity_pct"];
-    ok = validTargets(next) && settingsReady &&
+    ok = validTargets(next) && applicationSettingsReady() &&
          prefs.putBytes("targets", &next, sizeof(next)) == sizeof(next);
     if (ok) {
       targets = next;

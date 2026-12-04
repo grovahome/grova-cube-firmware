@@ -1777,12 +1777,35 @@ int main(int argc, char** argv) {
     assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
 
     // A full-length record with a damaged complement must fail closed as well.
+    assert(run(R"({"cmd":"set_targets","temperature_c":26,"humidity_pct":54})"));
+    const auto equipmentRevision = statusJson()["equipment_revision"].as<unsigned>();
     testNvs::data.at(IntentKey).back() ^= 1;
+    const auto damagedIntent = testNvs::data.at(IntentKey);
     reboot();
     checkPaused();
-    assert(statusJson()["settings_checks"]["application"] == false);
+    auto damaged = statusJson();
+    assert(damaged["settings_checks"]["application"] == false &&
+           damaged["pause_save_failed"] == true && damaged["warning"] == "PAUSE_SAVE_FAILED" &&
+           damaged["targets"]["temperature_c"] == 26);
     assert(!run(Release));
-    std::cout << "Founder split Pause/release storage, cold restart and explicit retry passed\n";
+    testNvs::failKey = IntentKey;
+    assert(!run(Pause));
+    assert(testNvs::data.at(IntentKey) == damagedIntent);
+    checkPaused();
+    assert(statusJson()["pause_save_failed"] == true);
+    testNvs::failKey.clear();
+    assert(run(Pause));
+    assert(testNvs::data.at(IntentKey) == pauseRecord);
+    reboot();
+    checkPaused();
+    const auto repaired = statusJson();
+    assert(repaired["settings_checks"]["application"] == true &&
+           repaired["pause_save_failed"] == false && repaired["equipment_revision"] == equipmentRevision &&
+           repaired["targets"]["temperature_c"] == 26);
+    assert(run(Release));
+    founderApp::loop();
+    assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
+    std::cout << "Founder split Pause/release storage, cold restart and corrupt intent repair passed\n";
     return 0;
   }
   if (!strcmp(mode, "--pause-interlock")) {

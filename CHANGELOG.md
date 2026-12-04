@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Let an explicit Founder Pause repair a damaged operation-intent record while keeping the controller paused.
 - Save the Founder Pause records before clearing persisted fan requests, and secure the Rest gate before recording a fresh operation release.
 
 - Require the current boot ID for MQTT commands that can energize outputs, and retain their IDs through expiry so retries cannot replay output requests.

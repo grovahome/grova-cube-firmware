@@ -50,7 +50,9 @@ release. The command reports failure when any required write fails.
 Before a fresh release from Pause, Founder saves the Rest gate as paused,
 clears the saved manual fan requests, writes Run intent and commits the Rest
 release. Power loss before either Pause record commits can leave the previous
-release in storage. No valid time means planned outputs stay OFF. A router outage alone
+release in storage. A malformed operation intent keeps the controller in
+Pause. Saving Pause explicitly repairs that record when storage is writable.
+No valid time means planned outputs stay OFF. A router outage alone
 does not prevent plans when saved WLAN credentials and valid RTC time exist.
 
 Automatic release is eligible after a recognized power-on, external,

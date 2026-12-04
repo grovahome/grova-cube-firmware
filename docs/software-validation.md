@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder operation intent repair
+
+Founder `.214` keeps an invalid operation record a required settings
+fault and offers the existing Pause save action to repair it. A
+successful Pause writes a valid Pause intent to the same record.
+Release still goes through its separate checks and confirmation.
+
+The host test injects a full-length intent with a damaged complement.
+The scheduled load stays off during restart, a failed Pause repair
+and the successful repair. A second restart confirms that the repair
+survived, the equipment revision and climate targets were retained,
+and the controller stays paused until an explicit release. The
+browser test verifies that a settings fault with the Pause save
+warning enables only the Pause action on the operation button.
+
 ## Founder Pause and release write order
 
 Founder `.213` closes the stored Rest gate before a fresh release can
