@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder status socket write budget
+
+Founder `.215` gives both status aliases one 250 ms budget for the
+HTTP header and body. The bounded writer uses nonblocking socket
+writes and closes the connection on an incomplete send. The status
+timing data counts incomplete sends separately from HTTP 503 replies.
+
+The host fixture exercises the production routes through the
+WebServer write hooks. It advances time across millisecond wrap,
+uses most of the budget on the header, sends part of the body and
+then stalls. It also covers a fatal header error, the complete
+program-memory HTTP 503 fallback and a subsequent complete JSON
+reply. Physical backpressure and concurrent workload timing remain
+open on the current build.
+
 ## Founder HTTP response limits in bench reports
 
 Offline reports can cap selected firmware build, send and byte peaks

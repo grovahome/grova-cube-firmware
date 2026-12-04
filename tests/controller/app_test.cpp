@@ -6,8 +6,10 @@
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
 #include <freertos/task.h>
+#include <lwip/sockets.h>
 
 #include <cassert>
+#include <cerrno>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -62,6 +64,7 @@ unsigned long millis() {
   nowMs += millisStep;
   return now;
 }
+void delay(unsigned long ms) { nowMs += ms; }
 static int gpio[49] = {};
 static unsigned outputDriverWrites = 0;
 void digitalWrite(int pin, int value) {
@@ -1806,6 +1809,61 @@ int main(int argc, char** argv) {
     founderApp::loop();
     assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
     std::cout << "Founder split Pause/release storage, cold restart and corrupt intent repair passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--status-send-budget")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    nowMs = UINT32_MAX - 100;
+    const uint32_t started = nowMs;
+    testSocket::onSend = [](size_t length) {
+      if (testSocket::attempts == 1) {
+        nowMs += 240;
+        return int(length);
+      }
+      if (testSocket::attempts == 2) return 8;
+      errno = EAGAIN;
+      return -1;
+    };
+    server.request("/api/v1/status", HTTP_GET);
+    assert(uint32_t(nowMs) - started == 250 && server.client().stopped);
+    assert(testSocket::attempts == 12 && testSocket::sent.find("\r\n\r\n{") != std::string::npos);
+    assert(testSocket::sent.size() - testSocket::sent.find("\r\n\r\n") - 4 == 8);
+    auto status = statusJson();
+    assert(status["status_http_timing"]["last_send_us"] == 250000 &&
+           status["status_http_send_failures"] == 1 &&
+           status["status_http_timing"]["unavailable_count"] == 0);
+
+    testSocket::attempts = 0;
+    testSocket::sent.clear();
+    testSocket::onSend = [](size_t) {
+      errno = EPIPE;
+      return -1;
+    };
+    server.request("/api/status", HTTP_GET);
+    assert(server.client().stopped && testSocket::attempts == 1 && testSocket::sent.empty());
+    assert(statusJson()["status_http_send_failures"] == 2);
+
+    testSocket::attempts = 0;
+    testSocket::onSend = nullptr;
+    testString::appendLimit = 0;
+    server.request("/api/status", HTTP_GET);
+    testString::appendLimit = testString::NoLimit;
+    const auto errorStart = testSocket::sent.find("\r\n\r\n");
+    assert(errorStart != std::string::npos && testSocket::attempts == 2 && !server.client().stopped);
+    assert(server.code == 503 && server.usedSendP &&
+           testSocket::sent.substr(errorStart + 4) == founderApp::StatusMemoryError);
+
+    testSocket::sent.clear();
+    server.request("/api/v1/status", HTTP_GET);
+    const auto bodyStart = testSocket::sent.find("\r\n\r\n");
+    assert(server.code == 200 && !server.client().stopped && bodyStart != std::string::npos);
+    assert(testSocket::sent.substr(bodyStart + 4) == server.body.c_str());
+    assert(!deserializeJson(status, server.body));
+    assert(status["status_http_timing"]["response_count"] == 3 &&
+           status["status_http_send_failures"] == 2 &&
+           status["status_http_timing"]["unavailable_count"] == 1);
+    std::cout << "Founder status shared HTTP send budget, short header, 503 and recovery passed\n";
     return 0;
   }
   if (!strcmp(mode, "--pause-interlock")) {

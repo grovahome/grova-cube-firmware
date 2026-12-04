@@ -133,6 +133,7 @@ static HttpResponseTiming previewHttpTiming[unsigned(PreviewRoute::Count)];
 static HttpResponseTiming snapshotHttpTiming[unsigned(SnapshotRoute::Count)];
 static HttpResponseTiming statusHttpTiming;
 static HttpResponseTiming controlHttpTiming;
+static uint32_t statusHttpSendFailures = 0;
 static uint32_t controlHttpFallbacks = 0;
 
 void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response) {
@@ -159,6 +160,7 @@ static void appendRouteTimings(JsonDocument& status, const char* group,
 
 void recordStatusHttp(const HttpResponseSample& response) {
   statusHttpTiming.record(response);
+  if (response.sendFailed && statusHttpSendFailures != UINT32_MAX) ++statusHttpSendFailures;
 }
 
 void recordControlHttp(const HttpResponseSample& response, bool usedFallback) {
@@ -536,6 +538,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   if (statusHttpTiming.last.status) {
     statusHttpTiming.write(j["status_http_timing"].to<JsonObject>());
   }
+  j["status_http_send_failures"] = statusHttpSendFailures;
   appendRouteTimings(j, "preview_http_timing", PreviewRouteNames, previewHttpTiming);
   appendRouteTimings(j, "snapshot_http_timing", SnapshotRouteNames, snapshotHttpTiming);
   if (controlHttpTiming.last.status) {

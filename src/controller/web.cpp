@@ -2,7 +2,10 @@
 
 #include <WebServer.h>
 #include <esp_timer.h>
+#include <lwip/sockets.h>
 #include <strings.h>
+
+#include <cerrno>
 
 #include "controller/app.h"
 #include "controller/automation.h"
@@ -15,7 +18,60 @@
 #include "modules/wifi_ota.h"
 #include "modules/wifi_web.h"
 namespace founderWeb {
-static WebServer server(80);
+class FounderWebServer final : public WebServer {
+ public:
+  using WebServer::WebServer;
+
+  bool sendStatus(int status, const String& body, const char* fallback) {
+    statusSendActive = true;
+    statusSendFailed = false;
+    statusSendStarted = millis();
+    if (fallback) send_P(status, "application/json", fallback);
+    else send(status, "application/json", body);
+    statusSendActive = false;
+    return !statusSendFailed;
+  }
+
+ protected:
+  size_t _currentClientWrite(const char* bytes, size_t length) override {
+    if (!statusSendActive) return WebServer::_currentClientWrite(bytes, length);
+    if (statusSendFailed) return 0;
+    const int socket = _currentClient.fd();
+    size_t written = 0;
+    // Header and body share one budget. WebServer otherwise retries each
+    // write independently, and ignores a short write when sending the body.
+    while (socket >= 0 && written < length &&
+           uint32_t(millis()) - statusSendStarted < StatusSendBudgetMs) {
+      const auto sent = lwip_send(socket, bytes + written, length - written, MSG_DONTWAIT);
+      if (sent > 0) {
+        written += size_t(sent);
+      } else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+        delay(1);
+      } else {
+        break;
+      }
+    }
+    if (written != length) {
+      statusSendFailed = true;
+      _currentClient.stop();
+    }
+    return written;
+  }
+
+  size_t _currentClientWrite_P(const char* bytes, size_t length) override {
+    // On the ESP32 the program-memory response is memory-mapped.
+    if (statusSendActive) return _currentClientWrite(bytes, length);
+    return WebServer::_currentClientWrite_P(bytes, length);
+  }
+
+ private:
+  static constexpr uint32_t StatusSendBudgetMs = 250;
+  uint32_t statusSendStarted = 0;
+  bool statusSendActive = false;
+  bool statusSendFailed = false;
+};
+
+static FounderWebServer server(80);
 using founderApp::HistoryRoute;
 using founderApp::PreviewRoute;
 using founderApp::SnapshotRoute;
@@ -86,7 +142,8 @@ static bool rejectOversizedJsonBody(size_t maxBytes, int status, const char* err
 }
 
 template<class Build>
-static founderApp::HttpResponseSample sendTimedJson(Build build, const char* unavailableBody = nullptr) {
+static founderApp::HttpResponseSample sendTimedJson(Build build, const char* unavailableBody = nullptr,
+                                                    bool boundedStatusSend = false) {
   String output;
   const uint32_t buildStart = esp_timer_get_time();
   const unsigned status = build(output);
@@ -96,10 +153,13 @@ static founderApp::HttpResponseSample sendTimedJson(Build build, const char* una
   const uint32_t bytes = sendUnavailableBody ? strlen(unavailableBody) : output.length();
   if (sendUnavailableBody) output = static_cast<const char*>(nullptr);
   const uint32_t sendStart = esp_timer_get_time();
-  if (sendUnavailableBody) server.send_P(status, "application/json", unavailableBody);
+  bool sendFailed = false;
+  if (boundedStatusSend) {
+    sendFailed = !server.sendStatus(status, output, sendUnavailableBody ? unavailableBody : nullptr);
+  } else if (sendUnavailableBody) server.send_P(status, "application/json", unavailableBody);
   else server.send(status, "application/json", output);
   const uint32_t sendUs = uint32_t(esp_timer_get_time()) - sendStart;
-  return {status, bytes, buildUs, sendUs};
+  return {status, bytes, buildUs, sendUs, sendFailed};
 }
 
 template<class Build>
@@ -159,7 +219,7 @@ void begin() {
     founderApp::recordStatusHttp(sendTimedJson([](String& output) {
       output = founderApp::status();
       return output.length() ? 200 : 503;
-    }, founderApp::StatusMemoryError));
+    }, founderApp::StatusMemoryError, true));
   };
   server.on("/api/v1/history", HTTP_GET, []() {
     sendHistory(HistoryRoute::Live, founderHistory::liveJson);
@@ -255,7 +315,7 @@ void begin() {
     const uint32_t sendStart = esp_timer_get_time();
     if (usedFallback) server.send_P(status, "application/json", fallback);
     else server.send(status, "application/json", response);
-    founderApp::recordControlHttp({status, bytes, buildUs, uint32_t(esp_timer_get_time()) - sendStart},
+    founderApp::recordControlHttp({status, bytes, buildUs, uint32_t(esp_timer_get_time()) - sendStart, false},
                                   usedFallback);
   });
   server.onNotFound([]() {

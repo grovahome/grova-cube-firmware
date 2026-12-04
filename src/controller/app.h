@@ -18,6 +18,7 @@ enum class SnapshotRoute { Events, Signals, EquipmentConfig, VirtualSensorConfig
 struct HttpResponseSample {
   unsigned status;
   uint32_t bytes, buildUs, sendUs;
+  bool sendFailed;
 };
 void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response);
 void recordPreviewHttp(PreviewRoute route, const HttpResponseSample& response);

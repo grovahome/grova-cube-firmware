@@ -1149,11 +1149,15 @@ are separate from the controller's response timings.
 
 `status_http_timing` uses the same fields for the shared
 `GET /api/v1/status` and `GET /api/status` handler. Each reply includes
-the previous completed HTTP status response and peaks through that response.
+the previous HTTP status send attempt and peaks through that attempt.
 The first reply after boot omits the object. Serial and MQTT status
-generation can read these counters without updating them. As with history,
-`last_send_us` covers the synchronous server call and measures elapsed
-time until that call returns.
+generation can read these counters without updating them.
+From `.215`, the HTTP status headers and body share one 250 ms socket
+write budget. An incomplete write closes the connection. Clients can
+retry the read after a connection or body error. `last_send_us` measures
+elapsed time through the synchronous send. `last_status` and
+`last_bytes` describe the intended reply. `status_http_send_failures` counts
+incomplete status writes separately from the HTTP 503 count.
 
 The status builder can reserve its output buffer using the previous
 response size, rounded up to a KiB and capped at 32 KiB. The cap

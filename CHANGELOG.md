@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Bound Founder HTTP status writes to 250 ms shared by headers and body and count incomplete sends.
 - Qualify firmware response build, send and byte peaks for individual read-only HTTP routes in offline bench reports.
 - Let an explicit Founder Pause repair a damaged operation-intent record while keeping the controller paused.
 - Save the Founder Pause records before clearing persisted fan requests, and secure the Rest gate before recording a fresh operation release.

@@ -14,6 +14,7 @@ inline void (*afterSend)() = nullptr;
 class WebServer {
 public:
   explicit WebServer(int = 80) {}
+  virtual ~WebServer() = default;
   std::map<std::pair<std::string, int>, std::function<void()>> routes;
   std::map<std::string, String> arguments, requestHeaders, responseHeaders;
   int code = 0;
@@ -22,8 +23,14 @@ public:
   bool usedSendP = false;
   String body;
   uint32_t localAddress = 1;
-  struct Client { uint32_t address; IPAddress localIP() { return {address}; } };
-  Client client() { return {localAddress}; }
+  struct Client {
+    uint32_t address;
+    bool stopped = false;
+    IPAddress localIP() { return {address}; }
+    int fd() const { return stopped ? -1 : 1; }
+    void stop() { stopped = true; }
+  };
+  Client client() { return {localAddress, _currentClient.stopped}; }
   void collectHeaders(const char**, size_t) {}
   void on(const char* path, int method, std::function<void()> callback) { routes[{path, method}] = callback; }
   void onNotFound(std::function<void()> callback) { notFound = callback; }
@@ -56,26 +63,39 @@ public:
     if (testWeb::afterHeader) testWeb::afterHeader();
   }
   void send(int status, const char*, const String& text) {
-    code = status;
-    body = text;
-    if (testWeb::afterSend) testWeb::afterSend();
+    writeResponse(status, text, false);
   }
-  void send_P(int status, const char* type, const char* text) {
+  void send_P(int status, const char*, const char* text) {
     usedSendP = true;
-    send(status, type, text);
+    writeResponse(status, text, true);
   }
   void request(const char* path, int method) {
     code = 0;
     indexedArgumentReads = 0;
     usedSendP = false;
     body = "";
+    _currentClient = {localAddress};
     responseHeaders.clear();
     requestMethod = method;
     const auto route = routes.find({path, method});
     if (route != routes.end()) route->second();
     else if (notFound) notFound();
   }
+protected:
+  Client _currentClient{1};
+  virtual size_t _currentClientWrite(const char*, size_t size) { return size; }
+  virtual size_t _currentClientWrite_P(const char*, size_t size) { return size; }
 private:
+  void writeResponse(int status, const String& text, bool fromFlash) {
+    code = status;
+    body = text;
+    const std::string header = "HTTP/1.1 " + std::to_string(status) + "\r\nContent-Length: " +
+                               std::to_string(text.length()) + "\r\n\r\n";
+    _currentClientWrite(header.data(), header.size());
+    if (fromFlash) _currentClientWrite_P(text.c_str(), text.length());
+    else if (text.length()) _currentClientWrite(text.c_str(), text.length());
+    if (testWeb::afterSend) testWeb::afterSend();
+  }
   int requestMethod = HTTP_GET;
   String requestBody;
   std::function<void()> notFound;
