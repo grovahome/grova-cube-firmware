@@ -282,6 +282,7 @@ const el=id=>document.getElementById(id);
 let selectedConnector='all', currentView='overview', bulkOpen=false, wizard=null, equipmentSaving=false;
 let state=null,initialized=false,busy=false,connected=false,equipmentRevision=-1,equipmentDirty=false;
 let pendingEquipment=null,statusBusy=false,lastCommandUncertain=false;
+let statusVisibilityEpoch=0;
 let backupDraft=null,backupRevision=-1,backupLoadSerial=0,historyData=null,historyBusy=false,historyFetchedAt=null,historySession=0;
 const airVpdQuantity='climate.air_vpd_kpa';
 const signalNames={'climate.saturation_vapor_pressure_kpa':'Sättigungsdampfdruck','climate.vapor_pressure_kpa':'Wasserdampfpartialdruck',[airVpdQuantity]:'Luft-VPD','climate.dew_point_c':'Taupunkt','climate.wet_bulb_estimated_c':'Feuchtkugeltemperatur (geschätzt)','climate.temperature_difference_k':'Temperaturdifferenz','climate.humidity_difference_pp':'Feuchtedifferenz (relativ)','climate.co2_difference_ppm':'CO₂-Differenz','climate.drying_potential_g_kg':'Trocknungspotenzial','climate.drying_potential_estimated_g_kg':'Trocknungspotenzial (geschätzt)','climate.dew_point_margin_k':'Taupunktabstand','climate.leaf_vpd_kpa':'Blatt-VPD (gemessene Blatttemperatur)','climate.leaf_vpd_estimated_kpa':'Blatt-VPD (geschätzt)','climate.absolute_humidity_g_m3':'Absolute Luftfeuchtigkeit','climate.temperature_c':'Temperatur','climate.humidity_pct':'Luftfeuchtigkeit','climate.pressure_hpa':'Luftdruck','climate.co2_ppm':'CO₂','light.lux':'Helligkeit','light.uv_index':'UV-Index'};
@@ -1102,7 +1103,14 @@ function gateControls(){el('downloadDiagnostics').disabled=!connected||!state;ga
 async function refresh(){if(statusBusy)return false;statusBusy=true;
  // Only a status request started after the missing reply can resolve it.
  const profileSave=pendingProfileSave;
- try{const wasConnected=connected;const {response:r,data:d}=await apiRequest('/api/v1/status',{cache:'no-store'});if(!r.ok)throw Error('Status nicht erreichbar');const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s);
+ const visibilityEpoch=statusVisibilityEpoch;
+ try{
+ const wasConnected=connected;
+ const {response:r,data:d}=await apiRequest('/api/v1/status',{cache:'no-store'});
+ if(visibilityEpoch!==statusVisibilityEpoch)return false;
+ if(!r.ok)throw Error('Status nicht erreichbar');
+ const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s||
+  (state.boot_session_id&&d.boot_session_id&&state.boot_session_id!==d.boot_session_id));
  if(restarted){
   seenOverviewSignals.clear();
   rememberedPhysicalSensors.clear();
@@ -1251,10 +1259,25 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(Number.isFinite(d.wifi_rssi_dbm))row(el('system'),'WLAN-Signalstärke',measure(d.wifi_rssi_dbm,'dBm'));
  el('devices').textContent=JSON.stringify(d.devices,null,2);gateControls();
  if(currentView==='overview'){
-  if(!wasConnected||restarted)refreshHistory();
+  if(!wasConnected||restarted){refreshHistory();refreshDailyHistory();}
   else if(historyConfigChanged&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
  }
- }catch(e){showOffline();return false;}finally{statusBusy=false;}}
+ }catch(e){
+  if(visibilityEpoch===statusVisibilityEpoch)showOffline();
+  return false;
+ }finally{
+  statusBusy=false;
+  if(visibilityEpoch!==statusVisibilityEpoch&&!document.hidden)refresh();
+ }}
+function pollStatus(){if(!document.hidden)refresh();}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)return;
+ ++statusVisibilityEpoch;
+ connected=false;
+ el('connection').textContent='Boardstatus wird geprüft …';
+ gateControls();
+ pollStatus();
+});
 function selectField(parent,id,label,options,value){const l=document.createElement('label');l.textContent=label;const input=document.createElement('select');input.id=id;for(const [v,text] of options){const o=document.createElement('option');o.value=v;o.textContent=text;input.append(o);}input.value=value??'';input.onchange=()=>{equipmentDirty=true;};l.append(input);parent.append(l);return input;}
 function inputField(parent,id,label,value,type='text'){const l=document.createElement('label');l.textContent=label;const input=document.createElement('input');input.id=id;input.type=type;input.value=value;input.oninput=()=>{equipmentDirty=true;};l.append(input);parent.append(l);return input;}
 
@@ -3449,8 +3472,9 @@ async function loadDailySeries(){
  }catch(error){if(serial===dailyRequest)status.textContent='Messreihe nicht verfügbar.';}
 }
 el('dailyHistory').addEventListener('toggle',()=>{if(el('dailyHistory').open)refreshDailyHistory();});
-setInterval(refreshDailyHistory,300000);
-window.addEventListener('resize',()=>{if(el('trendHistory').open)drawHistory();});setInterval(()=>{if(el('trendHistory').open&&!el('view-overview').hidden)refreshHistory();},30000);
+setInterval(()=>{if(!document.hidden)refreshDailyHistory();},300000);
+window.addEventListener('resize',()=>{if(el('trendHistory').open)drawHistory();});
+setInterval(()=>{if(!document.hidden)refreshHistory();},30000);
 const settingsCheckLabels={application:'Anwendung',equipment:'Geräte',pause:'Pausenmodus',
  clock:'Uhrzeit',fan:'Lüfter',wifi:'WLAN'};
 const resetLabels={POWER_ON:'Einschalten',EXTERNAL:'Externer Reset',SOFTWARE:'Software-Neustart',
@@ -3477,6 +3501,6 @@ function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentR
  else start=button(actions,'Einschalten',()=>send({cmd:'set_device',id:e.id,state:true}),true);
  start.dataset.device=e.id;button(actions,'Stopp',()=>send({cmd:'stop_device',id:e.id}));panel.append(actions);const info=document.createElement('p');info.className='sub';info.textContent=e.output+(p.timed?' · maximal '+e.max_runtime_ms/1000+' s':'');panel.append(info);el('equipment').append(box);}}
  for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile);const override=el(e.id+'_override');override.hidden=!e.override_remaining_s;override.textContent=e.override_remaining_s?overrideText(e.override_remaining_s):'';if(e.mode==='automatic')renderDiagnostics(e,e.id,p,e.applied_percent);if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const r=e.last_run,labels={RESERVED:'Start gespeichert, Ausführung noch nicht bestätigt',STARTED:'Ausgang angesteuert',COMPLETED:'Ansteuerung regulär beendet',INTERRUPTED:'Ansteuerung unterbrochen',INTERRUPTED_UNKNOWN:'Neustart: Abschluss unklar; wird nicht wiederholt',START_FAILED:'Start abgelehnt',SKIPPED:'Nicht gestartet: Termin außerhalb der Nachholfrist',LEGACY_UNKNOWN:'Alter Lauf: Ausführung nicht nachgewiesen'};let text='Noch kein automatischer Lauf erfasst.';if(r&&r.state!=='NONE'){const year=Math.floor(r.scheduled_date_key/1000),day=r.scheduled_date_key%1000,date=new Date(Date.UTC(year,0,day+1)).toLocaleDateString('de-DE',{timeZone:'UTC'});text='Letzter automatischer Impuls · '+date+' '+timeText(r.scheduled_minute)+' · '+(r.durable===false?'Speicherfehler: Abschluss unklar':labels[r.state]||'Status unklar')+'.';}el(e.id+'_history').textContent=text+' Wasserfluss wird nicht gemessen.';}if(e.plan?.enabled)el(e.id+'_next').textContent=nextPlanAction(d,e,p);el(e.id+'_live').textContent=e.applied_percent>0?(p.connection==='0_10v'?e.applied_percent+' %':'Ein'):'Aus';el(e.id+'_reason').textContent=d.rest_mode.enabled?'Betrieb pausiert':!d.equipment_settings_ok||!d.outputs_ready?'Betrieb blockiert – Einstellungen prüfen':(e.plan?.enabled||e.mode==='automatic')&&!d.time_synced?'Warte auf gültige Uhrzeit':e.startup_remaining_ms?'Startsperre · noch '+Math.ceil(e.startup_remaining_ms/1000)+' s':e.remaining_ms?'Noch '+(e.remaining_ms/1000).toLocaleString('de-DE')+' s':e.mode==='automatic'?automationText(e):reasons[e.reason]||'Status prüfen';}}
-refresh();setInterval(refresh,3000);
+pollStatus();setInterval(pollStatus,3000);
 </script></div></div></main></body></html>
 )HTML";

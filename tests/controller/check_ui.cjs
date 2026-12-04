@@ -6,6 +6,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const blank=JSON.parse(fs.readFileSync(args['--blank'],'utf8'));
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
  const d=structuredClone(blank),packets=[],errors=[];let mode='',offline=false,historyGap=false,historyPoints=11;
+ let statusRequests=0,historyRequests=0,releaseStatus,notifyHeldStatus;
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1180,height:1000}});page.on('pageerror',e=>errors.push(e.message));
@@ -13,13 +14,20 @@ const {chromium}=require(args['--playwright']||'playwright');
    const schedule=window.setInterval.bind(window);
    window.setInterval=(callback,delay,...args)=>{
     const timer=schedule(callback,delay,...args);
-    if(callback.name==='refresh')window.testStatusPoll={timer,delay};
+    (window.testTimers??={})[delay]=callback;
+    if(callback.name==='pollStatus')window.testStatusPoll={timer,delay};
     return timer;
    };
   });
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();
    if(req.url().endsWith('/api/v1/status')){
+    ++statusRequests;
+    if(mode==='hold-status'){
+     const snapshot=structuredClone(d);
+     await new Promise(resolve=>{releaseStatus=resolve;notifyHeldStatus();});
+     return route.fulfill({json:snapshot});
+    }
     if(mode==='hang-status'){await new Promise(r=>setTimeout(r,5600));try{await route.fulfill({json:d});}catch{}return;}
     return route.fulfill({status:offline?503:200,json:offline?{error:'offline'}:d});
    }
@@ -37,6 +45,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(mode==='ack-offline')offline=true;
     return route.fulfill({json:{ok:true,message:'Applied'}});
    }
+   if(req.url().includes('/api/v1/history'))++historyRequests;
    if(req.url().endsWith('/api/v1/history'))return route.fulfill({json:{capacity:120,interval_s:30,samples:Array.from({length:historyPoints},(_,i)=>({uptime_ms:i*30000+(i>=5?6000:0)})),series:[
     {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.humidity_pct',unit:'%',values:Array.from({length:historyPoints},(_,i)=>48-i/5)},
     {kind:'sensor',source:'virtual/000000000000/1',signal:'climate.air_vpd_kpa',unit:'kPa',values:[]},
@@ -147,7 +156,56 @@ const {chromium}=require(args['--playwright']||'playwright');
   mode='';
   const recovered=await page.evaluate(async()=>{await refresh();return {busy:statusBusy,connected};});
   assert.deepEqual(recovered,{busy:false,connected:true});
-  await page.evaluate(delay=>setInterval(refresh,delay),pollDelay);
+  // Foreground recovery waits for a request started after the tab returns.
+  d.boot_session_id='0000000000000001';
+  await page.evaluate(()=>refresh());
+  const session=await page.evaluate(()=>historySession), beforeVisibility=packets.length;
+  mode='hold-status';
+  const oldStatus=new Promise(resolve=>{notifyHeldStatus=resolve;});
+  await page.evaluate(()=>{pollStatus();});
+  await oldStatus;
+  const requestsBeforeHide=statusRequests;
+  await page.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.evaluate(()=>window.testTimers[3000]());
+  d.boot_session_id='0000000000000002';
+  d.uptime_s=(d.uptime_s||0)+5;
+  await page.evaluate(()=>{
+   delete document.hidden;
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  assert.equal(await page.locator('#rest').isDisabled(),true);
+  assert.equal(statusRequests,requestsBeforeHide);
+  const freshStatus=new Promise(resolve=>{notifyHeldStatus=resolve;});
+  releaseStatus();
+  await freshStatus;
+  assert.equal(await page.locator('#rest').isDisabled(),true);
+  assert.equal(await page.evaluate(()=>state.boot_session_id),'0000000000000001');
+  mode='';
+  releaseStatus();
+  await page.waitForFunction(()=>state?.boot_session_id==='0000000000000002'&&connected&&!statusBusy);
+  assert.equal(statusRequests,requestsBeforeHide+1);
+  assert.equal(await page.evaluate(()=>historySession),session+1);
+  assert.equal(await page.locator('#rest').isDisabled(),false);
+  assert.equal(packets.length,beforeVisibility);
+  // The hidden timer stays idle even without a request in progress.
+  await page.evaluate(()=>{showView('overview');el('dailyHistory').open=true;});
+  await page.waitForFunction(()=>!historyBusy&&el('dailyHistoryStatus').textContent==='Verlauf nicht verfügbar.');
+  const requestsBeforeHiddenTick=[statusRequests,historyRequests];
+  await page.evaluate(async()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+   try {
+    for(const delay of [3000,30000,300000])window.testTimers[delay]();
+    await new Promise(resolve=>setTimeout(resolve,100));
+   } finally {
+    delete document.hidden;
+   }
+   el('dailyHistory').open=false;
+  });
+  assert.deepEqual([statusRequests,historyRequests],requestsBeforeHiddenTick);
+  await page.evaluate(delay=>setInterval(pollStatus,delay),pollDelay);
   // Map navigation is read-only; unsupported interfaces remain placeholders.
   before=packets.length;await page.locator('#nav-overview').click();await page.locator('#controllerMap [data-connector="adc1"]').click();assert.match(await page.locator('#mapInfo').innerText(),/noch nicht in der Firmware verfügbar/);await page.locator('#controllerMap [data-connector="sensors"]').click();assert.equal(await page.locator('#sensorCard').isVisible(),true);assert.equal(packets.length,before);
   await page.locator('#nav-manage').click();await page.locator('#connectorSelect').selectOption('all');await page.locator('#port_OUT5_1_active').uncheck();await page.locator('#saveEquipment').click();await idle();assert.equal(d.equipment.length,0);

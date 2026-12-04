@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Suspend automatic Founder dashboard requests in hidden tabs and recheck the controller when a tab returns.
 - Check the recorded portion of a running Founder soak with a separate interim report.
 - Show daily, weekly and monthly measurement averages in the Founder chart and let users collapse its evaluation and target range controls.
 - Let paused Founder users explicitly save confirmed browser time to the hardware clock for offline startup.

@@ -18,7 +18,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.addInitScript(()=>{
    const schedule=window.setInterval.bind(window);
    // Observe explicit status refreshes without a background poll racing the save response.
-   window.setInterval=(callback,delay,...args)=>callback.name==='refresh'
+   window.setInterval=(callback,delay,...args)=>callback.name==='pollStatus'
     ?schedule(()=>{if(!window.suppressStatusPoll)callback();},delay,...args):schedule(callback,delay,...args);
   });
   await page.route('http://grova.test/**',async route=>{

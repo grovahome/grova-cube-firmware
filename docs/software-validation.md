@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder dashboard background polling
+
+Founder `.191` skips automatic status and history requests while the
+dashboard tab is hidden. Returning to the tab gates the controls until
+a fresh status response arrives. When a previous status read is still
+pending, the page waits for it to settle before starting the new one.
+It also detects a changed boot session when the reported uptime is
+larger than on the last visible update.
+
+The mocked browser holds a status reply across a visibility change
+and checks that control stays gated until the follow-up response. It
+also checks hidden status, live history and aggregate timers, history
+reset after the simulated restart and the absence of control writes.
+All ten browser suites, both host runners, embedded JavaScript syntax,
+all three PlatformIO builds and the standalone Founder image check passed.
+
 ## Founder interim soak checks
 
 The offline recorder accepts `--interim` for open recordings. It uses
