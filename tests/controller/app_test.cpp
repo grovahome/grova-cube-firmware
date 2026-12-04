@@ -43,6 +43,7 @@ static bool webSetupNetwork = false;
 bool wifiWeb_setupRequest(WebServer&) { return webSetupNetwork; }
 void wifiWeb_page(WebServer&) {}
 static bool setup = false, testing = false, clockReady = true;
+static bool oledPresent = true;
 static unsigned long nowMs = 1000;
 static unsigned minuteOfDay = 8 * 60;
 static int simulatedDateKey = 2026001;
@@ -1336,6 +1337,14 @@ int main(int argc, char** argv) {
   if (argc > 1 && !strcmp(argv[1], "--app-storage-failure")) {
     testNvs::failBegin = "founder-app";
   }
+  const bool optionalStartup = !strcmp(mode, "--optional-startup");
+  if (optionalStartup) {
+    oledPresent = clockReady = false;
+    testNvs::data["founder-app/climate-inputs"] = {1, 0, 0};
+    const uint32_t invalidTargets[] = {1, 0x7fc00000, 0x42820000};
+    const auto* bytes = reinterpret_cast<const uint8_t*>(invalidTargets);
+    testNvs::data["founder-app/targets"].assign(bytes, bytes + sizeof(invalidTargets));
+  }
   if (otaBootTest) {
     assert(argc == 3);
     loadNvs(argv[2]);  // Existing equipment and a durable release.
@@ -1364,6 +1373,39 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (optionalStartup) {
+    const auto original = testNvs::data;
+    const auto baseline = statusJson();
+    assert(baseline["settings_ok"] == true && baseline["healthy"] == true);
+    assert(baseline["oled_present"] == false && baseline["time_synced"] == false);
+    assert(baseline["rest_mode"]["enabled"] == true && baseline["outputs_ready"] == true);
+    assert(baseline["devices"].size() == 0);
+    assert(baseline["optional_settings_checks"]["climate_inputs"] == false);
+    assert(baseline["optional_settings_checks"]["targets"] == false);
+    assert(baseline["virtual_climate"]["input_mode"] == "auto");
+    assert(baseline["targets"]["temperature_c"] == 23 && baseline["targets"]["humidity_pct"] == 65);
+    assert(founderApp::setRest(false));
+    assert(founderApp::setRest(true));
+    assert(testNvs::data["founder-app/climate-inputs"] == original.at("founder-app/climate-inputs"));
+    assert(testNvs::data["founder-app/targets"] == original.at("founder-app/targets"));
+    testNvs::failKey = "founder-app/climate-inputs";
+    assert(!run(R"({"cmd":"set_climate_inputs","mode":"auto"})"));
+    assert(statusJson()["optional_settings_checks"]["climate_inputs"] == false);
+    testNvs::failKey.clear();
+    assert(run(R"({"cmd":"set_climate_inputs","mode":"auto"})"));
+    assert(run(R"({"cmd":"set_targets","temperature_c":24,"humidity_pct":60})"));
+    const auto repaired = statusJson();
+    assert(repaired["optional_settings_checks"]["climate_inputs"] == true);
+    assert(repaired["optional_settings_checks"]["targets"] == true);
+    assert(repaired["targets"]["temperature_c"] == 24 && repaired["rest_mode"]["enabled"] == true);
+    founderApp::settingsBegin();
+    const auto reloaded = statusJson();
+    assert(reloaded["optional_settings_checks"]["climate_inputs"] == true);
+    assert(reloaded["optional_settings_checks"]["targets"] == true);
+    assert(reloaded["targets"]["temperature_c"] == 24);
+    std::cout << "Founder optional startup checks isolate and repair corrupt display preferences\n";
+    return 0;
+  }
   if (!strcmp(mode, "--manual-time")) {
     const auto stored = testNvs::data;
     const unsigned writes = outputDriverWrites;
@@ -5762,7 +5804,7 @@ const char* controller() {
   return "SSD1317";
 }
 bool present() {
-  return true;
+  return oledPresent;
 }
 unsigned rotation() {
   return 0;

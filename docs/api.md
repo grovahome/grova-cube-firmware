@@ -814,6 +814,13 @@ The diagnostics download includes only
 the six documented boolean fields inside `settings_checks`. The separate
 `mqtt_settings_ok` boolean reflects `mqtt.settings_ok` when available.
 MQTT settings can be unavailable while local control remains available.
+When the application settings are readable, `optional_settings_checks`
+reports `climate_inputs` and `targets` as booleans. Missing records use
+defaults and pass. A present record that fails length, read or value
+validation uses defaults and reports false. These checks are independent
+of `settings_ok`. A successful save repairs the affected record and
+clears its warning. System and the diagnostics export use only these two
+fields from the optional group.
 The Founder `set_mqtt_config` command validates the decoded host,
 user and password as complete text. Their byte limits are 128, 64
 and 128 respectively. Embedded zero bytes and ASCII control bytes

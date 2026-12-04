@@ -39,6 +39,7 @@
 static Preferences prefs;
 static char bootSessionId[17]{};
 static bool settingsReady = false;
+static bool climateInputsOk = true, targetsOk = true;
 struct Targets {
   uint32_t version = 1;
   float temperature = 23, humidity = 65;
@@ -287,12 +288,13 @@ void settingsBegin() {
   founderVirtualSensors::begin(prefs, settingsReady, suffix);
   intentActive = resumePlans = false;
   climateInputs = ClimateInputs{};
-  if (settingsReady && prefs.getBytesLength("climate-inputs") == sizeof(ClimateInputs)) {
+  climateInputsOk = true;
+  if (settingsReady && prefs.isKey("climate-inputs")) {
     ClimateInputs stored;
-    if (prefs.getBytes("climate-inputs", &stored, sizeof(stored)) == sizeof(stored) &&
-        climateInputsValid(stored)) {
-      climateInputs = stored;
-    }
+    climateInputsOk = prefs.getBytesLength("climate-inputs") == sizeof(stored) &&
+        prefs.getBytes("climate-inputs", &stored, sizeof(stored)) == sizeof(stored) &&
+        climateInputsValid(stored);
+    if (climateInputsOk) climateInputs = stored;
   }
   if (settingsReady && prefs.isKey("operation")) {
     uint32_t record[2] = {};
@@ -308,12 +310,14 @@ void settingsBegin() {
       }
     }
   }
-  if (settingsReady && prefs.getBytesLength("targets") == sizeof(targets)) {
+  targets = Targets{};
+  targetsOk = true;
+  if (settingsReady && prefs.isKey("targets")) {
     Targets stored;
-    if (prefs.getBytes("targets", &stored, sizeof(stored)) == sizeof(stored) &&
-        validTargets(stored)) {
-      targets = stored;
-    }
+    targetsOk = prefs.getBytesLength("targets") == sizeof(stored) &&
+        prefs.getBytes("targets", &stored, sizeof(stored)) == sizeof(stored) &&
+        validTargets(stored);
+    if (targetsOk) targets = stored;
   }
 }
 const char* deviceId() {
@@ -528,6 +532,11 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   checks["clock"] = time_settingsReady();
   checks["fan"] = fanPolicy_settingsReady();
   checks["wifi"] = wifiOTA_storageReady();
+  if (settingsReady) {
+    auto optionalChecks = j["optional_settings_checks"].to<JsonObject>();
+    optionalChecks["climate_inputs"] = climateInputsOk;
+    optionalChecks["targets"] = targetsOk;
+  }
   j["outputs_ready"] = founderOutputs::ready();
   j["oled_present"] = founderDisplay::present();
   j["display"]["controller"] = founderDisplay::controller();
@@ -884,7 +893,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     } else if (!(j["mode"] == "auto")) {
       return result(response, false, "Invalid climate input mode");
     }
-    if (!strcmp(next.temperature, climateInputs.temperature) &&
+    if (climateInputsOk && !strcmp(next.temperature, climateInputs.temperature) &&
         !strcmp(next.humidity, climateInputs.humidity)) {
       return result(response, true, "Climate inputs unchanged");
     }
@@ -893,6 +902,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
       return result(response, false, "Could not save climate inputs");
     }
     climateInputs = next;
+    climateInputsOk = true;
     return result(response, true, "Climate inputs saved");
   } else if (!strcmp(cmd, "set_targets") && j["temperature_c"].is<float>() &&
              j["humidity_pct"].is<float>()) {
@@ -903,6 +913,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
          prefs.putBytes("targets", &next, sizeof(next)) == sizeof(next);
     if (ok) {
       targets = next;
+      targetsOk = true;
     }
   } else if (!strcmp(cmd, "set_display_config") && j["rotation"].is<unsigned>() &&
              j["offset"].is<unsigned>()) {

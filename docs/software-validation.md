@@ -1,5 +1,23 @@
 # Software validation
 
+## Founder startup diagnostics acceptance
+
+Founder `.195` reports whether the saved climate preview inputs and
+legacy target values are usable. A corrupt record falls back to defaults
+and the warning links to System. The diagnostics export retains the
+two typed results.
+
+The host starts with a truncated climate record, a non-finite target,
+no sensors, no OLED and no valid wall clock. It checks normal storage
+and driver readiness, Pause on entry and a successful manual release of
+the unassigned fixture. It checks a failed repair, a successful repair
+and reload. Earlier storage, output and OTA fixtures still verify
+blocked release when required prerequisites fail. The browser covers
+the optional warning, unchanged release controls and export filtering.
+Physical sensor and display removal and reset checks remain open.
+The Founder host runner, ten browser suites, 112 Python tests, embedded
+JavaScript syntax, Founder build and standalone image check passed.
+
 ## Founder CI acceptance
 
 The branch workflow for `15760a3` passed the legacy V1, Founder S3

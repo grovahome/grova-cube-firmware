@@ -1230,6 +1230,8 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  const failedSettings=failedSettingsLabels(d);
  if(d.virtual_sensors?.settings_ok===false)failedSettings.push('Virtuelle Sensoren');
  if(failedSettings.length)row(el('system'),'Konfiguration prüfen',failedSettings.join(', '));
+ const optionalFailures=failedOptionalSettingsLabels(d);
+ if(optionalFailures.length)row(el('system'),'Optionale Einstellungen prüfen',optionalFailures.join(', '));
  if(Number.isFinite(d.uptime_s)){
   const days=Math.floor(d.uptime_s/86400),hours=Math.floor(d.uptime_s/3600)%24;
   const minutes=Math.floor(d.uptime_s/60)%60;
@@ -2295,6 +2297,10 @@ function failedSettingsLabels(d){
  return Object.entries(settingsCheckLabels)
   .filter(([key])=>d.settings_checks?.[key]===false).map(([,label])=>label);
 }
+function failedOptionalSettingsLabels(d){
+ return Object.entries(optionalSettingsCheckLabels)
+  .filter(([key])=>d.optional_settings_checks?.[key]===false).map(([,label])=>label);
+}
 function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=>({e,id:e.id,p:d.device_catalog.find(p=>p.id===e.profile)})),...(d.fan_ports||[]).map((e,i)=>({e,id:'FAN'+(i+1),p:{connection:'pwm'}})).filter(x=>x.e.enabled)];for(const {e,id,p} of devices){if(e.mode!=='automatic')continue;const status=e.automation_status||{};for(const [n,r] of (status.rules||[]).entries()){const rule=e.automation?.rules?.[n]||{},label=e.name+' · '+(signalNames[r.signal]||r.signal)+' · '+r.source;
  if(r.input_state!=='OK'){entries.push({id,text:label+': '+(diagnosticLabels[r.input_state]||'Messwert fehlt')+'. Ersatzverhalten: '+demandText(e.automation?.fallback_percent??0,e,p)+(status.execution_block&&status.execution_block!=='NONE'?' · '+(diagnosticLabels[status.execution_block]||status.execution_block):'')+'.'});continue;}
  const observed=r.observed_limit&&r.observed_limit!=='NONE'?r.observed_limit:null,active=r.active_limit&&r.active_limit!=='NONE'?r.active_limit:null,limit=observed||active;if(!limit)continue;const low=limit==='BELOW_MINIMUM',action=low?rule.below_percent:rule.above_percent;const state=observed?(low?'unter Minimum':'über Maximum'):'Grenzwertwarnung bleibt durch Hysterese aktiv';
@@ -2306,6 +2312,10 @@ function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=
  if(d.virtual_sensors?.settings_ok===false){
   entries.push({text:'Konfiguration virtueller Sensoren nicht verfügbar.',system:true});
  }
+ const optionalFailures=failedOptionalSettingsLabels(d);
+ if(optionalFailures.length)entries.push({
+  text:'Optionale Einstellungen verwenden Standardwerte · '+optionalFailures.join(', '),system:true
+ });
  if(d.warning==='SETTINGS'){
   const failed=failedSettingsLabels(d);
   const details=failed.length?' · '+failed.join(', '):'';
@@ -2528,6 +2538,10 @@ function downloadDiagnostics(){
    if(typeof value==='boolean')snapshot.settings_checks[key]=value;
   }
  }
+ const optionalChecks=Object.keys(optionalSettingsCheckLabels)
+  .filter(key=>typeof state.optional_settings_checks?.[key]==='boolean')
+  .map(key=>[key,state.optional_settings_checks[key]]);
+ if(optionalChecks.length)snapshot.optional_settings_checks=Object.fromEntries(optionalChecks);
  snapshot.sensors=sensorCounts(state);
  const scan=i2cRootDiagnostics(state.i2c_root_scan);
  if(scan)snapshot.i2c_root_scan=scan;
@@ -3487,6 +3501,7 @@ window.addEventListener('resize',()=>{if(el('trendHistory').open)drawHistory();}
 setInterval(()=>{if(!document.hidden)refreshHistory();},30000);
 const settingsCheckLabels={application:'Anwendung',equipment:'Geräte',pause:'Pausenmodus',
  clock:'Uhrzeit',fan:'Lüfter',wifi:'WLAN'};
+const optionalSettingsCheckLabels={climate_inputs:'Klimaquellen',targets:'Angezeigte Sollwerte'};
 const resetLabels={POWER_ON:'Einschalten',EXTERNAL:'Externer Reset',SOFTWARE:'Software-Neustart',
   PANIC:'Firmware-Absturz',INTERRUPT_WATCHDOG:'Interrupt-Watchdog',TASK_WATCHDOG:'Task-Watchdog',
   WATCHDOG:'Watchdog',DEEP_SLEEP:'Aufwachen aus Tiefschlaf',BROWNOUT:'Versorgungsspannung zu niedrig',

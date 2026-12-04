@@ -6,6 +6,7 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Report invalid optional Founder preferences and clear the warning after a successful save.
 - Move keyboard focus to the new or adjacent condition when a rule group changes.
 - Track retained samples per measurement series so Founder can prune the history ring without rescanning each series.
 - Export the selected aggregate chart as CSV and show event record numbers on its timeline.

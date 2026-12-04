@@ -376,6 +376,19 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.locator('#warningPanel').isVisible(),false);
   assert(!(await page.locator('#system').textContent()).includes('Konfiguration prüfen'));
   assert.match(await page.locator('#system').textContent(),/Virtuelle Sensoren0 konfiguriert/);
+  d.optional_settings_checks={climate_inputs:false,targets:true,private_field:'private-setting'};
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#warningList p').innerText(),/Standardwerte · Klimaquellen/);
+  assert.match(await page.locator('#system').textContent(),/Optionale Einstellungen prüfenKlimaquellen/);
+  assert.equal(await page.locator('#rest').isDisabled(),false);
+  const [optionalDiagnostics]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const optionalExport=JSON.parse(fs.readFileSync(await optionalDiagnostics.path(),'utf8'));
+  assert.deepEqual(optionalExport.optional_settings_checks,{climate_inputs:false,targets:true});
+  delete d.optional_settings_checks;
+  await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#warningPanel').isVisible(),false);
   const virtualSensors=d.virtual_sensors;
   delete d.virtual_sensors;
   await page.evaluate(()=>refresh());
