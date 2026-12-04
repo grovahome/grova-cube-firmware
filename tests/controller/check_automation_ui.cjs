@@ -454,6 +454,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#nav-sensors').click();
   await page.getByRole('button',{name:'Abluftzone bearbeiten'}).click();
   assert(await page.locator('#namedClimateRuleHint').isVisible());
+  assert.match(await page.locator('#namedClimateRuleHint').innerText(),/Gespeicherte Regeln.*Regel 1 \(Taupunktabstand\)/);
   assert(await page.locator("#namedMarginEnabled").isDisabled());
   assert(await page.locator("#namedComparisonReference").isDisabled());
   assert(await page.locator("#namedDryingMode").isDisabled());
@@ -504,6 +505,25 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert((await page.locator('#namedClimateValues3').innerText()).includes('12,5 K'));
   assert.deepEqual(packets.at(-1).leaf_vpd,{mode:'estimated',offset_k:-2});
   assert((await page.locator('#namedClimateValues3').innerText()).includes('Blatt-VPD (geschätzt)'));
+  const comparingSensor=d.virtual_sensors.items.find(item=>item.id===3);
+  comparingSensor.source='virtual/000000000000/3';
+  const originalFan=d.fan_ports[1];
+  d.fan_ports[1]={...originalFan,name:'Vergleichsgerät',automation:{fallback_percent:0,rules:[
+   {source:comparingSensor.source,signal:'climate.temperature_difference_k',direction:'lower',target:2},
+   {source:comparingSensor.source,signal:'climate.air_vpd_kpa',direction:'lower',target:1}
+  ]}};
+  await page.evaluate(()=>refresh());
+  await page.getByRole('button',{name:'Abluftzone bearbeiten'}).click();
+  const impact=await page.locator('#namedClimateRuleHint').innerText();
+  assert.match(impact,/Virtuelle Sensoren · Scheibe/);
+  assert.match(impact,/Vergleichsgerät · Regel 1 \(Temperaturdifferenz\)/);
+  assert(!impact.includes('Vergleichsgerät · Regel 2'));
+  assert(await page.locator('#removeNamedClimate').isDisabled());
+  const writesBeforeBlockedRemoval=packets.length;
+  await page.evaluate(()=>saveNamedClimate(true));
+  assert.equal(packets.length,writesBeforeBlockedRemoval);
+  d.fan_ports[1]=originalFan;
+  await page.evaluate(()=>refresh());
   await page.getByRole('button',{name:'Scheibe bearbeiten'}).click();
   const comparisonReference=page.getByLabel('Mit welchem Klimasensor vergleichen?');
   assert.equal(await comparisonReference.inputValue(),'2');

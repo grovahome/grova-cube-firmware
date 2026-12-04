@@ -205,7 +205,7 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <div class="stack" id="namedClimateList"></div>
 <form id="namedClimateForm" hidden onsubmit="event.preventDefault();saveNamedClimate(false)">
 <h4 id="namedClimateEditorTitle">Virtueller Klimasensor</h4>
-<p class="sub" id="namedClimateRuleHint" hidden>Der Sensor wird von einer Lüfterregel, einem Taupunktabstand oder einem Vergleich verwendet. Entferne die Zuordnung, um gesperrte Eingänge zu ändern oder den Sensor zu löschen.</p>
+<p class="sub" id="namedClimateRuleHint" hidden></p>
 <label>Name<input id="namedClimateName" maxlength="39" required></label>
 <label>Temperatur<select id="namedClimateTemperature" required></select></label>
 <label>Luftfeuchtigkeit<select id="namedClimateHumidity" required></select></label>
@@ -834,6 +834,37 @@ function renderVirtualClimate(climate){
  for(const [label,key,unit] of fields)row(values,label,measure(climate[key],unit));
 }
 let namedClimateDraft=null;
+function updateNamedClimateImpact(registry,saved){
+ const hint=el('namedClimateRuleHint');
+ hint.hidden=!saved?.in_use;
+ if(hint.hidden)return;
+ const references=new Map(),dependentNames=[];
+ for(const item of registry.items){
+  const quantities=[];
+  if(item.margin?.dew_point_source_id===saved.id)quantities.push('climate.dew_point_margin_k');
+  if(item.comparison_reference_id===saved.id){
+   quantities.push('climate.temperature_difference_k','climate.humidity_difference_pp',
+    'climate.drying_potential_g_kg','climate.drying_potential_estimated_g_kg');
+  }
+  if(quantities.length){
+   dependentNames.push(item.name);
+   if(item.source)references.set(item.source,quantities);
+  }
+ }
+ const rules=[];
+ for(const device of [...state.equipment,...(state.fan_ports||[])]){
+  for(const [index,rule] of (device.automation?.rules||[]).entries()){
+   if(!rule.source)continue;
+   if(rule.source===saved.source||references.get(rule.source)?.includes(rule.signal)){
+    rules.push(device.name+' · Regel '+(index+1)+' ('+(signalNames[rule.signal]||rule.signal)+')');
+   }
+  }
+ }
+ const uses=[];
+ if(dependentNames.length)uses.push('Virtuelle Sensoren · '+dependentNames.join(', ')+'.');
+ if(rules.length)uses.push('Gespeicherte Regeln · '+rules.join(', ')+'.');
+ hint.textContent=[...uses,'Entferne zuerst die Zuordnungen, um gesperrte Eingänge zu ändern oder den Sensor zu löschen.'].join(' ');
+}
 function gateNamedClimate(){
  const registry=state?.virtual_sensors;
  const editable=connected&&!busy&&!!registry?.settings_ok;
@@ -842,7 +873,7 @@ function gateNamedClimate(){
  const saved=registry?.items.find(item=>item.id===namedClimateDraft?.id);
  const inUse=!!saved?.in_use,locks=saved?.rule_input_locks;
  el('removeNamedClimate').disabled=!editable||!namedClimateDraft?.id||inUse;
- el('namedClimateRuleHint').hidden=!inUse;
+ updateNamedClimateImpact(registry,saved);
  el('namedClimateTemperature').disabled=!editable||inUse;
  el('namedClimateHumidity').disabled=!editable||inUse;
  const co2=el('namedCo2Enabled');
@@ -946,7 +977,7 @@ async function saveNamedClimate(remove){
  const request={cmd:remove?'delete_virtual_sensor':'save_virtual_sensor',expected_revision:draft.revision};
  if(draft.id)request.id=draft.id;
  if(remove){
-  if(!confirm('Virtuellen Klimasensor entfernen?'))return;
+  if(el('removeNamedClimate').disabled||!confirm('Virtuellen Klimasensor entfernen?'))return;
  }else{
   request.name=el('namedClimateName').value.trim();
   request.temperature_source=el('namedClimateTemperature').value;

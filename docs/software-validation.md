@@ -1,5 +1,21 @@
 # Software validation
 
+## Founder sensor dependency acceptance
+
+Founder `.196` names the existing dependencies that lock a named
+sensor. The editor lists directly bound rules and rules using the
+affected comparison or dew point margin of a dependent sensor.
+The deletion command stays unavailable while the controller reports
+the reference as in use.
+
+The browser fixture distinguishes a temperature comparison from air
+VPD on the same dependent sensor and verifies that blocked removal
+sends no command. Existing diagnostics fixtures distinguish readings
+from two same-address physical sensors and retain the exact source
+and its configured dependents when one sensor disappears.
+The Founder build and standalone image check, embedded JavaScript
+syntax and all ten browser suites passed.
+
 ## Founder startup diagnostics acceptance
 
 Founder `.195` reports whether the saved climate preview inputs and

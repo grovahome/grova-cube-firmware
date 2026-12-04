@@ -14,6 +14,10 @@ The status API includes two additional pressure values for the overview.
 
 ## Named virtual climate sensors
 
+The sensor editor names saved rules and dependent virtual sensors when
+deletion is blocked. A rule using a dependent sensor is listed only if
+its selected quantity uses the reference being edited.
+
 Open **Sensoren → Virtuelle Klimasensoren → Sensor hinzufügen**. Choose a name,
 temperature source and humidity source. Each entry shows air VPD, dew point
 and absolute humidity using that exact pair. Up to eight named entries are
