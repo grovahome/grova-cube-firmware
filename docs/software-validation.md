@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder MQTT output replay window
+
+Founder `.204` reserves boot-bound MQTT command IDs until their deadlines.
+The controller host test energizes a configured switch, stops it and
+evicts the old ID from the ordinary recent-ID cache with separate stop
+requests. The same MQTT packet still fails before an output write. The
+test fills all 16 reservations, verifies that a new output command fails
+while an explicit remote stop still succeeds, and retries that output
+command after expiry with a fresh deadline. It checks the 60-second
+boundary and confirms that a backward correction cannot reopen an expired
+deadline. The durable timed-device event journal remains active.
+
 ## Founder operational POST origin checks
 
 From `.203`, Founder validates a nonempty browser Origin on control and

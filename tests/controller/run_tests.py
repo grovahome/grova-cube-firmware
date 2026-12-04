@@ -81,6 +81,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--http-origin'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--control-ack-memory'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-boot-session'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--mqtt-output-replay'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-json-shape'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--manual-time'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--optional-startup'], cwd=root, check=True)

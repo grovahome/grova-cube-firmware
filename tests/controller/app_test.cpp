@@ -1577,6 +1577,59 @@ int main(int argc, char** argv) {
     std::cout << "Founder MQTT boot binding and unbound stop compatibility passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--mqtt-output-replay")) {
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"switch","name":"Light","output":"OUT12_1","voltage":12}]})"));
+    assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    const std::string boot = statusJson()["boot_session_id"] | "";
+    JsonDocument packet;
+    packet["cmd"] = "set_device";
+    packet["id"] = "dev1";
+    packet["state"] = true;
+    packet["boot_session_id"] = boot;
+    const auto sendOutput = [&](const std::string& id, uint32_t expiry) {
+      packet["cmd_id"] = id;
+      packet["expires_at_s"] = expiry;
+      String body, reply;
+      serializeJson(packet, body);
+      founderApp::CommandReceipt receipt;
+      const bool ok = founderApp::command(body, reply, true, &receipt);
+      assert(receipt.hasId && id == receipt.id);
+      return ok;
+    };
+    const uint32_t start = testEpoch;
+    const uint32_t deadline = start + 60;
+    assert(!sendOutput("first", deadline + 1));
+    assert(sendOutput("first", deadline));
+    assert(founderOutputs::applied(0) == 100);
+
+    // Other requests can evict the ordinary 16-entry recent-ID cache.
+    for (unsigned i = 0; i < 17; ++i) {
+      const std::string stop = "{\"cmd\":\"stop_device\",\"id\":\"dev1\",\"cmd_id\":\"stop-" +
+                               std::to_string(i) + "\"}";
+      assert(run(stop.c_str()));
+    }
+    const auto writesBeforeReplay = outputDriverWrites;
+    assert(!sendOutput("first", deadline));
+    assert(founderOutputs::applied(0) == 0 && outputDriverWrites == writesBeforeReplay);
+
+    for (unsigned i = 1; i < 16; ++i) {
+      assert(sendOutput("output-" + std::to_string(i), deadline));
+    }
+    assert(run(R"({"cmd":"stop_device","id":"dev1","cmd_id":"remote-stop","expires_at_s":1800000010})", true));
+    assert(founderOutputs::applied(0) == 0);
+    assert(!sendOutput("after-expiry", deadline));
+    testEpoch = deadline;
+    assert(!sendOutput("first", deadline));
+    assert(sendOutput("after-expiry", deadline + 1));
+    assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
+    testEpoch = start + 5;
+    assert(!sendOutput("first", deadline));
+    assert(founderOutputs::applied(0) == 0);
+    assert(sendOutput("new-output", deadline + 1));
+    assert(founderOutputs::applied(0) == 100);
+    std::cout << "Founder MQTT output replay window, capacity, expiry and clock correction passed\n";
+    return 0;
+  }
   if (!strcmp(mode, "--portable-profile-example")) {
     assert(argc == 3);
     std::ifstream file(argv[2], std::ios::binary);

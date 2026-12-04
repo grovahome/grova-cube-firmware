@@ -371,10 +371,13 @@ bytes or an unsuccessful full copy are dropped before command parsing.
 Named virtual signals also have a compact snapshot topic documented in the
 [Founder API reference](api.md#founder-mqtt-virtual-climate-signals).
 Remote commands require `cmd_id` (max 47 bytes), nonzero `expires_at_s` and a
-usable clock; expired or repeated IDs are rejected. Deduplication is bounded to
-16 RAM entries and does not promise durable exactly-once execution.
-A remote timed start may expire at most 60 seconds after the clock sample
-used to validate the deadline.
+usable clock. The 16-entry recent-ID cache rejects recent duplicates.
+From Founder `.204`, boot-bound MQTT commands carry a deadline within
+60 seconds and reserve an ID in a separate 16-entry window before dispatch.
+Only expired reservations can be replaced. The window tracks the greatest
+clock sample used for reservation, so a backward correction cannot make a
+released ID's previous packet timely again. Stops continue through the
+ordinary command path even when all 16 reservations are in use.
 From Founder `.200`, remote commands that release Pause, set device
 demand, start a timed output, request positive fan demand or change
 RTC configuration require the `boot_session_id` observed in status

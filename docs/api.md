@@ -78,7 +78,13 @@ accepted over HTTP and for MQTT `stop_all`, `stop_device`,
 `set_rest_mode` with `enabled:true`, and zero fan demand. Use
 `stop_device` for a device stop without a boot ID.
 Missing required IDs and mismatches are rejected before settings,
-outputs or duplicate tracking can change.
+outputs or duplicate tracking can change. From `.204`, every MQTT command
+in this boot-bound group must expire within 60 seconds. The controller
+holds up to 16 command IDs until their deadlines, including accepted
+dispatches whose operation later fails an interlock or storage check.
+If all slots hold live IDs, the next command in the group is rejected.
+A backward clock step cannot reopen a deadline after its slot has expired.
+Explicit MQTT stops still use the ordinary identity and deadline checks.
 
 For a Founder MQTT client, use fresh `grova/v1/cubes/<id>/telemetry`
 or HTTP status for the same controller when reviewing an action.

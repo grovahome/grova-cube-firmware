@@ -71,6 +71,12 @@ float getTargetHum() {
 }
 namespace founderApp {
 static RecentCommandIds recent;
+struct OutputCommandReservation {
+  char id[CommandIdMaxBytes + 1] = {};
+  uint32_t expiry = 0;
+};
+static OutputCommandReservation outputCommands[16];
+static uint32_t latestOutputCommandEpoch = 0;
 static uint32_t lastLoopUs = 0, maxLoopUs = 0, maxLoopStageUs = 0;
 static LoopStage maxLoopStage = LoopStage::Count;
 static constexpr const char* LoopStageNames[] = {
@@ -241,6 +247,9 @@ void bootSafetyBegin(const char* resetReason) {
     bootSessionId[2 * i] = Hex[sessionBytes[i] >> 4];
     bootSessionId[2 * i + 1] = Hex[sessionBytes[i] & 0xf];
   }
+  recent = {};
+  for (auto& command : outputCommands) command = {};
+  latestOutputCommandEpoch = 0;
   restMode_begin();
   resumeFailed = false;
   Preferences bootState;
@@ -719,6 +728,27 @@ static bool result(String& r, bool ok, const char* message) {
   return ok;
 }
 
+static const char* reserveOutputCommand(const char* id, uint32_t expiry, uint32_t epoch) {
+  if (expiry - epoch > 60) return "MQTT output command deadline must be within 60 seconds";
+
+  // An expired reservation may be reused. A backward clock step must not make its packet valid again.
+  latestOutputCommandEpoch = std::max(latestOutputCommandEpoch, epoch);
+  if (expiry <= latestOutputCommandEpoch) return "MQTT output command deadline has already passed";
+
+  OutputCommandReservation* available = nullptr;
+  for (auto& command : outputCommands) {
+    if (command.expiry <= latestOutputCommandEpoch) {
+      if (!available) available = &command;
+    } else if (strcmp(command.id, id) == 0) {
+      return "Duplicate command";
+    }
+  }
+  if (!available) return "MQTT output command window is full";
+  strcpy(available->id, id);
+  available->expiry = expiry;
+  return nullptr;
+}
+
 bool command(const String& body, String& response, bool remote, CommandReceipt* receipt) {
   response = "";
   if (receipt) *receipt = {};
@@ -778,9 +808,15 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
       !commandDeadlineAllows(expiry, commandEpoch != 0, commandEpoch)) {
     return result(response, false, "Missing or expired command deadline / identity");
   }
-  if (!recent.accept(request)) {
+  if (recent.contains(request)) {
     return result(response, false, "Duplicate command");
   }
+  if (requiresBoot) {
+    if (const char* error = reserveOutputCommand(request, expiry, commandEpoch)) {
+      return result(response, false, error);
+    }
+  }
+  recent.remember(request);
   if (wifiOTA_requiresSetup() || wifiOTA_isTesting() || founderOutputs::inhibited()) {
     return result(response, false, "Setup or OTA interlock active");
   }
@@ -852,9 +888,6 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     return result(response, ok, message.c_str());
   } else if (!strcmp(cmd, "set_device") || !strcmp(cmd, "run_device") ||
              !strcmp(cmd, "stop_device")) {
-    if (remote && !strcmp(cmd, "run_device") && expiry - commandEpoch > 60) {
-      return result(response, false, "Timed command deadline must be within 60 seconds");
-    }
     if (!strcmp(cmd, "stop_device") && founderEquipment::planEnabled(j["id"] | "")) {
       bool paused = setRest(true);
       return result(response, paused, "Automatic operation paused; all outputs off");
