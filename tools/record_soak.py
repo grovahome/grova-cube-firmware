@@ -135,6 +135,8 @@ def read_status(get, url):
         status = json.loads(body)
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
+    if type(status.get("healthy")) is not bool or not isinstance(status.get("warning"), str):
+        raise ValueError("Expected controller health and warning")
     return status, len(body)
 
 
@@ -335,8 +337,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     route_peaks = {group: {} for group in route_groups}
     route_counts = {group: {} for group in route_groups}
     for row in rows:
-        last = row
         kind = row["type"]
+        if kind == "start" or last.get("type") in ("finished", "aborted"):
+            raise ValueError("Expected one recording per log")
+        last = row
         counts[kind] += 1
         read_ms = row.get("read_ms")
         has_read_time = type(read_ms) is int and read_ms >= 0
@@ -1029,7 +1033,6 @@ def main():
                 previous_uptime = uptime
                 if status["healthy"] is not True:
                     failures += 1
-                samples += 1
                 mqtt_status = status.get("mqtt")
                 if not isinstance(mqtt_status, dict):
                     mqtt_status = {}
@@ -1077,6 +1080,7 @@ def main():
                        snapshot_http_timing=route_timings(status.get("snapshot_http_timing"), SNAPSHOT_ROUTES),
                        configured_equipment_count=equipment_count, automatic_rule_count=rule_count,
                        valid_sensor_count=valid_sensor_count, valid_sensor_sources=sorted(valid_sensor_sources))
+                samples += 1
             except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
                 failures += 1
                 if isinstance(error, HTTPError):

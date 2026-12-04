@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder bench recording boundaries
+
+The paused recorder requires a boolean health flag and a string warning
+before accepting a status sample. Invalid first health data ends
+preflight before any workload request. The offline report accepts an
+open or interrupted log for interim analysis and rejects a second start
+or records following a terminal entry in the same file.
+
+All 107 Python controller tests passed. The report read Board 2's
+active recording through 870.08 seconds with 30 samples, nine successful
+workload routes, zero status errors and the pinned boot session. The
+report marked the recording incomplete while the recorder continued.
+
 ## Founder compact virtual-sensor snapshot memory
 
 Founder `.183` builds the compact virtual-sensor snapshot for Signals

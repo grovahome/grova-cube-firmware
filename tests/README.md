@@ -40,6 +40,8 @@ Run `python tests/controller/check_ota_test.py` for the mocked Founder OTA
 status checks. It sends no requests to a controller.
 Run `python tests/controller/record_soak_test.py` for the bench recorder's
 simulated status and offline report tests. This suite uses the Python standard library.
+Supply one recording per report. An open log can be inspected during the
+run, and duration acceptance requires the completed log.
 Offline reports can enforce a minimum contiguous PSRAM block with
 `--min-largest-psram-block-bytes`.
 Use `--min-configured-equipment`, `--min-automatic-rules` and

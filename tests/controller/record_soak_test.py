@@ -637,6 +637,29 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(report["history_workload"]["errors"], 1)
         self.assertFalse(report["workload_checks_passed"])
 
+    def test_report_requires_one_recording_and_accepts_an_open_log(self):
+        start = {"type": "start", "firmware": "test-build", "duration_s": 10, "interval_s": 5}
+        sample = {"type": "sample", "elapsed_s": 5, "healthy": True}
+        self.assertFalse(record_soak.summarize_rows(start, [sample])["complete"])
+        for rows in ([sample, start, sample],
+                     [sample, {"type": "finished", "elapsed_s": 10}, sample],
+                     [sample, {"type": "aborted", "elapsed_s": 7}, sample]):
+            with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, "one recording per log"):
+                record_soak.summarize_rows(start, rows)
+
+    def test_first_status_requires_typed_health_before_workload(self):
+        for health in ({"healthy": "true"}, {"warning": None}, {"warning": False}):
+            with self.subTest(health=health), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "invalid-health.jsonl"
+                response = status_response({**PAUSED_STATUS, "uptime_s": 100, **health})
+                result, requests, rows = self.record_responses(
+                    path, [response], 5, 5, ("--history-route", "live"),
+                )
+                self.assertEqual(result, 2)
+                self.assertEqual(len(requests), 1)
+                self.assertEqual([row["type"] for row in rows], ["start", "error", "aborted"])
+                self.assertEqual(rows[-1]["reason"], "initial_status_unavailable")
+
     def test_status_body_limits_and_short_read_abort_before_the_first_sample(self):
         cases = (
             (b"1234", {}, "body_limit"),
