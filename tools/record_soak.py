@@ -41,7 +41,11 @@ HTTP_WORKLOAD_ROUTES = ("status", *(f"history/{route}" for route in HISTORY_ROUT
                         *(f"snapshot/{route}" for route in SNAPSHOT_ROUTES))
 HTTP_PREVIEW_ROUTES = tuple(f"preview/{route}" for route in PREVIEW_ROUTES)
 HTTP_REPORT_ROUTES = (*HTTP_WORKLOAD_ROUTES, *HTTP_PREVIEW_ROUTES)
-HTTP_PEAK_METRICS = ("build_us", "send_us", "bytes", "read_ms")
+HTTP_CLIENT_PEAK_FIELDS = {
+    "read_ms": ("timed_reads", "status_read_peak_ms", "read_peaks_ms"),
+    "read_bytes": ("sized_reads", "status_response_peak_bytes", "response_peaks_bytes"),
+}
+HTTP_PEAK_METRICS = ("build_us", "send_us", "bytes", *HTTP_CLIENT_PEAK_FIELDS)
 TIMING_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
 HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *TIMING_PEAK_FIELDS)
 HTTP_COUNT_FIELDS = ("response_count", "unavailable_count")
@@ -389,6 +393,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     workload_size_peaks = {kind: {} for kind in workload_routes}
     client_reads = Counter()
     client_timed_reads = Counter()
+    client_sized_reads = Counter()
     workload_gaps = {kind: {} for kind in workload_routes}
     status_read_peak = status_size_peak = None
     status_gaps = GapWindow()
@@ -453,6 +458,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     peaks = workload_read_peaks[kind]
                     peaks[route] = max(peaks.get(route, 0), read_ms)
                 if successful:
+                    client_sized_reads[key] += 1
                     peaks = workload_size_peaks[kind]
                     peaks[route] = max(peaks.get(route, 0), size)
                     gaps = workload_gaps[kind]
@@ -466,6 +472,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             status_read_peak = read_ms if status_read_peak is None else max(status_read_peak, read_ms)
         size = row.get("bytes")
         if type(size) is int and size > 0:
+            client_sized_reads["status"] += 1
             status_size_peak = max(status_size_peak or 0, size)
 
         if first_sample is None:
@@ -711,7 +718,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "route_http_send_failure_counts": {key: window.summarize()
                                            for key, window in route_send_failure_counts.items()},
         "http_client_read_coverage": {
-            key: {"reads": count, "timed_reads": client_timed_reads[key]}
+            key: {"reads": count, "timed_reads": client_timed_reads[key], "sized_reads": client_sized_reads[key]}
             for key, count in {"status": counts["sample"], **client_reads}.items()
         },
         "status_response_peak_bytes": status_size_peak,
@@ -914,16 +921,16 @@ def check_http_peaks(report, limits):
     checks = {}
     for (key, metric), maximum in limits.items():
         group, _, route = key.partition("/")
-        if metric == "read_ms":
+        if metric in HTTP_CLIENT_PEAK_FIELDS:
+            observed_field, status_field, route_field = HTTP_CLIENT_PEAK_FIELDS[metric]
             coverage = report["http_client_read_coverage"].get(key, {})
             reads = coverage.get("reads", 0)
-            timed_reads = coverage.get("timed_reads", 0)
-            measured = (report[f"{group}_workload"]["read_peaks_ms"].get(route)
-                        if route else report["status_read_peak_ms"])
+            observed = coverage.get(observed_field, 0)
+            measured = report[f"{group}_workload"][route_field].get(route) if route else report[status_field]
             checks.setdefault(key, {})[metric] = {
                 "measured": measured, "required_max": maximum, "reads": reads,
-                "timed_reads": timed_reads,
-                "passed": reads > 0 and timed_reads == reads and measured is not None and measured <= maximum,
+                observed_field: observed,
+                "passed": reads > 0 and observed == reads and measured is not None and measured <= maximum,
             }
             continue
         peaks = report[f"{group}_http_peaks_since_boot"]
@@ -1105,9 +1112,9 @@ def main():
             parser.error("--require-no-route-send-failures requires --report and a history, snapshot or preview route")
     for route, metric, raw_limit in args.max_http_peak:
         if route not in HTTP_REPORT_ROUTES or metric not in HTTP_PEAK_METRICS:
-            parser.error("--max-http-peak requires a supported HTTP route and build_us, send_us, bytes or read_ms")
-        if metric == "read_ms" and route in HTTP_PREVIEW_ROUTES:
-            parser.error("--max-http-peak read_ms requires a route read by the recorder")
+            parser.error("--max-http-peak requires a supported HTTP route and build_us, send_us, bytes, read_ms or read_bytes")
+        if metric in HTTP_CLIENT_PEAK_FIELDS and route in HTTP_PREVIEW_ROUTES:
+            parser.error(f"--max-http-peak {metric} requires a route read by the recorder")
         if (route, metric) in http_limits:
             parser.error("--max-http-peak requires distinct route and metric pairs")
         try:

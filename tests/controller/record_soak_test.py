@@ -856,6 +856,36 @@ class RecordSoakTest(unittest.TestCase):
                         self.assertEqual(checks[rejected]["read_ms"]["timed_reads"], 1)
                         self.assertEqual(checks[rejected]["read_ms"]["reads"], 2)
 
+    def test_report_caps_client_body_sizes_with_complete_read_evidence(self):
+        start = {"type": "start", "firmware": "test-build", "duration_s": 10, "interval_s": 5,
+                 "history_routes": ["weekly"], "snapshot_routes": ["events"]}
+        samples = {
+            "status": {"type": "sample", "elapsed_s": 0, "healthy": True, "bytes": 100},
+            "history/weekly": {"type": "history_request", "elapsed_s": 1, "route": "weekly", "status": 200, "bytes": 75},
+            "snapshot/events": {"type": "snapshot_request", "elapsed_s": 2, "route": "events", "status": 200, "bytes": 30},
+        }
+        cases = ((None, 0), ("status", 101), ("status", None), ("history/weekly", 101), ("snapshot/events", True))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client-body-sizes.jsonl"
+            args = ["record_soak.py", "--report", str(path)]
+            for route in samples:
+                args.extend(("--max-http-peak", route, "read_bytes", "100"))
+            for changed_route, size in cases:
+                with self.subTest(route=changed_route, size=size):
+                    second = [{**row, "elapsed_s": row["elapsed_s"] + 5,
+                               "bytes": size if route == changed_route else row["bytes"]}
+                              for route, row in samples.items()]
+                    rows = (start, *samples.values(), *second, {"type": "finished", "elapsed_s": 10})
+                    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(changed_route is not None))
+                    checks = json.loads(stdout.getvalue())["http_peak_checks"]
+                    self.assertEqual({route for route in checks if not checks[route]["read_bytes"]["passed"]},
+                                     {changed_route} if changed_route else set())
+                    if changed_route:
+                        expected_sized = 1 if type(size) is not int else 2
+                        self.assertEqual(checks[changed_route]["read_bytes"]["sized_reads"], expected_sized)
+
     def test_report_requires_zero_new_route_send_failures_with_complete_counters(self):
         start = {"type": "start", "firmware": "test-build", "duration_s": 10,
                  "interval_s": 10, "snapshot_routes": ["events"]}

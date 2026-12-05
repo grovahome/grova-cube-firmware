@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Cap the body sizes actually received by the bench recorder independently for each HTTP route.
+
 - Download the full live history snapshot as bounded JSON from the Founder dashboard.
 
 - Compare sensor readings offline around a single observed output change in Founder live history.

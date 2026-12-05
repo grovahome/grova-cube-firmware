@@ -91,6 +91,8 @@ the selected route. These limits include peaks reached before recording.
 Use `read_ms` with the same option to cap client-observed request time
 during recording. That metric requires a valid timing for every read
 of the selected route and does not depend on firmware HTTP counters.
+Use `read_bytes` to cap the number of bytes received in every status,
+history or snapshot response recorded for the selected route.
 Use `--require-no-status-send-failures` to qualify a recording from
 Founder `.215` or later with complete status transport counters and
 zero new incomplete status sends. It complements
@@ -105,8 +107,8 @@ From Founder `.230`, use the same check for `preview/ROUTE`. Preview
 routes are `automation_saved`, `automation_draft`, `profile_bindings`,
 `profile_import` and `climate_score`. Exercise the selected preview
 separately during the capture. The recorder
-qualifies the resulting controller counters. Client-side `read_ms`
-applies to status, history and snapshot reads recorded by the tool.
+qualifies the resulting controller counters. The client-side metrics
+apply to status, history and snapshot reads recorded by the tool.
 An explicit untouched-route marker supplies the zero starting count
 for a route first used during recording. The first attempted send
 must then expose its counter. For older logs without a marker for

@@ -1332,6 +1332,19 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Received HTTP body limits in bench reports
+
+The offline report can cap the size of received status, history and
+snapshot bodies per route. It checks that every read for a selected
+route has a valid byte count and applies the limit to the largest one.
+This records the receiver's observed body size independently of the
+firmware's response-size counter.
+
+The tests cover exceeded limits and incomplete or mistyped byte counts.
+The five-minute Board 1 reference supplied all counts and measured a
+40,821-byte peak for the daily route. The report accepted a 45,000-byte
+limit and rejected a 40,000-byte limit for that route.
+
 ## Founder live history JSON download
 
 Founder `.245` can download the full current RAM history snapshot from
