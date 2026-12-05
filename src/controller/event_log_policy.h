@@ -17,7 +17,8 @@ enum class Type : uint8_t {
   LimitCleared,
   FallbackRequired,
   FallbackActive,
-  FallbackEnded
+  FallbackEnded,
+  Count
 };
 struct Event {
   uint64_t sequence = 0;

@@ -1345,6 +1345,12 @@ malformed session metadata and reads the first page in the new boot.
 
 ## Founder event severity and warning filter
 
+Founder `.242` adds category metadata to status and event snapshots.
+The browser can combine a category selection with the warning filter.
+Host tests check category output on configuration, input loss and boot
+events. Browser checks cover combined filters, empty results, reboot
+replacement and complete export.
+
 Founder `.240` attaches the same event severity to status and to the
 paged or full event snapshot. The browser displays warnings in text
 and can filter the list while retaining the complete JSON export.

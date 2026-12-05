@@ -4,7 +4,7 @@
 
 ### Status summary on 5 December 2026
 
-**33 of 116 items (28.4%) have reached software testing or hardware validation in the feature matrix.**
+**34 of 116 items (29.3%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. **93 of 116 items (80.2%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
@@ -12,19 +12,21 @@ or bench acceptance still open.
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
-| Software tested | 31 | 26.7% |
-| Partially implemented | 60 | 51.7% |
+| Software tested | 32 | 27.6% |
+| Partially implemented | 59 | 50.9% |
 | Not started | 23 | 19.8% |
 
 **14 of 116 items (12.1%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and twelve software-tested items with
-no separate bench check. The other 19 software-tested items carry the **H**
+no separate bench check. The other 20 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 3 have reached software-tested status and
 25 are partially implemented. The immediate bench gates are listed below.
 
 ### Current checkpoint and recent changes
+
+- **HIST-006 (P1) · Software tested** Founder .242 adds typed event categories and combines category and warning filters in the dashboard. The four event areas, severity, valid or unknown time, wrap, deduplication and reboot-safe pagination have software coverage. [Validation](software-validation.md#founder-event-severity-and-warning-filter)
 
 - **HIST-006 / API-002** Founder .241 can bind a paged event request to the current boot session so a reboot invalidates its cursor explicitly. [Validation](software-validation.md#founder-boot-session-checks-for-event-pages)
 
@@ -595,7 +597,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | HIST-003 | P2 | Software tested | Acceptance complete for numeric history aggregates and time in a manually selected range. Daily, weekly and monthly buckets expose min/max/mean and capture counts. Automatic target binding is tracked under INS-001. | HIST-001, SENS-001 | summarize valid points and time over observed spans | Missing spans never count as zero or in-range | [Host and browser regression](software-validation.md#history-aggregate-and-target-range-acceptance) covers gaps, irregular spacing and boundaries | — |
 | HIST-004 | P0 | Partially implemented · H, A | Bounded RAM ring, buffered serialization and flash-free history. Per-series retained counts make pruning one pass over 64 slots. Status and offline reports can measure capture latency independently of HTTP. [Validation](software-validation.md#founder-history-capture-timing) Bounded persistent storage and peak benchmarking remain open. | HIST-001, PERF-001, PERF-002 | measure actual heap, then choose PSRAM and batched writes for longer tiers | History cannot starve control or exceed documented memory/wear limits | resource stress, allocation failure, slow renderer | PSRAM fragmentation and latency over time |
 | HIST-005 | P2 | Partially implemented · A, S | JSON and browser-side CSV export for selected aggregates. Configurable retention and time-series integration remain open. | HIST-002, HIST-004, SEC-003 | opt-in retention and streaming export formats; optional MQTT/Influx adapters | Retention survives reboot as configured; exporting never bypasses privacy or delays control | export schema, disk/flash full, power interruption | Flash-wear and interrupted-write checks |
-| HIST-006 | P1 | Partially implemented · H | 64-entry RAM ring with rule and device events, deduplication and JSON export exists. | SENS-001, CORE-005 | event policy, status and UI; extensible categories, severity, context and recovery event | Unique records and bounded duplicates; time validity and severity visible | wrap, repeat fault, reboot, context rules | Sensor fault and operator action correlation |
+| HIST-006 | P1 | Software tested · H | The 64-entry RAM ring retains rule, configuration, system and operation events with context, categories and severity. Status and event pages expose the same event rows. A boot-session check rejects stale page cursors, and the UI combines category and severity filters while retaining the complete JSON export. [Validation](software-validation.md#founder-event-severity-and-warning-filter) | SENS-001, CORE-005 | event policy, status and UI; extensible categories, severity, context and recovery event | Unique records and bounded duplicates; time validity and severity visible | Wrap, repeat fault, reboot, context rules and filters passed | Sensor fault and operator action correlation |
 | INS-001 | P1 | Software tested | Acceptance complete for the numerical trend, coverage and configured warning range in the history overview. A linear fit uses valid captures at their actual times. A shared pair of saved warning bounds for the exact series provides the range when no manual range is set. Conflicting pairs leave automatic binding unavailable. Anomaly detection is tracked under INS-004. | HIST-003, SENS-001 | compute local trends over qualified windows and expose summaries | Numerical trend and coverage shown; unavailable when samples insufficient | [Trend](software-validation.md#linear-history-trend) and [configured range](software-validation.md#configured-history-warning-range) checks passed | — |
 | INS-002 | P2 | Software tested · H | Seven-day history compares the last two completed local days. The 30-day history reports the last completed local week and month from eligible hourly buckets. The month distinguishes retained hours, usable hours and full-period sample coverage. Reports aggregate recorded values. | HIST-002, HIST-003, INS-001 | summarize calendar periods with valid-data coverage and clock consistency | Daily/week/month summaries distinguish measurements and estimates | [Daily comparison](software-validation.md#completed-calendar-day-comparison), [week](software-validation.md#completed-calendar-week-report) and [month](software-validation.md#completed-calendar-month-report) checks passed | Long run spanning day boundary |
 | INS-003 | P2 | Software tested | The [climate score](history-backup.md#climate-score) normalizes configurable weights over up to three exact climate series. It explains coverage and contributions and withholds the total when evidence is insufficient. | INS-002, PROF-001 | configurable normalized weighted indicators | Explain each contribution; suppress score when coverage is inadequate | Host weights, missing signals, boundary and normalization; browser configuration and display | — |

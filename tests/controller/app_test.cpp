@@ -502,8 +502,10 @@ static void checkStatusCapacity() {
   assert(mixed[0]["type"] == "FALLBACK_REQUIRED" && mixed[0]["percent"] == 10 && mixed[0]["severity"] == "warning");
   assert(mixed[1]["type"] == "INPUT_LOST" && mixed[1]["priority"] == 1 && mixed[1]["severity"] == "warning");
   assert(mixed[1]["device"] == "FAN1" && mixed[1]["name"] == FanName);
+  assert(mixed[1]["category"] == "automation");
   assert(mixed[1]["value"].isNull() && mixed[1]["percent"].isUnbound());
   assert(mixed[2]["type"] == "CONFIGURATION_SAVED" && mixed[2]["name"].isUnbound() && mixed[2]["severity"] == "info");
+  assert(mixed[2]["category"] == "configuration");
   assert(mixed[2]["source"].isUnbound() && mixed[2]["input_state"].isUnbound());
 }
 
@@ -2271,6 +2273,7 @@ int main(int argc, char** argv) {
     const auto restarted = readPage();
     assert(restarted["boot_session_id"].as<std::string>() != pageBoot);
     assert(restarted["returned_count"] == 1 && restarted["events"][0]["sequence"] == 1);
+    assert(restarted["events"][0]["category"] == "system");
     return 0;
   }
   if (!strcmp(mode, "--profile-catalog")) {

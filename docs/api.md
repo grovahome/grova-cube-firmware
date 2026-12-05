@@ -443,6 +443,9 @@ and boot reasons that suppress automatic schedule resume are warnings.
 Recovery, ordinary boot and operation changes are informational. The
 dashboard can show warnings only and its JSON download contains the
 full retained event log.
+From `.242`, events also include `category` with the values
+`system`, `configuration`, `operation` and `automation`.
+The dashboard can combine category and severity filters.
 
 ### Shared dashboard layout
 

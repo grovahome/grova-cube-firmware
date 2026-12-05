@@ -56,18 +56,35 @@ void observe(unsigned device, const char* name, const founderAutomation::Config&
                    founderAutomation::read);
 }
 static void fillEvent(JsonObject row, const Event& e) {
-  static const char* types[] = {
-      "BOOT",          "CONFIGURATION_SAVED", "PAUSED",          "RELEASED",
-      "INPUT_LOST",    "INPUT_RECOVERED",     "BELOW_MINIMUM",   "ABOVE_MAXIMUM",
-      "LIMIT_CLEARED", "FALLBACK_REQUIRED",   "FALLBACK_ACTIVE", "FALLBACK_ENDED"};
+  struct Kind {
+    const char* name;
+    const char* category;
+    bool warning;
+  };
+  static constexpr Kind kinds[] = {
+      {"BOOT", "system", false},
+      {"CONFIGURATION_SAVED", "configuration", false},
+      {"PAUSED", "operation", false},
+      {"RELEASED", "operation", false},
+      {"INPUT_LOST", "automation", true},
+      {"INPUT_RECOVERED", "automation", false},
+      {"BELOW_MINIMUM", "automation", true},
+      {"ABOVE_MAXIMUM", "automation", true},
+      {"LIMIT_CLEARED", "automation", false},
+      {"FALLBACK_REQUIRED", "automation", true},
+      {"FALLBACK_ACTIVE", "automation", true},
+      {"FALLBACK_ENDED", "automation", false},
+  };
+  static_assert(sizeof(kinds) / sizeof(*kinds) == unsigned(Type::Count),
+                "Every event type needs a category");
   static constexpr const char* DeviceIds[Devices] = {
       "dev1", "dev2", "dev3", "dev4", "dev5", "FAN1", "FAN2"};
   row["sequence"] = e.sequence;
-  row["type"] = types[unsigned(e.type)];
+  const auto& kind = kinds[unsigned(e.type)];
+  row["type"] = kind.name;
+  row["category"] = kind.category;
   const char* resetReason = e.type == Type::Boot ? resetReasonName() : nullptr;
-  const bool warning = (resetReason && !resetAllowsScheduleResume(resetReason)) ||
-      e.type == Type::InputLost || e.type == Type::Minimum || e.type == Type::Maximum ||
-      e.type == Type::FallbackRequired || e.type == Type::FallbackActive;
+  const bool warning = kind.warning || (resetReason && !resetAllowsScheduleResume(resetReason));
   row["severity"] = warning ? "warning" : "info";
   if (resetReason) row["reset_reason"] = resetReason;
   row["uptime_ms"] = e.uptimeMs;
