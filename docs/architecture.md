@@ -111,7 +111,8 @@ For signed first-flash packages, use
 `python tools/package_firmware.py --verify PACKAGE --signature MANIFEST.sig --publisher-key TRUSTED.pub`.
 The signature covers the exact `manifest.json` bytes under the
 `founder-first-flash@grovahome` namespace. The verifier checks it before
-reading the image files.
+reading the image files. The manifest and each image must be regular
+files in the package directory.
 
 Production release acceptance needs an independently provisioned publisher key,
 signed metadata binding the image digest to board profile and release

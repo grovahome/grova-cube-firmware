@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse, hashlib, json, shutil, struct, subprocess, sys
 from datetime import datetime, timezone
+from stat import S_ISREG
 from tempfile import TemporaryDirectory
 
 from firmware_image import verify_image_header, verify_image_segments, verify_ota_image_data
@@ -30,12 +31,19 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def package_file(directory, filename):
+    path = directory / filename
+    if not S_ISREG(path.lstat().st_mode):
+        raise ValueError(f"Expected a regular package file for {filename}")
+    return path
+
+
 def verify_artifact(directory, entry, filename, offset):
     if not isinstance(entry, dict) or entry.get("file") != filename:
         raise ValueError(f"Expected manifest entry for {filename}")
     if entry.get("offset") != hex(offset):
         raise ValueError(f"Invalid offset for {filename}")
-    with (directory / filename).open("rb") as artifact:
+    with package_file(directory, filename).open("rb") as artifact:
         data = artifact.read(FOUNDER_FLASH_BYTES + 1)
     if len(data) > FOUNDER_FLASH_BYTES:
         raise ValueError(f"{filename} exceeds the Founder S3 flash capacity")
@@ -173,7 +181,7 @@ def parse_manifest(raw):
 
 
 def verify_package(directory, *, signature=None, publisher_key=None):
-    raw = read_manifest_bytes(directory / "manifest.json")
+    raw = read_manifest_bytes(package_file(directory, "manifest.json"))
     signature_verified = verify_manifest_signature(raw, signature, publisher_key, FIRST_FLASH_SIGNATURE_NAMESPACE)
     manifest = parse_manifest(raw)
     if not isinstance(manifest, dict):

@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+from stat import S_ISREG
 import struct
 
 
@@ -31,6 +32,8 @@ def verify_image_header(data, filename):
 
 
 def verify_ota_image(path):
+    if not S_ISREG(path.stat().st_mode):
+        raise ValueError(f"Expected a regular OTA image file for {path.name}")
     with path.open("rb") as image_file:
         data = image_file.read(FOUNDER_OTA_SLOT_BYTES + 1)
     return verify_ota_image_data(data, path.name)

@@ -173,6 +173,25 @@ class PackageFirmwareTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("environment", result.stderr)
 
+    def test_rejects_a_directory_instead_of_a_component(self):
+        firmware = self.package / "firmware.bin"
+        firmware.unlink()
+        firmware.mkdir()
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Expected a regular package file for firmware.bin", result.stderr)
+
+    def test_rejects_a_linked_component_even_when_its_digest_matches(self):
+        firmware = self.package / "firmware.bin"
+        original = firmware.rename(self.package / "original.bin")
+        try:
+            firmware.symlink_to(original)
+        except OSError as error:
+            self.skipTest(f"Symbolic links are unavailable: {error}")
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Expected a regular package file for firmware.bin", result.stderr)
+
     def test_rejects_ambiguous_or_oversized_manifest(self):
         valid = json.dumps(self.manifest)
         at_limit = self.verify_manifest(valid.ljust(16 * 1024))
@@ -632,6 +651,9 @@ class OtaReleaseManifestTest(unittest.TestCase):
         self.manifest["channels"]["stable"] = stable
         (self.manifest_path.parent / "stable.bin").unlink()
         with self.assertRaises(FileNotFoundError):
+            self.verify()
+        (self.manifest_path.parent / "stable.bin").mkdir()
+        with self.assertRaisesRegex(ValueError, "regular OTA image file"):
             self.verify()
 
 

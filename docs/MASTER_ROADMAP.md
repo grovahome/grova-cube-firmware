@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **SEC-004 (P0)** First-flash verification requires ordinary files for the manifest and every image, keeping the package self-contained. [Validation](software-validation.md#offline-founder-first-flash-manifest-signature-verification)
+
 - **SEC-004 (P0)** The first-flash verifier can check a detached package-manifest signature. First-flash and OTA signatures use distinct namespaces. [Validation](software-validation.md#offline-founder-first-flash-manifest-signature-verification)
 
 - **SEC-004 (P0)** The offline OTA selector verifies detached Ed25519 catalog signatures against an independently supplied publisher key before checking the release artifact. [Validation](software-validation.md#offline-founder-ota-catalog-signature-verification)

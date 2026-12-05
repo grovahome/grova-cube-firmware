@@ -1340,6 +1340,9 @@ namespace. It covers the manifest that binds every standalone component
 and the merged image to the Founder target. The package suite accepts a
 valid package signature and rejects both an OTA-namespace signature and
 a change to the signed manifest bytes.
+The first-flash verifier also rejects non-file or linked entries before
+reading package data. The fixtures cover a directory in place of an
+application and a linked application with a matching digest.
 
 ## Offline Founder OTA catalog signature verification
 
