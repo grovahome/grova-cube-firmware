@@ -927,6 +927,11 @@ revision from the bench record. Substitute the board’s current HTTP origin.
 python tools/check_ota.py http://BOARD --board-id BOARD_ID --revision REVISION
 ```
 
+Add `--require-zero-analog-setpoints` to include the reported voltage
+setpoints on both 0–10 V ports in the receipt. An export checks them
+on both surrounding status reads. Board 1 .251 exercised this after
+restoring the representative fixture.
+
 The command performs a status GET and requires the exact board, Founder S3
 profile and build environment, OTA readiness, Pause and all seven outputs
 reporting zero. It returns a small JSON receipt or exits with an error.

@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
-                         ResponseBodyError, bounded_chunks, reports_all_outputs_off)
+                         FOUNDER_ANALOG_OUTPUT_IDS, ResponseBodyError, bounded_chunks, exact_zero_readings,
+                         reported_analog_setpoints, reports_all_outputs_off)
 
 
 EQUIPMENT_PATH = "/api/v1/configuration"
@@ -110,7 +111,7 @@ def dashboard_layout_digest(record):
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
                  expected_boot_session=None, previous_boot_session=None, require_accepted=False,
                  require_healthy=False, require_virtual_settings=False, expected_ota_error=None,
-                 after_ota_failure_count=None):
+                 after_ota_failure_count=None, require_zero_analog_setpoints=False):
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if status.get("cube_id") != board_id:
@@ -159,6 +160,11 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         "paused": True,
         "all_outputs_off": True,
     }
+    if require_zero_analog_setpoints:
+        setpoints = reported_analog_setpoints(status)
+        if not exact_zero_readings(setpoints, FOUNDER_ANALOG_OUTPUT_IDS):
+            raise ValueError("Expected zero setpoints for both analog outputs")
+        report["analog_setpoints_v"] = setpoints
     if boot_session is not None:
         report["boot_session_id"] = boot_session
     if require_healthy:
@@ -211,6 +217,8 @@ def main():
     boot_session = parser.add_mutually_exclusive_group()
     boot_session.add_argument("--expect-boot-session", help="Expected running boot session ID from status")
     boot_session.add_argument("--previous-boot-session", help="Require a new boot ID relative to the preflight")
+    parser.add_argument("--require-zero-analog-setpoints", action="store_true",
+                        help="Verify both analog ports report zero volts in every status check")
     parser.add_argument("--require-healthy", action="store_true",
                         help="Require healthy operation and valid settings in status")
     parser.add_argument("--require-accepted", action="store_true",
@@ -279,7 +287,8 @@ def main():
                                   previous_boot_session=args.previous_boot_session,
                                   require_accepted=args.require_accepted, require_healthy=args.require_healthy,
                                   require_virtual_settings=read_virtual, expected_ota_error=args.expect_ota_error,
-                                  after_ota_failure_count=args.after_ota_failure_count)
+                                  after_ota_failure_count=args.after_ota_failure_count,
+                                  require_zero_analog_setpoints=args.require_zero_analog_setpoints)
             if embedded_version is not None and status["firmware_version"] != embedded_version:
                 raise ValueError("Running firmware version does not match the OTA image")
             return status

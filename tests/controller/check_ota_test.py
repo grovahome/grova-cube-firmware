@@ -329,6 +329,25 @@ class CheckOtaTest(unittest.TestCase):
             self.assertEqual(stdout, "")
             self.assertIn(error, stderr)
 
+    def test_optional_analog_check_requires_two_zero_setpoints_around_the_export(self):
+        outputs = [{**port, "voltage_setpoint": 0} if port["id"].startswith("0_10V") else port
+                   for port in STATUS["outputs"]]
+        status = {**STATUS, "outputs": outputs}
+        backup = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                  "firmware_version": STATUS["firmware_version"],
+                  "configuration": {"schema": 5, "revision": 0, "fan_ports": [], "equipment": []}}
+        options = ["--require-zero-analog-setpoints", "--equipment"]
+        code, stdout, stderr = self.run_check(status, *options, equipment=backup)
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(json.loads(stdout)["analog_setpoints_v"], {"0_10V_OUT_1": 0, "0_10V_OUT_2": 0})
+        for value in (None, True, 0.1):
+            changed = [{**port, "voltage_setpoint": value} if port["id"] == "0_10V_OUT_1" else port
+                       for port in outputs]
+            code, stdout, stderr = self.run_check(status, *options, equipment=backup, after_status={**status, "outputs": changed})
+            self.assertEqual(code, 2)
+            self.assertEqual(stdout, "")
+            self.assertIn("zero setpoints for both analog outputs", stderr)
+
     def test_rejects_stale_or_invalid_equipment_export(self):
         configuration = {"revision": 0, "schema": 5, "equipment": [], "fan_ports": []}
         backup = {"format": "grova-core-equipment", "version": 1,
