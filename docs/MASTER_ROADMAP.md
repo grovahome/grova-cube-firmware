@@ -31,7 +31,7 @@ Of the 28 P0 items, 3 have reached software-tested status and
 - **SEC-004 (P0)** The first-flash verifier checks the standalone bootloader segment layout and image checksum and rejects partitions in the reserved bootloader and partition-table area. The actual .221 package and 135 Python tests passed. [Validation](software-validation.md#founder-bootloader-segment-and-checksum-verification)
 
 - **SEC-004 (P0)** Offline verification requires the partition table checksum and erased padding after its end marker. The .221 first-flash package passed the check. [Validation](software-validation.md#founder-first-flash-partition-checksum-and-padding)
-- **TEST-005 (P0)** Founder .221 passed the Founder build, controller host suite and all ten browser suites locally. GitHub PlatformIO passed on .219 and the following MQTT report checkpoint. [Passing GitHub run](https://github.com/grovahome/grova-cube-firmware/actions/runs/47496526020)
+- **TEST-005 (P0)** Founder .221 passed the Founder build, controller host suite and all ten browser suites locally. GitHub PlatformIO also passed for .221. The refreshed offline package and 136 Python tests passed locally after the packaging changes. [Passing .221 GitHub run](https://github.com/grovahome/grova-cube-firmware/actions/runs/47496941240)
 
 - **API-002 (P1)** Founder .221 distinguishes profile validation, firmware incompatibility, stale equipment revision and unavailable previews. [Validation](software-validation.md#founder-http-request-error-codes)
 
