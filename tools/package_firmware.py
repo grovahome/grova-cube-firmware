@@ -22,6 +22,7 @@ OTA_DATA_BYTES = 0x2000
 PARTITION_TABLE_SECTOR_END = COMPONENT_OFFSETS["partitions.bin"] + 0x1000
 PARTITION_ENTRY = struct.Struct("<HBBII20x")
 PARTITION_CHECKSUM_MARKER = b"\xeb\xeb" + b"\xff" * 14
+MAX_MANIFEST_BYTES = 16 * 1024
 
 
 def sha(path):
@@ -147,8 +148,27 @@ def verify_erased_gaps(merged, components):
         raise ValueError("Unexpected data after firmware.bin in the merged image")
 
 
+def read_manifest(path):
+    def unique_fields(pairs):
+        fields = {}
+        for name, value in pairs:
+            if name in fields:
+                raise ValueError(f"Duplicate manifest field: {name}")
+            fields[name] = value
+        return fields
+
+    with path.open("rb") as source:
+        raw = source.read(MAX_MANIFEST_BYTES + 1)
+    if len(raw) > MAX_MANIFEST_BYTES:
+        raise ValueError("Manifest exceeds 16 KiB")
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+    except RecursionError as error:
+        raise ValueError("Manifest nesting exceeds the JSON parser limit") from error
+
+
 def verify_package(directory):
-    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    manifest = read_manifest(directory / "manifest.json")
     if not isinstance(manifest, dict):
         raise ValueError("Manifest must be a JSON object")
     for key, expected in TARGET.items():

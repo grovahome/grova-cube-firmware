@@ -1,5 +1,11 @@
 # Software validation
 
+## Founder first-flash manifest bounds
+
+The offline verifier reads at most 16 KiB of manifest JSON and rejects
+duplicate fields at any object level. The package tests cover the exact
+size limit, one byte over it and duplicate root and component fields.
+
 ## Founder bootloader segment and checksum verification
 
 The first-flash verifier applies the ESP image segment and checksum

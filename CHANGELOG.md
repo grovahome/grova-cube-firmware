@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Bound first-flash manifest reads and reject duplicate manifest fields.
+
 - Validate the bootloader image and reject partitions in reserved flash sectors during offline Founder first-flash verification.
 
 - Require a valid partition-table checksum and erased space after its end marker when verifying a Founder first-flash package.

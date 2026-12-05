@@ -108,7 +108,10 @@ class PackageFirmwareTest(unittest.TestCase):
         return {"file": name, "offset": offset, "sha256": hashlib.sha256(data).hexdigest()}
 
     def verify(self):
-        (self.package / "manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        return self.verify_manifest(json.dumps(self.manifest))
+
+    def verify_manifest(self, raw):
+        (self.package / "manifest.json").write_text(raw, encoding="utf-8")
         return subprocess.run(
             [sys.executable, str(ROOT / "tools/package_firmware.py"), "--verify", str(self.package)],
             cwd=self.package, capture_output=True, text=True,
@@ -140,6 +143,22 @@ class PackageFirmwareTest(unittest.TestCase):
         result = self.verify()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("environment", result.stderr)
+
+    def test_rejects_ambiguous_or_oversized_manifest(self):
+        valid = json.dumps(self.manifest)
+        at_limit = self.verify_manifest(valid.ljust(16 * 1024))
+        self.assertEqual(at_limit.returncode, 0, at_limit.stderr)
+        invalid = (
+            (valid.replace('{"environment":', '{"environment":"grova_core_v1","environment":', 1),
+             "Duplicate manifest field: environment"),
+            (valid.replace('"offset":', '"offset":"0x1000","offset":', 1), "Duplicate manifest field: offset"),
+            (valid.ljust(16 * 1024 + 1), "Manifest exceeds 16 KiB"),
+        )
+        for raw, error in invalid:
+            with self.subTest(error=error):
+                result = self.verify_manifest(raw)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
 
     def test_rejects_wrong_offset(self):
         self.manifest["components"][0]["offset"] = "0x1000"
