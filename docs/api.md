@@ -1226,7 +1226,8 @@ the HTTP server. The reported status and bytes include
 builder errors and the complete HTTP 503 fallback body.
 
 `snapshot_http_timing` uses the same fields for `events`, `signals`,
-`equipment_configuration` and `virtual_sensor_configuration`. The
+`equipment_configuration` and `virtual_sensor_configuration`. From
+Founder `.235` it also includes `dashboard_layout`. The
 setup-network rejection for the virtual-sensor download occurs before
 measurement. HTTP 503 replies count the complete fallback body.
 The soak recorder retains these per-route measurements and reports

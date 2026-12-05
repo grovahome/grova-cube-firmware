@@ -1332,6 +1332,19 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder shared dashboard layout download timing
+
+Founder `.235` reports build time, send time, size and response counters
+for the shared dashboard layout in `snapshot_http_timing.dashboard_layout`.
+The route retains the same 250 ms send budget and no-store behavior.
+The recorder can exercise it as an optional read-only workload. System and
+the diagnostic download include its incomplete sends in the snapshot total.
+
+The host tests cover setup rejection, a partial send followed by recovery
+and the storage-error fallback. The simulated recorder checks rotation
+and retains only the response status, size and read time. Live timing
+on a board running this build remains open.
+
 ## Shared dashboard layout in Founder OTA receipts
 
 The read-only OTA checker can collect the shared dashboard layout from

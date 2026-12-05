@@ -299,9 +299,8 @@ void begin() {
   server.on("/api/v1/dashboard/layout", HTTP_GET, []() {
     if (rejectSetupInterface()) return;
     server.sendHeader("Cache-Control", "no-store");
-    String output;
-    const auto code = founderApp::dashboardLayout(output);
-    server.sendBoundedJson(code, output, code == 503 ? founderDashboard::Unavailable : nullptr);
+    founderApp::recordSnapshotHttp(SnapshotRoute::DashboardLayout,
+      sendTimedJson(founderApp::dashboardLayout, founderDashboard::Unavailable, true));
   });
   server.on("/api/v1/virtual-sensors/configuration", HTTP_GET, []() {
     sendSnapshot(SnapshotRoute::VirtualSensorConfig, founderVirtualSensors::backup,

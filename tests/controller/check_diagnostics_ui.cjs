@@ -238,6 +238,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.history_http_timing={live:{response_count:5,send_failure_count:2},
    summary:{response_count:4,send_failure_count:1},daily:{response_count:1,send_failure_count:0}};
   d.preview_http_timing={automation_saved:{response_count:9,send_failure_count:0}};
+  d.snapshot_http_timing={dashboard_layout:{response_count:4,send_failure_count:2}};
+  await page.evaluate(()=>refresh());
+  assert.match(await system.getByText('Unvollständige HTTP-Sendungen seit Start (Verlauf / Vorschau / Export)',{exact:true})
+   .locator('..').textContent(),/3 \/ 0 \/ 2$/);
   d.snapshot_http_timing={events:{response_count:8,send_failure_count:2},signals:{response_count:4}};
   await page.evaluate(()=>refresh());
   const httpRoutesLabel=system.getByText('Unvollständige HTTP-Sendungen seit Start (Verlauf / Vorschau / Export)',{exact:true});

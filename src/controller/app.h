@@ -14,7 +14,7 @@ void recordLoopDuration(uint32_t durationUs, LoopStage slowestStage, uint32_t st
 void recordOledFrame(uint32_t renderUs, uint32_t flushUs, bool flushOk);
 enum class HistoryRoute { Live, Daily, Weekly, Monthly, Summary, Count };
 enum class PreviewRoute { AutomationSaved, AutomationDraft, ProfileBindings, ProfileImport, ClimateScore, Count };
-enum class SnapshotRoute { Events, Signals, EquipmentConfig, VirtualSensorConfig, Count };
+enum class SnapshotRoute { Events, Signals, EquipmentConfig, VirtualSensorConfig, DashboardLayout, Count };
 struct HttpResponseSample {
   unsigned status;
   uint32_t bytes, buildUs, sendUs;

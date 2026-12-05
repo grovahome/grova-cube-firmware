@@ -354,20 +354,20 @@ class RecordSoakTest(unittest.TestCase):
 
     def test_snapshot_workload_shares_cadence_and_records_only_size_and_status(self):
         paths = ["/api/v1/history", "/api/v1/events", "/api/v1/signals", "/api/v1/configuration",
-                 "/api/v1/virtual-sensors/configuration"]
+                 "/api/v1/virtual-sensors/configuration", "/api/v1/dashboard/layout"]
         options = ("--history-route", "live", "--snapshot-route", "events", "--snapshot-route", "signals",
                    "--snapshot-route", "equipment_configuration", "--snapshot-route",
-                   "virtual_sensor_configuration", "--snapshot-route", "events")
+                   "virtual_sensor_configuration", "--snapshot-route", "dashboard_layout", "--snapshot-route", "events")
         responses = []
-        for index, elapsed in enumerate((0, 5, 10, 15, 20, 22)):
+        for index, elapsed in enumerate((0, 5, 10, 15, 20, 25, 27)):
             responses.append(status_response({**PAUSED_STATUS, "uptime_s": 100 + elapsed,
                                               "minimum_free_heap": 500}))
-            if elapsed < 22:
+            if elapsed < 27:
                 responses.append(HTTPError("http://grova.test" + paths[index], 503, "Unavailable", {}, None)
                                  if index == 3 else mock_response(b'{"private":"fixture"}'))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "snapshot-workload.jsonl"
-            result, requests, rows = self.record_responses(path, responses, 22, 5, options)
+            result, requests, rows = self.record_responses(path, responses, 27, 5, options)
             report = record_soak.summarize(path)
             self.assertNotIn('"private"', path.read_text(encoding="utf-8"))
             args = ["record_soak.py", "--report", str(path), "--min-heap-low-water-bytes", "500"]
@@ -376,16 +376,17 @@ class RecordSoakTest(unittest.TestCase):
 
         self.assertEqual(result, 1)
         urls = [request.args[0].removeprefix("http://grova.test") for request in requests]
-        self.assertEqual(urls[::2], ["/api/v1/status"] * 6)
+        self.assertEqual(urls[::2], ["/api/v1/status"] * 7)
         self.assertEqual(urls[1::2], paths)
         snapshots = [row for row in rows if row["type"] == "snapshot_request"]
-        self.assertEqual([row["elapsed_s"] for row in snapshots], [5, 10, 15, 20])
-        self.assertEqual([row["status"] for row in snapshots], [200, 200, 503, 200])
-        self.assertEqual([row.get("bytes") for row in snapshots], [21, 21, None, 21])
+        self.assertEqual([row["elapsed_s"] for row in snapshots], [5, 10, 15, 20, 25])
+        self.assertEqual([row["status"] for row in snapshots], [200, 200, 503, 200, 200])
+        self.assertEqual([row.get("bytes") for row in snapshots], [21, 21, None, 21, 21])
         self.assertEqual(report["snapshot_workload"], {
-            "routes": list(record_soak.SNAPSHOT_ROUTES), "requests": 4, "errors": 1,
+            "routes": list(record_soak.SNAPSHOT_ROUTES), "requests": 5, "errors": 1,
             "read_peaks_ms": dict.fromkeys(record_soak.SNAPSHOT_ROUTES, 0),
-            "response_peaks_bytes": {"events": 21, "signals": 21, "virtual_sensor_configuration": 21},
+            "response_peaks_bytes": {"events": 21, "signals": 21, "virtual_sensor_configuration": 21,
+                                     "dashboard_layout": 21},
             "routes_without_success": ["equipment_configuration"],
         })
         self.assertEqual(report["history_workload"]["requests"], 1)

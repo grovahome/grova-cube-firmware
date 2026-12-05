@@ -1160,7 +1160,8 @@ static void checkSnapshotHttpTiming(WebServer& server) {
   for (const char* path : {"/api/v1/status", "/api/status", "/api/v1/history", "/api/v1/history/daily",
                            "/api/v1/history/weekly", "/api/v1/history/monthly", "/api/v1/history/summary",
                            "/api/v1/configuration", "/api/v1/virtual-sensors/configuration",
-                           "/api/v1/events", "/api/v1/signals", "/api/v1/automation/preview"}) {
+                           "/api/v1/events", "/api/v1/signals", "/api/v1/automation/preview",
+                           "/api/v1/dashboard/layout"}) {
     server.request(path, HTTP_GET);
     assert(server.code == 403 && server.responseHeaders.at("Cache-Control") == "no-store");
     JsonDocument error;
@@ -1948,6 +1949,7 @@ int main(int argc, char** argv) {
     } cases[] = {
       {"/api/v1/history", "history_http_timing", "live", HTTP_GET},
       {"/api/v1/events", "snapshot_http_timing", "events", HTTP_GET},
+      {"/api/v1/dashboard/layout", "snapshot_http_timing", "dashboard_layout", HTTP_GET},
       {"/api/v1/profiles/bindings/preview", "preview_http_timing", "profile_bindings", HTTP_POST},
     };
     for (const auto& item : cases) {
@@ -2181,8 +2183,11 @@ int main(int argc, char** argv) {
     assert(isolated == afterReboot && founderEquipment::localRevision() == priorRevision);
     testNvs::data["founder-app/dashboard"] = {'{'};
     server.request("/api/v1/dashboard/layout", HTTP_GET);
-    assert(server.code == 503);
-    assert(statusJson()["healthy"] == true);
+    assert(server.code == 503 && server.usedSendP);
+    const auto status = statusJson();
+    assert(status["healthy"] == true);
+    const auto timing = status["snapshot_http_timing"]["dashboard_layout"];
+    assert(timing["last_status"] == 503 && timing["unavailable_count"] == 1 && timing["send_failure_count"] == 0);
     return 0;
   }
   if (!strcmp(mode, "--event-pages")) {

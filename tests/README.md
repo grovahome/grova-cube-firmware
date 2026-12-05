@@ -88,6 +88,9 @@ zero new incomplete status sends. It complements
 On Founder `.229` or later, use
 `--require-no-route-send-failures history/weekly` or the equivalent
 snapshot route to require an observed response and zero new send failures.
+From Founder `.235`, include shared layouts in a workload with
+`--snapshot-route dashboard_layout` and qualify the corresponding
+`snapshot/dashboard_layout` counters.
 From Founder `.230`, use the same check for `preview/ROUTE`. Preview
 routes are `automation_saved`, `automation_draft`, `profile_bindings`,
 `profile_import` and `climate_score`. Exercise the selected preview

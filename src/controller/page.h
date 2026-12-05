@@ -2656,7 +2656,7 @@ const isUint32=value=>Number.isInteger(value)&&value>=0&&value<=0xffffffff;
 const httpDiagnosticRoutes={
  history:['live','daily','weekly','monthly','summary'],
  preview:['automation_saved','automation_draft','profile_bindings','profile_import','climate_score'],
- snapshot:['events','signals','equipment_configuration','virtual_sensor_configuration']
+ snapshot:['events','signals','equipment_configuration','virtual_sensor_configuration','dashboard_layout']
 };
 function httpRouteSendDiagnostics(status){
  const totals={};

@@ -34,6 +34,7 @@ SNAPSHOT_PATHS = {
     "signals": "/api/v1/signals",
     "equipment_configuration": "/api/v1/configuration",
     "virtual_sensor_configuration": "/api/v1/virtual-sensors/configuration",
+    "dashboard_layout": "/api/v1/dashboard/layout",
 }
 SNAPSHOT_ROUTES = tuple(SNAPSHOT_PATHS)
 HTTP_WORKLOAD_ROUTES = ("status", *(f"history/{route}" for route in HISTORY_ROUTES),
