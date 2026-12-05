@@ -97,7 +97,7 @@ The receipt records whether signature verification was performed.
 
 | Path | Development use and checks |
 | --- | --- |
-| Founder first-flash package | Assemble from a trusted checkout or obtain the package from a trusted source. The offline verifier checks target metadata, image headers, artifact SHA-256 values and agreement between the merged image and the standalone components. The manifest travels with the binaries and is unsigned, so the source of the package supplies publisher trust. Use the merged image only for first flash on a blank Founder S3. |
+| Founder first-flash package | Assemble from a trusted checkout or obtain the package from a trusted source. The offline verifier checks target metadata, image headers, artifact SHA-256 values and agreement between the merged image and the standalone components. Local development packaging generates an unsigned manifest. Distributed packages can supply a detached signature which the verifier checks against the trusted publisher key. Use the merged image only for first flash on a blank Founder S3. |
 | USB development and recovery | Identify the physical board and use the matching PlatformIO environment. The USB path allows locally built images. Automatic USB boot entry and manual BOOT/RESET are separate recovery paths. The [bench record](board-bringup.md#1-power-and-boot) tracks manual recovery qualification. |
 | ArduinoOTA on the development LAN | Use a trusted development network. GROVA configures no OTA password. The framework checks the transfer against the sender's MD5, which provides a transfer integrity check. The application inhibits outputs when OTA starts. Verify the intended board and paused configuration before sending an application image. After reboot, check identity, the expected build and the same equipment revision. |
 
@@ -106,6 +106,12 @@ in station-only mode. Opening the local setup access point or losing the
 station connection stops the listener and its mDNS advertisement. OTA
 becomes available after the access point closes and the radio confirms
 station-only mode again.
+
+For signed first-flash packages, use
+`python tools/package_firmware.py --verify PACKAGE --signature MANIFEST.sig --publisher-key TRUSTED.pub`.
+The signature covers the exact `manifest.json` bytes under the
+`founder-first-flash@grovahome` namespace. The verifier checks it before
+reading the image files.
 
 Production release acceptance needs an independently provisioned publisher key,
 signed metadata binding the image digest to board profile and release

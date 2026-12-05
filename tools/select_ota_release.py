@@ -5,18 +5,12 @@ from datetime import datetime
 import json
 from pathlib import Path
 import re
-import shutil
-import subprocess
-from tempfile import TemporaryDirectory
 
 from firmware_image import verify_ota_image
+from manifest_signature import OTA_SIGNATURE_NAMESPACE, verify_manifest_signature
 from package_firmware import TARGET, parse_manifest, read_manifest_bytes
 
 CHANNELS = ("stable", "beta")
-SIGNATURE_NAMESPACE = "founder-ota@grovahome"
-PUBLISHER_PRINCIPAL = "grova-founder-release"
-MAX_PUBLIC_KEY_BYTES = 1024
-MAX_SIGNATURE_BYTES = 4096
 
 
 def release_version(version):
@@ -30,46 +24,10 @@ def release_version(version):
     raise ValueError("Invalid Founder release version")
 
 
-def verify_catalog_signature(payload, signature, publisher_key):
-    with publisher_key.open("rb") as source:
-        key = source.read(MAX_PUBLIC_KEY_BYTES + 1)
-    lines = key.strip().splitlines()
-    fields = lines[0].split(maxsplit=2) if len(lines) == 1 else []
-    if (len(key) > MAX_PUBLIC_KEY_BYTES or len(fields) < 2 or fields[0] != b"ssh-ed25519" or
-            not re.fullmatch(rb"[A-Za-z0-9+/]{68}", fields[1])):
-        raise ValueError("Expected a single OpenSSH Ed25519 publisher public key")
-    with signature.open("rb") as source:
-        signed = source.read(MAX_SIGNATURE_BYTES + 1)
-    if not signed or len(signed) > MAX_SIGNATURE_BYTES:
-        raise ValueError("Invalid release catalog signature size")
-    executable = shutil.which("ssh-keygen")
-    if (not executable or not Path(executable).is_absolute() or
-            Path(executable).parent.resolve() == Path.cwd().resolve()):
-        raise RuntimeError("Install OpenSSH ssh-keygen on the system PATH to verify a catalog signature")
-    with TemporaryDirectory(prefix="grova-ota-signature-") as temporary:
-        allowed_signers = Path(temporary) / "allowed_signers"
-        signature_file = Path(temporary) / "catalog.sig"
-        allowed_signers.write_bytes(b" ".join([PUBLISHER_PRINCIPAL.encode("ascii"), *fields[:2]]) + b"\n")
-        signature_file.write_bytes(signed)
-        try:
-            result = subprocess.run(
-                [executable, "-Y", "verify", "-f", str(allowed_signers), "-I", PUBLISHER_PRINCIPAL,
-                 "-n", SIGNATURE_NAMESPACE, "-s", str(signature_file)],
-                input=payload, capture_output=True, cwd=temporary, timeout=10,
-            )
-        except subprocess.TimeoutExpired as error:
-            raise RuntimeError("Catalog signature verification timed out") from error
-    if result.returncode != 0:
-        raise ValueError("Release catalog signature does not match the trusted publisher key")
-
-
 def verify_release_manifest(path, channel="stable", installed=None, allow_switch=False, *,
                             require_embedded_version=False, signature=None, publisher_key=None):
-    if (signature is None) != (publisher_key is None):
-        raise ValueError("Supply both the release signature and the trusted publisher key")
     raw = read_manifest_bytes(path)
-    if signature is not None:
-        verify_catalog_signature(raw, signature, publisher_key)
+    verified = verify_manifest_signature(raw, signature, publisher_key, OTA_SIGNATURE_NAMESPACE)
     manifest = parse_manifest(raw)
     if (not isinstance(manifest, dict) or set(manifest) != {"format", "version", "target", "channels"} or
             manifest["format"] != "grova-founder-ota-catalog" or type(manifest["version"]) is not int or
@@ -118,7 +76,7 @@ def verify_release_manifest(path, channel="stable", installed=None, allow_switch
     if embedded_version is not None and embedded_version != entry["version"]:
         raise ValueError("Firmware version in the release image does not match the manifest")
     return {"channel": channel, "version": entry["version"], "file": entry["file"],
-            "transition": transition, "catalog_signature_verified": signature is not None, **image}
+            "transition": transition, "catalog_signature_verified": verified, **image}
 
 
 def main():

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Verify signed Founder first-flash manifests under a separate signature namespace.
+
 - Verify detached signatures for Founder OTA catalogs against a separately trusted Ed25519 publisher key.
 
 - Return stable error identifiers when a shared dashboard layout save or reset is rejected.

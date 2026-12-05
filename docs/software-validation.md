@@ -1332,6 +1332,15 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Offline Founder first-flash manifest signature verification
+
+The first-flash verifier accepts a detached Ed25519 signature and an
+independently trusted publisher key. A first-flash signature uses its own
+namespace. It covers the manifest that binds every standalone component
+and the merged image to the Founder target. The package suite accepts a
+valid package signature and rejects both an OTA-namespace signature and
+a change to the signed manifest bytes.
+
 ## Offline Founder OTA catalog signature verification
 
 The release selector verifies a detached OpenSSH Ed25519 signature

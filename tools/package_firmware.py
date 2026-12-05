@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from tempfile import TemporaryDirectory
 
 from firmware_image import verify_image_header, verify_image_segments, verify_ota_image_data
+from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, verify_manifest_signature
 
 ROOT=Path(__file__).resolve().parents[1]
 ENV='grova_founder_s3'
@@ -171,12 +172,10 @@ def parse_manifest(raw):
         raise ValueError("Manifest nesting exceeds the JSON parser limit") from error
 
 
-def read_manifest(path):
-    return parse_manifest(read_manifest_bytes(path))
-
-
-def verify_package(directory):
-    manifest = read_manifest(directory / "manifest.json")
+def verify_package(directory, *, signature=None, publisher_key=None):
+    raw = read_manifest_bytes(directory / "manifest.json")
+    signature_verified = verify_manifest_signature(raw, signature, publisher_key, FIRST_FLASH_SIGNATURE_NAMESPACE)
+    manifest = parse_manifest(raw)
     if not isinstance(manifest, dict):
         raise ValueError("Manifest must be a JSON object")
     for key, expected in TARGET.items():
@@ -212,6 +211,7 @@ def verify_package(directory):
     verify_merged_bootloader(verified_components["bootloader.bin"], merged)
     verify_partition_layout(table, offset, len(application), boot_app_offset)
     verify_erased_gaps(merged, verified_components)
+    return signature_verified
 
 
 PACKAGE_README = """GROVA Founder S3 - first flash only
@@ -292,19 +292,25 @@ def main():
     parser.add_argument("--platformio-home", type=Path, default=Path.home() / ".platformio")
     parser.add_argument("--output-dir", type=Path, help="Destination for the package (default: dist/core-s3)")
     parser.add_argument("--verify", type=Path, metavar="DIRECTORY", help="Verify an existing first-flash package")
+    parser.add_argument("--signature", type=Path, help="Detached OpenSSH signature for the package manifest")
+    parser.add_argument("--publisher-key", type=Path, help="Trusted OpenSSH Ed25519 publisher public key")
     args = parser.parse_args()
     if args.verify and (args.skip_build or args.output_dir):
         parser.error("--verify cannot be combined with --skip-build or --output-dir")
+    if not args.verify and (args.signature is not None or args.publisher_key is not None):
+        parser.error("Package signature options require --verify")
     try:
         if args.verify:
-            verify_package(args.verify)
+            signed = verify_package(args.verify, signature=args.signature, publisher_key=args.publisher_key)
             print(f"Verified Founder S3 package: {args.verify}")
+            if signed:
+                print("Verified package manifest signature against the trusted publisher key")
             return
         if not args.skip_build:
             subprocess.run([sys.executable, "-m", "platformio", "run", "-e", ENV], cwd=ROOT, check=True)
         destination = (args.output_dir or ROOT / "dist/core-s3").resolve()
         digest = create_package(destination, args.platformio_home.resolve() / "packages")
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     factory = destination / FACTORY_NAME
     print(f"Packaged {factory} ({factory.stat().st_size} bytes)")

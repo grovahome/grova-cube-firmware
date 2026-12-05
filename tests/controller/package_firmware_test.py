@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import package_firmware
 from firmware_image import verify_ota_image_data
-from select_ota_release import SIGNATURE_NAMESPACE, verify_release_manifest
+from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, OTA_SIGNATURE_NAMESPACE
+from select_ota_release import verify_release_manifest
 
 PARTS = {
     "bootloader.bin": "0x0",
@@ -113,10 +114,10 @@ class PackageFirmwareTest(unittest.TestCase):
     def verify(self):
         return self.verify_manifest(json.dumps(self.manifest))
 
-    def verify_manifest(self, raw):
+    def verify_manifest(self, raw, *options):
         (self.package / "manifest.json").write_text(raw, encoding="utf-8")
         return subprocess.run(
-            [sys.executable, str(ROOT / "tools/package_firmware.py"), "--verify", str(self.package)],
+            [sys.executable, str(ROOT / "tools/package_firmware.py"), "--verify", str(self.package), *options],
             cwd=self.package, capture_output=True, text=True,
         )
 
@@ -125,6 +126,31 @@ class PackageFirmwareTest(unittest.TestCase):
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Verified", result.stdout)
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "OpenSSH is needed for the optional manifest signature")
+    def test_first_flash_verification_requires_its_own_signature_namespace(self):
+        key = self.package / "publisher"
+        signature = self.package / "manifest.sig"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+                       check=True, capture_output=True, timeout=10)
+        raw = json.dumps(self.manifest)
+        options = ("--signature", str(signature), "--publisher-key", str(key.with_suffix(".pub")))
+        for namespace in (OTA_SIGNATURE_NAMESPACE, FIRST_FLASH_SIGNATURE_NAMESPACE):
+            with self.subTest(namespace=namespace):
+                signature.write_bytes(subprocess.run(
+                    ["ssh-keygen", "-Y", "sign", "-f", str(key), "-n", namespace],
+                    input=raw.encode("utf-8"), check=True, capture_output=True, timeout=10,
+                ).stdout)
+                result = self.verify_manifest(raw, *options)
+                if namespace == FIRST_FLASH_SIGNATURE_NAMESPACE:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("Verified package manifest signature", result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("does not match the trusted publisher", result.stderr)
+        result = self.verify_manifest(raw + " ", *options)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match the trusted publisher", result.stderr)
 
     def test_rejected_staging_preserves_the_existing_package(self):
         marker = b"existing package"
@@ -572,7 +598,7 @@ class OtaReleaseManifestTest(unittest.TestCase):
         payload = self.manifest_path.read_bytes()
         signature = directory / "release.sig"
         signature.write_bytes(subprocess.run(
-            ["ssh-keygen", "-Y", "sign", "-f", str(publisher), "-n", SIGNATURE_NAMESPACE],
+            ["ssh-keygen", "-Y", "sign", "-f", str(publisher), "-n", OTA_SIGNATURE_NAMESPACE],
             input=payload, check=True, capture_output=True, timeout=10,
         ).stdout)
         options = {"signature": signature, "publisher_key": publisher.with_suffix(".pub")}
