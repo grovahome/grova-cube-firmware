@@ -34,6 +34,7 @@ static uint32_t apAttemptAt = 0;
 static constexpr unsigned SetupKeyLength = 8;
 static constexpr uint32_t DirectRecordVersion = 2;
 static const char* lastOtaError = nullptr;
+static uint32_t otaFailureCount = 0;
 #else
 static constexpr unsigned SetupKeyLength = 12;
 #endif
@@ -128,6 +129,7 @@ void wifiOTA_begin() {
   grovaMacSuffix(ESP.getEfuseMac(), suffix);
   snprintf(setupName, sizeof(setupName), "GROVA-%s", suffix);
   lastOtaError = nullptr;
+  otaFailureCount = 0;
 #else
   snprintf(setupName, sizeof(setupName), "GROVA-%06lX", static_cast<unsigned long>(ESP.getEfuseMac() & 0xffffff));
 #endif
@@ -226,6 +228,7 @@ void wifiOTA_loop() {
           case OTA_END_ERROR: lastOtaError = "END"; break;
           default: lastOtaError = "UNKNOWN"; break;
         }
+        if (otaFailureCount < UINT32_MAX) ++otaFailureCount;
       });
 #else
       ArduinoOTA.setHostname(OTA_HOSTNAME);
@@ -254,6 +257,7 @@ void wifiOTA_loop() {
 
 #if defined(GROVA_FOUNDER_APP)
 const char* wifiOTA_lastError() { return lastOtaError; }
+uint32_t wifiOTA_otaFailureCount() { return otaFailureCount; }
 
 bool wifiOTA_useDirect() {
   if (!needsSetup || trial || !apOpen || !storageReady || WiFi.scanComplete() == WIFI_SCAN_RUNNING) return false;

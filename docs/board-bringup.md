@@ -691,6 +691,12 @@ Once the local recovery path and disconnected loads have been verified:
    seven zero reported duties and an unchanged equipment digest. Record
    any electrical observations separately. A transfer that completed
    before the interruption is inconclusive.
+
+From Founder `.244`, keep `ota_failure_count` from the preflight
+receipt. In the follow-up check use `--expect-boot-session` with the
+same boot ID, `--after-ota-failure-count` with the preflight count and
+`--expect-ota-error` with the expected phase. The count detects a
+new error even if the phase was already reported before the run.
 4. After a normal recovery boot, repeat the read-only slot, image and
    configuration checks. If local recovery is required, use the verified
    application through the qualified USB path and preserve NVS. A

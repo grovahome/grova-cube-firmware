@@ -56,7 +56,7 @@ int main() {
   assert(ArduinoOTA.hostname == second);
   assert(restMode_setEnabled(false, false));
   assert(ArduinoOTA.start && ArduinoOTA.error && !otaOutputsInhibited && !otaFansStopped);
-  assert(wifiOTA_lastError() == nullptr);
+  assert(wifiOTA_lastError() == nullptr && wifiOTA_otaFailureCount() == 0);
   ArduinoOTA.error(OTA_AUTH_ERROR);
   assert(!strcmp(wifiOTA_lastError(), "AUTH"));
   ArduinoOTA.error(OTA_BEGIN_ERROR);
@@ -71,7 +71,9 @@ int main() {
   ArduinoOTA.error(OTA_RECEIVE_ERROR);
   assert(!strcmp(wifiOTA_lastError(), "RECEIVE"));
   ArduinoOTA.error(OTA_END_ERROR);
-  assert(!strcmp(wifiOTA_lastError(), "END"));
+  assert(!strcmp(wifiOTA_lastError(), "END") && wifiOTA_otaFailureCount() == 5);
+  ArduinoOTA.error(OTA_END_ERROR);
+  assert(!strcmp(wifiOTA_lastError(), "END") && wifiOTA_otaFailureCount() == 6);
   wifiOTA_loop();
   assert(otaOutputsInhibited && otaFansStopped && restMode_isEnabled());
   assert(testNvs::data == saved && wifiOTA_otaReady());
@@ -94,6 +96,6 @@ int main() {
   wifiOTA_loop();
   assert(wifiOTA_otaReady() && ArduinoOTA.begins == 3);
   wifiOTA_begin();
-  assert(wifiOTA_lastError() == nullptr);
+  assert(wifiOTA_lastError() == nullptr && wifiOTA_otaFailureCount() == 0);
   std::cout << "Founder WLAN and OTA names stay unique for equal MAC manufacturer bytes\n";
 }

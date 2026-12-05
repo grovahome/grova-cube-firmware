@@ -935,6 +935,9 @@ Values are `AUTH`, `BEGIN`, `CONNECT`, `RECEIVE`, `END` and `UNKNOWN`.
 The field is absent before the first error. If OTA had already started,
 Pause and the output inhibit remain in effect after an error. The error
 record leaves transport readiness and boot acceptance fields independent.
+From Founder `.244`, `ota_failure_count` is the number of ArduinoOTA
+error callbacks since boot, including repeated errors in the same phase.
+The unsigned counter saturates at its maximum.
 
 The `uptime_s` field uses the monotonic 64-bit timer and continues past the
 32-bit millisecond rollover. It resets after reboot.

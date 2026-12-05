@@ -137,6 +137,31 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual((result, output), (2, ""))
         self.assertIn("changed while reading the exports", error)
 
+    def test_checks_new_ota_failure_within_the_preflight_boot(self):
+        boot = "0123456789abcdef"
+        failed = {**STATUS, "boot_session_id": boot, "ota_last_error": "RECEIVE", "ota_failure_count": 3}
+        options = ("--expect-boot-session", boot, "--expect-ota-error", "RECEIVE",
+                   "--after-ota-failure-count", "2")
+        result, output, error = self.run_check(failed, *options)
+        self.assertEqual((result, error), (0, ""))
+        receipt = json.loads(output)
+        self.assertEqual(receipt["ota_failure_count"], 3)
+        self.assertEqual(receipt["ota_last_error"], "RECEIVE")
+        for changed, expected in (
+            ({"ota_failure_count": 2}, "failure count did not increase"),
+            ({"ota_failure_count": None}, "failure count did not increase"),
+            ({"ota_failure_count": True}, "failure count did not increase"),
+            ({"ota_last_error": "END"}, "error does not match"),
+            ({"boot_session_id": "abcdef0123456789"}, "Boot session ID does not match"),
+        ):
+            with self.subTest(changed=changed):
+                result, output, error = self.run_check({**failed, **changed}, *options)
+                self.assertEqual((result, output), (2, ""))
+                self.assertIn(expected, error)
+        result, _, error = self.run_check(failed, "--after-ota-failure-count", "2", expect_request=False)
+        self.assertEqual(result, 2)
+        self.assertIn("requires --expect-boot-session", error)
+
     def test_dashboard_layout_accepts_unset_and_rejects_invalid_records(self):
         unset = {"version": 1, "revision": 0, "layout": None}
         result, output, error = self.run_check(STATUS, "--dashboard-layout", dashboard=unset)

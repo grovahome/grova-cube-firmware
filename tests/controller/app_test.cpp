@@ -93,9 +93,11 @@ bool wifiOTA_setupActive() {
 static bool otaAvailable = true;
 bool wifiOTA_otaReady() { return otaAvailable; }
 static const char* otaLastError = nullptr;
+static uint32_t otaFailures = 0;
 const char* wifiOTA_lastError() {
   return otaLastError;
 }
+uint32_t wifiOTA_otaFailureCount() { return otaFailures; }
 static bool stationConnected = true;
 static bool directWifi = false;
 bool wifiOTA_isConnected() {
@@ -5757,10 +5759,13 @@ int main(int argc, char** argv) {
       assert(!f["enabled"].as<bool>());
     }
     if (!strcmp(argv[1], "--blank")) {
-      assert(j["ota_last_error"].isUnbound());
+      assert(j["ota_last_error"].isUnbound() && j["ota_failure_count"] == 0);
       otaLastError = "RECEIVE";
-      assert(statusJson()["ota_last_error"] == "RECEIVE");
+      otaFailures = 2;
+      const auto failedOta = statusJson();
+      assert(failedOta["ota_last_error"] == "RECEIVE" && failedOta["ota_failure_count"] == 2);
       otaLastError = nullptr;
+      otaFailures = 0;
       assert(j["firmware_elf_sha256"] == fakeElfSha256);
       appDescription = nullptr;
       assert(statusJson()["firmware_elf_sha256"].isUnbound());

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Count ArduinoOTA failures and let the bench checker verify a new failure in the same boot.
+
 - Show the Founder OTA hostname in local status and System when station-only OTA is ready.
 
 - Group Founder event records by area and filter the dashboard by category and warning severity.

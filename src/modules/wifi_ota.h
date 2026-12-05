@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdint.h>
+
 void wifiOTA_begin();
 void wifiOTA_loop();
 
@@ -14,6 +16,7 @@ int wifiOTA_signalStrengthDbm();
 bool wifiOTA_otaReady();
 // Founder only. Last ArduinoOTA error this boot, or nullptr before an error.
 const char* wifiOTA_lastError();
+uint32_t wifiOTA_otaFailureCount();
 const char* wifiOTA_getIP();
 bool wifiOTA_setupActive();
 unsigned wifiOTA_setupCloseDelayMs();

@@ -1332,6 +1332,18 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder OTA failure receipts
+
+Founder `.244` counts ArduinoOTA error callbacks per boot. The read-only
+OTA checker records the count and phase and can require an increase from a
+previous receipt while pinning the same boot session. The existing status,
+Pause, configuration and output checks apply to that receipt.
+
+The host tests exercise repeated errors in one phase and a reset at boot.
+The OTA checker fixtures cover increased, unchanged and missing counts,
+an unexpected phase and a boot mismatch. The supervised physical transfer
+interruption remains open.
+
 ## Founder OTA hostname in local status
 
 Founder `.243` exposes the configured OTA mDNS label in local status

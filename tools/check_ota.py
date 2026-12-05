@@ -19,6 +19,7 @@ DASHBOARD_LAYOUT_PATH = "/api/v1/dashboard/layout"
 BACKUP_MAX_BYTES = 16 * 1024
 DASHBOARD_LAYOUT_MAX_BYTES = 8 * 1024
 FOUNDER_PROFILE = "grova_founder_s3"
+OTA_ERRORS = ("AUTH", "BEGIN", "CONNECT", "RECEIVE", "END", "UNKNOWN")
 
 
 def request_json(origin, path, max_bytes=STATUS_MAX_BODY):
@@ -108,7 +109,8 @@ def dashboard_layout_digest(record):
 
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
                  expected_boot_session=None, previous_boot_session=None, require_accepted=False,
-                 require_healthy=False, require_virtual_settings=False):
+                 require_healthy=False, require_virtual_settings=False, expected_ota_error=None,
+                 after_ota_failure_count=None):
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if status.get("cube_id") != board_id:
@@ -161,6 +163,17 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         report["boot_session_id"] = boot_session
     if require_healthy:
         report.update(healthy=True, settings_ok=True)
+    error = status.get("ota_last_error")
+    if expected_ota_error is not None and error != expected_ota_error:
+        raise ValueError("Last OTA error does not match the expected phase")
+    if error in OTA_ERRORS:
+        report["ota_last_error"] = error
+    failures = status.get("ota_failure_count")
+    valid_failures = type(failures) is int and 0 <= failures < 2**32
+    if after_ota_failure_count is not None and (not valid_failures or failures <= after_ota_failure_count):
+        raise ValueError("OTA failure count did not increase")
+    if valid_failures:
+        report["ota_failure_count"] = failures
     if require_virtual_settings:
         virtual = status.get("virtual_sensors")
         virtual_revision = virtual.get("revision") if isinstance(virtual, dict) else None
@@ -202,6 +215,9 @@ def main():
                         help="Require healthy operation and valid settings in status")
     parser.add_argument("--require-accepted", action="store_true",
                         help="Require application acceptance and valid SDK boot state")
+    parser.add_argument("--expect-ota-error", choices=OTA_ERRORS, help="Require the reported last OTA error phase")
+    parser.add_argument("--after-ota-failure-count", type=int, metavar="COUNT",
+                        help="Require more OTA failures than in the preflight of the same boot")
     equipment = parser.add_mutually_exclusive_group()
     equipment.add_argument("--equipment", action="store_true", help="Read and hash the equipment export")
     equipment.add_argument("--expect-equipment-sha256", help="Compare the equipment export to a prior check")
@@ -216,6 +232,9 @@ def main():
         parser.error("--board-id must be nonempty")
     if not 0 <= args.revision < 2**32:
         parser.error("--revision must be an unsigned 32-bit integer")
+    if args.after_ota_failure_count is not None and (
+            not args.expect_boot_session or not 0 <= args.after_ota_failure_count < 2**32 - 1):
+        parser.error("--after-ota-failure-count requires --expect-boot-session and a count below saturation")
     for option, session_id in (("--expect-boot-session", args.expect_boot_session),
                                ("--previous-boot-session", args.previous_boot_session)):
         if session_id is not None and not BOOT_SESSION_HEX.fullmatch(session_id):
@@ -252,7 +271,8 @@ def main():
                                   expected_slot=args.expect_slot, expected_boot_session=args.expect_boot_session,
                                   previous_boot_session=args.previous_boot_session,
                                   require_accepted=args.require_accepted, require_healthy=args.require_healthy,
-                                  require_virtual_settings=read_virtual)
+                                  require_virtual_settings=read_virtual, expected_ota_error=args.expect_ota_error,
+                                  after_ota_failure_count=args.after_ota_failure_count)
             if embedded_version is not None and status["firmware_version"] != embedded_version:
                 raise ValueError("Running firmware version does not match the OTA image")
             return status

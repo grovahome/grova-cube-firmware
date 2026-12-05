@@ -603,6 +603,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   if (wifiSignal < 0) j["wifi_rssi_dbm"] = wifiSignal;
   const bool otaReady = wifiOTA_otaReady();
   j["ota_ready"] = otaReady;
+  j["ota_failure_count"] = wifiOTA_otaFailureCount();
   if (const char* error = wifiOTA_lastError()) j["ota_last_error"] = error;
   if (view == StatusView::Local) {
     j["ip"] = directWifi ? wifiOTA_setupIP() : wifiOTA_getIP();
