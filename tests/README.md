@@ -70,6 +70,9 @@ Repeat the option for different route and metric pairs. Each check needs
 counter evidence in every status sample and an observed counter increase.
 History and snapshot checks also require a successful recorded read of
 the selected route. These limits include peaks reached before recording.
+Use `read_ms` with the same option to cap client-observed request time
+during recording. That metric requires a valid timing for every read
+of the selected route and does not depend on firmware HTTP counters.
 Use `--require-no-status-send-failures` to qualify a recording from
 Founder `.215` or later with complete status transport counters and
 zero new incomplete status sends. It complements

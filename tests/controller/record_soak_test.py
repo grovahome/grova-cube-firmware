@@ -699,6 +699,36 @@ class RecordSoakTest(unittest.TestCase):
                         record_soak.main()
                     self.assertEqual(failure.exception.code, 2)
 
+    def test_report_caps_client_read_peaks_without_firmware_timings(self):
+        start = {"type": "start", "firmware": "test-build", "duration_s": 10, "interval_s": 5,
+                 "history_routes": ["live"], "snapshot_routes": ["events"]}
+        status = {"type": "sample", "healthy": True, "read_ms": 20}
+        history = {"type": "history_request", "route": "live", "status": 200, "bytes": 30, "read_ms": 50}
+        snapshot = {"type": "snapshot_request", "route": "events", "status": 200, "bytes": 45, "read_ms": 75}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client-peaks.jsonl"
+            options = ["record_soak.py", "--report", str(path),
+                       "--max-http-peak", "status", "read_ms", "20",
+                       "--max-http-peak", "history/live", "read_ms", "50",
+                       "--max-http-peak", "snapshot/events", "read_ms", "75"]
+            for measured, rejected in (
+                (status, None), ({**status, "read_ms": 21}, "status"),
+                ({**history, "read_ms": None}, "history/live"),
+                ({**snapshot, "read_ms": True}, "snapshot/events"),
+            ):
+                with self.subTest(rejected=rejected):
+                    rows = [start, status, history, snapshot, measured, {"type": "finished", "elapsed_s": 10}]
+                    path.write_text("".join(json.dumps({"elapsed_s": elapsed, **row}) + "\n"
+                                            for elapsed, row in enumerate(rows)), encoding="utf-8")
+                    with patch.object(sys, "argv", options), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(rejected is not None))
+                    checks = json.loads(stdout.getvalue())["http_peak_checks"]
+                    failures = [key for key, metrics in checks.items() if not metrics["read_ms"]["passed"]]
+                    self.assertEqual(failures, [rejected] if rejected else [])
+                    if rejected and type(measured["read_ms"]) is not int:
+                        self.assertEqual(checks[rejected]["read_ms"]["timed_reads"], 1)
+                        self.assertEqual(checks[rejected]["read_ms"]["reads"], 2)
+
     def test_report_requires_zero_new_status_send_failures_with_complete_counters(self):
         field = record_soak.STATUS_SEND_FAILURE_FIELD
         with tempfile.TemporaryDirectory() as directory:

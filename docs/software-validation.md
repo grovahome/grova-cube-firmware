@@ -1,5 +1,14 @@
 # Software validation
 
+## Client HTTP read limits in bench reports
+
+The offline report caps client-observed read time for status and each
+history or snapshot route. It requires a valid client timing in every
+record of the selected route. Fixtures cover the exact limit,
+over-limit reads, absent and malformed timings and older logs that
+lack firmware response counters. The retained Board 2 log qualified
+4,032 ms for status, 2,454 ms for weekly history and 656 ms for events.
+
 ## Founder first-flash manifest bounds
 
 The offline verifier reads at most 16 KiB of manifest JSON and rejects

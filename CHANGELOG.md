@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Let offline bench reports enforce client HTTP read-time limits by route.
+
 - Bound first-flash manifest reads and reject duplicate manifest fields.
 
 - Validate the bootloader image and reject partitions in reserved flash sectors during offline Founder first-flash verification.
