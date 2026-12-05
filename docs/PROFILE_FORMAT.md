@@ -67,6 +67,21 @@ The JSON report lists changed field names and added, removed or
 changed roles and automation entries. It includes the two revision
 labels and leaves the file contents in the source files.
 
+Use a local profile archive to retain and recover revisions.
+
+```sh
+python tools/profile_library.py archive previous.json --library my-profile-archive
+python tools/profile_library.py restore temperature-ventilation 0.1.0 restored.json --library my-profile-archive
+python tools/profile_library.py clone previous.json my-ventilation.json --id my-ventilation --version 1.0.0
+```
+
+Archive and restore preserve the validated package bytes. Clone changes
+the ID and version while retaining the portable roles, rules and license.
+Each command creates a new file with no overwrite. Use a local
+filesystem that supports hard links for atomic file creation. Select a
+recovered file in the existing paused import workflow to review its
+controller bindings.
+
 Founder `.219` includes the curated examples under **System → Anwendungsprofil
 → Profilbibliothek auf dem Core**. Open the library, load its list and
 select an example to start the existing role review. The library is

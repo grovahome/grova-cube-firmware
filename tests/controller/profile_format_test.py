@@ -204,6 +204,54 @@ class ProfileCatalogTest(unittest.TestCase):
             validate_catalog(self.index, self.validator)
 
 
+class ProfileLibraryTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.library = self.directory / "library"
+        self.base = ROOT / "profiles/examples/temperature-ventilation.json"
+        self.base_profile = load_profile(self.base)
+
+    def call(self, *args, success=True):
+        result = subprocess.run([sys.executable, str(ROOT / "tools/profile_library.py"), *map(str, args)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result
+
+    def test_clone_archive_restore_and_exclusive_destinations(self):
+        clone = self.directory / "clone.json"
+        self.call("clone", self.base, clone, "--id", "home-ventilation", "--version", "1.0.0")
+        cloned = load_profile(clone)
+        self.assertEqual(cloned, {**self.base_profile, "id": "home-ventilation", "version": "1.0.0"})
+        self.call("archive", clone, "--library", self.library)
+        changed = self.directory / "changed.json"
+        self.call("clone", self.base, changed, "--id", "home-ventilation", "--version", "1.1.0")
+        self.call("archive", changed, "--library", self.library)
+        restored = self.directory / "restored.json"
+        self.call("restore", "home-ventilation", "1.0.0", restored, "--library", self.library)
+        self.assertEqual(restored.read_bytes(), clone.read_bytes())
+        self.call("archive", clone, "--library", self.library, success=False)
+        self.call("restore", "home-ventilation", "1.1.0", restored, "--library", self.library, success=False)
+        self.assertEqual(restored.read_bytes(), clone.read_bytes())
+
+    def test_archive_rejects_invalid_or_identity_mismatched_files(self):
+        invalid = self.directory / "invalid.json"
+        invalid.write_text(json.dumps({**self.base_profile, "wifi_password": "secret"}), encoding="utf-8")
+        result = self.call("archive", invalid, "--library", self.library, success=False)
+        self.assertNotIn("secret", result.stderr)
+        self.assertFalse(self.library.exists())
+        stored = Path(self.call("archive", self.base, "--library", self.library).stdout.strip())
+        stored.write_text(json.dumps({**self.base_profile, "version": "1.0.0"}), encoding="utf-8")
+        destination = self.directory / "restored.json"
+        result = self.call("restore", self.base_profile["id"], self.base_profile["version"], destination,
+                           "--library", self.library, success=False)
+        self.assertIn("identity", result.stderr)
+        self.call("restore", "../outside", self.base_profile["version"], destination,
+                  "--library", self.library, success=False)
+        self.assertFalse(destination.exists())
+
+
 class ProfileContractTest(unittest.TestCase):
     def test_portable_validator_matches_controller_binding_contract(self):
         validator = profile_validator()
