@@ -586,13 +586,16 @@ int main(int argc, char** argv) {
   founderNetwork::loop();
   wifiConnected = true;
   const auto beforeSetupFailures = packets.size();
+  const auto beforeSessionCount = status()["session_count"].as<uint32_t>();
+  assert(beforeSessionCount > 0);
   testMqtt::onConnect = nullptr;
   testMqtt::onService = [] { assert(false); };
   testMqtt::subscribeSucceeds = false;
   uptime = 150125;
   founderNetwork::loop();
   assert(!founderNetwork::connected() && testMqtt::transportStops == 1);
-  assert(status()["session_setup_failures"] == 1 && packets.size() == beforeSetupFailures);
+  assert(status()["session_setup_failures"] == 1 && status()["session_count"] == beforeSessionCount &&
+         packets.size() == beforeSetupFailures);
   testMqtt::subscribeSucceeds = true;
   testMqtt::publishSucceeds = false;
   uptime = 180124;
@@ -601,7 +604,8 @@ int main(int argc, char** argv) {
   uptime = 180125;
   founderNetwork::loop();
   assert(!founderNetwork::connected() && testMqtt::transportStops == 2);
-  assert(status()["session_setup_failures"] == 2 && packets.size() == beforeSetupFailures);
+  assert(status()["session_setup_failures"] == 2 && status()["session_count"] == beforeSessionCount &&
+         packets.size() == beforeSetupFailures);
   testMqtt::publishSucceeds = true;
   testMqtt::onService = nullptr;
   uptime = 210125;
@@ -609,7 +613,8 @@ int main(int argc, char** argv) {
   assert(founderNetwork::connected() && testMqtt::transportStops == 2);
   assert(packets.size() == beforeSetupFailures + 2);
   founderNetwork::loop();
-  assert(status()["session_setup_failures"] == 2 && packets.size() == beforeSetupFailures + 3);
+  assert(status()["session_setup_failures"] == 2 && status()["session_count"] == beforeSessionCount + 1 &&
+         packets.size() == beforeSetupFailures + 3);
 
   const auto deliver = [](const std::string& payload, int header = 0x30,
                           const char* receiptId = "fixture") {

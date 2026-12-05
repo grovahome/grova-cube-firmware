@@ -247,6 +247,7 @@ static struct {
 static bool connectAttempted = false;
 static uint32_t lastConnectMs = 0, maxConnectMs = 0;
 static uint32_t sessionSetupFailures = 0;
+static uint32_t sessionCount = 0;
 static uint32_t commandAckFailures = 0;
 static uint32_t commandFrameDrops = 0;
 static bool serviced = false;
@@ -567,10 +568,11 @@ void loop() {
     if (!prepareBrokerSession()) return;
     if (!mqtt.subscribe((base + "/command").c_str(), 0) ||
         !mqtt.publish((base + "/availability").c_str(), "online", true)) {
-      ++sessionSetupFailures;
+      incrementCounter(sessionSetupFailures);
       transport.stop();  // Leave the broker's offline Will armed.
       return;
     }
+    incrementCounter(sessionCount);
     lastTelemetry = millis() - TelemetryIntervalMs;
   }
   if (!mqtt.connected()) return;
@@ -609,6 +611,7 @@ void appendStatus(JsonObject j, bool includeBrokerDetails) {
   j["configured"] = *config.host != 0;
   j["settings_ok"] = configurationOk;
   j["connected"] = connected();
+  j["session_count"] = sessionCount;
   j["command_ack_failures"] = commandAckFailures;
   j["command_frame_drops"] = commandFrameDrops;
   j["telemetry_build_failures"] = statusTelemetry.buildFailures;

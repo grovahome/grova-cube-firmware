@@ -155,6 +155,8 @@ For a steady-state workload, start recording after the connection is
 established and use `--require-mqtt-connected-throughout`. It requires
 an active broker session in every status sample and fails on missing
 or invalid connection telemetry. Keep the status gap limits in the report.
+For Founder `.237` and later, use `--require-no-mqtt-reconnects` to
+require that those samples belong to the same initialized session.
 
 The 11:52 CET read-only recheck on `.190` still showed Pause, revision
 16, zero configured equipment and no configured or connected MQTT

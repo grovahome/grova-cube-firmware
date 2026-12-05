@@ -1039,6 +1039,10 @@ credentials are excluded.
 subscription or retained online message after connecting. The controller
 closes that connection without sending MQTT DISCONNECT and retries at
 the normal interval. This leaves the broker's offline Will armed.
+From Founder `.237`, `mqtt.session_count` counts sessions since boot
+that finished the command subscription and retained online write.
+System and the diagnostics download expose the same count. An increase
+between connected status samples indicates a new session.
 `mqtt.command_ack_failures` counts acknowledgments that could not be
 built or written. If the detailed command response is unavailable, an
 acknowledgment can still carry the accepted or rejected result and its

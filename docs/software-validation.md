@@ -1332,6 +1332,19 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder MQTT session continuity in bench reports
+
+Founder `.237` counts initialized sessions after the command subscription
+and retained availability write succeed. The counter is available in
+status, System and the bounded diagnostics download. Tests cover a failed
+subscribe, a failed availability write and a subsequent successful connection.
+
+The recorder retains the counter. An offline report can require complete
+connection and counter evidence for one unchanged session. Simulated
+cases detect a reconnect between connected samples and reject missing,
+decreasing, zero or saturated counters. The current-build broker
+measurement remains open.
+
 ## Founder embedded OTA version
 
 Founder `.236` stores the version used by status in a dedicated string

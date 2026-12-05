@@ -421,6 +421,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_service_counts = CountWindow(MQTT_SERVICE_COUNT_FIELDS)
     mqtt_receive_frame_counts = CountWindow(MQTT_RECEIVE_FRAME_COUNT_FIELDS)
     mqtt_transport_counts = CountWindow(MQTT_TRANSPORT_COUNT_FIELDS)
+    mqtt_session_counts = CountWindow(("mqtt_session_count",))
     cutoff_counts = CountWindow(("deadline_count",))
     route_groups = {"history": HISTORY_ROUTES, "preview": PREVIEW_ROUTES, "snapshot": SNAPSHOT_ROUTES}
     route_peaks = {group: {} for group in route_groups}
@@ -520,6 +521,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         mqtt_receive_frame_counts.record(uint32_fields(
             row.get("mqtt_receive_frame_counts"), MQTT_RECEIVE_FRAME_COUNT_FIELDS))
         mqtt_transport_counts.record(uint32_fields(row.get("mqtt_transport_counts"), MQTT_TRANSPORT_COUNT_FIELDS))
+        mqtt_session_counts.record(uint32_fields(row, ("mqtt_session_count",)))
         mqtt_publish_timing = mqtt_telemetry_timing(row.get("mqtt_telemetry_timing"))
         if mqtt_publish_timing is not None:
             update_timing_peaks(mqtt_publish_peaks, mqtt_publish_timing)
@@ -722,6 +724,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "mqtt_service_counts": mqtt_service_counts.summarize(),
         "mqtt_receive_frame_counts": mqtt_receive_frame_counts.summarize(),
         "mqtt_transport_counts": mqtt_transport_counts.summarize(),
+        "mqtt_session_counts": mqtt_session_counts.summarize(),
         "mqtt_telemetry_peaks_since_boot": mqtt_publish_peaks,
         "mqtt_telemetry_counts": mqtt_publish_counts.summarize(),
         "mqtt_virtual_telemetry_peaks_since_boot": mqtt_virtual_peaks,
@@ -984,6 +987,8 @@ def main():
                         help="Require at least one status with an active MQTT session in an offline report")
     parser.add_argument("--require-mqtt-connected-throughout", action="store_true",
                         help="Require an active MQTT session in every recorded status sample")
+    parser.add_argument("--require-no-mqtt-reconnects", action="store_true",
+                        help="Require one identified MQTT session throughout the sampled window")
     parser.add_argument("--require-full-mqtt-status", action="store_true",
                         help="Require status publishes during the report window without a compact status publish")
     parser.add_argument("--require-no-mqtt-publish-failures", action="store_true",
@@ -1110,6 +1115,8 @@ def main():
         parser.error("--require-mqtt-connected requires --report")
     if args.require_mqtt_connected_throughout and not args.report:
         parser.error("--require-mqtt-connected-throughout requires --report")
+    if args.require_no_mqtt_reconnects and not args.report:
+        parser.error("--require-no-mqtt-reconnects requires --report")
     if args.require_full_mqtt_status and not args.report:
         parser.error("--require-full-mqtt-status requires --report")
     if args.require_no_mqtt_publish_failures and not args.report:
@@ -1309,6 +1316,16 @@ def main():
                 "samples_connected": observed, "samples_required": sampled,
                 "passed": observed == sampled and sampled > 0,
             }
+        if args.require_no_mqtt_reconnects:
+            counts = report["mqtt_session_counts"] or {}
+            initial = (counts.get("first") or {}).get("mqtt_session_count", 0)
+            delta = (counts.get("delta") or {}).get("mqtt_session_count")
+            counted = counts.get("samples", 0)
+            connected = report["mqtt_connected_samples"]
+            mqtt_checks["no_reconnects"] = {
+                "new_sessions": delta, "samples_with_counter": counted, "samples_connected": connected,
+                "passed": initial > 0 and delta == 0 and counted == connected == report["samples"],
+            }
         if mqtt_checks:
             report["mqtt_checks"] = mqtt_checks
             required_checks.extend(check["passed"] for check in mqtt_checks.values())
@@ -1496,6 +1513,7 @@ def main():
                        mqtt_last_connect_ms=mqtt_status.get("last_connect_ms"),
                        mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),
                        mqtt_connected=mqtt_status.get("connected") is True,
+                       mqtt_session_count=uint32_fields(mqtt_status, ("session_count",)).get("session_count"),
                        mqtt_broker_lookup=broker_lookup or None,
                        mqtt_tcp_connect=tcp_connect or None,
                        mqtt_last_service_us=mqtt_status.get("last_service_us"),

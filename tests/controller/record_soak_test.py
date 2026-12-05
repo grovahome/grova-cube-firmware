@@ -1471,6 +1471,33 @@ class RecordSoakTest(unittest.TestCase):
                         "samples_connected": 3 if expected else 2, "samples_required": 3, "passed": expected,
                     })
 
+    def test_report_rejects_reconnects_between_connected_status_samples(self):
+        cases = (
+            ((4, 4, 4), True, True),
+            ((4, 4, 5), True, False),
+            ((4, 3, 4), True, False),
+            ((4, None, 4), True, False),
+            ((4, 4, 4), False, False),
+            ((0, 0, 0), True, False),
+            ((record_soak.UINT32_MAX,) * 3, True, False),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (counts, middle_connected, passed) in enumerate(cases):
+                with self.subTest(counts=counts, middle_connected=middle_connected):
+                    path = Path(directory) / f"mqtt-one-session-{index}.jsonl"
+                    statuses = [{**PAUSED_STATUS, "uptime_s": 100 + offset, "mqtt": {
+                        "connected": offset != 1 or middle_connected, "session_count": count,
+                    }} for offset, count in enumerate(counts)]
+                    result, _, rows = self.record_statuses(path, statuses)
+                    self.assertEqual(result, 0)
+                    self.assertEqual([row["mqtt_session_count"] for row in rows if row["type"] == "sample"],
+                                     list(counts))
+                    args = ["record_soak.py", "--report", str(path), "--require-no-mqtt-reconnects"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not passed))
+                    check = json.loads(stdout.getvalue())["mqtt_checks"]["no_reconnects"]
+                    self.assertEqual(check["passed"], passed)
+
     def test_records_mqtt_telemetry_timing_and_failure_deltas(self):
         skipped = {"last_build_us": 40, "max_build_us": 40, "last_bytes": 35000, "max_bytes": 35000}
         sent = {**skipped, "last_build_us": 9, "last_bytes": 400, "last_send_us": 13, "max_send_us": 13}

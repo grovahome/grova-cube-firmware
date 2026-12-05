@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Count initialized MQTT sessions so bench reports can detect reconnects between status samples.
+
 - Compare the version embedded in new Founder OTA images with the release catalog and running firmware.
 
 - Measure shared dashboard layout downloads and include them in optional paused bench workloads.
