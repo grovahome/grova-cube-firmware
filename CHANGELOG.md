@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Check the final elapsed time and reconcile recorder totals before an offline soak report accepts a completed duration.
+
 - Check MQTT transport write failures and receive-limit disconnects independently in offline bench reports.
 
 - Reset the shared Founder dashboard layout with explicit confirmation and a revision check.

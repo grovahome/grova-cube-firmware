@@ -46,7 +46,9 @@ Use `--report FILE --interim` to check an open log with the usual limits.
 The interim check measures coverage through the last complete JSON line
 and reports sample health separately as `interim_status_checks_passed`.
 The report keeps `complete` and `status_checks_passed` false while the
-terminal record is missing. Omit `--interim` when applying
+terminal record is missing. A finished record must have a finite elapsed
+time, and any terminal sample, failure or discontinuity totals must
+match the records in the file. Omit `--interim` when applying
 `--min-recorded-duration-s` for acceptance.
 Use `--require-recorded-pause` on recordings that contain output
 evidence. This verifies a true Pause flag and numeric zero for each

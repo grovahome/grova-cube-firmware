@@ -1332,6 +1332,14 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Soak recorder terminal record consistency
+
+The offline report rejects a finished record with an invalid elapsed
+time or totals that disagree with the observed samples, read errors,
+unhealthy statuses and uptime discontinuities. Legacy records can omit
+terminal totals. Simulated reports exercise the successful case and
+reject invalid duration types, nonfinite elapsed time and mismatched totals.
+
 ## MQTT transport counter checks in bench reports
 
 The offline recorder report can require zero increases in MQTT transport write

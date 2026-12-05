@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 (P0)** Offline soak reports check the final elapsed time and reconcile terminal sample, failure and uptime discontinuity counts before qualifying duration. [Validation](software-validation.md#soak-recorder-terminal-record-consistency)
+
 - **PERF-003 (P0)** Offline reports can require unchanged MQTT transport write and receive-limit disconnect counters with complete sample coverage. A short paused Board 1 reference on .190 passed all nine read-only routes and terminal-record checks. [Validation](software-validation.md#mqtt-transport-counter-checks-in-bench-reports) [Bench record](board-bringup.md#paused-board-1-read-only-reference-on-5-december-2026)
 
 - **CFG-003 (P1)** Founder .232 supports an explicit, revision-protected reset of the shared dashboard layout. [Validation](software-validation.md#founder-shared-dashboard-layout-reset)

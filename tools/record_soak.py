@@ -575,15 +575,30 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                         windows[route] = CountWindow()
                     windows[route].record(timing)
     first_sample = first_sample or {}
-    complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
     terminal_record = last["type"] if last["type"] in ("finished", "aborted") else None
+    errors = counts["error"]
+    discontinuities = counts["uptime_discontinuity"]
     completion_failure = None
     if terminal_record == "aborted":
         completion_failure = "recording_aborted"
     elif terminal_record is None and not interim:
         completion_failure = "missing_terminal_record"
-    elif terminal_record == "finished" and not complete:
-        completion_failure = "short_recording"
+    elif terminal_record == "finished":
+        elapsed = last.get("elapsed_s")
+        if type(elapsed) not in (int, float) or not 0 <= elapsed < math.inf:
+            completion_failure = "invalid_terminal_duration"
+        elif elapsed < start["duration_s"]:
+            completion_failure = "short_recording"
+        else:
+            expected_totals = {
+                "samples": counts["sample"],
+                "failures": errors + unhealthy_samples + sum(workload_errors.values()),
+                "uptime_discontinuities": discontinuities,
+            }
+            if any(field in last and (type(last[field]) is not int or last[field] != total)
+                   for field, total in expected_totals.items()):
+                completion_failure = "terminal_counter_mismatch"
+    complete = terminal_record == "finished" and completion_failure is None
     interim = interim and terminal_record is None
     has_coverage_end = terminal_record == "finished" or interim
     coverage_end = last.get("elapsed_s", 0) if has_coverage_end else None
@@ -591,8 +606,6 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     max_wall_gap = None
     if not has_coverage_end or coverage_wall_end is not None:
         max_wall_gap = wall_gaps.maximum(coverage_wall_end, minimum_samples=2)
-    errors = counts["error"]
-    discontinuities = counts["uptime_discontinuity"]
     healthy_samples = counts["sample"] > 0 and not (errors or unhealthy_samples or discontinuities)
     history_routes = start.get("history_routes", [])
     snapshot_routes = start.get("snapshot_routes", [])
@@ -628,7 +641,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         },
         "requested_duration_s": start["duration_s"],
         "interval_s": start["interval_s"],
-        "recorded_duration_s": last.get("elapsed_s", 0),
+        "recorded_duration_s": None if completion_failure == "invalid_terminal_duration" else last.get("elapsed_s", 0),
         "started_at_utc": start.get("at"),
         "last_record_at_utc": last.get("at"),
         "finished_at_utc": last.get("at") if last["type"] == "finished" else None,

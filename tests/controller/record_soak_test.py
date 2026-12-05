@@ -543,6 +543,34 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(report["last_record_at_utc"], report["finished_at_utc"])
                     self.assertIsNone(report["completion_failure"])
 
+    def test_report_duration_requires_a_valid_and_consistent_terminal_record(self):
+        start = {"type": "start", "firmware": "test-build", "duration_s": 5, "interval_s": 5}
+        sample = {"type": "sample", "healthy": True, "elapsed_s": 0}
+        finish = {"type": "finished", "elapsed_s": 5, "samples": 1, "failures": 0,
+                  "uptime_discontinuities": 0}
+        cases = (
+            ({}, None),
+            ({"elapsed_s": True}, "invalid_terminal_duration"),
+            ({"elapsed_s": float("inf")}, "invalid_terminal_duration"),
+            ({"samples": 2}, "terminal_counter_mismatch"),
+            ({"failures": False}, "terminal_counter_mismatch"),
+            ({"failures": 1}, "terminal_counter_mismatch"),
+            ({"uptime_discontinuities": 1}, "terminal_counter_mismatch"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "terminal-record.jsonl"
+            args = ["record_soak.py", "--report", str(path), "--min-recorded-duration-s", "5"]
+            for changes, failure in cases:
+                with self.subTest(changes=changes):
+                    rows = (start, sample, {**finish, **changes})
+                    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(failure is not None))
+                    report = json.loads(stdout.getvalue())
+                    self.assertEqual(report["terminal_record"], "finished")
+                    self.assertEqual(report["completion_failure"], failure)
+                    self.assertEqual(report["recorded_duration_check"]["passed"], failure is None)
+
     def test_report_checks_wall_clock_gaps_independently_of_elapsed_time(self):
         origin = datetime(2026, 12, 4, tzinfo=timezone.utc)
 
