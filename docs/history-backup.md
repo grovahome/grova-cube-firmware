@@ -13,6 +13,12 @@ the controller, save it explicitly on the Core.
 
 ## Measurement history
 
+Use **Messreihe glätten** in the live chart to overlay a trailing median
+of three or five measurements on the selected series. The dotted line
+resumes after a full window of contiguous valid measurements. The
+underlying values remain available in the chart, point inspection and
+CSV export.
+
 The overview offers a lazy-loaded canvas chart via GET /api/v1/history. The chart
 selects a concrete sensor source/measurement or one of the seven physical output
 actuation series. It never silently merges same-address sensors on different mux

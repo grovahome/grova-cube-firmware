@@ -5,7 +5,7 @@
 ### Status summary on 5 December 2026
 
 **33 of 116 items (28.4%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **91 of 116 items (78.4%)** have at least a partial
+Each row counts once. **92 of 116 items (79.3%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
 
@@ -13,8 +13,8 @@ or bench acceptance still open.
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
 | Software tested | 31 | 26.7% |
-| Partially implemented | 58 | 50.0% |
-| Not started | 25 | 21.6% |
+| Partially implemented | 59 | 50.9% |
+| Not started | 24 | 20.7% |
 
 **14 of 116 items (12.1%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and twelve software-tested items with
@@ -25,6 +25,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 25 are partially implemented. The immediate bench gates are listed below.
 
 ### Current checkpoint and recent changes
+
+- **SENS-005 (P2)** Founder .231 offers a trailing median overlay for live measurements, with explicit gap handling. [Validation](software-validation.md#founder-live-history-median-overlay)
 
 - **OTA-002 (P2)** The offline release selector defaults to stable, verifies the selected Founder artifact and requires explicit beta and channel-switch choices. [Validation](software-validation.md#offline-founder-ota-channel-selection)
 
@@ -500,7 +502,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | SENS-002 | P1 | Software tested · H | The exact resolver distinguishes same-address sensors on separate mux ports. Host tests cover stale readings during loss and alias fallback, recovery and swapping simulated sensor readings between ports. Source IDs follow the port. [Validation](software-validation.md#founder-exact-sensor-and-virtual-binding-acceptance) | SENS-001, SENS-003 | devices, equipment, automation UI; document capacity and explicit remapping | Duplicate-address devices stay independent; no silent rule remap | per-port stubs, remove/replace/reorder tests | Multiple same-address sensors, including fault on one lane |
 | SENS-003 | P1 | Partially implemented · H, A | Root/mux addressing and known-driver probing exist. Module EEPROM and serial identity are absent. | SENS-001 | devices, i2c_bus; add descriptor readers, bounded and optional | Existing sensors work without metadata; bad descriptors fall back without ID collision | truncated descriptors, CRC, conflicting identity | Qualify EEPROM-equipped modules and hot replacement |
 | SENS-004 | P2 | Not started · N · A, S | Founder lacks per-instance calibration workflow and metadata. | SENS-001, SENS-003 | drivers, storage, API/UI; add sensor-specific methods and explicit applied calibration | Raw/corrected status visible; unsuitable calibration commands refused | offset boundaries, storage migration, unsupported operations | Reference instruments and sensor-specific CO₂ checks |
-| SENS-005 | P2 | Not started · N · A, S | Grace caching and validation exist; configurable filters are absent. | SENS-001, CORE-003 | signal processing; bounded raw/filtered paths and quality propagation | Missing data stays missing; safety path meets delay budget | step response, outliers, reset and invalid inputs | Measure latency on real drivers |
+| SENS-005 | P2 | Partially implemented · A | The browser overlays a three- or five-capture trailing median on the live series and leaves gaps visible. Controller filter selection and rule integration remain open. | SENS-001, CORE-003 | signal processing; bounded raw/filtered paths and quality propagation | Missing data stays missing; safety path meets delay budget | step response, outliers, reset and invalid inputs | Measure latency on real drivers |
 | SENS-006 | P1 | Not started · G · A, S | Best-source display and actuator fallback already exist. Rules deliberately keep exact source binding. | SENS-001, SENS-002, VS-003 | signal resolver, automation, events; explicit redundancy policies on top of exact sources | Configured fallback only; transitions emitted and visible; minimum quorum enforced | failover, recovery, stale primary, conflicting values | Disconnect/reconnect mixed sensor sets |
 
 ### Virtual sensors

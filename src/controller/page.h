@@ -121,7 +121,7 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 </details>
 </section>
 <section class="card" aria-label="Nächste geplante Aktion"><h3>Nächste geplante Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
-<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
+<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
 <option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option><option value="15" selected>Letzte 15 Minuten</option>
 <option value="30">Letzte 30 Minuten</option><option value="60">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
 <form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
@@ -3676,7 +3676,20 @@ function drawHistoryTarget(ctx,series,min,max,left,top,w,h){
  ctx.fillRect(left,Math.min(y,top+h-2),w,Math.max(2,bottom-y));
  ctx.restore();
 }
-function drawHistory(){const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'),width=Math.max(240,canvas.clientWidth),height=170,scale=Math.min(devicePixelRatio||1,2);canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);ctx.clearRect(0,0,width,height);const palette=getComputedStyle(el('trendHistory'));const aggregate=!!trendHistoryTier();const {series,samples}=trendWindowData(),[s,comparison]=series;el('trendCsv').disabled=!s||!samples.length;const point=updateHistoryPoint(samples,series);const finite=series.flatMap(item=>item.values.filter(Number.isFinite));if(!s||!finite.length){drawHistoryTarget(ctx,null);el('trendEventList').replaceChildren();el('trendEventNote').textContent='Keine Messreihe mit gültigen Werten im Diagramm.';el('trendSummary').textContent=aggregate?'Noch keine gültigen Mittelwerte für diese Auswahl.':'Noch keine gültigen Messpunkte für diese Auswahl.';canvas.setAttribute('aria-label',el('trendSummary').textContent);ctx.fillStyle=palette.color;ctx.font='13px system-ui';ctx.fillText('Noch keine gültigen Messpunkte',12,40);return;}
+function historyMedian(values,samples,count){
+ const maximumGap=(historyData?.interval_s??30)*1500;
+ return samples.map((_,index)=>{
+  if(index+1<count)return null;
+  const first=index+1-count,window=values.slice(first,index+1);
+  if(window.length!==count||!window.every(Number.isFinite))return null;
+  for(let n=first+1;n<=index;n++){
+   const gap=(samples[n].uptime_ms-samples[n-1].uptime_ms)>>>0;
+   if(!gap||gap>maximumGap)return null;
+  }
+  return window.sort((a,b)=>a-b)[Math.floor(count/2)];
+ });
+}
+function drawHistory(){const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'),width=Math.max(240,canvas.clientWidth),height=170,scale=Math.min(devicePixelRatio||1,2);canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);ctx.clearRect(0,0,width,height);const palette=getComputedStyle(el('trendHistory'));const aggregate=!!trendHistoryTier();el('trendFilterLabel').hidden=aggregate;const {series,samples}=trendWindowData(),[s,comparison]=series;el('trendCsv').disabled=!s||!samples.length;const point=updateHistoryPoint(samples,series);const finite=series.flatMap(item=>item.values.filter(Number.isFinite));if(!s||!finite.length){drawHistoryTarget(ctx,null);el('trendEventList').replaceChildren();el('trendEventNote').textContent='Keine Messreihe mit gültigen Werten im Diagramm.';el('trendSummary').textContent=aggregate?'Noch keine gültigen Mittelwerte für diese Auswahl.':'Noch keine gültigen Messpunkte für diese Auswahl.';canvas.setAttribute('aria-label',el('trendSummary').textContent);ctx.fillStyle=palette.color;ctx.font='13px system-ui';ctx.fillText('Noch keine gültigen Messpunkte',12,40);return;}
  const low=Math.min(...finite),high=Math.max(...finite),pad=low===high?Math.max(1,Math.abs(low)*.05):(high-low)*.1,min=s.unit==='%'&&low>=0&&high<=100?Math.max(0,low-pad):low-pad,max=s.unit==='%'&&low>=0&&high<=100?Math.min(100,high+pad):high+pad,left=60,right=12,top=16,bottom=30,w=width-left-right,h=height-top-bottom;drawHistoryTarget(ctx,s,min,max,left,top,w,h);ctx.font='11px system-ui';ctx.strokeStyle=palette.borderTopColor;ctx.fillStyle=palette.color;for(let n=0;n<=4;n++){const y=top+n*h/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();ctx.fillText(measure(max-(max-min)*n/4),2,y+4);}
  const origin=samples[0]?.uptime_ms||0,last=samples[samples.length-1],duration=last?((last.uptime_ms-origin)>>>0):0; drawHistoryEvents(ctx,origin,duration,left,top,w,h);
  if(point&&el('trendPointDetails').open){
@@ -3701,11 +3714,28 @@ function drawHistory(){const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'
   ctx.stroke();ctx.setLineDash([]);
   for(const point of points){if(!point)continue;ctx.beginPath();ctx.arc(...point,aggregate&&samples.length>120?1:2,0,Math.PI*2);ctx.fill();}
  }
+ const filter=Number(el('trendFilter').value);
+ let filterSummary='';
+ if(!aggregate&&(filter===3||filter===5)){
+  const smoothed=historyMedian(s.values,samples,filter);
+  let continuous=false;
+  ctx.strokeStyle='#ad7b26';ctx.lineWidth=2;ctx.setLineDash([2,3]);ctx.beginPath();
+  for(const [index,value] of smoothed.entries()){
+   if(!Number.isFinite(value)){continuous=false;continue;}
+   const x=left+(duration?(((samples[index].uptime_ms-origin)>>>0)/duration)*w:w/2);
+   const y=top+(max-value)/(max-min)*h;
+   if(continuous)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+   continuous=true;
+  }
+  ctx.stroke();ctx.setLineDash([]);
+  const recent=smoothed.at(-1);
+  filterSummary=' · Median aus '+filter+' Messpunkten (gepunktet): '+measure(recent,s.unit);
+ }
  const time=t=>t?.epoch_s&&t.time_consistent!==false?new Date(t.epoch_s*1000).toLocaleString('de-DE',{...(aggregate?{day:'2-digit',month:'2-digit'}:{}),hour:'2-digit',minute:'2-digit',timeZone:state?.schedule_timezone||'Europe/Berlin'}):t?'+'+measure(t.uptime_ms/(aggregate?3600000:60000),aggregate?'h':'min'):'';ctx.fillStyle=palette.color;ctx.fillText(time(samples[0]),left,height-8);ctx.textAlign='right';ctx.fillText(time(last),width-right,height-8);ctx.textAlign='left';const summaries=series.map((item,index)=>{
  const valid=item.values.filter(Number.isFinite),label=seriesLabel(item)+(comparison?(index?' (gestrichelt)':' (durchgezogen)'):'');
  if(!valid.length)return label+' · keine gültigen Messpunkte';
  return label+(aggregate?' · letzter Mittelwert: ':' · letzter Messpunkt: ')+measure(item.values[samples.length-1],item.unit)+' · Min '+measure(Math.min(...valid),item.unit)+' / Max '+measure(Math.max(...valid),item.unit)+(aggregate?' der Mittelwerte':'');
- });el('trendSummary').textContent=summaries.join(' | ')+'. Fehlende Messwerte bleiben Lücken.';canvas.setAttribute('aria-label',el('trendSummary').textContent);}
+ });el('trendSummary').textContent=summaries.join(' | ')+filterSummary+'. Fehlende Messwerte bleiben Lücken.';canvas.setAttribute('aria-label',el('trendSummary').textContent);}
 el('trendHistory').addEventListener('toggle',()=>{if(el('trendHistory').open)refreshHistory();});
 let dailyCatalog=[], dailyRequest=0;
 function bucketHistoryPath(tier=el('historyTier').value){

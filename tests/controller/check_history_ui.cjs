@@ -192,6 +192,18 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.getByLabel('Auswertungszeitraum').selectOption('1');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('2 von 2'));
   assert.match(await page.locator('#trendWindowSummary').innerText(),/Trend nicht verfügbar.*2 von 2/);
+  const median=await page.evaluate(()=>{
+   const points=[0xffff0000,0xffff7530,0xffffea60,0x5f90,0x149f0,0x1bf20,0x23450]
+    .map(uptime_ms=>({uptime_ms}));
+   return historyMedian([20,99,22,null,24,25,26],points,3);
+  });
+  assert.deepEqual(median,[null,null,22,null,null,null,25]);
+  const filter=page.getByLabel('Messreihe glätten');
+  await filter.selectOption('3');
+  assert.match(await page.locator('#trendSummary').innerText(),/Median aus 3 Messpunkten/);
+  await filter.selectOption('5');
+  assert.match(await page.locator('#trendSummary').innerText(),/Median aus 5 Messpunkten/);
+  await filter.selectOption('0');
   await page.locator('#trendSeries').selectOption('VEML7700@ch2/0x10|light.lux');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('1,5 lx·h'));
   assert.equal(summaryRequests.at(-1).get('spike_delta'),null);

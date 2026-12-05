@@ -1,5 +1,12 @@
 # Software validation
 
+## Founder live-history median overlay
+
+Founder `.231` offers a three- or five-sample trailing median in the
+live chart. The browser test exercises the overlay controls, rejection
+of an isolated outlier by the median, missing samples and uptime wrap.
+The filter is computed in the browser from the retained measurements.
+
 ## Offline Founder OTA channel selection
 
 The host selector validates the manifest target, stable and beta
