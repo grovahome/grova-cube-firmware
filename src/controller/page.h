@@ -14,7 +14,9 @@ nav button{min-height:44px;text-align:left;border:1px solid transparent;border-r
 nav button[aria-current="page"]{color:var(--accent);background:var(--selected);border-color:transparent;font-weight:650}
 button,input,select,textarea{border-color:var(--line)}button{min-height:44px}
 button.primary{color:var(--accent-text)}button:not(:disabled):hover{border-color:var(--accent)}
-input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.skip-link{position:fixed;z-index:5;top:10px;left:10px;background:var(--panel);padding:8px 12px;border-radius:8px}
+.skip-link:not(:focus){width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
 .safety{margin:0 0 14px;padding:12px 15px;background:var(--selected)}
 .safety[data-paused="true"]{color:var(--pause-text);background:var(--pause);border-color:transparent}
 .safety[data-paused="true"] .sub{color:inherit}
@@ -65,11 +67,11 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
  #signals h3{font-size:15px;overflow-wrap:anywhere}
  #signals .metric{font-size:clamp(22px,6vw,28px);margin-top:6px}
 }
-</style></head><body><main>
+</style></head><body><a class="skip-link" href="#appContent">Zum Inhalt springen</a><main>
 <header><div><h1>GROVA <span>Core</span></h1><span id="connection" class="sub">Verbindung wird hergestellt …</span></div><span class="pill" id="boardHealth">Verbinden …</span></header>
 <div class="app-layout">
 <nav aria-label="Hauptnavigation"><button id="nav-overview" aria-current="page" onclick="showView('overview')">Übersicht</button><button id="nav-manage" onclick="showView('manage')">Geräte</button><button id="nav-sensors" onclick="showView('sensors')">Sensoren</button><button id="nav-settings" onclick="showView('settings')">System</button></nav>
-<div class="app-content">
+<div class="app-content" id="appContent" tabindex="-1" role="region" aria-label="Inhalt">
 <div id="message" role="status" aria-live="polite"></div>
 <section class="safety" id="operationState" aria-label="Ausgangssicherheit"><div><strong id="lockState">Ausgangszustand wird geladen</strong><p id="lockHelp" class="sub"></p></div><div class="actions"><button id="rest" onclick="toggleRest()" disabled>Ausgänge freigeben</button></div></section>
 <dialog id="resumeDialog" aria-labelledby="resumeTitle"><form method="dialog"><h3 id="resumeTitle">Betrieb fortsetzen?</h3><p id="resumeDescription"></p><ul id="resumeDevices"></ul><div class="actions"><button value="cancel" autofocus>Abbrechen</button><button id="confirmResume" type="button" class="primary" onclick="resumeOperation()">Betrieb freigeben</button></div></form></dialog>

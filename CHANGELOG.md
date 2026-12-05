@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Add a keyboard skip link to the active dashboard content and a visible focus outline on text areas.
+
 - Show incomplete HTTP status sends since boot in System and the diagnostics download.
 - Include the last observation time and the reason a soak recording did not qualify as complete in offline reports.
 

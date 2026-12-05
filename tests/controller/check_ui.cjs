@@ -62,6 +62,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.locator('#nextAction').innerText(),'Zeitpläne pausiert.');
   // Shared safety summaries and keyboard navigation belong to every view.
   const originalWarning=d.warning;
+  await page.keyboard.press('Tab');
+  const skipLink=page.getByRole('link',{name:'Zum Inhalt springen'});
+  assert(await skipLink.evaluate(link=>link===document.activeElement&&link.getBoundingClientRect().width>1));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'appContent');
+  assert.equal(await page.locator('#nav-overview').getAttribute('aria-current'),'page');
+  await page.keyboard.press('Tab');
+  assert(await page.evaluate(()=>el('appContent').contains(document.activeElement)));
   d.warning='SETTINGS';
   await page.evaluate(()=>refresh());
   await page.waitForFunction(()=>state?.warning==='SETTINGS');

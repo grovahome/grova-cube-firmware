@@ -221,8 +221,15 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert.equal(await label.count(),expected===undefined?0:1);
    if(expected!==undefined)assert.equal(await label.locator('..').textContent(),
     'Unvollständige HTTP-Statussendungen seit Start'+expected);
-   const [httpExport]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())]);
-   assert.equal(JSON.parse(fs.readFileSync(await httpExport.path(),'utf8')).status_http_send_failures,expected);
+   const exported=await page.evaluate(()=>{
+    const save=downloadJson;
+    let snapshot;
+    downloadJson=payload=>{snapshot=payload;};
+    try{downloadDiagnostics();}finally{downloadJson=save;}
+    return snapshot;
+   });
+   assert(exported);
+   assert.equal(exported.status_http_send_failures,expected);
   }
   delete d.status_http_send_failures;
   assert.match(await system.textContent(),/WLAN-Signalstärke-62 dBm/);

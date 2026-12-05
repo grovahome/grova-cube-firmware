@@ -110,6 +110,11 @@ report in addition to the selected memory, cadence and response checks.
 
 ### Bench availability on 4 December 2026
 
+The 5 December read-only recheck showed Board 1 still on `.190`,
+paused at equipment revision 16 with zero enabled equipment and
+no active MQTT connection. The populated and broker workload
+measurements remain open.
+
 Before the station migration test, Board 1 (`.115`) reported Founder `.182`, Pause, zero configured
 equipment slots, no automatic rules and both PWM ports disabled.
 A pinned read-only recorder preflight passed three status samples with

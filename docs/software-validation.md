@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder keyboard skip link
+
+The first Tab stop on the Founder dashboard reveals a link to the
+content region after the main navigation. Enter moves focus to the
+region and the next Tab goes to a control in that region. The browser
+fixture checks that the active view stays selected while skipping the
+navigation. Text areas use the same visible focus style as other
+form controls.
+
 ## Founder HTTP status send diagnostics
 
 Founder `.217` exposes the since-boot incomplete HTTP status send
