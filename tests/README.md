@@ -46,7 +46,10 @@ Use `python tools/compare_soak.py BEFORE.jsonl AFTER.jsonl` to compare
 two completed paused captures with the same controller, equipment
 revision, sampling interval, sensor inventory and workload routes.
 The comparison includes each duration and firmware fingerprint and
-reports differences in the sampled memory and client-response peaks.
+reports differences in the sampled memory and client-response peaks. The run
+summary includes uptime and history capture counters at the start and end.
+Use them to distinguish early startup from a warmed history ring. A history
+capture peak delta requires every new capture to be identifiable on both sides.
 Memory and HTTP metrics include the number of samples with a value on each side. A delta
 requires complete coverage of that metric in both captures.
 It rejects a capture if the controller ID, firmware fingerprint, slot,

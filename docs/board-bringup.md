@@ -158,6 +158,53 @@ The original equipment contents were restored at revision 20. The
 board still reported the same boot, Pause and MQTT disabled. The
 temporary broker and both capture containers were removed.
 
+#### Board 1 startup and representative memory on Founder .251
+
+Board 1 accepted .251 in `ota_0`, ELF
+`0dc8b8229285d903ecf14b609574728dcfb222a63734e0d246f89ee24680004b`,
+boot `3a585e02d0b44dc4`. The startup comparison used three valid sensors,
+zero assigned devices and a disconnected broker on both builds. Each
+recording began at uptime 16 s. The table gives the device's last capture
+timing in microseconds for the same capture numbers.
+
+| Capture count | First seen at uptime | .250 | .251 |
+| ---: | ---: | ---: | ---: |
+| 1 (baseline) | 16 s | 5,026 | 613 |
+| 2 | 31 s | 5,718 | 837 |
+| 3 | 61 s | 496 | 454 |
+| 4 | 91 s | 468 | 452 |
+
+The .251 run lasted 90.15 s with 19 healthy paused samples. All three new
+captures were observed, with a peak of 837 µs against the selected 10,000 µs
+comparison limit. The warm .250 reference peaked at 483 µs with three new
+captures. The .251 raw log and report are
+`.cache/soak/board1-251-history-startup-20261205.jsonl` and
+`.cache/soak/board1-251-history-startup-20261205.history-report.json`.
+
+**PERF-001 / TEST-004: PASS on .251.** The four-device, five-rule fixture at
+revision 25 ran for 105.16 s with the same routes and thresholds as .250.
+All 22 paused samples, 11 history reads and 10 snapshot reads succeeded.
+The boot stayed stable, the three sensors remained valid, all seven duties
+and both analog setpoints were zero, and the broker stayed disabled. Eleven
+root scans completed without new transport or scope faults.
+
+| Criterion | Worst measured | Limit |
+| --- | ---: | ---: |
+| Internal heap low-water | 173,684 B | ≥131,072 B |
+| Largest free internal block | 172,020 B | ≥98,304 B |
+| PSRAM low-water | 6,941,443 B | ≥4,194,304 B |
+| Largest free PSRAM block | 6,946,804 B | ≥4,194,304 B |
+| Loop stack low-water | 2,340 B | ≥1,024 B |
+| Longest client read (status) | 178 ms | ≤1,000 ms |
+| Since-boot loop peak | 97.451 ms | ≤750 ms |
+
+Four new captures peaked at 527 µs during the populated workload. Restoration
+advanced the equipment revision to 26. The verifier checked the original
+equipment content from revision 22, virtual sensor and dashboard digests,
+accepted image, unchanged boot, Pause and seven zero outputs. The directory
+`.cache/soak/board1-251-perf001-20261205/` contains the raw `perf-001.jsonl`,
+`perf-001-report.json`, configuration backup, fixture and `verified-restore.json`.
+
 #### Board 1 representative memory recheck on Founder .250
 
 **PERF-001 / TEST-004: PASS.** On 5 December Board 1 accepted the verified
@@ -890,7 +937,11 @@ receipt. The command reads the equipment export between two status checks.
 It checks the export's revision and build, verifies that the controller
 remains paused with the same identity and hashes only the configuration
 payload. Add `--virtual-sensors` to hash the named virtual-sensor settings
-alongside or separately from equipment. The checker also pins their status
+alongside or separately from equipment. The equipment receipt also supplies
+`equipment_content_sha256`. After restoring a backup at a new revision, pass
+the current `--revision` and the original `--expect-equipment-content-sha256`.
+The content hash covers every configuration field except its revision. The
+checker still pins the current revision across the export. The checker also pins their status
 revision across the read. The receipt contains the revision and digest.
 For builds starting at `.227`, add `--dashboard-layout` to include the
 shared layout revision and digest. An unset layout is recorded as

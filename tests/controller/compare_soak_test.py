@@ -37,6 +37,8 @@ class CompareSoakTest(unittest.TestCase):
         self.assertEqual(result["fixture"]["valid_sensor_sources"], ["SHT4x@ch3/0x44"])
         self.assertEqual(result["runs"]["after"]["running_slot"], "ota_1")
         self.assertEqual(result["runs"]["before"]["recorded_duration_s"], 5)
+        self.assertEqual(result["runs"]["before"]["controller_uptime"]["first_s"], 100)
+        self.assertEqual(result["runs"]["before"]["controller_uptime"]["last_s"], 105)
         self.assertEqual(result["metrics"]["status_read_peak_ms"], {"before": 12, "after": 16, "delta": 4,
                                                                 "before_samples": 2, "after_samples": 2})
         self.assertEqual(result["metrics"]["status_response_peak_bytes"]["delta"], -4)

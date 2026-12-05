@@ -221,6 +221,8 @@ def main():
     equipment = parser.add_mutually_exclusive_group()
     equipment.add_argument("--equipment", action="store_true", help="Read and hash the equipment export")
     equipment.add_argument("--expect-equipment-sha256", help="Compare the equipment export to a prior check")
+    equipment.add_argument("--expect-equipment-content-sha256",
+                           help="Compare restored settings after a revision change, checking the current revision separately")
     virtual = parser.add_mutually_exclusive_group()
     virtual.add_argument("--virtual-sensors", action="store_true", help="Read and hash the named virtual sensor export")
     virtual.add_argument("--expect-virtual-sensors-sha256", help="Compare the virtual sensor export to a prior check")
@@ -249,6 +251,11 @@ def main():
         if not SHA256_HEX.fullmatch(expected_equipment):
             parser.error("--expect-equipment-sha256 must be 64 hexadecimal digits")
         expected_equipment = expected_equipment.lower()
+    expected_content = args.expect_equipment_content_sha256
+    if expected_content is not None:
+        if not SHA256_HEX.fullmatch(expected_content):
+            parser.error("--expect-equipment-content-sha256 must be 64 hexadecimal digits")
+        expected_content = expected_content.lower()
     expected_virtual = args.expect_virtual_sensors_sha256
     if expected_virtual is not None:
         if not SHA256_HEX.fullmatch(expected_virtual):
@@ -279,12 +286,16 @@ def main():
 
         report = checkpoint()
         digests = {}
-        if args.equipment or expected_equipment:
+        if args.equipment or expected_equipment or expected_content:
             backup = request_json(args.origin, EQUIPMENT_PATH, BACKUP_MAX_BYTES)
             digest = equipment_digest(backup, args.revision, report["firmware_version"])
             if expected_equipment and digest != expected_equipment:
                 raise ValueError("Equipment configuration SHA-256 does not match")
-            digests["equipment_sha256"] = digest
+            content = {key: value for key, value in backup["configuration"].items() if key != "revision"}
+            content_digest = json_digest(content)
+            if expected_content and content_digest != expected_content:
+                raise ValueError("Restored equipment content SHA-256 does not match")
+            digests.update(equipment_sha256=digest, equipment_content_sha256=content_digest)
         if read_virtual:
             backup = request_json(args.origin, VIRTUAL_SENSORS_PATH, BACKUP_MAX_BYTES)
             digest = virtual_sensor_digest(backup, args.board_id)

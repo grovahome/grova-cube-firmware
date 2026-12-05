@@ -308,6 +308,27 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual(stdout, "")
         self.assertIn("Equipment configuration SHA-256 does not match", stderr)
 
+    def test_verifies_restored_content_across_revisions(self):
+        configuration = {"schema": 5, "fan_ports": [], "equipment": []}
+        backup = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                  "firmware_version": STATUS["firmware_version"], "configuration": {**configuration, "revision": 0}}
+        code, stdout, stderr = self.run_check(STATUS, "--equipment", equipment=backup)
+        self.assertEqual(code, 0, stderr)
+        receipt = json.loads(stdout)
+        args = ["--revision", "2", "--expect-equipment-content-sha256", receipt["equipment_content_sha256"]]
+        new_status = {**STATUS, "equipment_revision": 2}
+        updated = {**backup, "configuration": {**configuration, "revision": 2}}
+        code, stdout, stderr = self.run_check(new_status, *args, equipment=updated)
+        self.assertEqual(code, 0, stderr)
+        self.assertNotEqual(json.loads(stdout)["equipment_sha256"], receipt["equipment_sha256"])
+        for export, error in ((backup, "revision does not match"),
+                              ({**updated, "configuration": {**updated["configuration"], "schema": 6}},
+                               "content SHA-256 does not match")):
+            code, stdout, stderr = self.run_check(new_status, *args, equipment=export, expect_followup=False)
+            self.assertEqual(code, 2)
+            self.assertEqual(stdout, "")
+            self.assertIn(error, stderr)
+
     def test_rejects_stale_or_invalid_equipment_export(self):
         configuration = {"revision": 0, "schema": 5, "equipment": [], "fan_ports": []}
         backup = {"format": "grova-core-equipment", "version": 1,
