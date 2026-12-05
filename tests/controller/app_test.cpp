@@ -2161,10 +2161,26 @@ int main(int argc, char** argv) {
     assert(saved["version"] == 1 && saved["revision"] == 1);
     assert(saved["layout"]["sources"][0][1] == "SHT4x@ch0/0x44");
     const auto stored = testNvs::data.at("founder-app/dashboard");
+    const auto checkLayoutError = [&](const char* error) {
+      JsonDocument body;
+      assert(server.code == 400 && !deserializeJson(body, server.body));
+      assert(body["ok"] == false && body["message"].is<const char*>() && body["error"] == error);
+    };
     assert(sendLayout(0, valid) == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_REVISION");
     assert(sendLayout(1, R"({"hidden":[],"order":[],"wide":[],"sources":[],"sourceCards":["card<script>"]})") == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_INVALID");
+    std::string oversized = R"({"hidden":[],"wide":[],"sources":[],"sourceCards":[],"order":[)";
+    for (unsigned i = 0; i < 90; ++i) {
+      if (i) oversized += ',';
+      oversized += '"' + std::string(95, 'a') + '"';
+    }
+    oversized += "]}";
+    assert(sendLayout(1, oversized.c_str()) == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_SERIALIZE");
     testNvs::failKey = "founder-app/dashboard";
     assert(sendLayout(1, valid) == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_WRITE");
     testNvs::failKey.clear();
     assert(snapshot()["revision"] == 1 && testNvs::data.at("founder-app/dashboard") == stored);
     assert(restMode_isEnabled() && founderEquipment::localRevision() == priorRevision &&
@@ -2172,7 +2188,9 @@ int main(int argc, char** argv) {
     founderApp::settingsBegin();
     assert(snapshot()["revision"] == 1);
     const auto afterReboot = testNvs::data;
-    assert(!run(R"({"cmd":"reset_dashboard_layout","expected_layout_revision":0})"));
+    server.setRequestBody(R"({"cmd":"reset_dashboard_layout","expected_layout_revision":0})");
+    server.request("/api/v1/control", HTTP_POST);
+    checkLayoutError("DASHBOARD_LAYOUT_REVISION");
     assert(testNvs::data == afterReboot);
     assert(run(R"({"cmd":"reset_dashboard_layout","expected_layout_revision":1})"));
     const auto cleared = snapshot();
@@ -2181,7 +2199,13 @@ int main(int argc, char** argv) {
     auto isolated = testNvs::data;
     isolated["founder-app/dashboard"] = stored;
     assert(isolated == afterReboot && founderEquipment::localRevision() == priorRevision);
+    const auto maxRevision = std::string(R"({"version":1,"revision":4294967295,"layout":)") + valid + '}';
+    testNvs::data["founder-app/dashboard"].assign(maxRevision.begin(), maxRevision.end());
+    assert(sendLayout(UINT32_MAX, valid) == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_REVISION_LIMIT");
     testNvs::data["founder-app/dashboard"] = {'{'};
+    assert(sendLayout(2, valid) == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_UNAVAILABLE");
     server.request("/api/v1/dashboard/layout", HTTP_GET);
     assert(server.code == 503 && server.usedSendP);
     const auto status = statusJson();

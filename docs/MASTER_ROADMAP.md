@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **API-002 (P1)** Founder .239 classifies shared dashboard layout command failures with stable API error codes. [Validation](software-validation.md#founder-dashboard-layout-command-errors)
+
 - **PERF-003 (P0)** Interim soak reports can detect when an open capture stops producing records. The retained Board 2 log exercised the stale-record check. [Validation](software-validation.md#soak-recorder-terminal-record-consistency)
 
 - **SEC-001 / OTA-001 (P0)** Founder .238 scopes the ArduinoOTA listener and mDNS advertisement to station-only Wi-Fi and reopens them after WLAN recovery. [Validation](software-validation.md#founder-ota-station-only-listener)

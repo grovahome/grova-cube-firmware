@@ -13,6 +13,12 @@ namespace founderDashboard {
 namespace {
 constexpr char StorageKey[] = "dashboard";
 constexpr char Empty[] = R"({"version":1,"revision":0,"layout":null})";
+constexpr Error Invalid{"DASHBOARD_LAYOUT_INVALID", "Invalid dashboard layout"};
+constexpr Error Unreadable{"DASHBOARD_LAYOUT_UNAVAILABLE", "Dashboard layout unavailable"};
+constexpr Error Stale{"DASHBOARD_LAYOUT_REVISION", "Dashboard layout changed; load the current revision"};
+constexpr Error RevisionLimit{"DASHBOARD_LAYOUT_REVISION_LIMIT", "Dashboard layout revision limit reached"};
+constexpr Error Serialization{"DASHBOARD_LAYOUT_SERIALIZE", "Dashboard layout exceeds storage limits"};
+constexpr Error StorageWrite{"DASHBOARD_LAYOUT_WRITE", "Dashboard layout could not be saved"};
 
 bool validIdentifier(JsonVariantConst value, size_t maximum) {
   const auto text = value.as<JsonString>();
@@ -78,14 +84,14 @@ int snapshot(Preferences& preferences, bool storageReady, String& output) {
   return 200;
 }
 
-static const char* persist(Preferences& preferences, bool storageReady, JsonVariantConst layout,
-                           JsonVariantConst expectedRevision, bool reset) {
-  if (!expectedRevision.is<uint32_t>() || (!reset && !validLayout(layout))) return "Invalid dashboard layout";
+static const Error* persist(Preferences& preferences, bool storageReady, JsonVariantConst layout,
+                            JsonVariantConst expectedRevision, bool reset) {
+  if (!expectedRevision.is<uint32_t>() || (!reset && !validLayout(layout))) return &Invalid;
   uint32_t revision;
   String record;
-  if (!storageReady || !read(preferences, record, revision)) return "Dashboard layout unavailable";
-  if (revision != expectedRevision.as<uint32_t>()) return "Dashboard layout changed; load the current revision";
-  if (revision == UINT32_MAX) return "Dashboard layout revision limit reached";
+  if (!storageReady || !read(preferences, record, revision)) return &Unreadable;
+  if (revision != expectedRevision.as<uint32_t>()) return &Stale;
+  if (revision == UINT32_MAX) return &RevisionLimit;
   JsonDocument next;
   next["version"] = 1;
   next["revision"] = revision + 1;
@@ -97,19 +103,19 @@ static const char* persist(Preferences& preferences, bool storageReady, JsonVari
   } else {
     next["layout"].set(layout);
   }
-  if (!founderJson::writeBoundedObject(record, next, MaxLayoutBytes)) return "Dashboard layout exceeds storage limits";
+  if (!founderJson::writeBoundedObject(record, next, MaxLayoutBytes)) return &Serialization;
   if (preferences.putBytes(StorageKey, record.c_str(), record.length()) != record.length()) {
-    return "Dashboard layout could not be saved";
+    return &StorageWrite;
   }
   return nullptr;
 }
 
-const char* save(Preferences& preferences, bool storageReady, JsonVariantConst layout,
-                 JsonVariantConst expectedRevision) {
+const Error* save(Preferences& preferences, bool storageReady, JsonVariantConst layout,
+                  JsonVariantConst expectedRevision) {
   return persist(preferences, storageReady, layout, expectedRevision, false);
 }
 
-const char* reset(Preferences& preferences, bool storageReady, JsonVariantConst expectedRevision) {
+const Error* reset(Preferences& preferences, bool storageReady, JsonVariantConst expectedRevision) {
   return persist(preferences, storageReady, {}, expectedRevision, true);
 }
 }

@@ -8,8 +8,12 @@ class Preferences;
 namespace founderDashboard {
 constexpr size_t MaxLayoutBytes = 8192;
 constexpr char Unavailable[] = R"({"error":"DASHBOARD_LAYOUT_UNAVAILABLE","message":"Dashboard layout unavailable"})";
+struct Error {
+  const char* code;
+  const char* message;
+};
 int snapshot(Preferences& preferences, bool storageReady, String& output);
-const char* save(Preferences& preferences, bool storageReady, JsonVariantConst layout,
-                 JsonVariantConst expectedRevision);
-const char* reset(Preferences& preferences, bool storageReady, JsonVariantConst expectedRevision);
+const Error* save(Preferences& preferences, bool storageReady, JsonVariantConst layout,
+                  JsonVariantConst expectedRevision);
+const Error* reset(Preferences& preferences, bool storageReady, JsonVariantConst expectedRevision);
 }

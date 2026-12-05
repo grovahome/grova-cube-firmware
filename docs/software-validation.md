@@ -1332,6 +1332,15 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder dashboard layout command errors
+
+Founder `.239` adds stable error codes for rejected shared layout
+saves and resets. Existing HTTP status codes and acknowledgment fields
+remain available. The host cases cover stale saves and resets, invalid
+layout data, oversized records, failed writes, revision exhaustion and
+corrupt storage. Successful saves and resets continue through the same
+revision checks.
+
 ## Founder OTA station-only listener
 
 Founder `.238` ends ArduinoOTA before opening the setup access point

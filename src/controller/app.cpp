@@ -774,10 +774,11 @@ bool signalsStatus(String& output) {
   return true;
 }
 
-static bool result(String& r, bool ok, const char* message) {
+static bool result(String& r, bool ok, const char* message, const char* error = nullptr) {
   JsonDocument j;
   j["ok"] = ok;
   j["message"] = message;
+  if (error) j["error"] = error;
   founderJson::writeBoundedObject(r, j, 1024);
   return ok;
 }
@@ -899,11 +900,15 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
       setRest(true);
     }
   } else if (!strcmp(cmd, "set_dashboard_layout") && !remote) {
-    const char* error = founderDashboard::save(prefs, settingsReady, j["layout"], j["expected_layout_revision"]);
-    return result(response, !error, error ? error : "Dashboard layout saved");
+    if (const auto* error = founderDashboard::save(prefs, settingsReady, j["layout"], j["expected_layout_revision"])) {
+      return result(response, false, error->message, error->code);
+    }
+    return result(response, true, "Dashboard layout saved");
   } else if (!strcmp(cmd, "reset_dashboard_layout") && !remote) {
-    const char* error = founderDashboard::reset(prefs, settingsReady, j["expected_layout_revision"]);
-    return result(response, !error, error ? error : "Shared dashboard layout reset");
+    if (const auto* error = founderDashboard::reset(prefs, settingsReady, j["expected_layout_revision"])) {
+      return result(response, false, error->message, error->code);
+    }
+    return result(response, true, "Shared dashboard layout reset");
   } else if (!strcmp(cmd, "restore_virtual_sensors") && !remote) {
     String message;
     if (!founderVirtualSensors::restoreBackup(j.as<JsonObjectConst>(), message, true)) {

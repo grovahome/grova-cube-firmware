@@ -449,6 +449,17 @@ dashboard presentation without modifying equipment or operation state.
 From `.232`, `reset_dashboard_layout` uses the same revision check
 and stores the default card layout. The browser asks for confirmation
 before issuing the command.
+From `.239`, rejected saves and resets retain HTTP 400, `ok` and
+`message` and include a stable `error` field.
+
+| Error | Condition |
+| --- | --- |
+| `DASHBOARD_LAYOUT_INVALID` | Invalid layout or expected revision. |
+| `DASHBOARD_LAYOUT_REVISION` | Expected revision differs from the stored revision. |
+| `DASHBOARD_LAYOUT_REVISION_LIMIT` | The current revision cannot be incremented. |
+| `DASHBOARD_LAYOUT_UNAVAILABLE` | The existing layout cannot be read. |
+| `DASHBOARD_LAYOUT_SERIALIZE` | The next layout record could not be built within its storage limit. |
+| `DASHBOARD_LAYOUT_WRITE` | The storage write failed. |
 
 ### Signal snapshot
 
