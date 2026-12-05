@@ -1544,6 +1544,18 @@ history, snapshot and preview sends. Simulated preview and snapshot runs
 cover the first successful send and rejection when the first send fails,
 its counter is missing, or its baseline is unavailable.
 
+## Founder analog setpoints in paused bench reports
+
+The recorder retains both reported 0–10 V setpoints in each status
+sample. The optional zero-setpoint check can stop a capture before
+workload reads and can require complete zero evidence in an offline
+report. The fixtures cover a nonzero setpoint, a missing or mistyped
+value, and missing evidence in an existing log. Physical voltage
+acceptance still requires the instrumented bench.
+The paired live Board 1 samples passed the setpoint and Pause report
+checks on Founder `.190`.
+[Bench record](board-bringup.md#paused-board-1-read-only-reference-on-5-december-2026)
+
 ## Soak recorder terminal record consistency
 
 Offline reports can qualify a minimum controller uptime advance.

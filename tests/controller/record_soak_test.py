@@ -2076,6 +2076,38 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(rows[-1]["reason"], "controller_state_changed")
                     self.assertFalse(record_soak.summarize(path)["status_checks_passed"])
 
+    def test_can_require_zero_analog_setpoints_during_capture_and_in_the_report(self):
+        def status(second_setpoint, uptime):
+            outputs = [{**output, "voltage_setpoint": 0 if output["id"] == "0_10V_OUT_1" else second_setpoint}
+                       if output["id"] in record_soak.FOUNDER_ANALOG_OUTPUT_IDS else output
+                       for output in PAUSED_STATUS["outputs"]]
+            return status_response({**PAUSED_STATUS, "outputs": outputs, "uptime_s": uptime})
+
+        option = "--require-zero-analog-setpoints"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "analog-zero.jsonl"
+            result, _, rows = self.record_responses(path, [status(0, 100), status(0.0, 105)], 5, 5, (option,))
+            self.assertEqual(result, 0)
+            self.assertEqual(rows[1]["analog_setpoints_v"], {"0_10V_OUT_1": 0, "0_10V_OUT_2": 0})
+            args = ["record_soak.py", "--report", str(path), option]
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(record_soak.main(), 0)
+            self.assertEqual(json.loads(stdout.getvalue())["analog_setpoint_check"]["matching_samples"], 2)
+
+            rows[-2].pop("analog_setpoints_v")
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(record_soak.main(), 1)
+            self.assertEqual(json.loads(stdout.getvalue())["analog_setpoint_check"]["matching_samples"], 1)
+
+            for index, setpoint in enumerate((0.1, None, False, "0")):
+                with self.subTest(setpoint=setpoint):
+                    path = Path(directory) / f"analog-invalid-{index}.jsonl"
+                    result, requests, rows = self.record_responses(
+                        path, [status(setpoint, 100)], 5, 5, (option, "--history-route", "live"))
+                    self.assertEqual((result, len(requests)), (2, 1))
+                    self.assertEqual(rows[-1]["reason"], "analog_setpoint_nonzero_or_unavailable")
+
     def test_report_requires_explicit_pause_and_each_zero_output(self):
         statuses = [{**PAUSED_STATUS, "uptime_s": uptime} for uptime in (100, 101)]
         with tempfile.TemporaryDirectory() as directory:

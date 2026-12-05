@@ -65,6 +65,9 @@ writes an `operator_interrupt` abort record and the recorder exits with 130.
 Use `--require-recorded-pause` on recordings that contain output
 evidence. This verifies a true Pause flag and numeric zero for each
 of the seven uniquely named outputs in every status sample.
+Use `--require-zero-analog-setpoints` in recording or report mode to
+require numeric 0 V setpoints for both analog outputs. This is controller
+telemetry. Use an electrical measurement for the delivered voltage.
 Offline reports can enforce a minimum contiguous PSRAM block with
 `--min-largest-psram-block-bytes`.
 Use `--min-configured-equipment`, `--min-automatic-rules` and

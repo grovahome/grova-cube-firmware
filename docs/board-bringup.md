@@ -133,6 +133,28 @@ name to `192.168.1.115`. The corresponding query for Board 2's
 `GROVA-7C4FADB7F400.local` returned no address. Board 2 remained
 reachable at its numeric address.
 
+At 19:11 CET a second Board 1 recording ran for 300.11 seconds with
+61 healthy samples in Pause and 60 successful reads across the same
+nine routes. Controller uptime advanced by 300 seconds in the
+same boot. The largest status gaps were 5.02 seconds elapsed and
+5.07 seconds wall time. Client-read peaks were 203 ms for status and
+110 ms across the workload routes. The minimum sampled free heap was
+188,684 bytes, and the reported since-boot low-water mark was
+174,960 bytes. There were still zero configured slots and rules,
+three valid sensors and zero samples with a connected broker.
+The local file is
+`.cache/soak/board1-founder-190-roadmap-repeat-20261205-191109.jsonl`.
+
+At 19:16 CET two additional paused samples from the same boot reported
+0 V for both analog setpoints and zero duty on all seven outputs.
+These were controller readings. The measured electrical outputs,
+supply and physical load isolation remain open.
+
+At 19:17 CET the Windows host timed out on both Board 2 status paths
+at `192.168.1.118`. The local neighbor lookup had no resolved MAC
+address. The board's current address, power and boot session need
+confirmation before another capture at that address.
+
 ### Bench availability on 4 December 2026
 
 The 5 December read-only recheck showed Board 1 still on `.190`,

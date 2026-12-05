@@ -79,7 +79,8 @@ SUMMARY_WINDOW_MINUTES = 15
 WORKLOAD_MAX_BODY = 1024 * 1024
 STATUS_MAX_BODY = 1024 * 1024
 HTTP_BODY_DEADLINE_S = 10
-FOUNDER_AUX_OUTPUT_IDS = frozenset(("OUT12_1", "OUT5_1", "OUT12_2", "0_10V_OUT_1", "0_10V_OUT_2"))
+FOUNDER_ANALOG_OUTPUT_IDS = frozenset(("0_10V_OUT_1", "0_10V_OUT_2"))
+FOUNDER_AUX_OUTPUT_IDS = FOUNDER_ANALOG_OUTPUT_IDS | {"OUT12_1", "OUT5_1", "OUT12_2"}
 FOUNDER_OUTPUT_IDS = FOUNDER_AUX_OUTPUT_IDS | {"FAN1", "FAN2"}
 FOUNDER_EQUIPMENT_IDS = frozenset(f"dev{slot}" for slot in range(1, 6))
 FOUNDER_PWM_PORTS = 2
@@ -381,6 +382,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     same_uptime_session = True
     unhealthy_samples = 0
     paused_output_samples = 0
+    zero_analog_samples = 0
     workload_errors = Counter()
     workload_routes = {"history_request": HISTORY_ROUTES, "snapshot_request": SNAPSHOT_ROUTES}
     workload_read_peaks = {kind: {} for kind in workload_routes}
@@ -489,6 +491,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         unhealthy_samples += row["healthy"] is not True
         if row.get("paused") is True and all_output_duties_zero(row.get("output_duties")):
             paused_output_samples += 1
+        if exact_zero_readings(row.get("analog_setpoints_v"), FOUNDER_ANALOG_OUTPUT_IDS):
+            zero_analog_samples += 1
         status_gaps.record(row["elapsed_s"])
         wall_gaps.record(wall_elapsed(row, started_at))
 
@@ -695,6 +699,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "errors": errors,
         "unhealthy_samples": unhealthy_samples,
         "paused_output_samples": paused_output_samples,
+        "zero_analog_setpoint_samples": zero_analog_samples,
         "uptime_discontinuities": discontinuities,
         "controller_uptime": {
             "first_s": first_uptime, "last_s": last_uptime, "samples_with_evidence": uptime_samples,
@@ -799,9 +804,30 @@ def reported_output_duties(status):
         return None
 
 
+def reported_analog_setpoints(status):
+    outputs = status.get("outputs")
+    if not isinstance(outputs, list):
+        return None
+    setpoints = {}
+    for output in outputs:
+        if not isinstance(output, dict) or not isinstance(output.get("id"), str):
+            return None
+        port = output["id"]
+        if port in FOUNDER_ANALOG_OUTPUT_IDS:
+            value = output.get("voltage_setpoint")
+            if port in setpoints or type(value) not in (int, float) or not 0 <= value <= 10:
+                return None
+            setpoints[port] = value
+    return setpoints if setpoints.keys() == FOUNDER_ANALOG_OUTPUT_IDS else None
+
+
+def exact_zero_readings(readings, ids):
+    return (isinstance(readings, dict) and readings.keys() == ids and
+            all(type(value) in (int, float) and value == 0 for value in readings.values()))
+
+
 def all_output_duties_zero(duties):
-    return (isinstance(duties, dict) and duties.keys() == FOUNDER_OUTPUT_IDS and
-            all(type(value) in (int, float) and value == 0 for value in duties.values()))
+    return exact_zero_readings(duties, FOUNDER_OUTPUT_IDS)
 
 
 def reports_all_outputs_off(status):
@@ -973,6 +999,8 @@ def main():
                         help="Reject an open recording whose last record is older than this limit")
     parser.add_argument("--require-recorded-pause", action="store_true",
                         help="Require explicit Pause and seven zero output duties in each recorded status sample")
+    parser.add_argument("--require-zero-analog-setpoints", action="store_true",
+                        help="Require numeric zero setpoints on both Founder analog outputs in every status sample")
     parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
                         help="Require a measured timed digital deadline lag within this limit in an offline report")
     parser.add_argument("--max-sample-gap-s", type=float, metavar="SECONDS",
@@ -1183,6 +1211,13 @@ def main():
                 "passed": observed == report["samples"] and observed > 0,
             }
             required_checks.append(report["paused_output_check"]["passed"])
+        if args.require_zero_analog_setpoints:
+            observed = report["zero_analog_setpoint_samples"]
+            report["analog_setpoint_check"] = {
+                "matching_samples": observed, "required_samples": report["samples"],
+                "passed": observed == report["samples"] and observed > 0,
+            }
+            required_checks.append(report["analog_setpoint_check"]["passed"])
         if inventory_floors:
             checks = check_inventory_floors(report, inventory_floors)
             report["inventory_floor_checks"] = checks
@@ -1423,6 +1458,7 @@ def main():
                expected_cube_id=args.cube_id, min_configured_equipment=args.min_configured_equipment,
                min_valid_sensors=args.min_valid_sensors, min_automatic_rules=args.min_automatic_rules,
                required_sensor_sources=required_sources,
+               require_zero_analog_setpoints=args.require_zero_analog_setpoints,
                expected_elf_sha256=args.expect_elf_sha256,
                expected_boot_session_id=args.expect_boot_session,
                expected_slot=args.expect_slot, expected_equipment_revision=args.expect_equipment_revision)
@@ -1443,6 +1479,12 @@ def main():
                         status["rest_mode"]["enabled"] is not True or
                         not all_output_duties_zero(duties)):
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="controller_state_changed")
+                    return 2
+                analog_setpoints = reported_analog_setpoints(status)
+                if (args.require_zero_analog_setpoints and
+                        not exact_zero_readings(analog_setpoints, FOUNDER_ANALOG_OUTPUT_IDS)):
+                    record(type="aborted", elapsed_s=round(elapsed, 2), reason="analog_setpoint_nonzero_or_unavailable",
+                           analog_setpoints_v=analog_setpoints)
                     return 2
                 equipment_revision = status.get("equipment_revision")
                 if type(equipment_revision) is not int or not 0 <= equipment_revision <= UINT32_MAX:
@@ -1542,6 +1584,7 @@ def main():
                        running_slot=running_slot,
                        boot_session_id=boot_session_id,
                        paused=status["rest_mode"]["enabled"], output_duties=duties,
+                       analog_setpoints_v=analog_setpoints,
                        healthy=status["healthy"], warning=status["warning"],
                        reset_reason=status.get("reset_reason"), free_heap=status.get("free_heap"),
                        minimum_free_heap=status.get("minimum_free_heap"),

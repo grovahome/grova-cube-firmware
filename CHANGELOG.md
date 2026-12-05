@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Check both reported analog output setpoints during paused bench capture and offline qualification.
+
 - Qualify the controller uptime advance across all samples of one boot in offline bench reports.
 
 - Count ArduinoOTA failures and let the bench checker verify a new failure in the same boot.
