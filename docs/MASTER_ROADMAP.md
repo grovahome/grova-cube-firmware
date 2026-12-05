@@ -26,6 +26,7 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **HIST-004 / PERF-002** Founder .250 checks the next live history slot before scanning all source/metric pairs. A full-width host benchmark including live storage and all three aggregate tiers measured 6.616 ms per 2,000 captures versus 55.656 ms on .249. The next device-side check is the capture timing under the same populated fixture. [Benchmark and regression](software-validation.md#full-width-aggregate-history-capture)
 - **HIST-004 / PERF-002** Founder .249 caches aggregate history series positions and checks the source and metric at each use. Full-width host tests cover reassigned live slots. All three firmware targets built, and the .249 image passed offline verification. ESP32-S3 timing remains open. [Full-width capture measurements](software-validation.md#full-width-aggregate-history-capture)
 
 - **PERF-001 / PERF-003 comparison** Memory and HTTP peak comparisons show measured sample counts. Each delta requires complete evidence for that metric in both runs. The paused .190 references recorded minimum free internal heap of 188,832 and 188,684 bytes across all 11 and 61 samples respectively.

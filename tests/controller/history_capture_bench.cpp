@@ -10,33 +10,44 @@ static WeeklyRecorder weekly;
 static MonthlyRecorder monthly;
 // Measure aggregate capture independently of sensor reads and HTTP serialization.
 int main(int argc, char** argv) {
-  if (argc > 2 || (argc == 2 && strcmp(argv[1], "--reverse") != 0)) return 2;
+  const bool reverse = argc == 2 && !strcmp(argv[1], "--reverse");
+  const bool includeLive = argc == 2 && !strcmp(argv[1], "--with-live");
+  if (argc > 1 && !reverse && !includeLive) return 2;
+  char ids[MaxSeries][sizeof(Series::source)];
+  for (unsigned i = 0; i < MaxSeries; ++i) {
+    std::snprintf(ids[i], sizeof(ids[i]), "sensor-%02u", i);
+  }
   std::array<long long, 7> timings{};
   for (auto &us : timings) {
     live.begin();
     daily.reset();
     weekly.reset();
     monthly.reset();
-    char id[40];
     live.start(0, 0);
     for (unsigned i = 0; i < MaxSeries; ++i) {
-      std::snprintf(id, sizeof(id), "sensor-%02u", i);
-      live.put(id, 0, i);
+      live.put(ids[i], 0, i);
     }
-    if (argc > 1) {
+    if (reverse) {
       daily.capture(live);
       weekly.capture(live);
       monthly.capture(live);
       live.begin();
       live.start(0, 0);
       for (unsigned i = MaxSeries; i-- > 0;) {
-        std::snprintf(id, sizeof(id), "sensor-%02u", i);
-        live.put(id, 0, i);
+        live.put(ids[i], 0, i);
       }
     }
     const auto started = std::chrono::steady_clock::now();
     for (unsigned step = 0; step < 2000; ++step) {
-      live.stamps[live.current].uptime = (step + 1) * IntervalMs;
+      const auto uptime = (step + 1) * IntervalMs;
+      if (includeLive) {
+        if (!live.start(uptime, 0)) return 1;
+        for (unsigned i = 0; i < MaxSeries; ++i) {
+          if (!live.put(ids[i], 0, i)) return 1;
+        }
+      } else {
+        live.stamps[live.current].uptime = uptime;
+      }
       daily.capture(live);
       weekly.capture(live);
       monthly.capture(live);

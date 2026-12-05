@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reduce repeated live-history lookups during ordered sensor and output collection on Founder .250.
+
 - Reuse verified series positions when capturing daily, weekly and monthly history on Founder .249.
 
 - Qualify continuing I²C root scans with stable topology and zero new scan failures in paused bench reports.

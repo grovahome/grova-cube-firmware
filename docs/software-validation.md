@@ -615,6 +615,14 @@ Run once without arguments and once with `--reverse`. These measurements cover
 aggregate capture only. The device's `history_capture_timing` includes sensor
 and output collection and is the appropriate evidence for an ESP32-S3 result.
 
+The `--with-live` mode also advances the live ring and submits all 64 source
+IDs each time before capturing the three tiers. It uses preformatted IDs.
+Using the same compiler, fixture and seven runs, .249 took 55.656 ms and .250
+took 6.616 ms (medians for 2,000 captures). The live writer checks the next
+expected slot's source and metric before falling back to its full lookup.
+A regression writes all 64 metrics in reverse order, verifies each stored
+value and retained count, and checks that a new source at capacity is omitted.
+
 ## Founder history capture timing
 
 Founder `.197` measures the live capture and all available aggregate

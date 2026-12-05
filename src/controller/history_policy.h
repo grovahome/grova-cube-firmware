@@ -76,6 +76,7 @@ class Recorder {
       ++count;
     }
     omitted = 0;
+    nextSeriesSlot = 0;
     for (auto& s : series) {
       if (!s.used) continue;
       if (isfinite(s.values[current])) --s.retainedSamples;
@@ -85,11 +86,17 @@ class Recorder {
     return true;
   }
   bool put(const char* source, unsigned metric, float value) {
-    Series* target = nullptr;
-    for (auto& s : series) {
-      if (s.used && s.metric == metric && !strcmp(s.source, source)) {
-        target = &s;
-        break;
+    const auto matches = [&](const Series& slot) {
+      return slot.used && slot.metric == metric && !strcmp(slot.source, source);
+    };
+    Series* target = &series[nextSeriesSlot];
+    if (!matches(*target)) {
+      target = nullptr;
+      for (auto& slot : series) {
+        if (matches(slot)) {
+          target = &slot;
+          break;
+        }
       }
     }
     if (!target) {
@@ -112,6 +119,7 @@ class Recorder {
       ++omitted;
       return false;
     }
+    nextSeriesSlot = (unsigned(target - series) + 1) % MaxSeries;
     if (isfinite(target->values[current])) --target->retainedSamples;
     if (isfinite(value)) {
       target->values[current] = value;
@@ -313,5 +321,8 @@ class Recorder {
   unsigned position(unsigned chronological) const {
     return (next + Capacity - count + chronological) % Capacity;
   }
+
+ private:
+  unsigned nextSeriesSlot = 0;
 };
 }  // namespace founderHistory

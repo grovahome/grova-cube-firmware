@@ -112,6 +112,14 @@ int main() {
     assert(h.put("sensor", n, 1));
   }
   assert(!h.put("extra", 0, 1) && h.omitted == 1);
+  assert(h.start(IntervalMs, 0));
+  for (unsigned n = MaxSeries; n-- > 0;) {
+    assert(h.put("sensor", n, float(n)));
+  }
+  for (unsigned n = 0; n < MaxSeries; ++n) {
+    assert(h.series[n].values[h.current] == float(n) && h.series[n].retainedSamples == 2);
+  }
+  assert(!h.put("other", 0, 10) && h.omitted == 1);
   h.begin();
   assert(h.count == 0 && !h.sampled);
   const uint32_t base = UINT32_MAX - 3 * IntervalMs;
