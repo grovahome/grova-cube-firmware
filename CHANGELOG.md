@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Detect a stalled recorder by checking the age of its last record in an interim bench report.
+
 - Keep Founder ArduinoOTA and its discovery service on station-only Wi-Fi.
 
 - Count initialized MQTT sessions so bench reports can detect reconnects between status samples.

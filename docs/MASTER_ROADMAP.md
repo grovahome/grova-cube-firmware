@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 (P0)** Interim soak reports can detect when an open capture stops producing records. The retained Board 2 log exercised the stale-record check. [Validation](software-validation.md#soak-recorder-terminal-record-consistency)
+
 - **SEC-001 / OTA-001 (P0)** Founder .238 scopes the ArduinoOTA listener and mDNS advertisement to station-only Wi-Fi and reopens them after WLAN recovery. [Validation](software-validation.md#founder-ota-station-only-listener)
 
 - **PERF-003 / DIAG-001 (P0)** Founder .237 counts initialized MQTT sessions. The recorder can qualify one unchanged session across a steady-state workload, including reconnects between status samples. [Validation](software-validation.md#founder-mqtt-session-continuity-in-bench-reports)

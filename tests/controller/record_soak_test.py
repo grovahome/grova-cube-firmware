@@ -524,6 +524,35 @@ class RecordSoakTest(unittest.TestCase):
                 record_soak.main()
             self.assertEqual(result.exception.code, 2)
 
+    def test_interim_report_distinguishes_a_live_recording_from_a_stale_log(self):
+        now = datetime(2026, 12, 5, 18, 0, tzinfo=timezone.utc)
+        start = {"type": "start", "firmware": "test-build", "duration_s": 100, "interval_s": 5,
+                 "at": (now - timedelta(seconds=20)).isoformat()}
+        cases = (
+            ((now - timedelta(seconds=5)).isoformat(), [], 0),
+            ((now - timedelta(seconds=300)).isoformat(), [], 1),
+            ((now + timedelta(seconds=300)).isoformat(), [], 1),
+            (None, [], 1),
+            (None, [{"type": "finished", "elapsed_s": 100}], 0),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "recorder-heartbeat.jsonl"
+            args = ["record_soak.py", "--report", str(path), "--interim", "--max-interim-age-s", "30"]
+            for timestamp, tail, expected in cases:
+                with self.subTest(timestamp=timestamp, tail=tail):
+                    sample = {"type": "sample", "healthy": True, "elapsed_s": 5, "at": timestamp}
+                    path.write_text("".join(json.dumps(row) + "\n" for row in (start, sample, *tail)),
+                                    encoding="utf-8")
+                    with (patch.object(sys, "argv", args),
+                          patch.object(record_soak, "datetime", wraps=datetime) as clock,
+                          redirect_stdout(io.StringIO()) as stdout):
+                        clock.now.return_value = now
+                        self.assertEqual(record_soak.main(), expected)
+                    report = json.loads(stdout.getvalue())
+                    self.assertEqual("interim_age_check" in report, not tail)
+                    if not tail:
+                        self.assertEqual(report["interim_age_check"]["passed"], expected == 0)
+
     def test_operator_interrupt_records_an_abort_and_fails_completed_report(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "operator-interrupted.jsonl"

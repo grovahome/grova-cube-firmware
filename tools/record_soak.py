@@ -954,6 +954,8 @@ def main():
                         help="Check the recorded portion of an open log without qualifying its duration")
     parser.add_argument("--require-completed-recording", action="store_true",
                         help="Require a completed healthy recording with all configured workload routes read")
+    parser.add_argument("--max-interim-age-s", type=float, metavar="SECONDS",
+                        help="Reject an open recording whose last record is older than this limit")
     parser.add_argument("--require-recorded-pause", action="store_true",
                         help="Require explicit Pause and seven zero output duties in each recorded status sample")
     parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
@@ -1096,6 +1098,9 @@ def main():
         parser.error("--interim requires --report and cannot qualify a completed duration")
     if args.require_completed_recording and (not args.report or args.interim):
         parser.error("--require-completed-recording requires a final --report")
+    interim_age_limit = args.max_interim_age_s
+    if interim_age_limit is not None and (not args.interim or not 0 < interim_age_limit < math.inf):
+        parser.error("--max-interim-age-s requires --interim and a finite positive limit")
     mqtt_limits = []
     for option, field, _, _ in MQTT_WORKER_LIMITS:
         limit = getattr(args, field)
@@ -1142,6 +1147,15 @@ def main():
             parser.error(str(error))
         required_checks = [check["passed"] for group in ("required_sensor_source_checks", "controller_identity_checks")
                            for check in report[group].values()]
+        if interim_age_limit is not None and report["terminal_record"] is None:
+            last_record = parse_timestamp(report["last_record_at_utc"])
+            age = (datetime.now(timezone.utc) - last_record).total_seconds() if last_record is not None else None
+            report["interim_age_check"] = {
+                "age_s": round(age, 2) if age is not None else None,
+                "required_max_s": interim_age_limit,
+                "passed": age is not None and 0 <= age <= interim_age_limit,
+            }
+            required_checks.append(report["interim_age_check"]["passed"])
         if args.require_recorded_pause:
             observed = report["paused_output_samples"]
             report["paused_output_check"] = {

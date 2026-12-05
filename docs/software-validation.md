@@ -1449,6 +1449,11 @@ its counter is missing, or its baseline is unavailable.
 
 ## Soak recorder terminal record consistency
 
+The interim report can require a recent final record in an open file.
+The check rejects stale, missing and future timestamps. It rejected the
+retained 4 December Board 2 log at a 90-second threshold while still
+reporting the retained samples as healthy.
+
 The offline report rejects a finished record with an invalid elapsed
 time or totals that disagree with the observed samples, read errors,
 unhealthy statuses and uptime discontinuities. Legacy records can omit

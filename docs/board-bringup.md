@@ -128,6 +128,11 @@ read-only on `.156`, boot `9eee1c5b831ae75f`, with 201,254 seconds of
 uptime. A host demonstrated to survive the full recording window is still
 needed for a new workload soak. The prior 24-hour uptime acceptance stands.
 
+At 18:46 CET, Windows resolved Board 1's `GROVA-7C4FADB7F060.local`
+name to `192.168.1.115`. The corresponding query for Board 2's
+`GROVA-7C4FADB7F400.local` returned no address. Board 2 remained
+reachable at its numeric address.
+
 ### Bench availability on 4 December 2026
 
 The 5 December read-only recheck showed Board 1 still on `.190`,
@@ -485,6 +490,8 @@ qualification.
 
 For an interim check on the open file, replace
 `--min-recorded-duration-s 86400` with `--interim` in the command below.
+Add `--max-interim-age-s 90` to detect when a 30-second recording
+stops producing records.
 This recording started before per-sample output evidence was added.
 The original recorder enforced Pause and zero reported duty while collecting it.
 For a scheduled final check, use `--require-completed-recording` to

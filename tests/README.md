@@ -45,6 +45,9 @@ run, and duration acceptance requires the completed log.
 Use `--report FILE --interim` to check an open log with the usual limits.
 The interim check measures coverage through the last complete JSON line
 and reports sample health separately as `interim_status_checks_passed`.
+Add `--max-interim-age-s SECONDS` to fail an open capture when the last
+complete record is too old or has an unusable timestamp. Leave enough
+time for the configured interval and a delayed status or workload read.
 The report keeps `complete` and `status_checks_passed` false while the
 terminal record is missing. A finished record must have a finite elapsed
 time, and any terminal sample, failure or discontinuity totals must
