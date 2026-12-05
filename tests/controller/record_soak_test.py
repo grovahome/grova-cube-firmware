@@ -1061,6 +1061,41 @@ class RecordSoakTest(unittest.TestCase):
                         "captures_observed": captured, "passed": expected == 0,
                     })
 
+    def test_clean_i2c_scans_require_stable_topology_and_new_completed_scans(self):
+        initial = {"mux_state": "available", "completed_count": 7, "inventory_age_ms": 23,
+                   "scope_failure_count": 3, "transport_failure_count": 1}
+        later = {**initial, "completed_count": 8}
+        cases = (
+            ("available", initial, later, 2, True),
+            ("direct bus", {**initial, "mux_state": "absent"}, {**later, "mux_state": "absent"}, 2, True),
+            ("no fresh scan", initial, initial, 2, False),
+            ("topology changed", initial, {**later, "mux_state": "absent"}, 2, False),
+            ("scope fault", initial, {**later, "scope_failure_count": 4}, 2, False),
+            ("transport fault", initial, {**later, "transport_failure_count": 2}, 2, False),
+            ("counter reset", initial, {**later, "scope_failure_count": 0}, 2, False),
+            ("unknown topology", initial, {**later, "mux_state": "unknown"}, 2, False),
+            ("missing data", None, later, 1, False),
+            ("invalid inventory age", initial, {**later, "inventory_age_ms": True}, 1, False),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (name, first, last, observations, passed) in enumerate(cases):
+                with self.subTest(name=name):
+                    path = Path(directory) / f"i2c-{index}.jsonl"
+                    self.record_statuses(path, [
+                        {**PAUSED_STATUS, "uptime_s": 100, "i2c_root_scan": first},
+                        {**PAUSED_STATUS, "uptime_s": 101, "i2c_root_scan": last},
+                    ])
+                    args = ["record_soak.py", "--report", str(path), "--require-clean-i2c-root-scans"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not passed))
+                    check = json.loads(stdout.getvalue())["i2c_root_scan_check"]
+                    self.assertEqual(check["samples_with_counters"], observations)
+                    self.assertIs(check["passed"], passed)
+                    if passed:
+                        self.assertEqual(check["observed_deltas"], {
+                            "completed_count": 1, "scope_failure_count": 0, "transport_failure_count": 0,
+                        })
+
     def test_report_keeps_client_read_peaks_separate_from_server_timings(self):
         start = {"firmware": "test-build", "duration_s": 5, "interval_s": 5}
         report = record_soak.summarize_rows(start, [

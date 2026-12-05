@@ -69,6 +69,11 @@ expiry count over the samples of a paused workload. From `.247` the
 controller reports a zero baseline before the first expiry. The report
 rejects absent, decreasing and saturated counters. Electrical measurements
 are recorded separately on the bench.
+Use `--require-clean-i2c-root-scans` to require continuous evidence of
+the same usable mux state, at least one new completed root scan, and
+zero new root-scope or probe transport failures. This checks the root
+inventory scanner. Use `--require-sensor-source` to qualify readings
+from individual sensors.
 This checks the recorded requested duration. Use a separate duration
 floor to require an independently chosen time. Ctrl+C during a capture
 writes an `operator_interrupt` abort record and the recorder exits with 130.

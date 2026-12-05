@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Qualify continuing I²C root scans with stable topology and zero new scan failures in paused bench reports.
+
 - Record the digital timer expiry counter from zero and check for new expirations in paused bench reports.
 
 - Skip follow-on Founder dashboard history reads while the tab is hidden.

@@ -759,6 +759,23 @@ and contradictory data, a decrease, and saturation. The retained Board 1
 suite, 80 recorder tests, diagnostics browser test, HTTP route checks and
 local first-flash package verification passed.
 
+## Founder bench I2C root scan continuity
+
+The recorder retains root scan completion, root-scope and probe transport
+counts from status. `--require-clean-i2c-root-scans` requires valid counters
+in every sample, the same `available` or `absent` mux state, a rising scan
+completion count and no new failures. Missing, decreasing and saturated
+counters cannot qualify this check. Sensor-level qualification remains
+available through the recorded exact source checks.
+
+The 81 recorder tests passed. Fixtures include normal scans on a mux and
+a direct bus, stalled scanning, a changed mux state, both failure counters,
+a counter reset and incomplete data. Board 1 `.190` supplied all 10
+counter samples over 45.17 seconds with five new completed scans and
+zero new root-scope or transport failures. Board 2 `.156` supplied all 19
+samples over 90.12 seconds with nine new completed scans and zero new
+failures after power was restored.
+
 ## Founder interim soak checks
 
 The offline recorder accepts `--interim` for open recordings. It uses

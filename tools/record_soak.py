@@ -77,6 +77,8 @@ MQTT_SERVICE_COUNT_FIELDS = ("receive_budget_disconnects",)
 MQTT_RECEIVE_FRAME_COUNT_FIELDS = ("receive_frame_disconnects",)
 MQTT_TRANSPORT_COUNT_FIELDS = ("transport_write_failures",)
 CUTOFF_TIMING_FIELDS = ("deadline_count", "last_lag_us", "max_lag_us")
+I2C_SCAN_COUNTERS = ("completed_count", "scope_failure_count", "transport_failure_count")
+I2C_MUX_STATES = ("unknown", "absent", "isolation_required", "available")
 UINT32_MAX = (1 << 32) - 1
 WORKLOAD_MIN_INTERVAL_S = 5
 SUMMARY_WINDOW_MINUTES = 15
@@ -277,6 +279,17 @@ def cutoff_timing(row):
     return None
 
 
+def i2c_root_scan(row):
+    counts = uint32_fields(row, I2C_SCAN_COUNTERS)
+    if len(counts) != len(I2C_SCAN_COUNTERS):
+        return None
+    state = row.get("mux_state")
+    age = uint32_fields(row, ("inventory_age_ms",)).get("inventory_age_ms")
+    if state not in I2C_MUX_STATES or (counts["completed_count"] and age is None):
+        return None
+    return {**counts, "mux_state": state, "inventory_age_ms": age}
+
+
 def update_timing_peaks(peaks, timing):
     for field in TIMING_PEAK_FIELDS:
         if field in timing:
@@ -436,6 +449,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_transport_counts = CountWindow(MQTT_TRANSPORT_COUNT_FIELDS)
     mqtt_session_counts = CountWindow(("mqtt_session_count",))
     cutoff_counts = CountWindow(("deadline_count",))
+    i2c_scan_counts = CountWindow(I2C_SCAN_COUNTERS)
+    i2c_mux_states = set()
     route_groups = {"history": HISTORY_ROUTES, "preview": PREVIEW_ROUTES, "snapshot": SNAPSHOT_ROUTES}
     route_peaks = {group: {} for group in route_groups}
     route_counts = {group: {} for group in route_groups}
@@ -581,6 +596,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 lag = cutoff["max_lag_us"]
                 cutoff_lag_peak = lag if cutoff_lag_peak is None else max(cutoff_lag_peak, lag)
             cutoff_counts.record(cutoff)
+        scan = i2c_root_scan(row.get("i2c_root_scan"))
+        if scan is not None:
+            i2c_scan_counts.record(scan)
+            i2c_mux_states.add(scan["mux_state"])
 
         loop = row.get("loop_timing")
         max_loop = uint32_fields(loop, ("max_us",)).get("max_us")
@@ -777,6 +796,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                                          for kind, window in snapshot_publish_counts.items()},
         "timed_digital_cutoff_peak_since_boot_us": cutoff_lag_peak,
         "timed_digital_cutoff_counts": cutoff_counts.summarize(),
+        "i2c_root_scan_counts": i2c_scan_counts.summarize(),
+        "i2c_mux_states": sorted(i2c_mux_states),
         "status_http_peaks_since_boot": status_peaks,
         "control_http_peaks_since_boot": control_peaks,
         "history_http_peaks_since_boot": route_peaks["history"],
@@ -1028,6 +1049,8 @@ def main():
                         help="Require a measured timed digital deadline lag within this limit in an offline report")
     parser.add_argument("--require-no-timed-cutoffs", action="store_true",
                         help="Require a timed digital deadline counter in every sample, with zero new expirations")
+    parser.add_argument("--require-clean-i2c-root-scans", action="store_true",
+                        help="Require complete I2C counters, stable topology and completed scans without new faults")
     parser.add_argument("--max-sample-gap-s", type=float, metavar="SECONDS",
                         help="Limit the largest gap in status coverage, including the start and finish")
     parser.add_argument("--max-wall-clock-gap-s", type=float, metavar="SECONDS",
@@ -1112,6 +1135,8 @@ def main():
         parser.error("Cutoff lag requires --report and a non-negative microsecond limit")
     if args.require_no_timed_cutoffs and not args.report:
         parser.error("Timed cutoff counter checks require --report")
+    if args.require_clean_i2c_root_scans and not args.report:
+        parser.error("I2C root scan checks require --report")
     sample_gap_limits = (
         (args.max_sample_gap_s, "max_sample_gap_s", "sample_gap_check", "Sample gap"),
         (args.max_wall_clock_gap_s, "max_wall_clock_gap_s", "wall_clock_gap_check", "Wall-clock gap"),
@@ -1271,6 +1296,18 @@ def main():
                 "passed": observed == report["samples"] and new_expirations == 0,
             }
             required_checks.append(report["timed_cutoff_count_check"]["passed"])
+        if args.require_clean_i2c_root_scans:
+            counts = report["i2c_root_scan_counts"] or {}
+            observed = counts.get("samples", 0)
+            delta = counts.get("delta")
+            states = report["i2c_mux_states"]
+            report["i2c_root_scan_check"] = {
+                "samples_with_counters": observed, "mux_states": states, "observed_deltas": delta,
+                "passed": observed == report["samples"] and states in (["absent"], ["available"]) and
+                delta is not None and delta["completed_count"] > 0 and
+                delta["scope_failure_count"] == delta["transport_failure_count"] == 0,
+            }
+            required_checks.append(report["i2c_root_scan_check"]["passed"])
         for limit, field, name, _ in sample_gap_limits:
             if limit is None:
                 continue
@@ -1632,6 +1669,7 @@ def main():
                        loop_timing=status.get("loop_timing"),
                        history_capture_timing=history_capture_timing(status.get("history_capture_timing")),
                        timed_digital_cutoff=cutoff_timing(status.get("timed_digital_cutoff")),
+                       i2c_root_scan=i2c_root_scan(status.get("i2c_root_scan")),
                        mqtt_last_connect_ms=mqtt_status.get("last_connect_ms"),
                        mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),
                        mqtt_connected=mqtt_status.get("connected") is True,

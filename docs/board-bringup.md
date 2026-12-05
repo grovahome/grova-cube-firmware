@@ -153,8 +153,20 @@ supply and physical load isolation remain open.
 At 19:17 CET the Windows host timed out on both Board 2 status paths
 at `192.168.1.118`. The local neighbor lookup had no resolved MAC
 address. The versioned status path timed out again at 19:36 CET.
-The board's current address, power and boot session need
-confirmation before another capture at that address.
+The owner confirmed that Board 2 had been powered off. After power was
+restored, a 19:41 CET status read at the same address identified
+`grova-core-7C4FADB7F400`, Founder `.156`, revision 0 and new boot session
+`93394c280ec39a5e`. The controller reported `POWER_ON`, healthy Pause,
+zero duty on all seven outputs and valid `SCD41@ch2/0x62` and
+`SHT4x@ch3/0x44` readings. The ELF SHA-256 matched the previous `.156`
+checkpoint. The installed application was retained.
+
+The subsequent 90.12-second `.156` recording finished normally with 19
+healthy status samples and 18 successful requests covering all nine
+selected history and snapshot routes. Uptime advanced 90 seconds in the
+same boot in `ota_0`. The I²C mux remained available with nine completed
+root scans and zero new scan failures. This documents recovery and short
+read-only operation after power was restored.
 
 ### Bench availability on 4 December 2026
 
