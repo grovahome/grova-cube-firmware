@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Return stable error codes for rejected Founder HTTP request headers, body framing, sizes and saved automation slots.
+
 - Let offline soak reports require an active MQTT session in every recorded status sample.
 
 - Offer the bundled profile library in Founder Settings and send selected examples through the existing paused profile import.

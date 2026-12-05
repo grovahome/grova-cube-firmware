@@ -151,6 +151,24 @@ See [architecture](architecture.md#api-and-mqtt), [command freshness](command-sa
 [automation](automation.md) and [history and backup](history-backup.md) for the
 current command and data contracts.
 
+### Request error codes
+
+From Founder `.220`, the HTTP request checks return a stable `error`
+string alongside the existing `message` and any `ok` field.
+
+| Error | HTTP status | Condition |
+| --- | ---: | --- |
+| `SETUP_INTERFACE` | 403 | Operational route requested through the provisioning interface. |
+| `REQUEST_ORIGIN` | 403 | A supplied origin differs from the controller's HTTP authority. |
+| `DIRECT_REQUEST_HEADER` | 403 | Direct AP control is missing the required local request header. |
+| `JSON_MEDIA_TYPE` | 415 | The control or preview request does not declare JSON. |
+| `REQUEST_BODY_LENGTH` | 400 | The JSON body is absent or its length differs from the declared length. |
+| `REQUEST_BODY_TOO_LARGE` | 400 or 413 | The declared body exceeds the control or automation/profile preview limit. |
+| `EQUIPMENT_SLOT` | 400 | The saved automation preview has an invalid slot. |
+
+The climate score retains its route-specific `CLIMATE_SCORE_SIZE` code
+with HTTP 413.
+
 ### Read-only examples
 
 Replace `http://BOARD` with the controller's HTTP origin.

@@ -957,7 +957,7 @@ static void checkJsonBodyFraming(WebServer& server) {
       "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
       "/api/v1/profiles/import/preview"};
   server.requestHeaders["Content-Type"] = "application/json";
-  constexpr char FramingError[] = R"({"ok":false,"message":"Invalid JSON body length"})";
+  constexpr char FramingError[] = R"({"ok":false,"message":"Invalid JSON body length","error":"REQUEST_BODY_LENGTH"})";
   for (const char* path : paths) {
     server.arguments = {{"plain", "{}"}};
     server.setRequestBody("");
@@ -1040,7 +1040,7 @@ static void checkControlAcknowledgments(WebServer& server) {
   server.setRequestBody((command + " ").c_str());
   server.request("/api/v1/control", HTTP_POST);
   assert(server.code == 400 && server.usedSendP && server.indexedArgumentReads == 0);
-  assert(server.body == R"({"ok":false,"message":"Invalid command JSON"})");
+  assert(server.body == R"({"ok":false,"message":"Invalid command JSON","error":"REQUEST_BODY_TOO_LARGE"})");
   assert(testNvs::data == before && getTargetTemp() == 26 && getTargetHum() == 54);
   assert(statusJson()["control_http_timing"]["response_count"] == 3);
 
@@ -1056,8 +1056,11 @@ static void checkPreviewHttpTiming(WebServer& server) {
   assert(statusJson()["preview_http_timing"].isUnbound());
   server.request("/api/v1/automation/preview", HTTP_GET);
   assert(server.code == 400 && server.responseHeaders.at("Cache-Control") == "no-store");
+  JsonDocument error;
+  assert(!deserializeJson(error, server.body) && error["error"] == "EQUIPMENT_SLOT");
   server.request("/api/v1/automation/preview", HTTP_POST);
   assert(server.code == 415 && server.responseHeaders.at("Cache-Control") == "no-store");
+  assert(!deserializeJson(error, server.body) && error["error"] == "JSON_MEDIA_TYPE");
   server.requestHeaders["Content-Type"] = "application/json";
   server.request("/api/v1/automation/preview", HTTP_POST);
   assert(server.code == 400 && statusJson()["preview_http_timing"].isUnbound());
@@ -1122,11 +1125,11 @@ static void checkPreviewBodyLimits(WebServer& server) {
     const char* error;
   } routes[] = {
     {"/api/v1/automation/preview", "automation_draft", founderAutomation::ConfigMaxBytes,
-     R"({"message":"Draft exceeds size limit"})"},
+     R"({"message":"Draft exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
     {"/api/v1/profiles/bindings/preview", "profile_bindings", founderProfile::MaxProfileBytes,
-     R"({"message":"Profile exceeds size limit"})"},
+     R"({"message":"Profile exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
     {"/api/v1/profiles/import/preview", "profile_import", founderProfile::MaxImportBytes,
-     R"({"message":"Profile request exceeds size limit"})"},
+     R"({"message":"Profile request exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
   };
   server.requestHeaders["Content-Type"] = "application/json";
   for (const auto& route : routes) {
@@ -1162,7 +1165,7 @@ static void checkSnapshotHttpTiming(WebServer& server) {
     assert(server.code == 403 && server.responseHeaders.at("Cache-Control") == "no-store");
     JsonDocument error;
     assert(!deserializeJson(error, server.body) && error["message"] == "Setup network");
-    assert(error.size() <= 2);
+    assert(error["error"] == "SETUP_INTERFACE" && error.size() <= 3);
   }
   webSetupNetwork = false;
   const auto afterSetup = statusJson();
@@ -2126,6 +2129,8 @@ int main(int argc, char** argv) {
         server.setRequestBody(R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"origin-check"})");
         server.request(route, HTTP_POST);
         assert(server.code == 403 && server.indexedArgumentReads == 0);
+        JsonDocument error;
+        assert(!deserializeJson(error, server.body) && error["error"] == "REQUEST_ORIGIN");
         assert(server.responseHeaders["Cache-Control"] == "no-store");
         assert(testNvs::data == stored && outputDriverWrites == outputWrites && restMode_isEnabled());
       }
@@ -2162,6 +2167,8 @@ int main(int argc, char** argv) {
     const auto prior = testNvs::data;
     server.request("/api/v1/control", HTTP_POST);
     assert(server.code == 403 && testNvs::data == prior && server.indexedArgumentReads == 0);
+    JsonDocument error;
+    assert(!deserializeJson(error, server.body) && error["error"] == "DIRECT_REQUEST_HEADER");
     server.requestHeaders["X-GROVA-Local-Request"] = "1";
     server.request("/api/v1/control", HTTP_POST);
     assert(server.code == 200 && testNvs::data != prior && restMode_isEnabled());

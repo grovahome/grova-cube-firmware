@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder HTTP request error codes
+
+Founder `.220` adds stable error identifiers to operational HTTP
+request checks. The host fixture exercises provisioning isolation,
+foreign origins, the direct control header, JSON framing and size
+limits, media type and automation slot validation. The checks preserve
+existing HTTP statuses, messages and the control acknowledgment fields.
+
 ## Founder MQTT session coverage in workload reports
 
 The offline report can require an active MQTT session in every

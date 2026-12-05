@@ -82,7 +82,7 @@ using founderApp::HistoryRoute;
 using founderApp::PreviewRoute;
 using founderApp::SnapshotRoute;
 
-static bool rejectSetupInterface(const char* body = R"({"message":"Setup network"})") {
+static bool rejectSetupInterface(const char* body = R"({"message":"Setup network","error":"SETUP_INTERFACE"})") {
   if (!wifiWeb_setupRequest(server)) return false;
   server.sendHeader("Cache-Control", "no-store");
   server.send(403, "application/json", body);
@@ -108,7 +108,8 @@ static bool rejectForeignOrigin() {
         strncasecmp(authority, host.c_str(), hostLength) == 0) return false;
   }
   server.sendHeader("Cache-Control", "no-store");
-  server.send_P(403, "application/json", R"({"ok":false,"message":"Request origin must match the controller"})");
+  server.send_P(403, "application/json",
+                R"({"ok":false,"message":"Request origin must match the controller","error":"REQUEST_ORIGIN"})");
   return true;
 }
 
@@ -136,7 +137,8 @@ static bool readJsonBody(String& body) {
     body = server.arg(last);
     if (body.length() == static_cast<size_t>(length)) return true;
   }
-  server.send_P(400, "application/json", R"({"ok":false,"message":"Invalid JSON body length"})");
+  server.send_P(400, "application/json",
+                R"({"ok":false,"message":"Invalid JSON body length","error":"REQUEST_BODY_LENGTH"})");
   return false;
 }
 
@@ -181,7 +183,7 @@ static void sendHistoryTier(HistoryRoute route, int (*build)(const String&, cons
 }
 
 static void sendSnapshot(SnapshotRoute route, bool (*build)(String&), const char* unavailableBody) {
-  if (rejectSetupInterface(R"({"ok":false,"message":"Setup network"})")) return;
+  if (rejectSetupInterface(R"({"ok":false,"message":"Setup network","error":"SETUP_INTERFACE"})")) return;
   server.sendHeader("Cache-Control", "no-store");
   founderApp::recordSnapshotHttp(route, sendTimedJson([&](String& output) {
     if (build(output)) return 200;
@@ -198,7 +200,7 @@ static void sendPostPreview(PreviewRoute route, int (*build)(const String&, Stri
   if (rejectSetupInterface() || rejectForeignOrigin()) return;
   server.sendHeader("Cache-Control", "no-store");
   if (!hasJsonMediaType()) {
-    server.send(415, "application/json", R"({"message":"Use application/json"})");
+    server.send_P(415, "application/json", R"({"message":"Use application/json","error":"JSON_MEDIA_TYPE"})");
     return;
   }
   if (rejectOversizedJsonBody(maxBodyBytes, 413, oversizedBody)) return;
@@ -273,7 +275,7 @@ void begin() {
     server.sendHeader("Cache-Control", "no-store");
     const auto slot = server.arg("slot");
     if (slot.length() != 1 || slot[0] < '0' || unsigned(slot[0] - '0') >= founderEquipment::LocalDeviceCount) {
-      server.send(400, "application/json", "{\"message\":\"Invalid equipment slot\"}");
+      server.send_P(400, "application/json", R"({"message":"Invalid equipment slot","error":"EQUIPMENT_SLOT"})");
       return;
     }
     founderApp::recordPreviewHttp(PreviewRoute::AutomationSaved, sendTimedJson([&](String& output) {
@@ -284,7 +286,7 @@ void begin() {
   });
   server.on("/api/v1/automation/preview", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::AutomationDraft, founderEquipment::previewAutomationDraft,
-                    founderAutomation::ConfigMaxBytes, R"({"message":"Draft exceeds size limit"})",
+                    founderAutomation::ConfigMaxBytes, R"({"message":"Draft exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
                     AutomationUnavailable);
   });
   server.on("/api/v1/profiles/catalog", HTTP_GET, []() {
@@ -294,30 +296,31 @@ void begin() {
   });
   server.on("/api/v1/profiles/bindings/preview", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::ProfileBindings, founderProfile::previewBindings,
-                    founderProfile::MaxProfileBytes, R"({"message":"Profile exceeds size limit"})",
+                    founderProfile::MaxProfileBytes, R"({"message":"Profile exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
                     R"({"message":"Profile binding preview unavailable"})");
   });
   server.on("/api/v1/profiles/import/preview", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::ProfileImport, founderProfile::previewImport,
-                    founderProfile::MaxImportBytes, R"({"message":"Profile request exceeds size limit"})",
+                    founderProfile::MaxImportBytes, R"({"message":"Profile request exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
                     R"({"message":"Profile preview unavailable"})");
   });
   server.on("/api/v1/status", HTTP_GET, status);
   server.on("/api/status", HTTP_GET, status);
   server.on("/api/v1/control", HTTP_POST, []() {
-    if (rejectSetupInterface(R"({"ok":false,"message":"Setup network: controls disabled"})") ||
+    if (rejectSetupInterface(R"({"ok":false,"message":"Setup network: controls disabled","error":"SETUP_INTERFACE"})") ||
         rejectForeignOrigin()) return;
     if (wifiOTA_directMode() && server.header("X-GROVA-Local-Request") != "1") {
       server.sendHeader("Cache-Control", "no-store");
-      server.send(403, "application/json", R"({"ok":false,"message":"Direct control requires the local request header"})");
+      server.send_P(403, "application/json",
+                    R"({"ok":false,"message":"Direct control requires the local request header","error":"DIRECT_REQUEST_HEADER"})");
       return;
     }
     if (!hasJsonMediaType()) {
-      server.send(415, "application/json", "{\"ok\":false,\"message\":\"Use application/json\"}");
+      server.send_P(415, "application/json", R"({"ok":false,"message":"Use application/json","error":"JSON_MEDIA_TYPE"})");
       return;
     }
     if (rejectOversizedJsonBody(founderEquipment::BackupMaxBytes, 400,
-                                R"({"ok":false,"message":"Invalid command JSON"})")) return;
+                                R"({"ok":false,"message":"Invalid command JSON","error":"REQUEST_BODY_TOO_LARGE"})")) return;
     String body, response;
     if (!readJsonBody(body)) return;
     const uint32_t buildStart = esp_timer_get_time();
