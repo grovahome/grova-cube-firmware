@@ -152,7 +152,7 @@ static bool rejectOversizedJsonBody(size_t maxBytes, int status, const char* err
 
 template<class Build>
 static founderApp::HttpResponseSample sendTimedJson(Build build, const char* unavailableBody = nullptr,
-                                                    bool boundedStatusSend = false) {
+                                                    bool boundedSend = false) {
   String output;
   const uint32_t buildStart = esp_timer_get_time();
   const unsigned status = build(output);
@@ -163,7 +163,7 @@ static founderApp::HttpResponseSample sendTimedJson(Build build, const char* una
   if (sendUnavailableBody) output = static_cast<const char*>(nullptr);
   const uint32_t sendStart = esp_timer_get_time();
   bool sendFailed = false;
-  if (boundedStatusSend) {
+  if (boundedSend) {
     sendFailed = !server.sendBoundedJson(status, output, sendUnavailableBody ? unavailableBody : nullptr);
   } else if (sendUnavailableBody) server.send_P(status, "application/json", unavailableBody);
   else server.send(status, "application/json", output);
@@ -175,7 +175,7 @@ template<class Build>
 static void sendHistory(HistoryRoute route, Build build) {
   if (rejectSetupInterface()) return;
   server.sendHeader("Cache-Control", "no-store");
-  founderApp::recordHistoryHttp(route, sendTimedJson(build, founderHistory::HistoryMemoryError));
+  founderApp::recordHistoryHttp(route, sendTimedJson(build, founderHistory::HistoryMemoryError, true));
 }
 
 static void sendHistoryTier(HistoryRoute route, int (*build)(const String&, const String&, String&)) {
@@ -191,7 +191,7 @@ static void sendSnapshot(SnapshotRoute route, Build build, const char* unavailab
     if (build(output)) return 200;
     output = static_cast<const char*>(nullptr);
     return 503;
-  }, unavailableBody));
+  }, unavailableBody, true));
 }
 
 static bool positiveDecimal(const String& text, uint64_t& output) {

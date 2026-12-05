@@ -1937,6 +1937,49 @@ int main(int argc, char** argv) {
     std::cout << "Founder status shared HTTP send budget, short header, 503 and recovery passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--read-send-budget")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    const struct {
+      const char* path;
+      const char* group;
+      const char* route;
+    } cases[] = {
+      {"/api/v1/history", "history_http_timing", "live"},
+      {"/api/v1/events", "snapshot_http_timing", "events"},
+    };
+    for (const auto& item : cases) {
+      nowMs = UINT32_MAX - 100;
+      const uint32_t started = nowMs;
+      testSocket::attempts = 0;
+      testSocket::sent.clear();
+      testSocket::onSend = [](size_t length) {
+        if (testSocket::attempts == 1) {
+          nowMs += 245;
+          return int(length);
+        }
+        if (testSocket::attempts == 2) return 5;
+        errno = EAGAIN;
+        return -1;
+      };
+      server.request(item.path, HTTP_GET);
+      assert(uint32_t(nowMs) - started == 250 && server.client().stopped);
+      auto status = statusJson();
+      assert(status[item.group][item.route]["send_failure_count"] == 1);
+      assert(status[item.group][item.route]["unavailable_count"] == 0);
+      assert(status["status_http_send_failures"] == 0);
+      testSocket::onSend = nullptr;
+      testSocket::sent.clear();
+      server.request(item.path, HTTP_GET);
+      const auto headerEnd = testSocket::sent.find("\r\n\r\n");
+      assert(server.code == 200 && !server.client().stopped && headerEnd != std::string::npos);
+      assert(testSocket::sent.substr(headerEnd + 4) == server.body.c_str());
+      status = statusJson();
+      assert(status[item.group][item.route]["response_count"] == 2);
+      assert(status[item.group][item.route]["send_failure_count"] == 1);
+    }
+    return 0;
+  }
   if (!strcmp(mode, "--pause-interlock")) {
     assert(run(R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Secured light","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}]})"));
     assert(!restMode_isEnabled() && statusJson()["schedule_run_enabled"] == true);

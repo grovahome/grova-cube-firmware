@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **PERF-002 (P0)** Founder .229 applies the 250 ms socket write budget to history and snapshot bodies and headers. Each route tracks its incomplete sends and the offline report can require zero new failures under load. [Validation](software-validation.md#founder-history-and-snapshot-socket-write-budget)
+
 - **CFG-002 (P1)** Founder .228 exports a bounded dashboard layout backup and previews it before local restore. [Validation](software-validation.md#founder-dashboard-layout-backup)
 
 - **UI-002 (P2) · Software tested** Founder .227 saves and loads a shared card layout with revision checks. Local preferences remain available. Physical memory and latency measurements are open. [Validation](software-validation.md#founder-shared-dashboard-layout)

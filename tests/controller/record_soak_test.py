@@ -729,6 +729,37 @@ class RecordSoakTest(unittest.TestCase):
                         self.assertEqual(checks[rejected]["read_ms"]["timed_reads"], 1)
                         self.assertEqual(checks[rejected]["read_ms"]["reads"], 2)
 
+    def test_report_requires_zero_new_route_send_failures_with_complete_counters(self):
+        start = {"type": "start", "firmware": "test-build", "duration_s": 10,
+                 "interval_s": 10, "snapshot_routes": ["events"]}
+        request = {"type": "snapshot_request", "route": "events", "status": 200, "bytes": 45, "elapsed_s": 1}
+        def sample(at, response_count, failures):
+            timing = {"last_status": 200, "response_count": response_count, "unavailable_count": 0,
+                      **dict.fromkeys(record_soak.HTTP_TIMING_FIELDS, 10)}
+            if failures is not None:
+                timing["send_failure_count"] = failures
+            return {"type": "sample", "elapsed_s": at, "healthy": True,
+                    "snapshot_http_timing": {"events": timing}}
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "route-sends.jsonl"
+            args = ["record_soak.py", "--report", str(path),
+                    "--require-no-route-send-failures", "snapshot/events"]
+            for workload, response_count, failures, passes in (
+                ([request], 3, 1, True), ([request], 3, 2, False), ([request], 3, 0, False),
+                ([request], 3, None, False), ([request], 3, True, False),
+                ([request], 2, 1, False), ([], 3, 1, False),
+            ):
+                with self.subTest(workload=bool(workload), response_count=response_count, failures=failures):
+                    rows = [start, sample(0, 2, 1), *workload, sample(10, response_count, failures),
+                            {"type": "finished", "elapsed_s": 10}]
+                    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not passes))
+                    check = json.loads(stdout.getvalue())["route_http_send_failure_checks"]["snapshot/events"]
+                    self.assertIs(check["passed"], passes)
+                    self.assertEqual(check["samples_with_counter"], 1 if failures is None or failures is True else 2)
+
     def test_report_requires_zero_new_status_send_failures_with_complete_counters(self):
         field = record_soak.STATUS_SEND_FAILURE_FIELD
         with tempfile.TemporaryDirectory() as directory:

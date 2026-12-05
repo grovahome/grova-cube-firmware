@@ -1247,6 +1247,10 @@ retry the read after a connection or body error. `last_send_us` measures
 elapsed time through the synchronous send. `last_status` and
 `last_bytes` describe the intended reply. `status_http_send_failures` counts
 incomplete status writes separately from the HTTP 503 count.
+From `.229`, the history and snapshot groups also report
+`send_failure_count` per observed route. Those reads use the same
+250 ms header-and-body send budget. The HTTP status and bytes in
+timing rows still describe the intended response.
 From `.217`, System shows the since-boot count and includes the same
 unsigned counter in the bounded diagnostics download.
 

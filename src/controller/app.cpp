@@ -106,7 +106,7 @@ static_assert(sizeof(SnapshotRouteNames) / sizeof(*SnapshotRouteNames) == unsign
 struct HttpResponseTiming {
   HttpResponseSample last{};
   uint32_t maxBytes = 0, maxBuildUs = 0, maxSendUs = 0;
-  uint32_t responseCount = 0, unavailableCount = 0;
+  uint32_t responseCount = 0, unavailableCount = 0, sendFailureCount = 0;
 
   void record(const HttpResponseSample& response) {
     last = response;
@@ -115,6 +115,7 @@ struct HttpResponseTiming {
     maxSendUs = std::max(maxSendUs, response.sendUs);
     if (responseCount != UINT32_MAX) ++responseCount;
     if (response.status == 503 && unavailableCount != UINT32_MAX) ++unavailableCount;
+    if (response.sendFailed && sendFailureCount != UINT32_MAX) ++sendFailureCount;
   }
 
   void write(JsonObject row) const {
@@ -134,7 +135,6 @@ static HttpResponseTiming previewHttpTiming[unsigned(PreviewRoute::Count)];
 static HttpResponseTiming snapshotHttpTiming[unsigned(SnapshotRoute::Count)];
 static HttpResponseTiming statusHttpTiming;
 static HttpResponseTiming controlHttpTiming;
-static uint32_t statusHttpSendFailures = 0;
 static uint32_t controlHttpFallbacks = 0;
 
 void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response) {
@@ -152,16 +152,18 @@ void recordSnapshotHttp(SnapshotRoute route, const HttpResponseSample& response)
 template<size_t Count>
 static void appendRouteTimings(JsonDocument& status, const char* group,
                                const char* const (&names)[Count],
-                               const HttpResponseTiming (&routes)[Count]) {
+                               const HttpResponseTiming (&routes)[Count], bool boundedSend = false) {
   for (size_t i = 0; i < Count; ++i) {
     const auto& timing = routes[i];
-    if (timing.last.status) timing.write(status[group][names[i]].template to<JsonObject>());
+    if (!timing.last.status) continue;
+    auto row = status[group][names[i]].template to<JsonObject>();
+    timing.write(row);
+    if (boundedSend) row["send_failure_count"] = timing.sendFailureCount;
   }
 }
 
 void recordStatusHttp(const HttpResponseSample& response) {
   statusHttpTiming.record(response);
-  if (response.sendFailed && statusHttpSendFailures != UINT32_MAX) ++statusHttpSendFailures;
 }
 
 void recordControlHttp(const HttpResponseSample& response, bool usedFallback) {
@@ -535,13 +537,13 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }
   j["http_route_counts_omit_zero"] = true;
   founderHistory::appendCaptureTiming(j);
-  appendRouteTimings(j, "history_http_timing", HistoryRouteNames, historyHttpTiming);
+  appendRouteTimings(j, "history_http_timing", HistoryRouteNames, historyHttpTiming, true);
   if (statusHttpTiming.last.status) {
     statusHttpTiming.write(j["status_http_timing"].to<JsonObject>());
   }
-  j["status_http_send_failures"] = statusHttpSendFailures;
+  j["status_http_send_failures"] = statusHttpTiming.sendFailureCount;
   appendRouteTimings(j, "preview_http_timing", PreviewRouteNames, previewHttpTiming);
-  appendRouteTimings(j, "snapshot_http_timing", SnapshotRouteNames, snapshotHttpTiming);
+  appendRouteTimings(j, "snapshot_http_timing", SnapshotRouteNames, snapshotHttpTiming, true);
   if (controlHttpTiming.last.status) {
     auto timing = j["control_http_timing"].to<JsonObject>();
     controlHttpTiming.write(timing);

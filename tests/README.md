@@ -77,6 +77,10 @@ Use `--require-no-status-send-failures` to qualify a recording from
 Founder `.215` or later with complete status transport counters and
 zero new incomplete status sends. It complements
 `--require-no-http-unavailable`, which checks HTTP 503 responses.
+On Founder `.229` or later, prime each history or snapshot route
+to expose its send counter before starting the recording. Then use
+`--require-no-route-send-failures history/weekly` or the equivalent
+snapshot route to require an observed response and zero new send failures.
 Repeat `--require-sensor-source SOURCE` in either mode to require a
 valid signal from every selected physical source.
 The board ID, ELF, slot and equipment revision pins also work with

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Bound Founder history and snapshot writes and let offline reports require zero new incomplete sends by route.
+
 - Download and preview a separate dashboard layout backup before restoring browser preferences.
 
 - Save or load a shared dashboard card layout on the Founder controller while retaining local browser preferences.

@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder history and snapshot socket write budget
+
+Founder `.229` uses the existing 250 ms header-and-body budget for
+history and snapshot reads. The incomplete send count is recorded per
+route and separately from intended HTTP 503 responses. Host fixtures
+simulate partial writes and a temporarily busy socket for history and
+events. They verify that the send stops at the shared budget, the next
+read succeeds and the status alias counter stays independent.
+The offline recorder retains the new counters. A qualified report
+requires evidence in every sample, an observed response and zero
+new failures on each selected route.
+
 ## Founder dashboard layout backup
 
 Founder `.228` exports a bounded versioned layout file from the
