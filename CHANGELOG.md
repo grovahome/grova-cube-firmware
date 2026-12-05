@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Require a valid partition-table checksum and erased space after its end marker when verifying a Founder first-flash package.
+
 - Return stable profile preview errors for validation, incompatible firmware, stale equipment revision and unavailable previews.
 
 - Return stable error codes for rejected Founder HTTP request headers, body framing, sizes and saved automation slots.

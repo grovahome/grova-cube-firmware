@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder first-flash partition checksum and padding
+
+The packager requires the partition table checksum and erased padding
+after the end marker. The offline fixtures reject a missing checksum
+and bytes appended after the end marker even when the manifest hashes
+and the merged image agree. The actual Founder .221 first-flash
+package passed the stricter verifier.
+
 ## Founder HTTP request error codes
 
 Founder `.220` adds stable error identifiers to operational HTTP

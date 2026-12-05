@@ -55,6 +55,8 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
     for index in range(0, len(table), PARTITION_ENTRY.size):
         record = table[index:index + PARTITION_ENTRY.size]
         if record == b"\xff" * PARTITION_ENTRY.size:
+            if table[index:] != b"\xff" * (len(table) - index):
+                raise ValueError("Partition table padding after the end marker is not erased")
             break
         if checksum_seen:
             raise ValueError("Invalid partition table entry after checksum")
@@ -82,6 +84,8 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
                 ota1.append((offset, size))
     else:
         raise ValueError("Missing partition table end marker")
+    if not checksum_seen:
+        raise ValueError("Missing partition table checksum")
     if ota0 is None or ota0[0] != application_offset:
         raise ValueError("Missing ota_0 application partition at the declared offset")
     if application_size > ota0[1]:

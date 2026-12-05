@@ -346,6 +346,19 @@ class PackageFirmwareTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Merged partition table differs", result.stderr)
 
+    def test_rejects_missing_partition_checksum_and_data_after_the_end_marker(self):
+        valid = partition_table()
+        marker = valid.index(b"\xeb\xeb" + b"\xff" * 14)
+        for table, expected in (
+            (valid[:marker].ljust(len(valid), b"\xff"), "Missing partition table checksum"),
+            (valid[:-1] + b"\x00", "Partition table padding after the end marker is not erased"),
+        ):
+            with self.subTest(expected=expected):
+                self.replace_partition_table(table)
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+
     def test_accepts_partitions_adjacent_to_ota0(self):
         self.replace_partition_table(partition_table())
         result = self.verify()
