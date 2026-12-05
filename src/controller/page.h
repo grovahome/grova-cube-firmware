@@ -223,7 +223,7 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <div id="wizardReview" hidden></div><p id="wizardError" role="alert"></p>
 <div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden>Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
 </section></section>
-<section id="view-sensors" aria-label="Sensoren" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
+<section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
 <section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
 <div class="heading"><h3 id="namedClimateHeading">Virtuelle Klimasensoren</h3>
 <button type="button" id="addNamedClimate" onclick="editNamedClimate()">Sensor hinzufügen</button></div>
@@ -1516,7 +1516,7 @@ function filterConnectorEditor(){
 }
 function mapAction(id){
  if(id==='display'){showView('settings');el('displayController').closest('details').open=true;el('displayController').focus();return;}
- if(id==='sensors'){showView('sensors');return;}
+ if(id==='sensors'){showView('sensors');el('view-sensors').focus();return;}
  if(futureConnectors[id]){el('mapInfo').textContent=futureConnectors[id].join(' · ');return;}
  if(!connected||!state)return;
  const existing=portDevice(id);
@@ -1532,25 +1532,33 @@ function updateControllerMap(){
  if(!state)return;
  const ids=outputIds(),available=new Set(availablePorts());
  const signature=JSON.stringify([ids.map(id=>[id,available.has(id),portDevice(id)?.name,portDevice(id)?.output,portDevice(id)?.mode,portDevice(id)?.plan?.enabled]),state.devices.map(d=>[d.type,d.channel])]);
- if(el('mapPorts').dataset.signature===signature)return;
- el('mapPorts').dataset.signature=signature;
- el('mapPorts').replaceChildren();el('deviceLinks').replaceChildren();
+ const mapPorts=el('mapPorts'),deviceLinks=el('deviceLinks');
+ if(mapPorts.dataset.signature===signature)return;
+ const active=document.activeElement,focusedPort=active?.dataset?.connector;
+ const focusedList=mapPorts.contains(active)?mapPorts:deviceLinks.contains(active)?deviceLinks:null;
+ mapPorts.dataset.signature=signature;
+ mapPorts.replaceChildren();deviceLinks.replaceChildren();
  for(const id of ids){
   const device=portDevice(id),occupied=!available.has(id);
   const description=device?'Belegt · '+device.name:occupied?'Belegt':'Frei · Gerät hinzufügen';
   const node=document.querySelector('#controllerMap [data-connector="'+id+'"]');
   node?.classList.toggle('is-occupied',occupied);
   node?.setAttribute('aria-label',mapPortName(id)+' · '+description);
-  addPortLink(el('mapPorts'),id,mapPortName(id),description,occupied,()=>mapAction(id));
+  addPortLink(mapPorts,id,mapPortName(id),description,occupied,()=>mapAction(id));
   if(device&&(!device.output||device.output===id)){
    const mode=device.mode==='automatic'?'Sensorgesteuert':device.plan?.enabled?'Zeitgesteuert':'Manuell';
-   addPortLink(el('deviceLinks'),id,device.name,mapPortName(id)+' · '+mode,true,()=>mapAction(id));
+   addPortLink(deviceLinks,id,device.name,mapPortName(id)+' · '+mode,true,()=>mapAction(id));
   }
  }
  const sensorText=state.devices.length?state.devices.map(d=>d.type+' · '+(d.channel<0?'Systembus':'Kanal '+d.channel)).join(', '):'Keine Sensoren erkannt';
  document.querySelector('#controllerMap [data-connector="sensors"]').classList.toggle('is-occupied',state.devices.length>0);
- addPortLink(el('mapPorts'),'sensors','I²C-Sensoren',sensorText,false,()=>showView('sensors'));
- if(!el('deviceLinks').childElementCount){const empty=document.createElement('p');empty.className='sub';empty.textContent='Noch keine Geräte eingerichtet.';el('deviceLinks').append(empty);}
+ addPortLink(mapPorts,'sensors','I²C-Sensoren',sensorText,false,()=>mapAction('sensors'));
+ if(!deviceLinks.childElementCount){const empty=document.createElement('p');empty.className='sub';empty.textContent='Noch keine Geräte eingerichtet.';deviceLinks.append(empty);}
+ if(focusedList&&focusedPort&&document.activeElement===document.body){
+  const replacement=focusedList.querySelector('[data-connector="'+CSS.escape(focusedPort)+'"]');
+  const fallback=focusedList===deviceLinks?el('bulkEquipment'):mapPorts.querySelector('button');
+  (replacement||fallback)?.focus({preventScroll:!!replacement});
+ }
 }
 for(const node of document.querySelectorAll('#controllerMap [data-connector]')){
  const id=node.dataset.connector;

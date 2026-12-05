@@ -1332,6 +1332,18 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder keyboard focus during port and device updates
+
+Founder `.234` preserves focus on a port or device button when the
+status refresh replaces its list. If the focused device disappears,
+focus moves to the control for editing all ports. A refresh leaves
+focus elsewhere on the page alone. The I²C shortcut moves focus to
+the Sensors view when it opens that view.
+
+The mocked browser checks exercise a sensor inventory change, an
+external device rename and removal, and a subsequent refresh while
+focus is on the fallback control. These interactions send no commands.
+
 ## Founder HTTP route send diagnostics
 
 Founder `.233` shows aggregate incomplete send counts for history,
