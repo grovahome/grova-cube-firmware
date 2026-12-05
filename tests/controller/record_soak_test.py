@@ -1113,6 +1113,22 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(report["snapshot_workload"]["read_peaks_ms"], {"events": 400})
         self.assertEqual(report["snapshot_http_peaks_since_boot"], {})
 
+    def test_client_503s_are_attributed_to_the_failed_route(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client-errors.jsonl"
+            responses = [status_response({**PAUSED_STATUS, "uptime_s": 100}),
+                         HTTPError("http://grova.test/history", 503, "Unavailable", {}, None),
+                         HTTPError("http://grova.test/status", 503, "Unavailable", {}, None),
+                         TimeoutError(), status_response({**PAUSED_STATUS, "uptime_s": 115})]
+            result, _, rows = self.record_responses(path, responses, 15, 5, ("--history-route", "live"))
+            self.assertEqual(result, 1)
+            self.assertEqual([row.get("status") for row in rows if row["type"] == "error"], [503, None])
+            report = record_soak.summarize(path)
+            self.assertEqual(report["http_client_failures"], {
+                "status": {"failed_reads": 2, "http_503": 1, "failures_without_status": 1},
+                "history/live": {"failed_reads": 1, "http_503": 1, "failures_without_status": 0}})
+            self.assertFalse(report["status_checks_passed"])
+
     def test_history_workload_records_errors_and_aborts_on_state_change(self):
         with tempfile.TemporaryDirectory() as directory:
             for change, reason in (({"equipment_revision": 1}, "equipment_revision_changed"),

@@ -63,6 +63,10 @@ Repeat the option for `largest_free_heap_block`, `free_psram` or
 `largest_free_psram_block`. The report fails if a requested median drop exceeds
 the limit or the metric lacks evidence. A limit of zero allows stable or rising
 medians. Use the separate minimum-memory limits for short-lived dips.
+The `http_client_failures` section lists observed 503 responses and failed
+reads per route. `failures_without_status` includes earlier status errors
+without a recorded HTTP code and transport errors where no code was captured.
+The controller's own HTTP counter deltas are reported separately.
 Use `--report FILE --interim` to check an open log with the usual limits.
 The interim check measures coverage through the last complete JSON line
 and reports sample health separately as `interim_status_checks_passed`.

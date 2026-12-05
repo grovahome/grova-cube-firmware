@@ -156,7 +156,7 @@ def read_status(get, url):
     started = time.monotonic()
     with get(url, timeout=5) as response:
         if response.status != 200:
-            raise ResponseBodyError("http_status")
+            raise HTTPError(url, response.status, "Unexpected status", response.headers, None)
         body = b"".join(bounded_chunks(response, STATUS_MAX_BODY, started))
         status = json.loads(body)
     if not isinstance(status, dict):
@@ -425,6 +425,17 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     workload_routes = {"history_request": HISTORY_ROUTES, "snapshot_request": SNAPSHOT_ROUTES}
     workload_read_peaks = {kind: {} for kind in workload_routes}
     workload_size_peaks = {kind: {} for kind in workload_routes}
+    client_failed_reads = Counter()
+    client_503s = Counter()
+    client_uncoded_failures = Counter()
+
+    def count_client_failure(route, status):
+        client_failed_reads[route] += 1
+        if type(status) is not int or not 100 <= status <= 599:
+            client_uncoded_failures[route] += 1
+        elif status == 503:
+            client_503s[route] += 1
+
     client_reads = Counter()
     client_timed_reads = Counter()
     client_sized_reads = Counter()
@@ -489,6 +500,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             latest_observation_s = max(latest_observation_s, elapsed)
         read_ms = row.get("read_ms")
         has_read_time = type(read_ms) is int and read_ms >= 0
+        if kind == "error":
+            count_client_failure("status", row.get("status"))
         if kind in workload_routes:
             route = row.get("route")
             size = row.get("bytes")
@@ -497,6 +510,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             if route in workload_routes[kind]:
                 key = f"{kind.removesuffix('_request')}/{route}"
                 client_reads[key] += 1
+                if not successful:
+                    count_client_failure(key, row.get("status"))
                 client_timed_reads[key] += has_read_time
                 if has_read_time:
                     peaks = workload_read_peaks[kind]
@@ -793,6 +808,11 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "status_read_peak_ms": status_read_peak,
         "route_http_send_failure_counts": {key: window.summarize()
                                            for key, window in route_send_failure_counts.items()},
+        "http_client_failures": {
+            route: {"failed_reads": client_failed_reads[route], "http_503": client_503s[route],
+                    "failures_without_status": client_uncoded_failures[route]}
+            for route in ("status", *client_reads)
+        },
         "http_client_read_coverage": {
             key: {"reads": count, "timed_reads": client_timed_reads[key], "sized_reads": client_sized_reads[key]}
             for key, count in {"status": counts["sample"], **client_reads}.items()
@@ -1772,10 +1792,12 @@ def main():
                 samples += 1
             except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
                 failures += 1
+                http_status = {}
                 if isinstance(error, HTTPError):
+                    http_status["status"] = error.code
                     error.close()
                 reason = str(error) if isinstance(error, ResponseBodyError) else type(error).__name__
-                record(type="error", elapsed_s=round(elapsed, 2), reason=reason)
+                record(type="error", elapsed_s=round(elapsed, 2), reason=reason, **http_status)
                 if samples == 0:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="initial_status_unavailable")
                     return 2
