@@ -148,7 +148,15 @@ def verify_erased_gaps(merged, components):
         raise ValueError("Unexpected data after firmware.bin in the merged image")
 
 
-def read_manifest(path):
+def read_manifest_bytes(path):
+    with path.open("rb") as source:
+        raw = source.read(MAX_MANIFEST_BYTES + 1)
+    if len(raw) > MAX_MANIFEST_BYTES:
+        raise ValueError("Manifest exceeds 16 KiB")
+    return raw
+
+
+def parse_manifest(raw):
     def unique_fields(pairs):
         fields = {}
         for name, value in pairs:
@@ -157,14 +165,14 @@ def read_manifest(path):
             fields[name] = value
         return fields
 
-    with path.open("rb") as source:
-        raw = source.read(MAX_MANIFEST_BYTES + 1)
-    if len(raw) > MAX_MANIFEST_BYTES:
-        raise ValueError("Manifest exceeds 16 KiB")
     try:
         return json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
     except RecursionError as error:
         raise ValueError("Manifest nesting exceeds the JSON parser limit") from error
+
+
+def read_manifest(path):
+    return parse_manifest(read_manifest_bytes(path))
 
 
 def verify_package(directory):

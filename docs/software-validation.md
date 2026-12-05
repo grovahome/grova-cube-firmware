@@ -1332,6 +1332,19 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Offline Founder OTA catalog signature verification
+
+The release selector verifies a detached OpenSSH Ed25519 signature
+against a separately supplied trusted publisher key. It verifies the
+same bounded bytes that it parses and still checks the target, channel,
+version and image digest. When signature inputs are supplied, verification
+must succeed before the selector opens the application.
+
+The package suite exercises a valid signature, an unrelated public key,
+changed catalog bytes and incomplete signature inputs. It uses
+temporary test keys. Production key custody, rotation and controller
+enforcement remain open.
+
 ## Founder dashboard layout command errors
 
 Founder `.239` adds stable error codes for rejected shared layout

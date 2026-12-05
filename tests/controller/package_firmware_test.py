@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import struct
 import sys
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import package_firmware
 from firmware_image import verify_ota_image_data
-from select_ota_release import verify_release_manifest
+from select_ota_release import SIGNATURE_NAMESPACE, verify_release_manifest
 
 PARTS = {
     "bootloader.bin": "0x0",
@@ -520,6 +521,7 @@ class OtaReleaseManifestTest(unittest.TestCase):
 
     def test_stable_default_and_explicit_beta(self):
         self.assertEqual(self.verify()["version"], "v1.2.0")
+        self.assertFalse(self.verify()["catalog_signature_verified"])
         self.assertEqual(self.verify("beta")["version"], "founder-dev.20261205.230")
         self.manifest["channels"].pop("stable")
         with self.assertRaisesRegex(ValueError, "No stable release"):
@@ -558,6 +560,32 @@ class OtaReleaseManifestTest(unittest.TestCase):
             with self.subTest(identity=identity):
                 with self.assertRaisesRegex(ValueError, "Invalid or duplicate"):
                     verify_ota_image_data(application_image(9, identity), "founder.bin")
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "OpenSSH is needed for the optional catalog signature")
+    def test_verifies_catalog_signature_with_only_the_pinned_publisher_key(self):
+        directory = self.manifest_path.parent
+        publisher, other = directory / "publisher", directory / "other"
+        for key in (publisher, other):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+                           check=True, capture_output=True, timeout=10)
+        self.verify()
+        payload = self.manifest_path.read_bytes()
+        signature = directory / "release.sig"
+        signature.write_bytes(subprocess.run(
+            ["ssh-keygen", "-Y", "sign", "-f", str(publisher), "-n", SIGNATURE_NAMESPACE],
+            input=payload, check=True, capture_output=True, timeout=10,
+        ).stdout)
+        options = {"signature": signature, "publisher_key": publisher.with_suffix(".pub")}
+        self.assertTrue(self.verify(**options)["catalog_signature_verified"])
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            self.verify(signature=signature, publisher_key=other.with_suffix(".pub"))
+        self.manifest["channels"]["beta"]["version"] = "founder-dev.20261205.231"
+        with (patch("select_ota_release.verify_ota_image") as verify_image,
+              self.assertRaisesRegex(ValueError, "does not match")):
+            self.verify(**options)
+        verify_image.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "Supply both"):
+            self.verify(signature=signature)
 
     def test_rejects_wrong_target_version_artifact_and_digest(self):
         target = self.manifest["target"]

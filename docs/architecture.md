@@ -86,6 +86,15 @@ image and the selector compares it with the release label. Use
 artifact. The trusted manifest assigns the channel. Installation and
 manual recovery still use the existing Founder flow.
 
+The offline selector can verify a detached OpenSSH signature over the
+exact catalog bytes. Supply `--signature releases.json.sig` and
+`--publisher-key trusted-publisher.pub` together. Obtain the Ed25519
+public key through a trusted channel separate from the catalog. OpenSSH
+verifies the signature in the `founder-ota@grovahome` namespace, and
+the selector then checks the catalog label, target and application digest.
+The receipt records whether signature verification was performed.
+[OpenSSH signature verification](https://man.openbsd.org/ssh-keygen#Y_verify)
+
 | Path | Development use and checks |
 | --- | --- |
 | Founder first-flash package | Assemble from a trusted checkout or obtain the package from a trusted source. The offline verifier checks target metadata, image headers, artifact SHA-256 values and agreement between the merged image and the standalone components. The manifest travels with the binaries and is unsigned, so the source of the package supplies publisher trust. Use the merged image only for first flash on a blank Founder S3. |
@@ -98,7 +107,7 @@ station connection stops the listener and its mDNS advertisement. OTA
 becomes available after the access point closes and the radio confirms
 station-only mode again.
 
-Production release acceptance needs an independently trusted publisher key,
+Production release acceptance needs an independently provisioned publisher key,
 signed metadata binding the image digest to board profile and release
 version, and an authorized recovery and key rotation path. Device-side
 verification before activation is a separate acceptance gate. The choice

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Verify detached signatures for Founder OTA catalogs against a separately trusted Ed25519 publisher key.
+
 - Return stable error identifiers when a shared dashboard layout save or reset is rejected.
 
 - Detect a stalled recorder by checking the age of its last record in an interim bench report.
