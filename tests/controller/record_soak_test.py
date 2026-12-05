@@ -650,13 +650,14 @@ class RecordSoakTest(unittest.TestCase):
         completed = {"last_status": 200, **dict.fromkeys(record_soak.HTTP_TIMING_FIELDS, 10),
                      "response_count": 1, "unavailable_count": 0}
         options = ("--snapshot-route", "events")
+        preview_baseline = {"preview": list(record_soak.PREVIEW_ROUTES)}
         with tempfile.TemporaryDirectory() as directory:
             for index, (before, baseline) in enumerate((
-                ({"http_route_counts_omit_zero": True}, {"status": True, "snapshot": ["events"]}),
+                ({"http_route_counts_omit_zero": True}, {"status": True, "snapshot": ["events"], **preview_baseline}),
                 ({}, None),
                 ({"http_route_counts_omit_zero": "true"}, None),
                 ({"http_route_counts_omit_zero": True, "snapshot_http_timing": {"events": False}},
-                 {"status": True}),
+                 {"status": True, **preview_baseline}),
             )):
                 with self.subTest(before=before):
                     path = Path(directory) / f"cold-route-{index}.jsonl"
@@ -787,6 +788,40 @@ class RecordSoakTest(unittest.TestCase):
                     check = json.loads(stdout.getvalue())["route_http_send_failure_checks"]["snapshot/events"]
                     self.assertIs(check["passed"], passes)
                     self.assertEqual(check["samples_with_counter"], 1 if failures is None or failures is True else 2)
+
+    def test_report_checks_cold_route_sends_with_an_explicit_zero_baseline(self):
+        before = {**PAUSED_STATUS, "uptime_s": 100, "http_route_counts_omit_zero": True}
+        timing = {"last_status": 200, "response_count": 1, "unavailable_count": 0,
+                  **dict.fromkeys(record_soak.HTTP_TIMING_FIELDS, 10)}
+        cases = (
+            ({}, 0, True),
+            ({}, 1, False),
+            ({}, None, False),
+            ({"http_route_counts_omit_zero": False}, 0, False),
+            ({"preview_http_timing": {"climate_score": False}}, 0, False),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (baseline_changes, send_failures, passed) in enumerate(cases):
+                with self.subTest(baseline_changes=baseline_changes, send_failures=send_failures):
+                    path = Path(directory) / f"cold-routes-{index}.jsonl"
+                    result, requests, _ = self.record_responses(path, [
+                        status_response({**before, **baseline_changes}), mock_response(b"{}"),
+                        status_response({**before, "uptime_s": 105,
+                                         "preview_http_timing": {"climate_score": {
+                                             **timing, "send_failure_count": send_failures}},
+                                         "snapshot_http_timing": {"events": {
+                                             **timing, "send_failure_count": send_failures}}}),
+                    ], 5, 5, ("--snapshot-route", "events"))
+                    self.assertEqual((result, len(requests)), (0, 3))
+                    args = ["record_soak.py", "--report", str(path),
+                            "--require-no-route-send-failures", "preview/climate_score",
+                            "--require-no-route-send-failures", "snapshot/events"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not passed))
+                    checks = json.loads(stdout.getvalue())["route_http_send_failure_checks"]
+                    self.assertEqual(checks["preview/climate_score"]["passed"], passed)
+                    self.assertEqual(checks["snapshot/events"]["passed"],
+                                     send_failures == 0 and baseline_changes.get("http_route_counts_omit_zero") is not False)
 
     def test_report_qualifies_preview_sends_from_controller_counters(self):
         route = "preview/climate_score"

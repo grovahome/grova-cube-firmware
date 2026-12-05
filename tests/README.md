@@ -80,16 +80,19 @@ Use `--require-no-status-send-failures` to qualify a recording from
 Founder `.215` or later with complete status transport counters and
 zero new incomplete status sends. It complements
 `--require-no-http-unavailable`, which checks HTTP 503 responses.
-On Founder `.229` or later, prime each history or snapshot route
-to expose its send counter before starting the recording. Then use
+On Founder `.229` or later, use
 `--require-no-route-send-failures history/weekly` or the equivalent
 snapshot route to require an observed response and zero new send failures.
 From Founder `.230`, use the same check for `preview/ROUTE`. Preview
 routes are `automation_saved`, `automation_draft`, `profile_bindings`,
-`profile_import` and `climate_score`. Prime the selected route before
-recording and exercise it separately during the capture. The recorder
+`profile_import` and `climate_score`. Exercise the selected preview
+separately during the capture. The recorder
 qualifies the resulting controller counters. Client-side `read_ms`
 applies to status, history and snapshot reads recorded by the tool.
+An explicit untouched-route marker supplies the zero starting count
+for a route first used during recording. The first attempted send
+must then expose its counter. For older logs without a marker for
+that route, the check needs a sampled counter before the workload.
 Repeat `--require-sensor-source SOURCE` in either mode to require a
 valid signal from every selected physical source.
 The board ID, ELF, slot and equipment revision pins also work with

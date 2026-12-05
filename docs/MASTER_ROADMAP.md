@@ -26,6 +26,10 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **TEST-005 (P0)** Founder .233 passed all three PlatformIO builds, both host runners, ten browser suites and offline application and first-flash verification.
+
+- **PERF-003 (P0)** Reports can check the first send of an untouched history, snapshot or preview route with an explicit zero baseline and a subsequent measured send counter. [Validation](software-validation.md#founder-preview-response-checks-in-bench-reports)
+
 - **DIAG-001 (P0)** Founder .233 shows incomplete history, preview and snapshot sends by group in System and the bounded diagnostics export. [Validation](software-validation.md#founder-http-route-send-diagnostics)
 
 - **PERF-003 (P0)** Offline reports can qualify Founder preview response peaks and incomplete sends from the controller counters while a separate client runs the preview workload. [Validation](software-validation.md#founder-preview-response-checks-in-bench-reports)

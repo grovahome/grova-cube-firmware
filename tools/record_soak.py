@@ -227,7 +227,7 @@ def untouched_http_routes(status, history_routes, snapshot_routes):
     untouched = {}
     if "status_http_timing" not in status:
         untouched["status"] = True
-    for group, routes in (("history", history_routes), ("snapshot", snapshot_routes)):
+    for group, routes in (("history", history_routes), ("preview", PREVIEW_ROUTES), ("snapshot", snapshot_routes)):
         timings = status.get(f"{group}_http_timing", {})
         if isinstance(timings, dict):
             missing = [route for route in routes if route not in timings]
@@ -556,15 +556,20 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             update_timing_peaks(control_peaks, control_timing)
             control_counts.record(control_timing)
         for group, routes in route_groups.items():
-            timings = route_timings(row.get(f"{group}_http_timing"), routes)
+            raw_timings = row.get(f"{group}_http_timing", {})
+            timings = route_timings(raw_timings, routes)
             windows = route_counts[group]
             zero_routes = untouched.get(group) if isinstance(untouched, dict) else None
-            if isinstance(zero_routes, list):
+            if isinstance(zero_routes, list) and isinstance(raw_timings, dict):
                 for route in routes:
-                    if route in zero_routes and route not in timings:
+                    if route in zero_routes and route not in raw_timings:
                         if route not in windows:
                             windows[route] = CountWindow()
                         windows[route].record(dict.fromkeys(HTTP_COUNT_FIELDS, 0))
+                        key = f"{group}/{route}"
+                        if key not in route_send_failure_counts:
+                            route_send_failure_counts[key] = CountWindow(ROUTE_SEND_FIELDS)
+                        route_send_failure_counts[key].record(dict.fromkeys(ROUTE_SEND_FIELDS, 0))
             for route, timing in timings.items():
                 update_timing_peaks(route_peaks[group].setdefault(route, {}), timing)
                 if "send_failure_count" in timing:

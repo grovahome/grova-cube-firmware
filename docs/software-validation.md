@@ -1359,6 +1359,12 @@ time, increased or missing send failures, malformed timings and no route
 activity. The CLI rejects client read limits for preview routes. Live
 preview measurements on the current Founder build remain open.
 
+The recorder also retains the zero-response marker for untouched previews.
+The report uses recorded untouched-route evidence as a zero baseline for
+history, snapshot and preview sends. Simulated preview and snapshot runs
+cover the first successful send and rejection when the first send fails,
+its counter is missing, or its baseline is unavailable.
+
 ## Soak recorder terminal record consistency
 
 The offline report rejects a finished record with an invalid elapsed

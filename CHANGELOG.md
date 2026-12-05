@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Let offline reports qualify a route's first send when the recording proves a zero starting count.
+
 - Show incomplete history, preview and snapshot HTTP sends in Founder System and the diagnostics download.
 
 - Qualify controller-side preview response peaks and incomplete sends in offline bench reports.
