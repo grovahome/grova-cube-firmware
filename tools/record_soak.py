@@ -402,6 +402,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     first_levels, last_levels, minima = {}, {}, {}
     observations = Counter()
     source_observations = dict.fromkeys(required_sensor_sources, 0)
+    first_sensor_sources = None
+    source_inventory_samples = 0
+    same_sensor_sources = True
     identity_requirements = expected_identity or {}
     identity_matches = Counter()
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
@@ -487,10 +490,17 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             last_uptime = uptime
             uptime_samples += 1
         sources = row.get("valid_sensor_sources")
-        if source_observations and isinstance(sources, list):
-            observed_sources = {source for source in sources if isinstance(source, str)}
+        if isinstance(sources, list):
+            observed_sources = {source for source in sources if isinstance(source, str) and source}
             for source in source_observations.keys() & observed_sources:
                 source_observations[source] += 1
+            if (type(row.get("valid_sensor_count")) is int and
+                    len(observed_sources) == len(sources) == row["valid_sensor_count"]):
+                source_inventory_samples += 1
+                if first_sensor_sources is None:
+                    first_sensor_sources = observed_sources
+                elif observed_sources != first_sensor_sources:
+                    same_sensor_sources = False
         for field, expected in identity_requirements.items():
             observed = row.get(field)
             if type(observed) is type(expected) and observed == expected:
@@ -678,6 +688,11 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "min_automatic_rules": start.get("min_automatic_rules"),
         "min_valid_sensors": start.get("min_valid_sensors"),
         "expected_valid_sensor_sources": start.get("required_sensor_sources", []),
+        "valid_sensor_inventory": {
+            "first_sources": sorted(first_sensor_sources) if first_sensor_sources is not None else None,
+            "samples_with_evidence": source_inventory_samples,
+            "stable": source_inventory_samples == counts["sample"] and source_inventory_samples > 0 and same_sensor_sources,
+        },
         "required_sensor_source_checks": {
             source: {"samples_with_valid_signal": observed, "passed": observed == counts["sample"] and observed > 0}
             for source, observed in source_observations.items()

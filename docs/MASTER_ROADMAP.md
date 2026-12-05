@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 (P0)** The offline comparison checks fixture and sensor identity before comparing completed captures. The two paused Board 1 references exercised it. [Validation](software-validation.md#founder-comparison-of-paused-bench-captures)
+
 - **PERF-001 / PERF-003 (P0)** Offline bench reports can cap the received HTTP body size for each recorded route. Board 1's retained five-minute reference exercised the daily-route check. [Validation](software-validation.md#received-http-body-limits-in-bench-reports)
 
 - **HIST-005 (P2)** Founder .245 downloads the full cached live-history snapshot as compact JSON for offline analysis. [Validation](software-validation.md#founder-live-history-json-download)

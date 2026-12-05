@@ -1332,6 +1332,20 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder comparison of paused bench captures
+
+The offline comparison accepts two completed read-only captures with
+recorded Pause, zero duty and uptime evidence. It requires the same
+controller ID, equipment revision, valid sensor sources, sampling
+interval and configured workload. It reports the builds, duration
+and sample counts beside client timing, body sizes and memory readings.
+
+The tests cover different firmware and OTA slots, an incompatible
+workload, inventory changes and missing evidence. The two Board 1
+`.190` references compared successfully. Both recorded the same three
+sensor sources. The status client peak was 172 ms in the 50-second
+recording and 203 ms in the five-minute recording.
+
 ## Received HTTP body limits in bench reports
 
 The offline report can cap the size of received status, history and

@@ -1,0 +1,66 @@
+"""Check that soak comparisons preserve the bench fixture and measurement window."""
+
+from pathlib import Path
+import sys
+import unittest
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from compare_soak import compare_reports
+from record_soak import FOUNDER_OUTPUT_IDS, summarize_rows
+
+
+def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly", size=90, peak=12,
+            second_sensor="SHT4x@ch3/0x44"):
+    start = {"type": "start", "firmware": build, "duration_s": 5, "interval_s": 5,
+             "history_routes": [route], "history_series": ["SHT4x@ch3/0x44", "climate.temperature_c"]}
+    sample = {"type": "sample", "healthy": True, "cube_id": "test-founder",
+              "firmware_elf_sha256": ("a" if build == "before" else "b") * 64, "equipment_revision": 1,
+              "running_slot": slot, "boot_session_id": boot, "paused": True,
+              "output_duties": dict.fromkeys(FOUNDER_OUTPUT_IDS, 0), "configured_equipment_count": 2,
+              "automatic_rule_count": 3, "valid_sensor_count": 1, "valid_sensor_sources": ["SHT4x@ch3/0x44"],
+              "free_heap": 4000, "bytes": size, "read_ms": peak}
+    return summarize_rows(start, [
+        {**sample, "uptime_s": 100, "elapsed_s": 0},
+        {"type": "history_request", "elapsed_s": 1, "route": route, "status": 200, "bytes": 25, "read_ms": peak},
+        {**sample, "uptime_s": 105, "elapsed_s": 5, "valid_sensor_sources": [second_sensor]},
+        {"type": "finished", "elapsed_s": 5},
+    ])
+
+
+class CompareSoakTest(unittest.TestCase):
+    def test_compares_builds_and_slots_on_one_fixture(self):
+        result = compare_reports(capture(), capture("after", "ota_1", "abcdef0123456789", size=86, peak=16))
+        self.assertEqual(result["fixture"]["cube_id"], "test-founder")
+        self.assertEqual(result["fixture"]["valid_sensor_sources"], ["SHT4x@ch3/0x44"])
+        self.assertEqual(result["runs"]["after"]["running_slot"], "ota_1")
+        self.assertEqual(result["runs"]["before"]["recorded_duration_s"], 5)
+        self.assertEqual(result["metrics"]["status_read_peak_ms"], {"before": 12, "after": 16, "delta": 4})
+        self.assertEqual(result["metrics"]["status_response_peak_bytes"]["delta"], -4)
+        self.assertEqual(result["workloads"]["history/weekly"]["read_peaks_ms"]["delta"], 4)
+        self.assertIsNone(result["metrics"]["free_psram_min_bytes"]["delta"])
+
+    def test_rejects_different_fixtures_or_incomplete_evidence(self):
+        before = capture()
+        for changes, error in (
+            ({"cube_id": "other"}, "fixture differs"),
+            ({"equipment_revision": 2}, "fixture differs"),
+            ({"inventory_sample_counts": {}}, "inventory evidence"),
+            ({"valid_sensor_inventory": {"stable": False}}, "valid sensor sources throughout"),
+            ({"valid_sensor_inventory": {"stable": True, "first_sources": ["SHT4x@ch4/0x44"]}}, "fixture differs"),
+            ({"firmware_elf_sha256": None}, "ELF fingerprint"),
+            ({"paused_output_samples": 1}, "recorded Pause"),
+            ({"controller_uptime": {"samples_with_evidence": 2, "advance_s": None}}, "uptime evidence"),
+            ({"workload_checks_passed": False}, "cover all selected routes"),
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(before, {**before, **changes})
+        with self.assertRaisesRegex(ValueError, "history workload differs"):
+            compare_reports(before, capture(route="live"))
+        with self.assertRaisesRegex(ValueError, "valid sensor sources throughout"):
+            compare_reports(before, capture(second_sensor="SHT4x@ch4/0x44"))
+
+
+if __name__ == "__main__":
+    unittest.main()

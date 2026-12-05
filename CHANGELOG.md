@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Compare two completed bench captures with matching controller, workload and sensor inventory.
+
 - Cap the body sizes actually received by the bench recorder independently for each HTTP route.
 
 - Download the full live history snapshot as bounded JSON from the Founder dashboard.

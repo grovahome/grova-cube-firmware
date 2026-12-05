@@ -42,6 +42,11 @@ Run `python tests/controller/record_soak_test.py` for the bench recorder's
 simulated status and offline report tests. This suite uses the Python standard library.
 Supply one recording per report. An open log can be inspected during the
 run, and duration acceptance requires the completed log.
+Use `python tools/compare_soak.py BEFORE.jsonl AFTER.jsonl` to compare
+two completed paused captures with the same controller, equipment
+revision, sampling interval, sensor inventory and workload routes.
+The comparison includes each duration and firmware fingerprint and
+reports differences in the sampled memory and client-response peaks.
 Use `--report FILE --interim` to check an open log with the usual limits.
 The interim check measures coverage through the last complete JSON line
 and reports sample health separately as `interim_status_checks_passed`.

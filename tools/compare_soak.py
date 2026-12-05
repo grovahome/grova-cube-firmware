@@ -1,0 +1,83 @@
+"""Compare two completed Founder captures of the same paused bench workload."""
+
+import argparse
+import json
+from pathlib import Path
+
+from record_soak import INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, SHA256_HEX, UINT32_MAX, summarize
+
+
+def require_comparable_run(report):
+    samples = report["samples"]
+    uptime = report["controller_uptime"]
+    if not (report["status_checks_passed"] and report["workload_checks_passed"] and samples > 1):
+        raise ValueError("Both captures must be healthy, completed and cover all selected routes")
+    if report["paused_output_samples"] != samples:
+        raise ValueError("Both captures need recorded Pause and zero duty for every output")
+    advance = uptime["advance_s"]
+    if uptime["samples_with_evidence"] != samples or advance is None or advance <= 0:
+        raise ValueError("Both captures need continuous uptime evidence from one boot")
+    cube_id, revision, fingerprint = (report[key] for key in ("cube_id", "equipment_revision", "firmware_elf_sha256"))
+    if (not isinstance(cube_id, str) or not cube_id.strip() or
+            type(revision) is not int or not 0 <= revision <= UINT32_MAX or
+            not isinstance(fingerprint, str) or not SHA256_HEX.fullmatch(fingerprint)):
+        raise ValueError("Both captures need a controller ID, equipment revision and ELF fingerprint")
+    if any(report["inventory_sample_counts"].get(field) != samples for field in INVENTORY_MINIMUMS):
+        raise ValueError("Both captures need inventory evidence in every sample")
+    if not report["valid_sensor_inventory"]["stable"]:
+        raise ValueError("Both captures need the same valid sensor sources throughout their own samples")
+
+
+def comparison(before, after):
+    return {"before": before, "after": after,
+            "delta": after - before if before is not None and after is not None else None}
+
+
+def compare_reports(before, after):
+    for report in (before, after):
+        require_comparable_run(report)
+    fixture_fields = ("cube_id", "equipment_revision", "interval_s", *INVENTORY_MINIMUMS.values())
+    differences = [field for field in fixture_fields if before[field] != after[field]]
+    sensors = before["valid_sensor_inventory"]["first_sources"]
+    if sensors != after["valid_sensor_inventory"]["first_sources"]:
+        differences.append("valid_sensor_sources")
+    if differences:
+        raise ValueError(f"Capture fixture differs in {', '.join(differences)}")
+
+    workloads = {}
+    for kind in ("history", "snapshot"):
+        previous, current = (report[f"{kind}_workload"] for report in (before, after))
+        if (previous["routes"] != current["routes"] or previous.get("series") != current.get("series")):
+            raise ValueError(f"Capture {kind} workload differs")
+        for route in previous["routes"]:
+            workloads[f"{kind}/{route}"] = {
+                field: comparison(previous[field].get(route), current[field].get(route))
+                for field in ("read_peaks_ms", "response_peaks_bytes")
+            }
+
+    run_fields = ("firmware", "firmware_elf_sha256", "running_slot", "boot_session_id", "samples", "recorded_duration_s")
+    metrics = (*MEMORY_SAMPLE_MINIMUMS.values(), "status_read_peak_ms", "status_response_peak_bytes",
+               "max_sample_gap_s", "max_wall_clock_gap_s")
+    return {
+        "fixture": {**{key: before[key] for key in fixture_fields}, "valid_sensor_sources": sensors},
+        "runs": {name: {key: report[key] for key in run_fields}
+                 for name, report in (("before", before), ("after", after))},
+        "metrics": {field: comparison(before[field], after[field]) for field in metrics},
+        "workloads": workloads,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("before", type=Path, help="Starting recorder JSONL log")
+    parser.add_argument("after", type=Path, help="Follow-up recorder JSONL log")
+    args = parser.parse_args()
+    try:
+        report = compare_reports(summarize(args.before), summarize(args.after))
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        parser.error(str(error))
+    print(json.dumps(report, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()
