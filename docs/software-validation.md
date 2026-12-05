@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder idle OLED carousel
+
+Founder `.222` offers an optional carousel in the OLED idle settings.
+The host display test exercises the previous idle modes, all four
+carousel pages, the fault overlay and its dismissal, wake without
+menu navigation and persistence across restart. Physical encoder
+interaction and appearance on the supported panels remain open.
+
 ## Client HTTP read limits in bench reports
 
 The offline report caps client-observed read time for status and each

@@ -84,8 +84,10 @@ input.
 | **Screen Off** | Turns the OLED off. |
 | **GROVA Saver** | Moves the GROVA wordmark across the screen and bounces it off the edges. |
 | **Always On** | Leaves the current view visible. |
+| **Carousel** | Shows Home, Climate, Outputs and Fans for five seconds each. An active controller fault takes priority until it clears. |
 
 Press to save the selected option. An asterisk marks the saved choice.
+The first turn or press exits the carousel and restores the prior screen.
 
 ## Test a physical output
 

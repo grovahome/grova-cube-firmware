@@ -53,6 +53,8 @@ namespace founderApp {
 static unsigned measuredFrames = 0;
 static uint32_t measuredRenderUs = 0, measuredFlushUs = 0;
 static bool measuredFlushOk = false;
+static bool fault = false;
+bool hasFault() { return fault; }
 void recordOledFrame(uint32_t renderUs, uint32_t flushUs, bool flushOk) {
   ++measuredFrames;
   measuredRenderUs = renderUs;
@@ -539,6 +541,30 @@ int main() {
   now += 60000;
   check(0, false, "Always On");
   assert(Wire.oledPowered);
+  check(1, true, "Carousel");
+  now += 60000;
+  check(0, false, "PAUSED");
+  now += 5000;
+  check(0, false, "Climate");
+  now += 5000;
+  check(0, false, "Outputs");
+  founderApp::fault = true;
+  now += 250;
+  check(0, false, "Warning");
+  assert(testGraphics::lines.find("Outputs") == std::string::npos);
+  founderApp::fault = false;
+  now += 5000;
+  check(0, false, "Fans");
+  check(1, false, "Idle after 1 min");  // Wake returns without moving the selection.
+  founderDisplay::begin();
+  founderDisplay::loop(true);
+  now += 65000;
+  check(0, false, "Climate");  // Carousel survives reboot.
+  check(0, true, "Press: Menu");
+  check(0, true, "Climate");
+  check(3, true, "Settings");
+  check(1, true, "Idle after 1 min");
+  check(-1, true, "Always On");
   founderDisplay::navigate(0, false, true);
   check(0, true, "Climate");
   check(4, true, "Service");

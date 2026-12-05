@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Add an optional OLED idle carousel with a controller fault overlay and a return to the previous screen on encoder input.
+
 - Let offline bench reports enforce client HTTP read-time limits by route.
 
 - Bound first-flash manifest reads and reject duplicate manifest fields.

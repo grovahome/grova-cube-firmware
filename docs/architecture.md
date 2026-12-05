@@ -213,8 +213,9 @@ keeps the original deadline. A timed device can be stopped from the OLED.
 Stopping an automated timed device uses the same Pause all behavior as the web.
 
 Settings saves brightness and the idle mode after one minute without encoder
-input. Choose Screen Off, GROVA Saver or Always On. A turn or press wakes the
-screen without changing the selected menu item.
+input. Choose Screen Off, GROVA Saver, Always On or Carousel. Carousel rotates
+read-only pages, gives active controller faults priority and returns to the
+previous screen on encoder input without changing the selected item.
 
 Service → Output Test runs one physical connection at a time while operation is paused.
 Select a port, turn to choose a level and press to start. Turn to change the

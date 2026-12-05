@@ -4,27 +4,29 @@
 
 ### Status summary on 5 December 2026
 
-**30 of 116 items (25.9%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **87 of 116 items (75.0%)** have at least a partial
+**31 of 116 items (26.7%) have reached software testing or hardware validation in the feature matrix.**
+Each row counts once. **88 of 116 items (75.9%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
 
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
-| Software tested | 28 | 24.1% |
+| Software tested | 29 | 25.0% |
 | Partially implemented | 57 | 49.1% |
-| Not started | 29 | 25.0% |
+| Not started | 28 | 24.1% |
 
 **13 of 116 items (11.2%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and eleven software-tested items with
-no separate bench check. The other 17 software-tested items carry the **H**
+no separate bench check. The other 18 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 3 have reached software-tested status and
 25 are partially implemented. The immediate bench gates are listed below.
 
 ### Current checkpoint and recent changes
+
+- **OLED-002 (P2) · Software tested** Founder .222 can rotate Home, Climate, Outputs and Fans while idle. Controller faults take priority. An encoder turn or press restores the previous screen. [Validation](software-validation.md#founder-idle-oled-carousel)
 
 - **PERF-003 (P0)** Offline reports can cap client HTTP read time independently for status, history and snapshot routes. The retained Board 2 recording exercised the check. Board 1 still reported Pause, zero configured equipment and no broker session. [Validation](software-validation.md#client-http-read-limits-in-bench-reports)
 
@@ -562,7 +564,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | UI-012 | P1 | Partially implemented | ARIA labels, keyboard map, responsive layouts and mobile tests exist. A browser regression verifies keyboard focus stays on a history link during dashboard refresh. A central rule warning opens and focuses the selected device diagnosis across status refreshes. A keyboard skip link goes directly to the current content region. Browser checks cover shared navigation, pause and warning text contrast in both themes. The wider contrast and screen-reader audit remains open. | — | audit contrast/focus and fit; encode status as text | Keyboard, touch, screenreader and contrast acceptance | automated accessibility and manual interaction checks | Real phone navigation |
 | UI-013 | P1 | Partially implemented · H, A | Status and history timers skip hidden tabs. On return, controls wait for a fresh status response and the boot session also detects restarts when uptime has increased. Controller response and loop budgets under concurrent clients remain open. [Validation](software-validation.md#founder-dashboard-background-polling) | PERF-002, HIST-004 | profile polling, payload and UI redraw; transports only after measurement | Concurrent UI does not delay cutoff or exceed heap/latency budgets | slow-link/device load, DOM churn, reconnect | Measure controller loop under clients |
 | OLED-001 | P1 | Partially implemented · H | Fixed home, climate/network/devices/service pages. Climate includes calculated readings and one page per saved named sensor. Custom page selection remains open. | VS-008, DIAG-001 | extend current menu with bounded page presets and supported signal metadata | Selected pages persist and degrade cleanly on missing inputs | page config, large labels, unsupported signals | 128×64 landscape and portrait/readability |
-| OLED-002 | P2 | Not started · N, S | Current saver moves the wordmark, not rotate operational pages. | OLED-001, HIST-006 | add optional carousel plus prioritized warning overlay and return | Fixed/manual mode unaffected; return after warning or input | timing, alert precedence, sleep/wake | Encoder interaction and apparent flicker |
+| OLED-002 | P2 | Software tested · H | An optional persistent idle mode rotates four read-only pages every five seconds. An active controller fault takes priority and an encoder turn or press returns to the previous screen. [Validation](software-validation.md#founder-idle-oled-carousel) | OLED-001, HIST-006 | add optional carousel plus prioritized warning overlay and return | Fixed/manual mode unaffected; return after warning or input | timing, alert precedence, sleep/wake | Encoder interaction and apparent flicker |
 | OLED-003 | P1 | Software tested · H | Encoder/menu, pause/resume review, time-limited override, device stops, setup and service tests exist. Mode contract still incomplete. | CORE-005, CORE-002 | display/inputs; reuse command policy and test confirmation surfaces | Critical actions confirmed with stable revision and valid mode | navigation, detent bounce, stale review, cancel and timeout | Physical encoder, device controls with safe loads |
 | OLED-004 | P1 | Software tested · H | Contrast presets, 60 s blank/saver/always-on, wake, multiple controller mappings and headless boot exist; warning wake absent. | OLED-003, HIST-006 | display driver and panel presets; controlled alert wake policy | Display absent does not block control; presets and timing work on supported panels | missing device, restart persistence, saver bounds and warning policy | SH1107 and SSD panels, onboarding orientation/readability |
 

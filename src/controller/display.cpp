@@ -116,11 +116,12 @@ static DeviceList devices(bool automatedOnly = false) {
   return list;
 }
 static bool testRejected = false, idleSaveFailed = false, panelOff = false;
-enum class IdleMode : uint8_t { Off, Grova, AlwaysOn };
+enum class IdleMode : uint8_t { Off, Grova, AlwaysOn, Carousel };
 static IdleMode idleMode = IdleMode::Off;
 static constexpr uint32_t IdleTimeoutMs = 60000;
 static uint32_t drawAt = 0, probeAt = 0, lastInputAt = 0;
-static constexpr const char* idleItems[] = {"Back", "Screen Off", "GROVA Saver", "Always On"};
+static constexpr const char* idleItems[] = {"Back", "Screen Off", "GROVA Saver", "Always On", "Carousel"};
+static constexpr int IdleItemCount = sizeof(idleItems) / sizeof(idleItems[0]);
 static constexpr const char* portLabels[] = {"12V 1", "5V 1", "12V 2", "0-10V 1", "0-10V 2"};
 static constexpr const char* testItems[] = {"Back", portLabels[0], portLabels[1], portLabels[2],
     portLabels[3], portLabels[4], "Fan 1", "Fan 2"};
@@ -177,7 +178,7 @@ void begin() {
   idleMode = IdleMode::Off;
   if (storageReady && displaySettings.getBytesLength("idle") == sizeof(idle) &&
       displaySettings.getBytes("idle", &idle, sizeof(idle)) == sizeof(idle) &&
-      idle <= static_cast<uint8_t>(IdleMode::AlwaysOn)) {
+      idle <= static_cast<uint8_t>(IdleMode::Carousel)) {
     idleMode = static_cast<IdleMode>(idle);
   }
   brightness = 2;
@@ -439,7 +440,7 @@ void navigate(int turn, bool pressed, bool held) {
       }
       break;
     case Screen::IdleSettings:
-      idleSelection = cycle(idleSelection, turn, 4);
+      idleSelection = cycle(idleSelection, turn, IdleItemCount);
       if (pressed) {
         if (idleSelection == 0) {
           screen = Screen::Settings;
@@ -533,7 +534,7 @@ static void climateInfo(bool wide) {
   text(wide ? 48 : 0, wide ? 5 : 36, status);
 }
 
-static void home() {
+static void home(bool carousel = false) {
   const bool wide = oled.width() >= 128;
   const bool paused = restMode_isEnabled();
   for (unsigned i = 0; i < 5; ++i) {
@@ -584,7 +585,7 @@ static void home() {
            wifiOTA_directMode() && wifiOTA_setupActive() ? "Direct AP" : "No Wi-Fi");
     }
   }
-  footer(wide ? "Press: Menu" : "Press Menu");
+  footer(carousel ? "Turn/Press" : wide ? "Press: Menu" : "Press Menu");
 }
 
 static void list(const char* title, const char* const* entries, int count, int selected,
@@ -713,8 +714,8 @@ static void brightnessScreen() {
 
 static void idleSettings() {
   const bool wide = oled.width() >= 128;
-  static constexpr const char* narrow[] = {"Back", "Screen Off", "GROVA", "Always On"};
-  list(wide ? "Idle after 1 min" : "Idle 1 min", wide ? idleItems : narrow, 4, idleSelection,
+  static constexpr const char* narrow[] = {"Back", "Screen Off", "GROVA", "Always On", "Carousel"};
+  list(wide ? "Idle after 1 min" : "Idle 1 min", wide ? idleItems : narrow, IdleItemCount, idleSelection,
        static_cast<int>(idleMode) + 1);
   footer(idleSaveFailed ? "Save error" : wide ? "Press: Save   * Saved" : "Press Save");
 }
@@ -833,9 +834,9 @@ static void accessPointDetails(bool commissioning) {
   }
 }
 
-static void detail() {
+static void detail(Detail page, bool carousel = false) {
   const bool wide = oled.width() >= 128;
-  if (detailPage == Detail::Climate) {
+  if (page == Detail::Climate && !carousel) {
     if (climatePage >= climatePageCount()) climatePage = 0;
     if (climatePage > 0) {
       calculatedClimate(wide);
@@ -843,11 +844,11 @@ static void detail() {
     }
   }
   static constexpr const char* titles[] = {"Climate", "Outputs", "Fans", "Network"};
-  const bool directNetwork = detailPage == Detail::Network && wifiOTA_directMode() && wifiOTA_setupActive();
-  text(0, 5, directNetwork ? "Direct AP" : titles[static_cast<unsigned>(detailPage)]);
+  const bool directNetwork = page == Detail::Network && wifiOTA_directMode() && wifiOTA_setupActive();
+  text(0, 5, directNetwork ? "Direct AP" : titles[static_cast<unsigned>(page)]);
   divider(13);
   char value[24];
-  switch (detailPage) {
+  switch (page) {
     case Detail::Climate: {
       climateInfo(wide);
       const float vpd = founderApp::climatePreviewValues().vpdKpa;
@@ -929,7 +930,9 @@ static void detail() {
       }
       break;
   }
-  if (detailPage == Detail::Climate) {
+  if (carousel) {
+    footer("Turn/Press");
+  } else if (page == Detail::Climate) {
     footer(wide ? "Turn: Page Press:Back" : "Turn/Back");
   } else {
     footer(wide ? "Press: Back Hold:Home" : "Press Back");
@@ -948,6 +951,23 @@ static void saver(uint32_t idleMs) {
   for (unsigned i = 0; i < 5; ++i) {
     founderBoot::letter(oled, i, x + i * 6 * scale, y, scale);
   }
+}
+
+static void carousel(uint32_t idleMs) {
+  if (founderApp::hasFault()) {
+    text(0, 5, "Warning");
+    divider(13);
+    text(0, 20, oled.width() >= 128 ? "Check System" : "See System");
+    text(0, 32, restMode_isEnabled() ? "PAUSED" : "ACTIVE");
+    footer("Turn/Press");
+    return;
+  }
+  static constexpr Detail pages[] = {Detail::Climate, Detail::Outputs, Detail::Fans};
+  static constexpr uint32_t PageTimeMs = 5000;
+  static constexpr unsigned PageCount = sizeof(pages) / sizeof(pages[0]) + 1;
+  const unsigned page = (idleMs / PageTimeMs) % PageCount;
+  if (page == 0) home(true);
+  else detail(pages[page - 1], true);
 }
 
 void loop(bool synchronousBoot) {
@@ -1038,14 +1058,16 @@ void loop(bool synchronousBoot) {
     if (showingWelcome) {
       founderBoot::draw(oled, welcome.elapsed(now), LeftInset);
     } else if (idle) {
-      saver(now - lastInputAt - IdleTimeoutMs);
+      const uint32_t idleMs = now - lastInputAt - IdleTimeoutMs;
+      if (idleMode == IdleMode::Carousel) carousel(idleMs);
+      else saver(idleMs);
     } else if (setup) {
       accessPointDetails(true);
     } else {
       switch (screen) {
         case Screen::Home: home(); break;
         case Screen::Menu: menu(); break;
-        case Screen::Detail: detail(); break;
+        case Screen::Detail: detail(detailPage); break;
         case Screen::Operation: operation(); break;
         case Screen::ConfirmOperation: operationReview(); break;
         case Screen::Devices: deviceList(); break;
