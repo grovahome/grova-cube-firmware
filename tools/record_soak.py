@@ -559,6 +559,13 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     first_sample = first_sample or {}
     complete = last["type"] == "finished" and last["elapsed_s"] >= start["duration_s"]
     terminal_record = last["type"] if last["type"] in ("finished", "aborted") else None
+    completion_failure = None
+    if terminal_record == "aborted":
+        completion_failure = "recording_aborted"
+    elif terminal_record is None and not interim:
+        completion_failure = "missing_terminal_record"
+    elif terminal_record == "finished" and not complete:
+        completion_failure = "short_recording"
     interim = interim and terminal_record is None
     has_coverage_end = terminal_record == "finished" or interim
     coverage_end = last.get("elapsed_s", 0) if has_coverage_end else None
@@ -605,8 +612,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "interval_s": start["interval_s"],
         "recorded_duration_s": last.get("elapsed_s", 0),
         "started_at_utc": start.get("at"),
+        "last_record_at_utc": last.get("at"),
         "finished_at_utc": last.get("at") if last["type"] == "finished" else None,
         "complete": complete,
+        "completion_failure": completion_failure,
         "status_checks_passed": complete and healthy_samples,
         "terminal_record": terminal_record,
         **({"interim_status_checks_passed": healthy_samples} if interim else {}),

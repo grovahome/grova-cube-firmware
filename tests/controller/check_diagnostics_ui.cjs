@@ -164,6 +164,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      warning:privateText,time_source:'rtc',reset_reason:'SOFTWARE',
      rest_mode:{enabled:true},healthy:true,settings_ok:'yes',free_heap:-1,flash_bytes:16777216,
      schedule_resume_pending:true,schedule_resume_blocker:privateText,
+     status_http_send_failures:4294967296,
      timed_digital_cutoff:{deadline_count:1,last_lag_us:6,max_lag_us:4,secret:privateText},
      wifi_rssi_dbm:-62,settings_checks:{equipment:true,wifi:privateText},
      devices:[null,{valid:true,source:privateText}],virtual_sensors:{items:[{name:privateText}]},
@@ -209,6 +210,21 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   for(const [key,bytes] of Object.entries(psram))assert.equal(ruleExport[key],bytes);
   const system=page.locator('#system');
+  const httpStatusFailures=/Unvollständige HTTP-Statussendungen seit Start/;
+  delete d.status_http_send_failures;
+  await page.evaluate(()=>refresh());
+  assert.doesNotMatch(await system.textContent(),httpStatusFailures);
+  for(const [counter,expected] of [[0,0],[3,3],[-1,undefined],[4294967296,undefined]]){
+   d.status_http_send_failures=counter;
+   await page.evaluate(()=>refresh());
+   const label=system.getByText(httpStatusFailures);
+   assert.equal(await label.count(),expected===undefined?0:1);
+   if(expected!==undefined)assert.equal(await label.locator('..').textContent(),
+    'Unvollständige HTTP-Statussendungen seit Start'+expected);
+   const [httpExport]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())]);
+   assert.equal(JSON.parse(fs.readFileSync(await httpExport.path(),'utf8')).status_http_send_failures,expected);
+  }
+  delete d.status_http_send_failures;
   assert.match(await system.textContent(),/WLAN-Signalstärke-62 dBm/);
   assert.match(await system.textContent(),/MQTTKonfiguration nicht verfügbar/);
   assert.match(await system.textContent(),/I²C-MultiplexerIsolation erforderlich/);

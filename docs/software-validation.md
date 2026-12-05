@@ -1,5 +1,12 @@
 # Software validation
 
+## Founder HTTP status send diagnostics
+
+Founder `.217` exposes the since-boot incomplete HTTP status send
+count in System and the bounded diagnostics download. The browser
+fixture covers zero, positive counts, absent fields on earlier builds
+and invalid or out-of-range values.
+
 ## Founder weighted climate score
 
 Founder `.216` evaluates selected climate series in one retained window

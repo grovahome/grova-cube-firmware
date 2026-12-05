@@ -504,6 +504,15 @@ class RecordSoakTest(unittest.TestCase):
                         report = json.loads(stdout.getvalue())
                         self.assertFalse(report["complete"])
                         self.assertFalse(report["status_checks_passed"])
+                        self.assertEqual(report["last_record_at_utc"],
+                                         (beginning + timedelta(seconds=elapsed)).isoformat())
+                        expected_failure = {
+                            "aborted": "recording_aborted",
+                            "finished": "short_recording",
+                        }.get(last["type"])
+                        if expected_failure is None and not options:
+                            expected_failure = "missing_terminal_record"
+                        self.assertEqual(report["completion_failure"], expected_failure)
                         if options and interim_passed is not None:
                             self.assertIs(report["interim_status_checks_passed"], last.get("healthy") is not False
                                           and last["type"] != "error")
@@ -531,6 +540,8 @@ class RecordSoakTest(unittest.TestCase):
                     })
                     self.assertTrue(report["started_at_utc"].endswith("+00:00"))
                     self.assertTrue(report["finished_at_utc"].endswith("+00:00"))
+                    self.assertEqual(report["last_record_at_utc"], report["finished_at_utc"])
+                    self.assertIsNone(report["completion_failure"])
 
     def test_report_checks_wall_clock_gaps_independently_of_elapsed_time(self):
         origin = datetime(2026, 12, 4, tzinfo=timezone.utc)

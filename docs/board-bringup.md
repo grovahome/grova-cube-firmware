@@ -415,6 +415,27 @@ seconds and 1,893 healthy samples. Both sensors, all nine read routes,
 the boot session and the memory floors passed. There were zero
 read errors or new HTTP 503s. The terminal record was still pending.
 
+The 4 December restart ended at 22:36:54 CET after 57,060.06
+recorded seconds and 1,903 healthy samples, with no read errors or new
+HTTP 503s. Windows logged shutdown request 1074 at 22:37:21 CET and
+system shutdown 13 at 22:37:37 CET. The full report failed its duration
+and terminal-record checks. The read-only retry in
+`.cache/soak/board2-founder-156-20261205T074000Z.jsonl` started at
+08:37:52 CET and stopped appending at 08:40:22 CET without a terminal
+record when the command session ended.
+
+The owner accepted the **24-hour Board 2 uptime test** on 5 December.
+At 08:45 CET the paused board was healthy and reported 166,996 seconds
+of uptime (46 h 23 min) in boot session `9eee1c5b831ae75f` on `.156`.
+The automated workload evidence covers the recorded 57,060.06 seconds.
+The populated memory and broker workload checks remain open.
+
+The offline report includes `last_record_at_utc` even when the end
+record is missing. The `completion_failure` field distinguishes a
+missing terminal record, an aborted recording and a finished recording
+shorter than its requested duration. Interim reports allow an open
+recording. Final acceptance still requires the configured duration.
+
 The initial status reported 193,032 bytes of minimum internal heap,
 a 180,212-byte free internal heap block, 6,961,895 bytes of minimum
 PSRAM, a 6,946,804-byte free PSRAM block and 3,360 bytes of minimum

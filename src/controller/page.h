@@ -1241,6 +1241,9 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(mqttTransport?.receive_frame_disconnects>0){
   row(el('system'),'Abgewiesene MQTT-Empfangspakete',mqttTransport.receive_frame_disconnects);
  }
+ if(isUint32(d.status_http_send_failures)){
+  row(el('system'),'Unvollständige HTTP-Statussendungen seit Start',d.status_http_send_failures);
+ }
  const telemetry=mqttTelemetryDiagnostics(d.mqtt),virtualTelemetry=mqttTelemetryDiagnostics(d.mqtt,true);
  const milliseconds=us=>us===undefined?'—':measure(us/1000,'ms');
  for(const [label,metrics,failurePrefix] of [['MQTT-Status',telemetry,'telemetry_'],['MQTT-Signal',virtualTelemetry,'']]){
@@ -2581,6 +2584,7 @@ function downloadDiagnostics(){
   'flash_bytes','psram_bytes','free_psram','minimum_free_psram','largest_free_psram_block',
   'missing_virtual_rule_references','unsupported_physical_rule_references'];
  for(const key of counters)if(counter(state[key]))snapshot[key]=state[key];
+ if(isUint32(state.status_http_send_failures))snapshot.status_http_send_failures=state.status_http_send_failures;
  const flags=['healthy','settings_ok','outputs_ready','equipment_settings_ok','oled_present','mux_present',
   'time_synced','wifi_connected','mqtt_connected','pause_save_failed'];
  for(const key of flags)if(typeof state[key]==='boolean')snapshot[key]=state[key];
