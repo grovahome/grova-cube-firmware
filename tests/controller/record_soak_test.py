@@ -1812,6 +1812,37 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["timed_digital_cutoff_peak_since_boot_us"], 3000)
         self.assertEqual(summary["timed_digital_cutoff_counts"]["delta"], {"deadline_count": 2})
 
+    def test_no_timed_cutoffs_requires_complete_stable_counter_evidence(self):
+        zero = {"deadline_count": 0, "last_lag_us": 0, "max_lag_us": 0}
+        expired = {**zero, "deadline_count": 1}
+        saturated = {**zero, "deadline_count": record_soak.UINT32_MAX}
+        cases = (
+            ("quiet", zero, zero, 2, 0, True),
+            ("prior expiration", expired, expired, 2, 0, True),
+            ("new expiration", zero, expired, 2, 1, False),
+            ("decrease", expired, zero, 2, None, False),
+            ("saturation", saturated, saturated, 2, None, False),
+            ("legacy absence", None, zero, 1, None, False),
+            ("contradictory zero", {**zero, "max_lag_us": 1}, zero, 1, None, False),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (name, first, last, observed, count, passed) in enumerate(cases):
+                with self.subTest(name=name):
+                    path = Path(directory) / f"cutoff-{index}.jsonl"
+                    self.record_statuses(path, [
+                        {**PAUSED_STATUS, "uptime_s": 100, "timed_digital_cutoff": first},
+                        {**PAUSED_STATUS, "uptime_s": 101, "timed_digital_cutoff": last},
+                    ])
+                    args = ["record_soak.py", "--report", str(path), "--require-no-timed-cutoffs"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(record_soak.main(), int(not passed))
+                    report = json.loads(output.getvalue())
+                    self.assertEqual(report["timed_cutoff_count_check"], {
+                        "samples_with_counter": observed, "new_expirations": count, "passed": passed,
+                    })
+                    if name == "quiet":
+                        self.assertIsNone(report["timed_digital_cutoff_peak_since_boot_us"])
+
     def test_records_status_http_timings_and_reports_independent_peaks(self):
         first = {"last_status": 200, "last_build_us": 9, "last_send_us": 20, "last_bytes": 40,
                  "max_build_us": 90, "max_send_us": 20, "max_bytes": 500}

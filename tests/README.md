@@ -64,6 +64,11 @@ boot with valid evidence in every sample. Combine it with cadence and
 recorded-duration checks when qualifying a completed workload.
 Use `--require-completed-recording` when an automated final report needs
 a failing exit status for an unfinished, unhealthy or incomplete workload.
+Use `--require-no-timed-cutoffs` to require an unchanged digital timer
+expiry count over the samples of a paused workload. From `.247` the
+controller reports a zero baseline before the first expiry. The report
+rejects absent, decreasing and saturated counters. Electrical measurements
+are recorded separately on the bench.
 This checks the recorded requested duration. Use a separate duration
 floor to require an independently chosen time. Ctrl+C during a capture
 writes an `operator_interrupt` abort record and the recorder exits with 130.

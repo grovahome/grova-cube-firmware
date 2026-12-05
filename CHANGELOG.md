@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Record the digital timer expiry counter from zero and check for new expirations in paused bench reports.
+
 - Skip follow-on Founder dashboard history reads while the tab is hidden.
 
 - Compare two completed bench captures with matching controller, workload and sensor inventory.

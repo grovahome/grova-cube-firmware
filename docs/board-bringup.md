@@ -152,7 +152,8 @@ supply and physical load isolation remain open.
 
 At 19:17 CET the Windows host timed out on both Board 2 status paths
 at `192.168.1.118`. The local neighbor lookup had no resolved MAC
-address. The board's current address, power and boot session need
+address. The versioned status path timed out again at 19:36 CET.
+The board's current address, power and boot session need
 confirmation before another capture at that address.
 
 ### Bench availability on 4 December 2026

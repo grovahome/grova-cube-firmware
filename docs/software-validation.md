@@ -740,6 +740,25 @@ series reads while hidden, and checks that both series load on return.
 All ten browser suites, embedded JavaScript syntax, the Founder build
 and standalone image verification passed.
 
+## Founder paused digital timer counter
+
+Founder `.247` reports a zero `timed_digital_cutoff` baseline before the
+first timer expiry. The recorder keeps the counter and treats lag as
+measured only after an expiry. The separate `--require-no-timed-cutoffs`
+offline check requires a complete counter series and zero observed count
+increase over the samples. This catches an unexpected expiration between
+ordinary paused status reads. The firmware counter covers timer expiry;
+the electrical cutoff and other stop paths still need physical evidence.
+
+The controller host test checks the zero baseline while an HTTP send is
+in flight and the increment after the timed output expires. The recorder
+fixtures cover an idle counter, a previous expiry, a new expiry, missing
+and contradictory data, a decrease, and saturation. The retained Board 1
+`.190` reference correctly failed this optional check because none of its
+61 samples contains a timer counter. The Founder build, controller host
+suite, 80 recorder tests, diagnostics browser test, HTTP route checks and
+local first-flash package verification passed.
+
 ## Founder interim soak checks
 
 The offline recorder accepts `--interim` for open recordings. It uses

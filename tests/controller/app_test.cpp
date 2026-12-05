@@ -5204,7 +5204,9 @@ int main(int argc, char** argv) {
       JsonDocument inFlight;
       assert(server.code == 200 && !deserializeJson(inFlight, server.body));
       assert(inFlight["equipment"][1]["last_run"]["state"] == "STARTED");
-      assert(inFlight["timed_digital_cutoff"].isUnbound());
+      assert(inFlight["timed_digital_cutoff"]["deadline_count"] == 0);
+      assert(inFlight["timed_digital_cutoff"]["last_lag_us"] == 0);
+      assert(inFlight["timed_digital_cutoff"]["max_lag_us"] == 0);
       assert(gpio[pumpPin] == LOW && testNvs::data.at("founder-devices/plan-ledger") == startedLedger);
 
       founderApp::loop();

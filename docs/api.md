@@ -1214,9 +1214,10 @@ A later loop can continue the same canvas. Such a continuation reports
 `last_render_us: 0`. `last_flush_ok` indicates whether the latest pass
 encountered a write error. It can be true while pages remain to be sent.
 
-`timed_digital_cutoff` appears after the independent timer first expires
-a timed digital output. `deadline_count` counts expired channels since
-boot. `last_lag_us` is the greatest delay between an armed deadline and its
+From Founder `.247`, `timed_digital_cutoff` is present before the first
+independent timer expiry, with all three fields set to zero. Older versions
+include it after the first timed digital output expires. `deadline_count`
+counts expired channels since boot. `last_lag_us` is the greatest delay between an armed deadline and its
 observation by the interrupt handler in the latest expiry tick.
 `max_lag_us` is the peak since boot. Manual stops do not count. The lag
 describes firmware timing. Electrical cutoff latency requires an external
@@ -1225,6 +1226,8 @@ the expiration count and firmware timer lag when available.
 The soak recorder retains these fields and reports the observed peak and
 count delta. An offline `--report` with `--max-cutoff-lag-us` requires
 an available, unsaturated peak at or below the requested limit.
+`--require-no-timed-cutoffs` requires valid counter values in every sample
+and zero new expirations over the recording.
 
 `history_capture_timing` appears after the first history capture.
 It reports `capture_count`, `last_capture_us` and

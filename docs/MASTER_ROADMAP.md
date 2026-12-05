@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **DIAG-001 / PERF-003 (P0)** Founder .247 exposes a zero digital timer expiry baseline. Offline paused workload reports can require the count to stay unchanged. [Validation](software-validation.md#founder-paused-digital-timer-counter)
+
 - **UI-013 / TEST-003** Founder .246 suppresses follow-on history reads when an in-flight response finishes in a hidden tab. The browser regression checks that a status reply reporting a restart resumes history reads on return. [Validation](software-validation.md#founder-dashboard-background-polling)
 
 - **PERF-003 (P0)** The offline comparison checks fixture and sensor identity before comparing completed captures. The two paused Board 1 references exercised it. [Validation](software-validation.md#founder-comparison-of-paused-bench-captures)

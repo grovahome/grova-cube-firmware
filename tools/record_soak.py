@@ -271,8 +271,8 @@ def mqtt_virtual_telemetry(mqtt_status):
 
 def cutoff_timing(row):
     timing = uint32_fields(row, CUTOFF_TIMING_FIELDS)
-    if (len(timing) == len(CUTOFF_TIMING_FIELDS) and timing["deadline_count"] > 0 and
-            timing["last_lag_us"] <= timing["max_lag_us"]):
+    if (len(timing) == len(CUTOFF_TIMING_FIELDS) and timing["last_lag_us"] <= timing["max_lag_us"] and
+            (timing["deadline_count"] > 0 or timing["max_lag_us"] == 0)):
         return timing
     return None
 
@@ -577,8 +577,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 snapshot_publish_counts[kind].record(count)
         cutoff = cutoff_timing(row.get("timed_digital_cutoff"))
         if cutoff is not None:
-            lag = cutoff["max_lag_us"]
-            cutoff_lag_peak = lag if cutoff_lag_peak is None else max(cutoff_lag_peak, lag)
+            if cutoff["deadline_count"]:
+                lag = cutoff["max_lag_us"]
+                cutoff_lag_peak = lag if cutoff_lag_peak is None else max(cutoff_lag_peak, lag)
             cutoff_counts.record(cutoff)
 
         loop = row.get("loop_timing")
@@ -1025,6 +1026,8 @@ def main():
                         help="Require numeric zero setpoints on both Founder analog outputs in every status sample")
     parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
                         help="Require a measured timed digital deadline lag within this limit in an offline report")
+    parser.add_argument("--require-no-timed-cutoffs", action="store_true",
+                        help="Require a timed digital deadline counter in every sample, with zero new expirations")
     parser.add_argument("--max-sample-gap-s", type=float, metavar="SECONDS",
                         help="Limit the largest gap in status coverage, including the start and finish")
     parser.add_argument("--max-wall-clock-gap-s", type=float, metavar="SECONDS",
@@ -1107,6 +1110,8 @@ def main():
     cutoff_limit = args.max_cutoff_lag_us
     if cutoff_limit is not None and (not args.report or cutoff_limit < 0):
         parser.error("Cutoff lag requires --report and a non-negative microsecond limit")
+    if args.require_no_timed_cutoffs and not args.report:
+        parser.error("Timed cutoff counter checks require --report")
     sample_gap_limits = (
         (args.max_sample_gap_s, "max_sample_gap_s", "sample_gap_check", "Sample gap"),
         (args.max_wall_clock_gap_s, "max_wall_clock_gap_s", "wall_clock_gap_check", "Wall-clock gap"),
@@ -1257,6 +1262,15 @@ def main():
                 "passed": measured is not None and measured < UINT32_MAX and measured <= cutoff_limit,
             }
             required_checks.append(report["cutoff_lag_check"]["passed"])
+        if args.require_no_timed_cutoffs:
+            counts = report["timed_digital_cutoff_counts"] or {}
+            observed = counts.get("samples", 0)
+            new_expirations = (counts.get("delta") or {}).get("deadline_count")
+            report["timed_cutoff_count_check"] = {
+                "samples_with_counter": observed, "new_expirations": new_expirations,
+                "passed": observed == report["samples"] and new_expirations == 0,
+            }
+            required_checks.append(report["timed_cutoff_count_check"]["passed"])
         for limit, field, name, _ in sample_gap_limits:
             if limit is None:
                 continue

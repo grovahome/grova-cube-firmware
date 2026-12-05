@@ -527,12 +527,10 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }
   j["loop_timing"]["max_loop_stage_us"] = maxLoopStageUs;
   const auto cutoff = founderDigital::cutoffTiming();
-  if (cutoff.deadlineCount) {
-    auto row = j["timed_digital_cutoff"].to<JsonObject>();
-    row["deadline_count"] = cutoff.deadlineCount;
-    row["last_lag_us"] = cutoff.lastLagUs;
-    row["max_lag_us"] = cutoff.maxLagUs;
-  }
+  auto cutoffRow = j["timed_digital_cutoff"].to<JsonObject>();
+  cutoffRow["deadline_count"] = cutoff.deadlineCount;
+  cutoffRow["last_lag_us"] = cutoff.lastLagUs;
+  cutoffRow["max_lag_us"] = cutoff.maxLagUs;
   if (oledFrameTiming.measured) {
     auto frame = j["loop_timing"]["oled_frame"].to<JsonObject>();
     frame["last_render_us"] = oledFrameTiming.renderUs;
