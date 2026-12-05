@@ -635,8 +635,8 @@ The recorder copies typed capture timing into the log. The optional
 `--max-history-capture-us` report check applies the requested since-boot
 peak cap and requires a capture during the recording. The simulated
 cases cover equality, an excessive peak, a stalled or regressing count
-and missing or malformed timing. The actual capture peak on a populated
-controller remains open.
+and missing or malformed timing. The [populated Board 1 recording](board-bringup.md#board-1-history-capture-timing-on-founder-248)
+later supplied four individually observed captures.
 The Founder build and image check, controller host runner, ten browser
 suites and 113 Python tests passed.
 

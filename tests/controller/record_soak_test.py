@@ -1061,6 +1061,42 @@ class RecordSoakTest(unittest.TestCase):
                         "captures_observed": captured, "passed": expected == 0,
                     })
 
+    def test_capture_window_peak_qualifies_only_new_contiguous_captures_in_one_boot(self):
+        baseline = {"capture_count": 5, "last_capture_us": 90, "max_capture_us": 100}
+        next_capture = {**baseline, "capture_count": 6, "last_capture_us": 50}
+        sample = {**PAUSED_STATUS, "boot_session_id": "0123456789abcdef"}
+        cases = ((next_capture, 50, 50, 0), (next_capture, 49, 50, 1),
+                 ({**next_capture, "capture_count": 7}, 100, None, 1),
+                 ({**next_capture, "max_capture_us": 101}, 100, None, 1),
+                 (baseline, 100, None, 1), (None, 100, None, 1))
+        with tempfile.TemporaryDirectory() as directory:
+            for i, (last, limit, measured, expected) in enumerate(cases):
+                with self.subTest(last=last, limit=limit):
+                    path = Path(directory) / f"capture-window-{i}.jsonl"
+                    statuses = [{**sample, "uptime_s": 100 + j, "history_capture_timing": timing}
+                                for j, timing in enumerate((baseline, baseline, last, last))]
+                    self.assertEqual(self.record_statuses(path, statuses)[0], 0)
+                    args = ["record_soak.py", "--report", str(path), "--max-window-history-capture-us", str(limit)]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), expected)
+                    check = json.loads(stdout.getvalue())["history_capture_window_check"]
+                    self.assertEqual(check["measured_us"], measured)
+
+    def test_capture_window_withholds_peak_on_reset_missing_sample_or_saturation(self):
+        start = {"firmware": "test", "duration_s": 60, "interval_s": 5}
+        def sample(n, counter, boot="0123456789abcdef"):
+            return {"type": "sample", "healthy": True, "elapsed_s": n, "uptime_s": n, "boot_session_id": boot,
+                    "history_capture_timing": {"capture_count": counter, "last_capture_us": 5, "max_capture_us": 10}}
+
+        cases = ([sample(0, 5), sample(30, 6, "2222222222222222")],
+                 [sample(0, 5), sample(15, 5), {**sample(30, 6), "history_capture_timing": None}],
+                 [sample(0, record_soak.UINT32_MAX - 1), sample(30, record_soak.UINT32_MAX)],
+                 [sample(0, 5), sample(30, 4), sample(60, 5)])
+        for rows in cases:
+            with self.subTest(rows=rows):
+                report = record_soak.summarize_rows(start, rows, interim=True)
+                self.assertIsNone(report["history_capture_window_peak_us"])
+
     def test_clean_i2c_scans_require_stable_topology_and_new_completed_scans(self):
         initial = {"mux_state": "available", "completed_count": 7, "inventory_age_ms": 23,
                    "scope_failure_count": 3, "transport_failure_count": 1}

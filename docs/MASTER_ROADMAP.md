@@ -26,6 +26,7 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **HIST-004 / TEST-004** On Board 1 .248 the populated MQTT run recorded four new history captures with a peak of 802 µs. A fresh 90.11-second status-only run recorded three with a peak of 527 µs. Offline reports can independently limit capture latency between status samples when every new capture is identified in one boot. [Raw logs and reports](board-bringup.md#board-1-history-capture-timing-on-founder-248)
 - **HIST-004 / PERF-002** Founder .250 checks the next live history slot before scanning all source/metric pairs. A full-width host benchmark including live storage and all three aggregate tiers measured 6.616 ms per 2,000 captures versus 55.656 ms on .249. The next device-side check is the capture timing under the same populated fixture. [Benchmark and regression](software-validation.md#full-width-aggregate-history-capture)
 - **HIST-004 / PERF-002** Founder .249 caches aggregate history series positions and checks the source and metric at each use. Full-width host tests cover reassigned live slots. All three firmware targets built, and the .249 image passed offline verification. ESP32-S3 timing remains open. [Full-width capture measurements](software-validation.md#full-width-aggregate-history-capture)
 

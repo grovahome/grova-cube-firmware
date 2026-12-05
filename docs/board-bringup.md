@@ -158,6 +158,28 @@ The original equipment contents were restored at revision 20. The
 board still reported the same boot, Pause and MQTT disabled. The
 temporary broker and both capture containers were removed.
 
+#### Board 1 history capture timing on Founder .248
+
+On 5 December, a 90.11-second status-only run on `grova-core-7C4FADB7F060`
+recorded 19 healthy paused samples at revision 22 in `ota_0`, boot
+`9d2a5d1d34a5eccf`. All three physical sensors stayed valid, all seven
+duties and both analog setpoints were zero, and MQTT was disconnected.
+The configuration had zero assigned devices and zero automatic rules.
+The count advanced from 138 to 141. The slowest of these three new captures
+took 527 µs. The minimum sampled free heap was 187,060 bytes, largest free
+internal block 172,020 bytes, and loop stack low-water 2,340 bytes.
+
+The earlier 105.16-second populated MQTT run below recorded four new
+captures (count 2 to 6), with an in-window peak of 802 µs. In both recordings
+the since-boot peak was 5,693 µs. Each in-window peak covers every counter
+advance after the first sample. The two fixtures had different workloads.
+
+The status-only raw log and full report are
+`.cache/soak/board1-248-history-reference-20261205-2151.jsonl` and
+`.cache/soak/board1-248-history-reference-20261205-2151.history-report.json`.
+The populated run's reanalysis is archived locally beside its raw log as
+`.cache/soak/board1-founder-perf/20261205-204338/perf-002.history-report.json`.
+
 #### PERF-002 fix and hardware acceptance on Founder .248
 
 Board 1 passed the representative MQTT workload on `founder-dev.20261205.248`.

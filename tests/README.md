@@ -159,6 +159,10 @@ in every status sample. Choose limits for the qualified workload.
 Use `--max-history-capture-us` to cap the measured since-boot history
 capture time. The report checks timing in every status sample and
 requires an observed increase in the capture counter during the run.
+Use `--max-window-history-capture-us` for the maximum duration of captures
+after the first status sample. It requires one boot, a valid timing row in
+every sample, and evidence for each new capture. A skipped count, saturated
+counter, inconsistent peak or a run without a new capture leaves it unknown.
 Use `--expect-boot-session` in either mode to require the boot ID
 from the qualified run.
 For a broker bench report, `--max-mqtt-tcp-connect-ms` and

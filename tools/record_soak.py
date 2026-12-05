@@ -461,7 +461,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_lookup_pending_samples = 0
     mqtt_connect_pending_samples = Counter()
     loop_timing_samples = 0
-    capture_peak_us = None
+    capture_peak_us = previous_capture = observed_capture_peak_us = None
+    capture_sequence_complete = True
     capture_counts = CountWindow(("capture_count",))
     stage_peaks = {}
     stage_samples = Counter()
@@ -669,6 +670,16 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         capture = history_capture_timing(row.get("history_capture_timing"))
         if capture is not None:
             capture_peak_us = max(capture_peak_us or 0, capture["max_capture_us"])
+            if previous_capture is not None:
+                advance = capture["capture_count"] - previous_capture["capture_count"]
+                if advance == 1:
+                    duration_us = capture["last_capture_us"]
+                    observed_capture_peak_us = max(observed_capture_peak_us or 0, duration_us)
+                    if capture["max_capture_us"] != max(previous_capture["max_capture_us"], duration_us):
+                        capture_sequence_complete = False
+                elif advance != 0 or capture != previous_capture:
+                    capture_sequence_complete = False
+            previous_capture = capture
             capture_counts.record(capture)
         untouched = row.get("untouched_http_routes")
         status_timing = http_timing(row.get("status_http_timing"))
@@ -839,6 +850,11 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "loop_peak": loop_peak,
         "loop_timing_samples": loop_timing_samples,
         "history_capture_peak_us": capture_peak_us,
+        "history_capture_window_peak_us": (
+            observed_capture_peak_us if capture_sequence_complete and capture_counts.samples == counts["sample"]
+            and same_uptime_session and uptime_samples == counts["sample"]
+            and previous_capture and previous_capture["capture_count"] < UINT32_MAX else None
+        ),
         "history_capture_counts": capture_counts.summarize(),
         "max_stage_us": stage_peaks,
         "loop_stage_samples": dict(stage_samples),
@@ -1148,6 +1164,8 @@ def main():
                         help="Limit a selected since-boot stage peak with recorded values in every sample")
     parser.add_argument("--max-history-capture-us", type=int, metavar="MICROSECONDS",
                         help="Limit the since-boot history capture peak and require a capture during the recording")
+    parser.add_argument("--max-window-history-capture-us", type=int, metavar="MICROSECONDS",
+                        help="Cap the peak duration of new history captures with evidence for every capture")
     parser.add_argument("--min-recorded-duration-s", type=int, metavar="SECONDS",
                         help="Require the completed recording to span this duration")
     parser.add_argument("--min-controller-uptime-advance-s", type=int, metavar="SECONDS",
@@ -1271,8 +1289,10 @@ def main():
             parser.error("--max-loop-stage-us requires --report and an unsigned limit below saturation")
         stage_limits[stage] = limit
     capture_limit = args.max_history_capture_us
-    if capture_limit is not None and (not args.report or not 0 <= capture_limit < UINT32_MAX):
-        parser.error("History capture latency requires --report and an unsigned microsecond limit below saturation")
+    window_capture_limit = args.max_window_history_capture_us
+    for limit in (capture_limit, window_capture_limit):
+        if limit is not None and (not args.report or not 0 <= limit < UINT32_MAX):
+            parser.error("History capture latency requires --report and an unsigned microsecond limit below saturation")
     duration_floor = args.min_recorded_duration_s
     if duration_floor is not None and (not args.report or duration_floor <= 0):
         parser.error("Recorded duration requires --report and a positive minimum in seconds")
@@ -1479,6 +1499,13 @@ def main():
                 measured is not None and measured <= capture_limit,
             }
             required_checks.append(report["history_capture_check"]["passed"])
+        if window_capture_limit is not None:
+            peak = report["history_capture_window_peak_us"]
+            report["history_capture_window_check"] = {
+                "measured_us": peak, "required_max_us": window_capture_limit,
+                "passed": peak is not None and peak <= window_capture_limit,
+            }
+            required_checks.append(report["history_capture_window_check"]["passed"])
         if duration_floor is not None:
             recorded = report["recorded_duration_s"]
             report["recorded_duration_check"] = {
