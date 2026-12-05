@@ -438,7 +438,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
     mqtt_lookup_peak = None
     mqtt_tcp_peak = mqtt_connect_stack_min = None
-    mqtt_connected_samples = 0
+    mqtt_connected_samples = mqtt_disconnected_samples = 0
     mqtt_lookup_pending_samples = 0
     mqtt_connect_pending_samples = Counter()
     loop_timing_samples = 0
@@ -558,6 +558,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     first_levels.setdefault(key, value)
                     last_levels[key] = value
         mqtt_connected_samples += row.get("mqtt_connected") is True
+        mqtt_disconnected_samples += row.get("mqtt_connected") is False
         mqtt_connect = uint32_fields(row, ("mqtt_max_connect_ms",)).get("mqtt_max_connect_ms")
         if mqtt_connect is not None:
             mqtt_connect_peak = mqtt_connect if mqtt_connect_peak is None else max(mqtt_connect_peak, mqtt_connect)
@@ -796,6 +797,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "loop_stage_samples": dict(stage_samples),
         "mqtt_connect_peak_since_boot_ms": mqtt_connect_peak,
         "mqtt_connected_samples": mqtt_connected_samples,
+        "mqtt_disconnected_samples": mqtt_disconnected_samples,
         "mqtt_broker_lookup_peak_since_boot_ms": mqtt_lookup_peak,
         "mqtt_broker_lookup_pending_samples": mqtt_lookup_pending_samples,
         "mqtt_broker_lookup_counts": mqtt_lookup_counts.summarize(),
@@ -1694,7 +1696,7 @@ def main():
                        i2c_root_scan=i2c_root_scan(status.get("i2c_root_scan")),
                        mqtt_last_connect_ms=mqtt_status.get("last_connect_ms"),
                        mqtt_max_connect_ms=mqtt_status.get("max_connect_ms"),
-                       mqtt_connected=mqtt_status.get("connected") is True,
+                       mqtt_connected=mqtt_status.get("connected") if type(mqtt_status.get("connected")) is bool else None,
                        mqtt_session_count=uint32_fields(mqtt_status, ("session_count",)).get("session_count"),
                        mqtt_broker_lookup=broker_lookup or None,
                        mqtt_tcp_connect=tcp_connect or None,

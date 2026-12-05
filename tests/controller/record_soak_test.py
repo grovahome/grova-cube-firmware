@@ -1585,8 +1585,10 @@ class RecordSoakTest(unittest.TestCase):
                     path = Path(directory) / f"mqtt-continuity-{index}.jsonl"
                     statuses = [{**PAUSED_STATUS, "uptime_s": 100 + offset, "mqtt": mqtt}
                                 for offset, mqtt in enumerate(({"connected": True}, middle, {"connected": True}))]
-                    result, _, _ = self.record_statuses(path, statuses)
+                    result, _, rows = self.record_statuses(path, statuses)
                     self.assertEqual(result, 0)
+                    measured = [row["mqtt_connected"] for row in rows if row["type"] == "sample"]
+                    self.assertIs(measured[1], middle["connected"] if type(middle.get("connected")) is bool else None)
                     args = ["record_soak.py", "--report", str(path),
                             "--require-mqtt-connected", "--require-mqtt-connected-throughout"]
                     with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:

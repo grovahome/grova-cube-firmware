@@ -35,9 +35,11 @@ def comparison(before, after):
             "delta": after - before if before is not None and after is not None else None}
 
 
-def compare_reports(before, after):
+def compare_reports(before, after, mqtt_state=None):
     for report in (before, after):
         require_comparable_run(report)
+        if mqtt_state and report[f"mqtt_{mqtt_state}_samples"] != report["samples"]:
+            raise ValueError(f"Both captures need MQTT {mqtt_state} in every recorded sample")
     fixture_fields = ("cube_id", "equipment_revision", "interval_s", *INVENTORY_MINIMUMS.values())
     differences = [field for field in fixture_fields if before[field] != after[field]]
     sensors = before["valid_sensor_inventory"]["first_sources"]
@@ -57,7 +59,8 @@ def compare_reports(before, after):
                 for field in ("read_peaks_ms", "response_peaks_bytes")
             }
 
-    run_fields = ("firmware", "firmware_elf_sha256", "running_slot", "boot_session_id", "samples", "recorded_duration_s")
+    run_fields = ("firmware", "firmware_elf_sha256", "running_slot", "boot_session_id", "samples",
+                  "recorded_duration_s", "mqtt_connected_samples", "mqtt_disconnected_samples")
     metrics = (*MEMORY_SAMPLE_MINIMUMS.values(), "status_read_peak_ms", "status_response_peak_bytes",
                "max_sample_gap_s", "max_wall_clock_gap_s")
     return {
@@ -73,9 +76,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path, help="Starting recorder JSONL log")
     parser.add_argument("after", type=Path, help="Follow-up recorder JSONL log")
+    parser.add_argument("--mqtt-state", choices=("connected", "disconnected"),
+                        help="Require the selected MQTT state in every sample of both captures")
     args = parser.parse_args()
     try:
-        report = compare_reports(summarize(args.before), summarize(args.after))
+        report = compare_reports(summarize(args.before), summarize(args.after), args.mqtt_state)
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2, allow_nan=False))

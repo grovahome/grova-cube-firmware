@@ -16,7 +16,7 @@ def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly
              "history_routes": [route], "history_series": ["SHT4x@ch3/0x44", "climate.temperature_c"]}
     sample = {"type": "sample", "healthy": True, "cube_id": "test-founder",
               "firmware_elf_sha256": ("a" if build == "before" else "b") * 64, "equipment_revision": 1,
-              "running_slot": slot, "boot_session_id": boot, "paused": True,
+              "running_slot": slot, "boot_session_id": boot, "paused": True, "mqtt_connected": False,
               "output_duties": dict.fromkeys(FOUNDER_OUTPUT_IDS, 0), "configured_equipment_count": 2,
               "automatic_rule_count": 3, "valid_sensor_count": 1, "valid_sensor_sources": ["SHT4x@ch3/0x44"],
               "free_heap": 4000, "bytes": size, "read_ms": peak}
@@ -68,6 +68,17 @@ class CompareSoakTest(unittest.TestCase):
                              ("configured_equipment_count", 3), ("automatic_rule_count", 4)):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "changed during recording: " + field):
                 compare_reports(capture(), capture(second_sample={field: value}))
+
+    def test_optional_mqtt_state_requires_evidence_in_both_captures(self):
+        offline = capture()
+        self.assertEqual(compare_reports(offline, offline, "disconnected")["runs"]["after"]["mqtt_disconnected_samples"], 2)
+        for value in (True, None, 0):
+            mixed = capture(second_sample={"mqtt_connected": value})
+            for pair in ((mixed, offline), (offline, mixed)):
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "MQTT disconnected"):
+                    compare_reports(*pair, mqtt_state="disconnected")
+        with self.assertRaisesRegex(ValueError, "MQTT connected"):
+            compare_reports(offline, offline, "connected")
 
 
 if __name__ == "__main__":

@@ -49,6 +49,10 @@ The comparison includes each duration and firmware fingerprint and
 reports differences in the sampled memory and client-response peaks.
 It rejects a capture if the controller ID, firmware fingerprint, slot,
 equipment revision or inventory counts change between its samples.
+Use `--mqtt-state connected` or `--mqtt-state disconnected` to pin the
+reported broker state in every sample of both runs. Older recorder versions
+wrote false when the firmware omitted the connection field. Their offline
+samples cannot distinguish missing telemetry from a disconnected broker.
 Use `--report FILE --interim` to check an open log with the usual limits.
 The interim check measures coverage through the last complete JSON line
 and reports sample health separately as `interim_status_checks_passed`.
