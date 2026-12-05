@@ -422,6 +422,15 @@ numbers are local to the current boot. The response uses
 `Cache-Control: no-store`; if serialization cannot complete, the server
 returns HTTP 503. Reading the endpoint never clears or acknowledges events.
 
+From Founder `.226`, use `limit=1` through `limit=64` to request a
+page. Pass the returned `next_before_sequence` as `before_sequence` on
+the next request to retrieve older retained events. The cursor excludes
+the event with that sequence. A null cursor marks the end of retained
+history. Paged responses add `returned_count` and keep the original
+`count` as the number of retained events. Invalid pagination parameters
+return HTTP 400 with `EVENT_PAGE_QUERY`. Start a fresh request after
+a reboot because the event sequence is boot-local.
+
 ### Signal snapshot
 
 `GET /api/v1/signals` returns a local read-only snapshot as JSON with

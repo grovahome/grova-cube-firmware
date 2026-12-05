@@ -2080,6 +2080,47 @@ int main(int argc, char** argv) {
     checkSnapshotHttpTiming(*testWeb::started);
     return 0;
   }
+  if (!strcmp(mode, "--event-pages")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    for (unsigned i = 0; i < founderEvents::Capacity + 2; ++i) founderEvents::configuration(i);
+    JsonDocument result;
+    auto readPage = [&] {
+      server.request("/api/v1/events", HTTP_GET);
+      assert(server.code == 200 && !deserializeJson(result, server.body));
+      return result["event_log"].as<JsonObjectConst>();
+    };
+    const auto full = readPage();
+    const auto total = full["total"].as<uint64_t>();
+    assert(full["events"].size() == founderEvents::Capacity && full["returned_count"].isUnbound());
+    server.arguments["limit"] = "2";
+    const auto first = readPage();
+    assert(first["count"] == founderEvents::Capacity && first["returned_count"] == 2);
+    assert(first["events"][0]["sequence"] == total && first["events"][1]["sequence"] == total - 1);
+    assert(first["next_before_sequence"] == total - 1);
+    founderEvents::configuration(100);  // An event arrives while the client is between pages.
+    server.arguments["before_sequence"] = std::to_string(total - 1).c_str();
+    const auto second = readPage();
+    assert(second["events"][0]["sequence"] == total - 2 && second["events"][1]["sequence"] == total - 3);
+    const auto oldest = total + 2 - founderEvents::Capacity;
+    server.arguments["before_sequence"] = std::to_string(oldest + 1).c_str();
+    const auto ending = readPage();
+    assert(ending["returned_count"] == 1 && ending["events"][0]["sequence"] == oldest);
+    assert(ending["next_before_sequence"].isNull());
+    server.arguments["before_sequence"] = "1";
+    const auto empty = readPage();
+    assert(empty["returned_count"] == 0 && empty["events"].size() == 0 && empty["next_before_sequence"].isNull());
+    for (const auto* invalid : {"", "0", "65", "-2", "2x"}) {
+      server.arguments["limit"] = invalid;
+      server.request("/api/v1/events", HTTP_GET);
+      assert(server.code == 400 && !deserializeJson(result, server.body) && result["error"] == "EVENT_PAGE_QUERY");
+    }
+    server.arguments = {{"before_sequence", "18446744073709551616"}};
+    server.request("/api/v1/events", HTTP_GET);
+    assert(server.code == 400);
+    assert(statusJson()["event_log"]["returned_count"].isUnbound());
+    return 0;
+  }
   if (!strcmp(mode, "--profile-catalog")) {
     founderWeb::begin();
     auto& server = *testWeb::started;

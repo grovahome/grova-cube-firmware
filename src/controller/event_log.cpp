@@ -98,7 +98,14 @@ static void fillEvent(JsonObject row, const Event& e) {
   }
 }
 
-static bool writeSnapshot(String& output, founderJson::ObjectLayout layout) {
+static bool writeSnapshot(String& output, founderJson::ObjectLayout layout, const Page* page = nullptr) {
+  unsigned offset = 0;
+  if (page && page->beforeSequence && page->beforeSequence <= recorder.total) {
+    const uint64_t skipped = recorder.total - page->beforeSequence + 1;
+    offset = skipped < recorder.count ? unsigned(skipped) : recorder.count;
+  }
+  const unsigned available = recorder.count - offset;
+  const unsigned returned = page && page->limit < available ? page->limit : available;
   char header[160];
   const int length = snprintf(
       header, sizeof(header),
@@ -112,12 +119,28 @@ static bool writeSnapshot(String& output, founderJson::ObjectLayout layout) {
   if (writer.write(reinterpret_cast<const uint8_t*>(header), length) != size_t(length)) return false;
   JsonDocument document;
   auto row = document.to<JsonObject>();
-  for (unsigned n = 0; n < recorder.count; ++n) {
+  for (unsigned n = 0; n < returned; ++n) {
     if (n && !writer.write(',')) return false;
     // Clear the object while retaining its slot pool for the next event.
     row.clear();
-    fillEvent(row, recorder.newest(n));
+    fillEvent(row, recorder.newest(offset + n));
     if (document.overflowed() || !serializeJson(document, writer)) return false;
+  }
+  if (page) {
+    if (!writer.write(']')) return false;
+    row.clear();
+    row["returned_count"] = returned;
+    if (returned && returned < available) {
+      row["next_before_sequence"] = recorder.newest(offset + returned - 1).sequence;
+    } else {
+      row["next_before_sequence"] = nullptr;
+    }
+    if (document.overflowed() || !writer.write(',')) return false;
+    char metadata[96];
+    const size_t bytes = serializeJson(document, metadata, sizeof(metadata));
+    if (bytes < 2 || bytes >= sizeof(metadata) || metadata[bytes - 1] != '}') return false;
+    return writer.write(reinterpret_cast<const uint8_t*>(metadata + 1), bytes - 1) == bytes - 1 &&
+           writer.write('}') && writer.flush();
   }
   constexpr uint8_t Close[] = "]}}";
   const size_t closeLength = members ? 2 : 3;
@@ -127,6 +150,14 @@ static bool writeSnapshot(String& output, founderJson::ObjectLayout layout) {
 bool snapshot(String& output) {
   String complete;
   if (!writeSnapshot(complete, founderJson::ObjectLayout::Whole)) return false;
+  output = std::move(complete);
+  return true;
+}
+
+bool snapshotPage(String& output, Page page) {
+  String complete;
+  if (!page.limit || page.limit > Capacity ||
+      !writeSnapshot(complete, founderJson::ObjectLayout::Whole, &page)) return false;
   output = std::move(complete);
   return true;
 }

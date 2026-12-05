@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder event snapshot pagination
+
+The production event route supports an optional bounded page size
+and exclusive sequence cursor. The host fixture checks requests made
+while new events overwrite older entries, the final partial page,
+an expired cursor and invalid parameters. The unpaged response and
+the event snapshot embedded in status keep their existing shape.
+
 ## Wi-Fi setup HTTP request errors
 
 The shared Wi-Fi routes return stable identifiers for rejected

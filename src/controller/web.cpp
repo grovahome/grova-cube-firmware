@@ -182,7 +182,8 @@ static void sendHistoryTier(HistoryRoute route, int (*build)(const String&, cons
   sendHistory(route, [&](String& output) { return build(source, signal, output); });
 }
 
-static void sendSnapshot(SnapshotRoute route, bool (*build)(String&), const char* unavailableBody) {
+template<class Build>
+static void sendSnapshot(SnapshotRoute route, Build build, const char* unavailableBody) {
   if (rejectSetupInterface(R"({"ok":false,"message":"Setup network","error":"SETUP_INTERFACE"})")) return;
   server.sendHeader("Cache-Control", "no-store");
   founderApp::recordSnapshotHttp(route, sendTimedJson([&](String& output) {
@@ -190,6 +191,42 @@ static void sendSnapshot(SnapshotRoute route, bool (*build)(String&), const char
     output = static_cast<const char*>(nullptr);
     return 503;
   }, unavailableBody));
+}
+
+static bool positiveDecimal(const String& text, uint64_t& output) {
+  if (!text.length() || text.length() > 20) return false;
+  uint64_t value = 0;
+  for (size_t i = 0; i < text.length(); ++i) {
+    const char digit = text[i];
+    if (digit < '0' || digit > '9' || value > (UINT64_MAX - (digit - '0')) / 10) return false;
+    value = value * 10 + (digit - '0');
+  }
+  output = value;
+  return value != 0;
+}
+
+static void sendEventSnapshot() {
+  constexpr auto route = SnapshotRoute::Events;
+  constexpr auto unavailable = R"({"message":"Event log unavailable"})";
+  if (rejectSetupInterface(R"({"ok":false,"message":"Setup network","error":"SETUP_INTERFACE"})")) return;
+  uint64_t limit = 0, before = 0;
+  for (int i = 0; i < server.args(); ++i) {
+    const auto name = server.argName(i);
+    if (name != "limit" && name != "before_sequence") continue;
+    auto& value = name == "limit" ? limit : before;
+    if (value || !positiveDecimal(server.arg(i), value) || limit > founderEvents::Capacity) {
+      server.sendHeader("Cache-Control", "no-store");
+      server.send_P(400, "application/json",
+                    R"({"message":"Invalid event page query","error":"EVENT_PAGE_QUERY"})");
+      return;
+    }
+  }
+  if (!limit && !before) {
+    sendSnapshot(route, founderEvents::snapshot, unavailable);
+    return;
+  }
+  const founderEvents::Page page{before, limit ? unsigned(limit) : founderEvents::Capacity};
+  sendSnapshot(route, [&](String& output) { return founderEvents::snapshotPage(output, page); }, unavailable);
 }
 
 static constexpr char AutomationUnavailable[] = R"({"message":"Automation preview unavailable"})";
@@ -263,8 +300,7 @@ void begin() {
                  R"({"ok":false,"message":"Configuration unavailable"})");
   });
   server.on("/api/v1/events", HTTP_GET, []() {
-    sendSnapshot(SnapshotRoute::Events, founderEvents::snapshot,
-                 R"({"message":"Event log unavailable"})");
+    sendEventSnapshot();
   });
   server.on("/api/v1/signals", HTTP_GET, []() {
     sendSnapshot(SnapshotRoute::Signals, founderApp::signalsStatus,
