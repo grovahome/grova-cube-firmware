@@ -1332,6 +1332,19 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder preview response checks in bench reports
+
+Offline reports accept preview route limits for build time, send time and
+response size, plus a separate check for zero new incomplete sends.
+The checks require valid controller counters in every status sample and
+an increase in the response count during the observed window. Preview
+requests come from an independent test client.
+
+The simulated climate-score samples cover accepted limits, exceeded send
+time, increased or missing send failures, malformed timings and no route
+activity. The CLI rejects client read limits for preview routes. Live
+preview measurements on the current Founder build remain open.
+
 ## Soak recorder terminal record consistency
 
 The offline report rejects a finished record with an invalid elapsed

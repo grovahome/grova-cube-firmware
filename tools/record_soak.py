@@ -37,6 +37,8 @@ SNAPSHOT_PATHS = {
 SNAPSHOT_ROUTES = tuple(SNAPSHOT_PATHS)
 HTTP_WORKLOAD_ROUTES = ("status", *(f"history/{route}" for route in HISTORY_ROUTES),
                         *(f"snapshot/{route}" for route in SNAPSHOT_ROUTES))
+HTTP_PREVIEW_ROUTES = tuple(f"preview/{route}" for route in PREVIEW_ROUTES)
+HTTP_REPORT_ROUTES = (*HTTP_WORKLOAD_ROUTES, *HTTP_PREVIEW_ROUTES)
 HTTP_PEAK_METRICS = ("build_us", "send_us", "bytes", "read_ms")
 TIMING_PEAK_FIELDS = ("max_build_us", "max_send_us", "max_bytes")
 HTTP_TIMING_FIELDS = ("last_build_us", "last_send_us", "last_bytes", *TIMING_PEAK_FIELDS)
@@ -860,7 +862,8 @@ def check_http_peaks(report, limits):
         if route:
             peaks = peaks.get(route, {})
             window = window.get(route)
-            read_observed = route in report[f"{group}_workload"]["response_peaks_bytes"]
+            read_observed = (None if group == "preview" else
+                             route in report[f"{group}_workload"]["response_peaks_bytes"])
         else:
             read_observed = report["samples"] > 0
         window = window or {}
@@ -870,7 +873,7 @@ def check_http_peaks(report, limits):
         checks.setdefault(key, {})[metric] = {
             "measured": measured, "required_max": maximum, "samples_with_evidence": samples,
             "responses_observed": responses, "read_observed": read_observed,
-            "passed": read_observed and samples == report["samples"] and
+            "passed": read_observed is not False and samples == report["samples"] and
             responses is not None and responses > 0 and measured is not None and measured <= maximum,
         }
     return checks
@@ -936,7 +939,7 @@ def main():
     parser.add_argument("--require-no-status-send-failures", action="store_true",
                         help="Require complete evidence of zero new controller-side HTTP status send failures")
     parser.add_argument("--require-no-route-send-failures", metavar="ROUTE", action="append", default=[],
-                        help="Require zero new controller send failures on a history or snapshot route")
+                        help="Require zero new controller send failures on a history, snapshot or preview route")
     parser.add_argument("--max-http-peak", nargs=3, action="append", default=[],
                         metavar=("ROUTE", "METRIC", "LIMIT"),
                         help="Limit a firmware build_us, send_us or bytes peak since boot, or a client "
@@ -1019,12 +1022,13 @@ def main():
         parser.error("--require-no-status-send-failures requires --report")
     http_limits = {}
     for route in args.require_no_route_send_failures:
-        if not args.report or route == "status" or route not in HTTP_WORKLOAD_ROUTES:
-            parser.error("--require-no-route-send-failures requires --report and a history or snapshot route")
+        if not args.report or route == "status" or route not in HTTP_REPORT_ROUTES:
+            parser.error("--require-no-route-send-failures requires --report and a history, snapshot or preview route")
     for route, metric, raw_limit in args.max_http_peak:
-        if route not in HTTP_WORKLOAD_ROUTES or metric not in HTTP_PEAK_METRICS:
-            parser.error("--max-http-peak requires a supported status, history or snapshot route "
-                         "and build_us, send_us, bytes or read_ms")
+        if route not in HTTP_REPORT_ROUTES or metric not in HTTP_PEAK_METRICS:
+            parser.error("--max-http-peak requires a supported HTTP route and build_us, send_us, bytes or read_ms")
+        if metric == "read_ms" and route in HTTP_PREVIEW_ROUTES:
+            parser.error("--max-http-peak read_ms requires a route read by the recorder")
         if (route, metric) in http_limits:
             parser.error("--max-http-peak requires distinct route and metric pairs")
         try:
@@ -1161,12 +1165,14 @@ def main():
                 counts = report["route_http_send_failure_counts"].get(key, {})
                 samples = counts.get("samples", 0)
                 delta = counts.get("delta") or {}
-                observed = route in report[f"{group}_workload"]["response_peaks_bytes"]
+                observed = (None if group == "preview" else
+                            route in report[f"{group}_workload"]["response_peaks_bytes"])
                 failures = delta.get("send_failure_count")
                 responses = delta.get("response_count", 0)
                 checks[key] = {"new_failures": failures, "samples_with_counter": samples,
                                "responses_observed": responses, "read_observed": observed,
-                               "passed": samples == report["samples"] and observed and responses > 0 and failures == 0}
+                               "passed": samples == report["samples"] and observed is not False and
+                               responses > 0 and failures == 0}
             report["route_http_send_failure_checks"] = checks
             required_checks.extend(check["passed"] for check in checks.values())
         if http_limits:

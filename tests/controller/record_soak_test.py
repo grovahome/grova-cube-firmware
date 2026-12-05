@@ -788,6 +788,41 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertIs(check["passed"], passes)
                     self.assertEqual(check["samples_with_counter"], 1 if failures is None or failures is True else 2)
 
+    def test_report_qualifies_preview_sends_from_controller_counters(self):
+        route = "preview/climate_score"
+        first = {"last_status": 200, "response_count": 2, "unavailable_count": 0,
+                 "send_failure_count": 1, **dict.fromkeys(record_soak.HTTP_TIMING_FIELDS, 10)}
+        cases = (
+            ({"response_count": 3}, True, True),
+            ({"response_count": 3, "max_send_us": 21}, True, False),
+            ({"response_count": 3, "send_failure_count": 2}, False, True),
+            ({"response_count": 3, "send_failure_count": None}, False, True),
+            ({"response_count": 3, "max_send_us": None}, False, False),
+            ({}, False, False),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (changes, sends_pass, peak_pass) in enumerate(cases):
+                with self.subTest(changes=changes):
+                    path = Path(directory) / f"preview-{index}.jsonl"
+                    result, requests, _ = self.record_statuses(path, [
+                        {**PAUSED_STATUS, "uptime_s": 100, "preview_http_timing": {"climate_score": first}},
+                        {**PAUSED_STATUS, "uptime_s": 101, "preview_http_timing": {"climate_score": {**first, **changes}}},
+                    ])
+                    self.assertEqual((result, requests), (0, 2))
+                    args = ["record_soak.py", "--report", str(path)]
+                    options = [*args, "--require-no-route-send-failures", route,
+                               "--max-http-peak", route, "send_us", "20"]
+                    with patch.object(sys, "argv", options), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not (sends_pass and peak_pass)))
+                    report = json.loads(stdout.getvalue())
+                    self.assertEqual(report["route_http_send_failure_checks"][route]["passed"], sends_pass)
+                    self.assertEqual(report["http_peak_checks"][route]["send_us"]["passed"], peak_pass)
+                    self.assertIsNone(report["http_peak_checks"][route]["send_us"]["read_observed"])
+            with (patch.object(sys, "argv", [*args, "--max-http-peak", route, "read_ms", "20"]),
+                  redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as result):
+                record_soak.main()
+            self.assertEqual(result.exception.code, 2)
+
     def test_report_requires_zero_new_status_send_failures_with_complete_counters(self):
         field = record_soak.STATUS_SEND_FAILURE_FIELD
         with tempfile.TemporaryDirectory() as directory:

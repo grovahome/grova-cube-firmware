@@ -66,8 +66,9 @@ fail this independent check.
 snapshot route separately. Give explicit `--history-route` or
 `--snapshot-route` options to require particular routes in the report.
 Use `--max-http-peak ROUTE METRIC LIMIT` to cap the controller's since-boot
-HTTP response peak. Routes are `status`, `history/ROUTE` and
-`snapshot/ROUTE`. The metrics are `build_us`, `send_us` and `bytes`.
+HTTP response peak. Routes are `status`, `history/ROUTE`,
+`snapshot/ROUTE` and `preview/ROUTE`. The metrics are `build_us`,
+`send_us` and `bytes`.
 Repeat the option for different route and metric pairs. Each check needs
 counter evidence in every status sample and an observed counter increase.
 History and snapshot checks also require a successful recorded read of
@@ -83,6 +84,12 @@ On Founder `.229` or later, prime each history or snapshot route
 to expose its send counter before starting the recording. Then use
 `--require-no-route-send-failures history/weekly` or the equivalent
 snapshot route to require an observed response and zero new send failures.
+From Founder `.230`, use the same check for `preview/ROUTE`. Preview
+routes are `automation_saved`, `automation_draft`, `profile_bindings`,
+`profile_import` and `climate_score`. Prime the selected route before
+recording and exercise it separately during the capture. The recorder
+qualifies the resulting controller counters. Client-side `read_ms`
+applies to status, history and snapshot reads recorded by the tool.
 Repeat `--require-sensor-source SOURCE` in either mode to require a
 valid signal from every selected physical source.
 The board ID, ELF, slot and equipment revision pins also work with

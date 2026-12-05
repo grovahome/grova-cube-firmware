@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 (P0)** Offline reports can qualify Founder preview response peaks and incomplete sends from the controller counters while a separate client runs the preview workload. [Validation](software-validation.md#founder-preview-response-checks-in-bench-reports)
+
 - **PERF-003 (P0)** Offline soak reports check the final elapsed time and reconcile terminal sample, failure and uptime discontinuity counts before qualifying duration. [Validation](software-validation.md#soak-recorder-terminal-record-consistency)
 
 - **PERF-003 (P0)** Offline reports can require unchanged MQTT transport write and receive-limit disconnect counters with complete sample coverage. A short paused Board 1 reference on .190 passed all nine read-only routes and terminal-record checks. [Validation](software-validation.md#mqtt-transport-counter-checks-in-bench-reports) [Bench record](board-bringup.md#paused-board-1-read-only-reference-on-5-december-2026)

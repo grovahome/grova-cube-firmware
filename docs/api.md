@@ -1256,6 +1256,9 @@ From `.229`, the history and snapshot groups also report
 timing rows still describe the intended response.
 From `.230`, saved automation and read-only POST previews use the
 same send budget and report the same per-route failure counter.
+An offline report can qualify preview send failures and controller response
+peaks from the status samples while a separate client exercises the route.
+[Report options](../tests/README.md#hardware-free-checks)
 From `.217`, System shows the since-boot count and includes the same
 unsigned counter in the bounded diagnostics download.
 
