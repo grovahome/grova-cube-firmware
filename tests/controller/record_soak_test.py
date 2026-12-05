@@ -1248,6 +1248,28 @@ class RecordSoakTest(unittest.TestCase):
                     checks = json.loads(stdout.getvalue())["mqtt_checks"]
                     self.assertEqual({field for field, check in checks.items() if not check["passed"]}, failed_checks)
 
+    def test_report_requires_mqtt_session_in_every_status_sample(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (middle, expected) in enumerate((
+                ({"connected": True}, True), ({"connected": False}, False),
+                ({"connected": 1}, False), ({}, False),
+            )):
+                with self.subTest(middle=middle):
+                    path = Path(directory) / f"mqtt-continuity-{index}.jsonl"
+                    statuses = [{**PAUSED_STATUS, "uptime_s": 100 + offset, "mqtt": mqtt}
+                                for offset, mqtt in enumerate(({"connected": True}, middle, {"connected": True}))]
+                    result, _, _ = self.record_statuses(path, statuses)
+                    self.assertEqual(result, 0)
+                    args = ["record_soak.py", "--report", str(path),
+                            "--require-mqtt-connected", "--require-mqtt-connected-throughout"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not expected))
+                    checks = json.loads(stdout.getvalue())["mqtt_checks"]
+                    self.assertTrue(checks["connected"]["passed"])
+                    self.assertEqual(checks["connected_throughout"], {
+                        "samples_connected": 3 if expected else 2, "samples_required": 3, "passed": expected,
+                    })
+
     def test_records_mqtt_telemetry_timing_and_failure_deltas(self):
         skipped = {"last_build_us": 40, "max_build_us": 40, "last_bytes": 35000, "max_bytes": 35000}
         sent = {**skipped, "last_build_us": 9, "last_bytes": 400, "last_send_us": 13, "max_send_us": 13}

@@ -901,6 +901,8 @@ def main():
                         help="Require the completed recording to span this duration")
     parser.add_argument("--require-mqtt-connected", action="store_true",
                         help="Require at least one status with an active MQTT session in an offline report")
+    parser.add_argument("--require-mqtt-connected-throughout", action="store_true",
+                        help="Require an active MQTT session in every recorded status sample")
     parser.add_argument("--require-full-mqtt-status", action="store_true",
                         help="Require status publishes during the report window without a compact status publish")
     parser.add_argument("--require-no-mqtt-publish-failures", action="store_true",
@@ -1017,6 +1019,8 @@ def main():
             publish_limits[kind] = limit
     if args.require_mqtt_connected and not args.report:
         parser.error("--require-mqtt-connected requires --report")
+    if args.require_mqtt_connected_throughout and not args.report:
+        parser.error("--require-mqtt-connected-throughout requires --report")
     if args.require_full_mqtt_status and not args.report:
         parser.error("--require-full-mqtt-status requires --report")
     if args.require_no_mqtt_publish_failures and not args.report:
@@ -1177,6 +1181,13 @@ def main():
         if args.require_mqtt_connected:
             observed = report["mqtt_connected_samples"]
             mqtt_checks["connected"] = {"samples_connected": observed, "passed": observed > 0}
+        if args.require_mqtt_connected_throughout:
+            observed = report["mqtt_connected_samples"]
+            sampled = report["samples"]
+            mqtt_checks["connected_throughout"] = {
+                "samples_connected": observed, "samples_required": sampled,
+                "passed": observed == sampled and sampled > 0,
+            }
         if mqtt_checks:
             report["mqtt_checks"] = mqtt_checks
             required_checks.extend(check["passed"] for check in mqtt_checks.values())

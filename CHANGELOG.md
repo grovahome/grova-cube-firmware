@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Let offline soak reports require an active MQTT session in every recorded status sample.
+
 - Offer the bundled profile library in Founder Settings and send selected examples through the existing paused profile import.
 
 - Add a keyboard skip link to the active dashboard content and a visible focus outline on text areas.

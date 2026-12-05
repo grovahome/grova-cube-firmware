@@ -1,5 +1,12 @@
 # Software validation
 
+## Founder MQTT session coverage in workload reports
+
+The offline report can require an active MQTT session in every
+recorded status sample. A simulated connection that drops and recovers
+passes the minimum-one-session check and fails the new coverage check.
+Missing or malformed connection values also fail the coverage check.
+
 ## Founder bundled profile catalog
 
 Founder `.219` generates the local catalog from checksum-verified
