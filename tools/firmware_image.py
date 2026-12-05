@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 
 
@@ -16,6 +17,8 @@ APP_DESCRIPTOR_MAGIC = b"\x32\x54\xcd\xab"
 APP_DESCRIPTOR_SIZE = 256
 APP_DESCRIPTOR_ELF_OFFSET = 144
 SHA256_SIZE = hashlib.sha256().digest_size
+FOUNDER_VERSION_PREFIX = b"\x1eGROVA-FOUNDER-S3:"
+FOUNDER_VERSION = re.compile(rb"[A-Za-z0-9][A-Za-z0-9_.-]{0,30}\x00")
 
 
 def verify_image_header(data, filename):
@@ -78,19 +81,32 @@ def verify_ota_image_data(data, filename):
     if hashlib.sha256(data[:footer_limit]).digest() != data[footer_limit:]:
         raise ValueError("Invalid OTA image SHA-256")
 
-    return {
+    report = {
         "application_bytes": len(data),
         "application_sha256": hashlib.sha256(data).hexdigest(),
         "firmware_elf_sha256": elf_digest.hex(),
     }
+    embedded = bytes(first)
+    marker = embedded.find(FOUNDER_VERSION_PREFIX, APP_DESCRIPTOR_SIZE)
+    if marker != -1:
+        start = marker + len(FOUNDER_VERSION_PREFIX)
+        match = FOUNDER_VERSION.match(embedded, start, start + 32)
+        if not match or embedded.find(FOUNDER_VERSION_PREFIX, start) != -1:
+            raise ValueError("Invalid or duplicate Founder firmware version in OTA image")
+        report["firmware_version"] = match.group()[:-1].decode("ascii")
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("application", type=Path, help="Standalone Founder firmware.bin")
+    parser.add_argument("--require-embedded-version", action="store_true",
+                        help="Require the firmware version record present in recent Founder builds")
     args = parser.parse_args()
     try:
         report = verify_ota_image(args.application)
+        if args.require_embedded_version and "firmware_version" not in report:
+            raise ValueError("Founder firmware version is missing from the OTA image")
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

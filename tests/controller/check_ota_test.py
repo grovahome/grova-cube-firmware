@@ -34,7 +34,7 @@ STATUS = {
 }
 
 
-def ota_image(chip_id=9, descriptor_magic=0xabcd5432, elf=bytes.fromhex(ELF_SHA256)):
+def ota_image(chip_id=9, descriptor_magic=0xabcd5432, elf=bytes.fromhex(ELF_SHA256), identity=b""):
     header = bytearray(24)
     header[0:2] = b"\xe9\x02"
     header[12:14] = chip_id.to_bytes(2, "little")
@@ -44,7 +44,7 @@ def ota_image(chip_id=9, descriptor_magic=0xabcd5432, elf=bytes.fromhex(ELF_SHA2
     descriptor[144:176] = elf
     data = bytes(header)
     checksum = 0xef
-    for address, payload in ((0x3c000020, descriptor), (0x40378000, b"code")):
+    for address, payload in ((0x3c000020, descriptor + identity), (0x40378000, b"code")):
         data += struct.pack("<II", address, len(payload)) + payload
         for byte in payload:
             checksum ^= byte
@@ -101,6 +101,16 @@ class CheckOtaTest(unittest.TestCase):
             else:
                 connection.assert_not_called()
             return result, stdout.getvalue(), stderr.getvalue()
+
+    def test_application_option_checks_embedded_version_and_elf(self):
+        self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:founder-dev.test\x00"))
+        result, output, error = self.run_check(STATUS, "--application", str(self.image))
+        self.assertEqual((result, error), (0, ""))
+        self.assertEqual(json.loads(output)["firmware_version"], "founder-dev.test")
+        result, output, error = self.run_check(
+            {**STATUS, "firmware_version": "founder-dev.other"}, "--application", str(self.image))
+        self.assertEqual((result, output), (2, ""))
+        self.assertIn("Running firmware version does not match the OTA image", error)
 
     def test_dashboard_layout_receipt_and_postflight_comparison(self):
         layout = {"version": 1, "revision": 3, "layout": {

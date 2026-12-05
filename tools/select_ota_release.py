@@ -23,7 +23,7 @@ def release_version(version):
     raise ValueError("Invalid Founder release version")
 
 
-def verify_release_manifest(path, channel="stable", installed=None, allow_switch=False):
+def verify_release_manifest(path, channel="stable", installed=None, allow_switch=False, *, require_embedded_version=False):
     manifest = read_manifest(path)
     if (not isinstance(manifest, dict) or set(manifest) != {"format", "version", "target", "channels"} or
             manifest["format"] != "grova-founder-ota-catalog" or type(manifest["version"]) is not int or
@@ -66,6 +66,11 @@ def verify_release_manifest(path, channel="stable", installed=None, allow_switch
     image = verify_ota_image(application)
     if image["application_sha256"] != entry["sha256"]:
         raise ValueError("Release image SHA-256 does not match the manifest")
+    embedded_version = image.get("firmware_version")
+    if embedded_version is None and require_embedded_version:
+        raise ValueError("Founder firmware version is missing from the release image")
+    if embedded_version is not None and embedded_version != entry["version"]:
+        raise ValueError("Firmware version in the release image does not match the manifest")
     return {"channel": channel, "version": entry["version"], "file": entry["file"],
             "transition": transition, **image}
 
@@ -76,9 +81,11 @@ def main():
     parser.add_argument("--channel", choices=CHANNELS, default="stable")
     parser.add_argument("--installed-version")
     parser.add_argument("--allow-channel-switch", action="store_true")
+    parser.add_argument("--require-embedded-version", action="store_true")
     args = parser.parse_args()
     try:
-        report = verify_release_manifest(args.manifest, args.channel, args.installed_version, args.allow_channel_switch)
+        report = verify_release_manifest(args.manifest, args.channel, args.installed_version, args.allow_channel_switch,
+                                         require_embedded_version=args.require_embedded_version)
     except (OSError, ValueError, RuntimeError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

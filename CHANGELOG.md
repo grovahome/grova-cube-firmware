@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Compare the version embedded in new Founder OTA images with the release catalog and running firmware.
+
 - Measure shared dashboard layout downloads and include them in optional paused bench workloads.
 
 - Compare the controller's shared dashboard layout before and after OTA with a read-only receipt.

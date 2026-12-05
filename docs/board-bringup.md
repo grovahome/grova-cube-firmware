@@ -630,11 +630,14 @@ python tools/firmware_image.py .pio/build/grova_founder_s3/firmware.bin
 
 The verifier checks the unsigned ESP32-S3 application format, the Founder
 OTA slot size, segment bounds, application descriptor, checksum and image
-SHA-256. It reports the file hash and ELF fingerprint.
+SHA-256. It reports the file hash, ELF fingerprint and the embedded version
+from Founder `.236` onward. Use `--require-embedded-version` when the
+preflight expects a recent image.
 
 After reconnect, repeat the board check with the same revision and add
 `--application .pio/build/grova_founder_s3/firmware.bin`. It verifies the
 local image again and compares its ELF fingerprint with the running build.
+When the image contains a version, the status version must match as well.
 Use `--expect-elf-sha256 ELF_SHA256` if you already have the expected
 fingerprint. Add `--expect-equipment-sha256` with the prior receipt's digest
 to verify the equipment payload after restart. Use

@@ -14,6 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import package_firmware
+from firmware_image import verify_ota_image_data
 from select_ota_release import verify_release_manifest
 
 PARTS = {
@@ -46,11 +47,11 @@ def image(chip_id, flash_settings, payload, with_digest=True):
     return image + hashlib.sha256(image).digest() if with_digest else image
 
 
-def application_image(chip_id):
+def application_image(chip_id, identity=b""):
     descriptor = bytearray(256)
     descriptor[:4] = b"\x32\x54\xcd\xab"
     descriptor[144:176] = hashlib.sha256(b"test ELF").digest()
-    return image(chip_id, b"\x00\x20", descriptor)
+    return image(chip_id, b"\x00\x20", descriptor + identity)
 
 
 def bootloader_image(flash_settings, payload=b"boot", with_digest=True):
@@ -535,6 +536,28 @@ class OtaReleaseManifestTest(unittest.TestCase):
         self.assertEqual(self.verify("beta", installed="v1.2.0", allow_switch=True)["transition"], "channel_switch")
         with self.assertRaisesRegex(ValueError, "older"):
             self.verify("beta", installed="founder-dev.20261205.231")
+
+    def test_checks_embedded_version_against_catalog_when_available(self):
+        self.assertNotIn("firmware_version", self.verify())
+        with self.assertRaisesRegex(ValueError, "version is missing"):
+            self.verify(require_embedded_version=True)
+        artifact = self.manifest_path.parent / "stable.bin"
+        data = application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.0\x00")
+        artifact.write_bytes(data)
+        entry = self.manifest["channels"]["stable"]
+        entry["sha256"] = hashlib.sha256(data).hexdigest()
+        self.assertEqual(self.verify(require_embedded_version=True)["firmware_version"], "v1.2.0")
+        entry["version"] = "v1.2.1"
+        with self.assertRaisesRegex(ValueError, "version in the release image does not match"):
+            self.verify()
+
+    def test_rejects_invalid_or_repeated_embedded_versions(self):
+        prefix = b"\x1eGROVA-FOUNDER-S3:"
+        for identity in (prefix + b"v1.2.0/extra\x00", prefix + b"x" * 32,
+                         prefix + b"v1.2.0\x00" + prefix + b"v1.2.0\x00"):
+            with self.subTest(identity=identity):
+                with self.assertRaisesRegex(ValueError, "Invalid or duplicate"):
+                    verify_ota_image_data(application_image(9, identity), "founder.bin")
 
     def test_rejects_wrong_target_version_artifact_and_digest(self):
         target = self.manifest["target"]

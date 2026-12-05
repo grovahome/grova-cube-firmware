@@ -1332,6 +1332,23 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder embedded OTA version
+
+Founder `.236` stores the version used by status in a dedicated string
+record inside the application image. The offline verifier reads it from
+the verified first segment. The release selector compares it with the
+catalog entry, and the OTA status checker compares it with the running
+version alongside the ELF fingerprint. The build workflow requires a
+version record on fresh Founder artifacts. Legacy images remain
+readable unless the caller explicitly requires the record.
+
+The offline tests cover matching and mismatched versions, malformed and
+duplicate records and old artifacts. Publisher trust remains tied to the
+source of the manifest and image.
+The local `.236` Founder build passed the required-version check and
+first-flash package verification. A local beta catalog selected that
+application as an upgrade from `.235`.
+
 ## Founder shared dashboard layout download timing
 
 Founder `.235` reports build time, send time, size and response counters

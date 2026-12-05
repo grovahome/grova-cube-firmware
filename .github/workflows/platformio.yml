@@ -71,7 +71,7 @@ jobs:
         run: pio run -e grova_founder_s3
 
       - name: Verify the standalone Founder OTA image
-        run: python tools/firmware_image.py .pio/build/grova_founder_s3/firmware.bin
+        run: python tools/firmware_image.py .pio/build/grova_founder_s3/firmware.bin --require-embedded-version
 
       - name: Assemble and verify the Founder first-flash package
         run: |

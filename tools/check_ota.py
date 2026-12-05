@@ -245,12 +245,17 @@ def main():
         application = verify_ota_image(args.application) if args.application else None
         if application:
             expected_elf = application["firmware_elf_sha256"]
+        embedded_version = application.get("firmware_version") if application else None
+
         def checkpoint():
-            return check_status(get_status(args.origin), args.board_id, args.revision, expected_elf,
-                                expected_slot=args.expect_slot, expected_boot_session=args.expect_boot_session,
-                                previous_boot_session=args.previous_boot_session,
-                                require_accepted=args.require_accepted, require_healthy=args.require_healthy,
-                                require_virtual_settings=read_virtual)
+            status = check_status(get_status(args.origin), args.board_id, args.revision, expected_elf,
+                                  expected_slot=args.expect_slot, expected_boot_session=args.expect_boot_session,
+                                  previous_boot_session=args.previous_boot_session,
+                                  require_accepted=args.require_accepted, require_healthy=args.require_healthy,
+                                  require_virtual_settings=read_virtual)
+            if embedded_version is not None and status["firmware_version"] != embedded_version:
+                raise ValueError("Running firmware version does not match the OTA image")
+            return status
 
         report = checkpoint()
         digests = {}

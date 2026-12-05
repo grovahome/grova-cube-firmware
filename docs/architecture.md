@@ -80,8 +80,11 @@ the manifest. Inspect the selected artifact with
 Stable is the default. Specify `--channel beta` for beta and
 `--allow-channel-switch` when changing an installed channel.
 The selector verifies artifact bytes and refuses same-channel downgrades.
-Release labels and channels come from the trusted manifest. Installation
-and manual recovery still use the existing Founder flow.
+From Founder `.236`, the verifier extracts the version embedded in the
+image and the selector compares it with the release label. Use
+`--require-embedded-version` to require this evidence from every selected
+artifact. The trusted manifest assigns the channel. Installation and
+manual recovery still use the existing Founder flow.
 
 | Path | Development use and checks |
 | --- | --- |

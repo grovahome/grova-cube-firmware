@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **OTA-001 / OTA-002 / SEC-004** Founder .236 embeds its status version in the application. Offline tools can require the record and compare it with the catalog or running firmware. [Validation](software-validation.md#founder-embedded-ota-version)
+
 - **PERF-002 / PERF-003 (P0)** Founder .235 reports the shared dashboard layout route in snapshot telemetry. The paused recorder can include the route in its workload. [Validation](software-validation.md#founder-shared-dashboard-layout-download-timing)
 
 - **OTA-001 (P0)** Read-only preflight receipts can pin the versioned shared dashboard layout for post-OTA comparison. [Validation](software-validation.md#shared-dashboard-layout-in-founder-ota-receipts)
