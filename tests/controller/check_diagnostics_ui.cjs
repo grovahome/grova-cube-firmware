@@ -165,6 +165,9 @@ const {chromium}=require(args['--playwright']||'playwright');
      rest_mode:{enabled:true},healthy:true,settings_ok:'yes',free_heap:-1,flash_bytes:16777216,
      schedule_resume_pending:true,schedule_resume_blocker:privateText,
      status_http_send_failures:4294967296,
+     history_http_timing:{live:{response_count:4,send_failure_count:5,secret:privateText}},
+     preview_http_timing:{climate_score:{response_count:4,send_failure_count:privateText}},
+     snapshot_http_timing:{[privateText]:{response_count:4,send_failure_count:1}},
      timed_digital_cutoff:{deadline_count:1,last_lag_us:6,max_lag_us:4,secret:privateText},
      wifi_rssi_dbm:-62,settings_checks:{equipment:true,wifi:privateText},
      devices:[null,{valid:true,source:privateText}],virtual_sensors:{items:[{name:privateText}]},
@@ -232,6 +235,26 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert.equal(exported.status_http_send_failures,expected);
   }
   delete d.status_http_send_failures;
+  d.history_http_timing={live:{response_count:5,send_failure_count:2},
+   summary:{response_count:4,send_failure_count:1},daily:{response_count:1,send_failure_count:0}};
+  d.preview_http_timing={automation_saved:{response_count:9,send_failure_count:0}};
+  d.snapshot_http_timing={events:{response_count:8,send_failure_count:2},signals:{response_count:4}};
+  await page.evaluate(()=>refresh());
+  const httpRoutesLabel=system.getByText('Unvollständige HTTP-Sendungen seit Start (Verlauf / Vorschau / Export)',{exact:true});
+  assert.match(await httpRoutesLabel.locator('..').textContent(),/3 \/ 0 \/ —$/);
+  const [routeDownload]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const routeBytes=fs.readFileSync(await routeDownload.path());
+  assert(routeBytes.length<=4096);
+  const routeExport=JSON.parse(routeBytes);
+  assert.deepEqual(routeExport.http_route_send_failures,{history:3,preview:0});
+  for(const group of ['history','preview','snapshot']){
+   assert(!Object.hasOwn(routeExport,group+'_http_timing'));
+   delete d[group+'_http_timing'];
+  }
+  await page.evaluate(()=>refresh());
+  assert.equal(await httpRoutesLabel.count(),0);
   assert.match(await system.textContent(),/WLAN-Signalstärke-62 dBm/);
   assert.match(await system.textContent(),/MQTTKonfiguration nicht verfügbar/);
   assert.match(await system.textContent(),/I²C-MultiplexerIsolation erforderlich/);

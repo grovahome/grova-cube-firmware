@@ -1373,6 +1373,11 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(isUint32(d.status_http_send_failures)){
   row(el('system'),'Unvollständige HTTP-Statussendungen seit Start',d.status_http_send_failures);
  }
+ const routeSendFailures=httpRouteSendDiagnostics(d);
+ if(routeSendFailures){
+  row(el('system'),'Unvollständige HTTP-Sendungen seit Start (Verlauf / Vorschau / Export)',
+   ['history','preview','snapshot'].map(group=>routeSendFailures[group]??'—').join(' / '));
+ }
  const telemetry=mqttTelemetryDiagnostics(d.mqtt),virtualTelemetry=mqttTelemetryDiagnostics(d.mqtt,true);
  const milliseconds=us=>us===undefined?'—':measure(us/1000,'ms');
  for(const [label,metrics,failurePrefix] of [['MQTT-Status',telemetry,'telemetry_'],['MQTT-Signal',virtualTelemetry,'']]){
@@ -2640,6 +2645,24 @@ function mqttConnectTiming(mqtt){
 }
 const mqttTransportFailureKeys=['broker_lookup_failures','receive_budget_disconnects','transport_write_failures'];
 const isUint32=value=>Number.isInteger(value)&&value>=0&&value<=0xffffffff;
+const httpDiagnosticRoutes={
+ history:['live','daily','weekly','monthly','summary'],
+ preview:['automation_saved','automation_draft','profile_bindings','profile_import','climate_score'],
+ snapshot:['events','signals','equipment_configuration','virtual_sensor_configuration']
+};
+function httpRouteSendDiagnostics(status){
+ const totals={};
+ for(const [group,routes] of Object.entries(httpDiagnosticRoutes)){
+  const timings=status[group+'_http_timing'];
+  if(!timings||typeof timings!=='object'||Array.isArray(timings))continue;
+  const observed=routes.filter(route=>Object.hasOwn(timings,route)).map(route=>timings[route]);
+  if(observed.length&&observed.every(timing=>isUint32(timing?.send_failure_count)&&
+      isUint32(timing.response_count)&&timing.send_failure_count<=timing.response_count)){
+   totals[group]=observed.reduce((sum,timing)=>sum+timing.send_failure_count,0);
+  }
+ }
+ return Object.keys(totals).length?totals:null;
+}
 function timedCutoffDiagnostics(cutoff){
  const count=cutoff?.deadline_count,last=cutoff?.last_lag_us,max=cutoff?.max_lag_us;
  if(!isUint32(count)||count===0||!isUint32(last)||!isUint32(max)||max<last)return null;
@@ -2714,6 +2737,8 @@ function downloadDiagnostics(){
   'missing_virtual_rule_references','unsupported_physical_rule_references'];
  for(const key of counters)if(counter(state[key]))snapshot[key]=state[key];
  if(isUint32(state.status_http_send_failures))snapshot.status_http_send_failures=state.status_http_send_failures;
+ const routeSendFailures=httpRouteSendDiagnostics(state);
+ if(routeSendFailures)snapshot.http_route_send_failures=routeSendFailures;
  const flags=['healthy','settings_ok','outputs_ready','equipment_settings_ok','oled_present','mux_present',
   'time_synced','wifi_connected','mqtt_connected','pause_save_failed'];
  for(const key of flags)if(typeof state[key]==='boolean')snapshot[key]=state[key];

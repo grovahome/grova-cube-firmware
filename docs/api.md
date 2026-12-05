@@ -1261,6 +1261,10 @@ peaks from the status samples while a separate client exercises the route.
 [Report options](../tests/README.md#hardware-free-checks)
 From `.217`, System shows the since-boot count and includes the same
 unsigned counter in the bounded diagnostics download.
+From `.233`, System and the diagnostics download also include the totals
+for incomplete history, preview and snapshot sends. The download stores
+these three optional totals under `http_route_send_failures`. Each
+available group sums its known routes with valid counters.
 
 The status builder can reserve its output buffer using the previous
 response size, rounded up to a KiB and capped at 32 KiB. The cap

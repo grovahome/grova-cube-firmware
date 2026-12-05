@@ -1332,6 +1332,20 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder HTTP route send diagnostics
+
+Founder `.233` shows aggregate incomplete send counts for history,
+preview and snapshot routes in System. The existing diagnostics download
+includes the same three optional counts in `http_route_send_failures`.
+The route names are fixed and each observed route must expose a valid
+failure count no greater than its response count. The export keeps its
+4 KiB limit and contains group totals only.
+
+The browser diagnostics suite covers aggregation across routes, an
+observed zero, missing or malformed counters, omitted unknown routes and
+the bounded JSON download. The current-build display and download remain
+open for a physical board check.
+
 ## Founder preview response checks in bench reports
 
 Offline reports accept preview route limits for build time, send time and

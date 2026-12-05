@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show incomplete history, preview and snapshot HTTP sends in Founder System and the diagnostics download.
+
 - Qualify controller-side preview response peaks and incomplete sends in offline bench reports.
 
 - Check the final elapsed time and reconcile recorder totals before an offline soak report accepts a completed duration.
