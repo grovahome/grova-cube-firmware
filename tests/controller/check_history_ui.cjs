@@ -536,6 +536,37 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
   assert.equal(await page.evaluate(()=>trendWindowData().samples[1].uptime_ms),3600000);
   await page.unroute(deferredPattern);
+  let catalogStarted,releaseCatalog,weeklySeriesReads=0;
+  const startedCatalog=new Promise(resolve=>catalogStarted=resolve);
+  const heldCatalog=new Promise(resolve=>releaseCatalog=resolve);
+  const catalogPattern='**/api/v1/history/weekly';
+  const countWeeklySeries=req=>{
+   const url=new URL(req.url());
+   if(url.pathname==='/api/v1/history/weekly'&&url.searchParams.has('source'))++weeklySeriesReads;
+  };
+  await page.route(catalogPattern,async route=>{
+   catalogStarted();
+   await heldCatalog;
+   return route.fallback();
+  });
+  page.on('request',countWeeklySeries);
+  await page.locator('#trendRange').selectOption('weekly');
+  await startedCatalog;
+  await page.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  releaseCatalog();
+  await page.waitForFunction(()=>!trendAggregateBusy&&trendAggregateAt===-Infinity);
+  assert.equal(weeklySeriesReads,0);
+  await page.unroute(catalogPattern);
+  await page.evaluate(()=>{
+   delete document.hidden;
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 30 Minuten');
+  assert.equal(weeklySeriesReads,2);
+  page.off('request',countWeeklySeries);
   monthlyAvailable=false;
   await page.locator('#trendRange').selectOption('monthly');
   await page.waitForFunction(()=>el('trendStatus').textContent==='Zeitraum nicht verfügbar.');

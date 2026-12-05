@@ -729,6 +729,17 @@ reset after the simulated restart and the absence of control writes.
 All ten browser suites, both host runners, embedded JavaScript syntax,
 all three PlatformIO builds and the standalone Founder image check passed.
 
+Founder `.246` also gates follow-on live, summary and daily history reads
+when a pending status or catalog response arrives while the tab is hidden.
+An interrupted aggregate refresh becomes eligible again on return. The
+mocked browser completes an in-flight status read reporting a new boot
+session while hidden, checks zero additional history requests, then
+verifies that live and daily reads resume when the tab becomes visible.
+The history suite also holds a weekly catalog response, checks zero
+series reads while hidden, and checks that both series load on return.
+All ten browser suites, embedded JavaScript syntax, the Founder build
+and standalone image verification passed.
+
 ## Founder interim soak checks
 
 The offline recorder accepts `--interim` for open recordings. It uses

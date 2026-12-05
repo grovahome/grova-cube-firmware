@@ -3205,7 +3205,7 @@ function showLiveHistory(){
  refreshHistorySummary();
 }
 async function refreshHistory(){
- if(currentView!=='overview'||!el('trendHistory').open)return;
+ if(document.hidden||currentView!=='overview'||!el('trendHistory').open)return;
  if(!connected){el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';return;}
  if(trendHistoryTier()&&!trendAggregateBusy&&performance.now()-trendAggregateAt>=60000)loadTrendAggregate();
  if(historyBusy)return;
@@ -3419,6 +3419,7 @@ function historyDuration(seconds){
  return minutes+' min '+measure(seconds-minutes*60,'s');
 }
 async function refreshHistorySummary(){
+ if(document.hidden)return;
  const serial=++historySummaryRequest,summary=el('trendWindowSummary');
  if(trendHistoryTier())return;
  const selected=el('trendSeries').value;
@@ -3568,10 +3569,11 @@ function changeTrendSeries(comparisonOnly=false){
  }
 }
 async function loadTrendAggregate(reloadCatalog=true){
+ if(document.hidden)return;
  const tier=trendHistoryTier();
  if(!tier||!connected){el('trendStatus').textContent='Board nicht erreichbar.';return;}
  const serial=++trendAggregateRequest,path=bucketHistoryPath(tier);
- const current=()=>serial===trendAggregateRequest&&tier===trendHistoryTier()&&connected;
+ const current=()=>serial===trendAggregateRequest&&tier===trendHistoryTier()&&connected&&!document.hidden;
  const status=el('trendStatus');
  trendAggregateBusy=true;trendAggregateAt=performance.now();
  status.textContent='Zeitraum wird geladen …';
@@ -3616,7 +3618,10 @@ async function loadTrendAggregate(reloadCatalog=true){
   status.textContent=trendAggregate?'Verlauf konnte nicht aktualisiert werden. Angezeigt wird der zuletzt geladene Stand.':
    error.message;
  }finally{
-  if(serial===trendAggregateRequest)trendAggregateBusy=false;
+  if(serial===trendAggregateRequest){
+   trendAggregateBusy=false;
+   if(!current())trendAggregateAt=-Infinity;
+  }
  }
 }
 function refreshHistoryComparison(){
@@ -3829,7 +3834,7 @@ function bucketSummaryText(summary,unit){
   +' · Max '+measure(summary.maximum,unit)+' · '+coverage;
 }
 async function refreshDailyHistory(){
- if(!connected||currentView!=='overview'||!el('dailyHistory').open)return;
+ if(document.hidden||!connected||currentView!=='overview'||!el('dailyHistory').open)return;
  const serial=++dailyRequest,status=el('dailyHistoryStatus');
  el('bucketSummary').textContent='';
  el('calendarYesterday').textContent='';
@@ -3841,7 +3846,7 @@ async function refreshDailyHistory(){
  status.textContent='Verlauf wird geladen …';
  try{
   const {response,data}=await apiRequest(bucketHistoryPath(),{cache:'no-store'});
-  if(serial!==dailyRequest)return;
+  if(serial!==dailyRequest||document.hidden)return;
   if(!response.ok||!Array.isArray(data.series))throw Error('Verlauf nicht verfügbar.');
   const picker=el('dailySeries'),previous=picker.value;
   dailyCatalog=data.series.sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1));
@@ -3871,6 +3876,7 @@ function calendarPeriodText(label,period,unit,rangeValues=''){
  return text;
 }
 async function loadDailySeries(){
+ if(document.hidden)return;
  const serial=++dailyRequest,status=el('dailyHistoryStatus'),table=el('dailyHistoryTable');
  const series=dailyCatalog.find(item=>seriesKey(item)===el('dailySeries').value);
  table.hidden=true;

@@ -255,6 +255,32 @@ const {chromium}=require(args['--playwright']||'playwright');
    el('dailyHistory').open=false;
   });
   assert.deepEqual([statusRequests,historyRequests],requestsBeforeHiddenTick);
+  // A status reply started in the foreground must not start history reads after hiding.
+  await page.evaluate(()=>{el('trendHistory').open=true;el('dailyHistory').open=true;});
+  await page.waitForFunction(()=>!historyBusy&&el('dailyHistoryStatus').textContent==='Verlauf nicht verfügbar.');
+  d.boot_session_id='0000000000000003';
+  mode='hold-status';
+  const statusBeforeHiding=new Promise(resolve=>{notifyHeldStatus=resolve;});
+  await page.evaluate(()=>pollStatus());
+  await statusBeforeHiding;
+  const historyBeforeHiding=historyRequests;
+  await page.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  mode='';
+  releaseStatus();
+  await page.waitForFunction(()=>!statusBusy&&state.boot_session_id==='0000000000000003');
+  assert.equal(historyRequests,historyBeforeHiding);
+  const visibleHistory=page.waitForRequest(req=>req.url().endsWith('/api/v1/history'));
+  const visibleDailyHistory=page.waitForRequest(req=>req.url().endsWith('/api/v1/history/daily'));
+  await page.evaluate(()=>{
+   delete document.hidden;
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await Promise.all([visibleHistory,visibleDailyHistory]);
+  await page.waitForFunction(()=>!historyBusy&&el('dailyHistoryStatus').textContent==='Verlauf nicht verfügbar.');
+  await page.evaluate(()=>{el('dailyHistory').open=false;});
   await page.evaluate(delay=>setInterval(pollStatus,delay),pollDelay);
   // Map navigation is read-only; unsupported interfaces remain placeholders.
   before=packets.length;await page.locator('#nav-overview').click();await page.locator('#controllerMap [data-connector="adc1"]').click();assert.match(await page.locator('#mapInfo').innerText(),/noch nicht in der Firmware verfügbar/);await page.locator('#controllerMap [data-connector="sensors"]').click();assert.equal(await page.locator('#sensorCard').isVisible(),true);assert.equal(packets.length,before);

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Skip follow-on Founder dashboard history reads while the tab is hidden.
+
 - Compare two completed bench captures with matching controller, workload and sensor inventory.
 
 - Cap the body sizes actually received by the bench recorder independently for each HTTP route.
