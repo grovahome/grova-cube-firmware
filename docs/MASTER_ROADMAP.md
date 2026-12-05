@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 (P0)** Offline reports can require an independently specified controller uptime advance in one boot, with evidence in every status sample. [Validation](software-validation.md#soak-recorder-terminal-record-consistency)
+
 - **OTA-001 (P0)** Founder .244 counts error callbacks since boot. The bench checker can require a newly observed failure and the expected phase on the same paused boot. [Validation](software-validation.md#founder-ota-failure-receipts)
 
 - **NET-002 (P1)** Founder .243 displays the configured OTA mDNS hostname in local System while station-only OTA is ready. Board 1 resolved by name from Windows and Board 2 still requires a discovery check. [Validation](software-validation.md#founder-ota-hostname-in-local-status)

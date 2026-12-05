@@ -1546,6 +1546,11 @@ its counter is missing, or its baseline is unavailable.
 
 ## Soak recorder terminal record consistency
 
+Offline reports can qualify a minimum controller uptime advance.
+This requires typed uptime and the same valid boot ID in every
+sample, with no backward uptime step. Simulated cases cover boot
+changes, missing evidence and an insufficient advance.
+
 The interim report can require a recent final record in an open file.
 The check rejects stale, missing and future timestamps. It rejected the
 retained 4 December Board 2 log at a 90-second threshold while still

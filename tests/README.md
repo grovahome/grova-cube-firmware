@@ -53,6 +53,10 @@ terminal record is missing. A finished record must have a finite elapsed
 time, and any terminal sample, failure or discontinuity totals must
 match the records in the file. Omit `--interim` when applying
 `--min-recorded-duration-s` for acceptance.
+Use `--min-controller-uptime-advance-s SECONDS` to require that the
+controller uptime advances by the specified duration across a single
+boot with valid evidence in every sample. Combine it with cadence and
+recorded-duration checks when qualifying a completed workload.
 Use `--require-completed-recording` when an automated final report needs
 a failing exit status for an unfinished, unhealthy or incomplete workload.
 This checks the recorded requested duration. Use a separate duration

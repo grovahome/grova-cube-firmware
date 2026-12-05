@@ -376,6 +376,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     counts = Counter()
     last = start
     first_sample = last_sample = None
+    first_uptime = last_uptime = uptime_boot = None
+    uptime_samples = 0
+    same_uptime_session = True
     unhealthy_samples = 0
     paused_output_samples = 0
     workload_errors = Counter()
@@ -466,6 +469,14 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         if first_sample is None:
             first_sample = row
         last_sample = row
+        uptime, boot = row.get("uptime_s"), row.get("boot_session_id")
+        if type(uptime) is int and uptime >= 0 and isinstance(boot, str) and BOOT_SESSION_HEX.fullmatch(boot):
+            if first_uptime is None:
+                first_uptime, uptime_boot = uptime, boot
+            elif boot != uptime_boot or uptime < last_uptime:
+                same_uptime_session = False
+            last_uptime = uptime
+            uptime_samples += 1
         sources = row.get("valid_sensor_sources")
         if source_observations and isinstance(sources, list):
             observed_sources = {source for source in sources if isinstance(source, str)}
@@ -685,6 +696,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "unhealthy_samples": unhealthy_samples,
         "paused_output_samples": paused_output_samples,
         "uptime_discontinuities": discontinuities,
+        "controller_uptime": {
+            "first_s": first_uptime, "last_s": last_uptime, "samples_with_evidence": uptime_samples,
+            "advance_s": last_uptime - first_uptime if same_uptime_session and uptime_samples > 1 else None,
+        },
         "max_sample_gap_s": status_gaps.maximum(coverage_end, minimum_samples=2),
         "max_wall_clock_gap_s": max_wall_gap,
         "status_read_peak_ms": status_read_peak,
@@ -985,6 +1000,8 @@ def main():
                         help="Limit the since-boot history capture peak and require a capture during the recording")
     parser.add_argument("--min-recorded-duration-s", type=int, metavar="SECONDS",
                         help="Require the completed recording to span this duration")
+    parser.add_argument("--min-controller-uptime-advance-s", type=int, metavar="SECONDS",
+                        help="Require this much controller uptime growth in one boot with complete sample evidence")
     parser.add_argument("--require-mqtt-connected", action="store_true",
                         help="Require at least one status with an active MQTT session in an offline report")
     parser.add_argument("--require-mqtt-connected-throughout", action="store_true",
@@ -1094,6 +1111,9 @@ def main():
     duration_floor = args.min_recorded_duration_s
     if duration_floor is not None and (not args.report or duration_floor <= 0):
         parser.error("Recorded duration requires --report and a positive minimum in seconds")
+    uptime_floor = args.min_controller_uptime_advance_s
+    if uptime_floor is not None and (not args.report or uptime_floor <= 0):
+        parser.error("Controller uptime advance requires --report and a positive minimum in seconds")
     if args.interim and (not args.report or duration_floor is not None):
         parser.error("--interim requires --report and cannot qualify a completed duration")
     if args.require_completed_recording and (not args.report or args.interim):
@@ -1265,6 +1285,15 @@ def main():
                 "passed": report["complete"] and recorded >= duration_floor,
             }
             required_checks.append(report["recorded_duration_check"]["passed"])
+        if uptime_floor is not None:
+            uptime = report["controller_uptime"]
+            advance = uptime["advance_s"]
+            report["controller_uptime_check"] = {
+                **uptime, "required_min_s": uptime_floor,
+                "passed": uptime["samples_with_evidence"] == report["samples"] and
+                advance is not None and advance >= uptime_floor,
+            }
+            required_checks.append(report["controller_uptime_check"]["passed"])
         mqtt_checks = {}
         for field, limit, minimum in mqtt_limits:
             measured = report[field]

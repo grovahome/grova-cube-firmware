@@ -614,6 +614,33 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(report["last_record_at_utc"], report["finished_at_utc"])
                     self.assertIsNone(report["completion_failure"])
 
+    def test_report_qualifies_uptime_advance_with_complete_single_boot_evidence(self):
+        boot = "0123456789abcdef"
+        start = {"type": "start", "firmware": "test-build", "duration_s": 10, "interval_s": 5}
+        cases = (
+            ((100, 105, 110), (boot, boot, boot), 10, True),
+            ((100, 105, 109), (boot, boot, boot), 9, False),
+            ((100, 105, 110), (boot, "fedcba9876543210", boot), None, False),
+            ((100, 99, 110), (boot, boot, boot), None, False),
+            ((100, True, 110), (boot, boot, boot), 10, False),
+            ((100, 105, 110), (boot, None, boot), 10, False),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "controller-uptime.jsonl"
+            args = ["record_soak.py", "--report", str(path), "--min-controller-uptime-advance-s", "10"]
+            for uptimes, boots, advance, passed in cases:
+                with self.subTest(uptimes=uptimes, boots=boots):
+                    samples = [{"type": "sample", "healthy": True, "elapsed_s": index * 5,
+                                "uptime_s": uptime, "boot_session_id": session}
+                               for index, (uptime, session) in enumerate(zip(uptimes, boots))]
+                    rows = [start, *samples, {"type": "finished", "elapsed_s": 10}]
+                    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not passed))
+                    check = json.loads(stdout.getvalue())["controller_uptime_check"]
+                    self.assertEqual(check["advance_s"], advance)
+                    self.assertEqual(check["passed"], passed)
+
     def test_report_duration_requires_a_valid_and_consistent_terminal_record(self):
         start = {"type": "start", "firmware": "test-build", "duration_s": 5, "interval_s": 5}
         sample = {"type": "sample", "healthy": True, "elapsed_s": 0}
