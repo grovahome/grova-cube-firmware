@@ -1362,6 +1362,11 @@ class RecordSoakTest(unittest.TestCase):
             with path.open("a", encoding="utf-8") as output:
                 output.write(',"elapsed_s":5}\n')
             self.assertTrue(record_soak.summarize(path)["status_checks_passed"])
+            with path.open("a", encoding="utf-8") as output:
+                output.write('{"type":"start"')
+            for interim in (False, True):
+                with self.assertRaisesRegex(ValueError, "after terminal record"):
+                    record_soak.summarize(path, interim=interim)
 
     def test_detects_boot_changes_even_with_increasing_sampled_uptime(self):
         session = "1234567890abcdef"

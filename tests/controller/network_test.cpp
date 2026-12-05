@@ -465,6 +465,32 @@ int main(int argc, char** argv) {
   config["port"] = 1883;
   config["user"] = "";
   config["password"] = "";
+  if (scenario == "snapshot-backpressure") {
+    assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+    founderNetwork::loop();
+    founderNetwork::loop();
+    statusBody = std::string(5760, 'a') + std::string(15740, 'b');
+    testMqtt::exerciseSocket = true;
+    testSocket::onSend = [](size_t) { return 5760; };
+    uptime += 10000;
+    founderNetwork::loop();
+    assert(testSocket::sent.size() == 5760);
+    testSocket::onSend = [](size_t) { errno = EAGAIN; return -1; };
+    uptime += 150;
+    founderNetwork::loop();
+    assert(founderNetwork::connected() && status()["telemetry_published_count"] == 1);
+    testSocket::onSend = nullptr;
+    founderNetwork::loop();
+    assert(testSocket::sent == statusBody && status()["telemetry_published_count"] == 2);
+    founderNetwork::loop();
+    testSocket::onSend = [](size_t) { errno = EAGAIN; return -1; };
+    uptime += 10000;
+    founderNetwork::loop();
+    uptime += 1001;
+    founderNetwork::loop();
+    assert(!founderNetwork::connected() && status()["transport_write_failures"] == 1);
+    return 0;
+  }
   if (scenario == "configuration-text") {
     testConfigurationText(config);
     return 0;

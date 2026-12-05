@@ -105,11 +105,27 @@ class BrokerTransport : public WiFiClient {
     return (packet[0] & (PacketTypeMask | RetainFlag)) == PublishType;
   }
 
+  // PubSubClient 2.8 serializes a QoS 0 publish into its owned packet buffer.
+  // While this frame is pending the main loop defers all other MQTT operations.
+  bool captureSnapshot = false;
+  const uint8_t* snapshotBytes = nullptr;
+  size_t snapshotRemaining = 0;
+
+  void countShortWrite() {
+    if (shortWrites.load(std::memory_order_relaxed) != UINT32_MAX)
+      shortWrites.fetch_add(1, std::memory_order_relaxed);
+  }
+
   size_t write(uint8_t byte) override {
     return write(&byte, 1);
   }
 
   size_t write(const uint8_t* bytes, size_t length) override {
+    if (captureSnapshot) {
+      snapshotBytes = bytes;
+      snapshotRemaining = length;
+      return length;
+    }
     const int socket = fd();
     if (socket < 0) return 0;
     const uint32_t started = millis();
@@ -125,9 +141,7 @@ class BrokerTransport : public WiFiClient {
       }
     }
     if (written != length) {
-      if (shortWrites.load(std::memory_order_relaxed) != UINT32_MAX) {
-        shortWrites.fetch_add(1, std::memory_order_relaxed);
-      }
+      countShortWrite();
       stop();
     }
     return written;
@@ -405,6 +419,44 @@ static bool prepareBrokerSession() {
   return brokerDial.handshakeSuccess;
 }
 
+static SnapshotMetrics* sending = nullptr;
+static bool sendingCompact = false;
+static int64_t sendStartUs = 0;
+
+static void finishSnapshot(bool sent) {
+  auto& timing = *sending;
+  timing.sendMeasured = timing.hasSendPeak = true;
+  timing.lastSendUs = uint32_t(esp_timer_get_time() - sendStartUs);
+  if (timing.lastSendUs > timing.maxSendUs) timing.maxSendUs = timing.lastSendUs;
+  if (sent) {
+    incrementCounter(timing.publishedCount);
+    if (sendingCompact) incrementCounter(compactStatusPublishes);
+  } else {
+    incrementCounter(timing.publishFailures);
+    if (transport.snapshotRemaining || sending == &statusTelemetry) transport.stop();
+  }
+  sending = nullptr;
+  transport.snapshotBytes = nullptr;
+  transport.snapshotRemaining = 0;
+}
+
+static void advanceSnapshot() {
+  // One nonblocking socket call per loop, with an overall one-second deadline.
+  if (transport.fd() >= 0 && esp_timer_get_time() - sendStartUs < 1000000) {
+    const int sent = lwip_send(transport.fd(), transport.snapshotBytes,
+                               transport.snapshotRemaining, MSG_DONTWAIT);
+    if (sent > 0) {
+      transport.snapshotBytes += sent;
+      transport.snapshotRemaining -= size_t(sent);
+      if (!transport.snapshotRemaining) finishSnapshot(true);
+      return;
+    }
+    if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return;
+  }
+  transport.countShortWrite();
+  finishSnapshot(false);
+}
+
 static void publishSnapshot(bool virtualSignals) {
   const int64_t buildStart = esp_timer_get_time();
   String topic = base;
@@ -439,19 +491,14 @@ static void publishSnapshot(bool virtualSignals) {
     incrementCounter(timing.oversizeSkips);
     return;
   }
-  const int64_t sendStart = esp_timer_get_time();
-  const bool sent = mqtt.publish(topic.c_str(), payload.c_str(), false);
-  timing.sendMeasured = true;
-  timing.hasSendPeak = true;
-  timing.lastSendUs = uint32_t(esp_timer_get_time() - sendStart);
-  if (timing.lastSendUs > timing.maxSendUs) timing.maxSendUs = timing.lastSendUs;
-  if (sent) {
-    incrementCounter(timing.publishedCount);
-    if (budget.compact) incrementCounter(compactStatusPublishes);
-  } else {
-    incrementCounter(timing.publishFailures);
-    if (!virtualSignals) transport.stop();
-  }
+  sending = &timing;
+  sendingCompact = budget.compact;
+  sendStartUs = esp_timer_get_time();
+  transport.captureSnapshot = true;
+  const bool queued = mqtt.publish(topic.c_str(), payload.c_str(), false);
+  transport.captureSnapshot = false;
+  if (queued && transport.snapshotRemaining) advanceSnapshot();
+  else finishSnapshot(queued);
 }
 
 static bool text(const char* value, size_t max) {
@@ -540,6 +587,7 @@ bool configure(JsonObjectConst j) {
   if (prefs.putBytes("config", &next, sizeof(next)) != sizeof(next)) {
     return false;
   }
+  if (sending) finishSnapshot(false);
   if (!brokerDial.pending) {
     if (mqtt.connected()) {
       mqtt.publish((base + "/availability").c_str(), "offline", true);
@@ -556,11 +604,16 @@ bool configure(JsonObjectConst j) {
 }
 void loop() {
   if (!wifiOTA_isConnected() || wifiOTA_requiresSetup() || wifiOTA_isTesting()) {
+    if (sending) finishSnapshot(false);
     brokerLookup.usable = false;
     discardBrokerSession();
     if (!brokerDial.pending && mqtt.connected()) {
       mqtt.disconnect();
     }
+    return;
+  }
+  if (sending) {
+    advanceSnapshot();
     return;
   }
   if (!connected()) {

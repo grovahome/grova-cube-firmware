@@ -382,12 +382,26 @@ def recording_output(path, started):
 
 def summarize(path, required_sensor_sources=(), expected_identity=None, *, interim=False):
     with path.open(encoding="utf-8") as source:
-        # The recorder can still be appending the final line.
-        rows = (json.loads(line) for line in source if line.endswith("\n"))
+        # An open recorder may still be writing its last line. Once it writes a
+        # terminal record, even a partial append breaks the recording boundary.
+        partial_tail = False
+
+        def records():
+            nonlocal partial_tail
+            for line in source:
+                if not line.endswith("\n"):
+                    partial_tail = True
+                    return
+                yield json.loads(line)
+
+        rows = records()
         start = next(rows, None)
         if not start or start.get("type") != "start":
             raise ValueError("Missing start record")
-        return summarize_rows(start, rows, required_sensor_sources, expected_identity, interim=interim)
+        report = summarize_rows(start, rows, required_sensor_sources, expected_identity, interim=interim)
+        if report["terminal_record"] and partial_tail:
+            raise ValueError("Unexpected partial record after terminal record")
+        return report
 
 
 def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=None, *, interim=False):

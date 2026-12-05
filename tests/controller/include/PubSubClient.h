@@ -27,6 +27,8 @@ inline bool connected = false;
 inline bool connectSucceeds = true;
 inline bool subscribeSucceeds = true;
 inline bool publishSucceeds = true;
+inline bool exerciseSocket = false;
+inline std::string publishBuffer;
 inline unsigned transportStops = 0;
 inline unsigned connectCalls = 0;
 inline unsigned tcpConnectCalls = 0;
@@ -148,6 +150,12 @@ class PubSubClient {
     if (testMqtt::onPublish) testMqtt::onPublish(topic);
     if (!testMqtt::publishSucceeds ||
         MQTT_MAX_HEADER_SIZE + 2 + strlen(topic) + strlen(payload) > getBufferSize()) return false;
+    if (testMqtt::exerciseSocket) {
+      testMqtt::publishBuffer = payload;
+      const auto& frame = testMqtt::publishBuffer;
+      if (testMqtt::transport->write(reinterpret_cast<const uint8_t*>(frame.data()), frame.size()) != frame.size())
+        return false;
+    }
     testMqtt::published.push_back({topic, payload, retained});
     return true;
   }

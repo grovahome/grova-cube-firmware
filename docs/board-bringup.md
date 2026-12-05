@@ -45,6 +45,158 @@ For each physical result, record the board ID and fitted assembly, running
 version, ELF fingerprint and OTA slot, equipment revision, supply and load
 conditions, instrumentation, achieved duration and applied limits.
 
+### Board 1 populated memory and MQTT workloads on 5 December 2026
+
+Board 1 `grova-core-7C4FADB7F060` ran `founder-dev.20261204.190`
+(`grova_founder_s3`, `ota_1`, ELF
+`60ed9d692d3beeeb66006228e452b4bbac97adc0fed28bd5b426b8dd460bcd3f`)
+in boot session `9d259a86c4178fab`. The owner confirmed the supply had
+been checked and all loads were physically disconnected. The supply
+type was not specified. All status samples reported Pause, zero duty on
+all seven outputs and zero volts for both analog setpoints. SCD41
+`ch1/0x62`, VEML7700 `ch2/0x10` and SHT4x `ch3/0x44` stayed valid.
+The temporary equipment configuration at revision 17 used four slots:
+one PWM circulation fan, a 0–10 V exhaust fan, a 0–10 V light and a
+manual switched light. Five rules used temperature, humidity, CO₂ and lux.
+
+**PERF-001 / TEST-004 — PASS for the representative configuration.**
+The 105.09-second run completed 22 status samples and 21 GET requests
+across the five history and four snapshot routes at five-second cadence,
+with zero errors, zero new HTTP 503 responses and 105 seconds of uptime
+advance. The internal heap low-water mark had the smallest relative
+memory margin, at 174,960 bytes against a floor of 131,072 bytes. The
+worst client HTTP read was 277 ms against the 1,000 ms ceiling.
+
+| Memory criterion (bytes) | Minimum | PERF-001 | PERF-002 |
+| --- | ---: | ---: | ---: |
+| Internal heap low-water mark | 131,072 | 174,960 | 174,428 |
+| Largest free internal block, smallest sampled value | 98,304 | 172,020 | 172,020 |
+| PSRAM low-water mark | 4,194,304 | 6,863,507 | 6,863,507 |
+| Largest free PSRAM block, smallest sampled value | 4,194,304 | 6,946,804 | 6,815,732 |
+| Loop stack low-water mark | 1,024 | 2,340 | 2,340 |
+
+The memory floors use the documented soak guards for this short
+representative fixture. The loop peak since boot was 489.373 ms against
+the selected 750 ms ceiling in both recordings. The first memory capture
+ended at SSH logout without a terminal record. A detached replacement
+on the server completed independently of the SSH session.
+
+**PERF-002 — FAIL.** The recorder started before MQTT and completed
+120.08 seconds, 25 status samples and 24 rotating GET requests. The
+authenticated test subscriber was already listening when Board 1 was
+configured. A separate Mosquitto instance on the GROVA server isolated
+the board's fixed topics. The existing broker authenticated an
+independent probe client and its settings were left intact. A separate
+load client dispatched ten groups of three overlapping GETs over
+46.14 seconds, with one status, one history and one snapshot request per
+group. Its worst response was 184.95 ms against 1,000 ms. The recorder's
+status read peak was 283 ms. There were zero HTTP 503s.
+
+MQTT added four transport write failures and four status publish
+failures against a limit of zero new failures. After initial
+connection, 16 of 24 recorder samples were connected. The parallel
+client stopped on loss of the broker connection. The status recorder
+and subscriber continued. The subscriber received nine live messages
+on each of `telemetry` and `virtual-signals`, including four on each
+topic during the parallel requests. The worst observed TCP dial was
+37 ms and the worst handshake observed in this run was 9 ms. Both used
+a 1,000 ms ceiling. The reported since-boot handshake peak was 887 ms
+and the worker stack low-water mark was 2,592 bytes against 1,024 bytes.
+The data do not establish the cause of the transport failures.
+
+Founder .190 lacks the history capture timing, separate virtual-signal
+MQTT error counters, MQTT send timing, full versus compact status
+counters, HTTP incomplete-send counts and MQTT session counter needed
+for the full qualification. The locally verified
+`founder-dev.20261205.247` image provides those measurements. No update
+was installed during the test.
+
+The server retained the logs and reports under
+`/home/kai/.local/state/grova-bench/20261205-195633/`. The local copy
+is `.cache/soak/board1-founder-perf/20261205-195633/`. The raw recorder
+logs are `perf-001.jsonl` and `perf-002.jsonl`. The reports are
+`perf-001-report.json`, `perf-002-report.json` and
+`perf-002-delivery-and-parallel-report.json`. The supporting captures
+are `parallel.jsonl` and `subscriber.jsonl`. The reports were regenerated
+from the raw captures after removing a recording-only option from the
+offline command.
+
+Cleanup restored the original equipment configuration at revision 18
+and disabled the test MQTT settings. The equipment contents matched the
+backup apart from the revision, and the virtual-sensor backup was
+identical. Board 1 still reported the same boot ID, Pause and seven zero
+setpoints. The temporary broker was stopped and removed. Board 2 was
+untouched.
+
+#### PERF-002 follow-up with TCP capture
+
+On 5 December at 20:27 CET, the same board, build and boot reproduced
+four transport write failures and four status publish failures over
+105.14 seconds. The same equipment fixture was used at revision 19.
+Three parallel HTTP requests per group continued through reconnects
+for 21 groups. All 63 requests succeeded, with a 190.55 ms maximum
+response time. All 22 status samples confirmed Pause, three valid
+sensors and zero setpoints.
+
+For all four failures, the server captured 5,760 bytes of the
+approximately 21.5 KB status message followed by a FIN from Board 1.
+The bidirectional capture covered three of the four failures. In each,
+the server acknowledged the 5,760 bytes before the FIN and advertised
+available receive space. The board's SDK default TCP send buffer is
+5,760 bytes. The MQTT stage reached 128.226 ms, with about 24 ms spent
+building the status JSON. This timing supports expiry of the firmware's
+100 ms write budget. The transport closes the socket on an incomplete
+write. The capture does not show when the ACK reached the ESP32 or the
+socket's return code.
+
+The server record is
+`/home/kai/.local/state/grova-bench/20261205-202743/`. The local copy is
+`.cache/soak/board1-founder-perf/20261205-202743/`. The header-only
+records are `tcp-header.jsonl` and `tcp-bidirectional.jsonl`, with
+`tcp-board-findings.jsonl` and `tcp-findings.jsonl` as summaries.
+The original equipment contents were restored at revision 20. The
+board still reported the same boot, Pause and MQTT disabled. The
+temporary broker and both capture containers were removed.
+
+#### PERF-002 fix and hardware acceptance on Founder .248
+
+Board 1 passed the representative MQTT workload on `founder-dev.20261205.248`.
+The firmware keeps the serialized publish frame until the socket accepts
+all its bytes. It makes one nonblocking write per loop pass and closes an
+unfinished frame after one second. The Founder host suite passed, including
+a stalled write after 5,760 bytes, exact payload recovery and deadline expiry.
+
+The server recorded connection establishment before the 105.16-second
+steady-state measurement. Four configured slots and five rules exercised
+three sensors. All 22 samples showed the same boot and MQTT session,
+Pause, seven zero duties and zero analog setpoints. All 63 parallel requests
+across 21 overlapping groups succeeded. Peak parallel latency was 188.39 ms
+against 1,000 ms. The independent recorder's peak status read was 302 ms.
+There were zero new HTTP 503s, MQTT write failures, snapshot publish failures
+or reconnects. All 13 full status and 13 virtual signal publications across
+the setup and workload reached the subscriber. Ten of each were published
+between the first and last steady-state samples.
+
+TCP setup took 10 ms and the MQTT handshake took 8 ms, each against
+1,000 ms. The worker had 2,524 bytes of free stack against a 1,024-byte
+floor. The peak status send took 99.678 ms elapsed across loop passes,
+with a 32.790 ms MQTT loop-stage peak. Internal heap low-water was
+170,224 bytes, the smallest observed largest free internal block was
+163,828 bytes and the loop stack low-water was 2,340 bytes.
+The server archived the run at
+`/home/kai/.local/state/grova-bench/20261205-204338/`. The local copy
+is `.cache/soak/board1-founder-perf/20261205-204338/`, including
+`connect.jsonl`, `perf-002.jsonl`, `perf-002-report.json`,
+`parallel.jsonl`, `subscriber.jsonl` and `delivery-report.json`.
+
+Both boards accepted the same application ELF
+`0ec0dce2b09c7f7e88e514161f5bd6bc1ec6c750138b9ce4e4212a4b4b2b1a85`.
+Board 1 used `ota_0`, boot `9d2a5d1d34a5eccf`. Cleanup restored the
+original equipment at revision 22 and disabled the temporary MQTT connection.
+Board 2 used `ota_1`, boot `3bba189bdbdf0e80`, revision 0. Its post-OTA
+check confirmed both sensors, the pre-update equipment and virtual-sensor
+digests, Pause and seven zero outputs.
+
 ### Paused reference workload on 2 December 2026
 
 Board `grova-core-7C4FADB7F060` ran `founder-dev.20261202.92` in
@@ -420,6 +572,18 @@ discontinuities were observed. Board 2 stayed on its existing
 image and continued the sensor soak.
 
 ### Board 2 sensor soak
+
+On 5 December 2026 at 21:10 CET, the GROVA server started the 24-hour
+PERF-003 workload on Board 2, Founder .248, boot `3bba189bdbdf0e80`,
+`ota_1`, equipment revision 0. The detached Docker container
+`board2-perf003-20261205-211030` samples every 30 seconds and rotates
+five history and four snapshot routes. It pins both physical sensors
+and the firmware fingerprint and checks Pause and all seven outputs.
+The final report uses the 24-hour duration, cadence, memory and HTTP
+limits below. Capture and offline reporting both run on the server.
+The raw log `perf-003.jsonl` and eventual `report.json` and `result.json`
+reside under `/home/kai/.local/state/grova-bench/board2-perf003-20261205-211030/`.
+The result is pending until the recorder and report finish.
 
 The owner fitted sensors and set up board 2 at a fixed location on
 3 December 2026. Use board 1 (`192.168.1.115`) for routine hardware
