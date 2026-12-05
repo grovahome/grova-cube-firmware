@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Clear only retained aggregate history slots when admitting a series on Founder .251.
+
 - Reduce repeated live-history lookups during ordered sensor and output collection on Founder .250.
 
 - Reuse verified series positions when capturing daily, weekly and monthly history on Founder .249.

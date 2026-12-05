@@ -65,7 +65,32 @@ static void checkBucketSeriesIdentity() {
   assert(!tier.series[3].used && tier.omitted == 0);
 }
 
+static void checkNewSeriesClearsRetainedBuckets() {
+  Recorder live;
+  BucketRecorder<5, IntervalMs> tier{};
+  // Old PSRAM values can remain behind a reset or an expired series.
+  for (auto& saved : tier.series) {
+    for (auto& bucket : saved.buckets) bucket = {99, 99, 99, 7};
+  }
+  tier.reset();
+  live.begin();
+  for (unsigned n = 0; n <= 6; ++n) {
+    assert(live.start(n * IntervalMs, 0));
+    if (n == 2 || n == 6) assert(live.put("new", 0, 8));
+    tier.capture(live);
+    if (n >= 2) {
+      for (unsigned j = 0; j < tier.count; ++j) {
+        const unsigned time = n + 1 - tier.count + j;
+        const auto& bucket = tier.series[0].buckets[tier.position(j)];
+        assert(bucket.valid == unsigned(time == 2 || time == 6));
+        if (bucket.valid) assert(bucket.mean == 8);
+      }
+    }
+  }
+}
+
 int main() {
+  checkNewSeriesClearsRetainedBuckets();
   checkBucketSeriesIdentity();
   Recorder h;
   h.begin();

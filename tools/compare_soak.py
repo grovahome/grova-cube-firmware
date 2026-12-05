@@ -78,6 +78,11 @@ def compare_reports(before, after, mqtt_state=None):
     run_fields = ("firmware", "firmware_elf_sha256", "running_slot", "boot_session_id", "samples",
                   "recorded_duration_s", "mqtt_connected_samples", "mqtt_disconnected_samples")
     metrics = {field: comparison(before[field], after[field]) for field in ("max_sample_gap_s", "max_wall_clock_gap_s")}
+    capture_peak = comparison(before["history_capture_window_peak_us"], after["history_capture_window_peak_us"])
+    for side, report in (("before", before), ("after", after)):
+        counts = report["history_capture_counts"] or {}
+        capture_peak[f"{side}_captures"] = (counts.get("delta") or {}).get("capture_count")
+    metrics["history_capture_window_peak_us"] = capture_peak
     for field, count_field in (("status_read_peak_ms", "timed_reads"), ("status_response_peak_bytes", "sized_reads")):
         metrics[field] = client_http_comparison(before[field], after[field], before, after, "status", count_field)
     for field in MEMORY_SAMPLE_MINIMUMS.values():

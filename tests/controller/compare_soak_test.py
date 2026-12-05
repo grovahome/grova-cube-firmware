@@ -81,6 +81,16 @@ class CompareSoakTest(unittest.TestCase):
             self.assertIsNone(metric["delta"])
         self.assertEqual(compare_reports(full, full)["metrics"]["free_heap_min_bytes"]["delta"], 0)
 
+    def test_compares_history_peaks_only_when_the_new_captures_are_qualified(self):
+        before = {**capture(), "history_capture_counts": {"delta": {"capture_count": 4}},
+                  "history_capture_window_peak_us": 300}
+        after = {**capture(), "history_capture_counts": {"delta": {"capture_count": 3}},
+                 "history_capture_window_peak_us": 200}
+        peak = compare_reports(before, after)["metrics"]["history_capture_window_peak_us"]
+        self.assertEqual(peak, {"before": 300, "after": 200, "delta": -100, "before_captures": 4, "after_captures": 3})
+        incomplete = {**after, "history_capture_window_peak_us": None}
+        self.assertIsNone(compare_reports(before, incomplete)["metrics"]["history_capture_window_peak_us"]["delta"])
+
     def test_http_delta_requires_coverage_per_metric_and_route(self):
         after = capture(second_sample={"bytes": None}, extra_reads=[
             {"type": "history_request", "route": "weekly", "elapsed_s": 2, "status": 200, "bytes": 33}])

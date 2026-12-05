@@ -188,7 +188,9 @@ class BucketRecorder {
       ++omitted;
       return nullptr;
     }
-    for (auto& bucket : vacant->buckets) bucket.valid = 0;
+    // Until the ring fills, retained slots are 0..count-1. Each later slot is
+    // cleared for all active series when capture() advances the ring.
+    for (unsigned i = 0; i < count; ++i) vacant->buckets[i].valid = 0;
     memcpy(vacant->source, incoming.source, sizeof(vacant->source));
     vacant->metric = incoming.metric;
     vacant->used = true;

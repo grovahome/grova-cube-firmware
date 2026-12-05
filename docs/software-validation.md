@@ -623,6 +623,14 @@ expected slot's source and metric before falling back to its full lookup.
 A regression writes all 64 metrics in reverse order, verifies each stored
 value and retained count, and checks that a new source at capacity is omitted.
 
+Founder .251 limits initialization of a newly assigned aggregate series to
+the currently retained slots. Future slots are cleared when the ring advances.
+The regression preloads stale values, resets the tier, adds a series, and
+checks historical gaps, later empty buckets and ring wrap. In
+`--first-capture` mode the host benchmark measures a single 64-series capture
+after resetting all tiers. Median elapsed time across seven runs was 132 µs
+on .250 and 100 µs on .251.
+
 ## Founder history capture timing
 
 Founder `.197` measures the live capture and all available aggregate

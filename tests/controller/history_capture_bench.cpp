@@ -12,7 +12,9 @@ static MonthlyRecorder monthly;
 int main(int argc, char** argv) {
   const bool reverse = argc == 2 && !strcmp(argv[1], "--reverse");
   const bool includeLive = argc == 2 && !strcmp(argv[1], "--with-live");
-  if (argc > 1 && !reverse && !includeLive) return 2;
+  const bool firstCapture = argc == 2 && !strcmp(argv[1], "--first-capture");
+  if (argc > 1 && !reverse && !includeLive && !firstCapture) return 2;
+  const unsigned steps = firstCapture ? 1 : 2000;
   char ids[MaxSeries][sizeof(Series::source)];
   for (unsigned i = 0; i < MaxSeries; ++i) {
     std::snprintf(ids[i], sizeof(ids[i]), "sensor-%02u", i);
@@ -38,7 +40,7 @@ int main(int argc, char** argv) {
       }
     }
     const auto started = std::chrono::steady_clock::now();
-    for (unsigned step = 0; step < 2000; ++step) {
+    for (unsigned step = 0; step < steps; ++step) {
       const auto uptime = (step + 1) * IntervalMs;
       if (includeLive) {
         if (!live.start(uptime, 0)) return 1;

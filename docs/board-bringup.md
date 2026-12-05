@@ -158,6 +158,49 @@ The original equipment contents were restored at revision 20. The
 board still reported the same boot, Pause and MQTT disabled. The
 temporary broker and both capture containers were removed.
 
+#### Board 1 representative memory recheck on Founder .250
+
+**PERF-001 / TEST-004: PASS.** On 5 December Board 1 accepted the verified
+.250 application in `ota_1` (ELF `9476ba069921b931020f238daed29e297a8766f7eb7aa1ee192acf00d4cb3c6a`,
+boot `54203f7c8a968db2`). OTA preserved the equipment, virtual sensor and
+dashboard layout digests at equipment revision 22. The operator's supply and
+physical load isolation confirmation applied to this bench. The board stayed
+paused throughout. Board 2 remained assigned to its detached server soak.
+
+The representative fixture used the same four devices, five rules and three
+physical sensors as the .248 populated test. MQTT was disabled. The .250 run
+covered 105.11 seconds at revision 23 with 22 status samples and 21 successful
+requests across five history and five snapshot routes, including the shared
+dashboard layout. There were zero new HTTP 503s. All 22 samples reported the
+same boot, healthy sensors, zero duty on seven outputs and zero analog
+setpoints. Eleven root scans completed without new scope or transport faults.
+
+| Criterion | Worst measured | Limit |
+| --- | ---: | ---: |
+| Internal heap low-water | 173,692 B | ≥131,072 B |
+| Largest free internal block | 172,020 B | ≥98,304 B |
+| PSRAM low-water | 6,941,443 B | ≥4,194,304 B |
+| Largest free PSRAM block | 6,946,804 B | ≥4,194,304 B |
+| Loop stack low-water | 2,340 B | ≥1,024 B |
+| Longest client read (status) | 200 ms | ≤1,000 ms |
+| Since-boot loop peak | 87.514 ms | ≤750 ms |
+
+Four new history captures peaked at 473 µs during the populated run.
+Restoring the saved configuration advanced the revision to 24. The payload
+matched the original, MQTT stayed disabled and the final status verified Pause
+and all seven zero outputs. Raw log and report are
+`.cache/soak/board1-250-perf001-20261205/perf-001.jsonl` and
+`.cache/soak/board1-250-perf001-20261205/perf-001-report.json`. The same
+directory contains the configuration backup, applied request and end receipt.
+
+The preceding status-only comparison at revision 22 used 90 seconds and a
+five-second interval on each build. Both sides recorded three new captures.
+The .248 peak was 527 µs late in its boot. On .250 the capture at uptime 31 s
+took 5,718 µs, followed by 496 and 468 µs. Those windows differ in time since
+startup. The comparison is `.cache/soak/board1-248-vs-250-history.json`.
+The .250 raw log and report are `.cache/soak/board1-250-history-reference-20261205.jsonl`
+and `.cache/soak/board1-250-history-reference-20261205.history-report.json`.
+
 #### Board 1 history capture timing on Founder .248
 
 On 5 December, a 90.11-second status-only run on `grova-core-7C4FADB7F060`
