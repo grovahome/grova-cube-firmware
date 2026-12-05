@@ -140,12 +140,39 @@ def validate_catalog(path, validator):
     return len(read_verified_catalog(path, validator))
 
 
+def compare_profiles(base, candidate, validator, firmware_version=None):
+    for profile in (base, candidate):
+        validate_profile(profile, validator, firmware_version)
+    if base["id"] != candidate["id"]:
+        raise ValueError("Profile revisions must have the same ID")
+
+    role_sections = ("sensor_roles", "device_roles", "automation")
+    sections = {}
+    for key in role_sections:
+        previous, current = base[key], candidate[key]
+        sections[key] = {
+            "added": sorted(current.keys() - previous.keys()),
+            "removed": sorted(previous.keys() - current.keys()),
+            "changed": sorted(role for role in previous.keys() & current.keys()
+                              if previous[role] != current[role]),
+        }
+    metadata = (base.keys() | candidate.keys()) - {*role_sections, "id", "version"}
+    return {
+        "profile_id": base["id"], "base_version": base["version"], "candidate_version": candidate["version"],
+        "changed_fields": sorted(key for key in metadata if base.get(key) != candidate.get(key)),
+        "roles": sections,
+    }
+
+
 def main():
     from jsonschema import ValidationError
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", type=Path, help="Profile files; defaults to profiles/examples/*.json")
-    parser.add_argument("--catalog", action="store_true", help="Verify the checked-in profile catalog")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--catalog", action="store_true", help="Verify the checked-in profile catalog")
+    mode.add_argument("--compare", nargs=2, type=Path, metavar=("BASE", "CANDIDATE"),
+                      help="Compare two validated revisions of the same portable profile")
     parser.add_argument("--firmware-version", help="Check individual profiles against this exact target version")
     args = parser.parse_args()
     validator = profile_validator()
@@ -159,6 +186,21 @@ def main():
             print(f"{index}: {error}", file=sys.stderr)
             return 1
         print(f"{index}: {count} profiles verified")
+        return 0
+    if args.compare:
+        if args.files:
+            parser.error("--compare takes exactly two profile files")
+        try:
+            base, candidate = (load_profile(path) for path in args.compare)
+            report = compare_profiles(base, candidate, validator, args.firmware_version)
+        except ValidationError as error:
+            location = ".".join(str(part) for part in error.absolute_path) or "$"
+            print(f"Invalid profile field: {location}", file=sys.stderr)
+            return 1
+        except (ValueError, OSError, RecursionError) as error:
+            print(f"Profile comparison failed: {error}", file=sys.stderr)
+            return 1
+        print(json.dumps(report, indent=2))
         return 0
     files = args.files or sorted((ROOT / "profiles" / "examples").glob("*.json"))
     failed = False

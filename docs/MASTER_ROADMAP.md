@@ -5,7 +5,7 @@
 ### Status summary on 5 December 2026
 
 **31 of 116 items (26.7%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **89 of 116 items (76.7%)** have at least a partial
+Each row counts once. **90 of 116 items (77.6%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
 
@@ -13,8 +13,8 @@ or bench acceptance still open.
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
 | Software tested | 29 | 25.0% |
-| Partially implemented | 58 | 50.0% |
-| Not started | 27 | 23.3% |
+| Partially implemented | 59 | 50.9% |
+| Not started | 26 | 22.4% |
 
 **13 of 116 items (11.2%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and eleven software-tested items with
@@ -25,6 +25,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 25 are partially implemented. The immediate bench gates are listed below.
 
 ### Current checkpoint and recent changes
+
+- **PROF-007 (P2)** The host validator compares portable revisions of the same profile and lists changed metadata fields and role entries. [Validation](software-validation.md#portable-profile-revision-comparison)
 
 - **API-002 / HIST-006** Founder .226 adds bounded event pages with an exclusive sequence cursor. Existing event calls retain their full response. [Validation](software-validation.md#founder-event-snapshot-pagination)
 
@@ -529,7 +531,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | PROF-004 | P2 | Software tested · H | [Four curated examples](PROFILE_FORMAT.md#example-profiles) cover temperature ventilation, humidity exhaust, storage sources and enclosure observation. They pass schema and paused role preview checks and document install-specific limits. | PROF-003, HUB-001 | documented profile examples with tunable assumptions and constraints | All proposed use-case examples validate and describe their limitations; sensitive environments need qualified limits | schema fixtures and review for each example | Representative installations before endorsement |
 | PROF-005 | P2 | Not started · G · A, H, S | V1 grow modes are legacy; S3 has durable watering journal and schedules but no phases. | PROF-001, AUTO-005, CFG-001 | persist phase cursor and policy; explicit pause accounting and transition triggers | Restart preserves phase without repeating hazardous actions | pause, RTC jump, phase entry, activation and power loss | Multi-day bench activity |
 | PROF-006 | P3 | Not started · N · A, S | One configuration space per controller. | PROF-002, AUTO-009, PERF-001 | bounded zone namespace and resource ownership | Zones isolated; shared output arbitration deterministic | zone caps, name collisions, simultaneous demand | Multi-zone physical topology |
-| PROF-007 | P2 | Not started · G · A, S | Equipment export/restore exists, but portable lifecycle operations absent. | PROF-001, PROF-003, SEC-003 | profile store, revision diff, clone/export via allowlisted data | Preview, version comparison and rollback preserve secrets and avoid actuation | round-trip, clone, archive, version restore | — |
+| PROF-007 | P2 | Partially implemented · A | The host validator compares two validated revisions of the same portable profile. Persistent profile history, cloning and explicit version restore remain open. | PROF-001, PROF-003, SEC-003 | profile store, revision diff, clone/export via allowlisted data | Preview, version comparison and rollback preserve secrets and avoid actuation | round-trip, clone, archive, version restore | — |
 | HIST-001 | P1 | Software tested · H | 120 RAM captures at 30 s, 64 series including seven outputs, null gaps and omitted-series count documented and host-tested. | — | history_policy, history, web; benchmark buffer and serialization at limits | Reproduce time window, unit isolation, pruning and peak-memory budget | history and browser regression plus high-series benchmark | Measure heap and loop latency on full setup |
 | HIST-002 | P2 | Software tested · H | Five-minute, half-hour and hourly buckets cover 24 hours, seven days and 30 days in PSRAM. [Host acceptance](software-validation.md#founder-aggregate-retention-acceptance) covers retention, series recycling, gaps and clock correction. Longer persistent history is tracked under HIST-004 and HIST-005. | HIST-001, HIST-003, PERF-001 | reuse recorder, bounded aggregates for day/week/month and optional long term | Per-tier coverage and retention match configured bounds | rollover, retention, gaps, clock correction | PSRAM, sustained recording |
 | HIST-003 | P2 | Software tested | Acceptance complete for numeric history aggregates and time in a manually selected range. Daily, weekly and monthly buckets expose min/max/mean and capture counts. Automatic target binding is tracked under INS-001. | HIST-001, SENS-001 | summarize valid points and time over observed spans | Missing spans never count as zero or in-range | [Host and browser regression](software-validation.md#history-aggregate-and-target-range-acceptance) covers gaps, irregular spacing and boundaries | — |

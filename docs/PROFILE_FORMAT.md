@@ -60,6 +60,13 @@ and Founder binding preview fixture in CI.
 
 ## Profile catalog
 
+Review two local revisions with
+`python tools/validate_profiles.py --compare previous.json candidate.json`.
+Both files must pass the portable contract and share a profile ID.
+The JSON report lists changed field names and added, removed or
+changed roles and automation entries. It includes the two revision
+labels and leaves the file contents in the source files.
+
 Founder `.219` includes the curated examples under **System → Anwendungsprofil
 → Profilbibliothek auf dem Core**. Open the library, load its list and
 select an example to start the existing role review. The library is

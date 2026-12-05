@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,8 +12,8 @@ from jsonschema import ValidationError
 from profile_contract_cases import HOST_FIRMWARE_VERSION, profile_cases
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from validate_profiles import (CATALOG_METADATA, MAX_PROFILE_BYTES, ROOT, load_profile, profile_validator,
-                               validate_catalog, validate_profile)
+from validate_profiles import (CATALOG_METADATA, MAX_PROFILE_BYTES, ROOT, compare_profiles, load_profile,
+                               profile_validator, validate_catalog, validate_profile)
 
 
 class ProfileFormatTest(unittest.TestCase):
@@ -25,6 +26,40 @@ class ProfileFormatTest(unittest.TestCase):
 
     def test_provided_example(self):
         self.validate()
+
+    def test_compare_revisions_reports_semantic_changes_without_profile_values(self):
+        changed = copy.deepcopy(self.profile)
+        changed["version"] = "0.2.0"
+        changed["description"] = "Private installation note."
+        changed["sensor_roles"]["ambient"] = {
+            "label": "Ambient", "quantity": "climate.humidity_pct", "required": False,
+        }
+        changed["automation"]["exhaust_fan"]["rules"][0]["target"] += 1
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory) / "candidate.json"
+            base = ROOT / "profiles/examples/temperature-ventilation.json"
+            candidate.write_text(json.dumps(changed), encoding="utf-8")
+            result = subprocess.run([sys.executable, str(ROOT / "tools/validate_profiles.py"),
+                                     "--compare", str(base), str(candidate)],
+                                    capture_output=True, text=True, check=True)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["candidate_version"], "0.2.0")
+        self.assertEqual(report["changed_fields"], ["description"])
+        self.assertEqual(report["roles"]["sensor_roles"],
+                         {"added": ["ambient"], "removed": [], "changed": []})
+        self.assertEqual(report["roles"]["automation"]["changed"], ["exhaust_fan"])
+        self.assertNotIn(changed["description"], result.stdout)
+        self.assertEqual(compare_profiles(changed, self.profile, self.validator)
+                         ["roles"]["sensor_roles"]["removed"], ["ambient"])
+
+    def test_compare_revisions_rejects_incompatible_or_invalid_profiles(self):
+        changed = copy.deepcopy(self.profile)
+        changed["id"] = "another-profile"
+        with self.assertRaisesRegex(ValueError, "same ID"):
+            compare_profiles(self.profile, changed, self.validator)
+        changed["script"] = "custom"
+        with self.assertRaises(ValidationError):
+            compare_profiles(self.profile, changed, self.validator)
 
     def test_reject_executable_and_deployment_fields(self):
         for field in ("script", "gpio", "wifi_password"):

@@ -1,5 +1,12 @@
 # Software validation
 
+## Portable profile revision comparison
+
+The host validator compares two valid packages for the same profile.
+Tests check metadata and rule changes, added and removed roles,
+different IDs and invalid packages. The report contains field names
+and IDs without copying profile values.
+
 ## Founder event snapshot pagination
 
 The production event route supports an optional bounded page size

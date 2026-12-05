@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Compare two validated portable profile revisions offline by their changed fields, roles and automation entries.
+
 - Support bounded pages of retained events via the read-only Founder event endpoint.
 
 - Add stable error identifiers to rejected Wi-Fi setup requests.
