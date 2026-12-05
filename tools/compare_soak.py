@@ -35,6 +35,21 @@ def comparison(before, after):
             "delta": after - before if before is not None and after is not None else None}
 
 
+def sampled_comparison(previous, current, before_count, after_count, before_total, after_total):
+    metric = comparison(previous, current)
+    metric.update(before_samples=before_count, after_samples=after_count)
+    if before_count != before_total or after_count != after_total:
+        metric["delta"] = None
+    return metric
+
+
+def client_http_comparison(previous, current, before, after, route, count_field):
+    first = before["http_client_read_coverage"].get(route, {})
+    last = after["http_client_read_coverage"].get(route, {})
+    return sampled_comparison(previous, current, first.get(count_field, 0), last.get(count_field, 0),
+                              first.get("reads", 0), last.get("reads", 0))
+
+
 def compare_reports(before, after, mqtt_state=None):
     for report in (before, after):
         require_comparable_run(report)
@@ -55,19 +70,24 @@ def compare_reports(before, after, mqtt_state=None):
             raise ValueError(f"Capture {kind} workload differs")
         for route in previous["routes"]:
             workloads[f"{kind}/{route}"] = {
-                field: comparison(previous[field].get(route), current[field].get(route))
-                for field in ("read_peaks_ms", "response_peaks_bytes")
+                field: client_http_comparison(previous[field].get(route), current[field].get(route),
+                                              before, after, f"{kind}/{route}", count_field)
+                for field, count_field in (("read_peaks_ms", "timed_reads"), ("response_peaks_bytes", "sized_reads"))
             }
 
     run_fields = ("firmware", "firmware_elf_sha256", "running_slot", "boot_session_id", "samples",
                   "recorded_duration_s", "mqtt_connected_samples", "mqtt_disconnected_samples")
-    metrics = (*MEMORY_SAMPLE_MINIMUMS.values(), "status_read_peak_ms", "status_response_peak_bytes",
-               "max_sample_gap_s", "max_wall_clock_gap_s")
+    metrics = {field: comparison(before[field], after[field]) for field in ("max_sample_gap_s", "max_wall_clock_gap_s")}
+    for field, count_field in (("status_read_peak_ms", "timed_reads"), ("status_response_peak_bytes", "sized_reads")):
+        metrics[field] = client_http_comparison(before[field], after[field], before, after, "status", count_field)
+    for field in MEMORY_SAMPLE_MINIMUMS.values():
+        metrics[field] = sampled_comparison(before[field], after[field], before["memory_metric_sample_counts"][field],
+                                            after["memory_metric_sample_counts"][field], before["samples"], after["samples"])
     return {
         "fixture": {**{key: before[key] for key in fixture_fields}, "valid_sensor_sources": sensors},
         "runs": {name: {key: report[key] for key in run_fields}
                  for name, report in (("before", before), ("after", after))},
-        "metrics": {field: comparison(before[field], after[field]) for field in metrics},
+        "metrics": metrics,
         "workloads": workloads,
     }
 

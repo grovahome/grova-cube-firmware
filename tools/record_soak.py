@@ -5,11 +5,12 @@ import json
 import math
 import re
 import time
-from collections import Counter
+from collections import Counter, deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.client import HTTPException
 from pathlib import Path
+from statistics import median
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
@@ -432,6 +433,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     wall_gaps = GapWindow()
     started_at = parse_timestamp(start.get("at"))
     first_levels, last_levels, minima = {}, {}, {}
+    window_size = 5
+    memory_windows = {key: ([], deque(maxlen=window_size)) for key in
+                      ("free_heap", "largest_free_heap_block", "free_psram", "largest_free_psram_block")}
     observations = Counter()
     source_observations = dict.fromkeys(required_sensor_sources, 0)
     first_sensor_sources = None
@@ -561,6 +565,11 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             if type(value) is int and value >= 0:
                 minima[key] = min(minima.get(key, value), value)
                 observations[SAMPLE_MINIMUMS[key]] += 1
+                if key in memory_windows:
+                    early, late = memory_windows[key]
+                    if len(early) < window_size:
+                        early.append(value)
+                    late.append(value)
                 if key in ("free_heap", "free_psram"):
                     first_levels.setdefault(key, value)
                     last_levels[key] = value
@@ -789,6 +798,14 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             for key, count in {"status": counts["sample"], **client_reads}.items()
         },
         "status_response_peak_bytes": status_size_peak,
+        "memory_window_samples": window_size,
+        "memory_change_bytes": {
+            key: {"first_median": median(early), "last_median": median(late),
+                  "change": median(late) - median(early)}
+            for key, (early, late) in memory_windows.items()
+            if counts["sample"] >= 2 * window_size and same_uptime_session and uptime_samples == counts["sample"]
+            and observations[MEMORY_SAMPLE_MINIMUMS[key]] == counts["sample"]
+        },
         "free_heap_first_bytes": first_levels.get("free_heap"),
         "free_heap_last_bytes": last_levels.get("free_heap"),
         "free_psram_first_bytes": first_levels.get("free_psram"),
@@ -796,6 +813,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "first_sample_memory_bytes": uint32_fields(first_sample, MEMORY_SAMPLE_MINIMUMS),
         "last_sample_memory_bytes": uint32_fields(last_sample, MEMORY_SAMPLE_MINIMUMS),
         **{summary_key: minima.get(key) for key, summary_key in SAMPLE_MINIMUMS.items()},
+        "memory_metric_sample_counts": {metric: observations[metric] for metric in MEMORY_SAMPLE_MINIMUMS.values()},
         "memory_floor_sample_counts": {name: observations[key] for name, key in MEMORY_FLOORS.items()},
         "inventory_sample_counts": {key: observations[summary] for key, summary in INVENTORY_MINIMUMS.items()},
         "loop_peak": loop_peak,

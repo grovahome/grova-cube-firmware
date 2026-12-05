@@ -1285,6 +1285,22 @@ class RecordSoakTest(unittest.TestCase):
             "free_heap": 1200, "minimum_free_heap": 700, "minimum_free_loop_stack": 0,
         })
 
+    def test_memory_change_compares_disjoint_windows_with_complete_boot_evidence(self):
+        start = {"type": "start", "duration_s": 60, "interval_s": 5, "firmware": "test"}
+        values = [0, 100, 100, 110, 120, 50, 60, 60, 70, 900]
+        samples = [{"type": "sample", "elapsed_s": n * 5, "uptime_s": n * 5, "healthy": True,
+                    "boot_session_id": "0123456789abcdef", "free_heap": value, "free_psram": 8000}
+                   for n, value in enumerate(values)]
+        def changes(rows):
+            return record_soak.summarize_rows(start, rows, interim=True)["memory_change_bytes"]
+        self.assertEqual(changes(samples)["free_heap"], {"first_median": 100, "last_median": 60, "change": -40})
+        self.assertEqual(changes(samples[:-1]), {})
+        samples[3].pop("free_heap")
+        self.assertNotIn("free_heap", changes(samples))
+        self.assertEqual(changes(samples)["free_psram"]["change"], 0)
+        samples[-1]["boot_session_id"] = "0000000000000001"
+        self.assertEqual(changes(samples), {})
+
     def test_report_checks_configured_memory_floors(self):
         first = {**PAUSED_STATUS, "uptime_s": 100, "minimum_free_heap": 700,
                  "minimum_free_loop_stack": 0, "largest_free_heap_block": 1000,

@@ -11,7 +11,7 @@ from record_soak import FOUNDER_OUTPUT_IDS, summarize_rows
 
 
 def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly", size=90, peak=12,
-            second_sensor="SHT4x@ch3/0x44", second_sample=None):
+            second_sensor="SHT4x@ch3/0x44", second_sample=None, extra_reads=()):
     start = {"type": "start", "firmware": build, "duration_s": 5, "interval_s": 5,
              "history_routes": [route], "history_series": ["SHT4x@ch3/0x44", "climate.temperature_c"]}
     sample = {"type": "sample", "healthy": True, "cube_id": "test-founder",
@@ -23,6 +23,7 @@ def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly
     return summarize_rows(start, [
         {**sample, "uptime_s": 100, "elapsed_s": 0},
         {"type": "history_request", "elapsed_s": 1, "route": route, "status": 200, "bytes": 25, "read_ms": peak},
+        *extra_reads,
         {**sample, "uptime_s": 105, "elapsed_s": 5, "valid_sensor_sources": [second_sensor],
          **(second_sample or {})},
         {"type": "finished", "elapsed_s": 5},
@@ -36,7 +37,8 @@ class CompareSoakTest(unittest.TestCase):
         self.assertEqual(result["fixture"]["valid_sensor_sources"], ["SHT4x@ch3/0x44"])
         self.assertEqual(result["runs"]["after"]["running_slot"], "ota_1")
         self.assertEqual(result["runs"]["before"]["recorded_duration_s"], 5)
-        self.assertEqual(result["metrics"]["status_read_peak_ms"], {"before": 12, "after": 16, "delta": 4})
+        self.assertEqual(result["metrics"]["status_read_peak_ms"], {"before": 12, "after": 16, "delta": 4,
+                                                                "before_samples": 2, "after_samples": 2})
         self.assertEqual(result["metrics"]["status_response_peak_bytes"]["delta"], -4)
         self.assertEqual(result["workloads"]["history/weekly"]["read_peaks_ms"]["delta"], 4)
         self.assertIsNone(result["metrics"]["free_psram_min_bytes"]["delta"])
@@ -68,6 +70,26 @@ class CompareSoakTest(unittest.TestCase):
                              ("configured_equipment_count", 3), ("automatic_rule_count", 4)):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "changed during recording: " + field):
                 compare_reports(capture(), capture(second_sample={field: value}))
+
+    def test_memory_delta_requires_all_samples_from_each_run(self):
+        full = capture()
+        partial = capture(second_sample={"free_heap": None})
+        for before, after, counts in ((full, partial, (2, 1)), (partial, full, (1, 2))):
+            metric = compare_reports(before, after)["metrics"]["free_heap_min_bytes"]
+            self.assertEqual((metric["before_samples"], metric["after_samples"]), counts)
+            self.assertEqual((metric["before"], metric["after"]), (4000, 4000))
+            self.assertIsNone(metric["delta"])
+        self.assertEqual(compare_reports(full, full)["metrics"]["free_heap_min_bytes"]["delta"], 0)
+
+    def test_http_delta_requires_coverage_per_metric_and_route(self):
+        after = capture(second_sample={"bytes": None}, extra_reads=[
+            {"type": "history_request", "route": "weekly", "elapsed_s": 2, "status": 200, "bytes": 33}])
+        result = compare_reports(capture(), after)
+        self.assertIsNone(result["metrics"]["status_response_peak_bytes"]["delta"])
+        self.assertEqual(result["metrics"]["status_read_peak_ms"]["delta"], 0)
+        weekly = result["workloads"]["history/weekly"]
+        self.assertIsNone(weekly["read_peaks_ms"]["delta"])
+        self.assertEqual(weekly["response_peaks_bytes"]["delta"], 8)
 
     def test_optional_mqtt_state_requires_evidence_in_both_captures(self):
         offline = capture()

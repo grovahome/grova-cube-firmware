@@ -47,12 +47,17 @@ two completed paused captures with the same controller, equipment
 revision, sampling interval, sensor inventory and workload routes.
 The comparison includes each duration and firmware fingerprint and
 reports differences in the sampled memory and client-response peaks.
+Memory and HTTP metrics include the number of samples with a value on each side. A delta
+requires complete coverage of that metric in both captures.
 It rejects a capture if the controller ID, firmware fingerprint, slot,
 equipment revision or inventory counts change between its samples.
 Use `--mqtt-state connected` or `--mqtt-state disconnected` to pin the
 reported broker state in every sample of both runs. Older recorder versions
 wrote false when the firmware omitted the connection field. Their offline
 samples cannot distinguish missing telemetry from a disconnected broker.
+For runs with at least ten samples in one boot, `memory_change_bytes` compares
+the median of the first five samples with the median of the last five for each
+fully observed free-memory or largest-block metric. The signed change is in bytes.
 Use `--report FILE --interim` to check an open log with the usual limits.
 The interim check measures coverage through the last complete JSON line
 and reports sample health separately as `interim_status_checks_passed`.
