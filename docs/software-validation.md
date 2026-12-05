@@ -1332,6 +1332,19 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder event severity and warning filter
+
+Founder `.240` attaches the same event severity to status and to the
+paged or full event snapshot. The browser displays warnings in text
+and can filter the list while retaining the complete JSON export.
+
+The controller host tests exercise severity for fallback, missing input
+and configuration events and compare status with the standalone
+snapshot. The browser checks keyboard operation, focus across polling,
+the empty filtered state after a reboot and a full export while the
+warning filter is active. Physical correlation of sensor and operator
+events remains open.
+
 ## Founder OTA catalog creation
 
 The catalog builder checks each local application, derives its version

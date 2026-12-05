@@ -432,6 +432,13 @@ history. Paged responses add `returned_count` and keep the original
 return HTTP 400 with `EVENT_PAGE_QUERY`. Start a fresh request after
 a reboot because the event sequence is boot-local.
 
+From Founder `.240`, each event has `severity` set to `info` or
+`warning`. Input loss, active or required fallback, limit breaches
+and boot reasons that suppress automatic schedule resume are warnings.
+Recovery, ordinary boot and operation changes are informational. The
+dashboard can show warnings only and its JSON download contains the
+full retained event log.
+
 ### Shared dashboard layout
 
 From Founder `.227`, `GET /api/v1/dashboard/layout` returns the optional

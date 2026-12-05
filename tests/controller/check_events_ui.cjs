@@ -28,12 +28,30 @@ const {chromium}=require(args['--playwright']||'playwright');
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   await page.locator('#eventHistory summary').click();
-  d.event_log={volatile:true,capacity:64,count:3,total:70,overwritten:67,events:[{sequence:70,type:'ABOVE_MAXIMUM',limit:25,epoch_s:d.epoch_s,uptime_ms:9000,device:'FAN1',name:'Klima <script>bad</script>',priority:1,source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',value:26.5},{sequence:69,type:'FALLBACK_REQUIRED',epoch_s:null,uptime_ms:8000,device:'FAN1',name:'Klima',percent:35,value:null},{sequence:68,type:'BOOT',reset_reason:'TASK_WATCHDOG',epoch_s:null,uptime_ms:0,value:null}]};
-  await page.evaluate(()=>refresh());assert.equal(await page.locator('#eventList>div').count(),3);const text=await page.locator('#eventList').innerText();assert(text.includes('Grenze: 25 °C'));assert(text.includes('Task-Watchdog'));assert(text.includes('26,5 °C')&&text.includes('Uhrzeit unbekannt')&&text.includes('Ersatzverhalten erforderlich'));assert(text.includes('<script>bad</script>'));assert.equal(await page.locator('#eventList script').count(),0);assert((await page.locator('#eventMeta').innerText()).includes('67 ältere'));
+  d.event_log={volatile:true,capacity:64,count:4,total:70,overwritten:66,events:[
+   {sequence:70,type:'ABOVE_MAXIMUM',severity:'warning',limit:25,epoch_s:d.epoch_s,uptime_ms:9000,device:'FAN1',name:'Klima <script>bad</script>',priority:1,source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',value:26.5},
+   {sequence:69,type:'FALLBACK_REQUIRED',severity:'warning',epoch_s:null,uptime_ms:8000,device:'FAN1',name:'Klima',percent:35,value:null},
+   {sequence:68,type:'BOOT',severity:'warning',reset_reason:'TASK_WATCHDOG',epoch_s:null,uptime_ms:0,value:null},
+   {sequence:67,type:'CONFIGURATION_SAVED',severity:'info',epoch_s:null,uptime_ms:0,value:null}
+  ]};
+  await page.evaluate(()=>refresh());assert.equal(await page.locator('#eventList>div').count(),4);const text=await page.locator('#eventList').innerText();assert(text.includes('Grenze: 25 °C'));assert(text.includes('Task-Watchdog'));assert(text.includes('26,5 °C')&&text.includes('Uhrzeit unbekannt')&&text.includes('Ersatzverhalten erforderlich'));assert(text.includes('<script>bad</script>'));assert.equal(await page.locator('#eventList script').count(),0);assert((await page.locator('#eventMeta').innerText()).includes('66 ältere'));
+  const warningsOnly=page.getByRole('checkbox',{name:'Nur Warnungen'});
+  await warningsOnly.focus();
+  await page.keyboard.press('Space');
+  assert.equal(await page.locator('#eventList>div').count(),3);
+  assert.match(await page.locator('#eventList').innerText(),/Warnung · Maximum überschritten/);
+  assert.doesNotMatch(await page.locator('#eventList').innerText(),/Geräte und Regeln gespeichert/);
+  assert.match(await page.locator('#eventMeta').innerText(),/3 Warnungen · 4 Einträge/);
   await page.evaluate(()=>refresh());assert.equal(await page.locator('#eventHistory').getAttribute('open'),'');
-  const downloadPromise=page.waitForEvent('download');await page.locator('#downloadEvents').click();const download=await downloadPromise;const saved=JSON.parse(fs.readFileSync(await download.path(),'utf8'));assert.equal(saved.capacity,64);assert.equal(saved.volatile,true);assert.equal(saved.events[0].sequence,70);assert.equal(saved.events[2].reset_reason,'TASK_WATCHDOG');assert.equal(saved.cube_id,d.cube_id);assert.equal(saved.connection_live,true);
+  assert.equal(await warningsOnly.evaluate(input=>input===document.activeElement),true);
+  const downloadPromise=page.waitForEvent('download');await page.locator('#downloadEvents').click();const download=await downloadPromise;const saved=JSON.parse(fs.readFileSync(await download.path(),'utf8'));assert.equal(saved.capacity,64);assert.equal(saved.volatile,true);assert.equal(saved.events[0].sequence,70);assert.equal(saved.events[2].reset_reason,'TASK_WATCHDOG');assert.equal(saved.events[3].severity,'info');assert.equal(saved.cube_id,d.cube_id);assert.equal(saved.connection_live,true);
   // New RAM session replaces old entries, no local resurrection after a reboot.
-  d.event_log={volatile:true,capacity:64,count:1,total:1,overwritten:0,events:[{sequence:1,type:'BOOT',epoch_s:d.epoch_s+10,uptime_ms:0,value:null}]};await page.evaluate(()=>refresh());assert.equal(await page.locator('#eventList>div').count(),1);assert(!(await page.locator('#eventList').innerText()).includes('Klima'));
+  d.event_log={volatile:true,capacity:64,count:1,total:1,overwritten:0,events:[{sequence:1,type:'BOOT',severity:'info',reset_reason:'POWER_ON',epoch_s:d.epoch_s+10,uptime_ms:0,value:null}]};
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#eventList').innerText(),/Keine Warnungen/);
+  await warningsOnly.uncheck();
+  assert.equal(await page.locator('#eventList>div').count(),1);
+  assert(!(await page.locator('#eventList').innerText()).includes('Klima'));
   await page.evaluate(()=>showOffline());assert((await page.locator('#eventMeta').innerText()).includes('Letzter empfangener'));assert.equal(packets.length,0);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('Event UI passed: bounded history display, escaped device text, unknown time, JSON download, reboot replacement, offline and mobile; no control writes');

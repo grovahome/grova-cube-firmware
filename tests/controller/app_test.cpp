@@ -499,11 +499,11 @@ static void checkStatusCapacity() {
   assert(standalone["event_log"].as<JsonObjectConst>() == snapshot["event_log"].as<JsonObjectConst>());
   const auto mixed = standalone["event_log"]["events"];
   assert(mixed.size() == founderEvents::Capacity);
-  assert(mixed[0]["type"] == "FALLBACK_REQUIRED" && mixed[0]["percent"] == 10);
-  assert(mixed[1]["type"] == "INPUT_LOST" && mixed[1]["priority"] == 1);
+  assert(mixed[0]["type"] == "FALLBACK_REQUIRED" && mixed[0]["percent"] == 10 && mixed[0]["severity"] == "warning");
+  assert(mixed[1]["type"] == "INPUT_LOST" && mixed[1]["priority"] == 1 && mixed[1]["severity"] == "warning");
   assert(mixed[1]["device"] == "FAN1" && mixed[1]["name"] == FanName);
   assert(mixed[1]["value"].isNull() && mixed[1]["percent"].isUnbound());
-  assert(mixed[2]["type"] == "CONFIGURATION_SAVED" && mixed[2]["name"].isUnbound());
+  assert(mixed[2]["type"] == "CONFIGURATION_SAVED" && mixed[2]["name"].isUnbound() && mixed[2]["severity"] == "info");
   assert(mixed[2]["source"].isUnbound() && mixed[2]["input_state"].isUnbound());
 }
 

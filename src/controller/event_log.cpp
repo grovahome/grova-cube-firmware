@@ -64,7 +64,12 @@ static void fillEvent(JsonObject row, const Event& e) {
       "dev1", "dev2", "dev3", "dev4", "dev5", "FAN1", "FAN2"};
   row["sequence"] = e.sequence;
   row["type"] = types[unsigned(e.type)];
-  if (e.type == Type::Boot) row["reset_reason"] = resetReasonName();
+  const char* resetReason = e.type == Type::Boot ? resetReasonName() : nullptr;
+  const bool warning = (resetReason && !resetAllowsScheduleResume(resetReason)) ||
+      e.type == Type::InputLost || e.type == Type::Minimum || e.type == Type::Maximum ||
+      e.type == Type::FallbackRequired || e.type == Type::FallbackActive;
+  row["severity"] = warning ? "warning" : "info";
+  if (resetReason) row["reset_reason"] = resetReason;
   row["uptime_ms"] = e.uptimeMs;
   if (e.epoch) {
     row["epoch_s"] = e.epoch;

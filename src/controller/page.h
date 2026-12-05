@@ -206,7 +206,7 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <text x="744" y="822" class="case-wordmark" text-anchor="middle">GROVA</text><text x="744" y="850" text-anchor="middle">CORE · DC022B</text></svg>
 <div><div id="mapPorts" class="map-ports" role="group" aria-label="Anschlüsse und Belegung"></div><p id="mapInfo" class="sub map-note" role="status"></p></div></div></section>
 <section aria-label="Gerätezustände"><div class="heading"><h3>Gerätezustand</h3></div><p class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="grid"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
-<details id="eventHistory" class="card"><summary>Letzte Ereignisse</summary><p class="sub">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub"></p><button id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button><div id="eventList"></div></details>
+<details id="eventHistory" class="card"><summary>Letzte Ereignisse</summary><p class="sub">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button><label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> Nur Warnungen</label><div id="eventList"></div></details>
 </div></section>
 <section id="view-manage" aria-label="Geräte" hidden>
 <div id="manageActions" class="heading"><div><h2>Geräte</h2><p class="sub">Eingerichtete Geräte und ihre Steuerung.</p></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
@@ -3941,19 +3941,25 @@ const eventLabels={BOOT:'Core gestartet – RAM-Protokoll neu begonnen',CONFIGUR
 function eventText(e){let text=eventLabels[e.type]||e.type;if(e.reset_reason)text+=' · '+(resetLabels[e.reset_reason]||'Unbekannt');if(e.input_state)text+=' · '+(diagnosticLabels[e.input_state]||e.input_state);if(e.name)text+=' · '+e.name;if(e.priority)text+=' · Priorität '+e.priority;if(e.source)text+=' · '+(signalNames[e.signal]||e.signal)+' · '+displaySignalSource(e.source);if(e.value!==null&&e.value!==undefined)text+=' · '+measure(e.value,e.unit);if(e.limit!==undefined)text+=' · Grenze: '+measure(e.limit,e.unit);if(e.percent!==undefined)text+=' · '+(e.percent===0?'Aus':e.percent===100?'Ein':e.percent+' %');if(e.revision!==undefined)text+=' · Revision '+e.revision;return text;}
 function renderEvents(d){
  const log=d.event_log||{events:[],count:0,overwritten:0},list=el('eventList');
- el('eventMeta').textContent=log.count+' Einträge'+(log.overwritten?' · '+log.overwritten+' ältere Einträge ersetzt':'')+' · nur seit diesem Neustart';
- const signature=JSON.stringify(log);
+ const warningsOnly=el('eventWarningsOnly').checked;
+ const events=warningsOnly?log.events.filter(e=>e.severity==='warning'):log.events;
+ if(connected){
+  const meta=(warningsOnly?events.length+' Warnungen · ':'')+
+   log.count+' Einträge'+(log.overwritten?' · '+log.overwritten+' ältere Einträge ersetzt':'')+' · nur seit diesem Neustart';
+  if(el('eventMeta').textContent!==meta)el('eventMeta').textContent=meta;
+ }
+ const signature=JSON.stringify([log,warningsOnly,d.schedule_timezone]);
  if(list.dataset.signature===signature)return false;
  list.dataset.signature=signature;
  list.replaceChildren();
- if(!log.events.length)list.textContent='Noch keine Ereignisse.';
- for(const e of log.events){
+ if(!events.length)list.textContent=warningsOnly?'Keine Warnungen im Protokoll.':'Noch keine Ereignisse.';
+ for(const e of events){
   const box=document.createElement('div'),date=document.createElement('p'),text=document.createElement('p');
   date.className='sub';
   date.textContent='#'+e.sequence+' · '+(e.epoch_s?new Date(e.epoch_s*1000).toLocaleString('de-DE',{
    timeZone:d.schedule_timezone||'Europe/Berlin'
   }):'Uhrzeit unbekannt · '+measure(e.uptime_ms/1000,'s')+' seit Start');
-  text.textContent=eventText(e);
+  text.textContent=(e.severity==='warning'?'Warnung · ':'')+eventText(e);
   box.append(date,text);list.append(box);
  }
  return true;
