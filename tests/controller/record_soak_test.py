@@ -1163,6 +1163,21 @@ class RecordSoakTest(unittest.TestCase):
             with self.subTest(rows=rows), self.assertRaisesRegex(ValueError, "one recording per log"):
                 record_soak.summarize_rows(start, rows)
 
+    def test_terminal_duration_covers_the_last_workload_observation(self):
+        start = {"type": "start", "firmware": "test-build", "duration_s": 10, "interval_s": 5,
+                 "history_routes": ["live"]}
+        rows = [{"type": "sample", "elapsed_s": 9, "healthy": True},
+                {"type": "history_request", "route": "live", "status": 200, "bytes": 42, "elapsed_s": 11},
+                {"type": "finished", "elapsed_s": 10}]
+        report = record_soak.summarize_rows(start, rows)
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["completion_failure"], "terminal_before_observation")
+        rows[-1]["elapsed_s"] = 11
+        self.assertTrue(record_soak.summarize_rows(start, rows)["complete"])
+        for duration, interval in ((True, 1), (10, False), (0, 1), (5, 6), ("10", 1)):
+            with self.subTest(duration=duration, interval=interval), self.assertRaisesRegex(ValueError, "start record"):
+                record_soak.summarize_rows({**start, "duration_s": duration, "interval_s": interval}, rows)
+
     def test_first_status_requires_typed_health_before_workload(self):
         for health in ({"healthy": "true"}, {"warning": None}, {"warning": False}):
             with self.subTest(health=health), tempfile.TemporaryDirectory() as directory:

@@ -405,8 +405,12 @@ def summarize(path, required_sensor_sources=(), expected_identity=None, *, inter
 
 
 def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=None, *, interim=False):
+    duration, interval = start.get("duration_s"), start.get("interval_s")
+    if type(duration) is not int or type(interval) is not int or not 1 <= interval <= duration:
+        raise ValueError("Invalid recording duration or sampling interval in start record")
     counts = Counter()
     last = start
+    latest_observation_s = 0
     first_sample = last_sample = None
     changed_fixture_fields = set()
     first_uptime = last_uptime = uptime_boot = None
@@ -476,6 +480,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             raise ValueError("Expected one recording per log")
         last = row
         counts[kind] += 1
+        elapsed = row.get("elapsed_s")
+        if kind not in ("finished", "aborted") and type(elapsed) in (int, float):
+            latest_observation_s = max(latest_observation_s, elapsed)
         read_ms = row.get("read_ms")
         has_read_time = type(read_ms) is int and read_ms >= 0
         if kind in workload_routes:
@@ -692,6 +699,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             completion_failure = "invalid_terminal_duration"
         elif elapsed < start["duration_s"]:
             completion_failure = "short_recording"
+        elif elapsed < latest_observation_s:
+            completion_failure = "terminal_before_observation"
         else:
             expected_totals = {
                 "samples": counts["sample"],
