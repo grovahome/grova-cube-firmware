@@ -1453,9 +1453,10 @@ with the `.local` suffix. The host suite covers readiness and MQTT
 privacy, and the browser checks visibility, invalid labels and the
 diagnostic download.
 
-The existing Board 1 name resolved to its recorded address in the
-5 December Windows check. The Board 2 name returned no address on the
-same host. [Bench record](board-bringup.md#paused-board-1-read-only-reference-on-5-december-2026)
+On 5 December Windows resolved both recorded names after Board 2 power
+was restored. A read-only request through each name returned its own
+controller ID and active OTA readiness. This exercised discovery on
+the installed `.190` and `.156` builds. [Bench record](board-bringup.md#paused-board-1-read-only-reference-on-5-december-2026)
 
 ## Founder boot session checks for event pages
 

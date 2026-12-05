@@ -168,6 +168,12 @@ same boot in `ota_0`. The I²C mux remained available with nine completed
 root scans and zero new scan failures. This documents recovery and short
 read-only operation after power was restored.
 
+At 19:44 CET Windows resolved `GROVA-7C4FADB7F060.local` to
+`192.168.1.115` and `GROVA-7C4FADB7F400.local` to `192.168.1.118`.
+Read-only status requests through both names returned their respective
+controller IDs and active OTA readiness. Board 2 was still in the new
+boot session. The LAN neighbor entry matched its hardware address.
+
 ### Bench availability on 4 December 2026
 
 The 5 December read-only recheck showed Board 1 still on `.190`,
