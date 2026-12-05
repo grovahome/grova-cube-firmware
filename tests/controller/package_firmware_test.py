@@ -257,6 +257,22 @@ class PackageFirmwareTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Invalid bootloader.bin embedded SHA-256", result.stderr)
 
+    def test_rejects_corrupt_bootloader_with_a_matching_embedded_digest(self):
+        template = bootloader_image(b"\x02\x4f")
+        payload = template[:-32]
+        for offset, value, expected in (
+            (1, 0, "Invalid bootloader segment count"),
+            (28, 0xff, "bootloader segment extends beyond the image data"),
+            (len(payload) - 1, payload[-1] ^ 1, "Invalid bootloader image checksum"),
+        ):
+            with self.subTest(expected=expected):
+                damaged = payload[:offset] + bytes([value]) + payload[offset + 1:]
+                corrupted = damaged + hashlib.sha256(damaged).digest()
+                self.replace_bootloaders(corrupted, corrupted)
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+
     def test_rejects_different_merged_boot_app0_with_matching_hash(self):
         path = self.package / FACTORY_IMAGE
         offset = int(PARTS["boot_app0.bin"], 16)
@@ -363,6 +379,14 @@ class PackageFirmwareTest(unittest.TestCase):
         self.replace_partition_table(partition_table())
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_partition_in_reserved_flash_area(self):
+        for offset in (0x1000, 0x8000):
+            with self.subTest(offset=offset):
+                self.replace_partition_table(partition_table(before=(data_partition(offset, 0x1000),)))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("overlaps the bootloader or partition table area", result.stderr)
 
     def test_rejects_invalid_secondary_ota_slot(self):
         for slots, error in (

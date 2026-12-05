@@ -4,7 +4,7 @@ import argparse, hashlib, json, shutil, struct, subprocess, sys
 from datetime import datetime, timezone
 from tempfile import TemporaryDirectory
 
-from firmware_image import verify_image_header, verify_ota_image_data
+from firmware_image import verify_image_header, verify_image_segments, verify_ota_image_data
 
 ROOT=Path(__file__).resolve().parents[1]
 ENV='grova_founder_s3'
@@ -19,6 +19,7 @@ FACTORY_NAME = "grova-core-s3-first-flash.bin"
 FOUNDER_BOOTLOADER_FLASH_PARAMS = b"\x02\x4f"  # DIO, 16 MiB, 80 MHz
 FOUNDER_FLASH_BYTES = 16 * 1024 * 1024
 OTA_DATA_BYTES = 0x2000
+PARTITION_TABLE_SECTOR_END = COMPONENT_OFFSETS["partitions.bin"] + 0x1000
 PARTITION_ENTRY = struct.Struct("<HBBII20x")
 PARTITION_CHECKSUM_MARKER = b"\xeb\xeb" + b"\xff" * 14
 
@@ -72,6 +73,8 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
         if size == 0 or end > FOUNDER_FLASH_BYTES:
             raise ValueError(
                 f"Invalid partition range at {offset:#x} with size {size:#x} for 16 MiB flash")
+        if offset < PARTITION_TABLE_SECTOR_END:
+            raise ValueError(f"Partition at {offset:#x} overlaps the bootloader or partition table area")
         if (kind, subtype) == (0x00, 0x10):
             if ota0 is not None:
                 raise ValueError("Duplicate ota_0 partition")
@@ -122,6 +125,7 @@ def verify_merged_bootloader(standalone, merged):
         image = standalone
     else:
         raise ValueError("Invalid bootloader.bin digest flag")
+    verify_image_segments(image, len(image), "bootloader")
 
     # esptool merge_bin sets the ROM flash parameters and refreshes the digest.
     expected = image[:2] + FOUNDER_BOOTLOADER_FLASH_PARAMS + image[4:]

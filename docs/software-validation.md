@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder bootloader segment and checksum verification
+
+The first-flash verifier applies the ESP image segment and checksum
+checks to the standalone bootloader. It rejects an invalid segment
+count, an overlong segment and a wrong payload checksum even when the
+manifest, the embedded digest and the merged bootloader agree. The
+actual Founder .221 bootloader passed.
+
+The verifier also rejects partitions that start in the reserved
+bootloader or partition-table sectors. The pinned Founder layout begins
+its first data partition at 0x9000.
+
 ## Founder first-flash partition checksum and padding
 
 The packager requires the partition table checksum and erased padding

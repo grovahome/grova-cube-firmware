@@ -33,42 +33,48 @@ def verify_ota_image(path):
     return verify_ota_image_data(data, path.name)
 
 
-def verify_ota_image_data(data, filename):
-    if len(data) > FOUNDER_OTA_SLOT_BYTES:
-        raise ValueError("Application exceeds the Founder S3 OTA slot capacity")
-    verify_image_header(data, filename)
-    segment_count = data[1]
-    if not 1 <= segment_count <= 16 or data[23] != 1:
-        raise ValueError("Invalid OTA segment count or missing image digest")
-
-    # The pinned Arduino/ESP-IDF layout stores the app descriptor in the first segment.
+def verify_image_segments(data, footer_limit, label):
+    if not 1 <= data[1] <= 16:
+        raise ValueError(f"Invalid {label} segment count")
     cursor = IMAGE_HEADER_SIZE
-    footer_limit = len(data) - SHA256_SIZE
     checksum = 0xef
-    for index in range(segment_count):
+    for index in range(data[1]):
         start = cursor + SEGMENT_HEADER.size
         if start >= footer_limit:
-            raise ValueError("Truncated OTA segment header")
+            raise ValueError(f"Truncated {label} segment header")
         _, size = SEGMENT_HEADER.unpack_from(data, cursor)
         cursor = start + size
         if cursor >= footer_limit:
-            raise ValueError("OTA segment extends beyond the image data")
+            raise ValueError(f"{label} segment extends beyond the image data")
         segment = memoryview(data)[start:cursor]
         if index == 0:
-            if size < APP_DESCRIPTOR_SIZE or segment[:4] != APP_DESCRIPTOR_MAGIC:
-                raise ValueError("Invalid OTA application descriptor")
-            elf_end = APP_DESCRIPTOR_ELF_OFFSET + SHA256_SIZE
-            elf_digest = bytes(segment[APP_DESCRIPTOR_ELF_OFFSET:elf_end])
-            if not any(elf_digest):
-                raise ValueError("OTA application ELF fingerprint unavailable")
+            first_segment = segment
         for byte in segment:
             checksum ^= byte
 
     checksum_offset = cursor | 15
     if checksum_offset + 1 != footer_limit:
-        raise ValueError("Unexpected OTA image footer length")
+        raise ValueError(f"Unexpected {label} image footer length")
     if data[checksum_offset] != checksum:
-        raise ValueError("Invalid OTA image checksum")
+        raise ValueError(f"Invalid {label} image checksum")
+    return first_segment
+
+
+def verify_ota_image_data(data, filename):
+    if len(data) > FOUNDER_OTA_SLOT_BYTES:
+        raise ValueError("Application exceeds the Founder S3 OTA slot capacity")
+    verify_image_header(data, filename)
+    if data[23] != 1:
+        raise ValueError("Invalid OTA segment count or missing image digest")
+    footer_limit = len(data) - SHA256_SIZE
+    first = verify_image_segments(data, footer_limit, "OTA")
+    # The pinned Arduino/ESP-IDF layout stores the app descriptor in the first segment.
+    if len(first) < APP_DESCRIPTOR_SIZE or first[:4] != APP_DESCRIPTOR_MAGIC:
+        raise ValueError("Invalid OTA application descriptor")
+    elf_end = APP_DESCRIPTOR_ELF_OFFSET + SHA256_SIZE
+    elf_digest = bytes(first[APP_DESCRIPTOR_ELF_OFFSET:elf_end])
+    if not any(elf_digest):
+        raise ValueError("OTA application ELF fingerprint unavailable")
     if hashlib.sha256(data[:footer_limit]).digest() != data[footer_limit:]:
         raise ValueError("Invalid OTA image SHA-256")
 
