@@ -297,12 +297,12 @@ void begin() {
   server.on("/api/v1/profiles/bindings/preview", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::ProfileBindings, founderProfile::previewBindings,
                     founderProfile::MaxProfileBytes, R"({"message":"Profile exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
-                    R"({"message":"Profile binding preview unavailable"})");
+                    founderProfile::BindingsUnavailable);
   });
   server.on("/api/v1/profiles/import/preview", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::ProfileImport, founderProfile::previewImport,
                     founderProfile::MaxImportBytes, R"({"message":"Profile request exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
-                    R"({"message":"Profile preview unavailable"})");
+                    founderProfile::ImportUnavailable);
   });
   server.on("/api/v1/status", HTTP_GET, status);
   server.on("/api/status", HTTP_GET, status);

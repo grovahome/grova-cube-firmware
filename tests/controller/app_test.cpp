@@ -1091,7 +1091,7 @@ static void checkPreviewHttpTiming(WebServer& server) {
   testWeb::afterSend = [] { simulatedTimerOffsetUs += 700; };
   server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
   assert(server.code == 503 && server.usedSendP);
-  assert(server.body == R"({"message":"Profile binding preview unavailable"})");
+  assert(server.body == R"({"message":"Profile binding preview unavailable","error":"PROFILE_PREVIEW_UNAVAILABLE"})");
   const auto fallbackBytes = server.body.length();
   testString::appendLimit = testString::NoLimit;
   testWeb::afterHeader = testWeb::afterSend = nullptr;
@@ -4284,13 +4284,16 @@ int main(int argc, char** argv) {
       serializeJson(import, request);
       return founderProfile::previewImport(request, preview);
     };
-    const auto checkProfilePreviews = [&](int expected) {
+    const auto checkProfilePreviews = [&](int expected, const char* identifier = "PROFILE_VALIDATION") {
       String package;
       serializeJson(portable, package);
       assert(founderProfile::previewBindings(package, bindings) == expected);
       assert(previewProfile() == expected);
       if (expected == 400) {
+        JsonDocument bindingError;
+        assert(!deserializeJson(bindingError, bindings.c_str()) && bindingError["error"] == identifier);
         assert(!deserializeJson(simulated, preview.c_str()));
+        assert(simulated["error"] == identifier);
         assert(simulated["configuration"].isUnbound());
       }
     };
@@ -4370,9 +4373,9 @@ int main(int argc, char** argv) {
         assert(server.code == 200 && server.body == expected.c_str());
       };
       check("/api/v1/profiles/bindings/preview", encodedProfile,
-            R"({"message":"Profile binding preview unavailable"})");
+            R"({"message":"Profile binding preview unavailable","error":"PROFILE_PREVIEW_UNAVAILABLE"})");
       check("/api/v1/profiles/import/preview", request,
-            R"({"message":"Profile preview unavailable"})");
+            R"({"message":"Profile preview unavailable","error":"PROFILE_PREVIEW_UNAVAILABLE"})");
       assert(testNvs::data == stored && founderEquipment::localRevision() == importRevision);
       std::cout << "Profile preview writes: 503 for incomplete success and unavailable error bodies\n";
     }
@@ -4522,6 +4525,7 @@ int main(int argc, char** argv) {
     assert(founderProfile::previewBindings(sizedProfile.c_str(), bindings) == 200);
     sizedProfile.push_back(' ');
     assert(founderProfile::previewBindings(sizedProfile.c_str(), bindings) == 413);
+    assert(!deserializeJson(simulated, bindings.c_str()) && simulated["error"] == "REQUEST_BODY_TOO_LARGE");
     testString::rejectConcat = [](const char* data, size_t size) {
       constexpr char backup[] = "{\"format\":\"grova-core-equipment\"";
       return size >= sizeof(backup) - 1 && !memcmp(data, backup, sizeof(backup) - 1);
@@ -4596,7 +4600,7 @@ int main(int argc, char** argv) {
     portable["minimum_firmware_version"] = std::string(65, 'a');
     checkProfilePreviews(400);
     portable["minimum_firmware_version"] = std::string(64, 'a');
-    checkProfilePreviews(400);
+    checkProfilePreviews(400, "PROFILE_FIRMWARE");
     assert(std::string(bindings.c_str()).find("Profile firmware requirement could not be verified") != std::string::npos);
     portable["minimum_firmware_version"] = GROVA_FIRMWARE_VERSION;
     checkProfilePreviews(200);
@@ -4722,6 +4726,7 @@ int main(int argc, char** argv) {
     request = "";
     serializeJson(import, request);
     assert(founderProfile::previewImport(request, preview) == 409);
+    assert(!deserializeJson(simulated, preview.c_str()) && simulated["error"] == "EQUIPMENT_REVISION");
     import["expected_revision"] = importRevision;
     assert(previewProfile() == 200);
     assert(!deserializeJson(simulated, preview.c_str()));

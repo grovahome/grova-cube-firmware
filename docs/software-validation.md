@@ -8,6 +8,12 @@ foreign origins, the direct control header, JSON framing and size
 limits, media type and automation slot validation. The checks preserve
 existing HTTP statuses, messages and the control acknowledgment fields.
 
+Founder `.221` adds stable errors to both application profile previews.
+The host tests cover invalid input, incompatible firmware, stale
+equipment revision, size limits and recovery from response memory
+pressure. The fixed HTTP 503 replies carry the same error code when
+the dynamic reply cannot be built.
+
 ## Founder MQTT session coverage in workload reports
 
 The offline report can require an active MQTT session in every
@@ -33,6 +39,10 @@ region and the next Tab goes to a control in that region. The browser
 fixture checks that the active view stays selected while skipping the
 navigation. Text areas use the same visible focus style as other
 form controls.
+
+The dashboard browser test checks a minimum text contrast ratio of
+4.5:1 for active and inactive navigation, the pause heading and its
+explanation, and a shared warning in both light and dark themes.
 
 ## Founder HTTP status send diagnostics
 

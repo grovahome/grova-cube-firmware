@@ -23,9 +23,19 @@ constexpr const char* Quantities[] = {
 using founderJson::strictDetail::asciiDigit;
 using founderJson::strictDetail::utf8ScalarEnd;
 
-int failure(String& output, int code, const char* text) {
+const char* previewErrorCode(int status) {
+  switch (status) {
+    case 409: return "EQUIPMENT_REVISION";
+    case 413: return "REQUEST_BODY_TOO_LARGE";
+    case 503: return "PROFILE_PREVIEW_UNAVAILABLE";
+    default: return "PROFILE_VALIDATION";
+  }
+}
+
+int failure(String& output, int code, const char* text, const char* identifier = nullptr) {
   JsonDocument error;
   error["message"] = text;
+  error["error"] = identifier ? identifier : previewErrorCode(code);
   if (founderJson::writeBoundedObject(output, error, MaxProfileBytes)) return code;
   output = static_cast<const char*>(nullptr);
   return 503;
@@ -208,7 +218,7 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
     return failure(output, 400, "Invalid portable profile metadata");
   }
   if (!minimumFirmware.isUnbound() && minimumFirmware != GROVA_FIRMWARE_VERSION) {
-    return failure(output, 400, "Profile firmware requirement could not be verified");
+    return failure(output, 400, "Profile firmware requirement could not be verified", "PROFILE_FIRMWARE");
   }
   const auto safetyNotes = profile["safety_notes"].as<JsonArrayConst>();
   if (!safetyNotes.size() || safetyNotes.size() > 8) {

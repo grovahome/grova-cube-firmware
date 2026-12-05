@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Return stable profile preview errors for validation, incompatible firmware, stale equipment revision and unavailable previews.
+
 - Return stable error codes for rejected Founder HTTP request headers, body framing, sizes and saved automation slots.
 
 - Let offline soak reports require an active MQTT session in every recorded status sample.

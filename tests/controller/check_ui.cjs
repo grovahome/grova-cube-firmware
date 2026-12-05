@@ -74,6 +74,36 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>refresh());
   await page.waitForFunction(()=>state?.warning==='SETTINGS');
   const operation=page.locator('#operationState'),warnings=page.locator('#warningPanel');
+  const contrastTargets=['#nav-overview','#nav-settings','#lockState','#lockHelp','#warningList p'];
+  for(const colorScheme of ['light','dark']){
+   await page.emulateMedia({colorScheme});
+   const ratios=await page.evaluate(selectors=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=1;
+    const context=canvas.getContext('2d',{willReadFrequently:true});
+    const luminance=()=>{
+     const rgb=[...context.getImageData(0,0,1,1).data].slice(0,3).map(channel=>{
+      const value=channel/255;
+      return value<=.04045?value/12.92:((value+.055)/1.055)**2.4;
+     });
+     return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
+    };
+    return selectors.map(selector=>{
+     const target=document.querySelector(selector),layers=[];
+     for(let node=target;node;node=node.parentElement)layers.unshift(getComputedStyle(node).backgroundColor);
+     context.clearRect(0,0,1,1);
+     for(const color of layers){context.fillStyle=color;context.fillRect(0,0,1,1);}
+     const background=luminance();
+     context.fillStyle=getComputedStyle(target).color;
+     context.fillRect(0,0,1,1);
+     const foreground=luminance();
+     return (Math.max(background,foreground)+.05)/(Math.min(background,foreground)+.05);
+    });
+   },contrastTargets);
+   ratios.forEach((ratio,index)=>assert(ratio>=4.5,
+    `${colorScheme}: ${contrastTargets[index]} text contrast is ${ratio.toFixed(2)}`));
+  }
+  await page.emulateMedia({colorScheme:'no-preference'});
   const views=['overview','manage','sensors','settings'];
   for(const width of [320,390,1180]){
    await page.setViewportSize({width,height:844});

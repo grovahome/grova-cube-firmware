@@ -169,6 +169,13 @@ string alongside the existing `message` and any `ok` field.
 The climate score retains its route-specific `CLIMATE_SCORE_SIZE` code
 with HTTP 413.
 
+From Founder `.221`, the profile role and import previews also return
+`PROFILE_VALIDATION` for invalid profiles or bindings,
+`PROFILE_FIRMWARE` for an incompatible firmware requirement,
+`EQUIPMENT_REVISION` for a stale equipment revision, and
+`PROFILE_PREVIEW_UNAVAILABLE` when a preview cannot be prepared.
+Oversized profiles and import requests use `REQUEST_BODY_TOO_LARGE`.
+
 ### Read-only examples
 
 Replace `http://BOARD` with the controller's HTTP origin.
