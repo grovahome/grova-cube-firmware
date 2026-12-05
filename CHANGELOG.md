@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Compare sensor readings offline around a single observed output change in Founder live history.
+
 - Check both reported analog output setpoints during paused bench capture and offline qualification.
 
 - Qualify the controller uptime advance across all samples of one boot in offline bench reports.

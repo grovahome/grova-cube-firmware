@@ -5,7 +5,7 @@
 ### Status summary on 5 December 2026
 
 **34 of 116 items (29.3%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **93 of 116 items (80.2%)** have at least a partial
+Each row counts once. **94 of 116 items (81.0%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
 
@@ -13,8 +13,8 @@ or bench acceptance still open.
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
 | Software tested | 32 | 27.6% |
-| Partially implemented | 59 | 50.9% |
-| Not started | 23 | 19.8% |
+| Partially implemented | 60 | 51.7% |
+| Not started | 22 | 19.0% |
 
 **14 of 116 items (12.1%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and twelve software-tested items with
@@ -25,6 +25,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 25 are partially implemented. The immediate bench gates are listed below.
 
 ### Current checkpoint and recent changes
+
+- **INS-005 (P2)** An offline live-history comparison reports sensor medians before and after an observed output change, with checks for overlapping changes and incomplete evidence. [Validation](software-validation.md#offline-comparison-around-an-observed-actuator-change)
 
 - **PERF-003 / TEST-004 (P0)** Board 1 on .190 completed 300.11 seconds of read-only workload with 61 paused samples, 60 successful workload reads and 300 seconds of uptime growth in one boot. Two additional samples passed the reported analog setpoint check. [Bench record](board-bringup.md#paused-board-1-read-only-reference-on-5-december-2026)
 
@@ -614,7 +616,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | INS-002 | P2 | Software tested · H | Seven-day history compares the last two completed local days. The 30-day history reports the last completed local week and month from eligible hourly buckets. The month distinguishes retained hours, usable hours and full-period sample coverage. Reports aggregate recorded values. | HIST-002, HIST-003, INS-001 | summarize calendar periods with valid-data coverage and clock consistency | Daily/week/month summaries distinguish measurements and estimates | [Daily comparison](software-validation.md#completed-calendar-day-comparison), [week](software-validation.md#completed-calendar-week-report) and [month](software-validation.md#completed-calendar-month-report) checks passed | Long run spanning day boundary |
 | INS-003 | P2 | Software tested | The [climate score](history-backup.md#climate-score) normalizes configurable weights over up to three exact climate series. It explains coverage and contributions and withholds the total when evidence is insufficient. | INS-002, PROF-001 | configurable normalized weighted indicators | Explain each contribution; suppress score when coverage is inadequate | Host weights, missing signals, boundary and normalization; browser configuration and display | — |
 | INS-004 | P2 | Software tested · H | The history summary checks isolated sensor spikes with a configurable minimum deviation and five contiguous captures. It reports the latest suspect value and its interpolated baseline. Findings are read-only window observations. | INS-001, HIST-006 | compare a candidate with its neighboring baseline and nearby variation | Isolated deviations traceable to valid captures, with drift and steps distinguished in the fixture | [Host and browser evidence](software-validation.md#isolated-history-spike-check) covers spikes, drift, steps, gaps and stale data | Real fault and normal variation comparisons |
-| INS-005 | P2 | Not started · N · A, S | No actuator-effect analysis. | VS-006, HIST-003, HIST-006 | compare pre/post windows and label concurrent actuations and uncertainty | No causal claim when multiple actuators or insufficient samples | controlled time series, overlap, confounding events | Controlled environmental bench runs |
+| INS-005 | P2 | Partially implemented · A, H | An offline tool compares medians around one observed output change in a live-history snapshot and detects other output changes, gaps and incomplete evidence. [Validation](software-validation.md#offline-comparison-around-an-observed-actuator-change) Dashboard integration and physical correlation remain open. | VS-006, HIST-003, HIST-006 | compare pre/post windows and label concurrent actuations and uncertainty | Report a sampled difference with adequate evidence and indicate overlapping changes | Controlled time series, overlap and gaps tested offline | Controlled environmental bench runs |
 | INS-006 | P2 | Partially implemented · H | The history summary detects sustained changes around a user-selected illuminance threshold and returns timing, direction and neighboring measurements. Opening and watering patterns remain open. [Validation](software-validation.md#founder-sustained-illuminance-changes) | INS-004, VS-005, HIST-006 | annotated pattern matching with confidence and evidence | Separate observed and inferred events | known scenarios, false positives, missing input | Physical opening/light/watering examples |
 | INS-007 | P2 | Software tested · H | The five-minute air temperature view shows a five-minute linear estimate only when recent captures support a stable, bounded extrapolation. Gaps, stale data, excessive residuals or fast drift suppress it. | INS-001, INS-004 | reuse the recent history fit and bound residual and extrapolation | Forecast suppressed without stable evidence and labelled as estimate | [Host and browser checks](software-validation.md#short-horizon-air-temperature-estimate) cover steady and changing series, spikes, steps, gaps and stale data | Compare predictions against measured trajectory |
 | INS-008 | P2 | Not started · N · A, S | Setpoints/journal are available; no measured or estimated consumption outputs. | VS-006, HIST-003 | optional device ratings, curves and rates; integrate duration with explicit units | Measured and estimated energy/water separate; no PWM-to-power shortcut | unit conversions, missing curves, pulse integration | Compare to power/flow measurements |

@@ -1332,6 +1332,21 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Offline comparison around an observed actuator change
+
+The offline tool accepts a bounded Founder live history snapshot. It
+selects the latest qualifying change of one output, then compares sensor
+medians in equal windows before and after the first changed sample.
+The output includes the two uptime readings that bound the observed
+transition. It withholds the difference when the windows have gaps,
+insufficient evidence or overlapping output changes.
+
+The fixture suite covers uptime wrap, insufficient and malformed data,
+additional changes on the selected output and changes on another
+output. A live paused Board 1 snapshot returned
+`no_observed_transition` for the selected switch. Environmental
+acceptance with controlled actuations remains open.
+
 ## Founder OTA failure receipts
 
 Founder `.244` counts ArduinoOTA error callbacks per boot. The read-only

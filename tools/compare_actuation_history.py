@@ -1,0 +1,151 @@
+"""Compare sensor readings around one observed output change in Founder live history."""
+
+import argparse
+import json
+import math
+from pathlib import Path
+from statistics import median
+
+from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX
+
+
+MAX_HISTORY_BYTES = 384 * 1024
+SAMPLE_INTERVAL_MS = 30_000
+MAX_SAMPLES = 120
+MAX_SERIES = 64
+MIN_COVERAGE = 0.75
+MAX_SAMPLE_VALUE = 3.4028235e38
+
+
+def read_history(path):
+    with path.open("rb") as source:
+        raw = source.read(MAX_HISTORY_BYTES + 1)
+    if len(raw) > MAX_HISTORY_BYTES:
+        raise ValueError("Live history exceeds the 384 KiB limit")
+    return json.loads(raw)
+
+
+def parse_history(history):
+    if not isinstance(history, dict) or history.get("volatile") is not True or history.get("interval_s") != 30:
+        raise ValueError("Expected a Founder live history snapshot")
+    samples, series = history.get("samples"), history.get("series")
+    if not isinstance(samples, list) or not 0 <= len(samples) <= MAX_SAMPLES:
+        raise ValueError("Invalid live history samples")
+    if not isinstance(series, list) or not 0 <= len(series) <= MAX_SERIES:
+        raise ValueError("Invalid live history series")
+    ticks = [row.get("uptime_ms") if isinstance(row, dict) else None for row in samples]
+    if any(type(tick) is not int or not 0 <= tick <= UINT32_MAX for tick in ticks):
+        raise ValueError("Invalid live history uptime")
+    timeline = [0] if ticks else []
+    for previous, current in zip(ticks, ticks[1:]):
+        elapsed = (current - previous) & UINT32_MAX
+        if not 0 < elapsed < 2**31:
+            raise ValueError("Live history samples are out of order")
+        timeline.append(timeline[-1] + elapsed)
+
+    indexed = {}
+    for row in series:
+        if (not isinstance(row, dict) or
+                not all(isinstance(row.get(field), str) and row[field] for field in ("source", "signal", "unit", "kind"))):
+            raise ValueError("Invalid live history series identity")
+        key = (row["source"], row["signal"])
+        values = row.get("values")
+        if (key in indexed or not isinstance(values, list) or len(values) != len(ticks) or
+                any(value is not None and (type(value) not in (int, float) or
+                    not -MAX_SAMPLE_VALUE <= value <= MAX_SAMPLE_VALUE)
+                    for value in values)):
+            raise ValueError("Duplicate or malformed live history series")
+        indexed[key] = row
+    return ticks, timeline, indexed
+
+
+def compare_history(history, output, source, quantity, window_minutes=5, minimum_change=10):
+    if (output not in FOUNDER_OUTPUT_IDS or type(window_minutes) is not int or not 2 <= window_minutes <= 15 or
+            type(minimum_change) is not int or not 0 < minimum_change <= 100):
+        raise ValueError("Choose a Founder output, a 2–15-minute window and a positive change of at most 100 points")
+    ticks, timeline, series = parse_history(history)
+    duty = {
+        port: row["values"] for port in sorted(FOUNDER_OUTPUT_IDS)
+        if (row := series.get((port, "actuation.percent"))) is not None and row["kind"] == "output"
+    }
+    measurement = series.get((source, quantity))
+    if measurement is None or measurement["kind"] != "sensor" or output not in duty:
+        raise ValueError("The selected sensor and output series must both be retained in the snapshot")
+    if any(value is not None and not 0 <= value <= 100 for values in duty.values() for value in values):
+        raise ValueError("Invalid output percentage in the live history")
+
+    report = {
+        "output": output, "sensor_source": source, "quantity": quantity, "unit": measurement["unit"],
+        "window_minutes": window_minutes, "minimum_change_pp": minimum_change,
+    }
+    selected = duty[output]
+    transitions = [
+        index for index in range(1, len(selected))
+        if selected[index - 1] is not None and selected[index] is not None and
+        abs(selected[index] - selected[index - 1]) >= minimum_change and
+        timeline[index] - timeline[index - 1] <= 2 * SAMPLE_INTERVAL_MS
+    ]
+    if not transitions:
+        return {**report, "status": "no_observed_transition"}
+    index = transitions[-1]
+    center = timeline[index]
+    span = window_minutes * 60_000
+    low, high = center - span, center + span
+    report["transition"] = {
+        "previous_uptime_ms": ticks[index - 1], "changed_uptime_ms": ticks[index],
+        "previous_percent": selected[index - 1], "changed_percent": selected[index],
+    }
+    if timeline[0] > low or timeline[-1] < high:
+        return {**report, "status": "window_not_retained"}
+
+    before = [i for i, stamp in enumerate(timeline) if low <= stamp < center]
+    after = [i for i, stamp in enumerate(timeline) if center <= stamp < high]
+    window = [i for i, stamp in enumerate(timeline) if low <= stamp <= high]
+    stamps = [low, *(timeline[i] for i in window), high]
+    if not before or not after or any(right - left > 2 * SAMPLE_INTERVAL_MS for left, right in zip(stamps, stamps[1:])):
+        return {**report, "status": "capture_gap"}
+
+    incomplete = {port for port, values in duty.items() if any(values[i] is None for i in window)}
+    missing = sorted((FOUNDER_OUTPUT_IDS - duty.keys()) | incomplete)
+    if missing:
+        return {**report, "status": "output_coverage", "outputs_without_complete_evidence": missing}
+    if (any(selected[i] != selected[index - 1] for i in before) or
+            any(selected[i] != selected[index] for i in window if i >= index)):
+        return {**report, "status": "additional_selected_output_changes"}
+    concurrent = [port for port, values in duty.items() if port != output and
+                  any(values[i] != values[window[0]] for i in window)]
+    if concurrent:
+        return {**report, "status": "concurrent_output_changes", "concurrent_outputs": concurrent}
+
+    measured = measurement["values"]
+    previous_values = [measured[i] for i in before if measured[i] is not None]
+    following_values = [measured[i] for i in after if measured[i] is not None]
+    required = math.ceil(span / SAMPLE_INTERVAL_MS * MIN_COVERAGE)
+    report.update(before_samples=len(previous_values), after_samples=len(following_values), required_samples_per_window=required)
+    if min(len(previous_values), len(following_values)) < required:
+        return {**report, "status": "insufficient_sensor_samples"}
+    previous_median, following_median = median(previous_values), median(following_values)
+    return {**report, "status": "observed", "before_median": previous_median, "after_median": following_median,
+            "observed_difference": following_median - previous_median}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("history", type=Path, help="Saved GET /api/v1/history JSON from the controller")
+    parser.add_argument("--output", required=True, choices=sorted(FOUNDER_OUTPUT_IDS))
+    parser.add_argument("--sensor-source", required=True)
+    parser.add_argument("--quantity", required=True)
+    parser.add_argument("--window-minutes", type=int, default=5)
+    parser.add_argument("--minimum-change-pp", type=int, default=10)
+    args = parser.parse_args()
+    try:
+        report = compare_history(read_history(args.history), args.output, args.sensor_source,
+                                 args.quantity, args.window_minutes, args.minimum_change_pp)
+    except (OSError, ValueError, OverflowError, RecursionError) as error:
+        parser.error(str(error))
+    print(json.dumps(report, indent=2, allow_nan=False))
+    return int(report["status"] != "observed")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,108 @@
+"""Exercise the read-only actuator transition analysis with synthetic live history."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from compare_actuation_history import compare_history
+from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX
+
+
+SENSOR = "SHT4x@ch3/0x44"
+QUANTITY = "climate.temperature_c"
+OUTPUT = "OUT12_1"
+
+
+def snapshot(first_tick=0):
+    return {
+        "volatile": True, "interval_s": 30,
+        "samples": [{"uptime_ms": (first_tick + i * 30_000) & UINT32_MAX, "epoch_s": None} for i in range(11)],
+        "series": [
+            {"source": SENSOR, "signal": QUANTITY, "kind": "sensor", "unit": "C",
+             "values": [18, 19, 20, 21, 20, 22, 23, 24, 25, 24, 25]},
+            *({"source": port, "signal": "actuation.percent", "kind": "output", "unit": "%",
+               "values": [0] * 5 + [50] * 6 if port == OUTPUT else [0] * 11}
+              for port in sorted(FOUNDER_OUTPUT_IDS)),
+        ],
+    }
+
+
+class ActuationHistoryTest(unittest.TestCase):
+    def compare(self, history):
+        return compare_history(history, OUTPUT, SENSOR, QUANTITY, window_minutes=2)
+
+    def test_reports_an_observed_difference_across_uptime_wrap(self):
+        report = self.compare(snapshot(UINT32_MAX - 140_000))
+        self.assertEqual(report["status"], "observed")
+        self.assertGreater(report["transition"]["previous_uptime_ms"], report["transition"]["changed_uptime_ms"])
+        self.assertEqual((report["before_median"], report["after_median"], report["observed_difference"]),
+                         (20, 23.5, 3.5))
+        self.assertEqual((report["before_samples"], report["after_samples"], report["required_samples_per_window"]),
+                         (4, 4, 3))
+
+    def test_withholds_the_difference_when_another_output_changes(self):
+        history = snapshot()
+        fan = next(row for row in history["series"] if row["source"] == "FAN1")
+        fan["values"][6:] = [30] * 5
+        report = self.compare(history)
+        self.assertEqual(report["status"], "concurrent_output_changes")
+        self.assertEqual(report["concurrent_outputs"], ["FAN1"])
+        self.assertNotIn("observed_difference", report)
+
+    def test_withholds_the_difference_when_the_selected_output_also_changes_within_a_window(self):
+        history = snapshot()
+        selected = next(row for row in history["series"] if row["source"] == OUTPUT)
+        selected["values"][2] = 1
+        self.assertEqual(self.compare(history)["status"], "additional_selected_output_changes")
+
+    def test_requires_known_outputs_and_enough_valid_sensor_samples(self):
+        history = snapshot()
+        history["series"] = [row for row in history["series"] if row["source"] != "FAN2"]
+        report = self.compare(history)
+        self.assertEqual(report["status"], "output_coverage")
+        self.assertEqual(report["outputs_without_complete_evidence"], ["FAN2"])
+        history = snapshot()
+        history["series"][0]["values"][6] = history["series"][0]["values"][7] = None
+        self.assertEqual(self.compare(history)["status"], "insufficient_sensor_samples")
+
+    def test_rejects_invalid_or_incomplete_snapshot_windows(self):
+        history = snapshot()
+        history["samples"][4]["uptime_ms"] = 0
+        with self.assertRaisesRegex(ValueError, "out of order"):
+            self.compare(history)
+        history = snapshot()
+        for sample in history["samples"]:
+            if sample["uptime_ms"] >= 180_000:
+                sample["uptime_ms"] += 120_000
+        self.assertEqual(self.compare(history)["status"], "capture_gap")
+        history = snapshot()
+        del history["samples"][9:]
+        for row in history["series"]:
+            del row["values"][9:]
+        self.assertEqual(self.compare(history)["status"], "window_not_retained")
+
+    def test_cli_reports_a_paused_capture_without_an_observed_transition(self):
+        history = snapshot()
+        for row in history["series"]:
+            if row["kind"] == "output":
+                row["values"] = [0] * len(history["samples"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "history.json"
+            path.write_text(json.dumps(history), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "tools/compare_actuation_history.py"), str(path),
+                 "--output", OUTPUT, "--sensor-source", SENSOR, "--quantity", QUANTITY],
+                capture_output=True, text=True,
+            )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["status"], "no_observed_transition")
+
+
+if __name__ == "__main__":
+    unittest.main()
