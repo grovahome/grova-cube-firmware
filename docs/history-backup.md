@@ -6,6 +6,10 @@ Under **Messwertkarten auswählen**, use **Layout auf dem Core speichern**
 to share the current card selection, order, widths and sensor bindings
 with another browser. On that browser, select **Layout vom Core laden**.
 Local changes and the default-view reset stay local until you save again.
+Use **Layout-Sicherung** to download the current browser layout as a
+separate JSON file. Select it in another browser, review the preview,
+then choose **Layout im Browser übernehmen**. To share the result on
+the controller, save it explicitly on the Core.
 
 ## Measurement history
 

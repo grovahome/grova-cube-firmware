@@ -100,6 +100,13 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <button type="button" id="saveSharedDashboard" onclick="syncDashboardLayout(true)" disabled>Layout auf dem Core speichern</button>
 </div>
 <p class="sub" id="dashboardLayoutStatus" role="status"></p>
+<details>
+<summary>Layout-Sicherung</summary>
+<button type="button" onclick="exportDashboardLayout()">Layout herunterladen</button>
+<label>Layoutdatei<input id="dashboardLayoutFile" type="file" accept=".json,application/json" onchange="previewDashboardLayout(this.files[0])"></label>
+<p class="sub" id="dashboardBackupStatus" role="status"></p>
+<button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled>Layout im Browser übernehmen</button>
+</details>
 </details>
 <div class="grid" id="signals"></div>
 <section class="card" id="virtualClimate" aria-labelledby="virtualClimateHeading" hidden>
@@ -460,6 +467,8 @@ function loadDashboardCards(cubeId){
  }catch(e){/* Show the default layout when browser storage is unavailable. */}
  applyDashboardCards(saved);
  el('dashboardLayoutStatus').textContent='';
+ el('dashboardLayoutFile').value='';
+ clearDashboardBackup();
 }
 function applyDashboardCards(saved){
  visibleSourceCards.clear();
@@ -467,10 +476,10 @@ function applyDashboardCards(saved){
  dashboardCardOrder=[];dashboardCardSources.clear();
   const hidden=Array.isArray(saved)?saved:saved?.hidden;
   if(Array.isArray(hidden))for(const id of hidden.slice(0,64)){
-   if(typeof id==='string'&&id.length<=80)hiddenOverviewSignals.add(id);
+   if(typeof id==='string'&&id.length<=100)hiddenOverviewSignals.add(id);
   }
   if(Array.isArray(saved?.wide))for(const id of saved.wide.slice(0,512)){
-   if(typeof id==='string'&&id.length<=80)wideOverviewSignals.add(id);
+   if(typeof id==='string'&&id.length<=100)wideOverviewSignals.add(id);
   }
   const sourceCards=saved?.sourceCards??saved?.virtual;
   if(Array.isArray(sourceCards))for(const id of sourceCards.slice(0,512)){
@@ -488,6 +497,66 @@ function applyDashboardCards(saved){
 function dashboardCardLayout(){
  return {hidden:[...hiddenOverviewSignals],order:[...dashboardCardOrder],wide:[...wideOverviewSignals],
   sources:[...dashboardCardSources],sourceCards:[...visibleSourceCards]};
+}
+function validDashboardLayout(layout){
+ const id=(value,max)=>typeof value==='string'&&value.length>0&&value.length<=max&&
+  !/[^a-zA-Z0-9_.@/|\-]/.test(value);
+ const keys=['hidden','order','wide','sourceCards','sources'];
+ if(!layout||Object.keys(layout).length!==keys.length||!keys.every(key=>Array.isArray(layout[key])))return false;
+ for(const [key,limit] of [['hidden',64],['order',512],['wide',512],['sourceCards',512]]){
+  if(layout[key].length>limit||!layout[key].every(value=>id(value,100)))return false;
+ }
+ return layout.sources.length<=64&&layout.sources.every(entry=>
+  Array.isArray(entry)&&entry.length===2&&entry.every(value=>id(value,80)));
+}
+const dashboardBackupLimit=12288;
+let dashboardBackup=null,dashboardBackupGeneration=0;
+function clearDashboardBackup(){
+ dashboardBackupGeneration++;
+ dashboardBackup=null;
+ el('dashboardBackupStatus').textContent='';
+ el('applyDashboardBackup').disabled=true;
+}
+function exportDashboardLayout(){
+ const layout=dashboardCardLayout(),status=el('dashboardBackupStatus');
+ const backup={format:'grova-dashboard-layout',version:1,layout};
+ if(!validDashboardLayout(layout)||new TextEncoder().encode(JSON.stringify(backup)).byteLength>dashboardBackupLimit){
+  status.textContent='Layout überschreitet die Grenzen der Sicherung.';
+  return;
+ }
+ downloadJson(backup,'grova-dashboard-layout.json',dashboardBackupLimit,0);
+ status.textContent='Layout heruntergeladen.';
+}
+async function previewDashboardLayout(file){
+ clearDashboardBackup();
+ if(!file||!state?.cube_id)return;
+ const generation=dashboardBackupGeneration,status=el('dashboardBackupStatus');
+ try{
+  if(file.size>dashboardBackupLimit)throw Error('Layoutdatei ist größer als 12 KiB.');
+  const bytes=await file.arrayBuffer();
+  if(generation!==dashboardBackupGeneration)return;
+  const saved=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  if(saved?.format!=='grova-dashboard-layout'||saved.version!==1||
+     Object.keys(saved).length!==3||!validDashboardLayout(saved.layout)){
+   throw Error('Die Datei enthält kein unterstütztes Dashboard-Layout.');
+  }
+  dashboardBackup=saved.layout;
+  status.textContent='Vorschau · '+saved.layout.sourceCards.length+' Einzelquellen · '+saved.layout.hidden.length
+   +' ausgeblendete Karten · '+saved.layout.sources.length+' feste Messquellen';
+  el('applyDashboardBackup').disabled=false;
+ }catch(error){
+  if(generation===dashboardBackupGeneration)status.textContent='Layout nicht geladen. '+error.message;
+ }
+}
+function restoreDashboardLayout(){
+ if(!dashboardBackup||!state?.cube_id)return;
+ applyDashboardCards(dashboardBackup);
+ saveDashboardCards();
+ renderSensors(state);
+ renderNamedClimate(state.virtual_sensors);
+ clearDashboardBackup();
+ el('dashboardLayoutFile').value='';
+ el('dashboardBackupStatus').textContent='Layout im Browser übernommen.';
 }
 function saveDashboardCards(){
  if(!state?.cube_id)return;
@@ -518,7 +587,7 @@ async function syncDashboardLayout(save){
   }else if(data.layout===null){
    status.textContent='Auf dem Core ist noch kein Layout gespeichert.';
   }else{
-   if(!['hidden','order','wide','sources','sourceCards'].every(key=>Array.isArray(data.layout?.[key]))){
+   if(!validDashboardLayout(data.layout)){
     throw Error('Ungültiges Core-Layout.');
    }
    applyDashboardCards(data.layout);
@@ -2468,8 +2537,8 @@ function renderWarnings(d){const entries=warningEntries(d);el('warningPanel').hi
  target.querySelector('summary')?.focus({preventScroll:true});
  target.scrollIntoView({behavior:'smooth'});
 });list.append(box);}}
-function downloadJson(payload,name,maxBytes=Infinity){
- const file=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+function downloadJson(payload,name,maxBytes=Infinity,indent=2){
+ const file=new Blob([JSON.stringify(payload,null,indent)],{type:'application/json'});
  if(file.size>maxBytes)return;
  const url=URL.createObjectURL(file),a=document.createElement('a');
  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);

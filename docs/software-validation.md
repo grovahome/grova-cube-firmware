@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder dashboard layout backup
+
+Founder `.228` exports a bounded versioned layout file from the
+browser. The host-free browser suite verifies the exact exported
+fields, preview without applying, rejection of the wrong backup scope
+and oversized files, and explicit restore to browser preferences.
+The controller revision stays unchanged during preview and restore.
+
 ## Founder shared dashboard layout
 
 Founder `.227` saves an optional versioned card layout in controller

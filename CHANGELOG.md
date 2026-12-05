@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Download and preview a separate dashboard layout backup before restoring browser preferences.
+
 - Save or load a shared dashboard card layout on the Founder controller while retaining local browser preferences.
 
 - Clone portable profiles and archive or recover immutable revisions using an offline local library.
