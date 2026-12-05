@@ -206,27 +206,55 @@ static bool positiveDecimal(const String& text, uint64_t& output) {
   return value != 0;
 }
 
+static bool validBootSession(const String& text) {
+  if (text.length() != 16) return false;
+  for (size_t i = 0; i < text.length(); ++i) {
+    const char ch = text[i];
+    if ((ch < '0' || ch > '9') && (ch < 'a' || ch > 'f')) return false;
+  }
+  return true;
+}
+
 static void sendEventSnapshot() {
   constexpr auto route = SnapshotRoute::Events;
   constexpr auto unavailable = R"({"message":"Event log unavailable"})";
   if (rejectSetupInterface(R"({"ok":false,"message":"Setup network","error":"SETUP_INTERFACE"})")) return;
   uint64_t limit = 0, before = 0;
+  const auto bootSession = founderApp::bootSession();
+  bool hasExpectedBoot = false, bootMatches = true;
+  const auto queryError = [](int status, const char* body) {
+    server.sendHeader("Cache-Control", "no-store");
+    server.sendBoundedJson(status, {}, body);
+  };
+  constexpr auto invalid = R"({"message":"Invalid event page query","error":"EVENT_PAGE_QUERY"})";
   for (int i = 0; i < server.args(); ++i) {
     const auto name = server.argName(i);
+    if (name == "boot_session_id") {
+      const auto value = server.arg(i);
+      if (hasExpectedBoot || !validBootSession(value)) {
+        queryError(400, invalid);
+        return;
+      }
+      hasExpectedBoot = true;
+      bootMatches = value == bootSession;
+      continue;
+    }
     if (name != "limit" && name != "before_sequence") continue;
     auto& value = name == "limit" ? limit : before;
     if (value || !positiveDecimal(server.arg(i), value) || limit > founderEvents::Capacity) {
-      server.sendHeader("Cache-Control", "no-store");
-      server.send_P(400, "application/json",
-                    R"({"message":"Invalid event page query","error":"EVENT_PAGE_QUERY"})");
+      queryError(400, invalid);
       return;
     }
   }
-  if (!limit && !before) {
+  if (!limit && !before && !hasExpectedBoot) {
     sendSnapshot(route, founderEvents::snapshot, unavailable);
     return;
   }
-  const founderEvents::Page page{before, limit ? unsigned(limit) : founderEvents::Capacity};
+  if (!bootMatches) {
+    queryError(409, R"({"message":"Event log boot session changed","error":"EVENT_PAGE_BOOT_SESSION"})");
+    return;
+  }
+  const founderEvents::Page page{before, limit ? unsigned(limit) : founderEvents::Capacity, bootSession};
   sendSnapshot(route, [&](String& output) { return founderEvents::snapshotPage(output, page); }, unavailable);
 }
 

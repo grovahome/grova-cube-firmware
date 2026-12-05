@@ -432,6 +432,11 @@ history. Paged responses add `returned_count` and keep the original
 return HTTP 400 with `EVENT_PAGE_QUERY`. Start a fresh request after
 a reboot because the event sequence is boot-local.
 
+From Founder `.241`, paged responses include `boot_session_id`.
+Pass it with the cursor on later requests to require the same boot.
+A different boot returns HTTP 409 with `EVENT_PAGE_BOOT_SESSION`.
+Malformed session IDs return HTTP 400 with `EVENT_PAGE_QUERY`.
+
 From Founder `.240`, each event has `severity` set to `info` or
 `warning`. Input loss, active or required fallback, limit breaches
 and boot reasons that suppress automatic schedule resume are warnings.

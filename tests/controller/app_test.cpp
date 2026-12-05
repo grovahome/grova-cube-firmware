@@ -2227,13 +2227,17 @@ int main(int argc, char** argv) {
     const auto full = readPage();
     const auto total = full["total"].as<uint64_t>();
     assert(full["events"].size() == founderEvents::Capacity && full["returned_count"].isUnbound());
+    assert(full["boot_session_id"].isUnbound());
     server.arguments["limit"] = "2";
     const auto first = readPage();
     assert(first["count"] == founderEvents::Capacity && first["returned_count"] == 2);
+    const auto pageBoot = first["boot_session_id"].as<std::string>();
+    assert(pageBoot.size() == 16 && pageBoot == statusJson()["boot_session_id"].as<std::string>());
     assert(first["events"][0]["sequence"] == total && first["events"][1]["sequence"] == total - 1);
     assert(first["next_before_sequence"] == total - 1);
     founderEvents::configuration(100);  // An event arrives while the client is between pages.
     server.arguments["before_sequence"] = std::to_string(total - 1).c_str();
+    server.arguments["boot_session_id"] = pageBoot.c_str();
     const auto second = readPage();
     assert(second["events"][0]["sequence"] == total - 2 && second["events"][1]["sequence"] == total - 3);
     const auto oldest = total + 2 - founderEvents::Capacity;
@@ -2253,6 +2257,20 @@ int main(int argc, char** argv) {
     server.request("/api/v1/events", HTTP_GET);
     assert(server.code == 400);
     assert(statusJson()["event_log"]["returned_count"].isUnbound());
+    server.arguments = {{"boot_session_id", "0123456789ABCDE!"}};
+    server.request("/api/v1/events", HTTP_GET);
+    assert(server.code == 400 && !deserializeJson(result, server.body) && result["error"] == "EVENT_PAGE_QUERY");
+
+    founderApp::bootSafetyBegin("POWER_ON");
+    founderEvents::begin();
+    server.arguments = {{"boot_session_id", pageBoot.c_str()}, {"before_sequence", "1"}};
+    server.request("/api/v1/events", HTTP_GET);
+    assert(server.code == 409 && server.responseHeaders.at("Cache-Control") == "no-store");
+    assert(!deserializeJson(result, server.body) && result["error"] == "EVENT_PAGE_BOOT_SESSION");
+    server.arguments = {{"limit", "2"}};
+    const auto restarted = readPage();
+    assert(restarted["boot_session_id"].as<std::string>() != pageBoot);
+    assert(restarted["returned_count"] == 1 && restarted["events"][0]["sequence"] == 1);
     return 0;
   }
   if (!strcmp(mode, "--profile-catalog")) {

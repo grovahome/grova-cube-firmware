@@ -14,6 +14,7 @@ bool snapshot(String& output);
 struct Page {
   uint64_t beforeSequence;
   unsigned limit;
+  const char* bootSession;
 };
 bool snapshotPage(String& output, Page page);
 bool appendJson(String& out);

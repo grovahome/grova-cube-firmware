@@ -135,13 +135,14 @@ static bool writeSnapshot(String& output, founderJson::ObjectLayout layout, cons
     if (!writer.write(']')) return false;
     row.clear();
     row["returned_count"] = returned;
+    if (page->bootSession && *page->bootSession) row["boot_session_id"] = page->bootSession;
     if (returned && returned < available) {
       row["next_before_sequence"] = recorder.newest(offset + returned - 1).sequence;
     } else {
       row["next_before_sequence"] = nullptr;
     }
     if (document.overflowed() || !writer.write(',')) return false;
-    char metadata[96];
+    char metadata[128];
     const size_t bytes = serializeJson(document, metadata, sizeof(metadata));
     if (bytes < 2 || bytes >= sizeof(metadata) || metadata[bytes - 1] != '}') return false;
     return writer.write(reinterpret_cast<const uint8_t*>(metadata + 1), bytes - 1) == bytes - 1 &&

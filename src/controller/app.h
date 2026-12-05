@@ -44,6 +44,7 @@ struct CommandReceipt {
 bool command(const String& body, String& response, bool remote = false,
              CommandReceipt* receipt = nullptr);
 const char* deviceId();
+const char* bootSession();
 bool setRest(bool enabled);
 bool hasFault();
 grovaClimate::AirValues climatePreviewValues();

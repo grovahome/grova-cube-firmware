@@ -353,6 +353,9 @@ void settingsBegin() {
 const char* deviceId() {
   return identity;
 }
+const char* bootSession() {
+  return bootSessionId;
+}
 bool setRest(bool enabled) {
   resumePlans = false;
   if (!enabled && (bootAcceptanceBlocksOperation() || wifiOTA_requiresSetup() ||

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Bind paged Founder event requests to the current boot session when requested by the client.
+
 - Label warnings in the Founder event log and let the dashboard filter to warning events.
 
 - Build a local Founder OTA catalog from application images and their embedded versions.

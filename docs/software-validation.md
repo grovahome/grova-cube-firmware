@@ -1332,6 +1332,17 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder boot session checks for event pages
+
+Founder `.241` includes the current boot session in paged event
+responses. A client can send that ID with the next cursor and receive
+HTTP 409 when a reboot invalidates the sequence. Clients can still
+request the original full snapshot.
+
+The host test follows a cursor as a new event arrives and rejects the
+same session requirement after a simulated reboot. It also checks
+malformed session metadata and reads the first page in the new boot.
+
 ## Founder event severity and warning filter
 
 Founder `.240` attaches the same event severity to status and to the
