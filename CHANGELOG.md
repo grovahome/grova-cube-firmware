@@ -6,6 +6,773 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Clear only retained aggregate history slots when admitting a series on Founder .251.
+
+- Reduce repeated live-history lookups during ordered sensor and output collection on Founder .250.
+
+- Reuse verified series positions when capturing daily, weekly and monthly history on Founder .249.
+
+- Qualify continuing I²C root scans with stable topology and zero new scan failures in paused bench reports.
+
+- Record the digital timer expiry counter from zero and check for new expirations in paused bench reports.
+
+- Skip follow-on Founder dashboard history reads while the tab is hidden.
+
+- Compare two completed bench captures with matching controller, workload and sensor inventory.
+
+- Cap the body sizes actually received by the bench recorder independently for each HTTP route.
+
+- Download the full live history snapshot as bounded JSON from the Founder dashboard.
+
+- Compare sensor readings offline around a single observed output change in Founder live history.
+
+- Check both reported analog output setpoints during paused bench capture and offline qualification.
+
+- Qualify the controller uptime advance across all samples of one boot in offline bench reports.
+
+- Count ArduinoOTA failures and let the bench checker verify a new failure in the same boot.
+
+- Show the Founder OTA hostname in local status and System when station-only OTA is ready.
+
+- Group Founder event records by area and filter the dashboard by category and warning severity.
+
+- Bind paged Founder event requests to the current boot session when requested by the client.
+
+- Label warnings in the Founder event log and let the dashboard filter to warning events.
+
+- Build a local Founder OTA catalog from application images and their embedded versions.
+
+- Require first-flash components and their manifest to be regular files within the package.
+
+- Verify signed Founder first-flash manifests under a separate signature namespace.
+
+- Verify detached signatures for Founder OTA catalogs against a separately trusted Ed25519 publisher key.
+
+- Return stable error identifiers when a shared dashboard layout save or reset is rejected.
+
+- Detect a stalled recorder by checking the age of its last record in an interim bench report.
+
+- Keep Founder ArduinoOTA and its discovery service on station-only Wi-Fi.
+
+- Count initialized MQTT sessions so bench reports can detect reconnects between status samples.
+
+- Compare the version embedded in new Founder OTA images with the release catalog and running firmware.
+
+- Measure shared dashboard layout downloads and include them in optional paused bench workloads.
+
+- Compare the controller's shared dashboard layout before and after OTA with a read-only receipt.
+
+- Keep keyboard focus on the same port or device when the Founder lists refresh.
+
+- Record operator interruptions during bench captures and let final reports require successful completion for automation.
+
+- Let offline reports qualify a route's first send when the recording proves a zero starting count.
+
+- Show incomplete history, preview and snapshot HTTP sends in Founder System and the diagnostics download.
+
+- Qualify controller-side preview response peaks and incomplete sends in offline bench reports.
+
+- Check the final elapsed time and reconcile recorder totals before an offline soak report accepts a completed duration.
+
+- Check MQTT transport write failures and receive-limit disconnects independently in offline bench reports.
+
+- Reset the shared Founder dashboard layout with explicit confirmation and a revision check.
+
+- Overlay a three- or five-sample median on the live history chart.
+
+- Select and verify stable or beta Founder OTA images from a local release manifest.
+
+- Apply the socket write budget to read-only automation, climate-score and profile previews.
+
+- Bound Founder history and snapshot writes and let offline reports require zero new incomplete sends by route.
+
+- Download and preview a separate dashboard layout backup before restoring browser preferences.
+
+- Save or load a shared dashboard card layout on the Founder controller while retaining local browser preferences.
+
+- Clone portable profiles and archive or recover immutable revisions using an offline local library.
+
+- Compare two validated portable profile revisions offline by their changed fields, roles and automation entries.
+
+- Support bounded pages of retained events via the read-only Founder event endpoint.
+
+- Add stable error identifiers to rejected Wi-Fi setup requests.
+
+- Show sustained illuminance changes across an explicit light threshold, with the measured values around the latest change.
+
+- Estimate lux-hours from available samples for the two most recent completed local days.
+
+- Add an optional OLED idle carousel with a controller fault overlay and a return to the previous screen on encoder input.
+
+- Let offline bench reports enforce client HTTP read-time limits by route.
+
+- Bound first-flash manifest reads and reject duplicate manifest fields.
+
+- Validate the bootloader image and reject partitions in reserved flash sectors during offline Founder first-flash verification.
+
+- Require a valid partition-table checksum and erased space after its end marker when verifying a Founder first-flash package.
+
+- Return stable profile preview errors for validation, incompatible firmware, stale equipment revision and unavailable previews.
+
+- Return stable error codes for rejected Founder HTTP request headers, body framing, sizes and saved automation slots.
+
+- Let offline soak reports require an active MQTT session in every recorded status sample.
+
+- Offer the bundled profile library in Founder Settings and send selected examples through the existing paused profile import.
+
+- Add a keyboard skip link to the active dashboard content and a visible focus outline on text areas.
+
+- Show incomplete HTTP status sends since boot in System and the diagnostics download.
+- Include the last observation time and the reason a soak recording did not qualify as complete in offline reports.
+
+- Show a read-only climate score with configurable target ranges, weights and coverage for selected measurement series.
+- Check the portable profile contract across CI and the Founder HTTP previews, and let the host validator check an exact target firmware version.
+- Index the curated portable profiles with versioned metadata, licenses and checksums, and verify the catalog and submissions in CI.
+- Let offline bench reports require complete counters and zero new HTTP status send failures.
+- Bound Founder HTTP status writes to 250 ms shared by headers and body and count incomplete sends.
+- Qualify firmware response build, send and byte peaks for individual read-only HTTP routes in offline bench reports.
+- Let an explicit Founder Pause repair a damaged operation-intent record while keeping the controller paused.
+- Save the Founder Pause records before clearing persisted fan requests, and secure the Rest gate before recording a fresh operation release.
+
+- Require the current boot ID for MQTT commands that can energize outputs, and retain their IDs through expiry so retries cannot replay output requests.
+- Accept a dispatched global Pause or Stop all during an output interlock and surface an incomplete Pause save with a retry action.
+- Validate a supplied browser Origin on Founder control and JSON preview requests.
+- Keep the controller IP and broker connection details in local status and expose separate MQTT send counts and timings in System and bench reports. Send a marked MQTT status summary when full detail exceeds the packet budget.
+- Verify the first-flash OTA data region and both application slots, and let post-update checks require a new boot ID, healthy settings and matching virtual-sensor configuration.
+- Classify freshness against one snapshot time across status aliases, physical and virtual sensors, and history captures.
+- Qualify zero new MQTT snapshot failures, full status publishes and individual loop-stage peaks in offline bench reports.
+- Pin Python 3.11 and PlatformIO Core 6.1.19 for firmware CI.
+
+- Bind the Founder browser's operation release to the reviewed boot session and equipment revision.
+- Retain reported Pause and all seven output duties for independent soak report checks.
+- Report MQTT virtual-signal publish timing and failures separately from the status snapshot.
+- Add portable examples for humidity exhaust, storage monitoring and two-location enclosure observation.
+- Measure Founder history capture latency separately from history HTTP responses and qualify it in offline bench reports.
+- Show the saved rules and dependent virtual sensors that prevent removal of a named sensor.
+- Report invalid optional Founder preferences and clear the warning after a successful save.
+- Move keyboard focus to the new or adjacent condition when a rule group changes.
+- Track retained samples per measurement series so Founder can prune the history ring without rescanning each series.
+- Export the selected aggregate chart as CSV and show event record numbers on its timeline.
+- Suspend automatic Founder dashboard requests in hidden tabs and recheck the controller when a tab returns.
+- Check the recorded portion of a running Founder soak with a separate interim report.
+- Show daily, weekly and monthly measurement averages in the Founder chart and let users collapse its evaluation and target range controls.
+- Let paused Founder users explicitly save confirmed browser time to the hardware clock for offline startup.
+- Load Founder equipment records at their exact stored length using strict JSON validation.
+- Check bench status gaps against recorder wall-clock timestamps as well as elapsed time.
+- Publish Founder status and virtual-sensor MQTT snapshots on separate loop passes.
+- Verify first-flash application checksums and erased gaps before replacing a package.
+- Guide first-time Founder users from Wi-Fi setup to device assignment, optional profile review and explicit operation release.
+- Let a new Founder controller save a paused direct Wi-Fi setup and add a home WLAN later with a verified handover.
+- Build Founder profile binding candidates directly from sensor caches and reuse the import response's configuration object.
+- Reject malformed controller health before a bench workload and reject concatenated recordings in offline reports.
+- Build Founder compact virtual-sensor snapshots one row at a time for Signals and MQTT telemetry.
+- Qualify MQTT TCP and handshake timing, worker stack margin and observed broker sessions in offline bench reports.
+- Count empty history and snapshot responses as failed workload reads during recording and offline reporting.
+- Let bench reports verify the first workload read on a Founder route that has served no requests since boot.
+- Offer a confirmed browser-time action in Founder System when the controller is paused and has no valid NTP time.
+- Let a paused Founder controller accept manual UTC time on its local API when valid NTP time is unavailable.
+- Include rejected MQTT input frames in Founder System diagnostics, the diagnostics download and soak reports.
+- Assemble Founder MQTT packets across control-loop passes and report invalid receive frames separately from receive timeouts.
+- Build Founder equipment backups and profile preview configuration directly as JSON objects to avoid temporary serialized backups.
+- Reuse the validated command ID in Founder MQTT acknowledgments without reparsing the incoming payload.
+- Pin Founder OTA boot sessions and compare the bench controller state on both sides of an equipment backup read.
+- Check complete equipment identities and timed event IDs, and use strict JSON validation for automation drafts.
+- Reject truncated or oversized decoded MQTT settings before saving or disconnecting the current session.
+- Validate standard JSON syntax and reject duplicate keys at Founder HTTP and MQTT command intake, using the same object reader as portable profile previews.
+- Show and record the Founder MQTT TCP and broker handshake phases, TCP failures and the connection worker stack margin.
+- Complete the Founder MQTT broker handshake in the connection worker and report its stack margin.
+- Move Founder MQTT TCP dialing off the control loop and report it separately from the broker handshake.
+- Keep Founder operational data routes on the normal LAN and limit the setup interface to provisioning.
+- Let Founder control clients bind a command to the controller boot session observed in status.
+- Drop retained or unverified Founder MQTT command frames before parsing their payloads.
+- Pin the expected boot session in bench recording and offline reports.
+- Skip Founder hardware clock writes outside the RTC calendar range and report the last successful-read state separately.
+- Show how many samples the measurement card has collected toward its five-minute mini history.
+- Verify that each selected Founder bench workload route is read throughout a completed test.
+- Exercise the checked-in portable profiles through the Founder HTTP bindings preview in CI.
+- Match portable profile integer parsing to the schema and reject trailing line breaks in identifiers.
+- Include digital timer cutoff counts and firmware lag in Founder System diagnostics.
+- Show which prerequisite holds a pending automatic restart in Founder System diagnostics.
+- Show Founder MQTT broker lookup timing and transport failure counts in System and the diagnostics download.
+- Verify every recorded Founder sample against the expected board, ELF, OTA slot and equipment revision in offline reports.
+- Pin exact physical sensor sources in Founder bench recordings and offline reports.
+- Apply one 100 ms retry budget per Founder MQTT socket write and close the connection after an incomplete write.
+- Close a Founder MQTT session if receiving a packet continues beyond the service deadline.
+- Resolve the Founder MQTT broker in the lwIP thread and report lookup timing separately from connection timing.
+- Wait a full retry interval after a failed Founder MQTT connection attempt.
+- Verify equipment, rules and valid sensor counts in Founder bench reports. Check status coverage at both ends of a completed recording.
+- Keep the Founder read-only workload rotation on the status sampling cadence.
+
+- Split Founder VEML7700 configuration writes and verification across sensor passes.
+
+- Require a minimum completed duration in paused Founder bench reports.
+
+- Pace Founder SCD41 readiness polls and restart acquisition after read failures.
+
+- Qualify automatic rule population in paused Founder bench recordings.
+
+- Keep selected Founder sensor freshness current during root scans.
+
+- Cover both 0–10 V channels in the paused port-test host fixture.
+
+- Bound the OTA checker's status and equipment response reads.
+
+- Preserve an armed digital cutoff and require a recognized normal reset cause for automatic schedule resume.
+
+- Check the firmware loop peak against an optional paused bench limit.
+
+- Bound Founder BME280 reset, calibration and warm-up across sensor passes.
+
+- Include memory readings from the first and last status samples in Founder soak reports.
+
+- Serialize named virtual sensors one row at a time after releasing the Founder status document.
+
+- Check firmware HTTP 503 counter deltas in paused Founder acceptance reports.
+
+- Show Founder I²C topology and discovery timing in System and the diagnostics download.
+
+- Pin the qualified firmware fingerprint, OTA slot and equipment revision in paused bench recordings.
+
+- Validate SNTP notifications and wall-clock range before writing the Founder RTC.
+
+- Set an optional maximum gap between status samples in Founder acceptance reports.
+
+- Require verified I²C mux isolation and a complete first root scan before Founder downstream sensor discovery.
+
+- Keep the Founder sensor loop responsive during AHT20 reset, calibration and conversion.
+
+- Reuse the temporary Founder status JSON object across configured auxiliary equipment slots.
+
+- Qualify paused Founder recordings against the selected controller and minimum equipment and sensor counts.
+
+- Report bench response sizes and require complete route and memory coverage when checking acceptance limits.
+
+- Include the required 15-minute window in the paused-bench history summary request.
+
+- Include the controller ID and an optional largest-contiguous-PSRAM floor in offline bench reports.
+
+- Check the Founder bench recorder's read-only routes against the documented HTTP API in CI.
+
+- Document the evidence needed to accept Founder memory, soak and timed cutoff behavior on hardware.
+
+- Validate controller identity and integer uptime before accepting Founder bench samples.
+
+- Measure client-observed status and workload read peaks separately from device timings in bench reports.
+
+- Release temporary Founder status JSON allocations between fan, catalog and equipment groups.
+
+- Detect Founder reboots in paused-bench recordings using the active boot session ID.
+
+- Add a per-boot correlation ID to Founder status.
+
+- Rotate Founder snapshot downloads with history reads during optional paused-bench workloads.
+
+- Preserve Founder timed digital deadline lag in bench reports and support an offline acceptance limit.
+
+- Validate raw UTF-8 in both Founder profile request readers.
+
+- Enforce the Founder control body limit before copying an oversized request from the HTTP server.
+
+- Reject oversized Founder preview bodies before copying them into application memory.
+
+- Report timed digital deadline counts and timer-observed cutoff lag in Founder status.
+
+- Show Founder MQTT status build and send times and failure counts in System diagnostics and the bounded download.
+
+- Retain Founder snapshot download timing peaks and response count deltas in bench reports.
+
+- Report separate Founder HTTP timing and size peaks for event, signal and configuration downloads.
+
+- Retain Founder MQTT status timing peaks and publish failure deltas in bench reports.
+
+- Measure Founder MQTT status construction and transport send independently of broker session service.
+
+- Report Founder MQTT status snapshot construction failures, packet-size skips and transport failures separately.
+
+- Build Founder event snapshots with one reusable JSON row, including when the event ring is full.
+
+- Preserve Founder preview timings and HTTP response count deltas by route in bench reports.
+
+- Report independent response construction, send and size peaks for the four Founder preview routes.
+
+- Validate decoded Founder command names and IDs before dispatch or acknowledgment.
+
+- Retain Founder HTTP control timing and acknowledgment fallback deltas in the bench recorder.
+
+- Report Founder HTTP control processing time, send time and acknowledgment fallback counts.
+
+- Preserve Founder MQTT command outcomes and count acknowledgment construction and transport failures.
+
+- Preserve the HTTP command result when Founder cannot build the detailed acknowledgment.
+
+- Add the clock-loss setting and live indication to Founder browser automation controls.
+
+- Allow opted-in continuous sensor rules to keep regulating during clock loss in the same valid release.
+
+- Validate and preserve explicit per-output Founder clock-loss settings in equipment configuration and backups.
+
+- Identify Founder automatic configurations that can be evaluated independently of the calendar.
+
+- Use one calendar snapshot for the Founder OLED home clock and next action.
+
+- Report completed and aborted Founder I²C root scans and the age of the last complete inventory.
+
+- Use the same validated Founder clock sample for expiry and the timed MQTT command limit.
+
+- Reject extra data after a Founder command object.
+
+- Copy inbound Founder MQTT commands as a complete bounded payload before parsing.
+
+- Reverify Founder RTC backup settings after a confirmed loss of the RTC address.
+
+- Use one Founder clock sample for status time, next action, execution blocks and timed cooldowns.
+
+- Preserve the Founder timed-run journal timestamp across a backward clock correction during a start.
+
+- Retry Founder MQTT session setup after a failed subscription or availability write.
+
+- Report and record Founder MQTT service time independently of connection time.
+
+- Retain the last complete Founder I²C root inventory when a probe times out.
+
+- Require a complete framed body for Founder JSON control and POST preview requests.
+
+- Match the complete JSON media type on Founder control and POST preview requests.
+
+- Record a Founder sensor-driven pulse interruption in the equipment pass that turns the output off.
+
+- Identify calendar-dependent automation conditions in Founder diagnostics.
+
+- Switch an interrupted timed Founder output off before writing the interruption to NVS.
+
+- Derive the next scheduled action and its tomorrow label from the same calendar snapshot.
+
+- Use one calendar sample when saving timed schedule baselines and when selecting the next scheduled action.
+
+- Use one wall-clock sample per Founder equipment pass for local schedule and rule time.
+
+- Report observed Founder HTTP response and 503 counter changes in offline bench logs.
+
+- Count completed responses and HTTP 503s for Founder status and history.
+
+- Verify the complete JSON and enforce a response budget for saved, draft and replay automation previews.
+
+- Check complete bounded profile previews and send a fixed error if the normal JSON error cannot be built.
+
+- Verify the full equipment configuration before saving it or a timed schedule baseline to NVS.
+
+- Reject incomplete or oversized Founder equipment and virtual-sensor exports before presenting them as backups.
+
+- Check buffered history metadata and summary writes and serve the complete history memory error directly from program memory.
+
+- Bound status response reads in the Founder recorder and decline HTTP redirects.
+
+- Verify all five distinct Founder auxiliary output IDs in paused-bench checks.
+
+- Summarize offline Founder bench logs in one pass with bounded sample retention.
+
+- Check configurable memory floors in offline Founder bench reports.
+
+- Include the Founder status response's build-time, send-call and size peaks in paused-bench reports.
+
+- Release the root status document before allocating the equipment and event documents.
+
+- Verify completion of compact virtual-signal JSON and write it directly into the Founder signals response.
+
+- Reject incomplete fan sections in Founder and V1 HTTP status and V1 configuration responses. Check the closing brace in Founder status.
+
+- Return complete HTTP 503 errors when the Founder event log cannot be written, including when it is part of status.
+
+- Include equipment serialization failures in the Founder's `STATUS_MEMORY` response and remove the temporary equipment JSON string.
+
+- Return complete HTTP 503 errors when the Founder status or signals device section cannot be written. Format device and output decimals without temporary heap strings.
+
+- Return HTTP 503 with `STATUS_MEMORY` if the Founder status `outputs` section cannot be appended completely.
+
+- Return HTTP 503 with `STATUS_MEMORY` when the Founder root status object cannot be built or serialized.
+
+- Reduce status JSON buffer growth by reusing a bounded size estimate from the previous serialization.
+
+- Report status JSON build time, HTTP send-call duration and response size separately on Founder.
+
+- Limit Founder OLED frame writes to two changed pages per regular main-loop pass.
+
+- Report OLED canvas rendering and frame flush timings separately in Founder status.
+
+- Add an optional read-only history workload for paused bench recordings.
+
+- Record per-route history HTTP timings on a paused test bench and summarize independent build, send and response size peaks offline.
+
+- Report build time, HTTP send call duration and body size for each Founder history route.
+
+- Bound live and aggregate history response buffers. Return HTTP 503 when the requested history cannot be serialized completely.
+
+- Show the last completed local calendar month and how many of its hourly intervals the 30-day history still retains.
+
+- Show the last completed local calendar week with valid-data coverage in the 30-day history view.
+
+- Compare the two most recent completed local days and show the change in average only when both days have enough usable history.
+
+- Show yesterday's local calendar-day measurement summary with valid-data coverage in the seven-day history view.
+
+- Report whether each aggregate history bucket had consistent controller time for all its captures.
+
+- Show a five-minute air temperature estimate when recent history supports a stable linear extrapolation.
+
+- Check a selected history window for isolated measurement spikes using a user-entered minimum deviation.
+
+- Use matching saved automation warning limits as a read-only history range when no browser range is set.
+
+- Show a linear trend in the Founder history overview when the selected window has sufficient current measurements.
+
+- Report the last ArduinoOTA transfer error in the Founder status API.
+
+- Verify the expected OTA slot and application boot acceptance in the read-only Founder update check.
+
+- Bound the diagnostics download to 4 KiB and omit malformed or unrecognized status values.
+
+- Include a revision-checked equipment configuration digest in Founder OTA bench comparisons.
+
+- Confirm pending Founder OTA builds only after local settings, output drivers and boot Pause are ready.
+
+- Report the running Founder OTA slot and its SDK boot state in the status API.
+
+- Verify a standalone Founder OTA application offline and match its embedded ELF fingerprint to the running board.
+
+- Report the full Founder ELF fingerprint on ESP32-S3 builds whose SDK shortens the formatted digest.
+
+- Add a read-only Founder OTA check for board identity, paused configuration and the expected firmware fingerprint.
+
+- Verify the merged Founder bootloader against the standalone image and the expected flash settings.
+
+- Verify that the merged first-flash image includes the standalone `boot_app0.bin` at `0xe000`.
+
+- Reject first-flash packages with overlapping partitions, including overlaps outside `ota_0`.
+
+- Reject first-flash packages with empty partition ranges or partitions outside the Founder S3 flash.
+
+- Reject first-flash packages whose `ota_0` partition overlaps another partition.
+
+- Verify that the first-flash application fits the packaged `ota_0` partition.
+
+- Reject first-flash package binaries larger than the Founder S3 flash capacity.
+
+- Show the latest and longest MQTT connection attempts in System and downloaded diagnostics.
+
+- Verify that the merged first-flash image contains the standalone application at its configured offset.
+
+- Reject first-flash packages whose application header targets a different chip.
+
+- Verify a Founder first-flash package offline against its target, offsets and SHA-256 manifest.
+
+- Include MQTT connection attempt timings in bench logs and reports.
+
+- Report the latest and longest Founder MQTT connection attempts in status.
+
+- Distinguish disabled MQTT from unavailable MQTT settings in System diagnostics.
+
+- Allocate the large MQTT packet buffer only when a configured broker is about to connect.
+
+- Set the Founder MQTT TCP transport timeout to one second.
+
+- Move keyboard focus to a device's rule diagnosis when opening it from a warning.
+
+- Show the firmware ELF fingerprint in System and downloaded diagnostics.
+
+- Show a central warning when stored virtual-sensor settings are unavailable.
+
+- Name failed settings checks in the central warning and link to System diagnostics.
+
+- Require the current equipment revision for a save that also sets Pause.
+
+- Mark a bench run unsuccessful whenever the reported controller uptime decreases.
+
+- Expose the running firmware's ELF fingerprint and detect a change during bench recordings.
+
+- Include the internal-heap and main-loop stack low-water marks in bench reports.
+
+- Show the Founder main loop's minimum free stack in status and diagnostics.
+
+- Abort bench recordings if the equipment revision changes or becomes unavailable.
+
+- Reject incompatible portable profiles before showing role candidates.
+
+- After a missing profile save reply, show the equipment revision reported on reconnect and require a new review before another import attempt.
+
+- Refresh the controller's Pause status after it rejects a portable profile save.
+
+- Show the Founder controller's WLAN signal strength in status and diagnostics when available.
+
+- Abort bench recordings when any of the five auxiliary outputs or two PWM fans fails to report zero duty.
+
+- Record and summarize PSRAM counters in the bench soak tool.
+
+- Show free PSRAM, its low-water mark and the largest free block in status and diagnostics.
+
+- Stop building profile candidate lists early when they would exceed the 12 KiB response limit.
+
+- Report invalid UTF-8 or a byte order mark before sending a portable profile from Settings.
+
+- Reject invalid JSON string escapes and unpaired Unicode surrogates in portable profile previews and validation.
+
+- Require standard JSON number syntax in portable profile previews.
+
+- Reject unescaped control characters in portable profile JSON strings.
+
+- Require double-quoted object keys and string values in portable profile previews.
+
+- Reject duplicate JSON fields in portable profile previews.
+
+- Reject extra data after the JSON object sent to either profile preview.
+
+- Reject unknown import request fields and enforce schema-specific JSON nesting limits for portable profiles.
+
+- Report invalid portable automation when first opening a profile for role selection.
+
+- Reject unsupported profile fields and invalid role labels before showing binding candidates.
+
+- Check required profile text fields and the optional firmware requirement before showing a profile preview.
+
+- Validate the required portable profile ID and version in both profile previews.
+
+- Reject portable profiles with missing or invalid safety notes before showing role candidates or an import draft.
+
+- Reject invalid portable automation rules and pulse settings even when the optional device role is unassigned.
+
+- Apply reviewed profile rules while paused after downloading the current equipment backup.
+
+- Review translated profile rules and download the current configuration before import.
+
+- Resolve portable role bindings into a validated local rule draft without saving.
+
+- Preview local role selections for a portable profile file in Settings.
+
+- Preview controller sensor sources and assigned devices that match portable profile roles.
+
+- Define and validate the first portable application profile schema with a role-based ventilation example.
+
+- Optionally filter small curve input changes and limit the curve demand rate.
+
+- Edit and simulate custom curves in the device wizard.
+
+- Support custom multi-point linear demand curves for PWM and 0–10 V automation.
+
+- Choose highest, lowest or first active rule for normal automatic demand.
+
+- Add and remove sibling conditions inside UND and ODER groups in the device wizard.
+
+- Show individual condition results in automation previews.
+
+- Explain nested device conditions in plain language in the wizard.
+
+- Combine sensor rules and daily windows with inclusive local date ranges.
+
+- Restrict daily automation windows to selected start weekdays, including overnight windows.
+
+- Add local daily time-window conditions to automatic rules and historical previews.
+
+- Save, edit and remove advanced conditions in the device wizard using the paused save workflow.
+
+- Persist opt-in condition groups and gate normal automatic demand while preserving limit actions and fallback.
+
+- Evaluate optional nested draft conditions at every historical capture.
+
+- Build and test nested conditions visually in the device wizard simulation.
+
+- Add numeric ranges and offsets to draft conditions and reject time-misaligned sensor pairs.
+
+- Compare draft rule readings against constants or another sensor of the same quantity.
+
+- Evaluate nested AND, OR and NOT conditions in draft automation previews.
+
+- Simulate a device rule draft with recorded measurements directly in the wizard review.
+
+- Replay retained raw measurements against a draft rule configuration through the preview API.
+
+- Enter optional simulated readings directly in the device wizard review.
+
+- Support synthetic readings in the automation draft preview API.
+
+- Explain pending rule delays in automation previews.
+
+- Simulate an unsaved automatic rule from the device wizard review before committing settings.
+
+- Validate and simulate an unsaved automation configuration through the read-only preview API.
+
+- Show the saved automation preview on automatic device and fan cards.
+
+- Add a read-only API preview for saved automatic rule demand.
+
+- Display the primary series analysis target range as a band on the live chart.
+
+- Inspect individual chart captures and values with a touch and keyboard slider.
+
+- Select a shorter live history window for the chart, event markers and CSV export.
+
+- Export the visible live history series as CSV, with missing values left empty.
+
+- Overlay recent controller events on the live history chart using monotonic capture time.
+
+- Compare two live history series of the same measurement on a shared scale with separate summaries and gaps for missing values.
+
+- Add or remove exact-source dashboard cards directly from physical and virtual sensor readings.
+
+- Search the dashboard card picker by measurement or source label.
+
+- Add independent dashboard cards for multiple physical sources of the same quantity.
+
+- Allow named virtual measurements to be added to the dashboard independently.
+
+- Pin a measurement card to a particular physical sensor without changing automation inputs.
+
+- Keep previously detected sensors in the Sensors view when they disconnect, with current values cleared and assignments visible. List configured sensor sources that have not been detected since opening the page.
+
+- Label cached per-sensor readings and assignments when the controller connection is lost.
+
+- Show which enabled automatic devices use each physical sensor reading directly, and list named virtual sensors that depend on it.
+
+- Show per-sensor values, sample age, signal quality and history links on the Sensors page.
+
+- Warn in Overview about missing virtual or unsupported physical rule bindings and link to System diagnostics.
+
+- Reject unsupported physical automation inputs when restoring a device backup.
+
+- Reject unsupported physical input bindings when validating a virtual sensor backup.
+
+- Report unsupported physical rule bindings independently of sensor discovery.
+
+- Report missing named virtual signal bindings in the system status before rule evaluation.
+
+- Summarize valid, unusable and unchecked automation inputs in System.
+
+- Show ready and detected physical sensor counts and the configured virtual sensor count in System and the diagnosis download.
+
+- List unavailable virtual-sensor configuration among the checks in the System view and include its readiness flag in the diagnostics download.
+
+- Allow users to show, hide, resize and reorder measurement cards and retain the layout in their browser. A reset restores the default layout.
+
+- Show history analysis ranges on the matching measurement cards and retain them per controller in browser storage.
+
+- Show the approximately five-minute change and a compact line chart on measurement cards with recent, continuous history.
+
+- Show the sensor type and port on dashboard cards with a current physical measurement.
+- Preserve keyboard focus on a dashboard history link when readings refresh.
+
+- Open the matching history series directly from a dashboard measurement card.
+
+- Show two measurement cards side by side on supported phone widths and display the age of the latest reading.
+- Keep previously seen measurement cards visible when signals become invalid and label cached readings when the controller disconnects.
+
+- Add a volatile 30-day PSRAM history tier with hourly aggregates.
+- Add coverage and weighted statistics for completed 6-hour, 24-hour and 7-day history windows.
+- Export a selected aggregate history series as CSV from the web interface.
+- Report the ESP32 reset cause and minimum free heap in controller status.
+- Keep controller status uptime monotonic across the 32-bit millisecond rollover.
+- Keep I²C root transactions isolated if a previously detected mux stops responding.
+- Avoid a redundant mux write after RTC and OLED root-bus transactions.
+- Expose the most recent and maximum main-loop duration in controller status.
+- Report web and USB serial as separate loop stages and retain the peak of each stage.
+- Keep the main loop running while the SHT4x prepares serial-number and measurement responses.
+- Split SCD41 initialization across two sensor polls to keep the command wait outside the main loop.
+- Scan one I²C root sensor address per main loop instead of all eight at once.
+  Apply discovered addresses only after a complete scan.
+- Configure the VEML7700 without the library's synchronous integration delay, and wait for the first reading across polls.
+- Report measured lux-hours, coverage and optional threshold durations in recent light-history summaries.
+- Publish named saturation and water vapor partial pressure in status, history and MQTT.
+  Both are available to PWM fan rules with the usual stale-signal fallback.
+- Allow the named estimated wet-bulb temperature in PWM fan rules.
+- Allow measured-pressure and estimated drying potential in PWM fan rules.
+- Allow virtual climate signals in automatic 0–10 V fan rules.
+- Add a local read-only signals endpoint for physical and named virtual measurements.
+- Add a local read-only endpoint for the volatile event log.
+- Allow temperature and relative humidity differences in PWM fan rules and protect the comparison reference.
+- Allow named CO₂ differences in PWM fan rules and protect bound comparison inputs.
+- Allow measured and estimated leaf VPD in PWM fan rules and protect bound inputs.
+- Allow configured dew point margin in PWM fan rules and protect its inputs during edits and restore.
+- Show leaf VPD, dew point margin and both vapor pressures on the OLED for each named virtual sensor.
+- Send only changed OLED pages and resend the full frame after a transfer failure.
+- Use 64-byte OLED data payloads on targets with a large enough Wire buffer.
+- Send only the changed column range within each cached OLED page.
+- Keep the control loop running during the OLED power-on settling interval after hot-plug or reconfiguration.
+- Revoke automatic schedule release after brownout, panic or watchdog resets and persist Pause across later boots.
+  If the Pause write fails, attempt to revoke the separate operation record.
+- Download a compact controller health and memory report from the System view.
+- Identify failed configuration checks by subsystem in System and include their readiness in diagnostics.
+
+- Add a weekly PSRAM history tier with up to 336 half-hour buckets per
+  series. The overview switches between daily and weekly summaries.
+
+- Add a five-minute daily history tier in PSRAM with per-series API and
+  a selectable daily table in the overview.
+
+- Add one-minute and one-hour history summaries and a signed rate per
+  minute. Count expected samples at one point per 30 seconds.
+
+- Include the median and population standard deviation in recent history
+  summaries and the overview, with the same coverage requirements as the mean.
+
+- Estimate time inside and outside a selected history target range. Periods
+  without enough measurements are reported as unknown.
+
+- Summarize a selected history series over 5, 15 or 30 minutes. Results show
+  sample coverage, average, range and signed change when supported by the data.
+
+- Turn the encoder in **Climate** to see calculated readings and saved
+  named climate sensors in either orientation. Wet-bulb estimates are marked.
+
+- Publish named virtual climate signals in a bounded, non-retained MQTT
+  snapshot on the controller's `virtual-signals` topic.
+
+- Use a named dew point or absolute humidity signal in PWM fan rules.
+  The controller checks the target and limits and applies the saved
+  fallback when the selected sample is unavailable.
+
+- Use a shared named climate signal record for status, history and existing
+  air VPD rule input. The web view shows invalid, missing and stale readings
+  per quantity. The status API keeps its established fields.
+
+- Compare water vapor mixing ratios to assess ventilation drying potential
+  in g/kg of dry air. Measured pressure and explicit standard-pressure
+  estimates use separate history series. Backups with this setting use version 6.
+
+- Compare two distinct CO₂ sources in the web UI, status API and RAM history.
+  CO₂ source bindings are optional on named climate sensors. Backups that
+  include a CO₂ pair use format version 5.
+
+- Compare two named climate sensors in the embedded web UI. Temperature and
+  relative humidity differences have independent validity, status and RAM
+  history. Virtual sensor backups with a comparison use format version 4.
+
+- Add the Founder S3 repository audit and master roadmap with all 116 feature IDs.
+- Share missing, stale and invalid input classification across S3 automation,
+  diagnostics and event logging. Keep existing status labels and freshness
+  thresholds.
+- Document S3 output authority and add host regressions for scheduled pump
+  interlocks, interrupted pulse replay prevention and the OTA start callback.
+- Resolve physical readings by existing source and quantity IDs. Add sample
+  time, age and quality to device signals in the S3 status API.
+- Show calculated air VPD, dew point and absolute humidity in the local
+  overview. Allow an automatic common source or separately saved
+  temperature and humidity assignments.
+- Accept an exact sensor's air VPD in PWM fan rules and report its quality
+  and stale-input fallback through the existing diagnostics and event log.
+- Record per-sensor air VPD in the existing bounded RAM history with gaps
+  when the underlying measurements are unavailable.
+- Show the configured air VPD preview on the OLED Climate page.
+- Save up to eight named virtual climate sensors with exact input pairs
+  and stable IDs. Expose their readings in Sensors and the status API.
+- Use named air VPD in PWM fan rules and record all three named readings in
+  RAM history. Protect rule bindings from source changes and deletion.
+- Export and restore named climate sensor definitions in a separate backup.
+  Keep earlier source keys and protect new bindings against ID reuse after erase.
+- Add dew point margin with a physical temperature and a named dew point.
+  Check input types, cycles and dependency depth on save and restore.
+- Add leaf VPD with measured or estimated leaf temperature and distinct
+  history series for the two input modes.
+- Show estimated wet-bulb temperature in the overview, named sensors and
+  history. Suppress the estimate outside its supported input range.
+
+
 ### Local controller interface
 
 - Add a guided device setup and edit flow, a measurement history on the overview,

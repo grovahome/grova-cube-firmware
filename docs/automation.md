@@ -40,12 +40,31 @@ Each limit may warn only or demand a specific output. The first active limit act
 in priority order overrides all normal target demands and lower limit actions.
 Runtime status includes winning rule, reason, demand and a per-rule warning mask.
 
+In the device review, **Zusätzliche Bedingungen** shows a readable
+expression and renders each branch's verdict after simulation. Adding
+a condition focuses its operator. Removing a condition focuses the next
+remaining operator or the preceding one at the end of the group.
+
+The history overview can evaluate time within the saved warning limits when
+both limits are set for the exact selected source and measurement. If several
+rules supply limits, their pairs must agree. See [history](history-backup.md).
+
 Any missing, invalid, nonfinite or >=10-second-old selected input immediately uses
 the device fallback (0..100 for analog, 0/100 for switches). All rule state resets
 on loss. Pulse devices always fall back to OFF. Recovery uses the configured
 normal debounce again. Manual/OTA/Setup/Pause/driver/storage/time interlocks take
 precedence over every configured action. No external controller writes GPIOs;
 automation supplies demands through the existing device/driver boundary.
+
+### Continuous sensor control during clock loss
+
+For a continuous sensor-controlled output, **Bei Uhrausfall weiter
+regeln** keeps the sensor rules available after clock loss if the output
+already saw valid time in the current release. The normal sensor
+fallback still applies. The wizard shows the chosen behavior before
+saving, and the rule diagnosis identifies active operation without time.
+Time windows and date ranges require the setting to be off. The setting
+is off by default.
 
 ## Persistence and watering
 
@@ -108,6 +127,8 @@ Missing values remain null, never a false zero measurement.
 
 The central warning section lists missing/invalid/stale selected inputs and observed
 minimum/maximum violations per device/rule, linking to the corresponding diagnosis.
+Activating its link opens the diagnosis and focuses its summary so keyboard
+navigation continues from the selected device.
 It distinguishes an observed limit from an active debounced/hysteretic limit action,
 shows configured fallback/action and priority/blocking context, retains hysteretic
 warnings until released, and clears on recovery. Board faults are also surfaced.

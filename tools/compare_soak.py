@@ -1,0 +1,116 @@
+"""Compare two completed Founder captures of the same paused bench workload."""
+
+import argparse
+import json
+from pathlib import Path
+
+from record_soak import INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, SHA256_HEX, UINT32_MAX, summarize
+
+
+def require_comparable_run(report):
+    samples = report["samples"]
+    uptime = report["controller_uptime"]
+    if report["changed_fixture_fields"]:
+        raise ValueError("Fixture changed during recording: " + ", ".join(report["changed_fixture_fields"]))
+    if not (report["status_checks_passed"] and report["workload_checks_passed"] and samples > 1):
+        raise ValueError("Both captures must be healthy, completed and cover all selected routes")
+    if report["paused_output_samples"] != samples:
+        raise ValueError("Both captures need recorded Pause and zero duty for every output")
+    advance = uptime["advance_s"]
+    if uptime["samples_with_evidence"] != samples or advance is None or advance <= 0:
+        raise ValueError("Both captures need continuous uptime evidence from one boot")
+    cube_id, revision, fingerprint = (report[key] for key in ("cube_id", "equipment_revision", "firmware_elf_sha256"))
+    if (not isinstance(cube_id, str) or not cube_id.strip() or
+            type(revision) is not int or not 0 <= revision <= UINT32_MAX or
+            not isinstance(fingerprint, str) or not SHA256_HEX.fullmatch(fingerprint)):
+        raise ValueError("Both captures need a controller ID, equipment revision and ELF fingerprint")
+    if any(report["inventory_sample_counts"].get(field) != samples for field in INVENTORY_MINIMUMS):
+        raise ValueError("Both captures need inventory evidence in every sample")
+    if not report["valid_sensor_inventory"]["stable"]:
+        raise ValueError("Both captures need the same valid sensor sources throughout their own samples")
+
+
+def comparison(before, after):
+    return {"before": before, "after": after,
+            "delta": after - before if before is not None and after is not None else None}
+
+
+def sampled_comparison(previous, current, before_count, after_count, before_total, after_total):
+    metric = comparison(previous, current)
+    metric.update(before_samples=before_count, after_samples=after_count)
+    if before_count != before_total or after_count != after_total:
+        metric["delta"] = None
+    return metric
+
+
+def client_http_comparison(previous, current, before, after, route, count_field):
+    first = before["http_client_read_coverage"].get(route, {})
+    last = after["http_client_read_coverage"].get(route, {})
+    return sampled_comparison(previous, current, first.get(count_field, 0), last.get(count_field, 0),
+                              first.get("reads", 0), last.get("reads", 0))
+
+
+def compare_reports(before, after, mqtt_state=None):
+    for report in (before, after):
+        require_comparable_run(report)
+        if mqtt_state and report[f"mqtt_{mqtt_state}_samples"] != report["samples"]:
+            raise ValueError(f"Both captures need MQTT {mqtt_state} in every recorded sample")
+    fixture_fields = ("cube_id", "equipment_revision", "interval_s", *INVENTORY_MINIMUMS.values())
+    differences = [field for field in fixture_fields if before[field] != after[field]]
+    sensors = before["valid_sensor_inventory"]["first_sources"]
+    if sensors != after["valid_sensor_inventory"]["first_sources"]:
+        differences.append("valid_sensor_sources")
+    if differences:
+        raise ValueError(f"Capture fixture differs in {', '.join(differences)}")
+
+    workloads = {}
+    for kind in ("history", "snapshot"):
+        previous, current = (report[f"{kind}_workload"] for report in (before, after))
+        if (previous["routes"] != current["routes"] or previous.get("series") != current.get("series")):
+            raise ValueError(f"Capture {kind} workload differs")
+        for route in previous["routes"]:
+            workloads[f"{kind}/{route}"] = {
+                field: client_http_comparison(previous[field].get(route), current[field].get(route),
+                                              before, after, f"{kind}/{route}", count_field)
+                for field, count_field in (("read_peaks_ms", "timed_reads"), ("response_peaks_bytes", "sized_reads"))
+            }
+
+    run_fields = ("firmware", "firmware_elf_sha256", "running_slot", "boot_session_id", "samples",
+                  "recorded_duration_s", "controller_uptime", "history_capture_counts",
+                  "mqtt_connected_samples", "mqtt_disconnected_samples")
+    metrics = {field: comparison(before[field], after[field]) for field in ("max_sample_gap_s", "max_wall_clock_gap_s")}
+    capture_peak = comparison(before["history_capture_window_peak_us"], after["history_capture_window_peak_us"])
+    for side, report in (("before", before), ("after", after)):
+        counts = report["history_capture_counts"] or {}
+        capture_peak[f"{side}_captures"] = (counts.get("delta") or {}).get("capture_count")
+    metrics["history_capture_window_peak_us"] = capture_peak
+    for field, count_field in (("status_read_peak_ms", "timed_reads"), ("status_response_peak_bytes", "sized_reads")):
+        metrics[field] = client_http_comparison(before[field], after[field], before, after, "status", count_field)
+    for field in MEMORY_SAMPLE_MINIMUMS.values():
+        metrics[field] = sampled_comparison(before[field], after[field], before["memory_metric_sample_counts"][field],
+                                            after["memory_metric_sample_counts"][field], before["samples"], after["samples"])
+    return {
+        "fixture": {**{key: before[key] for key in fixture_fields}, "valid_sensor_sources": sensors},
+        "runs": {name: {key: report[key] for key in run_fields}
+                 for name, report in (("before", before), ("after", after))},
+        "metrics": metrics,
+        "workloads": workloads,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("before", type=Path, help="Starting recorder JSONL log")
+    parser.add_argument("after", type=Path, help="Follow-up recorder JSONL log")
+    parser.add_argument("--mqtt-state", choices=("connected", "disconnected"),
+                        help="Require the selected MQTT state in every sample of both captures")
+    args = parser.parse_args()
+    try:
+        report = compare_reports(summarize(args.before), summarize(args.after), args.mqtt_state)
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        parser.error(str(error))
+    print(json.dumps(report, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

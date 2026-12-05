@@ -1,10 +1,14 @@
 #pragma once
+#include <algorithm>
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
 namespace founderHistory {
 constexpr unsigned Capacity = 120, MaxSeries = 64;
+static_assert(Capacity <= UINT8_MAX, "Retained samples must fit in a byte");
 constexpr uint32_t IntervalMs = 30000;
+constexpr uint32_t MaxCaptureGapMs = IntervalMs + IntervalMs / 2;
+constexpr uint32_t ShortEstimateMs = 5 * 60000;
 struct Stamp {
   uint32_t uptime = 0, epoch = 0;
 };
@@ -12,8 +16,34 @@ struct Series {
   char source[40] = {};
   uint8_t metric = 0;
   bool used = false;
+  uint8_t retainedSamples = 0;
   float values[Capacity];
 };
+struct Summary {
+  unsigned valid = 0, expected = 0;
+  bool completeWindow = false;
+  double minimum = NAN, maximum = NAN, mean = NAN, median = NAN, standardDeviation = NAN, change = NAN;
+  double ratePerMinute = NAN, trendPerMinute = NAN, fittedLatest = NAN;
+  uint32_t changeSpanMs = 0;
+};
+
+struct RangeDwell {
+  double insideMs = 0, valueMs = 0;
+  uint32_t observedMs = 0;
+};
+
+struct SpikeSummary {
+  unsigned checked = 0, count = 0;
+  uint32_t latestUptime = 0;
+  double latestValue = 0, latestBaseline = 0;
+};
+
+struct LightTransitions {
+  unsigned checked = 0, count = 0;
+  uint32_t latestUptime = 0;
+  float latestBefore = 0, latestAfter = 0;
+};
+
 class Recorder {
  public:
   Stamp stamps[Capacity];
@@ -27,15 +57,15 @@ class Recorder {
     last = 0;
     for (auto& s : series) {
       s.used = false;
+      s.retainedSamples = 0;
       for (auto& v : s.values) {
         v = NAN;
       }
     }
   }
+  bool due(uint32_t now) const { return !sampled || uint32_t(now - last) >= IntervalMs; }
   bool start(uint32_t now, uint32_t epoch) {
-    if (sampled && uint32_t(now - last) < IntervalMs) {
-      return false;
-    }
+    if (!due(now)) return false;
     sampled = true;
     last = now;
     current = next;
@@ -46,26 +76,27 @@ class Recorder {
       ++count;
     }
     omitted = 0;
+    nextSeriesSlot = 0;
     for (auto& s : series) {
+      if (!s.used) continue;
+      if (isfinite(s.values[current])) --s.retainedSamples;
       s.values[current] = NAN;
-      if (s.used) {
-        bool valid = false;
-        for (float v : s.values) {
-          valid = valid || isfinite(v);
-        }
-        if (!valid) {
-          s.used = false;
-        }
-      }
+      s.used = s.retainedSamples != 0;
     }
     return true;
   }
   bool put(const char* source, unsigned metric, float value) {
-    Series* target = nullptr;
-    for (auto& s : series) {
-      if (s.used && s.metric == metric && !strcmp(s.source, source)) {
-        target = &s;
-        break;
+    const auto matches = [&](const Series& slot) {
+      return slot.used && slot.metric == metric && !strcmp(slot.source, source);
+    };
+    Series* target = &series[nextSeriesSlot];
+    if (!matches(*target)) {
+      target = nullptr;
+      for (auto& slot : series) {
+        if (matches(slot)) {
+          target = &slot;
+          break;
+        }
       }
     }
     if (!target) {
@@ -76,6 +107,7 @@ class Recorder {
           s.source[sizeof(s.source) - 1] = 0;
           s.metric = metric;
           s.used = true;
+          s.retainedSamples = 0;
           for (auto& v : s.values) {
             v = NAN;
           }
@@ -87,11 +119,210 @@ class Recorder {
       ++omitted;
       return false;
     }
-    target->values[current] = isfinite(value) ? value : NAN;
+    nextSeriesSlot = (unsigned(target - series) + 1) % MaxSeries;
+    if (isfinite(target->values[current])) --target->retainedSamples;
+    if (isfinite(value)) {
+      target->values[current] = value;
+      ++target->retainedSamples;
+    } else {
+      target->values[current] = NAN;
+    }
     return true;
   }
+  Summary summarize(const Series& selected, uint32_t window) const {
+    Summary result;
+    result.expected = window / IntervalMs;
+    if (!count || !selected.used || window < IntervalMs) {
+      return result;
+    }
+    const auto latest = stamps[position(count - 1)].uptime;
+    result.completeWindow = uint32_t(latest - stamps[position(0)].uptime) >= window - IntervalMs;
+    float ordered[Capacity];
+    double mean = 0, squaredDeviation = 0;
+    double meanTime = 0, timeSquaredDeviation = 0, timeValueCovariance = 0;
+    float oldestValid = NAN;
+    uint32_t oldestValidAge = 0;
+    for (unsigned n = 0; n < count; ++n) {
+      const auto index = position(n);
+      const uint32_t age = latest - stamps[index].uptime;
+      const float value = selected.values[index];
+      if (age >= window || !isfinite(value)) {
+        continue;
+      }
+      if (!result.valid) {
+        oldestValid = value;
+        oldestValidAge = age;
+      }
+      ordered[result.valid++] = value;
+      // Online variance avoids cancellation when values are close together.
+      const double delta = double(value) - mean;
+      mean += delta / result.valid;
+      squaredDeviation += delta * (double(value) - mean);
+      // Fit against actual capture times, relative to the newest capture.
+      const double time = -double(age) / 60000.0;
+      const double timeDelta = time - meanTime;
+      meanTime += timeDelta / result.valid;
+      timeSquaredDeviation += timeDelta * (time - meanTime);
+      timeValueCovariance += timeDelta * (double(value) - mean);
+    }
+    if (result.completeWindow && result.valid * 5 >= result.expected * 4) {
+      std::sort(ordered, ordered + result.valid);
+      result.minimum = ordered[0];
+      result.maximum = ordered[result.valid - 1];
+      result.mean = mean;
+      const unsigned middle = result.valid / 2;
+      result.median = result.valid % 2 ? ordered[middle]
+                                       : (double(ordered[middle - 1]) + ordered[middle]) / 2;
+      result.standardDeviation = sqrt(fmax(0.0, squaredDeviation / result.valid));
+      const float newest = selected.values[position(count - 1)];
+      if (isfinite(newest) && oldestValidAge && oldestValidAge >= window - IntervalMs) {
+        result.change = double(newest) - oldestValid;
+        result.changeSpanMs = oldestValidAge;
+        result.ratePerMinute = result.change * 60000.0 / oldestValidAge;
+        if (result.valid >= 3 && timeSquaredDeviation > 0) {
+          result.trendPerMinute = timeValueCovariance / timeSquaredDeviation;
+          result.fittedLatest = mean - result.trendPerMinute * meanTime;
+        }
+      }
+    }
+    return result;
+  }
+
+  double temperatureEstimate(const Series& selected, const Summary& stats) const {
+    // Require a continuous five-minute fit with a bounded residual and extrapolation.
+    constexpr double MaxResidualC = 0.25, MaxChangeC = 1.5;
+    constexpr double HorizonMinutes = ShortEstimateMs / 60000.0;
+    const double projectedChange = stats.trendPerMinute * HorizonMinutes;
+    if (stats.valid < ShortEstimateMs / IntervalMs || !isfinite(stats.fittedLatest) ||
+        !isfinite(projectedChange) || fabs(projectedChange) > MaxChangeC) return NAN;
+    const auto latest = stamps[position(count - 1)].uptime;
+    uint32_t previousAge = 0;
+    for (unsigned n = count; n > 0; --n) {
+      const auto index = position(n - 1);
+      const uint32_t age = latest - stamps[index].uptime;
+      if (age >= ShortEstimateMs) break;
+      const double fitted = stats.fittedLatest - stats.trendPerMinute * (age / 60000.0);
+      const float value = selected.values[index];
+      if (age - previousAge > MaxCaptureGapMs || !isfinite(value) || fabs(value - fitted) > MaxResidualC) {
+        return NAN;
+      }
+      previousAge = age;
+    }
+    return stats.fittedLatest + projectedChange;
+  }
+
+  SpikeSummary spikes(const Series& selected, uint32_t window, double minimumDelta) const {
+    SpikeSummary result;
+    if (count < 5 || !selected.used) return result;
+    const auto latest = stamps[position(count - 1)].uptime;
+    for (unsigned n = 0; n + 4 < count; ++n) {
+      if (uint32_t(latest - stamps[position(n)].uptime) >= window) continue;
+      uint32_t times[5];
+      double values[5];
+      bool contiguous = true;
+      for (unsigned i = 0; i < 5; ++i) {
+        const auto index = position(n + i);
+        times[i] = stamps[index].uptime;
+        values[i] = selected.values[index];
+        const uint32_t gap = i ? times[i] - times[i - 1] : IntervalMs;
+        if (!isfinite(values[i]) || !gap || gap > MaxCaptureGapMs) {
+          contiguous = false;
+          break;
+        }
+      }
+      if (!contiguous) continue;
+      ++result.checked;
+      const double change = values[3] - values[1];
+      const double fraction = double(uint32_t(times[2] - times[1])) / uint32_t(times[3] - times[1]);
+      const double baseline = values[1] + change * fraction;
+      const double nearbyChange = fmax(fabs(change), fmax(fabs(values[1] - values[0]), fabs(values[4] - values[3])));
+      if (fabs(values[2] - baseline) > fmax(minimumDelta, 3 * nearbyChange)) {
+        ++result.count;
+        result.latestUptime = times[2];
+        result.latestValue = values[2];
+        result.latestBaseline = baseline;
+      }
+    }
+    return result;
+  }
+
+  LightTransitions lightTransitions(const Series& selected, uint32_t window, double threshold) const {
+    LightTransitions result;
+    if (count < 4 || !selected.used || !(threshold > 0)) return result;
+    const auto latest = stamps[position(count - 1)].uptime;
+    const double lower = threshold * 0.95, upper = threshold * 1.05;
+    for (unsigned n = 0; n + 3 < count; ++n) {
+      if (uint32_t(latest - stamps[position(n)].uptime) >= window) continue;
+      float values[4];
+      uint32_t times[4];
+      bool contiguous = true;
+      for (unsigned i = 0; i < 4; ++i) {
+        const auto index = position(n + i);
+        values[i] = selected.values[index];
+        times[i] = stamps[index].uptime;
+        const uint32_t gap = i ? times[i] - times[i - 1] : IntervalMs;
+        if (!isfinite(values[i]) || values[i] < 0 || !gap || gap > MaxCaptureGapMs) {
+          contiguous = false;
+          break;
+        }
+      }
+      if (!contiguous) continue;
+      ++result.checked;
+      const bool rising = values[0] <= lower && values[1] <= lower &&
+                          values[2] >= upper && values[3] >= upper;
+      const bool falling = values[0] >= upper && values[1] >= upper &&
+                           values[2] <= lower && values[3] <= lower;
+      if (rising || falling) {
+        ++result.count;
+        result.latestUptime = times[2];
+        result.latestBefore = values[1];
+        result.latestAfter = values[2];
+      }
+    }
+    return result;
+  }
+
+  RangeDwell dwell(const Series& selected, uint32_t window, double lower, double upper) const {
+    RangeDwell result;
+    if (count < 2 || !selected.used) {
+      return result;
+    }
+    const auto latest = stamps[position(count - 1)].uptime;
+    for (unsigned n = 1; n < count; ++n) {
+      const auto first = position(n - 1), second = position(n);
+      const uint32_t olderAge = latest - stamps[first].uptime;
+      const uint32_t newerAge = latest - stamps[second].uptime;
+      const uint32_t span = olderAge - newerAge;
+      const double a = selected.values[first], b = selected.values[second];
+      // A missed capture leaves a gap. Small scheduler jitter is tolerated.
+      if (newerAge >= window || !span || span > MaxCaptureGapMs ||
+          !isfinite(a) || !isfinite(b)) {
+        continue;
+      }
+      const uint32_t clipped = olderAge > window ? window - newerAge : span;
+      result.observedMs += clipped;
+      const double slope = b - a;
+      const double clippedStart = b - slope * clipped / span;
+      result.valueMs += (clippedStart + b) * 0.5 * clipped;
+      if (slope == 0) {
+        if (a >= lower && a <= upper) {
+          result.insideMs += clipped;
+        }
+        continue;
+      }
+      const double lowerCross = (lower - a) / slope, upperCross = (upper - a) / slope;
+      const double start = fmax(double(span - clipped) / span, fmin(lowerCross, upperCross));
+      const double end = fmin(1.0, fmax(lowerCross, upperCross));
+      result.insideMs += fmax(0.0, end - start) * span;
+    }
+    return result;
+  }
+
   unsigned position(unsigned chronological) const {
     return (next + Capacity - count + chronological) % Capacity;
   }
+
+ private:
+  unsigned nextSeriesSlot = 0;
 };
 }  // namespace founderHistory

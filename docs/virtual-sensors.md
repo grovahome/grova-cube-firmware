@@ -1,0 +1,250 @@
+# Virtual climate readings
+
+The overview shows air VPD, dew point and absolute humidity under **Berechnetes
+Raumklima** and identifies their input sources. Automatic mode uses one
+sensor when the selected temperature and humidity measurements share a source.
+Under **Messquellen ändern**, choose a temperature and humidity source
+independently, then select **Messquellen übernehmen**. The controller saves
+both assignments together. A disconnected source stays selected and its
+dependent values become unavailable. Choose **Automatisch wählen** to reset
+both assignments. This setting changes the preview.
+Device rules use their own configured sources.
+
+The status API includes two additional pressure values for the overview.
+
+## Named virtual climate sensors
+
+The sensor editor names saved rules and dependent virtual sensors when
+deletion is blocked. A rule using a dependent sensor is listed only if
+its selected quantity uses the reference being edited.
+
+Open **Sensoren → Virtuelle Klimasensoren → Sensor hinzufügen**. Choose a name,
+temperature source and humidity source. Each entry shows air VPD, dew point
+and absolute humidity using that exact pair. Up to eight named entries are
+saved on the controller. Renaming preserves the ID. Deleting and recreating
+an entry assigns a new ID. Keep missing inputs assigned or choose compatible
+replacements using **Bearbeiten**.
+
+Select **Luft-VPD [kPa]**, **Taupunkt [C]** or **Absolute Luftfeuchtigkeit
+[g/m³]** from a named entry in a PWM fan rule. Enter the target in the selected
+unit. A missing or stale input uses the configured fan fallback. Its stable
+source key keeps the rule and history attached through a rename. The firmware
+blocks input changes and deletion while a saved fan rule references the
+entry. To change its inputs or remove it, first update the rule's source.
+## Dew point margin
+
+In a named sensor's editor, enable **Taupunktabstand berechnen**. Choose a
+physical temperature measurement at the surface of interest and the dew point
+from another named sensor that represents the surrounding air. The margin
+is the measured temperature minus that dew point, in kelvins (K). For example,
+`12 °C − 9 °C = 3 K`. A result at or below zero means the surface is at or below
+the calculated dew point. Interpretation depends on sensor placement and
+measurement accuracy.
+
+GROVA evaluates named dependencies before their consumers. A chain may contain
+up to three named entries. Self-references, indirect cycles, missing named
+sources and unsupported input quantities are rejected during save or restore.
+The editor and firmware protect references from deletion and climate-input
+changes. The margin is available in **Sensoren** and **Messwertverlauf**.
+
+Both input samples must be valid and less than ten seconds old. Their sample
+times can differ by at most two seconds. The older input determines the
+reported age. Missing, stale or incompatible inputs produce null values.
+
+## Leaf VPD
+
+In the named sensor editor, choose **Blatttemperatur gemessen** and assign a
+temperature sensor placed to measure the leaf. For **Blatttemperatur geschätzt**,
+enter the difference between leaf and air temperature in K. For example,
+`−2 K` represents a leaf estimated to be two degrees cooler than the air.
+The estimate is labelled in the sensor list and has a separate history series.
+
+Leaf VPD is `e_s(T_leaf) − e_air` in kPa, using the same Magnus formula as for
+air VPD. The result can be negative if the leaf temperature is below the air
+dew point. Measured mode uses the selected leaf sensor and does not fall back
+to an estimate if that sensor becomes unavailable. Measured inputs follow the
+same freshness and maximum sample separation as the other climate readings.
+The model assumes saturated vapor pressure at the leaf temperature.
+[Greenhouse leaf-to-air vapor pressure study](https://doi.org/10.3390/agronomy10121985)
+
+PWM fan rules can select either measured or estimated leaf VPD by its
+distinct signal ID. The target and limits use kPa, and negative targets
+are supported. Missing, stale or invalid data uses the configured fan
+fallback. Remove the rule binding before changing the leaf temperature
+source, estimation offset or mode, including through backup restore.
+
+## PWM fan rules
+
+For FAN 1 or FAN 2, choose **Sensorgesteuert**, add a measurement and select
+**Luft-VPD [kPa]** for the intended sensor. Enter a target in kPa and choose
+the response direction and missing-input output. Save and use the usual
+review and resume flow before enabling operation.
+
+The rule can bind to a named virtual sensor or to air VPD from a single
+compatible physical sensor. Both choices are independent of the overview's
+source selection. A different sensor cannot silently take over.
+Once the sample is stale, the existing rule fallback applies and the event
+log reports the VPD input loss. Pause and the existing fan driver protections
+continue to apply.
+
+## OLED
+
+Open **Climate** to see **Air VPD** in kPa. It follows the overview's selected
+input pair. A missing, stale or misaligned pair is shown as `-- kPa`.
+
+## History
+
+In **Messwertverlauf**, select air VPD for a physical sensor or air VPD,
+dew point, absolute humidity, leaf VPD or the configured dew point margin
+for a named virtual sensor. The controller
+records these qualified readings every 30 seconds in the existing volatile
+buffer. Invalid and stale readings appear as gaps. An entry's name may
+change without creating a second series. Derived series share the existing
+limit of 64 series with physical readings and output metrics.
+
+Remove VPD rules from the equipment configuration before downgrading to
+firmware that does not recognize `climate.air_vpd_kpa`. Keep an equipment
+backup from before introducing these rules for use with older firmware.
+
+A configured dew point margin can drive a PWM fan rule with targets and
+limits from −100 to 100 K. Changes to its surface or dew point reference
+require removing the rule binding first. Backup restore also preserves the
+physical temperature and humidity inputs of the referenced dew point.
+
+## Named vapor pressures
+
+Each named air sensor exposes `climate.saturation_vapor_pressure_kpa` and
+`climate.vapor_pressure_kpa` in kPa. They are calculated with the same
+temperature and humidity inputs as the named air VPD and share its freshness
+checks. Status, history, and MQTT carry these identifiers. Vapor pressure is
+the water vapor partial pressure and differs from ambient barometric pressure.
+Both can drive a PWM fan rule using the named source. Targets and alarm
+limits accept 0–21 kPa. A stale input uses the configured sensor fallback.
+
+## Estimated wet-bulb temperature
+
+The named estimated wet-bulb value can drive a PWM fan rule with targets
+and limits from −40 to 60 °C. The source is labeled as estimated in the
+wizard, and stale or invalid inputs use the rule's configured fallback.
+
+The overview and named virtual sensors show **Feuchtkugeltemperatur
+(geschätzt)** in °C using the selected air temperature and relative humidity
+pair. Named sensors also record it in the RAM history. The estimate uses
+Stull's equation at standard sea-level pressure. GROVA limits the fit to
+air temperatures from 0 to 50 °C and humidity from 5 to 99% to avoid the
+cold, dry corner. Above 99% RH, it interpolates to the exact saturated value
+(wet bulb equals air temperature at 100% RH). The estimate is capped at the
+air temperature. Values outside the supported input range are unavailable.
+[Stull (2011), Eq. 1](https://doi.org/10.1175/JAMC-D-11-0143.1)
+
+At 20 °C and 50% RH the estimate is 13.70 °C. The controller uses standard
+pressure for this estimate even when a pressure sensor is present.
+
+## Compare two locations
+
+Create a named virtual climate sensor for each location with its own physical
+temperature and humidity sources. Edit the location you want to evaluate and
+select the second sensor under **Mit welchem Klimasensor vergleichen?**.
+GROVA subtracts the reference temperature and relative humidity from the
+edited sensor's values. A result of −10 K and −25 percentage points means the
+edited location is 10 °C colder and has 25 percentage points less relative
+humidity. For example, 20 °C and 50% RH compared with 30 °C and 75% RH gives
+those results.
+
+Each difference requires two valid readings of its own quantity within two
+seconds of each other and fewer than ten seconds old. A missing humidity
+reading can leave the temperature comparison available. History uses K and
+percentage points. An active reference can be renamed. Remove its comparison
+bindings before changing its physical inputs or deleting it. The comparison
+reads the reference's physical measurements even if it also defines a
+comparison of its own. Relative humidity difference alone does not establish
+which air contains less water or the drying potential of ventilation.
+
+Both differences can drive PWM fan rules. Temperature differences use
+kelvin and relative humidity differences use percentage points. Targets can
+be negative. If either location is unavailable, the rule uses its configured
+fallback. Remove dependent rules before changing the comparison reference
+or its assigned sources, including through backup restore.
+
+## Compare CO₂ readings
+
+Open a named virtual climate sensor and enable **CO₂ vergleichen**. Select
+one physical CO₂ sensor for the location and another for the reference.
+These choices are independent of the temperature and humidity inputs. GROVA
+subtracts reference from location and displays the result in ppm, for example
+535 ppm − 720 ppm = −185 ppm. The comparison also appears in the RAM history.
+
+The two readings must come from distinct sensors, be valid, be fewer than ten
+seconds old and be within two seconds of each other. An absent or delayed
+reading leaves a gap. The stored reference remains selected while disconnected
+and resumes when the same physical source returns. A change of inputs within
+the same named sensor keeps its earlier RAM history.
+
+For a PWM fan rule, choose **CO₂-Differenz** from the named sensor and set
+the target in ppm. Negative targets are supported. An unavailable comparison
+uses the configured fallback. Remove the rule before swapping, replacing
+or clearing the assigned CO₂ inputs, including during backup restore.
+
+## Estimate ventilation drying potential
+
+The editor disables inputs used by saved fan rules. Removing the rule unlocks its inputs.
+
+Either pressure mode can drive a PWM or 0–10 V fan rule. Choose the corresponding
+**Trocknungspotenzial** entry and set a signed target in g/kg. The
+standard-pressure entry is marked **geschätzt**. The fan uses its configured
+fallback if any required measurement is unavailable. Remove the rule before
+changing its comparison reference, pressure mode or pressure inputs.
+
+Edit the named sensor for indoor air and select the outdoor climate sensor in
+**Mit welchem Klimasensor vergleichen?**. Enable **Trocknungspotenzial beim
+Lüften** with one of these pressure modes:
+
+- **Standarddruck (Schätzung)** explicitly assumes 1013.25 hPa at both
+  locations. The displayed value and history identify this estimate.
+- **Gemessener Luftdruck** uses the selected local and reference station
+  pressure readings. A shared sensor can be selected when both locations
+  reasonably share the same pressure. This mode requires all selected
+  readings, including pressure. It retains the measured-pressure mode during
+  missing data and shows a gap until measurements return.
+
+GROVA computes the water vapor mixing ratio at each location using
+`w = 621.97 × e / (P − e)`. Vapor pressure `e` is RH multiplied by
+the Magnus saturation pressure, with RH expressed as a fraction and both
+`e` and station pressure `P` in hPa. The output is `w_indoor − w_outdoor`
+in grams of water per kilogram of dry air. Positive means the outdoor air
+contains less water per kilogram of dry air. For example, indoor 20 °C at
+55% RH and outdoor 10 °C at 80% RH yield approximately +1.90 g/kg under
+standard pressure. Small differences can be within sensor uncertainty.
+This comparison describes the moisture content of incoming air. Actual
+drying speed also depends on airflow, moisture sources and condensation.
+[National Weather Service mixing ratio](https://www.weather.gov/media/epz/wxcalc/mixingRatio.pdf)
+
+All inputs must be valid and fewer than ten seconds old, with a maximum
+two-second spread between the oldest and newest required samples. The
+measured-pressure and standard-pressure results have separate history
+series. This feature displays a measurement-derived estimate and does not
+operate ventilation equipment.
+
+## Equations
+
+Let `T` be air temperature in °C and `r = RH / 100` the relative humidity
+fraction. The Magnus approximation over liquid water is used over
+`−40 ≤ T ≤ 60` and `0 ≤ RH ≤ 100`.
+
+| Reading | Equation | Unit |
+| --- | --- | --- |
+| Saturation vapor pressure | `e_s = 0.61094 × exp(17.625 × T / (243.04 + T))` | kPa |
+| Water vapor partial pressure | `e = r × e_s` | kPa |
+| Air VPD | `e_s − e` | kPa |
+| Dew point | `243.04 × γ / (17.625 − γ)`, with `γ = ln(r) + 17.625 × T / (243.04 + T)` | °C |
+| Absolute humidity | `1e6 × e / (461.52 × (273.15 + T))` | g/m³ |
+
+Dew point is unavailable at zero RH or when the result falls below the
+documented range. The subzero calculation still uses liquid-water saturation.
+Absolute humidity is the mass of water vapor per volume, calculated with the
+ideal gas relation and the specific gas constant for water vapor. At 20 °C
+and 50% RH the calculated air VPD is 1.16672 kPa, the dew point is 9.26111 °C
+and the absolute humidity is 8.62355 g/m³.
+
+References [Alduchov and Eskridge, Improved Magnus Form Approximation of Saturation Vapor Pressure](https://digital.library.unt.edu/ark:/67531/metadc693874/)
+and [NIST JANAF Thermochemical Tables, water](https://janaf.nist.gov/pdf/JANAF-FourthEd-1998-Hydrogen.pdf).

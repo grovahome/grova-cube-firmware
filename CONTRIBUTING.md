@@ -5,7 +5,7 @@ user-visible behavior and distinguish software verification from physical accept
 
 ## Set up
 
-- Install PlatformIO Core, Python 3, a C++17 host compiler, and Node.js 22 with npm.
+- Install Python 3.11, PlatformIO Core 6.1.19, a C++17 host compiler, and Node.js 22 with npm to match CI.
 - Build `pio run -e grova_founder_s3` to compile the current application and install
   its dependencies, including the ArduinoJson headers used by host tests.
 - Run `npm ci` and `npx playwright install chromium` for browser tests. Linux may
@@ -56,5 +56,7 @@ checks performed. Update the relevant documentation and the Unreleased section o
 the [changelog](CHANGELOG.md). Target `main` for current controller work. The frozen `legacy/core-v1` branch
 is retained as a reference and does not receive routine feature changes.
 Keep physical acceptance claims limited to tests that were actually performed.
+
+For profile submissions, follow the [profile catalog review and validation workflow](docs/PROFILE_FORMAT.md#profile-catalog).
 
 The firmware is distributed under the [GPL-3.0 license](LICENSE).

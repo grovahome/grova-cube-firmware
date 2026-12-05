@@ -120,5 +120,5 @@ FanDemand fanControl_evaluateCurves(
   float humidityTarget,
   FanRuleState& state
 );
-void fanControl_appendJson(String& json);
+bool fanControl_appendJson(String& json);
 void fanControl_appendTelemetryJson(String& json);

@@ -1,0 +1,22 @@
+{
+  "format": "grova-application-profile",
+  "schema_version": 1,
+  "id": "enclosure-observation",
+  "name": "Two-location enclosure observation",
+  "description": "Use the binding selection to distinguish temperature readings at two enclosure locations. Humidity can be included if an appropriate sensor is installed.",
+  "category": "example",
+  "author": "GROVA",
+  "license": "GPL-3.0-only",
+  "version": "0.1.0",
+  "sensor_roles": {
+    "location_a": {"label": "Temperature at location A", "quantity": "climate.temperature_c", "required": true},
+    "location_b": {"label": "Temperature at location B", "quantity": "climate.temperature_c", "required": true},
+    "ambient_humidity": {"label": "Ambient relative humidity", "quantity": "climate.humidity_pct", "required": false}
+  },
+  "device_roles": {},
+  "automation": {},
+  "safety_notes": [
+    "Choose a different physical temperature source for each location and verify both labels against the mounted sensors.",
+    "Use the preview to review placements. Animal care and temperature protection require qualified limits and independent safeguards."
+  ]
+}

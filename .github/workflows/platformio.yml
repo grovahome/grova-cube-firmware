@@ -19,7 +19,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
+          python-version: "3.11"
+
+      - name: Check Founder HTTP route documentation
+        run: python tests/controller/http_routes_test.py
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -34,7 +37,29 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Install PlatformIO
-        run: python -m pip install --upgrade platformio
+        run: python -m pip install platformio==6.1.19
+
+      - name: Test bench recorder with simulated status
+        run: python tests/controller/record_soak_test.py
+
+      - name: Verify same-fixture bench comparison
+        run: python tests/controller/compare_soak_test.py
+
+      - name: Test offline actuator history comparison
+        run: python tests/controller/actuation_history_test.py
+
+      - name: Test Founder OTA status check
+        run: python tests/controller/check_ota_test.py
+
+      - name: Test Founder package verification offline
+        run: python tests/controller/package_firmware_test.py
+
+      - name: Validate portable profile format
+        run: |
+          python -m pip install jsonschema==4.25.1
+          python tools/validate_profiles.py
+          python tools/validate_profiles.py --catalog
+          python tests/controller/profile_format_test.py
 
       - name: Compile pump safety bench tests (no upload or execution)
         run: pio test -e grova_core_v1 -f test_pump_safety --without-uploading --without-testing
@@ -50,6 +75,14 @@ jobs:
 
       - name: Build Core S3 application
         run: pio run -e grova_founder_s3
+
+      - name: Verify the standalone Founder OTA image
+        run: python tools/firmware_image.py .pio/build/grova_founder_s3/firmware.bin --require-embedded-version
+
+      - name: Assemble and verify the Founder first-flash package
+        run: |
+          python tools/package_firmware.py --skip-build --output-dir .cache/first-flash
+          python tools/package_firmware.py --verify .cache/first-flash
 
       - name: Test controller device services and commands on host
         run: |

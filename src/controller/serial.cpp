@@ -42,7 +42,8 @@ static void scanI2c() {
 static void handle() {
   line[length] = 0;
   if (!strcmp(line, "status")) {
-    Serial.println(founderApp::status());
+    const String status = founderApp::status();
+    Serial.println(status.length() ? status.c_str() : founderApp::StatusMemoryError);
   } else if (!strcmp(line, "led test")) {
     Serial.println(founderLed::startTest() ? "LED test: red 3s, green 3s, blue 3s, white 1.5s, off 1.5s, then status" : "LED test requires Rest mode");
   } else if (!strcmp(line, "wifi")) {

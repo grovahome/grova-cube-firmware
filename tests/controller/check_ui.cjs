@@ -5,18 +5,46 @@ const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
  const blank=JSON.parse(fs.readFileSync(args['--blank'],'utf8'));
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
- const d=structuredClone(blank),packets=[],errors=[];let mode='',offline=false;
+ const d=structuredClone(blank),packets=[],errors=[];let mode='',offline=false,historyGap=false,historyPoints=11;
+ let statusRequests=0,historyRequests=0,releaseStatus,notifyHeldStatus;
+ let sharedLayout={version:1,revision:0,layout:null},conflictLayout=false;
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1180,height:1000}});page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(()=>{
+   const schedule=window.setInterval.bind(window);
+   window.setInterval=(callback,delay,...args)=>{
+    const timer=schedule(callback,delay,...args);
+    (window.testTimers??={})[delay]=callback;
+    if(callback.name==='pollStatus')window.testStatusPoll={timer,delay};
+    return timer;
+   };
+  });
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();
+   if(req.url().endsWith('/api/v1/dashboard/layout'))return route.fulfill({json:sharedLayout});
    if(req.url().endsWith('/api/v1/status')){
+    ++statusRequests;
+    if(mode==='hold-status'){
+     const snapshot=structuredClone(d);
+     await new Promise(resolve=>{releaseStatus=resolve;notifyHeldStatus();});
+     return route.fulfill({json:snapshot});
+    }
     if(mode==='hang-status'){await new Promise(r=>setTimeout(r,5600));try{await route.fulfill({json:d});}catch{}return;}
     return route.fulfill({status:offline?503:200,json:offline?{error:'offline'}:d});
    }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
+    if(p.cmd==='set_dashboard_layout'||p.cmd==='reset_dashboard_layout'){
+     assert.equal(p.boot_session_id,d.boot_session_id);
+     if(conflictLayout||p.expected_layout_revision!==sharedLayout.revision){
+      return route.fulfill({status:400,json:{ok:false,message:'Layout wurde geändert.'}});
+     }
+     const layout=p.cmd==='reset_dashboard_layout'
+      ?{hidden:[],order:[],wide:[],sourceCards:[],sources:[]}:p.layout;
+     sharedLayout={version:1,revision:sharedLayout.revision+1,layout};
+     return route.fulfill({json:{ok:true,message:'Layout saved'}});
+    }
     if(mode==='reject-write')return route.fulfill({status:400,json:{ok:false,message:'Speichern fehlgeschlagen'}});
     if(p.cmd==='configure_equipment'){
      if(p.expected_revision!==d.equipment_revision)return route.fulfill({status:400,json:{ok:false,message:'Configuration changed'}});
@@ -29,6 +57,14 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(mode==='ack-offline')offline=true;
     return route.fulfill({json:{ok:true,message:'Applied'}});
    }
+   if(req.url().includes('/api/v1/history'))++historyRequests;
+   if(req.url().endsWith('/api/v1/history'))return route.fulfill({json:{capacity:120,interval_s:30,samples:Array.from({length:historyPoints},(_,i)=>({uptime_ms:i*30000+(i>=5?6000:0)})),series:[
+    {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.humidity_pct',unit:'%',values:Array.from({length:historyPoints},(_,i)=>48-i/5)},
+    {kind:'sensor',source:'virtual/000000000000/1',signal:'climate.air_vpd_kpa',unit:'kPa',values:[]},
+    {kind:'sensor',source:'virtual/000000000000/2',signal:'climate.air_vpd_kpa',unit:'kPa',values:[]},
+    {kind:'sensor',source:'SHT4x@ch3/0x44',signal:'climate.temperature_c',values:[]},
+    {kind:'sensor',source:'SHT4x@root0/0x44',signal:'climate.temperature_c',unit:'C',values:Array.from({length:historyPoints},(_,i)=>historyGap&&i===5?null:22+i/10)}
+   ]}});
    return route.fulfill({contentType:'text/html',body:html});
   });
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy);
@@ -36,6 +72,97 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.locator('#equipment article').count(),0);assert.equal(await page.locator('#fanCard1').isVisible(),false);assert.equal(await page.locator('#emptyEquipment').isVisible(),true);
   assert.equal(await page.locator('#lockState').innerText(),'Ausgänge pausiert');assert.equal(packets.length,0);
   assert.equal(await page.locator('#nextAction').innerText(),'Zeitpläne pausiert.');
+  // Shared safety summaries and keyboard navigation belong to every view.
+  const originalWarning=d.warning;
+  await page.keyboard.press('Tab');
+  const skipLink=page.getByRole('link',{name:'Zum Inhalt springen'});
+  assert(await skipLink.evaluate(link=>link===document.activeElement&&link.getBoundingClientRect().width>1));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'appContent');
+  assert.equal(await page.locator('#nav-overview').getAttribute('aria-current'),'page');
+  await page.keyboard.press('Tab');
+  assert(await page.evaluate(()=>el('appContent').contains(document.activeElement)));
+  d.warning='SETTINGS';
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>state?.warning==='SETTINGS');
+  const operation=page.locator('#operationState'),warnings=page.locator('#warningPanel');
+  const contrastTargets=['#nav-overview','#nav-settings','#lockState','#lockHelp','#warningList p'];
+  for(const colorScheme of ['light','dark']){
+   await page.emulateMedia({colorScheme});
+   const ratios=await page.evaluate(selectors=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=1;
+    const context=canvas.getContext('2d',{willReadFrequently:true});
+    const luminance=()=>{
+     const rgb=[...context.getImageData(0,0,1,1).data].slice(0,3).map(channel=>{
+      const value=channel/255;
+      return value<=.04045?value/12.92:((value+.055)/1.055)**2.4;
+     });
+     return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
+    };
+    return selectors.map(selector=>{
+     const target=document.querySelector(selector),layers=[];
+     for(let node=target;node;node=node.parentElement)layers.unshift(getComputedStyle(node).backgroundColor);
+     context.clearRect(0,0,1,1);
+     for(const color of layers){context.fillStyle=color;context.fillRect(0,0,1,1);}
+     const background=luminance();
+     context.fillStyle=getComputedStyle(target).color;
+     context.fillRect(0,0,1,1);
+     const foreground=luminance();
+     return (Math.max(background,foreground)+.05)/(Math.min(background,foreground)+.05);
+    });
+   },contrastTargets);
+   ratios.forEach((ratio,index)=>assert(ratio>=4.5,
+    `${colorScheme}: ${contrastTargets[index]} text contrast is ${ratio.toFixed(2)}`));
+  }
+  await page.emulateMedia({colorScheme:'no-preference'});
+  const views=['overview','manage','sensors','settings'];
+  for(const width of [320,390,1180]){
+   await page.setViewportSize({width,height:844});
+   await page.locator('#nav-overview').focus();
+   for(const [index,view] of views.entries()){
+    const nav=page.locator('#nav-'+view);
+    if(index)await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'nav-'+view);
+    await page.keyboard.press(index%2?'Space':'Enter');
+    assert.equal(await nav.getAttribute('aria-current'),'page');
+    assert.equal(await page.locator('nav [aria-current="page"]').count(),1);
+    for(const name of views)assert.equal(await page.locator('#view-'+name).isVisible(),name===view);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'nav-'+view);
+    assert.equal(await operation.getAttribute('data-paused'),'true');
+    assert.match(await operation.innerText(),/Ausgänge pausiert/);
+    assert.match(await warnings.innerText(),/Einstellungen oder Speicher prüfen/);
+    assert(await page.evaluate(()=>{
+     const banners=['operationState','warningPanel'].map(id=>document.getElementById(id).getBoundingClientRect());
+     return banners.every(rect=>rect.width>0&&rect.left>=0&&rect.right<=innerWidth&&rect.top>=0&&rect.bottom<=innerHeight)
+      &&document.documentElement.scrollWidth<=innerWidth;
+    }));
+   }
+  }
+  await page.setViewportSize({width:320,height:844});
+  await page.locator('#nav-sensors').press('Enter');
+  await warnings.getByRole('button',{name:'Zur Systemdiagnose'}).press('Enter');
+  assert.equal(await page.locator('#nav-settings').getAttribute('aria-current'),'page');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'system');
+  await page.evaluate(()=>refresh());await idle();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'system');
+
+  offline=true;
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>!connected);
+  await page.locator('#nav-overview').press('Enter');
+  assert.equal(await page.locator('#nav-overview').getAttribute('aria-current'),'page');
+  assert.match(await operation.innerText(),/Ausgangszustand unbekannt/);
+  assert.match(await warnings.innerText(),/Warnungsstand unbekannt/);
+  assert.equal(await page.locator('#rest').isDisabled(),true);
+  offline=false;d.warning=originalWarning;
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>connected&&state?.warning!=='SETTINGS');
+  assert.equal(await operation.getAttribute('data-paused'),'true');
+  assert.equal(await warnings.isHidden(),true);
+  assert.equal(packets.length,0);
+  await page.setViewportSize({width:1180,height:1000});
+
   const clock=d.time_synced;
   d.time_synced=true;d.rest_mode.enabled=false;
   d.next_action={name:'Grow Light',minute:1080,tomorrow:false,percent:100,pulse:false,variable:false};
@@ -65,13 +192,466 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#port_OUT5_1_name').fill('Status fehlt');mode='ack-offline';await page.locator('#saveEquipment').click();await idle();assert.equal(await page.locator('#port_OUT5_1_name').inputValue(),'Status fehlt');assert.equal(await page.locator('#discardEquipment').isDisabled(),true);
   offline=false;mode='';await page.evaluate(()=>refresh());assert.equal(await page.evaluate(()=>pendingEquipment),null);assert.equal(await page.locator('#discardEquipment').isDisabled(),false);
   // A bounded read timeout must release the poll lock and disable activation.
-  mode='hang-status';const started=Date.now();await page.evaluate(()=>refresh());assert(Date.now()-started<6500);assert.equal(await page.locator('#rest').isDisabled(),true);assert.equal(await page.evaluate(()=>statusBusy),false);mode='';await page.evaluate(()=>refresh());
+  const pollDelay=await page.evaluate(()=>{
+   const {timer,delay}=window.testStatusPoll;
+   clearInterval(timer);
+   return delay;
+  });
+  await idle();
+  mode='hang-status';const started=Date.now();
+  const timedOut=await page.evaluate(async()=>({refreshed:await refresh(),busy:statusBusy,connected}));
+  assert(Date.now()-started<6500,'Status timeout completed within its expected bound');
+  assert.deepEqual(timedOut,{refreshed:false,busy:false,connected:false});
+  assert.equal(await page.locator('#rest').isDisabled(),true);
+  mode='';
+  const recovered=await page.evaluate(async()=>{await refresh();return {busy:statusBusy,connected};});
+  assert.deepEqual(recovered,{busy:false,connected:true});
+  // Foreground recovery waits for a request started after the tab returns.
+  d.boot_session_id='0000000000000001';
+  await page.evaluate(()=>refresh());
+  const session=await page.evaluate(()=>historySession), beforeVisibility=packets.length;
+  mode='hold-status';
+  const oldStatus=new Promise(resolve=>{notifyHeldStatus=resolve;});
+  await page.evaluate(()=>{pollStatus();});
+  await oldStatus;
+  const requestsBeforeHide=statusRequests;
+  await page.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.evaluate(()=>window.testTimers[3000]());
+  d.boot_session_id='0000000000000002';
+  d.uptime_s=(d.uptime_s||0)+5;
+  await page.evaluate(()=>{
+   delete document.hidden;
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  assert.equal(await page.locator('#rest').isDisabled(),true);
+  assert.equal(statusRequests,requestsBeforeHide);
+  const freshStatus=new Promise(resolve=>{notifyHeldStatus=resolve;});
+  releaseStatus();
+  await freshStatus;
+  assert.equal(await page.locator('#rest').isDisabled(),true);
+  assert.equal(await page.evaluate(()=>state.boot_session_id),'0000000000000001');
+  mode='';
+  releaseStatus();
+  await page.waitForFunction(()=>state?.boot_session_id==='0000000000000002'&&connected&&!statusBusy);
+  assert.equal(statusRequests,requestsBeforeHide+1);
+  assert.equal(await page.evaluate(()=>historySession),session+1);
+  assert.equal(await page.locator('#rest').isDisabled(),false);
+  assert.equal(packets.length,beforeVisibility);
+  // The hidden timer stays idle even without a request in progress.
+  await page.evaluate(()=>{showView('overview');el('dailyHistory').open=true;});
+  await page.waitForFunction(()=>!historyBusy&&el('dailyHistoryStatus').textContent==='Verlauf nicht verfügbar.');
+  const requestsBeforeHiddenTick=[statusRequests,historyRequests];
+  await page.evaluate(async()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+   try {
+    for(const delay of [3000,30000,300000])window.testTimers[delay]();
+    await new Promise(resolve=>setTimeout(resolve,100));
+   } finally {
+    delete document.hidden;
+   }
+   el('dailyHistory').open=false;
+  });
+  assert.deepEqual([statusRequests,historyRequests],requestsBeforeHiddenTick);
+  // A status reply started in the foreground must not start history reads after hiding.
+  await page.evaluate(()=>{el('trendHistory').open=true;el('dailyHistory').open=true;});
+  await page.waitForFunction(()=>!historyBusy&&el('dailyHistoryStatus').textContent==='Verlauf nicht verfügbar.');
+  d.boot_session_id='0000000000000003';
+  mode='hold-status';
+  const statusBeforeHiding=new Promise(resolve=>{notifyHeldStatus=resolve;});
+  await page.evaluate(()=>pollStatus());
+  await statusBeforeHiding;
+  const historyBeforeHiding=historyRequests;
+  await page.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  mode='';
+  releaseStatus();
+  await page.waitForFunction(()=>!statusBusy&&state.boot_session_id==='0000000000000003');
+  assert.equal(historyRequests,historyBeforeHiding);
+  const visibleHistory=page.waitForRequest(req=>req.url().endsWith('/api/v1/history'));
+  const visibleDailyHistory=page.waitForRequest(req=>req.url().endsWith('/api/v1/history/daily'));
+  await page.evaluate(()=>{
+   delete document.hidden;
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await Promise.all([visibleHistory,visibleDailyHistory]);
+  await page.waitForFunction(()=>!historyBusy&&el('dailyHistoryStatus').textContent==='Verlauf nicht verfügbar.');
+  await page.evaluate(()=>{el('dailyHistory').open=false;});
+  await page.evaluate(delay=>setInterval(pollStatus,delay),pollDelay);
   // Map navigation is read-only; unsupported interfaces remain placeholders.
   before=packets.length;await page.locator('#nav-overview').click();await page.locator('#controllerMap [data-connector="adc1"]').click();assert.match(await page.locator('#mapInfo').innerText(),/noch nicht in der Firmware verfügbar/);await page.locator('#controllerMap [data-connector="sensors"]').click();assert.equal(await page.locator('#sensorCard').isVisible(),true);assert.equal(packets.length,before);
+  await page.locator('#nav-overview').click();
+  const mapSensorButton=page.locator('#mapPorts button[data-connector="sensors"]');
+  await mapSensorButton.focus();
+  const originalDevices=d.devices;
+  d.devices=[{source:'SHT4x@root0/0x44',type:'SHT4x',channel:-1,address:68,valid:true}];
+  await page.evaluate(()=>refresh());
+  assert.match(await mapSensorButton.textContent(),/SHT4x/);
+  assert.equal(await mapSensorButton.evaluate(button=>button===document.activeElement),true);
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'view-sensors');
+  d.devices=originalDevices;
+  await page.locator('#nav-manage').click();
+  const managedDevice=page.locator('#deviceLinks button[data-connector="OUT5_1"]');
+  await managedDevice.focus();
+  const originalEquipment=d.equipment,originalName=d.equipment[0].name;
+  d.equipment[0].name='Extern umbenannt';
+  await page.evaluate(()=>refresh());
+  assert.match(await managedDevice.textContent(),/Extern umbenannt/);
+  assert.equal(await managedDevice.evaluate(button=>button===document.activeElement),true);
+  d.equipment=[];
+  await page.evaluate(()=>refresh());
+  assert.equal(await managedDevice.count(),0);
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'bulkEquipment');
+  d.equipment=originalEquipment;
+  d.equipment[0].name=originalName;
+  await page.evaluate(()=>refresh());
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'bulkEquipment');
+  assert.equal(packets.length,before);
   await page.locator('#nav-manage').click();await page.locator('#connectorSelect').selectOption('all');await page.locator('#port_OUT5_1_active').uncheck();await page.locator('#saveEquipment').click();await idle();assert.equal(d.equipment.length,0);
   await page.locator('#nav-overview').click();assert.equal(await page.locator('#emptyEquipment').isVisible(),true);
   await page.reload();await page.waitForSelector('#port_OUT5_1_active',{state:'attached'});assert.equal(await page.locator('#equipment article').count(),0);
+  d.devices=[{source:'SHT4x@root0/0x44',type:'SHT4x',channel:-1,address:68,valid:true}];
+  d.uptime_s=600;
+  d.signals=[
+   {id:'climate.temperature_c',unit:'C',valid:true,value:23.4,age_ms:1200,source:'SHT4x@root0/0x44'},
+   {id:'climate.humidity_pct',unit:'%',valid:true,value:48.5,age_ms:1200,source:'SHT4x@root0/0x44'},
+   {id:'climate.co2_ppm',unit:'ppm',valid:true,value:1234,age_ms:4500}
+  ];
+  await page.evaluate(()=>refresh());
+  const metrics=page.locator('#signals > article');
+  await metrics.nth(2).waitFor({state:'attached'});
+  for(const [width,columns] of [[320,1],[390,2],[768,2],[1180,3]]){
+   await page.setViewportSize({width,height:844});
+   await page.evaluate(()=>showView('overview'));
+   const boxes=await metrics.evaluateAll(cards=>cards.map(card=>({top:card.offsetTop,left:card.offsetLeft})));
+   assert.equal(boxes.filter(box=>box.top===boxes[0].top).length,columns);
+   assert((await metrics.nth(0).innerText()).includes('Vor 1,2 s'));
+   assert((await metrics.nth(0).innerText()).includes('SHT4x · Systembus'));
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await page.locator('#trendSeries').selectOption('SHT4x@ch3/0x44|climate.temperature_c');
+  const temperatureLink=metrics.nth(0).getByRole('link',{name:'Verlauf: Temperatur'});
+  assert((await metrics.nth(0).innerText()).includes('Ca. 5 min · +1'));
+  assert((await metrics.nth(1).innerText()).includes('Ca. 5 min · -2 Prozentpunkte'));
+  const temperatureCurve=metrics.nth(0).locator('[data-trend] canvas');
+  assert(await temperatureCurve.isVisible());
+  assert(await temperatureCurve.evaluate(canvas=>
+   canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data.some((v,i)=>i%4===3&&v>0)));
+  historyGap=true;
+  await page.evaluate(()=>refreshHistory());
+  assert(!(await metrics.nth(0).locator('[data-trend]').isVisible()));
+  assert((await metrics.nth(0).innerText()).includes('23,4'));
+  historyGap=false;
+  await page.evaluate(()=>refreshHistory());
+  assert(await metrics.nth(0).locator('[data-trend]').isVisible());
+  await temperatureLink.focus();
+  await page.evaluate(()=>refresh());
+  assert(await temperatureLink.evaluate(link=>document.activeElement===link));
+  await temperatureLink.press('Enter');
+  assert.equal(await page.locator('#trendSeries').inputValue(),'SHT4x@root0/0x44|climate.temperature_c');
+  assert(await page.locator('#trendSeries').evaluate(select=>document.activeElement===select));
+  assert.equal(await metrics.nth(2).getByRole('link').count(),0);
+  await page.evaluate(()=>localStorage.setItem(historyTargetsStorageKey(state.cube_id),'{broken json'));
+  await page.reload();
+  await temperatureLink.click();
+  assert.equal(await page.locator('#trendTargetLower').inputValue(),'');
+  d.devices.push({source:'SHT4x@ch3/0x44',type:'SHT4x',channel:3,address:68,valid:true,
+   signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:25,age_ms:200}]});
+  await page.evaluate(()=>{showView('sensors');return refresh();});
+  await page.setViewportSize({width:390,height:844});
+  const sensorMeasurement=page.locator('#sensorList article').filter({hasText:'I²C-Port 3'}).locator('.sensor-reading');
+  assert.match(await sensorMeasurement.innerText(),/25 °C/);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const sensorHistoryLink=sensorMeasurement.getByRole('link',{name:'Verlauf: Temperatur'});
+  await sensorHistoryLink.focus();
+  await page.evaluate(()=>refresh());
+  assert(await sensorHistoryLink.evaluate(link=>link===document.activeElement));
+  await sensorHistoryLink.press('Enter');
+  assert.equal(await page.locator('#trendSeries').inputValue(),'SHT4x@ch3/0x44|climate.temperature_c');
+  await temperatureLink.click();
+  const commandsBeforeAnalysis=packets.length;
+  await page.locator('#trendTargetLower').fill('20');
+  await page.locator('#trendTargetUpper').fill('24');
+  await page.getByRole('button',{name:'Zielbereich auswerten'}).click();
+  assert((await metrics.nth(0).innerText()).includes('Im Bereich · Analysebereich 20–24 °C'));
+  assert(!(await metrics.nth(1).locator('[data-target]').isVisible()));
+  await page.locator('#trendSeries').selectOption('SHT4x@ch3/0x44|climate.temperature_c');
+  assert((await metrics.nth(0).innerText()).includes('Im Bereich · Analysebereich'));
+  assert.equal(await page.locator('#trendTargetLower').inputValue(),'');
+  await page.locator('#trendSeries').selectOption('SHT4x@root0/0x44|climate.temperature_c');
+  assert.equal(await page.locator('#trendTargetLower').inputValue(),'20');
+  for(const [value,position] of [[19.9,'Unterhalb'],[20,'Im Bereich'],[24,'Im Bereich'],[24.1,'Oberhalb']]){
+   d.signals[0].value=value;
+   await page.evaluate(()=>refresh());
+   assert((await metrics.nth(0).locator('[data-target]').innerText()).startsWith(position+' ·'));
+  }
+  await page.reload();
+  await temperatureLink.waitFor({timeout:10000});
+  assert((await metrics.nth(0).locator('[data-target]').innerText()).startsWith('Oberhalb ·'));
+  await temperatureLink.click();
+  assert.equal(await page.locator('#trendTargetLower').inputValue(),'20');
+  const originalController=d.cube_id;
+  d.cube_id='grova-test-replacement';
+  await page.evaluate(()=>refresh());
+  assert(!(await metrics.nth(0).locator('[data-target]').isVisible()));
+  d.cube_id=originalController;
+  await page.evaluate(()=>refresh());
+  assert((await metrics.nth(0).locator('[data-target]').innerText()).startsWith('Oberhalb ·'));
+  await temperatureLink.click();
+  const clearTarget=page.getByRole('button',{name:'Analysebereich entfernen'});
+  await clearTarget.click();
+  assert(!(await metrics.nth(0).locator('[data-target]').isVisible()));
+  assert.equal(await page.locator('#trendTargetLower').inputValue(),'');
+  assert(await clearTarget.isDisabled());
+  assert.equal(packets.length,commandsBeforeAnalysis);
+  d.signals[1]={...d.signals[1],value:null,valid:false,age_ms:null};
+  await page.evaluate(()=>refresh());
+  assert.equal(await metrics.count(),3);
+  assert((await metrics.nth(1).innerText()).includes('Kein aktueller Messwert'));
+  assert(!(await metrics.nth(1).innerText()).includes('48,5'));
+  assert.equal(await metrics.nth(1).locator('[data-trend]').count(),0);
+  d.signals[1]={...d.signals[1],value:49.1,valid:true,age_ms:300};
+  await page.evaluate(()=>refresh());
+  assert((await metrics.nth(1).innerText()).includes('49,1 %'));
+  await page.evaluate(()=>showOffline());
+  assert(await page.locator('#signalConnectionNotice').isVisible());
+  assert(!(await metrics.nth(0).locator('[data-trend]').isVisible()));
+  assert((await metrics.nth(1).innerText()).includes('49,1 %'));
+  await page.evaluate(()=>refresh());
+  assert(!(await page.locator('#signalConnectionNotice').isVisible()));
   await page.setViewportSize({width:390,height:844});for(const tab of ['overview','manage','settings']){await page.evaluate(t=>showView(t),tab);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}
+  await page.evaluate(()=>showView('overview'));
+  await page.waitForFunction(()=>!historyBusy);
+  historyPoints=0;
+  d.uptime_s=1;
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>!historyBusy);
+  const restartTrend=metrics.nth(0).locator('[data-trend]');
+  assert.match(await restartTrend.innerText(),/Mini-Verlauf sammelt Messpunkte · 0 \/ 11/);
+  assert(!(await temperatureCurve.isVisible()));
+  historyPoints=4;
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await restartTrend.innerText(),/4 \/ 11/);
+  assert(!(await temperatureCurve.isVisible()));
+  historyPoints=11;
+  await page.evaluate(()=>refreshHistory());
+  assert(await temperatureCurve.isVisible());
+  await page.locator('#dashboardSettings > summary').click();
+  const temperatureChoice=page.locator('#dashboardCardChoices').getByRole('checkbox',{name:'Temperatur',exact:true});
+  await temperatureChoice.uncheck();
+  assert.equal(await metrics.getByRole('heading',{name:'Temperatur',exact:true}).count(),0);
+  await page.reload();
+  await metrics.first().waitFor();
+  assert.equal(await metrics.getByRole('heading',{name:'Temperatur',exact:true}).count(),0);
+  await page.locator('#dashboardSettings > summary').click();
+  assert(!(await temperatureChoice.isChecked()));
+  await temperatureChoice.focus();
+  await temperatureChoice.press('Space');
+  assert(await temperatureChoice.evaluate(input=>input===document.activeElement));
+  assert.equal(await metrics.getByRole('heading',{name:'Temperatur',exact:true}).count(),1);
+  const choices=page.locator('#dashboardCardChoices input[type=checkbox]:not([data-width])');
+  for(const choice of await choices.all())await choice.uncheck();
+  assert.equal(await metrics.count(),0);
+  assert.match(await page.locator('#signals').innerText(),/Keine Messwertkarte sichtbar/);
+  assert(await page.locator('#dashboardSettings').isVisible());
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await temperatureChoice.check();
+  assert.equal(await metrics.count(),1);
+  await page.locator('#dashboardCardChoices').getByRole('checkbox',{name:'Luftfeuchtigkeit',exact:true}).check();
+  await page.getByRole('button',{name:'Nach oben: Luftfeuchtigkeit'}).click();
+  assert.match(await metrics.first().innerText(),/Luftfeuchtigkeit/);
+  await page.getByRole('checkbox',{name:'Breit: Luftfeuchtigkeit'}).check();
+  await page.reload();
+  await metrics.first().waitFor();
+  assert.match(await metrics.first().innerText(),/Luftfeuchtigkeit/);
+  const firstCard=await metrics.first().boundingBox(),grid=await page.locator('#signals').boundingBox();
+  assert(Math.abs(firstCard.width-grid.width)<1);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator('#dashboardSettings > summary').click();
+  const resetCards=page.getByRole('button',{name:'Standardansicht wiederherstellen'});
+  await resetCards.click();
+  assert.equal(await metrics.count(),3);
+  assert.match(await metrics.first().innerText(),/Temperatur/);
+  assert.equal(await page.locator('#signals .card-wide').count(),0);
+  assert(await resetCards.isDisabled());
+  await page.reload();
+  await metrics.nth(2).waitFor();
+  assert.match(await metrics.first().innerText(),/Temperatur/);
+  assert.equal(await page.locator('#signals .card-wide').count(),0);
+  await page.locator('#dashboardSettings > summary').click();
+  const sourceSelect=page.getByRole('combobox',{name:'Messquelle: Temperatur'});
+  assert.match(await sourceSelect.locator('option[value="SHT4x@ch3/0x44"]').innerText(),/I²C-Port 3 · 0x44/);
+  await sourceSelect.selectOption('SHT4x@ch3/0x44');
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const pinnedCard=metrics.filter({has:page.getByRole('heading',{name:'Temperatur',exact:true})});
+  assert.match(await pinnedCard.innerText(),/25 °C/);
+  await page.reload();
+  await pinnedCard.waitFor();
+  assert.match(await pinnedCard.innerText(),/25 °C/);
+  const disconnected=d.devices.pop();
+  await page.evaluate(()=>refresh());
+  assert.match(await pinnedCard.innerText(),/Kein aktueller Messwert/);
+  d.devices.push(disconnected);
+  await page.evaluate(()=>refresh());
+  assert.match(await pinnedCard.innerText(),/25 °C/);
+  await pinnedCard.getByRole('link',{name:'Verlauf: Temperatur'}).click();
+  assert.equal(await page.locator('#trendSeries').inputValue(),'SHT4x@ch3/0x44|climate.temperature_c');
+  await page.locator('#dashboardSettings > summary').click();
+  await sourceSelect.selectOption('');
+  assert.match(await pinnedCard.innerText(),/24,1 °C/);
+  await sourceSelect.selectOption('SHT4x@ch3/0x44');
+  await resetCards.click();
+  assert.equal(await sourceSelect.inputValue(),'');
+  assert.match(await pinnedCard.innerText(),/24,1 °C/);
+  const layoutStatus=page.locator('#dashboardLayoutStatus');
+  const saveShared=page.locator('#saveSharedDashboard'),loadShared=page.locator('#loadSharedDashboard');
+  const beforeLayout=packets.length;
+  await loadShared.click();
+  await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('noch kein Layout'));
+  assert.equal(packets.length,beforeLayout);
+  await sourceSelect.selectOption('SHT4x@ch3/0x44');
+  conflictLayout=true;
+  await saveShared.click();
+  await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('Layout wurde geändert.'));
+  assert.equal(sharedLayout.revision,0);
+  conflictLayout=false;
+  await saveShared.click();
+  await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('Core gespeichert.'));
+  assert.equal(sharedLayout.revision,1);
+  assert.deepEqual(sharedLayout.layout.sources,[['climate.temperature_c','SHT4x@ch3/0x44']]);
+  await resetCards.click();
+  assert.equal(await sourceSelect.inputValue(),'');
+  await loadShared.click();
+  await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('Core übernommen.'));
+  assert.equal(await sourceSelect.inputValue(),'SHT4x@ch3/0x44');
+  assert.match(await layoutStatus.innerText(),/Layout vom Core übernommen/);
+  assert.equal(packets.length,beforeLayout+2);
+  await page.getByText('Layout-Sicherung',{exact:true}).click();
+  const [layoutDownload]=await Promise.all([page.waitForEvent('download'),
+   page.getByRole('button',{name:'Layout herunterladen'}).click()]);
+  const exportedLayout=fs.readFileSync(await layoutDownload.path());
+  assert.deepEqual(JSON.parse(exportedLayout),{format:'grova-dashboard-layout',version:1,layout:sharedLayout.layout});
+  await resetCards.click();
+  const layoutFile=page.locator('#dashboardLayoutFile'),restoreLayout=page.locator('#applyDashboardBackup');
+  for(const invalid of [
+   Buffer.from(JSON.stringify({format:'grova-core-equipment',version:1,layout:sharedLayout.layout})),
+   Buffer.alloc(12289),
+  ]){
+   await layoutFile.setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:invalid});
+   await page.waitForFunction(()=>el('dashboardBackupStatus').textContent.includes('nicht geladen.'));
+   assert(await restoreLayout.isDisabled());
+  }
+  await layoutFile.setInputFiles({name:'layout.json',mimeType:'application/json',buffer:exportedLayout});
+  await page.waitForFunction(()=>!el('applyDashboardBackup').disabled);
+  assert.equal(await sourceSelect.inputValue(),'');
+  await restoreLayout.click();
+  assert.equal(await sourceSelect.inputValue(),'SHT4x@ch3/0x44');
+  assert.equal(packets.length,beforeLayout+2);
+  assert.equal(sharedLayout.revision,1);
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.locator('#resetSharedDashboard').click();
+  assert.equal(packets.length,beforeLayout+2);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#resetSharedDashboard').click();
+  await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('zurückgesetzt.'));
+  assert.equal(sharedLayout.revision,2);
+  assert.deepEqual(sharedLayout.layout.sources,[]);
+  assert.equal(await sourceSelect.inputValue(),'SHT4x@ch3/0x44');
+  await resetCards.click();
+  d.virtual_sensors.items=[
+   {id:1,name:'Regal oben',source:'virtual/000000000000/1',signals:[{id:'climate.air_vpd_kpa',unit:'kPa',value:1.2,quality:'OK'}]},
+   {id:2,name:'Regal unten',source:'virtual/000000000000/2',signals:[{id:'climate.air_vpd_kpa',unit:'kPa',value:0.8,quality:'OK'}]}
+  ];
+  await page.evaluate(()=>refresh());
+  const virtualChoice=page.getByRole('checkbox',{name:'Regal unten · Luft-VPD',exact:true});
+  assert(!(await virtualChoice.isChecked()));
+  await virtualChoice.check();
+  const virtualCard=metrics.filter({has:page.getByRole('heading',{name:'Regal unten · Luft-VPD',exact:true})});
+  assert.match(await virtualCard.innerText(),/0,8 kPa/);
+  await virtualCard.getByRole('link',{name:'Verlauf: Regal unten · Luft-VPD'}).click();
+  assert.equal(await page.locator('#trendSeries').inputValue(),'virtual/000000000000/2|climate.air_vpd_kpa');
+  assert.equal(await metrics.getByRole('heading',{name:'Regal oben · Luft-VPD',exact:true}).count(),0);
+  await page.evaluate(()=>{
+   const key=dashboardCardsStorageKey(state.cube_id),saved=JSON.parse(localStorage.getItem(key));
+   saved.virtual=saved.sourceCards;
+   delete saved.sourceCards;
+   localStorage.setItem(key,JSON.stringify(saved));
+  });
+  await page.reload();
+  await virtualCard.waitFor();
+  d.virtual_sensors.items[1].signals[0].quality='MISSING';
+  await page.evaluate(()=>refresh());
+  assert.match(await virtualCard.innerText(),/Kein aktueller Messwert/);
+  d.signals=[];
+  await page.reload();
+  await virtualCard.waitFor();
+  await page.locator('#dashboardSettings > summary').click();
+  await virtualChoice.uncheck();
+  assert.equal(await metrics.count(),0);
+  assert.match(await page.locator('#signals').innerText(),/Keine Messwertkarte sichtbar/);
+  assert(await page.locator('#dashboardSettings').isVisible());
+  const search=page.getByRole('searchbox',{name:'Messwertkarten suchen'});
+  await search.fill('keine passende Karte');
+  await page.getByText('Keine passenden Messwertkarten.').waitFor();
+  await search.fill('TEMPERATUR Port 3');
+  assert.equal(await page.locator('#dashboardCardChoices').getByRole('checkbox').count(),2);
+  assert(await page.getByText('Keine passenden Messwertkarten.').isHidden());
+  await search.clear();
+  const exactChoice=page.getByRole('checkbox',{name:'Temperatur · SHT4x · I²C-Port 3 · 0x44',exact:true});
+  d.devices[0].signals=[{id:'climate.temperature_c',unit:'C',valid:true,value:23.1}];
+  await page.evaluate(()=>refresh());
+  await page.getByRole('checkbox',{name:'Temperatur · SHT4x · Systembus · 0x44',exact:true}).check();
+  await exactChoice.check();
+  assert.match(await metrics.filter({has:page.getByRole('heading',{name:'Temperatur · SHT4x · Systembus · 0x44',exact:true})}).innerText(),/23,1 °C/);
+  const exactCard=metrics.filter({has:page.getByRole('heading',{name:'Temperatur · SHT4x · I²C-Port 3 · 0x44',exact:true})});
+  assert.match(await exactCard.innerText(),/25 °C/);
+  const exactDevice=d.devices.pop();
+  await page.reload();
+  await exactCard.waitFor();
+  assert.match(await exactCard.innerText(),/Kein aktueller Messwert/);
+  d.devices.push(exactDevice);
+  await page.evaluate(()=>refresh());
+  assert.match(await exactCard.innerText(),/25 °C/);
+  await page.setViewportSize({width:390,height:844});
+  const exactHistory=exactCard.getByRole('link',{name:'Verlauf: Temperatur · SHT4x · I²C-Port 3 · 0x44'});
+  await exactHistory.click();
+  assert.equal(await page.locator('#trendSeries').inputValue(),'SHT4x@ch3/0x44|climate.temperature_c');
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const mountedExactCard=metrics.filter({hasText:'Temperatur · SHT4x · I²C-Port 3 · 0x44'});
+  const beforeSensorCards=packets.length;
+  await page.evaluate(()=>showView('sensors'));
+  const sourceMeasurement=page.locator('#sensorList article').filter({hasText:'I²C-Port 3'}).locator('.sensor-measurement');
+  await sourceMeasurement.getByRole('button',{name:'Vom Dashboard entfernen: Temperatur'}).click();
+  assert.equal(await mountedExactCard.count(),0);
+  const addCard=sourceMeasurement.getByRole('button',{name:'Zum Dashboard hinzufügen: Temperatur'});
+  assert(await addCard.evaluate(button=>button===document.activeElement));
+  await addCard.press('Enter');
+  assert.equal(await mountedExactCard.count(),1);
+  assert.equal(packets.length,beforeSensorCards);
+  const namedCard=page.locator('#namedClimateList article').filter({hasText:'Regal oben'});
+  const addVirtual=namedCard.getByRole('button',{name:'Zum Dashboard hinzufügen: Regal oben · Luft-VPD'});
+  await addVirtual.click();
+  assert.equal(await metrics.filter({hasText:'Regal oben · Luft-VPD'}).count(),1);
+  const removeVirtual=namedCard.getByRole('button',{name:'Vom Dashboard entfernen: Regal oben · Luft-VPD'});
+  assert(await removeVirtual.evaluate(button=>button===document.activeElement));
+  await removeVirtual.press('Enter');
+  assert.equal(await metrics.filter({hasText:'Regal oben · Luft-VPD'}).count(),0);
+  assert.equal(packets.length,beforeSensorCards);
+  await page.evaluate(()=>showView('overview'));
+  await page.locator('#dashboardSettings > summary').click();
+  const topVirtualChoice=page.getByRole('checkbox',{name:'Regal oben · Luft-VPD',exact:true});
+  await topVirtualChoice.check();
+  await page.evaluate(()=>showView('sensors'));
+  assert(await removeVirtual.isVisible());
+  await page.evaluate(()=>showView('overview'));
+  await resetCards.click();
+  await page.evaluate(()=>showView('sensors'));
+  assert(await addVirtual.isVisible());
   if(args['--preview']){const preview=await browser.newPage();preview.on('pageerror',e=>errors.push(e.message));await preview.setContent(fs.readFileSync(args['--preview'],'utf8'));await preview.waitForSelector('#emptyEquipment');assert((await preview.locator('body').innerText()).includes('KEINE HARDWARE'));await preview.locator('select[onchange="previewPreset(this.value)"]').selectOption('example');await preview.waitForFunction(()=>state?.equipment.length===2);await preview.locator('select[onchange="previewPreset(this.value)"]').selectOption('blank');await preview.waitForFunction(()=>state?.equipment.length===0);await preview.close();}
   assert.deepEqual(errors,[]);console.log('Browser acceptance passed: empty boot, fixed ports, profile limits, draft retention, version conflict, lost ACK, write failure, stale status, timeout, removal/reload, map and mobile layout');
  }finally{await browser.close();}

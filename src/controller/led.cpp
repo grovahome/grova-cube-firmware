@@ -26,10 +26,12 @@ void loop() {
   const uint32_t now = millis();
   if (uint32_t(now - frameAt) < 100) return;
   frameAt = now;
-  const bool connected = wifiOTA_isConnected();
+  const bool direct = wifiOTA_directMode();
+  const bool accessPoint = wifiOTA_setupActive();
+  const bool connected = wifiOTA_isConnected() || (direct && accessPoint);
   const bool error = founderApp::hasFault() ||
       (!connected && strlen(wifiOTA_setupError()) != 0);
-  const Color next = policy.color(now, {error, wifiOTA_setupActive(), wifiOTA_isTesting(), connected});
+  const Color next = policy.color(now, {error, accessPoint && !direct, wifiOTA_isTesting(), connected});
   if (!same(previous, next)) {
     neopixelWrite(founder::RGB_DATA, next.r, next.g, next.b);
     previous = next;

@@ -1,5 +1,1329 @@
 # GROVA Cube API
 
+## Current Founder ESP32-S3 API
+
+This section covers `grova_founder_s3`. The later operation examples describe
+the legacy V1 firmware.
+
+| Method and route | Purpose |
+| --- | --- |
+| `GET /` | Founder dashboard on the station or direct interface and Wi-Fi setup on the provisioning interface. |
+| `GET /wifi` | Wi-Fi setup page. |
+| `GET /api/v1/status`, `GET /api/status` | System health, time, signals and sources, devices, outputs, automation and recent events. The second route is an alias. |
+| `GET /api/v1/signals` | Physical inventory and compact named virtual measurements. |
+| `GET /api/v1/events` | Bounded event log. |
+| `GET /api/v1/history` | Bounded RAM history with null gaps for missing readings. |
+| `GET /api/v1/history/daily`, `GET /api/v1/history/weekly`, `GET /api/v1/history/monthly` | Aggregate catalogs and per-series history. |
+| `GET /api/v1/history/summary` | Statistics for a selected series and recent window. |
+| `POST /api/v1/history/climate-score` | Read-only weighted time-in-range score for selected climate series. |
+| `GET /api/v1/configuration` | Credential-free equipment backup. |
+| `GET /api/v1/dashboard/layout` | Read the optional shared dashboard layout. |
+| `GET /api/v1/virtual-sensors/configuration` | Separate virtual-sensor backup. |
+| `GET /api/v1/automation/preview` | Evaluate a saved automatic slot. |
+| `POST /api/v1/automation/preview` | Evaluate an unsaved configuration draft. |
+| `GET /api/v1/profiles/catalog` | Read the examples bundled with this Founder build. |
+| `POST /api/v1/profiles/bindings/preview` | List options for binding portable roles. |
+| `POST /api/v1/profiles/import/preview` | Validate role selections and produce an equipment draft. |
+| `GET /api/v1/wifi`, `POST /api/v1/wifi`, `GET /api/v1/wifi/scan`, `POST /api/v1/wifi/scan` | Provisioning status, connection trial and scan. See the [setup contract](wifi-setup.md). |
+| `POST /api/v1/wifi/direct` | Complete first-time setup in the paused direct access point mode. |
+| `POST /api/v1/control` | JSON application commands for operation, assignments and settings. |
+
+CI compares the method and path entries in this table with the explicit route
+registrations in the Founder web application and shared Wi-Fi module. Update the
+table when a registration changes. The setup fallback for unmatched GET requests
+is handled separately by the server.
+
+Since Founder `.182`, status declares `http_route_counts_omit_zero: true`.
+For the history, automation/profile preview and snapshot timing groups,
+a missing route means it has recorded zero responses since boot. Timing and
+count fields appear after the first recorded response.
+
+Control accepts JSON, returns `ok` and `message`, and uses HTTP 200 for accepted
+commands and 400 for rejected application requests. The controller rejects
+control on the provisioning interface with 403 and non-JSON content with 415.
+On Founder `.169` and later, status, history, snapshots and
+previews also return HTTP 403 with `Cache-Control: no-store`
+on the provisioning interface. The setup page uses the WLAN routes.
+From `.185`, `POST /api/v1/wifi/direct` requires a first-time setup request
+through the controller AP with `X-GROVA-Setup-Request: 1`. A successful
+request saves a paused direct configuration. A direct-mode request must
+arrive through the AP at its literal HTTP address. Direct control also
+requires `X-GROVA-Local-Request: 1`. Direct status reports
+`wifi_direct: true` and includes the AP address in `ip`. Station
+connectivity remains represented by `wifi_connected`.
+The command parser accepts one JSON object followed by optional JSON
+whitespace. It rejects duplicate object keys at any level, including
+equivalent escaped keys, and requires standard JSON syntax and valid
+Unicode. MQTT acknowledgments only include a command ID from JSON that
+passes these checks.
+The decoded command name and any command ID must be strings without
+embedded zero bytes. An ID may use up to 47 bytes.
+On Founder `.180` and later, `set_manual_time` accepts an integer
+`epoch_s` from 1 January 2024 through 31 December 2099 UTC. The HTTP
+command requires Pause. Status reports `manual_time_available` for
+clock availability independently of Pause. The temporary source is
+`manual` and lasts until a valid NTP update or reboot. The usual
+explicit release is required to resume operation.
+From `.181`, System offers **Browserzeit übernehmen**. It confirms the
+displayed browser time and binds the command to the current boot.
+From `.189`, status marks `manual_time_rtc_available` when the hardware
+clock can accept this action. The optional boolean `write_rtc: true`
+requires the enabled, detected RTC and verifies the calendar readback
+before installing the manual source. A failed hardware write leaves the
+current runtime time in place. A valid NTP update replaces the manual
+source and resumes normal RTC synchronization.
+Founder commands accept a `boot_session_id` from the controller status.
+If supplied, it must equal the current boot ID. From `.200`, MQTT requires
+it for `set_rest_mode` with `enabled:false`, `run_device`, every
+`set_device`, positive `set_fan_manual` demand, and `set_rtc_config`
+because clock availability can affect automation. Omission is still
+accepted over HTTP and for MQTT `stop_all`, `stop_device`,
+`set_rest_mode` with `enabled:true`, and zero fan demand. Use
+`stop_device` for a device stop without a boot ID.
+Missing required IDs and mismatches are rejected before settings,
+outputs or duplicate tracking can change. From `.204`, every MQTT command
+in this boot-bound group must expire within 60 seconds. The controller
+holds up to 16 command IDs until their deadlines, including accepted
+dispatches whose operation later fails an interlock or storage check.
+If all slots hold live IDs, the next command in the group is rejected.
+A backward clock step cannot reopen a deadline after its slot has expired.
+Explicit MQTT stops still use the ordinary identity and deadline checks.
+From `.205`, a global stop (`stop_all` or `set_rest_mode` with
+`enabled:true`) that reaches the command dispatcher can persist Pause
+while a Wi-Fi trial or OTA interlock is parking the outputs. The existing
+setup-interface access checks still apply. From `.211`, an incomplete
+Pause save sets `pause_save_failed:true` and, if no firmware boot fault
+takes precedence, reports `PAUSE_SAVE_FAILED`. The running controller
+stays paused. The dashboard offers a new Pause request to retry the save.
+From `.214`, the same flag also marks a malformed operation-intent record
+at boot. The application settings check fails until Pause successfully
+rewrites that record. This repair keeps the controller paused. Release
+requires a separate request and the usual review.
+
+For a Founder MQTT client, use fresh `grova/v1/cubes/<id>/telemetry`
+or HTTP status for the same controller when reviewing an action.
+Publish a non-retained command with that boot ID, a unique `cmd_id`
+and a short `expires_at_s`. For example, the JSON body for a reviewed
+release has `cmd:"set_rest_mode"`, `enabled:false`, the observed
+`boot_session_id` and `expected_revision`, plus the command ID and
+deadline. After a boot mismatch, refresh status and review the action
+again before creating a new command. The ACK uses the same `cmd_id`
+for a rejected command with a valid ID.
+From `.199`, `set_rest_mode` with `enabled:false` also accepts an
+optional `expected_revision` and checks it against the current
+equipment revision. The browser supplies both pins from the release
+dialog. A rejected release leaves Pause and duplicate tracking unchanged.
+If detail construction fails, the response preserves its original
+HTTP status and `ok` value using a fixed JSON acknowledgment.
+After the first dispatched command, `control_http_timing` reports
+processing and send duration in microseconds, response bytes and HTTP
+status. It also reports peaks, the response count and
+`fallback_count` since boot. Processing includes command validation,
+operation and acknowledgment construction after the body checks.
+Control and the three POST previews require an `application/json` media
+type and a request body matching a positive `Content-Length`.
+From Founder `.203`, a nonempty `Origin` header on these routes must
+match the controller's HTTP authority. Host comparison is case-insensitive
+and the default port 80 may be omitted. Foreign and opaque origins return
+403 before the handler reads the body. Native clients can omit `Origin`.
+Direct AP control also requires its existing local request header. Command and
+preview fields come from the body. Missing or inconsistent body lengths
+return 400. A control request with a declared body over 16 KiB returns
+HTTP 400 with `Invalid command JSON` before the application copies the
+body from the HTTP server.
+For an automatic device or PWM fan, `automation_status.clock_loss_candidate`
+indicates configured sensor rules on a continuous output with no calendar
+condition. `execution_block` reports the current operating gate.
+The optional `continue_on_clock_loss` boolean belongs to an equipment or
+PWM fan row. Only enabled continuous automatic outputs with sensor
+rules and no calendar predicate can set it to true. An absent
+setting defaults to false. Configuration and backup files with an
+enabled setting use equipment schema 6. An output can continue after
+clock loss once it has observed a valid clock while released in the
+current session. `automation_status.continuing_without_clock` reports
+when that path is permitted. See the
+[operating gates](architecture.md#continuous-sensor-demand-during-clock-loss).
+Normal LAN operation assumes a trusted network. The setup portal has separate
+provisioning protection. Do not expose the controller API directly to the internet.
+
+For example, `{"cmd":"set_rest_mode","enabled":true}` requests Pause. Accepted
+commands still follow equipment ownership, mode, time and safety requirements.
+See [architecture](architecture.md#api-and-mqtt), [command freshness](command-safety.md),
+[automation](automation.md) and [history and backup](history-backup.md) for the
+current command and data contracts.
+
+### Request error codes
+
+From Founder `.220`, the HTTP request checks return a stable `error`
+string alongside the existing `message` and any `ok` field.
+
+| Error | HTTP status | Condition |
+| --- | ---: | --- |
+| `SETUP_INTERFACE` | 403 | Operational route requested through the provisioning interface. |
+| `REQUEST_ORIGIN` | 403 | A supplied origin differs from the controller's HTTP authority. |
+| `DIRECT_REQUEST_HEADER` | 403 | Direct AP control is missing the required local request header. |
+| `JSON_MEDIA_TYPE` | 415 | The control or preview request does not declare JSON. |
+| `REQUEST_BODY_LENGTH` | 400 | The JSON body is absent or its length differs from the declared length. |
+| `REQUEST_BODY_TOO_LARGE` | 400 or 413 | The declared body exceeds the control or automation/profile preview limit. |
+| `EQUIPMENT_SLOT` | 400 | The saved automation preview has an invalid slot. |
+
+The climate score retains its route-specific `CLIMATE_SCORE_SIZE` code
+with HTTP 413.
+
+From Founder `.221`, the profile role and import previews also return
+`PROFILE_VALIDATION` for invalid profiles or bindings,
+`PROFILE_FIRMWARE` for an incompatible firmware requirement,
+`EQUIPMENT_REVISION` for a stale equipment revision, and
+`PROFILE_PREVIEW_UNAVAILABLE` when a preview cannot be prepared.
+Oversized profiles and import requests use `REQUEST_BODY_TOO_LARGE`.
+
+### Read-only examples
+
+Replace `http://BOARD` with the controller's HTTP origin.
+
+```sh
+curl -fsS http://BOARD/api/v1/status
+curl -fsS http://BOARD/api/v1/signals
+curl -fsS http://BOARD/api/v1/history/daily
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  --data-binary @profiles/examples/temperature-ventilation.json \
+  http://BOARD/api/v1/profiles/bindings/preview
+```
+
+Status includes `hardware_profile`, `equipment_revision` and `rest_mode.enabled`.
+Use exact `source` and `signal` values from a history catalog for a series
+query. The binding preview accepts the checked-in profile file as its JSON
+body and reports `equipment_revision` and `missing_required_candidates`.
+No configuration is saved by these requests.
+
+### WLAN diagnostics
+
+Founder status includes `wifi_rssi_dbm` when the WLAN station has an IP
+address and the radio reports a negative signal-strength reading. System
+displays the value in dBm and includes it in the diagnostics download.
+When the link or reading is unavailable, the field is omitted.
+
+### Automation demand preview
+
+`GET /api/v1/automation/preview?slot=5` evaluates the saved automatic
+rules against current cached readings using a copy of the rule state.
+Slots 0–4 represent equipment entries and 5–6 native fans. The response
+includes the slot, equipment revision, timed-device flag and standard
+rule diagnostics. It omits the execution block because the preview
+calculates demand without checking operational interlocks or applying it.
+`automation_status.condition_requires_calendar` identifies a configured
+condition containing a time window or date range, at any nesting depth.
+Saved-rule preview leaves the live rule state untouched. Neither preview
+route writes outputs, records events, advances timed runs or changes the
+stored configuration. The same rules apply to test readings, historical
+replay and rejected requests.
+In the Devices view, **Gespeicherte Regeln simulieren** shows the current
+demand and winning rule for an automatic device. It works while paused.
+Invalid slots return 400, the setup network returns 403, and slots without
+automatic equipment return 404. The response is not cached.
+Both preview routes limit the JSON response to 32 KiB and return HTTP 503
+if a complete response cannot be constructed.
+
+`POST /api/v1/automation/preview` accepts JSON with `slot` and
+`configuration` (the proposed equipment configuration, including
+`expected_revision`). It validates the full draft through the normal
+configuration validator and simulates the selected draft rule with fresh
+rule state and current cached readings. The first evaluation may report a
+pending delay. The UI identifies the waiting rule and its remaining delay at the time of evaluation. Select **Entwurf simulieren** in the last step of the device wizard to use it before saving. This request does not release Pause, store settings, or
+command outputs. Invalid or stale drafts return 400; oversized bodies
+return 413. The setup network is denied.
+The draft uses the same strict JSON object reader as control and
+portable profile previews. Equipment text fields used as names or
+identifiers reject embedded zero bytes.
+
+The optional `test_readings` array has one entry per selected device rule
+in priority order. A finite JSON number supplies a fresh simulated reading
+in the rule's native unit. A null entry uses the current cached reading.
+Repeated references to the same signal share the simulated reading and
+conflicting values are rejected. The response sets `has_test_readings`
+when any substitution is applied. Values are limited to ±1e9.
+In the device wizard review, **Optionale Testmesswerte** provides one input
+per distinct rule signal. Leave a field empty to use the controller reading.
+
+A single preview may also supply `condition`, a bounded expression for
+testing combinations before saving. Nodes use `op`: `and`/`or` take at
+least two `args`, `not` takes one, and `above_target`/`below_target`
+take a zero-based `rule` index. Limits are four levels and 15 nodes.
+For AND, any false child makes the group false. For OR, any true child
+makes the group true. Otherwise an unknown child makes the group unknown.
+NOT leaves unknown unchanged. The same evaluation applies when the preview
+returns each child verdict.
+The operators `gt`, `ge`, `lt`, `le`, `eq` and `ne` take the left
+`rule` and either a numeric `value` in its native unit or a second
+`right_rule` with the same measurement quantity. For numeric comparisons,
+differences within one part per million of the greater magnitude (with
+a minimum absolute tolerance of 0.000001) count as equal. `is_valid`
+and `is_invalid` test whether a rule input is usable. `within` and
+`outside` take a `rule` plus inclusive numeric `lower` and `upper` bounds.
+A sensor-to-sensor comparison accepts an optional `offset` in the shared
+unit which is added to the right reading. Two valid samples more than
+two seconds apart yield unknown.
+
+The response reports `condition.result` and `gated_demand_percent` (zero
+when false and null when unknown). It also returns the validated tree as `condition.expression` in the same input format. The preview expression is ephemeral. The response supplies individual
+verdicts in `condition.nodes` (or `configured_condition_nodes` for
+a stored expression) in tree preorder so the wizard can annotate each
+operator. Every child is included, even when another child determines
+the result of its group. Use **Zusätzliche Bedingungen**
+in the wizard review to build and test groups visually. Each AND or OR group can contain multiple operands. The four-level and 15-node limits apply in the wizard.
+The expression applies to current, simulated or historical inputs.
+
+Set `replay_minutes` to an integer from 1 to 60 instead of supplying
+`test_readings` to replay retained raw captures. `history_replay.frames`
+contains uptime, optional UTC time, demand, zero-based winning rule (-1
+for none) and a missing-rule bit mask. When a condition is supplied,
+each frame also reports `condition_result` and `gated_demand_percent`.
+The underlying rule evaluation and state progression stay intact. Simulation starts with fresh rule
+state, runs oldest to newest and resets state across capture gaps longer
+than twice the capture interval. A missing series or sample remains missing,
+with the normal rule fallback. Replay approximates the behavior at capture
+times. It does not resolve transitions between captures, enforce actuator
+interlocks, or simulate actual pump runs.
+In the wizard review, select a **Verlauf** period under **Messwerte für
+die Simulation**. The result shows capture coverage and demand and allows
+inspection of each capture, including missing inputs and the winning rule.
+
+The `time_window` operator takes integer `start_minute` and
+`end_minute` values in local wall-clock minutes. Start is inclusive
+and end exclusive. An end earlier than start wraps through midnight.
+An end of 1440 means the end of the day. Equal boundaries are rejected.
+Live evaluation uses the controller schedule clock and replay uses each
+capture's UTC time converted to the same timezone. Missing time is unknown.
+Existing monotonic runtime protections and pulse replay guards still apply.
+The optional `weekdays` mask uses bit 0 for Monday through bit 6 for Sunday.
+Omitting it selects all days. An overnight window uses the day on which
+it started, including after midnight. In the wizard choose **Tägliches
+Zeitfenster** and set start and end times and at least one start day.
+
+The `date_range` operator accepts inclusive local Gregorian
+`start_date` and `end_date` values as integers in YYYYMMDD format,
+with years from 2000 to 9999. Invalid dates and reversed ranges are
+rejected. A missing local date yields unknown. In the wizard select
+**Datumsbereich** and enter the first and last days.
+
+Automatic configurations accept `automation.demand_policy`: `highest`
+(default), `lowest` (including zero), or `priority` (the first nonzero
+normal demand in rule order). Ties follow rule order. Missing input and
+explicit limit actions retain precedence. A non-default policy upgrades
+stored configurations to schema 3 so earlier firmware rejects the file
+instead of silently assuming highest demand.
+
+On PWM and 0–10 V automatic outputs, a rule may include a `curve` of
+two to six objects with numeric `input` and integer `percent` (0–100).
+Inputs must strictly increase. Percentages must be monotonic in either
+direction. The controller interpolates between points, rounds to whole
+percent, and clamps outside the point range to the nearest endpoint.
+The curve replaces the proportional normal demand. The existing delay
+and hysteresis still govern limit actions. Optional `curve_hysteresis`
+holds the last accepted input until the measurement moves by that amount.
+Optional `curve_slew_pct_s` limits the normal curve contribution's change
+in percentage points per second. Zero disables each setting. The first
+valid sample and the first after input loss initialize the curve directly.
+Neither setting delays limit actions, fallback or an output stop.
+Nonzero settings require configuration schema 5. Missing input, limit overrides and
+output interlocks retain precedence. Presence of a curve requires
+configuration schema 4. In the device wizard choose **Eigene Kennlinie** under **Leistungsberechnung** to enter points and test them in the draft simulation.
+
+### Saved automation conditions
+
+A validated condition can be included as `automation.condition` in the
+normal equipment configuration. Saved trees use the same four-level and
+15-node limits as the preview. Invalid trees are rejected before the
+equipment revision or stored configuration changes. A false or unknown condition blocks
+normal demand only. Configured limit actions and missing-input fallback
+retain priority, and all requests still pass through existing output
+interlocks. Diagnostics report the configured condition result when the
+rule evaluation is available. The controller persists configurations with
+conditions as schema 2; schema 1 remains supported. Firmware that only
+supports schema 1 rejects schema 2 instead of ignoring the condition.
+In the wizard review, **Zusätzliche Bedingungen** can test a temporary
+expression or include it in **Pausiert speichern**. Existing expressions
+are prefilled and can be removed explicitly. While a saved expression
+exists, the editor guards ordering and identity of referenced rules. The review also displays a plain-language expression as the condition is edited.
+
+### Profile role candidates
+
+`GET /api/v1/profiles/catalog` returns a read-only, 64 KiB bounded
+`grova-bundled-profile-catalog` (schema 1). Each entry carries its
+display metadata and the exact portable profile as a JSON string. The
+build verifies the catalog index and package hashes before bundling the
+curated examples. Selecting a profile in Settings sends it through the
+same role checks and paused save workflow as a local file.
+
+`POST /api/v1/profiles/bindings/preview` accepts a portable
+`grova-application-profile` JSON document of up to 12 KiB and five nested
+object or array levels. Both previews require valid UTF-8 for raw string
+content, double quotes for keys and string values, JSON number and escape
+syntax, and paired Unicode surrogates.
+They accept only JSON whitespace after the closing brace and reject duplicate
+keys throughout the request. The binding preview validates
+the allowed top-level fields, automation object shape, role declarations,
+schema 1 profile ID and version, and the required
+profile text fields. Both previews return 400 if the optional
+`minimum_firmware_version` fails to match the running firmware version
+exactly. Candidate construction starts only after this check. Both
+previews require one to eight valid UTF-8 safety notes,
+each containing 1 to 400 Unicode code points. Invalid notes return 400
+from either profile preview. The binding preview returns matching
+detected sensor sources (with quality) and existing equipment slots by
+declared capability. The
+response contains `equipment_revision` and `missing_required_candidates`.
+An empty candidate list for an optional role does not set that flag.
+Both previews return 503 when the shared candidate report exceeds 12 KiB.
+The binding preview always returns complete candidate lists on success.
+Both previews derive source quality from the physical and named sensor
+caches at a single observation time. A physically present air VPD source
+without a usable reading retains the `UNAVAILABLE` label.
+The binding preview also checks portable rule ranges, references and
+pulse settings. Local equipment validation occurs in the import preview
+after binding. Both endpoints are read-only. The setup network
+cannot invoke it. Validate the full package with the host profile validator.
+
+### Profile import preview
+
+`POST /api/v1/profiles/import/preview` accepts a `profile` plus
+`expected_revision`, `sensor_bindings` (role to source ID), and
+`device_bindings` (role to equipment slot). It rechecks candidates,
+required roles and unique equipment assignments. It checks portable
+automation options, rule ranges and sensor role references even for
+unassigned optional devices. A valid unassigned entry is skipped.
+Invalid portable automation returns 400. Bound rules are resolved and
+checked by the regular device configuration validator. A stale revision
+returns 409. The request is limited to 14 KiB and six nested object or
+array levels including the wrapper. Unknown request fields return 400.
+The compact JSON representation of the nested profile is limited to
+12 KiB. Exceeding either byte limit returns 413.
+
+The current preview can add sensor rules to assigned manual devices
+with no existing rules. It returns changes and a proposed configuration
+with `start_plans: false`. The preview does not save settings. Use the
+host validator for full package metadata and schema checks.
+
+The Settings workflow rechecks the preview and downloads the matching
+equipment backup before sending the configuration to `POST /api/v1/control`
+with `cmd: "configure_equipment"`, `expected_revision` and
+`pause_before_save: true`. The expected revision must be a current
+unsigned 32-bit equipment revision. A missing, invalid or stale revision
+is rejected before changing Pause or equipment. The controller validates,
+persists Pause and then saves the configuration. Combining this option with
+`start_plans: true` is rejected. A save failure after Pause leaves
+operation paused.
+
+### Event snapshot
+
+`GET /api/v1/events` returns `event_log` with the same fields and
+newest-first ordering as the full status response. It includes the volatile
+buffer's capacity, retained count, total and overwritten count. Sequence
+numbers are local to the current boot. The response uses
+`Cache-Control: no-store`; if serialization cannot complete, the server
+returns HTTP 503. Reading the endpoint never clears or acknowledges events.
+
+From Founder `.226`, use `limit=1` through `limit=64` to request a
+page. Pass the returned `next_before_sequence` as `before_sequence` on
+the next request to retrieve older retained events. The cursor excludes
+the event with that sequence. A null cursor marks the end of retained
+history. Paged responses add `returned_count` and keep the original
+`count` as the number of retained events. Invalid pagination parameters
+return HTTP 400 with `EVENT_PAGE_QUERY`. Start a fresh request after
+a reboot because the event sequence is boot-local.
+
+From Founder `.241`, paged responses include `boot_session_id`.
+Pass it with the cursor on later requests to require the same boot.
+A different boot returns HTTP 409 with `EVENT_PAGE_BOOT_SESSION`.
+Malformed session IDs return HTTP 400 with `EVENT_PAGE_QUERY`.
+
+From Founder `.240`, each event has `severity` set to `info` or
+`warning`. Input loss, active or required fallback, limit breaches
+and boot reasons that suppress automatic schedule resume are warnings.
+Recovery, ordinary boot and operation changes are informational. The
+dashboard can show warnings only and its JSON download contains the
+full retained event log.
+From `.242`, events also include `category` with the values
+`system`, `configuration`, `operation` and `automation`.
+The dashboard can combine category and severity filters.
+
+### Shared dashboard layout
+
+From Founder `.227`, `GET /api/v1/dashboard/layout` returns the optional
+shared layout with `version`, `revision` and `layout`. An unset layout
+returns version 1, revision 0 and a null layout. The layout uses the
+dashboard's card identifiers in `hidden`, `order`, `wide` and
+`sourceCards`, and quantity/source pairs under `sources`.
+
+The local control command `set_dashboard_layout` accepts `layout` and
+`expected_layout_revision`. It validates the fields, checks the
+revision and saves one versioned record up to 8 KiB. A stale revision
+or write failure leaves the previous record available. The browser
+also includes the current `boot_session_id`. The command changes
+dashboard presentation without modifying equipment or operation state.
+From `.232`, `reset_dashboard_layout` uses the same revision check
+and stores the default card layout. The browser asks for confirmation
+before issuing the command.
+From `.239`, rejected saves and resets retain HTTP 400, `ok` and
+`message` and include a stable `error` field.
+
+| Error | Condition |
+| --- | --- |
+| `DASHBOARD_LAYOUT_INVALID` | Invalid layout or expected revision. |
+| `DASHBOARD_LAYOUT_REVISION` | Expected revision differs from the stored revision. |
+| `DASHBOARD_LAYOUT_REVISION_LIMIT` | The current revision cannot be incremented. |
+| `DASHBOARD_LAYOUT_UNAVAILABLE` | The existing layout cannot be read. |
+| `DASHBOARD_LAYOUT_SERIALIZE` | The next layout record could not be built within its storage limit. |
+| `DASHBOARD_LAYOUT_WRITE` | The storage write failed. |
+
+### Signal snapshot
+
+`GET /api/v1/signals` returns a local read-only snapshot as JSON with
+`Cache-Control: no-store`. The `devices` array contains the same physical
+device and measurement records as `GET /api/v1/status`. The `virtual_sensors`
+object contains the compact versioned snapshot used by MQTT, including its
+configuration revision and named signal records. Each measurement retains
+its existing source, signal ID, unit and quality. Use `/api/v1/status` for
+controller state or detailed virtual sensor settings.
+
+A successful snapshot returns HTTP 200. If either the device section or
+the compact virtual snapshot cannot be written completely, the endpoint
+returns HTTP 503 with `{"message":"Signal snapshot unavailable"}`.
+
+
+### Physical signal references
+
+From Founder `.208`, the selected `signals` rows, climate preview and
+physical inventory use one monotonic reference time per status response.
+A stale selected signal reports `quality: "STALE"` with its source and
+age. Its value and the corresponding environment shorthand are null.
+
+In `GET /api/v1/status`, use the parent `devices[].source` and the child
+`devices[].signals[].id` together. For example, source `SHT4x@ch0/0x44` and
+quantity `climate.temperature_c` identify one exact reading. A device whose
+driver has never identified it can have an empty source. Root and mux lanes
+use separate source IDs. The top-level `signals` array still reports the
+selected reading per quantity and may change source independently of a rule.
+
+Each device signal reports `quality` (`OK`, `MISSING`, `STALE` or `INVALID`),
+`age_ms` and `sampled_at_ms`. The sample time is a 32-bit millisecond counter
+since boot, useful for comparing readings from the same boot. A reading with no
+sample has null age and sample time. Readings outside the freshness window
+keep their original age and sample time but report a null `value` and
+`valid: false`. The inventory lists currently detected devices. An absent
+source may leave the inventory while existing rule bindings still reference it.
+
+### Virtual climate preview
+
+`GET /api/v1/status` includes `virtual_climate` with the exact `source`,
+`quality`, `age_ms` and `sampled_at_ms`. Its numeric fields are
+`air_vpd_kpa`, `dew_point_c`, `absolute_humidity_g_m3`,
+`saturation_vapor_pressure_kpa`, `vapor_pressure_kpa` and
+`wet_bulb_estimated_c`. Each field is null
+when its value is unavailable. `OK` describes the input pair and does not
+guarantee a finite dew point. `input_mode` is either `auto` or `fixed`.
+Read the two exact assignments from `temperature_source` and `humidity_source`.
+The legacy preview field `source` is populated when both use the same sensor.
+
+Local clients can submit a fixed pair or return to automatic mode through
+`POST /api/v1/control`.
+
+```json
+{"cmd":"set_climate_inputs","mode":"fixed","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44"}
+```
+
+```json
+{"cmd":"set_climate_inputs","mode":"auto"}
+```
+
+New assignments must identify recognized sources that support the respective
+quantity. The pair is saved together and does not enter the equipment backup.
+The optional `devices[].air_vpd_kpa` field identifies a device that supports
+both measurements and is null when its derived measurement is unavailable.
+In a PWM fan rule, use that device's `source` and
+`"signal":"climate.air_vpd_kpa"`. The rule, diagnostics and events retain
+the physical source and express the value in kPa. Other output profiles
+reject this quantity. `GET /api/v1/history` exposes the same source and
+quantity as a `sensor` series in kPa with null gaps. See
+[equations and limits](virtual-sensors.md).
+
+### Named virtual climate sensors
+
+`GET /api/v1/status` includes `virtual_sensors` with `settings_ok`, `revision`,
+`capacity` and an `items` array. Every item carries a stable numeric `id`,
+`name`, `source`, `in_use`, `temperature_source`, `humidity_source`,
+`quality`, `age_ms`,
+`sampled_at_ms`, `air_vpd_kpa`, `dew_point_c` and
+`absolute_humidity_g_m3` and `wet_bulb_estimated_c`. Unavailable values
+are null. The named wet-bulb history uses `climate.wet_bulb_estimated_c` in °C.
+
+Local clients can create, edit or remove entries with `POST /api/v1/control`.
+Use the current `virtual_sensors.revision` as `expected_revision`. Omit `id`
+when creating. Supply the existing ID when renaming, editing or deleting.
+
+```json
+{"cmd":"save_virtual_sensor","expected_revision":0,"name":"Zone A","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44"}
+```
+
+```json
+{"cmd":"delete_virtual_sensor","expected_revision":1,"id":1}
+```
+
+Names must be unique and fit within 39 UTF-8 bytes. New references must
+identify recognized physical sources that provide the respective quantity.
+An existing reference can be retained during an outage. Revisions and
+assigned IDs survive restart. Treat `source` as an opaque key returned by the
+controller. New entries use a random identity in the key. Earlier entries
+retain their previous keys during migration. Use it with `climate.air_vpd_kpa` in
+a PWM fan rule. Changes to the assigned air inputs and deletion are rejected
+while `in_use` is true. A sensor directly used by a saved rule also reports
+`rule_input_locks` with the boolean fields `margin`, `leaf_vpd`, `co2`,
+`comparison` and `drying`. Each true field locks the corresponding input
+group. A drying-potential rule locks both comparison and drying inputs.
+A rename preserves the key. Missing or stale readings use the saved rule
+fallback.
+
+Named history uses the same key and exposes `climate.air_vpd_kpa`,
+`climate.dew_point_c` and `climate.absolute_humidity_g_m3`. The equipment
+backup records rule bindings but excludes these definitions. Restore the
+definitions on the original controller before restoring equipment rules that
+reference them.
+
+`GET /api/v1/virtual-sensors/configuration` exports the scoped
+`grova-virtual-climate` backup. Restore it using `POST /api/v1/control` with
+`cmd: "restore_virtual_sensors"`, the current virtual settings revision as
+`expected_revision`, and the exported file as `backup`. Validation precedes
+durable Pause. A definition referenced by a rule must retain its source and
+physical inputs. See [backup and recovery](history-backup.md#virtual-climate-sensor-backup).
+
+An optional `margin` object on `save_virtual_sensor` adds the first typed
+dependency. Use a physical temperature measurement and the dew point from
+another named entry.
+
+```json
+{"margin":{"surface_temperature_source":"SHT4x@ch0/0x44","surface_signal":"climate.temperature_c","dew_point_source_id":2,"dew_point_signal":"climate.dew_point_c"}}
+```
+
+Omitting `margin` preserves the assignment. Use `margin: null` to remove it.
+Status reports `dew_point_margin_k` and `dew_point_margin_quality`.
+The history signal is `climate.dew_point_margin_k` in K. Backups with a margin
+export version 2 if no leaf VPD is configured.
+
+An optional `leaf_vpd` object on `save_virtual_sensor` accepts one of these
+two forms.
+
+```json
+{"leaf_vpd":{"mode":"measured","temperature_source":"SHT4x@ch1/0x44","temperature_signal":"climate.temperature_c"}}
+```
+
+```json
+{"leaf_vpd":{"mode":"estimated","offset_k":-2}}
+```
+
+Omit the object to preserve it or send null to disable it. Status includes
+the selected input configuration, `leaf_vpd_kpa` and `leaf_vpd_quality`.
+History distinguishes `climate.leaf_vpd_kpa` and
+`climate.leaf_vpd_estimated_kpa`. Leaf VPD requires backup version 3 or later.
+An optional `comparison_reference_id` on `save_virtual_sensor` selects
+another named climate sensor by numeric ID. Omit the field to retain a
+comparison or set it to null to remove the comparison. The server rejects
+missing references and self-references. A referenced sensor's input bindings
+and deletion are blocked until the comparison is removed.
+
+Status includes `comparison_reference_id`, `temperature_difference_k`,
+`temperature_difference_quality`, `humidity_difference_pp` and
+`humidity_difference_quality` when configured. Values subtract reference from
+local input and are independently null when the corresponding pair is invalid
+or misaligned. History uses `climate.temperature_difference_k` in K and
+`climate.humidity_difference_pp` in percentage points (`pp`). A backup
+containing this comparison requires backup version 4 or later.
+
+Use the optional `co2_comparison` object on `save_virtual_sensor` for a
+separate physical CO₂ pair, for example:
+
+```json
+{"co2_comparison":{"source":"SCD41@ch1/0x62","reference_source":"SCD41@ch2/0x62"}}
+```
+
+Omit the object to retain the pair or send null to remove it. New bindings
+must refer to known, distinct physical sources that supply CO₂. Previously
+saved bindings can remain in place while their source is disconnected.
+Status publishes the pair, `co2_difference_ppm` and
+`co2_difference_quality`. The signed result is null when the input pair
+cannot be used. History identifies the result as `climate.co2_difference_ppm`
+in ppm. CO₂ comparisons require backup version 5 or later.
+
+A named temperature and humidity comparison can also publish ventilation
+drying potential. Include `drying_potential` on `save_virtual_sensor`
+with one of these pressure modes:
+
+```json
+{"drying_potential":{"pressure_mode":"standard"}}
+```
+
+```json
+{"drying_potential":{"pressure_mode":"measured","pressure_source":"BME280@ch5/0x76","reference_pressure_source":"BME280@ch5/0x76"}}
+```
+
+The named `comparison_reference_id` must already exist or be set in the
+same request. Set `drying_potential` to null to disable it, including
+when clearing that reference. The measured mode accepts two exact pressure
+bindings, which may refer to the same local station-pressure source. Status
+publishes the pressure configuration, `drying_potential_g_kg` and
+`drying_potential_quality`. The signed result is null when any required
+input is unreliable or the total sample spread exceeds two seconds.
+History separates `climate.drying_potential_g_kg` (measured pressure) and
+`climate.drying_potential_estimated_g_kg` (standard pressure), both in g/kg.
+Backups with drying potential use version 6. The current firmware restores
+versions 1 through 6.
+
+Each named climate sensor's status includes a `signals` array. Every
+configured quantity has an `id`, `unit`, `quality`, `value`,
+`sampled_at_ms` and `age_ms`. IDs and units match history. Measured and
+estimated variants use distinct IDs when the calculation depends on an
+explicit estimate. Use the named sensor's stable `source` plus the quantity
+`id` to identify a reading. Only `OK` has a numeric value. Missing
+samples have null timestamps. Stale samples retain the timestamp of the
+oldest contributing reading. Units and validity come from the same firmware
+path as history. Existing flat status fields remain supported.
+
+PWM fan automation accepts the named source key with
+`climate.air_vpd_kpa`, `climate.dew_point_c` or
+`climate.absolute_humidity_g_m3`. Named dew point targets and limits must
+be within −40 to 60 °C. Named absolute humidity targets and limits must be
+within 0 to 131 g/m³. The proportional band is bounded by the selected
+quantity's range. If the named sample is unavailable, the existing rule
+engine uses its configured fallback. Physical air VPD bindings can still
+use supported raw sensor sources.
+
+### Daily and weekly history
+
+The live history and aggregate endpoints return HTTP 503 with
+`{"error":"HISTORY_MEMORY"}` when available memory or the response size
+limit prevents a complete response. The live limit is 384 KiB and the limit
+per aggregate response is 192 KiB.
+
+Per-series responses include a `summary` for the most recent completed 6 hours
+(daily), 24 hours (weekly), or 168 hours (monthly). The active bucket is
+excluded. The summary reports `window_hours`, `buckets_available`,
+`buckets_expected`, `captures`, `valid`, and `complete_window`.
+The response includes `samples_expected` and `samples_required`. Minimum,
+maximum and sample-weighted mean require a full elapsed window and valid
+readings for at least half of the expected 30-second samples.
+Gaps never count as zero.
+
+The weekly per-series response also includes `calendar_yesterday`. It is
+null without a usable controller clock. Otherwise it reports the previous
+local midnight boundaries as `start_epoch_s` and `end_epoch_s`, along with
+`buckets_used`, `samples_valid`, `samples_expected`, `minimum`, `maximum`
+and sample-weighted `mean`. The expected count follows the actual length
+of the calendar day, including clock changes at daylight-saving boundaries.
+Only completed buckets fully contained in the day and consistent with the
+current UTC/uptime relation contribute. Statistics are null below 50%
+coverage.
+
+`calendar_yesterday.previous_day` uses the same fields for the local
+calendar day before yesterday. Each day has its own expected count,
+including on the transition to or from daylight saving time.
+`calendar_yesterday.mean_delta` is yesterday's mean minus the previous
+day's mean in the series unit. It is null if either mean is unavailable.
+
+For `light.lux`, both days include `light_sampled_s` and
+`light_sampled_lux_hours`. Each valid capture represents one nominal
+30-second interval. The estimate uses the weighted mean times those
+sampled hours and is null below 75% coverage. The calculation uses
+only corroborated, completed buckets and does not fill gaps.
+
+The monthly per-series response includes `calendar_last_week` with the
+same coverage and statistics fields as a single calendar day. It spans
+the last completed Monday-to-Monday week in the controller's local time.
+Only completed hourly buckets entirely within that week and consistent
+with the controller clock count. Expected samples follow the actual
+length of the week. The report is null without usable controller time.
+
+The same response includes `calendar_last_month` for the last completed
+local month, from the first day at midnight to the start of the next month.
+Calendar reports include `buckets_expected`, the number of full bucket
+intervals in the period, and `buckets_retained`, the number of those
+complete intervals still present in the ring according to the current
+clock and uptime. Retained intervals can be empty or lack corroborated
+clock evidence. `buckets_used` counts the retained intervals with
+qualifying clock evidence. Sample coverage uses the full period length
+even when the rolling history retains only part of the month.
+
+`GET /api/v1/history/monthly` uses the same catalog and per-series contract,
+with up to 720 hourly buckets.
+
+From `.190`, the dashboard's diagram range selects the live series or
+the daily, weekly and monthly mean buckets. A comparison uses the same
+tier and matches the primary timeline by bucket uptime. Missing values
+remain gaps. The chart preserves the rolling limit of 30 days and
+shows only data retained since boot.
+
+`GET /api/v1/history/daily` and `GET /api/v1/history/weekly` list the
+series retained in the respective tiers. Each entry contains `source`,
+`signal`, `unit` and `kind`. An unallocated tier reports `available:false`.
+The other tiers remain independently usable.
+
+Add `?source=<source>&signal=<signal>` to either endpoint to request
+one series. The daily response has up to 288 five-minute buckets and
+the weekly response up to 336 half-hour buckets. Each bucket has `uptime_ms`,
+`epoch_s`, `time_consistent`, `captures`, `valid`, `minimum`, `maximum`
+and `mean`.
+`captures` counts raw history capture opportunities in the bucket.
+Use `captures - valid` for observations without a usable value. A missing
+bucket has null statistics. The newest bucket is still accumulating samples.
+UTC labels are optional, and uptime defines the bucket boundaries independently
+of RTC changes. `time_consistent` is true for a bucket with at least one
+capture when every capture had valid controller time and its inferred bucket
+start agrees with the first capture to within one second. An empty bucket,
+late clock synchronization or a clock step within a bucket yields false.
+Use the flag together with the UTC and uptime sequence when assigning
+buckets to calendar periods. All tiers reset on reboot. The aggregate tiers each
+limit stored series to 64, with cumulative dropped observations in
+`omitted_samples`. Means weight each valid raw capture equally.
+Invalid selection parameters return 400, a missing series 404 and an
+unavailable recorder 503 on a series query.
+
+### History window summary
+
+For `light.lux`, the summary adds `light_exposure` with `observed_s`,
+`unknown_s`, and `lux_hours`. The value integrates adjacent valid captures
+using linear interpolation and excludes gaps without extrapolation.
+It is null when less than half the requested window is covered or the
+recorder is stale. This measures illuminance exposure in lx·h.
+With the optional `light_threshold_lux` parameter, the same object also
+reports `threshold_lux`, `at_or_above_s`, and `below_s`. Equality counts
+toward the upper category. The threshold must be finite and nonnegative and
+is only valid for `light.lux`. The two durations sum to observed time.
+With a positive threshold, `transitions` counts windows of four
+contiguous captures checked for sustained changes. It requires two
+readings on either side of the threshold and at least 5% away from it.
+When found, `latest` contains the first new-state capture's
+`uptime_ms`, `direction`, `before_lux` and `after_lux`.
+
+
+`GET /api/v1/history/summary?source=<source>&signal=<signal>&minutes=15`
+returns a summary for one retained series. Use the exact source and signal
+from the history response. Valid windows are 1, 5, 15, 30 or 60 minutes. The
+response includes `source`, `signal`, `unit`, `window_min`,
+`samples_valid`, `samples_expected`, `complete_window`, `current`,
+`latest_uptime_ms`, `minimum`, `maximum`, `mean`, `median`,
+`standard_deviation`, `change`, `change_span_s`, `rate_per_minute` and
+`trend_per_minute`. The median is the middle valid sample
+or the average of the middle two. Standard deviation uses the population
+definition (divisor equals the number of valid points) and the series unit.
+
+The window ends at the newest capture and uses monotonic uptime. The
+expected point count is one per 30 seconds. A point exactly at the start
+boundary belongs to the previous window. A one-hour window expects at most
+120 points, matching the RAM ring. Statistics require at least 80% valid points and coverage of
+the window within one recording interval. A newest capture at least 60
+seconds old makes all statistics unavailable. Signed `change` additionally
+requires a valid newest point and a valid point within one interval of the
+window start. The change span is the elapsed time between those two points.
+The rate expresses that same signed change per minute using the measured
+elapsed time. Unavailable results are null. Invalid selections return 400,
+and series absent from the retained history return 404.
+
+`POST /api/v1/history/climate-score` evaluates one to three distinct
+retained climate series over the same recent window. Send a JSON object
+with `window_min` (1, 5, 15, 30 or 60) and a `components` array. Each
+component needs `source` and `signal` from history, finite inclusive
+`lower` and `upper` bounds in the series unit, and an integer `weight`
+from 1 to 100. The JSON body is limited to 2 KiB.
+
+The response includes `score_percent`, `window_min`, `latest_uptime_ms`,
+`current`, `minimum_coverage_percent` and `components`. Each component
+includes its input values, `unit`, `weight_percent`, `coverage_percent`,
+`observed_s`, `inside_s`, `in_range_percent`, `points` and a `reason`.
+The weight is normalized against the total. Points are the fraction of
+observed time inside the target range multiplied by the normalized weight
+in percent. A missing series, stale recorder or less than 75% coverage on
+any component leaves the total score null. A valid selection with
+insufficient data returns HTTP 200 and the available details.
+Malformed selections return HTTP 400 and oversized requests return
+HTTP 413. The preview changes no stored settings or outputs.
+
+`trend_per_minute` is the least-squares slope through all valid captures at
+their measured uptimes, in the series unit per minute. It uses the same
+freshness, coverage and endpoint requirements as `change` and needs at least
+three valid points. A regular one-minute window has two points, so its linear
+trend is null. A flat fitted trend is zero.
+
+For a five-minute air temperature window, the response also has
+`temperature_estimate` with `ahead_s: 300` and a `value` in the series unit.
+The estimate is relative to the latest capture. It uses the linear fit and
+requires a current window with ten valid captures, gaps of at most 45
+seconds and residuals of at most 0.25 °C. The extrapolated change may be at
+most 1.5 °C. The value is null whenever these conditions fail.
+
+For a sensor series, the optional positive, finite `spike_delta` parameter
+enables an isolated-spike check in the series unit. The `spikes` object
+reports `minimum_delta`, `checked`, `count` and `latest`. The latest finding
+contains `uptime_ms`, `value` and the interpolated `baseline`, or is null
+when there is no finding. A stale recorder reports zero checked points.
+Each candidate needs two valid captures on either side within the selected
+window, with adjacent captures at most 45 seconds apart. The middle reading
+must deviate from its interpolated baseline by more than both the configured
+delta and three times the largest difference between the two immediate
+neighbors or either of the outer pairs.
+
+Optional query parameters `lower` and `upper` select a target range in
+the series unit. Pass both as finite decimal numbers with `lower <= upper`.
+The response adds a `target` object with the bounds and `inside_s`,
+`outside_s` and `unknown_s`. Between consecutive valid captures no
+more than 45 seconds apart, GROVA estimates the crossing times by linear
+interpolation and clips the result to the requested window. Missing
+captures, longer intervals and time before the oldest retained sample
+remain unknown. A stale recorder reports the full window as unknown.
+These durations form a partition of the requested window even when the
+basic statistics have not reached their sample threshold.
+
+### Founder MQTT virtual climate signals
+
+When MQTT is configured, the controller publishes a complete snapshot on
+`grova/v1/cubes/<id>/virtual-signals` approximately every 10 seconds at
+QoS 0 without retention. From `.187`, this snapshot uses the loop pass
+after the periodic status attempt. The payload is capped at 16 KiB. Each entry
+contains its stable `source`, display `name` and the same `signals`
+array as HTTP status. For example:
+
+```json
+{"version":1,"settings_ok":true,"revision":3,"items":[{"source":"virtual/12AB34CD56EF7890/1","name":"Inside","signals":[{"id":"climate.air_vpd_kpa","unit":"kPa","quality":"OK","value":1.17,"sampled_at_ms":6500,"age_ms":100}]}]}
+```
+
+The `items` list is authoritative when `settings_ok` is true. After a
+deletion, the next snapshot omits that sensor. An empty healthy list means
+no named sensors; `settings_ok:false` means the definitions cannot be
+read. Timestamps are relative to the controller's current boot. Subscribe
+to the controller's existing `availability` topic for connectivity and
+treat old snapshots as stale. Existing `telemetry`, `command` and `ack`
+subscriptions continue to work.
+
+### Reset and memory diagnostics
+
+`firmware_elf_sha256` identifies the running application's ELF file using
+the 32-byte ELF digest in the running ESP32 application descriptor, encoded
+as 64 lowercase hexadecimal digits. The field is omitted when the descriptor
+is unavailable.
+The System view and diagnostics download include the full fingerprint when
+the status supplies a valid value.
+
+`boot_session_id` contains 16 lowercase hexadecimal digits generated
+at boot. It stays constant across status reads during that boot and is
+omitted from the System diagnostics download.
+The soak recorder checks this identifier when available and aborts
+if it changes or disappears. Older firmware continues to use the
+recorded uptime checks.
+The recorder requires a nonempty controller ID and accepts uptime
+only as a nonnegative integer.
+
+Status includes `firmware_ota.running_slot` when the running image is in
+`ota_0` or `ota_1`. `firmware_ota.state` reports the SDK's boot metadata as
+`new`, `pending_verify`, `valid`, `invalid`, `aborted` or `undefined`.
+`not_recorded` means the SDK found no metadata for that slot. `unavailable`
+means it returned a different error or an unknown state. The SDK state
+describes boot metadata. When Founder handles a pending image, the separate
+`firmware_ota.acceptance` field reports `pending`, `accepted`,
+`state_unavailable`, `safety_failed` or `confirmation_failed`. Normal boots
+omit that field. Acceptance failures retain Pause and the driver inhibit
+and report the `OTA_BOOT` software warning.
+
+`ota_last_error` reports the most recent ArduinoOTA error for this boot.
+Values are `AUTH`, `BEGIN`, `CONNECT`, `RECEIVE`, `END` and `UNKNOWN`.
+The field is absent before the first error. If OTA had already started,
+Pause and the output inhibit remain in effect after an error. The error
+record leaves transport readiness and boot acceptance fields independent.
+From Founder `.244`, `ota_failure_count` is the number of ArduinoOTA
+error callbacks since boot, including repeated errors in the same phase.
+The unsigned counter saturates at its maximum.
+
+The `uptime_s` field uses the monotonic 64-bit timer and continues past the
+32-bit millisecond rollover. It resets after reboot.
+
+`GET /api/v1/status` includes `reset_reason` for the last boot. Values include
+`POWER_ON`, `EXTERNAL`, `SOFTWARE`, `PANIC`, `INTERRUPT_WATCHDOG`,
+`TASK_WATCHDOG`, `WATCHDOG`, `DEEP_SLEEP`, `BROWNOUT`, `SDIO`, and
+`UNKNOWN`. On ESP32, `minimum_free_heap` reports the lowest free internal
+heap since boot, in bytes. `free_heap` reports the current measurement. The System view displays the reset reason and both heap values.
+The volatile event log includes the same code on the `BOOT` entry.
+`largest_free_heap_block` reports the largest contiguous free internal heap block
+in bytes. The System view also displays this value and the controller uptime.
+
+`minimum_free_loop_stack` reports the smallest amount of free stack space
+recorded by the Founder Arduino loop task since it started, in bytes.
+The System view and diagnostics download include this field when present.
+
+When PSRAM is initialized, `free_psram`, `minimum_free_psram` and
+`largest_free_psram_block` report current free bytes, the low-water mark
+since boot and the largest contiguous free block. The fields are omitted
+when `psram_bytes` is zero. The System view and diagnostics download include
+the measurements when available.
+
+The System view can download `grova-diagnose.json` from the current status
+snapshot. The file uses the `grova-diagnostics` format (version 1) and has a 4,096-byte
+UTF-8 limit. It contains selected firmware and hardware metadata, health
+flags, nonnegative integer counters and connection indicators. The export
+accepts only recognized status identifiers, Founder development or numeric
+release versions, and the firmware compiler's date and time formats.
+Missing or malformed scalar values are omitted. It excludes controller
+identity, network details, credentials, configuration, sensor values and
+event payloads.
+
+`GET /api/v1/status` also reports `settings_checks` booleans for application,
+equipment, pause, clock, fan and Wi-Fi configuration. These are the existing
+checks used by `settings_ok`. Clock and Wi-Fi storage readiness are independent
+of the current clock synchronization and Wi-Fi connection.
+The System view lists failed checks. The central settings warning names
+the failed checks when available and opens the System diagnostics.
+The diagnostics download includes only
+the six documented boolean fields inside `settings_checks`. The separate
+`mqtt_settings_ok` boolean reflects `mqtt.settings_ok` when available.
+MQTT settings can be unavailable while local control remains available.
+When the application settings are readable, `optional_settings_checks`
+reports `climate_inputs` and `targets` as booleans. Missing records use
+defaults and pass. A present record that fails length, read or value
+validation uses defaults and reports false. These checks are independent
+of `settings_ok`. A successful save repairs the affected record and
+clears its warning. System and the diagnostics export use only these two
+fields from the optional group.
+The Founder `set_mqtt_config` command validates the decoded host,
+user and password as complete text. Their byte limits are 128, 64
+and 128 respectively. Embedded zero bytes and ASCII control bytes
+below 32 are rejected before saved settings or the active MQTT
+connection can change.
+When the status clock snapshot has no valid epoch, `time_source` is
+`none`. On Founder, `rtc.last_read_ok` reports whether the last
+hardware-clock read returned a usable calendar value. The RTC's valid
+read state can remain true if a system epoch exceeds its calendar range
+and writeback is skipped.
+The System view distinguishes this failure from configured but disconnected
+MQTT and from MQTT with no broker configured.
+When `schedule_resume_pending` is true, `schedule_resume_blocker`
+can report the first unmet prerequisite as `NO_AUTOMATION`,
+`WAIT_TIME`, `STORAGE`, `OUTPUT_INIT`, `OTA` or `SETUP`.
+System and the diagnostics download display this field only for a
+pending automatic restart with a recognized blocker.
+After the first MQTT connection attempt, status includes
+`mqtt.last_connect_ms` and `mqtt.max_connect_ms`. They measure completed
+calls to the MQTT library's connect method. From `.158` through
+`.169` these fields cover TCP setup and the broker handshake.
+In `.170` and later the connection method uses a prepared socket
+and the fields cover the broker handshake. Builds before `.158`
+also include synchronous hostname lookup.
+Failed attempts count.
+The maximum covers attempts since boot.
+The System view displays both durations in milliseconds. Downloaded
+diagnostics preserve the two numbers in `mqtt_connect` when available.
+For a configured broker, `mqtt.broker_lookup_pending` indicates an active
+IPv4 resolution and `mqtt.broker_lookup_failures` counts resolver queue
+or lookup failures since boot. After a result is used by the loop,
+`mqtt.last_broker_lookup_ms` and `mqtt.max_broker_lookup_ms` measure
+the time from submitting the lookup to collecting the result, including
+completed failures. The bench recorder tracks the lookup peak, the
+number of samples reporting a pending lookup and the failure count delta.
+Since `.170`, `mqtt.tcp_connect_pending` indicates a TCP dial in
+progress. `mqtt.tcp_connect_failures` counts worker launch and
+connection failures since boot. `mqtt.last_tcp_connect_ms` and
+`mqtt.max_tcp_connect_ms` record completed TCP dial durations.
+Since `.171`, `mqtt.broker_handshake_pending` reports an MQTT
+handshake in progress after TCP. `mqtt.minimum_free_mqtt_connect_stack`
+reports the lowest free stack in bytes observed across completed
+connection workers.
+In `.172` and later, System shows these phases and metrics. The
+diagnostics download includes the typed fields in `mqtt_transport`.
+The offline report provides the TCP peak, failure count delta, pending
+sample counts for both phases and the smallest observed worker stack.
+After the first call to service a connected session, `mqtt.last_service_us`
+and `mqtt.max_service_us` report elapsed microseconds inside the MQTT
+library's loop, including synchronous command callbacks. The maximum covers
+calls since boot. The soak recorder includes these two fields in each sample
+and reports the largest observed maximum separately from the connection
+peak and the overall MQTT loop-stage peak.
+From `.159` through `.177`, `mqtt.receive_budget_disconnects` counts connections
+that the transport closed at a receive poll at or beyond 1,000 ms
+from the start of a connected service pass. The recorder reports
+its observed increase. The library's remaining per-byte timeout and
+synchronous processing still contribute to the measured service time.
+Since `.178`, connected MQTT reads assemble at most one packet across
+loop passes and read up to 512 bytes per pass. The receive budget starts
+with the first byte and closes an incomplete frame after 1,000 ms.
+`mqtt.receive_frame_disconnects` counts frames the connected receiver
+rejects. The broker handshake still runs in the connection worker.
+From `.179`, System displays this counter separately and the
+diagnostics export includes it in `mqtt_transport`. The bench
+recorder reports its increase independently of receive deadlines.
+`mqtt.transport_write_failures` counts incomplete socket writes
+since boot in `.160` and later. The transport retries temporary
+socket backpressure within one 100 ms budget per write and closes
+the connection if any bytes remain unsent. The recorder reports the
+observed counter increase independently of telemetry publish failures.
+Since `.161`, System displays an active broker lookup, the last and
+maximum lookup durations, and the lookup, receive and write failure
+counts when any are nonzero. The diagnostics download keeps the typed
+subset of these fields in `mqtt_transport`. The broker address and
+credentials are excluded.
+`mqtt.session_setup_failures` counts failed writes of the command
+subscription or retained online message after connecting. The controller
+closes that connection without sending MQTT DISCONNECT and retries at
+the normal interval. This leaves the broker's offline Will armed.
+From Founder `.237`, `mqtt.session_count` counts sessions since boot
+that finished the command subscription and retained online write.
+System and the diagnostics download expose the same count. An increase
+between connected status samples indicates a new session.
+`mqtt.command_ack_failures` counts acknowledgments that could not be
+built or written. If the detailed command response is unavailable, an
+acknowledgment can still carry the accepted or rejected result and its
+command ID. A short transport write closes the session.
+`mqtt.command_frame_drops` counts Founder command frames dropped
+before payload validation when a PUBLISH is marked retained or its
+header cannot be verified. Such frames generate no acknowledgment.
+
+From Founder `.202`, `telemetry` preserves operational status, including
+controller and boot identity, health, measurements and equipment revision.
+The board IP and the broker's host, port and username appear only in local
+status. The broker password is never included in status.
+
+`mqtt.telemetry_build_failures`, `mqtt.telemetry_oversize_skips` and
+`mqtt.telemetry_publish_failures` count skipped or unsuccessful publishes
+to the Founder `telemetry` topic since boot. From `.210`, if the full
+status cannot fit, the controller can send the operational summary with
+`mqtt_status_compact:true`. It retains controller and boot identity,
+equipment revision, health, Pause and selected signal values. Retrieve
+detailed equipment, physical sensors and events from the local API. The
+`mqtt.telemetry_compact_published_count` counter counts successful sends
+of those summaries and is included in `mqtt.telemetry_published_count`. From `.212`, System
+shows compact sends when the count is positive. The diagnostics download
+retains the count when it is an unsigned integer at most equal to total
+status sends.
+The packet limit includes
+the MQTT header and topic overhead inside the 32 KiB buffer. A failed
+build or oversized snapshot still allows the separate virtual-signals
+publish. A failed in-budget publish closes the MQTT transport and retries
+at the next eligible connection attempt.
+
+`mqtt.telemetry_timing` appears after the first status publish cycle.
+Its `last_build_us` and `max_build_us` cover snapshot and topic construction.
+`last_bytes` and `max_bytes` count the status body, including a body that
+exceeds the MQTT packet limit. `last_send_us` covers the synchronous
+publish call and is omitted on cycles without a publish call.
+`max_send_us` is available after the first call. Send times include
+transport failures and the maxima cover the current boot.
+The bench recorder preserves these timings and the three failure
+counters. The offline report summarizes their observed peaks and deltas.
+System diagnostics show the latest and peak build and send times in
+milliseconds and the three failure counts when failures occur. The
+bounded download includes available unsigned timings, payload sizes and
+failure counters under `mqtt_telemetry`.
+From `.206`, System also shows virtual-signal build and send timings and
+the separate successful-send counts. The diagnostics download keeps the
+virtual metrics and its counter under `mqtt_virtual_telemetry` and the
+status send count under `mqtt_telemetry`.
+
+From `.201`, `mqtt.telemetry_published_count` and
+`mqtt.virtual_telemetry_published_count` count successful client sends
+since boot and start at zero. They exclude build failures, oversize skips
+and socket write failures. These QoS 0 counters measure the controller's
+send result. Delivery to subscribers requires separate broker evidence.
+
+From `.198`, `mqtt.virtual_telemetry_timing` reports the same timing
+and size fields for the separate `virtual-signals` snapshot, plus
+`build_failures`, `oversize_skips` and `publish_failures`.
+The report appears after the first virtual publish cycle. The offline
+bench report preserves its peaks and observed counter changes apart
+from the `telemetry` topic.
+
+`i2c_root_scan` reports completed scans, failures acquiring an isolated
+root scope and transport failures during a probe. All three counters
+cover the current boot. `inventory_age_ms` measures elapsed time since
+the last complete scan and is null before that scan. An aborted scan
+leaves both the inventory and its timestamp intact.
+Its `mux_state` is `unknown` before topology detection, `absent` for a
+direct bus, `isolation_required` after a known mux loses isolation or
+`available` after a successful mux operation. `mux_present` remains the
+availability boolean. System diagnostics show the topology, last complete
+scan age and fault counts. The bounded download includes these fields
+when their values match the expected types.
+
+The `virtual_sensor_settings_ok` boolean reflects `virtual_sensors.settings_ok`
+when available. When `virtual_sensors.settings_ok` is explicitly false, a
+central warning links to the System diagnostics. The operation banner
+continues to display `rest_mode.enabled`. The export includes aggregate
+counts under `sensors`, with `virtual_configured` set to null when
+configuration is unavailable. Sensor
+identifiers, definitions and readings are excluded. The `rule_inputs` object
+counts valid, unusable and unchecked inputs of enabled automatic rules. It
+contains only counts.
+
+The status field `missing_virtual_rule_references` counts bindings from enabled
+automatic devices and fan ports to named virtual signals that are absent from
+the loaded configuration. This check is independent of measurement freshness
+and the first rule evaluation. The browser diagnostics download includes this
+count when the controller reports it. Virtual-sensor backup restore also validates
+physical input references against this catalog before pause or storage writes.
+Supported inputs can be restored while the corresponding sensor is disconnected.
+
+The status field `unsupported_physical_rule_references` counts enabled
+automatic bindings whose model, connector, address or quantity is unsupported.
+This is independent of discovery and also appears in the browser diagnostics
+download. A supported sensor that is disconnected is represented by its
+runtime input quality. Device backup restore rejects unsupported physical
+rule references before pausing or writing the configuration.
+
+### Schedule recovery after a fault reset
+
+A brownout, panic or watchdog reset starts the Founder controller paused and
+revokes any earlier automatic release. The firmware saves Pause using its
+existing configuration. If that write fails, it reports `schedule_resume_error`
+and tries to revoke the separate operation record. If neither write succeeds,
+Pause is enforced for the current boot. A successful explicit release is
+required to restore an automatically resumable schedule after a persisted
+fault pause.
+
+`loop_timing.last_us` reports the most recently completed main-loop body in
+microseconds. `loop_timing.max_us` reports its maximum since boot. Both exclude
+the intentional end-of-loop delay and include wall time spent in synchronous
+I/O or task preemption. They measure completed main loops, not independent
+hardware cutoff latency. The System view displays both values in milliseconds.
+The diagnostic download preserves the API values in microseconds.
+The status also reports `max_loop_stage` and `max_loop_stage_us`. These identify
+the longest section within the loop that set the overall maximum. Sections are
+`wifi_ota`, `sensors`, `clock`, `display_input`, `web`, `serial`, `mqtt`, and `control`.
+Older firmware reports the combined stage as `web_serial`.
+Earlier builds reported the combined stage as `sensors_clock`.
+The measurement includes waiting and preemption during each section.
+
+`loop_timing.max_stage_us` reports each individual section peak since boot,
+including peaks outside the overall longest loop.
+The System view shows the section with the highest recorded peak. The
+diagnostic download preserves all recognized section peaks in microseconds.
+
+When the controller attempts an OLED frame flush, `loop_timing.oled_frame`
+reports `last_render_us`, `last_flush_us`, `last_flush_ok`, `max_render_us`
+and `max_flush_us`. Rendering covers clearing and drawing the canvas. The
+flush includes display page conversion, change detection and any I²C frame
+writes. The timings exclude separate bus acquisition, presence probes,
+initialization and power or contrast commands. Both peaks are independent
+since-boot maxima and include failed flush attempts. A skipped frame leaves
+the last values and peaks as they were. The object is omitted before the
+first attempt.
+
+A regular OLED flush sends at most two changed display pages per loop.
+A later loop can continue the same canvas. Such a continuation reports
+`last_render_us: 0`. `last_flush_ok` indicates whether the latest pass
+encountered a write error. It can be true while pages remain to be sent.
+
+From Founder `.247`, `timed_digital_cutoff` is present before the first
+independent timer expiry, with all three fields set to zero. Older versions
+include it after the first timed digital output expires. `deadline_count`
+counts expired channels since boot. `last_lag_us` is the greatest delay between an armed deadline and its
+observation by the interrupt handler in the latest expiry tick.
+`max_lag_us` is the peak since boot. Manual stops do not count. The lag
+describes firmware timing. Electrical cutoff latency requires an external
+measurement. Since `.163`, System and the diagnostics download show
+the expiration count and firmware timer lag when available.
+The soak recorder retains these fields and reports the observed peak and
+count delta. An offline `--report` with `--max-cutoff-lag-us` requires
+an available, unsaturated peak at or below the requested limit.
+`--require-no-timed-cutoffs` requires valid counter values in every sample
+and zero new expirations over the recording.
+
+`history_capture_timing` appears after the first history capture.
+It reports `capture_count`, `last_capture_us` and
+`max_capture_us` since boot. The measurement covers live ring pruning,
+source collection and the available aggregate tiers. The counter
+saturates at the unsigned 32-bit maximum.
+
+`history_http_timing` reports the most recent response and independent
+peaks since boot for each requested history route. Its keys are `live`,
+`daily`, `weekly`, `monthly` and `summary`. A route is omitted until it
+has responded. Each row provides `last_status`, `last_bytes`,
+`last_build_us`, `last_send_us`, `max_bytes`, `max_build_us` and
+`max_send_us`. `response_count` counts completed server send calls and
+`unavailable_count` counts those with HTTP 503. They accumulate since boot
+and saturate at the unsigned 32-bit maximum.
+
+Build time covers validation and JSON generation after extraction of request
+parameters. Send time covers the synchronous HTTP send call, which includes
+HTTP header formatting and socket writes and can include waiting. It measures
+time on the controller through return from the call. Body bytes describe the
+JSON passed to the HTTP server. Request parsing and any network time after the
+send call are outside these counters.
+
+`preview_http_timing` uses the same fields for `automation_saved`
+(automation GET), `automation_draft` (automation POST), `profile_bindings`,
+`profile_import` and `climate_score`. Each row first appears after a request reaches its
+preview builder. Setup-network, media-type, body-size, body-framing and
+slot-syntax rejections occur before measurement. A declared body above
+12 KiB for automation draft or profile bindings, or above 14 KiB for
+profile import, returns HTTP 413 before the application copies it from
+the HTTP server. The reported status and bytes include
+builder errors and the complete HTTP 503 fallback body.
+
+`snapshot_http_timing` uses the same fields for `events`, `signals`,
+`equipment_configuration` and `virtual_sensor_configuration`. From
+Founder `.235` it also includes `dashboard_layout`. The
+setup-network rejection for the virtual-sensor download occurs before
+measurement. HTTP 503 replies count the complete fallback body.
+The soak recorder retains these per-route measurements and reports
+peaks and observed response and unavailable count deltas.
+Repeated `--snapshot-route` options exercise those downloads in a bench
+workload. Snapshot and history probes share one additional GET per
+sample interval. The recording retains status, size and errors without
+storing the downloaded documents.
+Bench reports also include client-observed status and per-route read
+peaks in milliseconds. These include network wait and body reads and
+are separate from the controller's response timings.
+
+`status_http_timing` uses the same fields for the shared
+`GET /api/v1/status` and `GET /api/status` handler. Each reply includes
+the previous HTTP status send attempt and peaks through that attempt.
+The first reply after boot omits the object. Serial and MQTT status
+generation can read these counters without updating them.
+From Founder `.243`, local status includes `ota_hostname` while
+`ota_ready` is true. The field contains the configured mDNS label
+without the `.local` suffix. System shows the full hostname.
+From `.215`, the HTTP status headers and body share one 250 ms socket
+write budget. An incomplete write closes the connection. Clients can
+retry the read after a connection or body error. `last_send_us` measures
+elapsed time through the synchronous send. `last_status` and
+`last_bytes` describe the intended reply. `status_http_send_failures` counts
+incomplete status writes separately from the HTTP 503 count.
+From `.229`, the history and snapshot groups also report
+`send_failure_count` per observed route. Those reads use the same
+250 ms header-and-body send budget. The HTTP status and bytes in
+timing rows still describe the intended response.
+From `.230`, saved automation and read-only POST previews use the
+same send budget and report the same per-route failure counter.
+An offline report can qualify preview send failures and controller response
+peaks from the status samples while a separate client exercises the route.
+[Report options](../tests/README.md#hardware-free-checks)
+From `.217`, System shows the since-boot count and includes the same
+unsigned counter in the bounded diagnostics download.
+From `.233`, System and the diagnostics download also include the totals
+for incomplete history, preview and snapshot sends. The download stores
+these three optional totals under `http_route_send_failures`. Each
+available group sums its known routes with valid counters.
+
+The status builder can reserve its output buffer using the previous
+response size, rounded up to a KiB and capped at 32 KiB. The cap
+applies to the reservation. The response can grow beyond that size as
+needed, and if the reservation fails the buffer grows as it is written.
+
+If the status object or any appended section cannot be written completely,
+both status aliases return HTTP 503 with
+`{"error":"STATUS_MEMORY"}`. The serial `status` command prints the same JSON
+error. MQTT skips the failed status snapshot and can still publish the
+separate virtual-signals snapshot.
+The HTTP timing counters include the status and body size of the error.
+
+## Legacy V1 API reference
+
+The legacy `GET /api/status` and `GET /api/v1/config` routes return HTTP 503
+with `{"error":"STATUS_MEMORY"}` if the shared fan policy section cannot be
+written completely.
+
 The cube is designed to work locally first. HTTP APIs are available on the ESP web server when Wi-Fi is connected. MQTT is optional and can be used by a local server, app, automation layer, or future cloud bridge.
 
 ## HTTP Endpoints

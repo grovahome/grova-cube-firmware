@@ -24,6 +24,7 @@ static Preferences settings;
 static DNSServer dns;
 static WifiCredentials current = {}, candidate = {};
 static bool storageReady = false, haveCurrent = false, needsSetup = true;
+static bool directMode = false;
 static bool apOpen = false, otaReady = false, trial = false, trialQueued = false;
 static bool stable = false, closeScheduled = false;
 static uint32_t attemptAt = 0, offlineAt = 0, stableAt = 0, closeAt = 0, scanAt = 0;
@@ -31,6 +32,9 @@ static bool wasConnected = false, scanned = false, apAttempted = false;
 static uint32_t apAttemptAt = 0;
 #if defined(GROVA_FOUNDER_APP)
 static constexpr unsigned SetupKeyLength = 8;
+static constexpr uint32_t DirectRecordVersion = 2;
+static const char* lastOtaError = nullptr;
+static uint32_t otaFailureCount = 0;
 #else
 static constexpr unsigned SetupKeyLength = 12;
 #endif
@@ -39,6 +43,14 @@ static String ipText = "-";
 static String setupIpText = "-";
 static const char* state = "starting";
 static const char* error = "";
+
+#if defined(GROVA_FOUNDER_APP)
+static void stopFounderOta() {
+  if (!otaReady) return;
+  ArduinoOTA.end();
+  otaReady = false;
+}
+#endif
 
 static void connectTo(const WifiCredentials& credentials) {
   WiFi.scanDelete();
@@ -59,14 +71,21 @@ static bool openSetup() {
   if (apOpen) return true;
   if (apAttempted && millis() - apAttemptAt < 10000UL) return false;
   apAttempted = true; apAttemptAt = millis();
+#if defined(GROVA_FOUNDER_APP)
+  // ArduinoOTA listens on every enabled interface. Close it before enabling the setup AP.
+  stopFounderOta();
+#endif
   WiFi.mode(WIFI_AP_STA);
   if (!WiFi.softAP(setupName, setupKey, 1, 0, 2)) {
+#if defined(GROVA_FOUNDER_APP)
+    WiFi.mode(WIFI_STA);
+#endif
     error = "setup_ap_failed";
     return false;
   }
   apOpen = true;
   setupIpText = WiFi.softAPIP().toString();
-  dns.start(53, "*", WiFi.softAPIP());
+  if (!directMode) dns.start(53, "*", WiFi.softAPIP());
   closeScheduled = false;
   return true;
 }
@@ -91,11 +110,15 @@ void wifiOTA_begin() {
     eventsRegistered = true;
   }
 #endif
+#if defined(GROVA_FOUNDER_APP)
+  stopFounderOta();
+#endif
   disconnectReason.store(0, std::memory_order_relaxed);
   current = {}; candidate = {};
   haveCurrent = apOpen = otaReady = trial = trialQueued = stable = closeScheduled = false;
+  directMode = false;
   wasConnected = scanned = apAttempted = false;
-  error = ""; state = "starting"; ipText = "-";
+  error = ""; state = "starting"; ipText = setupIpText = "-";
   storageReady = settings.begin("grova-wifi", false);
   const bool storageReadable = storageReady;
   WiFi.persistent(false); // Only validated credential blobs own persistence.
@@ -105,6 +128,8 @@ void wifiOTA_begin() {
   char suffix[13];
   grovaMacSuffix(ESP.getEfuseMac(), suffix);
   snprintf(setupName, sizeof(setupName), "GROVA-%s", suffix);
+  lastOtaError = nullptr;
+  otaFailureCount = 0;
 #else
   snprintf(setupName, sizeof(setupName), "GROVA-%06lX", static_cast<unsigned long>(ESP.getEfuseMac() & 0xffffff));
 #endif
@@ -122,9 +147,14 @@ void wifiOTA_begin() {
     }
   }
   if (storageReadable && settings.isKey("credentials")) {
-    haveCurrent = settings.getBytesLength("credentials") == sizeof(current) &&
-      settings.getBytes("credentials", &current, sizeof(current)) == sizeof(current) && wifiCredentialsRecordValid(current);
-    if (!haveCurrent) { current = {}; error = "saved_credentials_invalid"; }
+    const bool loaded = settings.getBytesLength("credentials") == sizeof(current) &&
+      settings.getBytes("credentials", &current, sizeof(current)) == sizeof(current);
+    haveCurrent = loaded && wifiCredentialsRecordValid(current);
+#if defined(GROVA_FOUNDER_APP)
+    directMode = loaded && storageReady && current.version == DirectRecordVersion &&
+      current.ssid[0] == 0 && current.password[0] == 0 && current.checksum == wifiCredentialsChecksum(current);
+#endif
+    if (!haveCurrent && !directMode) { current = {}; error = "saved_credentials_invalid"; }
   } else if (wifiCredentialsValid(WIFI_SSID, WIFI_PASS)) {
     // Existing devices retain their compiled network until a web setup succeeds.
     current.version = 1;
@@ -132,14 +162,14 @@ void wifiOTA_begin() {
     current.checksum = wifiCredentialsChecksum(current);
     haveCurrent = true;
   }
-  needsSetup = !haveCurrent;
+  needsSetup = !haveCurrent && !directMode;
   offlineAt = attemptAt = millis();
   if (haveCurrent) { state = "connecting"; connectTo(current); }
-  else { state = "setup"; openSetup(); }
+  else { state = directMode ? "direct" : "setup"; openSetup(); }
 }
 
 void wifiOTA_loop() {
-  if (apOpen) dns.processNextRequest();
+  if (apOpen && !directMode) dns.processNextRequest();
   if (trialQueued) { trialQueued = false; connectTo(candidate); }
   // Starting the radio may consume time. Sample AFTER connectTo updates
   // attemptAt; an older timestamp would underflow the unsigned timeout delta.
@@ -153,7 +183,7 @@ void wifiOTA_loop() {
         else if (!storageReady || settings.putBytes("credentials", &candidate, sizeof(candidate)) != sizeof(candidate)) failTrial("storage_failed");
         else {
           current = candidate; memset(&candidate, 0, sizeof(candidate));
-          haveCurrent = true; needsSetup = false; trial = false;
+          haveCurrent = true; needsSetup = false; trial = false; directMode = false;
           state = "saved"; error = "";
         }
       }
@@ -161,12 +191,45 @@ void wifiOTA_loop() {
     if (trial && now - attemptAt >= 30000UL) failTrial("connection_failed");
   }
   const bool online = WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(WiFi.localIP()) != 0;
-  if (online && !trial) {
+  if (online && !trial && !directMode) {
     ipText = WiFi.localIP().toString();
     if (strcmp(state, "failed") && strcmp(state, "saved")) state = "connected";
-    if (!otaReady && !needsSetup) {
+    if (apOpen) {
+      if (!closeScheduled) { closeScheduled = true; closeAt = now; }
+      if (now - closeAt >= wifiOTA_setupCloseDelayMs()) {
+        dns.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA);
+#if defined(GROVA_FOUNDER_APP)
+        const bool closed = WiFi.getMode() == WIFI_STA;
+#else
+        constexpr bool closed = true;
+#endif
+        if (closed) {
+          apOpen = false; closeScheduled = false;
+        } else {
+          closeAt = now;
+        }
+      }
+    }
+#if defined(GROVA_FOUNDER_APP)
+    const bool otaAllowed = !apOpen && WiFi.getMode() == WIFI_STA;
+    if (!otaAllowed) stopFounderOta();
+#else
+    constexpr bool otaAllowed = true;
+#endif
+    if (otaAllowed && !otaReady && !needsSetup) {
 #if defined(GROVA_FOUNDER_APP)
       ArduinoOTA.setHostname(setupName);
+      ArduinoOTA.onError([](ota_error_t reason) {
+        switch (reason) {
+          case OTA_AUTH_ERROR: lastOtaError = "AUTH"; break;
+          case OTA_BEGIN_ERROR: lastOtaError = "BEGIN"; break;
+          case OTA_CONNECT_ERROR: lastOtaError = "CONNECT"; break;
+          case OTA_RECEIVE_ERROR: lastOtaError = "RECEIVE"; break;
+          case OTA_END_ERROR: lastOtaError = "END"; break;
+          default: lastOtaError = "UNKNOWN"; break;
+        }
+        if (otaFailureCount < UINT32_MAX) ++otaFailureCount;
+      });
 #else
       ArduinoOTA.setHostname(OTA_HOSTNAME);
 #endif
@@ -180,24 +243,59 @@ void wifiOTA_loop() {
       ArduinoOTA.begin(); otaReady = true;
     }
     if (otaReady) ArduinoOTA.handle();
-    if (apOpen) {
-      if (!closeScheduled) { closeScheduled = true; closeAt = now; }
-      if (now - closeAt >= wifiOTA_setupCloseDelayMs()) {
-        dns.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA);
-        apOpen = false; closeScheduled = false;
-      }
-    }
   } else {
+#if defined(GROVA_FOUNDER_APP)
+    stopFounderOta();
+#endif
     ipText = "-"; closeScheduled = false;
     if (wasConnected) offlineAt = now;
-    if (!apOpen && (needsSetup || now - offlineAt >= 60000UL)) openSetup();
+    if (!apOpen && (needsSetup || directMode || now - offlineAt >= 60000UL)) openSetup();
     if (!trial && haveCurrent && WiFi.scanComplete() != WIFI_SCAN_RUNNING && millis() - attemptAt >= 30000UL) connectTo(current);
   }
   wasConnected = online;
 }
 
-bool wifiOTA_otaReady() { return otaReady && !needsSetup && !trial && wifiOTA_isConnected(); }
-bool wifiOTA_isConnected() { return WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(WiFi.localIP()) != 0; }
+#if defined(GROVA_FOUNDER_APP)
+const char* wifiOTA_lastError() { return lastOtaError; }
+uint32_t wifiOTA_otaFailureCount() { return otaFailureCount; }
+
+bool wifiOTA_useDirect() {
+  if (!needsSetup || trial || !apOpen || !storageReady || WiFi.scanComplete() == WIFI_SCAN_RUNNING) return false;
+  if (!restMode_setEnabled(true, true)) {
+    error = "rest_storage_failed";
+    return false;
+  }
+  WifiCredentials next{};
+  next.version = DirectRecordVersion;
+  next.checksum = wifiCredentialsChecksum(next);
+  // The next successful WLAN trial replaces this record atomically.
+  if (settings.putBytes("credentials", &next, sizeof(next)) != sizeof(next)) {
+    error = "storage_failed";
+    return false;
+  }
+  directMode = true;
+  needsSetup = false;
+  state = "direct";
+  error = "";
+  dns.stop();
+  return true;
+}
+#endif
+bool wifiOTA_directMode() { return directMode; }
+bool wifiOTA_otaReady() {
+#if defined(GROVA_FOUNDER_APP)
+  if (apOpen || WiFi.getMode() != WIFI_STA) return false;
+#endif
+  return otaReady && !needsSetup && !trial && wifiOTA_isConnected();
+}
+bool wifiOTA_isConnected() {
+  return !directMode && WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(WiFi.localIP()) != 0;
+}
+int wifiOTA_signalStrengthDbm() {
+  if (!wifiOTA_isConnected()) return 0;
+  const int rssi = WiFi.RSSI();
+  return rssi < 0 ? rssi : 0;
+}
 const char* wifiOTA_getIP() { return ipText.c_str(); }
 bool wifiOTA_setupActive() { return apOpen; }
 unsigned wifiOTA_setupCloseDelayMs() {

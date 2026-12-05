@@ -1,14 +1,283 @@
 #include "controller/web.h"
 
 #include <WebServer.h>
+#include <esp_timer.h>
+#include <lwip/sockets.h>
+#include <strings.h>
+
+#include <cerrno>
 
 #include "controller/app.h"
+#include "controller/automation.h"
+#include "controller/dashboard_layout.h"
 #include "controller/equipment.h"
+#include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/page.h"
+#include "controller/profile_bindings.h"
+#include "controller/virtual_sensors.h"
+#include "modules/wifi_ota.h"
 #include "modules/wifi_web.h"
 namespace founderWeb {
-static WebServer server(80);
+namespace {
+const char BundledProfileCatalog[] PROGMEM =
+#include "grova_profile_catalog.inc"
+;
+}
+
+class FounderWebServer final : public WebServer {
+ public:
+  using WebServer::WebServer;
+
+  bool sendBoundedJson(int status, const String& body, const char* programBody = nullptr) {
+    boundedSendActive = true;
+    boundedSendFailed = false;
+    boundedSendStarted = millis();
+    if (programBody) send_P(status, "application/json", programBody);
+    else send(status, "application/json", body);
+    boundedSendActive = false;
+    return !boundedSendFailed;
+  }
+
+ protected:
+  size_t _currentClientWrite(const char* bytes, size_t length) override {
+    if (!boundedSendActive) return WebServer::_currentClientWrite(bytes, length);
+    if (boundedSendFailed) return 0;
+    const int socket = _currentClient.fd();
+    size_t written = 0;
+    // Header and body share one budget. WebServer otherwise retries each
+    // write independently, and ignores a short write when sending the body.
+    while (socket >= 0 && written < length &&
+           uint32_t(millis()) - boundedSendStarted < SendBudgetMs) {
+      const auto sent = lwip_send(socket, bytes + written, length - written, MSG_DONTWAIT);
+      if (sent > 0) {
+        written += size_t(sent);
+      } else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+        delay(1);
+      } else {
+        break;
+      }
+    }
+    if (written != length) {
+      boundedSendFailed = true;
+      _currentClient.stop();
+    }
+    return written;
+  }
+
+  size_t _currentClientWrite_P(const char* bytes, size_t length) override {
+    // On the ESP32 the program-memory response is memory-mapped.
+    if (boundedSendActive) return _currentClientWrite(bytes, length);
+    return WebServer::_currentClientWrite_P(bytes, length);
+  }
+
+ private:
+  static constexpr uint32_t SendBudgetMs = 250;
+  uint32_t boundedSendStarted = 0;
+  bool boundedSendActive = false;
+  bool boundedSendFailed = false;
+};
+
+static FounderWebServer server(80);
+using founderApp::HistoryRoute;
+using founderApp::PreviewRoute;
+using founderApp::SnapshotRoute;
+
+static bool rejectSetupInterface(const char* body = R"({"message":"Setup network","error":"SETUP_INTERFACE"})") {
+  if (!wifiWeb_setupRequest(server)) return false;
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(403, "application/json", body);
+  return true;
+}
+
+static size_t httpAuthorityLength(const char* authority, size_t length) {
+  if (length >= 3 && memcmp(authority + length - 3, ":80", 3) == 0) return length - 3;
+  return length;
+}
+
+static bool rejectForeignOrigin() {
+  if (!server.hasHeader("Origin")) return false;
+  constexpr char Scheme[] = "http://";
+  constexpr size_t SchemeLength = sizeof(Scheme) - 1;
+  const String origin = server.header("Origin");
+  const String host = server.header("Host");
+  const size_t hostLength = httpAuthorityLength(host.c_str(), host.length());
+  if (hostLength && origin.length() > SchemeLength &&
+      memcmp(origin.c_str(), Scheme, SchemeLength) == 0) {
+    const char* authority = origin.c_str() + SchemeLength;
+    if (httpAuthorityLength(authority, origin.length() - SchemeLength) == hostLength &&
+        strncasecmp(authority, host.c_str(), hostLength) == 0) return false;
+  }
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(403, "application/json",
+                R"({"ok":false,"message":"Request origin must match the controller","error":"REQUEST_ORIGIN"})");
+  return true;
+}
+
+static bool hasJsonMediaType() {
+  const String header = server.header("Content-Type");
+  const char* value = header.c_str();
+  if (!value) return false;
+  while (*value == ' ' || *value == '\t') ++value;
+  constexpr char mediaType[] = "application/json";
+  for (size_t i = 0; i < sizeof(mediaType) - 1; ++i) {
+    char c = *value;
+    if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    if (c != mediaType[i]) return false;
+    ++value;
+  }
+  while (*value == ' ' || *value == '\t') ++value;
+  return *value == '\0' || *value == ';';
+}
+
+static bool readJsonBody(String& body) {
+  const int length = server.clientContentLength();
+  const int last = server.args() - 1;
+  // WebServer appends the body as the final argument, after URL arguments.
+  if (length > 0 && last >= 0 && server.argName(last) == "plain") {
+    body = server.arg(last);
+    if (body.length() == static_cast<size_t>(length)) return true;
+  }
+  server.send_P(400, "application/json",
+                R"({"ok":false,"message":"Invalid JSON body length","error":"REQUEST_BODY_LENGTH"})");
+  return false;
+}
+
+static bool rejectOversizedJsonBody(size_t maxBytes, int status, const char* error) {
+  const int length = server.clientContentLength();
+  if (length <= 0 || static_cast<size_t>(length) <= maxBytes) return false;
+  server.send_P(status, "application/json", error);
+  return true;
+}
+
+template<class Build>
+static founderApp::HttpResponseSample sendTimedJson(Build build, const char* unavailableBody = nullptr,
+                                                    bool boundedSend = false) {
+  String output;
+  const uint32_t buildStart = esp_timer_get_time();
+  const unsigned status = build(output);
+  const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
+  const bool sendUnavailableBody = status == 503 && unavailableBody &&
+                                   (!output.length() || output == unavailableBody);
+  const uint32_t bytes = sendUnavailableBody ? strlen(unavailableBody) : output.length();
+  if (sendUnavailableBody) output = static_cast<const char*>(nullptr);
+  const uint32_t sendStart = esp_timer_get_time();
+  bool sendFailed = false;
+  if (boundedSend) {
+    sendFailed = !server.sendBoundedJson(status, output, sendUnavailableBody ? unavailableBody : nullptr);
+  } else if (sendUnavailableBody) server.send_P(status, "application/json", unavailableBody);
+  else server.send(status, "application/json", output);
+  const uint32_t sendUs = uint32_t(esp_timer_get_time()) - sendStart;
+  return {status, bytes, buildUs, sendUs, sendFailed};
+}
+
+template<class Build>
+static void sendHistory(HistoryRoute route, Build build) {
+  if (rejectSetupInterface()) return;
+  server.sendHeader("Cache-Control", "no-store");
+  founderApp::recordHistoryHttp(route, sendTimedJson(build, founderHistory::HistoryMemoryError, true));
+}
+
+static void sendHistoryTier(HistoryRoute route, int (*build)(const String&, const String&, String&)) {
+  const String source = server.arg("source"), signal = server.arg("signal");
+  sendHistory(route, [&](String& output) { return build(source, signal, output); });
+}
+
+template<class Build>
+static void sendSnapshot(SnapshotRoute route, Build build, const char* unavailableBody) {
+  if (rejectSetupInterface(R"({"ok":false,"message":"Setup network","error":"SETUP_INTERFACE"})")) return;
+  server.sendHeader("Cache-Control", "no-store");
+  founderApp::recordSnapshotHttp(route, sendTimedJson([&](String& output) {
+    if (build(output)) return 200;
+    output = static_cast<const char*>(nullptr);
+    return 503;
+  }, unavailableBody, true));
+}
+
+static bool positiveDecimal(const String& text, uint64_t& output) {
+  if (!text.length() || text.length() > 20) return false;
+  uint64_t value = 0;
+  for (size_t i = 0; i < text.length(); ++i) {
+    const char digit = text[i];
+    if (digit < '0' || digit > '9' || value > (UINT64_MAX - (digit - '0')) / 10) return false;
+    value = value * 10 + (digit - '0');
+  }
+  output = value;
+  return value != 0;
+}
+
+static bool validBootSession(const String& text) {
+  if (text.length() != 16) return false;
+  for (size_t i = 0; i < text.length(); ++i) {
+    const char ch = text[i];
+    if ((ch < '0' || ch > '9') && (ch < 'a' || ch > 'f')) return false;
+  }
+  return true;
+}
+
+static void sendEventSnapshot() {
+  constexpr auto route = SnapshotRoute::Events;
+  constexpr auto unavailable = R"({"message":"Event log unavailable"})";
+  if (rejectSetupInterface(R"({"ok":false,"message":"Setup network","error":"SETUP_INTERFACE"})")) return;
+  uint64_t limit = 0, before = 0;
+  const auto bootSession = founderApp::bootSession();
+  bool hasExpectedBoot = false, bootMatches = true;
+  const auto queryError = [](int status, const char* body) {
+    server.sendHeader("Cache-Control", "no-store");
+    server.sendBoundedJson(status, {}, body);
+  };
+  constexpr auto invalid = R"({"message":"Invalid event page query","error":"EVENT_PAGE_QUERY"})";
+  for (int i = 0; i < server.args(); ++i) {
+    const auto name = server.argName(i);
+    if (name == "boot_session_id") {
+      const auto value = server.arg(i);
+      if (hasExpectedBoot || !validBootSession(value)) {
+        queryError(400, invalid);
+        return;
+      }
+      hasExpectedBoot = true;
+      bootMatches = value == bootSession;
+      continue;
+    }
+    if (name != "limit" && name != "before_sequence") continue;
+    auto& value = name == "limit" ? limit : before;
+    if (value || !positiveDecimal(server.arg(i), value) || limit > founderEvents::Capacity) {
+      queryError(400, invalid);
+      return;
+    }
+  }
+  if (!limit && !before && !hasExpectedBoot) {
+    sendSnapshot(route, founderEvents::snapshot, unavailable);
+    return;
+  }
+  if (!bootMatches) {
+    queryError(409, R"({"message":"Event log boot session changed","error":"EVENT_PAGE_BOOT_SESSION"})");
+    return;
+  }
+  const founderEvents::Page page{before, limit ? unsigned(limit) : founderEvents::Capacity, bootSession};
+  sendSnapshot(route, [&](String& output) { return founderEvents::snapshotPage(output, page); }, unavailable);
+}
+
+static constexpr char AutomationUnavailable[] = R"({"message":"Automation preview unavailable"})";
+
+static void sendPostPreview(PreviewRoute route, int (*build)(const String&, String&),
+                            size_t maxBodyBytes, const char* oversizedBody,
+                            const char* unavailableBody) {
+  if (rejectSetupInterface() || rejectForeignOrigin()) return;
+  server.sendHeader("Cache-Control", "no-store");
+  if (!hasJsonMediaType()) {
+    server.send_P(415, "application/json", R"({"message":"Use application/json","error":"JSON_MEDIA_TYPE"})");
+    return;
+  }
+  if (rejectOversizedJsonBody(maxBodyBytes, 413, oversizedBody)) return;
+  String body;
+  if (!readJsonBody(body)) return;
+  founderApp::recordPreviewHttp(route, sendTimedJson([&](String& output) {
+    const int code = build(body, output);
+    return output.length() ? code : 503;
+  }, unavailableBody, true));
+}
+
 void begin() {
   wifiWeb_register(server);
   server.on("/", HTTP_GET, []() {
@@ -19,38 +288,125 @@ void begin() {
     }
   });
   auto status = []() {
+    if (rejectSetupInterface()) return;
     server.sendHeader("Cache-Control", "no-store");
-    server.send(200, "application/json", founderApp::status());
+    founderApp::recordStatusHttp(sendTimedJson([](String& output) {
+      output = founderApp::status();
+      return output.length() ? 200 : 503;
+    }, founderApp::StatusMemoryError, true));
   };
   server.on("/api/v1/history", HTTP_GET, []() {
-    server.sendHeader("Cache-Control", "no-store");
-    server.send(200, "application/json", founderHistory::json());
+    sendHistory(HistoryRoute::Live, founderHistory::liveJson);
+  });
+  server.on("/api/v1/history/daily", HTTP_GET, []() {
+    sendHistoryTier(HistoryRoute::Daily, founderHistory::dailyJson);
+  });
+  server.on("/api/v1/history/weekly", HTTP_GET, []() {
+    sendHistoryTier(HistoryRoute::Weekly, founderHistory::weeklyJson);
+  });
+  server.on("/api/v1/history/monthly", HTTP_GET, []() {
+    sendHistoryTier(HistoryRoute::Monthly, founderHistory::monthlyJson);
+  });
+  server.on("/api/v1/history/summary", HTTP_GET, []() {
+    const String source = server.arg("source"), signal = server.arg("signal");
+    const String minutes = server.arg("minutes"), lower = server.arg("lower"), upper = server.arg("upper");
+    const String lightThreshold = server.arg("light_threshold_lux"), spikeDelta = server.arg("spike_delta");
+    sendHistory(HistoryRoute::Summary, [&](String& output) {
+      return founderHistory::summaryJson(source, signal, minutes, lower, upper, output, lightThreshold, spikeDelta);
+    });
+  });
+  server.on("/api/v1/history/climate-score", HTTP_POST, []() {
+    sendPostPreview(PreviewRoute::ClimateScore, founderHistory::climateScoreJson,
+                    founderHistory::MaxClimateScoreRequestBytes, R"({"error":"CLIMATE_SCORE_SIZE"})",
+                    founderHistory::HistoryMemoryError);
   });
   server.on("/api/v1/configuration", HTTP_GET, []() {
-    String output;
+    sendSnapshot(SnapshotRoute::EquipmentConfig, founderEquipment::backup,
+                 R"({"ok":false,"message":"Configuration unavailable"})");
+  });
+  server.on("/api/v1/dashboard/layout", HTTP_GET, []() {
+    if (rejectSetupInterface()) return;
     server.sendHeader("Cache-Control", "no-store");
-    if (founderEquipment::backup(output)) {
-      server.send(200, "application/json", output);
-    } else {
-      server.send(503, "application/json",
-                  "{\"ok\":false,\"message\":\"Configuration unavailable\"}");
+    founderApp::recordSnapshotHttp(SnapshotRoute::DashboardLayout,
+      sendTimedJson(founderApp::dashboardLayout, founderDashboard::Unavailable, true));
+  });
+  server.on("/api/v1/virtual-sensors/configuration", HTTP_GET, []() {
+    sendSnapshot(SnapshotRoute::VirtualSensorConfig, founderVirtualSensors::backup,
+                 R"({"ok":false,"message":"Configuration unavailable"})");
+  });
+  server.on("/api/v1/events", HTTP_GET, []() {
+    sendEventSnapshot();
+  });
+  server.on("/api/v1/signals", HTTP_GET, []() {
+    sendSnapshot(SnapshotRoute::Signals, founderApp::signalsStatus,
+                 R"({"message":"Signal snapshot unavailable"})");
+  });
+  server.on("/api/v1/automation/preview", HTTP_GET, []() {
+    if (rejectSetupInterface()) return;
+    server.sendHeader("Cache-Control", "no-store");
+    const auto slot = server.arg("slot");
+    if (slot.length() != 1 || slot[0] < '0' || unsigned(slot[0] - '0') >= founderEquipment::LocalDeviceCount) {
+      server.send_P(400, "application/json", R"({"message":"Invalid equipment slot","error":"EQUIPMENT_SLOT"})");
+      return;
     }
+    founderApp::recordPreviewHttp(PreviewRoute::AutomationSaved, sendTimedJson([&](String& output) {
+      const int code = founderEquipment::previewAutomation(unsigned(slot[0] - '0'), output);
+      if (code == 503) output = static_cast<const char*>(nullptr);
+      return output.length() ? code : 503;
+    }, AutomationUnavailable, true));
+  });
+  server.on("/api/v1/automation/preview", HTTP_POST, []() {
+    sendPostPreview(PreviewRoute::AutomationDraft, founderEquipment::previewAutomationDraft,
+                    founderAutomation::ConfigMaxBytes, R"({"message":"Draft exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
+                    AutomationUnavailable);
+  });
+  server.on("/api/v1/profiles/catalog", HTTP_GET, []() {
+    if (rejectSetupInterface()) return;
+    server.sendHeader("Cache-Control", "no-store");
+    server.sendBoundedJson(200, {}, BundledProfileCatalog);
+  });
+  server.on("/api/v1/profiles/bindings/preview", HTTP_POST, []() {
+    sendPostPreview(PreviewRoute::ProfileBindings, founderProfile::previewBindings,
+                    founderProfile::MaxProfileBytes, R"({"message":"Profile exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
+                    founderProfile::BindingsUnavailable);
+  });
+  server.on("/api/v1/profiles/import/preview", HTTP_POST, []() {
+    sendPostPreview(PreviewRoute::ProfileImport, founderProfile::previewImport,
+                    founderProfile::MaxImportBytes, R"({"message":"Profile request exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
+                    founderProfile::ImportUnavailable);
   });
   server.on("/api/v1/status", HTTP_GET, status);
   server.on("/api/status", HTTP_GET, status);
   server.on("/api/v1/control", HTTP_POST, []() {
-    if (wifiWeb_setupRequest(server)) {
-      server.send(403, "application/json",
-                  "{\"ok\":false,\"message\":\"Setup network: controls disabled\"}");
+    if (rejectSetupInterface(R"({"ok":false,"message":"Setup network: controls disabled","error":"SETUP_INTERFACE"})") ||
+        rejectForeignOrigin()) return;
+    if (wifiOTA_directMode() && server.header("X-GROVA-Local-Request") != "1") {
+      server.sendHeader("Cache-Control", "no-store");
+      server.send_P(403, "application/json",
+                    R"({"ok":false,"message":"Direct control requires the local request header","error":"DIRECT_REQUEST_HEADER"})");
       return;
     }
-    if (server.header("Content-Type").indexOf("application/json") != 0) {
-      server.send(415, "application/json", "{\"ok\":false,\"message\":\"Use application/json\"}");
+    if (!hasJsonMediaType()) {
+      server.send_P(415, "application/json", R"({"ok":false,"message":"Use application/json","error":"JSON_MEDIA_TYPE"})");
       return;
     }
-    String response;
-    bool ok = founderApp::command(server.arg("plain"), response);
-    server.send(ok ? 200 : 400, "application/json", response);
+    if (rejectOversizedJsonBody(founderEquipment::BackupMaxBytes, 400,
+                                R"({"ok":false,"message":"Invalid command JSON","error":"REQUEST_BODY_TOO_LARGE"})")) return;
+    String body, response;
+    if (!readJsonBody(body)) return;
+    const uint32_t buildStart = esp_timer_get_time();
+    const bool ok = founderApp::command(body, response);
+    const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
+    const unsigned status = ok ? 200 : 400;
+    const bool usedFallback = !response.length();
+    const char* fallback = ok ? R"({"ok":true,"message":"Command accepted"})"
+                              : R"({"ok":false,"message":"Command rejected"})";
+    const uint32_t bytes = usedFallback ? strlen(fallback) : response.length();
+    const uint32_t sendStart = esp_timer_get_time();
+    if (usedFallback) server.send_P(status, "application/json", fallback);
+    else server.send(status, "application/json", response);
+    founderApp::recordControlHttp({status, bytes, buildUs, uint32_t(esp_timer_get_time()) - sendStart, false},
+                                  usedFallback);
   });
   server.onNotFound([]() {
     if (wifiWeb_setupRequest(server) && server.method() == HTTP_GET) {

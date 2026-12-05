@@ -19,5 +19,5 @@ bool setDevice(unsigned owner, unsigned channel, float percent);
 bool pulseDevice(unsigned owner, unsigned channel, unsigned durationMs);
 float applied(unsigned channel);
 unsigned remainingMs(unsigned channel);
-void appendJson(String& json);
+bool appendJson(String& json);
 }  // namespace founderOutputs

@@ -1,6 +1,5667 @@
 # Software validation
 
-## Current checkpoint — 25 November 2026
+## Founder shared dashboard layout reset
+
+Founder `.232` restores the shared dashboard defaults through a
+separate local command. The browser checks cancellation and confirmed
+reset, and the host checks stale-revision rejection and isolation from
+the other persisted settings and equipment.
+
+## Founder live-history median overlay
+
+Founder `.231` offers a three- or five-sample trailing median in the
+live chart. The browser test exercises the overlay controls, rejection
+of an isolated outlier by the median, missing samples and uptime wrap.
+The filter is computed in the browser from the retained measurements.
+
+## Offline Founder OTA channel selection
+
+The host selector validates the manifest target, stable and beta
+version labels, local artifact paths and binary integrity. Tests
+exercise the stable default, explicit beta selection, an absent
+stable channel, channel switches, downgrades and damaged artifacts.
+
+## Founder preview socket write budget
+
+Founder `.230` applies the same bounded socket send to read-only
+automation, climate score and portable profile previews. The
+controller host test exercises an interrupted profile preview and
+the subsequent successful response while checking the independent
+route counters. The offline recorder also preserves preview send
+failures when their counters are present.
+
+## Founder history and snapshot socket write budget
+
+Founder `.229` uses the existing 250 ms header-and-body budget for
+history and snapshot reads. The incomplete send count is recorded per
+route and separately from intended HTTP 503 responses. Host fixtures
+simulate partial writes and a temporarily busy socket for history and
+events. They verify that the send stops at the shared budget, the next
+read succeeds and the status alias counter stays independent.
+The offline recorder retains the new counters. A qualified report
+requires evidence in every sample, an observed response and zero
+new failures on each selected route.
+
+## Founder dashboard layout backup
+
+Founder `.228` exports a bounded versioned layout file from the
+browser. The host-free browser suite verifies the exact exported
+fields, preview without applying, rejection of the wrong backup scope
+and oversized files, and explicit restore to browser preferences.
+The controller revision stays unchanged during preview and restore.
+
+## Founder shared dashboard layout
+
+Founder `.227` saves an optional versioned card layout in controller
+storage. The host test covers first use, restart, stale revisions,
+rejected data, write failure and an unreadable optional record.
+The browser exercises explicit local-to-controller save and reload,
+including a conflicting revision. Real controller memory and
+latency measurements remain open.
+
+## Portable profile revision comparison
+
+The host validator compares two valid packages for the same profile.
+Tests check metadata and rule changes, added and removed roles,
+different IDs and invalid packages. The report contains field names
+and IDs without copying profile values.
+
+The offline library tests clone a profile, archive two versions
+and restore the older one byte for byte. They check rejection of
+untrusted extra fields, mismatched archive identities, escaping paths
+and writes over existing versions or destination files.
+
+## Founder event snapshot pagination
+
+The production event route supports an optional bounded page size
+and exclusive sequence cursor. The host fixture checks requests made
+while new events overwrite older entries, the final partial page,
+an expired cursor and invalid parameters. The unpaged response and
+the event snapshot embedded in status keep their existing shape.
+
+## Wi-Fi setup HTTP request errors
+
+The shared Wi-Fi routes return stable identifiers for rejected
+authorization, throttling, setup trials, scans and direct access.
+The Founder and legacy host runners exercise the HTTP responses.
+The browser wizard still completes scan, retry, connection and
+paused direct setup using the existing response messages.
+
+## Founder sustained illuminance changes
+
+Founder `.224` reports sustained changes across a configured light
+threshold in the recent history window. The host tests cover upward
+and downward changes, capture gaps, isolated spikes, near-threshold
+noise, missing readings and monotonic time wrap. The browser shows
+the direction, age and readings before and after the latest change.
+
+## Founder sampled calendar-day illuminance exposure
+
+Founder `.223` estimates illuminance exposure for yesterday and the
+preceding local day from retained and clock-consistent half-hour
+buckets. The host fixture checks the 75% threshold, the sampled
+interval and result with missing readings, and suppression at 50%.
+The browser checks the lux-hour result and the insufficient-data state.
+
+## Founder idle OLED carousel
+
+Founder `.222` offers an optional carousel in the OLED idle settings.
+The host display test exercises the previous idle modes, all four
+carousel pages, the fault overlay and its dismissal, wake without
+menu navigation and persistence across restart. Physical encoder
+interaction and appearance on the supported panels remain open.
+
+## Client HTTP read limits in bench reports
+
+The offline report caps client-observed read time for status and each
+history or snapshot route. It requires a valid client timing in every
+record of the selected route. Fixtures cover the exact limit,
+over-limit reads, absent and malformed timings and older logs that
+lack firmware response counters. The retained Board 2 log qualified
+4,032 ms for status, 2,454 ms for weekly history and 656 ms for events.
+
+## Founder first-flash manifest bounds
+
+The offline verifier reads at most 16 KiB of manifest JSON and rejects
+duplicate fields at any object level. The package tests cover the exact
+size limit, one byte over it and duplicate root and component fields.
+
+## Founder bootloader segment and checksum verification
+
+The first-flash verifier applies the ESP image segment and checksum
+checks to the standalone bootloader. It rejects an invalid segment
+count, an overlong segment and a wrong payload checksum even when the
+manifest, the embedded digest and the merged bootloader agree. The
+actual Founder .221 bootloader passed.
+
+The verifier also rejects partitions that start in the reserved
+bootloader or partition-table sectors. The pinned Founder layout begins
+its first data partition at 0x9000.
+
+## Founder first-flash partition checksum and padding
+
+The packager requires the partition table checksum and erased padding
+after the end marker. The offline fixtures reject a missing checksum
+and bytes appended after the end marker even when the manifest hashes
+and the merged image agree. The actual Founder .221 first-flash
+package passed the stricter verifier.
+
+## Founder HTTP request error codes
+
+Founder `.220` adds stable error identifiers to operational HTTP
+request checks. The host fixture exercises provisioning isolation,
+foreign origins, the direct control header, JSON framing and size
+limits, media type and automation slot validation. The checks preserve
+existing HTTP statuses, messages and the control acknowledgment fields.
+
+Founder `.221` adds stable errors to both application profile previews.
+The host tests cover invalid input, incompatible firmware, stale
+equipment revision, size limits and recovery from response memory
+pressure. The fixed HTTP 503 replies carry the same error code when
+the dynamic reply cannot be built.
+
+## Founder MQTT session coverage in workload reports
+
+The offline report can require an active MQTT session in every
+recorded status sample. A simulated connection that drops and recovers
+passes the minimum-one-session check and fails the new coverage check.
+Missing or malformed connection values also fail the coverage check.
+
+## Founder bundled profile catalog
+
+Founder `.219` generates the local catalog from checksum-verified
+curated example files. The host test checks the production response,
+metadata agreement and role preview for each included profile, and
+verifies the setup-network restriction and unchanged storage in Pause.
+The browser tests optional loading, oversized or mismatched bundles,
+an unavailable library, incompatible firmware and the existing review
+and explicit paused save with a selected example.
+
+## Founder keyboard skip link
+
+The first Tab stop on the Founder dashboard reveals a link to the
+content region after the main navigation. Enter moves focus to the
+region and the next Tab goes to a control in that region. The browser
+fixture checks that the active view stays selected while skipping the
+navigation. Text areas use the same visible focus style as other
+form controls.
+
+The dashboard browser test checks a minimum text contrast ratio of
+4.5:1 for active and inactive navigation, the pause heading and its
+explanation, and a shared warning in both light and dark themes.
+
+## Founder HTTP status send diagnostics
+
+Founder `.217` exposes the since-boot incomplete HTTP status send
+count in System and the bounded diagnostics download. The browser
+fixture covers zero, positive counts, absent fields on earlier builds
+and invalid or out-of-range values.
+
+## Founder weighted climate score
+
+Founder `.216` evaluates selected climate series in one retained window
+and exposes the weighted contribution for each series. The host test
+uses 45 observed seconds in a 60-second window, an exact inclusive
+temperature bound, a half-covered target range for humidity and weights
+of 3 and 1. It verifies the 75% coverage boundary and the resulting
+87.5-point score. Missing and stale series withhold the total. Invalid
+weights, duplicate series, unsupported output metrics, inverted ranges
+and oversized requests are rejected. The preview leaves storage and
+output drive untouched.
+
+The browser suite checks explicit calculation, exact source selection,
+duplicate rejection, displaying normalized weights and points, and
+the insufficient-data state. The tests use simulated data.
+
+## Founder portable profile conformance
+
+The host profile validator and the controller runner share the same
+raw profile cases. They check version rejection, an explicit firmware
+match, byte and role limits, Unicode, duplicate keys, portable integer
+fields, unknown role references and rule ranges. The controller checks
+both production preview routes and verifies that successful previews
+leave stored configuration and paused output state intact. The import
+envelope has a separate byte limit from the standalone file. The backup
+browser suite covers invalid file encoding and the paused import flow.
+
+## Founder profile catalog
+
+The repository catalog indexes the four curated profiles with their
+license, version, category and the SHA-256 of the exact profile file.
+The catalog validator reuses package validation and rejects mismatched
+metadata and profiles omitted from the index. CI runs both validators.
+Tests exercise the checked-in catalog, a second version from the library,
+an invalid digest, a missing license, an invalid schema, duplicate
+versions and a path outside the managed profile folders.
+
+## Founder status socket write budget
+
+Founder `.215` gives both status aliases one 250 ms budget for the
+HTTP header and body. The bounded writer uses nonblocking socket
+writes and closes the connection on an incomplete send. The status
+timing data counts incomplete sends separately from HTTP 503 replies.
+
+The host fixture exercises the production routes through the
+WebServer write hooks. It advances time across millisecond wrap,
+uses most of the budget on the header, sends part of the body and
+then stalls. It also covers a fatal header error, the complete
+program-memory HTTP 503 fallback and a subsequent complete JSON
+reply. Physical backpressure and concurrent workload timing remain
+open on the current build.
+
+The recorder preserves the typed status send-failure counter.
+`--require-no-status-send-failures` requires an unchanged counter over
+the sampled interval and evidence in every sample. The tests accept
+historical failures and reject a new failure, missing, malformed,
+decreasing or saturated counters. The active Board 2 `.156` recording
+continues to pass its existing interim limits and rejects the new
+qualification because the counter was added in `.215`.
+
+## Founder HTTP response limits in bench reports
+
+Offline reports can cap selected firmware build, send and byte peaks
+on status and each recorded history or snapshot route. The simulated
+fixtures verify exact limits, missing or invalid telemetry, counter
+decreases, a zero baseline before the first response and workload
+reads for the selected routes.
+
+The open Board 2 `.156` recording exercised the checks at 55,440.11
+seconds and 1,849 status samples. It recorded a status build peak of
+17,811 µs, a status send peak of 3,936,481 µs, a weekly history send
+peak of 2,404,101 µs and a Signals response peak of 1,086 bytes.
+A test limit of 4,000,000 µs passed for the status send and
+3,900,000 µs rejected it. These thresholds exercise the report
+against retained evidence. Timing acceptance for the current
+populated configuration remains open.
+
+## Founder operation intent repair
+
+Founder `.214` keeps an invalid operation record a required settings
+fault and offers the existing Pause save action to repair it. A
+successful Pause writes a valid Pause intent to the same record.
+Release still goes through its separate checks and confirmation.
+
+The host test injects a full-length intent with a damaged complement.
+The scheduled load stays off during restart, a failed Pause repair
+and the successful repair. A second restart confirms that the repair
+survived, the equipment revision and climate targets were retained,
+and the controller stays paused until an explicit release. The
+browser test verifies that a settings fault with the Pause save
+warning enables only the Pause action on the operation button.
+
+## Founder Pause and release write order
+
+Founder `.213` closes the stored Rest gate before a fresh release can
+replace a Pause intent. It saves both zero fan requests before writing
+Run intent and opens the Rest gate last. Pause stops drive immediately
+and attempts both independent Pause writes before saving the fan requests.
+
+The controller host test restarts a configured controller during an
+active schedule after a failed Rest write on Pause and after a failed
+final Rest write on release. It verifies that the surviving Pause
+record blocks automatic operation, that a fan save failure blocks
+release, and that a separate successful release restores eligibility
+on restart. A full-length intent record with a damaged complement
+keeps the controller paused and reports an application settings fault.
+Physical interrupted-write validation remains open.
+
+## Founder loop stage limits in bench reports
+
+Offline reports can cap selected since-boot loop-stage peaks with
+`--max-loop-stage-us STAGE MICROSECONDS`. Every selected stage must have
+a typed value in every status sample. Host fixtures cover missing,
+invalid and over-limit readings and reject invalid or duplicate limits.
+A Board 2 interim report reproduced the recorded web peak of
+2,444,585 microseconds and rejected a one-microsecond lower limit. This
+exercises the report boundary on the existing sensor workload.
+
+## Founder compact MQTT status diagnostics
+
+Founder `.212` shows the number of compact MQTT status sends in System
+and includes the typed count in the diagnostics download. The browser
+fixture verifies the count next to total sends and hides a malformed or
+inconsistent count.
+
+## Founder incomplete Pause persistence warning
+
+Founder `.211` reports an incomplete Pause save as a health warning while
+the live outputs remain off. The controller host test energizes a configured
+switch, fails the operation intent write and verifies zero drive, runtime
+Pause and the warning after Stop all. A subsequent successful explicit
+Pause clears the warning. The browser fixture records the typed warning in
+diagnostics and verifies that the retry sends a Pause request while the
+release confirmation stays closed.
+
+## Founder full MQTT status qualification in offline reports
+
+The offline broker report can require evidence of full status publishes.
+It needs complete typed status and compact counters, a positive total
+publish delta and a zero compact delta. Fixtures cover a historical
+compact publish before recording, a new compact publish, no progress,
+and missing, decreasing or inconsistent counters.
+
+## Founder compact MQTT status under the packet budget
+
+The Founder host fixture builds a status with seven configured slots,
+42 rules and a full event ring. Full HTTP status retains all the detail.
+With the MQTT packet budget, the same configuration produces a marked
+summary retaining board and boot IDs, the current equipment revision,
+Pause and selected signals. The summary fits the payload allowance.
+Another fixture checks the full MQTT payload when it fits and an error
+when even the summary cannot fit. Simulated transport verifies that a
+successful summary is counted as both a compact and a status publish.
+
+## Founder virtual sensor OTA receipt
+
+The OTA checker can hash the named virtual-sensor export and require a
+previous digest. It keeps the virtual settings revision, controller
+identity, boot and Pause stable across the export window. Mocked tests
+cover changed contents, a wrong board and a revision or health change.
+A read-only Board 1 check on `.190` compared both equipment and virtual
+sensor digests on the same paused boot. The virtual-sensor revision
+was 44 and the export had no named sensors.
+
+## Founder named virtual signal evaluation time
+
+Founder `.209` evaluates all inputs to a named virtual sensor with one
+monotonic clock sample. Status, Signals and history likewise give their
+physical and virtual snapshots the same timestamp. The host advances the
+clock during serialization at the freshness limit of two physical inputs
+on separate sources. The selected physical input and named VPD stay
+available together, then both become stale when the next response starts.
+
+## Founder shared timestamp for status signal quality
+
+Founder `.208` uses the same monotonic timestamp for selected signal
+aliases, the climate preview and detailed physical devices in a status
+response. A selected sample that crosses the freshness boundary between
+sensor passes retains its source and age but the response marks its value
+unavailable. The environment shorthand and legacy temperature and
+humidity fields follow the same gate. The host checks both sides of the
+boundary and confirms that status does not change the underlying cached
+sample.
+
+## Founder consistent physical signal freshness snapshots
+
+Founder `.207` uses one monotonic timestamp when serializing physical
+measurement rows. Device validity, age, individual quantities and derived
+air VPD use the same freshness boundary. The history capture passes its
+own timestamp to both the physical signal and air VPD visitors. The
+device host fixture moves the clock across the ten-second boundary while
+serializing and then reads both history visitors with the original capture
+time. The next ordinary device read reports the sample as stale.
+
+## Founder secondary OTA slot in first-flash packages
+
+The offline first-flash verifier requires a single secondary application
+slot after ota_0. The slot must start on a 64 KiB boundary, cover whole
+flash sectors, fit the checked application and stay within the board's
+flash capacity. Synthetic packages exercise missing and duplicate slots,
+alignment, size and overlap. The real package uses the platform's
+default 16 MiB table and passed offline verification.
+
+## Founder MQTT snapshot failure checks in offline reports
+
+The offline bench report can require zero new status and virtual-signal
+build, oversize or send failures. It requires both counter sets for each
+recorded status. The recorder can capture a zero virtual counter baseline
+when firmware reports the explicit successful-send count at zero and has
+yet to attempt a virtual snapshot. Tests cover unchanged pre-existing
+failures, a new failure, a counter decrease and incomplete samples.
+Combine the failure option with the separate send limits to prove that
+both streams sent snapshots during the recording.
+
+## Founder MQTT publish diagnostics in System
+
+Founder `.206` shows independent status and virtual-signal build and send
+timings, failures and successful send totals. The diagnostic download
+preserves both sets of unsigned counters, including a valid zero, while
+excluding private or unrecognized fields. Browser fixtures cover absent
+legacy metrics, valid timing and counts, malformed values and an injected
+private field.
+
+## Founder post-update boot and health checks
+
+The read-only OTA checker can require a valid boot ID different from the
+preflight ID and verify health and settings status. The tests cover a new
+boot, a missing ID, an unchanged boot, invalid health fields, and a health
+change during the equipment export. Board 1 on `.190` passed the health
+and equipment check in Pause. Its existing boot ID was rejected when used
+as preflight evidence for a requested new boot.
+
+## Founder first-flash OTA metadata layout
+
+The first-flash verifier requires a single OTA data partition of exactly
+two sectors at the address where the package places `boot_app0.bin`.
+That standalone component must occupy both sectors. Tests rebuild the
+matching merged table and manifest fingerprints, then reject absent,
+wrong-type, misplaced, undersized and duplicate OTA data partitions.
+A truncated component also fails with its updated manifest fingerprint.
+The local Founder first-flash package is verified with the same code.
+
+## Founder explicit Pause during output interlocks
+
+Founder `.205` accepts explicit global Pause and Stop all at the dispatcher
+while WLAN setup, a connection trial or OTA has already parked the outputs.
+The host starts a schedule, parks it during a connection trial, proves
+that release remains blocked, persists a local Pause and clears the trial.
+A separate phase persists a deadline-bound MQTT Stop all while the OTA
+inhibit is latched and verifies Pause and zero drive after a simulated
+restart. HTTP setup-interface and direct AP authorization tests still run.
+
+## Founder MQTT output replay window
+
+Founder `.204` reserves boot-bound MQTT command IDs until their deadlines.
+The controller host test energizes a configured switch, stops it and
+evicts the old ID from the ordinary recent-ID cache with separate stop
+requests. The same MQTT packet still fails before an output write. The
+test fills all 16 reservations, verifies that a new output command fails
+while an explicit remote stop still succeeds, and retries that output
+command after expiry with a fresh deadline. It checks the 60-second
+boundary and confirms that a backward correction cannot reopen an expired
+deadline. The durable timed-device event journal remains active.
+
+## Founder operational POST origin checks
+
+From `.203`, Founder validates a nonempty browser Origin on control and
+the three JSON POST previews before copying the body. The host test sends
+opaque, foreign and lookalike origins, a mismatched scheme or port and a
+path-bearing value to each route. The rejected requests leave Pause,
+outputs and stored settings unchanged. The controller accepts the same
+command ID with the matching HTTP origin, accepts default-port and
+hostname case differences, and accepts a stop from a native client with
+no Origin header. The separate direct AP tests cover its local header
+and setup-interface checks.
+
+## Founder MQTT status privacy
+
+Founder `.202` keeps the board IP and broker hostname, port and username
+in local status. The MQTT network test checks which status view the
+publisher requests and verifies the broker-field filter with a configured
+session. The application suite checks the serialized local and MQTT views
+and verifies that the MQTT snapshot still carries the same controller ID,
+boot ID, equipment revision and connection state.
+
+## Founder MQTT publish qualification
+
+Founder `.201` exposes separate counters for successful status and
+virtual-signal MQTT client sends, including a zero baseline. The host
+transport fixture verifies that failed builds, oversize skips and socket
+write failures leave the corresponding count unchanged. A subsequent
+successful send increments only that stream's count.
+
+The recorder's offline `--max-mqtt-status-send-us` and
+`--max-mqtt-virtual-send-us` checks each require a positive observed
+counter delta and a since-boot send peak within the configured cap.
+Fixtures cover both passing streams, missing or stationary counters,
+counter decrease or saturation, and missing or over-limit send peaks.
+An older recording stays readable without the new options. QoS 0 send
+success is measured at the controller. Broker and subscriber acceptance
+still requires a live test fixture.
+
+## Founder required MQTT boot session
+
+Founder build `founder-dev.20261204.200` rejects an unbound or stale MQTT
+release, timed start, device setpoint, positive PWM fan demand or RTC
+configuration before duplicate tracking. The controller host suite simulates
+a reboot, tests missing and stale IDs with storage and output writes held
+constant, and sends the same command ID with the current boot ID to exercise
+the accepted path. Local HTTP release and deadline-bound MQTT stops still
+work without the boot ID. A timed start still uses a single clock sample
+and honors the 60-second deadline ceiling and durable pulse event reservation.
+
+The sibling dashboard's `publish_and_wait` at `47ca083` still sends the
+legacy command payload, `cmd_id` and expiry. It stores the Founder
+telemetry, and already correlates ACKs by controller and command ID.
+Its legacy release omits the boot ID and its fan override omits the
+Founder fan channel. A Founder-aware client needs to capture the
+observed ID when reviewing a command and use the Founder fields. The
+[API contract](api.md#current-founder-esp32-s3-api) specifies the
+migration. Live broker reconnect and broker policy qualification are pending.
+
+## Founder reviewed operation release
+
+Founder `.199` ties browser confirmation to the boot session and
+equipment revision that the user reviewed. A changed status disables
+an open confirmation. The actual command carries both values, so the
+controller can reject a change between review and dispatch.
+
+The browser fixture checks changed revisions and a changed boot
+session at the same revision. Neither case sends a control request.
+The controller host rejects stale boot IDs and stale or malformed
+revisions before updating Pause, storage or command tracking. The
+valid confirmation succeeds with the same command ID after rejection.
+The Founder S3 build, controller host runner, embedded JavaScript
+syntax and all ten browser suites passed.
+The `.199` first-flash package from clean commit `2bbe219` passed
+offline verification. Its merged image SHA-256 is
+`dbd05f388a62476b226637013f077e7a16dc4708a5d63f195163151e01f2667d`.
+
+## Founder recorder output evidence
+
+The recorder stores the Pause flag and the seven named duties from each
+successful read. The offline `--require-recorded-pause` check
+requires explicit confirmation in every status sample. The report
+checks numeric zero, all seven names and a boolean Pause value.
+Existing recordings can still be analyzed with their previous criteria.
+
+The simulated tests cover missing output evidence, wrong types and
+nonzero duty. Board 1 supplied seven matching samples in a read-only
+30.16-second run on the pinned `.190` boot. This records the controller's
+reported output state. Electrical acceptance remains a separate bench measurement.
+The 114 Python tests and four profile examples passed. The `.198`
+checkpoint also passed all three PlatformIO builds, both host runners,
+ten browser suites and the compile-only legacy pump job.
+
+## Founder virtual MQTT telemetry acceptance
+
+Founder `.198` reports virtual-signal snapshot build, size, send and
+failure metrics separately from the full status snapshot. The host
+fixtures cover a successful non-retained snapshot, unavailable
+signals, packet caps, separate periodic passes, library publish
+failure and recovery. The existing status topic and its counters
+continue to pass their earlier fixtures.
+
+Simulated recorder samples demonstrate separate peaks and counter
+deltas for both topics. The recorder copies only typed timing and
+failure fields. Live delivery through the test broker remains open.
+The Founder build and image check, controller host runner, ten browser
+suites, 113 Python tests and all four profiles passed.
+
+## Founder exact sensor and virtual binding acceptance
+
+The device fixture uses two SHT4x sensors at the same address on
+separate mux lanes. It checks loss, stale detection, recovery and a
+swap of the simulated readings between lanes. The existing source IDs
+continue to resolve the respective lane.
+
+The virtual sensor fixture restores two complete exact VPD input pairs
+from a backup. Selecting a third physical source during a simulated
+loss leaves the first definition unavailable and the independent
+definition at its original value. Republishing the missing pair
+restores its VPD. Bench acceptance with the two fitted pairs remains open.
+
+## Founder curated profile examples
+
+Four checked-in profiles pass JSON Schema v1 and the Founder HTTP
+binding preview. The controller host fixture verifies that each
+preview preserves Pause, all seven output duties, the equipment
+revision and stored configuration. The two observation examples
+declare sensor roles only. The temperature and humidity fan examples
+declare explicit operating assumptions and fallback. Installation
+qualification remains open. [Example guide](PROFILE_FORMAT.md#example-profiles)
+
+## Full-width aggregate history capture
+
+Founder .249 retains one byte per live series in each of the three PSRAM
+aggregate tiers (192 bytes in total). Before writing, it checks the cached
+slot against the current source and metric. A mismatch takes the existing
+lookup and allocation path. The host regression reorders live slots while
+aggregate series with similar identities still retain earlier measurements.
+
+The [host benchmark](../tests/controller/history_capture_bench.cpp) measures
+2,000 captures into all three production tiers with 64 valid series and
+30-second simulated spacing. It verifies the final mean for every series in
+every tier and zero omissions. The table shows median elapsed time over seven
+runs on the Windows host, compiled with Zig 0.15.2 C++17 at `-O2`.
+
+| Live series order | Before (.248) | After (.249) |
+| --- | ---: | ---: |
+| Stable | 128.277 ms | 3.298 ms |
+| Reversed after the tiers were populated | 144.754 ms | 4.269 ms |
+
+Compile with `zig c++ -std=c++17 -O2 -Isrc tests/controller/history_capture_bench.cpp -o history-bench.exe`.
+Run once without arguments and once with `--reverse`. These measurements cover
+aggregate capture only. The device's `history_capture_timing` includes sensor
+and output collection and is the appropriate evidence for an ESP32-S3 result.
+
+The `--with-live` mode also advances the live ring and submits all 64 source
+IDs each time before capturing the three tiers. It uses preformatted IDs.
+Using the same compiler, fixture and seven runs, .249 took 55.656 ms and .250
+took 6.616 ms (medians for 2,000 captures). The live writer checks the next
+expected slot's source and metric before falling back to its full lookup.
+A regression writes all 64 metrics in reverse order, verifies each stored
+value and retained count, and checks that a new source at capacity is omitted.
+
+Founder .251 limits initialization of a newly assigned aggregate series to
+the currently retained slots. Future slots are cleared when the ring advances.
+The regression preloads stale values, resets the tier, adds a series, and
+checks historical gaps, later empty buckets and ring wrap. In
+`--first-capture` mode the host benchmark measures a single 64-series capture
+after resetting all tiers. Median elapsed time across seven runs was 132 µs
+on .250 and 100 µs on .251.
+
+## Founder history capture timing
+
+Founder `.197` measures the live capture and all available aggregate
+updates separately from the history HTTP requests. The host fixture
+checks two captures with different durations across the 32-bit
+microsecond boundary. It also checks that intervening loops leave the
+counters alone and that initialization resets them.
+
+The recorder copies typed capture timing into the log. The optional
+`--max-history-capture-us` report check applies the requested since-boot
+peak cap and requires a capture during the recording. The simulated
+cases cover equality, an excessive peak, a stalled or regressing count
+and missing or malformed timing. The [populated Board 1 recording](board-bringup.md#board-1-history-capture-timing-on-founder-248)
+later supplied four individually observed captures.
+The Founder build and image check, controller host runner, ten browser
+suites and 113 Python tests passed.
+
+## Founder aggregate retention acceptance
+
+All three aggregate recorders were tested across an uptime wrap and
+a backwards wall-clock correction within the first bucket. Their
+cadence, counts and completed rolling means followed uptime. Calendar
+summaries excluded the inconsistent bucket, and the following bucket
+used the corrected clock. Existing fixtures cover retention capacity,
+gaps, expired series reuse and daylight-saving boundaries. Full-length
+physical recordings remain open.
+
+## Founder sensor dependency acceptance
+
+Founder `.196` names the existing dependencies that lock a named
+sensor. The editor lists directly bound rules and rules using the
+affected comparison or dew point margin of a dependent sensor.
+The deletion command stays unavailable while the controller reports
+the reference as in use.
+
+The browser fixture distinguishes a temperature comparison from air
+VPD on the same dependent sensor and verifies that blocked removal
+sends no command. Existing diagnostics fixtures distinguish readings
+from two same-address physical sensors and retain the exact source
+and its configured dependents when one sensor disappears.
+The Founder build and standalone image check, embedded JavaScript
+syntax and all ten browser suites passed.
+
+## Founder startup diagnostics acceptance
+
+Founder `.195` reports whether the saved climate preview inputs and
+legacy target values are usable. A corrupt record falls back to defaults
+and the warning links to System. The diagnostics export retains the
+two typed results.
+
+The host starts with a truncated climate record, a non-finite target,
+no sensors, no OLED and no valid wall clock. It checks normal storage
+and driver readiness, Pause on entry and a successful manual release of
+the unassigned fixture. It checks a failed repair, a successful repair
+and reload. Earlier storage, output and OTA fixtures still verify
+blocked release when required prerequisites fail. The browser covers
+the optional warning, unchanged release controls and export filtering.
+Physical sensor and display removal and reset checks remain open.
+The Founder host runner, ten browser suites, 112 Python tests, embedded
+JavaScript syntax, Founder build and standalone image check passed.
+
+## Founder CI acceptance
+
+The branch workflow for `15760a3` passed the legacy V1, Founder S3
+bring-up and Founder S3 application builds, the two host runners, all
+ten browser suites, JavaScript syntax, routes, profiles, recorder, OTA
+and package checks. The embedded pump job compiled the test program
+with upload and execution disabled. [GitHub Actions](https://github.com/grovahome/grova-cube-firmware/actions/runs/47321873720)
+
+The local Founder `.192` first-flash package was assembled with
+PlatformIO's Python from the same clean commit. Offline verification
+passed for the merged image and its components. The merged image
+SHA-256 is
+`efbeda364561e9eec56c734cb385855f13766cb398374bbe0e963d769b33cedc`.
+
+## Founder nested condition editor acceptance
+
+Founder `.194` keeps focus in the group when a condition is added or
+removed. The browser test adds a condition with the keyboard and removes
+it by touch at 390 px. It checks the focused operator, expression display,
+branch verdicts, disabled writes during simulation, and the rejection
+of a calendar condition combined with clock-independent automation.
+After a valid save in Pause the fixture reloads the same group.
+The Founder S3 build, JavaScript syntax and all ten browser suites
+passed.
+
+## Founder history ring pruning
+
+Founder `.193` tracks the count of finite samples retained for each
+live series. Advancing a capture checks the outgoing value once per
+active series. Replacing a value within the same capture adjusts the
+count for both the previous and the new value.
+
+The ring suite covers finite replacement, non-finite replacement,
+expiration of the last valid sample, immediate slot reuse and a full
+120-capture series across rollover. The controller host runner also
+checks the existing live history and aggregate APIs with the same policy.
+The Founder build and image verifier passed. The build still reports
+126,348 bytes of static RAM, matching `.192`. Hardware capture timing
+remains open.
+
+## Founder dashboard cards and chart acceptance
+
+Founder `.192` exports the plotted aggregate means for one or two
+selected series. The CSV names each source, signal and unit. A browser
+fixture checks a comparison bucket with a different uptime, an unknown
+or inconsistent clock, empty readings and an unavailable tier. The
+existing tests cover compatible units, live range and CSV agreement,
+keyboard point selection, gaps and rolling in-window event markers.
+
+An open event timeline updates with new status data. Its two identical
+sensor-loss records at the same uptime remain individually identifiable
+by sequence number. Date-free events use the elapsed chart time.
+
+The dashboard card fixture checks one column at 320 px, two columns
+at 390 and 768 px and three columns at 1180 px. Age, exact source, stale
+and offline states, keyboard navigation and the source-specific history
+link have browser coverage.
+All ten browser suites, the Founder host runner, 112 Python tests,
+embedded JavaScript syntax, portable profile validation and the
+Founder build and standalone image checks passed.
+
+## Founder dashboard background polling
+
+Founder `.191` skips automatic status and history requests while the
+dashboard tab is hidden. Returning to the tab gates the controls until
+a fresh status response arrives. When a previous status read is still
+pending, the page waits for it to settle before starting the new one.
+It also detects a changed boot session when the reported uptime is
+larger than on the last visible update.
+
+The mocked browser holds a status reply across a visibility change
+and checks that control stays gated until the follow-up response. It
+also checks hidden status, live history and aggregate timers, history
+reset after the simulated restart and the absence of control writes.
+All ten browser suites, both host runners, embedded JavaScript syntax,
+all three PlatformIO builds and the standalone Founder image check passed.
+
+Founder `.246` also gates follow-on live, summary and daily history reads
+when a pending status or catalog response arrives while the tab is hidden.
+An interrupted aggregate refresh becomes eligible again on return. The
+mocked browser completes an in-flight status read reporting a new boot
+session while hidden, checks zero additional history requests, then
+verifies that live and daily reads resume when the tab becomes visible.
+The history suite also holds a weekly catalog response, checks zero
+series reads while hidden, and checks that both series load on return.
+All ten browser suites, embedded JavaScript syntax, the Founder build
+and standalone image verification passed.
+
+## Founder paused digital timer counter
+
+Founder `.247` reports a zero `timed_digital_cutoff` baseline before the
+first timer expiry. The recorder keeps the counter and treats lag as
+measured only after an expiry. The separate `--require-no-timed-cutoffs`
+offline check requires a complete counter series and zero observed count
+increase over the samples. This catches an unexpected expiration between
+ordinary paused status reads. The firmware counter covers timer expiry;
+the electrical cutoff and other stop paths still need physical evidence.
+
+The controller host test checks the zero baseline while an HTTP send is
+in flight and the increment after the timed output expires. The recorder
+fixtures cover an idle counter, a previous expiry, a new expiry, missing
+and contradictory data, a decrease, and saturation. The retained Board 1
+`.190` reference correctly failed this optional check because none of its
+61 samples contains a timer counter. The Founder build, controller host
+suite, 80 recorder tests, diagnostics browser test, HTTP route checks and
+local first-flash package verification passed.
+
+## Founder bench I2C root scan continuity
+
+The recorder retains root scan completion, root-scope and probe transport
+counts from status. `--require-clean-i2c-root-scans` requires valid counters
+in every sample, the same `available` or `absent` mux state, a rising scan
+completion count and no new failures. Missing, decreasing and saturated
+counters cannot qualify this check. Sensor-level qualification remains
+available through the recorded exact source checks.
+
+The 81 recorder tests passed. Fixtures include normal scans on a mux and
+a direct bus, stalled scanning, a changed mux state, both failure counters,
+a counter reset and incomplete data. Board 1 `.190` supplied all 10
+counter samples over 45.17 seconds with five new completed scans and
+zero new root-scope or transport failures. Board 2 `.156` supplied all 19
+samples over 90.12 seconds with nine new completed scans and zero new
+failures after power was restored.
+
+## Founder interim soak checks
+
+The offline recorder accepts `--interim` for open recordings. It uses
+the latest complete row as the end of coverage for monotonic status,
+wall-clock status and workload-route gaps. A checked open recording
+reports interim status health separately from completed status acceptance.
+Aborted and short finished recordings still fail qualification.
+
+The simulated tests cover healthy and unhealthy samples, status read
+errors, late workload reads and missing workload coverage near the end
+of the recorded portion. The interim check passed on the running Board 2
+sensor recording after 617 healthy samples. The 86,400-second duration
+check correctly failed while the recording was open.
+
+## Founder aggregate ranges in the measurement chart
+
+Founder `.190` adds diagram ranges of up to 24 hours, seven days and
+30 days using the existing mean buckets. A second series of the same
+quantity aligns on bucket uptime. Invalid buckets remain gaps, and a
+late reply for a previously selected range cannot replace the chart.
+The live evaluation and target controls between Events and Outliers
+are now collapsible under **Auswertung und Zielbereich**.
+
+The browser tests switch between all four data sources, compare two
+sensors with gaps, change the range during a pending request and handle
+an unavailable monthly tier. The read-only Board 1 endpoints confirmed
+the five-minute, half-hour and hourly bucket contracts. A mobile-width
+browser running the new page read and plotted genuine Board 1 values
+in all three aggregate ranges and collapsed the analysis controls.
+
+The controller host suite, all ten browser suites, 111 Python tests,
+JavaScript syntax, portable profile validation and the Founder build
+passed. The verified application image contains ELF SHA-256
+`60ed9d692d3beeeb66006228e452b4bbac97adc0fed28bd5b426b8dd460bcd3f`.
+
+## Founder explicit manual hardware time
+
+Founder `.189` can store confirmed browser time in the enabled RV-3032
+while paused and without valid NTP. Temporary manual time remains the
+default. An explicit hardware write is verified before changing the
+running manual source. A failed verification attempts to reassert the
+RTC STOP bit. A later NTP update replaces the manual source.
+
+Host tests cover an absent or disabled RTC, the calendar range, a failed
+write with the old time preserved, a successful write, NTP takeover,
+and a readback failure through the production driver. App and browser
+checks verify the Pause and local command gates and the confirmation
+for the hardware write. Physical power-loss retention remains open.
+
+The controller host suite, all ten browser suites, JavaScript syntax
+and Founder PlatformIO build passed. The verified image contains ELF
+SHA-256 `7dd362b2f3ba74993c441e46bec38b361573231ea2554071267c6c43850b721b`.
+
+## Founder exact stored equipment JSON
+
+Founder `.188` allocates only the stored equipment record length
+and validates all its bytes with the same strict object reader used
+by HTTP intake. Duplicate keys, appended data and embedded zero bytes
+fail the equipment readiness check. The record is preserved for
+recovery and the outputs stay in Pause with their assignments cleared.
+
+The controller host suite reloaded valid equipment across all existing
+fixtures. It also injected each invalid record into an installation
+with a configured fan, checked Pause and zero outputs, then restored
+the original record and verified the fan configuration.
+
+The Founder PlatformIO build and application image verification
+passed with ELF SHA-256
+`27c67062b4333e6c760231e8440e59276b597e694f77e5886e44f339f5c42487`.
+
+## Founder recorder wall-clock coverage
+
+The offline report can verify wall-clock gaps between status captures
+alongside the monotonic elapsed-time check. It includes the boundaries
+of completed captures and rejects missing or backward timestamps.
+Host tests simulate a gap visible only in the wall clock and both
+boundaries of the measurement. All 111 Python controller tests passed.
+
+An interim report of Board 2's active capture checked 86 healthy
+samples through 2,550.81 seconds in boot session `9eee1c5b831ae75f`.
+The largest elapsed and wall-clock gaps were 30.02 and 30.88 seconds.
+Both passed the 45-second limits. The 24-hour duration remained open.
+
+## Founder MQTT publishes at most one periodic snapshot per pass
+
+Founder `.187` schedules the compact virtual-sensor publication for the
+next loop pass after the status publication attempt. Each pass services
+the connected session first. Skipped or oversized status leaves the
+virtual snapshot eligible while the session stays active. Disconnection
+clears pending work.
+
+The Founder controller host suite verified the separate passes, unchanged
+topic and cadence, snapshot build failures, status size limits, persistently
+lost connections, and fresh publication after reconnect. The Founder
+PlatformIO build and application image verification passed with ELF
+SHA-256 `10b40773783351109e1c6f8c5269a4a4a7d0b38a9016aa8cca33969decf9e785`.
+Board 1 needs a configured test broker for live timing.
+
+## Founder first-flash application integrity and erased gaps
+
+First-flash verification applies the standalone OTA application checks to
+the packaged application bytes. The component and merged-image hashes
+remain required. The merged image also checks for erased bytes outside
+the declared components. The packager stages and verifies files
+before replacing an existing output package.
+
+All 110 Python controller tests passed. The test fixtures cover
+invalid application checksums or digests with matching manifest hashes,
+unexpected bytes between components and after the application, and
+preserving an existing package when staging fails. Real packages
+for the `.182` checkpoint and `.186` passed offline verification.
+The `.186` merged image SHA-256 is
+`c197682e3928e59c275c49e9a29703ec4e1a008ec10d26e88582830514efce14`.
+
+## Founder guided setup handoff
+
+Founder `.186` opens the existing device wizard from either first-time
+network choice. Once an assignment is visible in status, the guide
+offers the existing profile file input and operation review. The
+user can also open the overview for passive monitoring. The guide only
+shows while the controller reports Pause and never saves a setting
+by navigation alone.
+
+The mocked device and Wi-Fi browser suites cover the direct-mode link,
+an empty installation, assignment wizard navigation, focus on the
+optional profile input, review cancellation, returning to the overview
+and the absence of control writes during this flow. The hardware
+first-time onboarding check remains open.
+
+All three PlatformIO targets, all ten browser suites, JavaScript
+syntax, 107 Python tests and portable profile validation passed.
+The Founder image verified with ELF SHA-256
+`d7f091c173f5cda68abf2ebeb80ab0723be7d0795dc03399c76cbf0a0cf4717b`.
+
+## Founder direct access commissioning
+
+Founder `.185` persists direct access after a successful Pause write.
+A single versioned Wi-Fi record holds either the direct choice or
+validated station credentials. The AP stays available through failed
+network trials and restarts in direct mode. On successful station handover
+it serves provisioning during the existing five-second address notice,
+then closes. The older Wi-Fi record continues through the station path.
+
+Host integration covers failed Pause and Wi-Fi writes, reboot, corrupt
+records, requests on the wrong interface or HTTP authority, station
+handover, direct status and history, and paused control. The OLED host
+suite opens its ordinary menu in direct mode and displays network
+credentials on the Network page. An active direct AP supports existing
+clock-loss automation rules after prior time qualification.
+Browser tests confirm the direct choice, the pause message and the
+local link. The physical first-time phone and radio checks remain open.
+
+All three PlatformIO targets, both firmware host suites, all ten
+browser suites, JavaScript syntax and 107 Python tests passed.
+The Founder application image verified with ELF SHA-256
+`28e030b5dc2b35a19aa904351f8c51c5740921fc8797670c55a41101fe94e6d9`.
+
+## Founder profile preview memory
+
+Founder `.184` reads candidate IDs and quality directly from the physical
+and named measurement caches at a shared observation time. Candidate
+ordering, unavailable physical VPD and the 12 KiB candidate limit are
+preserved. Import releases the candidate document after validating
+bindings and builds the proposed equipment in the response document.
+The usual read-only equipment validator checks that same object.
+
+Host tests cover stale physical candidates, unavailable air VPD,
+same-quantity sensors on separate mux lanes, eight named candidates
+against the Signals snapshot, a 48-source preview and candidate cap
+rejection. Import tests verify Pause, durable settings and the existing
+draft and error response contracts.
+
+The Founder PlatformIO build, controller host suite, 107 Python tests,
+profile validation, JavaScript syntax and ten browser suites passed.
+The Founder application image verified with ELF SHA-256
+`79e54ae7b636543177d87554bdb044f7fcad0c6841be324d3acd311b5248160e`.
+
+## Founder bench recording boundaries
+
+The paused recorder requires a boolean health flag and a string warning
+before accepting a status sample. Invalid first health data ends
+preflight before any workload request. The offline report accepts an
+open or interrupted log for interim analysis and rejects a second start
+or records following a terminal entry in the same file.
+
+All 107 Python controller tests passed. The report read Board 2's
+active recording through 870.08 seconds with 30 samples, nine successful
+workload routes, zero status errors and the pinned boot session. The
+report marked the recording incomplete while the recorder continued.
+
+## Founder compact virtual-sensor snapshot memory
+
+Founder `.183` builds the compact virtual-sensor snapshot for Signals
+and MQTT with the same reusable JSON row as the detailed status view.
+The compact output retains its 16 KiB cap and measures each row before
+appending it. At eight configured virtual sensors the host suite compares
+the Signals response to MQTT telemetry and checks a failed write in
+the last row. The HTTP handler returns 503 and recovers on the next read.
+Standalone telemetry preserves the previous output when construction fails.
+
+All three PlatformIO targets, both firmware host suites, the embedded
+JavaScript syntax check and all ten browser suites passed. The Founder
+application image verified with embedded ELF SHA-256
+`7d4465ae08028a83ca3ac0b9a9973e7a1ef1f63e80e4b582fc2e92078179c049`.
+The physical memory comparison remains open.
+
+## Founder broker bench report limits
+
+The offline reporter checks separate TCP dial and protocol handshake
+peaks since boot and the lowest sampled connection worker stack margin.
+It can also require a sample with an active MQTT session. Simulated
+coverage includes boundary values, a zero-duration handshake, missing and
+malformed metrics, a saturated duration and an unobserved session.
+An empty history or snapshot response now fails the workload at capture
+time and in reports of earlier recordings, even if a previous request to
+the same route succeeded.
+
+All 105 Python controller tests and portable profile validation passed.
+A read-only Board 1 preflight on `.182` completed three healthy status
+samples, with three valid sensors and the expected boot ID. The MQTT
+qualification report correctly failed all four checks because no broker
+was configured or observed. [Hardware record](board-bringup.md#bench-availability-on-4-december-2026)
+
+## Founder zero baseline for untouched HTTP routes
+
+Founder `.182` explicitly declares that routes with no recorded responses
+have no timing entry. The recorder captures that baseline for selected
+history and snapshot workloads and can confirm a positive counter delta
+after the first read. Older statuses and a malformed timing entry supply
+no zero baseline. Simulated coverage includes all cases.
+
+The Founder host suite, 50 recorder tests and five route checks passed.
+The PlatformIO build passed and image verification matched the
+embedded ELF SHA-256
+`6eedaf9b629ace610bd379bbc37cc567551ba83b4abdcf5f2cc8c6746b28f2cc`.
+
+## Founder roadmap checkpoint on 3 December 2026
+
+All three PlatformIO targets built successfully. The legacy pump
+bench suite compiled, with execution reserved for the hardware bench.
+Both firmware host suites, all ten browser suites, the embedded
+JavaScript syntax check, 103 Python controller tests and portable
+profile validation passed.
+
+The standalone application and the first-flash package built from
+clean source at `b3cf2d5ad0b8cac48f5820e31d51f0ce5d3938bb`
+passed their offline verifiers. The merged first-flash image SHA-256
+was `9328038d0f1e73c44e1150c1e4a86ecb47df2f8b879d0abc76d1b85d13177e31`.
+
+Board 1 accepted the separate verified `.182` application via the
+normal OTA path, with matching equipment and all outputs paused.
+Its 50.08-second smoke passed all nine route-counter checks. Manual
+clock behavior without NTP and live MQTT broker timing retain
+software evidence. The sensor-only soak continues on board 2.
+[Hardware record](board-bringup.md#board-1-routine-hardware-checks)
+
+## Founder browser time while paused
+
+Founder `.181` shows a browser-time action in System when the clock
+accepts a manual source. The action requires Pause and a known boot
+session, shows the proposed time in the controller timezone and
+submits the UTC epoch only after confirmation. The diagnostics export
+recognizes the manual clock source.
+
+All ten browser suites, JavaScript syntax, both firmware host suites,
+102 Python controller tests and the Founder build passed. The browser
+fixture checks cancellation, explicit confirmation and NTP availability.
+Image verification matched the embedded ELF SHA-256
+`ea130231686079ad5ca05f59acddf92e195f6f85f598bd4c2eea8c603cc49cc9`.
+
+## Founder paused manual time
+
+Founder `.180` accepts a bounded UTC epoch through the local API while
+operation is paused and valid NTP time is unavailable. It advances
+using the monotonic timer and a valid NTP update takes over. The
+clock tests verify both calendar boundaries, monotonic progression,
+preservation of the system and hardware clocks, and NTP takeover.
+Application tests verify local Pause and remote policy with no output
+changes or storage writes. The Founder host suite passed.
+The PlatformIO build passed and image verification matched the
+embedded ELF SHA-256
+`1a27ddaaed8c5f05a7e0a49ec23252d06c073d9b5fe5e5f229e2532d765b64ed`.
+
+## Founder MQTT rejected frame diagnostics
+
+Founder `.179` displays rejected receive frames separately from
+receive deadlines and includes the typed field in downloaded
+diagnostics. The recorder keeps an independent counter window so
+existing recordings still report their receive deadline deltas.
+The browser fixture covers present, malformed and absent fields.
+
+The diagnostics browser suite, JavaScript syntax, 49 recorder
+tests, five HTTP route tests and Founder build passed. Image
+verification matched the embedded ELF SHA-256
+`49c203067ffa59377c3339d2f008559686f537fdf570a60d3066f98a5d29f6a7`.
+
+## Founder incremental MQTT receive
+
+Founder `.178` assembles connected MQTT frames in a bounded buffer
+allocated for configured sessions. At most 512 bytes are read per
+control-loop pass and an incomplete frame expires one second after
+its first byte. The connection worker assembles the broker response
+before passing it to the handshake parser. Status distinguishes a
+connected receive deadline from a rejected frame.
+
+The Founder controller host suite covers a fragmented handshake,
+connected fragments, the per-pass byte budget, two queued frames,
+deadline rollover, reconnection, a rejected out-of-scope topic and
+the existing acknowledgment and write budgets. The Founder build
+passed and image verification matched the embedded ELF SHA-256
+`7d463cdc49ac4e268d7ab4adb0961ce79695cdaf3787089fa333b83485063262`.
+The latest routine hardware result covers `.177`. Live broker timing
+for the new receiver remains open.
+
+## Founder direct equipment backup construction
+
+Founder `.177` builds the portable equipment configuration directly
+in a JSON object shared by equipment backup and profile import preview.
+It keeps the configuration and response size checks and strips runtime
+fields from the backup. Profile import still runs the normal storage
+size and write-preflight validation on the translated equipment draft.
+
+The host suite verifies that backup succeeds with temporary canonical
+output disabled and that profile import succeeds with a temporary
+serialized backup disabled. Existing tests cover backup response
+failure, complete recovery and the valid restore workflow.
+The PlatformIO build passed and image verification matched the
+embedded ELF SHA-256
+`e20e1d1ee4e615d8958d9e9a2aec57e60219671177ad1ba16396a8cba664a776`.
+
+## Founder single-pass MQTT command decoding
+
+Founder `.176` uses the application command decoder once for each
+live MQTT command. It returns the validated correlation ID through a
+fixed-size receipt. Host tests check that valid IDs remain available
+on rejection, that malformed and ambiguous IDs are omitted and that
+the network acknowledgment still preserves the outcome when the
+detail response cannot be built.
+
+The full Founder controller host suite and PlatformIO build passed.
+Application image verification matched the embedded ELF SHA-256
+`c81de2bb5233d7707bac4974d4698e863388ed61bc61a311197b1eff5773c93f`.
+
+## Founder OTA equipment read and boot session
+
+The read-only OTA checker can require a specific boot session. An
+equipment digest is reported only after two safe status checks agree
+on the controller and build, equipment revision and available boot
+identity. Unit tests simulate a changed boot session, slot, build,
+revision or Pause state during the read.
+
+All 102 Python controller tests passed. A live read-only check
+pinned Board 1's `.172` ELF, session `bf73f70086de5575`,
+`ota_1`, revision 16 and accepted OTA status. Both status reads
+confirmed Pause and seven zero outputs. The equipment digest
+matched the earlier paused update checkpoint.
+
+## Founder equipment identity and draft validation
+
+Founder `.175` checks complete equipment identities in configuration
+and restore requests and validates the complete manual device and
+timed event IDs. The automation draft route uses the strict JSON reader.
+The host tests verify that malformed backup identities preserve active
+outputs, the revision and NVS, that duplicate draft fields return HTTP
+400 without side effects and that an invalid timed identifier leaves
+the valid event available.
+
+The full Founder controller host suite and PlatformIO build passed.
+Application image verification matched the embedded ELF SHA-256
+`5653805193885b04b18e5462821ef8f7dfe88917910ad87520d24563cef10a84`.
+These validation cases ran on the host.
+
+## Founder MQTT settings text validation
+
+Founder `.174` validates the byte length and contents of the decoded
+host, user and password before writing MQTT settings. The host scenario
+checks the length boundaries, embedded zero and other control bytes,
+that invalid requests preserve the active connection and stored bytes,
+and that accepted settings keep the password out of status.
+
+The Founder controller host suite and build passed. Application image
+verification matched the embedded ELF SHA-256
+`94a938c0fd9a76034caaf6656852c5c3b518fca4ddca672cf8b95f5a3e99af04`.
+The scenario uses a simulated broker and storage.
+
+## Founder shared strict JSON intake
+
+Founder `.173` shares the profile preview reader with HTTP and MQTT
+commands. It validates syntax, UTF-8 and escaped Unicode before dispatch
+and rejects duplicate object members after decoding. Host cases cover
+duplicate command and nested keys, escaped equal keys, invalid numbers
+and escapes, and reuse of the same command ID after rejection. The MQTT
+acknowledgment test verifies that an ambiguous command ID is omitted.
+
+The full Founder controller host suite and PlatformIO build passed.
+Application image verification matched the embedded ELF SHA-256
+`1ff474ad9a566065cbf21cc88cfedc8bfc8ea6a61c76dc3b9ae3fe28a3c34384`.
+The routine hardware result covers `.172`; see the [board 1 record](board-bringup.md#board-1-routine-hardware-checks).
+
+## Founder MQTT connection-phase diagnostics
+
+Founder `.172` displays DNS, TCP dialing and broker handshake as
+distinct states in System. The diagnostics export and soak recorder
+retain the TCP timings and failure count and the worker stack margin.
+Older recordings and status responses remain readable. The diagnostics
+browser suite checks the phase transition and the typed export.
+
+The JavaScript syntax check, diagnostics browser suite, 49 recorder
+tests, five route checks and Founder build passed. Standalone image
+verification matched the embedded ELF SHA-256
+`f453db4f73fd27f920bb7ebb6143a62d5197c662a5007096152e5f029f22cacd`.
+
+## Founder MQTT handshake worker
+
+Founder `.171` runs the MQTT handshake after TCP in the connection
+worker. The loop can report TCP or handshake progress without calling
+the MQTT client while the worker owns it. The loop publishes
+availability and subscribes after taking ownership of a valid
+completed session. Status reports the lowest observed worker stack
+margin. The host scenario verifies that the connected state stays
+false until handoff and that obsolete sessions publish no availability
+or telemetry. Physical broker checks remain open.
+
+The Founder controller host suite, build and standalone image
+verification passed. The embedded ELF SHA-256 matched
+`a2353da4e38373d499745cbea143b31356b01adc342f4bee12be18ae819b9987`.
+
+## Founder MQTT TCP dialing
+
+Founder `.170` moves TCP dialing to a single short-lived FreeRTOS
+worker using the Arduino TCP client and its one-second timeout. MQTT
+authentication and session processing run in the control loop. The
+host fixture holds and completes the worker across millis wrap,
+checks cancellation after WLAN loss or broker changes and simulates
+worker launch and socket failures. Retry resumes after the usual
+interval.
+
+The Founder controller host suite and Founder build passed.
+Application image verification matched the built ELF SHA-256
+`a4e108c639ad0a06d8f158a99ce827a7bcd1b8e1fe4cfbd9b5a9541db86e8abf`.
+Live broker timing and worker stack measurements are open.
+
+## Founder setup interface data boundary
+
+`founder-dev.20261203.169` rejects operational status, history,
+snapshot, preview and control requests received through the setup
+interface. The HTTP host fixture exercises both status aliases,
+all five history routes, all four snapshot routes and the saved
+automation preview against the simulated setup interface. It checks
+the 403 responses, no-store caching and that the requests leave
+operational timing counters untouched. Normal LAN requests follow
+the existing paths.
+
+The complete Founder controller host suite, five HTTP route checks
+and the Founder build passed. Application image verification matched
+the embedded ELF SHA-256
+`f674d605a16e22bb4ea59070a9fcf7c81b08063348c41f7ac4febe1eb2376657`.
+Board 1 stayed on `.162` and board 2 continued the soak on `.156`.
+
+## Founder command boot binding
+
+`founder-dev.20261203.168` accepts an optional `boot_session_id`
+on HTTP and MQTT commands. A stale or malformed supplied value
+rejects the command before deduplication or any state change.
+The simulated restart test submits a command with a still-valid
+deadline and the previous boot ID. Operation stays paused and
+storage remains intact. Retrying the reviewed command with the
+current boot ID and the same command ID succeeds.
+
+The Founder controller host suite and the Founder build passed.
+Application image verification matched the embedded ELF SHA-256
+`996e4b45e5119b98814a172bd3e8f03df0504fc857b46206ed17bd9593e4ca5a`.
+
+## Founder retained MQTT frame rejection
+
+`founder-dev.20261203.167` checks the MQTT fixed header before
+dispatching a command. A retained PUBLISH or a packet lacking a
+verified PUBLISH header increments the drop count and produces
+no acknowledgment. Valid live frames still use the existing
+payload, expiry and duplicate checks. PubSubClient is fixed to
+2.8 for the packet-per-service and byte-reader behavior.
+
+The controller and legacy host suites passed. The MQTT fixture
+verifies that retained and unverified frames do not reach the
+command callback and that a subsequent live command is processed.
+All three PlatformIO targets compiled. Standalone Founder image
+verification matched the embedded ELF SHA-256
+`b7646baf96b423e82da2c4705df1d08d8500d70959be877b6b593818f445da56`.
+Physical broker reconnect checks remain open.
+
+## Founder pinned bench boot session
+
+`--expect-boot-session` accepts the qualified 16-digit boot ID
+for recording and reporting. Missing or different boot IDs fail
+verification. The report checks each status sample independently
+of the recorded run's start metadata.
+
+All 48 recorder tests and five HTTP route checks passed. At 30.5
+minutes of the active board 2 recording, all 62 samples matched
+`9eee1c5b831ae75f` and the nine-route cadence remained within its
+limit. The 24-hour criterion remained open.
+
+## Founder RTC calendar boundary and timing
+
+`founder-dev.20261203.166` skips RTC writes beyond the RV-3032
+calendar range and retains the result of the most recent valid
+hardware read. Status reports a missing time source when its
+captured epoch is invalid and exposes RTC read success separately.
+The clock fixture round-trips the last supported calendar second,
+rejects the following second for RTC writeback, and verifies the
+30-second probe and six-hour write intervals across millisecond wrap.
+
+The Founder controller host suite, build and standalone image
+verification passed. The embedded ELF SHA-256 matched
+`61c0988e67981b356b43f38bbdf61bd7cc5dc05cd76e1d825fed5ff8d4a7081c`.
+Board 1 continued on `.162` and board 2 continued its soak on `.156`.
+
+## Founder mini history warm-up
+
+`founder-dev.20261203.165` shows sample progress on measurement
+cards as the RAM history fills after restart. The mocked browser
+fixture verifies zero and four valid points and the switch to the
+five-minute sparkline at eleven consecutive valid points. Gaps
+continue to suppress the line.
+
+The embedded JavaScript syntax check, all ten browser suites and
+the Founder build passed. Standalone image verification matched
+the embedded ELF SHA-256
+`9693014cce3e1420470ad8fa92e44a965fdd3d8a31516c3b1cbd90315501ee2d`.
+
+## Founder workload route cadence in offline reports
+
+`--max-workload-route-gap-s` checks each history and snapshot
+route's longest gap between successful reads. The calculation
+includes recording start and, for completed recordings, the time
+after the last successful read. The report can require particular
+routes independently of the recording's route list.
+
+All 48 recorder tests and five HTTP route checks passed. The
+20.12-second board 1 reference passed an 11-second per-route cap
+for live history and signals. Requiring weekly history rejected
+the same recording. In a 21-minute interim view, board 2 had all
+nine routes below 271 seconds with zero status errors. The recorder
+was still running and the 24-hour requirement remained open.
+
+## Founder portable examples through HTTP
+
+The controller host suite reads the original files in
+`profiles/examples` and submits each to the production Founder
+bindings preview route in a paused simulation. It requires a valid
+response with both role catalogs, unchanged settings and revision,
+and zero reported output levels. The portable temperature ventilation
+example passed through HTTP and through the versioned Python schema
+check. Both checks run in CI.
+
+## Founder portable profile integer compatibility
+
+`founder-dev.20261203.164` accepts numerically integral profile
+schema versions, fallback percentages, pulse durations, cooldowns
+and rule delays expressed using decimal points or exponents.
+The preview translates them to integer fields before validating
+the local equipment draft. Fractional values, booleans and values
+outside the existing limits are rejected. The exchange schema also
+rejects line breaks after profile IDs, versions and role names.
+
+The Founder controller host suite, the provided portable profile and
+eight Python contract tests passed. The Founder build and standalone
+image verification passed. The embedded ELF SHA-256 matched
+`31296495164e560fd4dab5642d229e3c3373facdaf4277676464ad803d7ba01e`.
+Board 1 continued on `.162` and board 2 continued its soak on `.156`.
+
+## Founder digital cutoff diagnostics in System
+
+`founder-dev.20261203.163` displays the number of timed digital
+expirations and the latest and maximum firmware timer lag in System.
+The export retains the same three validated fields under
+`timed_digital_cutoff`. The browser fixture verifies that a zero
+delay is displayed, inconsistent timing is excluded and unexpected
+fields stay out of the download.
+
+The embedded JavaScript syntax check, the diagnostics browser suite
+and the Founder build passed. Standalone image verification matched
+the embedded ELF SHA-256
+`fa5ece025c98fec3e6d51a8d24afdf09d5ce0ea3ae2289cd5556dab10f783c7a`.
+The firmware timer measurements remain distinct from physical cutoff
+latency, which requires the supervised hardware trace.
+
+## Founder pending resume diagnostics
+
+`founder-dev.20261203.162` reports the first unmet prerequisite
+while a previously released schedule waits to resume. The loop and
+status use the same check. The saved-release host scenario verifies
+waiting for a valid clock and WLAN setup before automatic resume.
+A saved manual Pause keeps the new field absent.
+
+The controller host suite, embedded JavaScript syntax check and the
+mocked diagnostics browser suite passed. The Founder build and image
+verification passed with the embedded ELF SHA-256 matching
+`51a154e8659d87203b522ad4a6c179ac4e5ffca2f15667e5be4d5294c0b7ce55`.
+Board 1 subsequently accepted `.162` and completed the 50.14-second
+routine smoke check. Board 2 continued the sensor soak on `.156`.
+[Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
+
+## Founder comparison of paused bench captures
+
+The offline comparison accepts two completed read-only captures with
+recorded Pause, zero duty and uptime evidence. It requires the same
+controller ID, equipment revision, valid sensor sources, sampling
+interval and configured workload. It reports the builds, duration
+and sample counts beside client timing, body sizes and memory readings.
+
+The tests cover different firmware and OTA slots, an incompatible
+workload, inventory changes and missing evidence. The two Board 1
+`.190` references compared successfully. Both recorded the same three
+sensor sources. The status client peak was 172 ms in the 50-second
+recording and 203 ms in the five-minute recording.
+
+## Received HTTP body limits in bench reports
+
+The offline report can cap the size of received status, history and
+snapshot bodies per route. It checks that every read for a selected
+route has a valid byte count and applies the limit to the largest one.
+This records the receiver's observed body size independently of the
+firmware's response-size counter.
+
+The tests cover exceeded limits and incomplete or mistyped byte counts.
+The five-minute Board 1 reference supplied all counts and measured a
+40,821-byte peak for the daily route. The report accepted a 45,000-byte
+limit and rejected a 40,000-byte limit for that route.
+
+## Founder live history JSON download
+
+Founder `.245` can download the full current RAM history snapshot from
+the dashboard as compact JSON. It uses the cached live history with its
+exact series IDs, uptime stamps and null gaps. The download is available
+after samples arrive and is cleared on a new boot.
+
+The browser test exports the full snapshot while the chart is zoomed,
+checks the size and retained values and verifies that the download
+triggers no network request. It also covers clearing a stale snapshot
+after a reboot.
+
+## Offline comparison around an observed actuator change
+
+The offline tool accepts a bounded Founder live history snapshot. It
+selects the latest qualifying change of one output, then compares sensor
+medians in equal windows before and after the first changed sample.
+The output includes the two uptime readings that bound the observed
+transition. It withholds the difference when the windows have gaps,
+insufficient evidence or overlapping output changes.
+
+The fixture suite covers uptime wrap, insufficient and malformed data,
+additional changes on the selected output and changes on another
+output. A live paused Board 1 snapshot returned
+`no_observed_transition` for the selected switch. Environmental
+acceptance with controlled actuations remains open.
+
+## Founder OTA failure receipts
+
+Founder `.244` counts ArduinoOTA error callbacks per boot. The read-only
+OTA checker records the count and phase and can require an increase from a
+previous receipt while pinning the same boot session. The existing status,
+Pause, configuration and output checks apply to that receipt.
+
+The host tests exercise repeated errors in one phase and a reset at boot.
+The OTA checker fixtures cover increased, unchanged and missing counts,
+an unexpected phase and a boot mismatch. The supervised physical transfer
+interruption remains open.
+
+## Founder OTA hostname in local status
+
+Founder `.243` exposes the configured OTA mDNS label in local status
+when the station-only listener is available. System shows the label
+with the `.local` suffix. The host suite covers readiness and MQTT
+privacy, and the browser checks visibility, invalid labels and the
+diagnostic download.
+
+On 5 December Windows resolved both recorded names after Board 2 power
+was restored. A read-only request through each name returned its own
+controller ID and active OTA readiness. This exercised discovery on
+the installed `.190` and `.156` builds. [Bench record](board-bringup.md#paused-board-1-read-only-reference-on-5-december-2026)
+
+## Founder boot session checks for event pages
+
+Founder `.241` includes the current boot session in paged event
+responses. A client can send that ID with the next cursor and receive
+HTTP 409 when a reboot invalidates the sequence. Clients can still
+request the original full snapshot.
+
+The host test follows a cursor as a new event arrives and rejects the
+same session requirement after a simulated reboot. It also checks
+malformed session metadata and reads the first page in the new boot.
+
+## Founder event severity and warning filter
+
+Founder `.242` adds category metadata to status and event snapshots.
+The browser can combine a category selection with the warning filter.
+Host tests check category output on configuration, input loss and boot
+events. Browser checks cover combined filters, empty results, reboot
+replacement and complete export.
+
+Founder `.240` attaches the same event severity to status and to the
+paged or full event snapshot. The browser displays warnings in text
+and can filter the list while retaining the complete JSON export.
+
+The controller host tests exercise severity for fallback, missing input
+and configuration events and compare status with the standalone
+snapshot. The browser checks keyboard operation, focus across polling,
+the empty filtered state after a reboot and a full export while the
+warning filter is active. Physical correlation of sensor and operator
+events remains open.
+
+## Founder OTA catalog creation
+
+The catalog builder checks each local application, derives its version
+and digest and writes a new catalog beside the images. It checks that
+the version belongs to the requested stable or beta channel. The
+fixture suite round-trips both channels through the selector and covers
+a legacy image, a channel mismatch, a path outside the catalog directory
+and an existing destination.
+
+## Offline Founder first-flash manifest signature verification
+
+The first-flash verifier accepts a detached Ed25519 signature and an
+independently trusted publisher key. A first-flash signature uses its own
+namespace. It covers the manifest that binds every standalone component
+and the merged image to the Founder target. The package suite accepts a
+valid package signature and rejects both an OTA-namespace signature and
+a change to the signed manifest bytes.
+The first-flash verifier also rejects non-file or linked entries before
+reading package data. The fixtures cover a directory in place of an
+application and a linked application with a matching digest.
+
+## Offline Founder OTA catalog signature verification
+
+The release selector verifies a detached OpenSSH Ed25519 signature
+against a separately supplied trusted publisher key. It verifies the
+same bounded bytes that it parses and still checks the target, channel,
+version and image digest. When signature inputs are supplied, verification
+must succeed before the selector opens the application.
+
+The package suite exercises a valid signature, an unrelated public key,
+changed catalog bytes and incomplete signature inputs. It uses
+temporary test keys. Production key custody, rotation and controller
+enforcement remain open.
+
+## Founder dashboard layout command errors
+
+Founder `.239` adds stable error codes for rejected shared layout
+saves and resets. Existing HTTP status codes and acknowledgment fields
+remain available. The host cases cover stale saves and resets, invalid
+layout data, oversized records, failed writes, revision exhaustion and
+corrupt storage. Successful saves and resets continue through the same
+revision checks.
+
+## Founder OTA station-only listener
+
+Founder `.238` ends ArduinoOTA before opening the setup access point
+and after a WLAN disconnect. The listener starts again once the radio
+reports station-only mode with a valid address. A failed transition
+leaves OTA unavailable and the normal access-point close timer retries.
+
+The host adapters exercise the initial WLAN handover, a failed mode
+transition followed by retry, explicit setup reopening, and station
+disconnect and reconnection. They verify that OTA begins and handles
+requests again after station recovery. Over-the-air validation on the
+current hardware remains open.
+All three PlatformIO environments, both host runners and all ten browser
+suites passed with this change.
+
+## Founder MQTT session continuity in bench reports
+
+Founder `.237` counts initialized sessions after the command subscription
+and retained availability write succeed. The counter is available in
+status, System and the bounded diagnostics download. Tests cover a failed
+subscribe, a failed availability write and a subsequent successful connection.
+
+The recorder retains the counter. An offline report can require complete
+connection and counter evidence for one unchanged session. Simulated
+cases detect a reconnect between connected samples and reject missing,
+decreasing, zero or saturated counters. The current-build broker
+measurement remains open.
+
+## Founder embedded OTA version
+
+Founder `.236` stores the version used by status in a dedicated string
+record inside the application image. The offline verifier reads it from
+the verified first segment. The release selector compares it with the
+catalog entry, and the OTA status checker compares it with the running
+version alongside the ELF fingerprint. The build workflow requires a
+version record on fresh Founder artifacts. Legacy images remain
+readable unless the caller explicitly requires the record.
+
+The offline tests cover matching and mismatched versions, malformed and
+duplicate records and old artifacts. Publisher trust remains tied to the
+source of the manifest and image.
+The local `.236` Founder build passed the required-version check and
+first-flash package verification. A local beta catalog selected that
+application as an upgrade from `.235`.
+
+## Founder shared dashboard layout download timing
+
+Founder `.235` reports build time, send time, size and response counters
+for the shared dashboard layout in `snapshot_http_timing.dashboard_layout`.
+The route retains the same 250 ms send budget and no-store behavior.
+The recorder can exercise it as an optional read-only workload. System and
+the diagnostic download include its incomplete sends in the snapshot total.
+
+The host tests cover setup rejection, a partial send followed by recovery
+and the storage-error fallback. The simulated recorder checks rotation
+and retains only the response status, size and read time. Live timing
+on a board running this build remains open.
+
+## Shared dashboard layout in Founder OTA receipts
+
+The read-only OTA checker can collect the shared dashboard layout from
+Founder `.227` or later between status checks. It includes the revision
+and SHA-256 of the canonical versioned record, which covers both saved
+settings and the unset state. The follow-up command can compare that
+digest with the preflight receipt.
+
+Simulated HTTP tests cover unset and saved records, malformed schemas,
+changes to the layout or revision, and a changed boot session across the
+read. A before/after comparison on a physical board remains open.
+
+## Founder keyboard focus during port and device updates
+
+Founder `.234` preserves focus on a port or device button when the
+status refresh replaces its list. If the focused device disappears,
+focus moves to the control for editing all ports. A refresh leaves
+focus elsewhere on the page alone. The I²C shortcut moves focus to
+the Sensors view when it opens that view.
+
+The mocked browser checks exercise a sensor inventory change, an
+external device rename and removal, and a subsequent refresh while
+focus is on the fallback control. These interactions send no commands.
+
+## Founder HTTP route send diagnostics
+
+Founder `.233` shows aggregate incomplete send counts for history,
+preview and snapshot routes in System. The existing diagnostics download
+includes the same three optional counts in `http_route_send_failures`.
+The route names are fixed and each observed route must expose a valid
+failure count no greater than its response count. The export keeps its
+4 KiB limit and contains group totals only.
+
+The browser diagnostics suite covers aggregation across routes, an
+observed zero, missing or malformed counters, omitted unknown routes and
+the bounded JSON download. The current-build display and download remain
+open for a physical board check.
+
+## Founder preview response checks in bench reports
+
+Offline reports accept preview route limits for build time, send time and
+response size, plus a separate check for zero new incomplete sends.
+The checks require valid controller counters in every status sample and
+an increase in the response count during the observed window. Preview
+requests come from an independent test client.
+
+The simulated climate-score samples cover accepted limits, exceeded send
+time, increased or missing send failures, malformed timings and no route
+activity. The CLI rejects client read limits for preview routes. Live
+preview measurements on the current Founder build remain open.
+
+The recorder also retains the zero-response marker for untouched previews.
+The report uses recorded untouched-route evidence as a zero baseline for
+history, snapshot and preview sends. Simulated preview and snapshot runs
+cover the first successful send and rejection when the first send fails,
+its counter is missing, or its baseline is unavailable.
+
+## Founder analog setpoints in paused bench reports
+
+The recorder retains both reported 0–10 V setpoints in each status
+sample. The optional zero-setpoint check can stop a capture before
+workload reads and can require complete zero evidence in an offline
+report. The fixtures cover a nonzero setpoint, a missing or mistyped
+value, and missing evidence in an existing log. Physical voltage
+acceptance still requires the instrumented bench.
+The paired live Board 1 samples passed the setpoint and Pause report
+checks on Founder `.190`.
+[Bench record](board-bringup.md#paused-board-1-read-only-reference-on-5-december-2026)
+
+## Soak recorder terminal record consistency
+
+Offline reports can qualify a minimum controller uptime advance.
+This requires typed uptime and the same valid boot ID in every
+sample, with no backward uptime step. Simulated cases cover boot
+changes, missing evidence and an insufficient advance.
+
+The interim report can require a recent final record in an open file.
+The check rejects stale, missing and future timestamps. It rejected the
+retained 4 December Board 2 log at a 90-second threshold while still
+reporting the retained samples as healthy.
+
+The offline report rejects a finished record with an invalid elapsed
+time or totals that disagree with the observed samples, read errors,
+unhealthy statuses and uptime discontinuities. Legacy records can omit
+terminal totals. Simulated reports exercise the successful case and
+reject invalid duration types, nonfinite elapsed time and mismatched totals.
+
+A simulated operator interrupt during a status request writes an abort
+record and preserves the previous valid sample. The explicit final-report
+check accepts healthy finished recordings with all selected routes and
+fails open, interrupted or incomplete captures.
+
+## MQTT transport counter checks in bench reports
+
+The offline recorder report can require zero increases in MQTT transport write
+failures, receive-budget disconnects and receive-frame disconnects. The simulated
+recorder tests cover unchanged nonzero baselines, an increase, a decrease, a
+missing field and a saturated counter. Pair the check with the connected-session
+and publication requirements when qualifying a broker workload.
+
+All three counters were present in every sample of the paused Board 1 reference
+on 5 December and had zero deltas. The broker was disabled during that reference.
+[Bench record](board-bringup.md#paused-board-1-read-only-reference-on-5-december-2026)
+
+## Founder MQTT transport diagnostics in System
+
+`founder-dev.20261203.161` shows active broker lookup, lookup
+duration and transport counters in System. The diagnostics download
+includes the same typed fields under `mqtt_transport`. The mocked
+browser fixture checks zero-duration measurements, recovered and
+older responses, malformed fields and the existing 4 KiB export cap.
+The counter values can be shared without including broker details or
+credentials in the JSON download.
+
+The embedded JavaScript syntax check, all ten browser suites and the
+Founder build passed. The standalone image passed verification and
+its embedded ELF SHA-256 matched
+`3cd612e84519344ca8d4963d4ca70272785df6cd71e89a408e2dc3d38ba76553`.
+The boards remained on `.156`.
+
+## Founder offline bench identity
+
+The recorder's `--cube-id`, `--expect-elf-sha256`, `--expect-slot`
+and `--expect-equipment-revision` options also apply to offline
+reports. Each selected pin compares every sample. A missing or
+changed value fails the report even if the first sample matched.
+The check uses the requested values supplied to the report.
+
+All 47 recorder tests and five HTTP route tests passed. Replaying the
+.115 board's 20.12-second `.156` reference log matched the qualified
+controller ID, ELF fingerprint, `ota_1` and revision 16 in all five
+samples. The same log failed an independent report requiring `ota_0`.
+
+## Founder exact sensor qualification
+
+The recorder and offline report accept repeated `--require-sensor-source`
+options. Each selected physical source must supply at least one valid
+signal in every status sample. The simulated recording aborts before
+further workload when a source goes invalid even if a replacement keeps
+the valid-sensor count unchanged. The report rejects older or incomplete
+logs when the requested source evidence is absent.
+
+All 46 bench recorder tests and five HTTP route checks passed. The .118
+board on `.156` stopped before workload when asked for
+`SHT4x@ch3/0x44`. The .115 board completed a 20.12-second read-only
+reference run with valid signals from `SHT4x@ch3/0x44`, `SCD41@ch1/0x62`
+and `VEML7700@ch2/0x10` in all five samples. Status, live history and
+signal snapshot counters advanced without new HTTP 503s. The qualified
+populated bench and long soak remain open.
+
+## Founder MQTT socket write budget
+
+`founder-dev.20261203.160` uses nonblocking socket sends. A partial
+write advances the buffer offset within the original 100 ms budget.
+Temporary backpressure yields one millisecond between attempts.
+A permanent socket error or an incomplete write closes the transport.
+The failure counter is available through status and the bench report.
+
+The host fixture checks completion after a partial send, an incomplete
+send under backpressure across clock wrap, immediate closure on a
+permanent socket error and reconnect. Both host suites, 44 recorder
+tests and five HTTP route tests passed. The Founder build and
+standalone image verification passed. The embedded ELF SHA-256 matched
+`f0207d8a6f24a2fedd130399fb74ffc7706e636dc3076e7c2d55fd00d8e95c4f`.
+The boards remained on `.156`. Real broker backpressure and GPIO
+cutoff timing await the qualified bench.
+
+## Founder MQTT connected receive budget
+
+`founder-dev.20261203.159` closes the MQTT transport on a receive
+poll at or beyond 1,000 ms from the start of connected-session service.
+This stops further bytes from extending the receive wait. PubSubClient
+can still wait for the remaining per-byte timeout before returning.
+The transport continues to allow normal traffic before the deadline.
+The controller exposes a disconnect counter, and the bench report
+records its observed increase.
+
+The complete controller host suite passed, including byte availability
+at 999 and 1,000 ms across clock wrap, exactly one disconnect, and
+session recovery. All 44 bench recorder and five HTTP route tests passed.
+The Founder build and standalone image verification passed with the
+embedded ELF SHA-256 matching
+`f046c11a9c4d1d5af692e3814e309c551d5372385ec2748ab6343c17102a3f95`.
+The boards remained on `.156`. End-to-end broker stalls, writes and
+physical cutoff timing remain open.
+
+## Founder MQTT lookup outside the control loop
+
+`founder-dev.20261203.158` submits one broker address lookup to lwIP
+and continues the control loop while the result is pending. The host
+fixture exercises queue submission failure, a failed 31-second lookup
+across clock wrap, a broker configuration change while a lookup is
+queued, a WLAN loss during lookup and continuation using the resolved
+IPv4 address and configured port. No connection is made from an
+obsolete result. A failed lookup waits 30 seconds after completion
+before another request.
+
+The complete controller host suite, 44 bench recorder tests and five
+HTTP route tests passed. The Founder application build and standalone
+image verification passed. Its embedded ELF SHA-256 matched the ELF
+`7f5c1b4369b7785bf9f202da42597aa207d794d9a0ba518711dd54e48d40200c`.
+The boards remain on `.156`. Hardware address resolution, TCP and
+MQTT service stalls and the electrical cutoff trace remain open.
+
+## Founder MQTT retry after a slow failure
+
+On `founder-dev.20261203.157`, a failed MQTT connection starts the
+30-second retry interval when the attempt returns. In the pinned
+Arduino ESP32 core, hostname lookup is synchronous and can wait for
+resolver coordination and then for a DNS result before TCP connection.
+The TCP and MQTT timeouts apply at their respective stages. The retry
+delay leaves time for other loop work between failures.
+
+The MQTT host fixture simulates a failed 31-second attempt crossing
+the 32-bit millisecond wrap. It verifies the measured duration, no
+immediate retry, no retry at 29,999 ms and successful reconnect at
+30,000 ms. Physical loop latency during hostname lookup and broker
+stalls remains open on a qualified bench.
+
+The complete Founder controller host suite and the `grova_founder_s3`
+build passed. The standalone application passed image verification
+and its embedded ELF SHA-256 matched the built ELF
+`aafa427357a8ee392a25b8d13cb45724517172b100b975ef53d35b4f5b3e0a04`.
+Both boards continued running `.156`.
+
+## Founder offline inventory and status coverage
+
+The paused bench report accepts independent equipment, automatic rule
+and valid sensor floors. For every selected floor, the report includes
+the measured minimum and the number of samples that supplied a valid
+count. It fails when a count is below the floor or when a sample lacks
+that count. Reports without an inventory floor can still summarize
+older recordings.
+
+The status gap check covers the time from recording start to the first
+sample and from the last sample to completion. Tests exercise both ends
+of the window, out-of-order timestamps and inventory evidence with
+missing, invalid and low counts. The read-only workload advances after
+each eligible status sample. The regression test delays the first status
+response and verifies that the next scheduled workload is still read.
+All 43 recorder tests, five HTTP route checks, 15 OTA checker tests and
+23 first-flash package tests passed.
+
+## Founder VEML7700 pacing and soak duration
+
+The VEML7700 driver issues each configuration write and readback in a
+separate pass. The host fixture measures at most one register operation
+per pass, rejects mismatched readback and verifies that lux acquisition
+starts after the 200 ms integration interval. Other channels continue
+sampling during initialization. Physical startup timing remains open.
+
+Offline reports preserve the recording's UTC start and completion times.
+`--min-recorded-duration-s` checks the completed duration independently
+of the original recording request. All 41 recorder tests passed. The
+.92 reference log reports 100.08 seconds and fails a 24-hour duration
+requirement.
+
+Both host suites, ten browser suites, all three PlatformIO targets,
+the embedded JavaScript, route, OTA and portable profile checks, and
+first-flash package verification passed for `founder-dev.20261203.156`.
+The verified application image's ELF fingerprint is
+`5a138e221e9e9b2586de6fad9f703c4f189c4f121288845044057499ab7244ed`.
+The stored .92 reference log passed a combined offline check for its
+100-second duration, five-second sample gap, 87,300 µs loop peak and
+the presence of all five memory readings. Its equipment export digest
+and paused status also matched on a final read-only check.
+
+## Founder SCD41 polling and bench rule qualification
+
+The host sensor fixture verifies the one-second SCD41 readiness poll
+interval while data is pending. The previous sample retains its
+timestamp, and SHT4x on another channel continues reporting. An injected
+I²C error returns acquisition through stop and restart, after which a
+fresh CO₂ reading appears on the original source.
+
+The paused recorder can require a minimum number of rules on enabled
+automatic PWM ports and automatic auxiliary devices. The full simulated
+inventory reports 42 rules in seven slots. Seven slots with two PWM ports
+in manual mode fail a 42-rule requirement before workload reads. A live
+`.92` preflight with a one-rule requirement stopped with zero automatic
+rules, zero equipment slots and three valid sensors.
+The controller host suite, 40 recorder tests, route checks,
+all three PlatformIO targets and first-flash verification passed for
+`founder-dev.20261203.155`.
+
+## Founder scan freshness and analog port tests
+
+Every root discovery pass refreshes the selected signal aliases from the
+existing cache with their original sample times. The sensor fixture
+advances to the stale boundary while a root scan is active. The selected
+alias expires alongside the exact physical reading, and subsequent
+measurements restore the alias.
+
+The existing port-test fixture now covers both 0–10 V channels through
+the production test service and output driver. It checks exclusive
+port ownership, percentage changes, the cooperative ten-second deadline
+and immediate cancellation on the next service pass when network setup
+starts. The expected PWM duty is verified in the fixture. Actual voltage
+and the elapsed electrical cutoff under load still need bench evidence.
+
+The read-only OTA checker bounds status reads to 1 MiB and equipment
+exports to 16 KiB. It validates the advertised body length and applies
+the same body deadline as the bench recorder. Fifteen OTA checker tests
+passed, including oversized, truncated and delayed status responses.
+A live read verified the .92 board and its equipment export in Pause.
+The controller host and route suites, all three PlatformIO targets
+and first-flash verification passed for `founder-dev.20261203.154`.
+
+## Founder pulse cutoff and unknown reset handling
+
+The GPIO host fixture arms two independent pulses, attempts steady ON
+on one active channel and verifies the original cutoff and lag counters
+when the timer fires. The OFF path still cancels the pulse immediately.
+The application fixture reboots with an unknown reset and a durable
+release, then verifies durable Pause, zero applied output and no
+automatic resume. Recognized normal reset reasons remain eligible for
+the existing resume checks. The controller host and route suites,
+all three PlatformIO targets and first-flash verification passed for
+`founder-dev.20261203.153`.
+
+## Founder bench loop peak acceptance
+
+`--max-loop-us` requires the firmware's since-boot loop peak in
+every status sample. The report fails above the threshold or when a
+peak is missing. All 40 recorder tests passed. An offline replay of the
+.92 reference log reports 87,300 µs with all 21 samples and passes that
+exact boundary.
+
+## Founder BME280 cooperative initialization
+
+The BME280 driver verifies the chip ID, polls the NVM-copy bit in
+separate sensor passes and requires both calibration blocks before
+enabling sampling. It confirms the configured measurement mode and
+oversampling, then waits 120 ms across passes. The host fixture covers
+signed calibration decoding, persistent busy, a short calibration read,
+continued SHT4x acquisition and successful BME280 warm-up and recovery.
+The controller host and route suites, all three PlatformIO targets and
+first-flash package verification passed for `founder-dev.20261203.152`.
+Physical BME280 initialization and timing remain open.
+
+The readiness report includes available memory readings from the first
+and last status samples alongside the run minima. A missing reading in
+an endpoint sample is omitted there, even when another sample carries
+it. All 39 recorder tests passed. Replaying the .92 reference log gives
+190,928 bytes of internal heap at the first sample and 190,924 at the
+last, with the reported 2,276-byte loop-stack low-water mark at both.
+
+## Founder virtual sensor row status memory
+
+The status writer releases its base document before writing named
+virtual sensors. It builds one named-sensor row at a time and reuses
+the temporary object. The full eight-sensor fixture retains matching
+signal arrays across detailed status and compact telemetry. Both
+status aliases return HTTP 503 and `STATUS_MEMORY` after an injected
+write failure at row eight, then return the complete virtual-sensor
+section on the following request. Blank status retains the same JSON
+fields and values. The controller host suite, all ten browser suites,
+three PlatformIO targets and first-flash package passed for
+`founder-dev.20261203.151`. The populated hardware memory measurement
+remains open.
+
+## Founder bench HTTP unavailable counter acceptance
+
+`--require-no-http-unavailable` checks firmware counters for status
+and each selected history or snapshot workload route. It requires a
+positive observed response delta and zero newly reported HTTP 503s.
+The 39 recorder tests cover successful deltas, an increment, no
+activity, absent observations, decreased counters and saturation.
+The stored .92 run passes its status and workload checks and reports
+unavailable counter evidence as missing.
+
+## Founder I2C diagnostics and bench identity
+
+System distinguishes unknown topology, direct bus, pending isolation and
+an available mux. It shows when the first complete root scan is pending
+and the age of the latest completed scan. The bounded diagnostics export
+retains only the documented scan counters and mux states. Browser fixtures
+exercise an isolation failure, recovery and malformed fields. The export
+also retains the recognized `ntp` time source.
+
+The recorder can pin the ELF fingerprint, running OTA slot and equipment
+revision. Simulated mismatches stop before any workload request. Reports
+retain the expected and observed identity. The 38 recorder and 14 OTA
+checker tests passed. A 10.15-second read-only .92 run retained the
+expected ELF fingerprint, slot `ota_0` and equipment revision 16.
+All three status samples and the signal workload passed.
+
+The controller host suite, ten browser suites, all PlatformIO targets
+and first-flash package verification passed for
+`founder-dev.20261203.150`.
+
+## Founder SNTP and RTC writeback range
+
+The host fixture exercises the production clock service with a simulated
+wall clock and RTC. An RTC that becomes available after boot seeds the
+system from one successful read. An invalid SNTP notification does not
+authorize a write of the RTC-sourced time. A valid notification writes
+the current wall-clock sample. A timestamp above the API range leaves
+the RTC intact and makes calendar time unavailable to scheduling. The
+next valid synchronization writes once and restores calendar eligibility.
+The controller host suite and route checks passed. All three PlatformIO
+targets and the first-flash package passed for `founder-dev.20261203.149`.
+
+## Founder soak sample gap acceptance
+
+Offline reports accept `--max-sample-gap-s` to limit the observed time
+between consecutive successful status reads. The boundary passes, a
+larger gap fails, and fewer than two samples leave the check unsatisfied.
+The report also requires the existing run and workload checks when a
+gap limit is selected. All 37 recorder tests passed. The .92 reference
+recording reports a 5.0-second maximum gap and passes a 5-second limit.
+
+## Founder initial I2C isolation and discovery
+
+The host bus fixture starts with a selected channel retained by the mux
+and injects a timeout into the first mux probe. Root and downstream
+transactions stay gated. An explicit address NACK before mux detection
+permits direct root access. A later ACK and successful deselect establish
+mux isolation. After a deselect fault on a known mux, a successful root
+deselect restores downstream access.
+
+The sensor fixture times out during its first root scan and verifies
+that SHT4x, VEML7700 and SCD41 downstream commands begin after a complete
+retry. Once a root inventory exists, a later incomplete scan leaves the
+previous committed inventory in use. Physical bus fault recovery remains
+open.
+
+The controller host and route suites passed. The blank browser fixture
+matches the one verified for .147 byte-for-byte. The three PlatformIO
+targets and the offline first-flash package passed for
+`founder-dev.20261203.148`.
+
+## Founder AHT20 cooperative acquisition
+
+The Founder implementation issues AHT20 reset, calibration and conversion
+across loop passes. A failed or persistently busy phase yields to the
+normal reprobe interval. The host fixture verifies 25 C and 50% RH from
+the reference frame, continued SHT4x sampling during an AHT20 busy fault,
+expiry of the last successful AHT20 sample, preservation across a short
+read and recovery on the original source. Each simulated pass completes
+without advancing the clock through a delay. Both host suites, ten browser
+suites, the three PlatformIO targets and first-flash package verification
+passed for `founder-dev.20261203.147`. Physical AHT20 startup, hot-plug
+and fault timing remain open.
+
+## Founder equipment row status memory
+
+The status builder serializes one configured auxiliary equipment row at
+a time and reuses the document's allocation for the next row. Both
+status aliases returned the full fixture with seven equipment slots,
+42 rules and 64 events in 38,819 and 39,006 bytes. The blank status
+fixture was byte-identical to the previous host build. Forcing a write
+failure at the fifth auxiliary device returned HTTP 503 and
+`STATUS_MEMORY` on both aliases. The next request on each alias
+returned the same equipment array as the full fixture.
+
+All three PlatformIO targets, both host suites, ten browser suites,
+the embedded JavaScript and route checks, and offline image and
+first-flash package verification passed. Physical memory margin on
+`founder-dev.20261203.146` still requires
+the [populated bench run](board-bringup.md#pending-acceptance).
+
+## Founder populated bench qualification
+
+The paused recorder can pin the expected controller ID and require
+minimum counts of configured equipment and physical sensors in every
+status sample. Equipment counts include the five auxiliary device slots
+and two enabled PWM ports. The inventory check stops before the next
+workload read if the equipment settings or counts fail the requirements.
+The report retains the requested and measured counts.
+
+Offline reports include client-observed status and workload body sizes.
+With any acceptance limit configured, the report requires a successful
+nonempty read from every selected route and a sample for every selected
+memory floor at every successful status read. The summary workload now
+sends the documented 15-minute history window explicitly, after the
+first .92 reference run returned HTTP 400 without the window.
+
+The 36 recorder tests and five route-contract tests passed. The live
+inventory rejection and the remaining hardware gate are recorded in
+the [bring-up log](board-bringup.md#memory-margin-bench-availability-on-3-december-2026).
+
+## Founder bench route contract
+
+The CI route checker compares the bench recorder's status, history and
+snapshot workload paths against documented Founder GET routes. All five
+route tests and 31 recorder tests passed.
+
+The final software checkpoint `founder-dev.20261202.145` passed all
+three PlatformIO builds, both host suites, ten browser suites, embedded
+JavaScript and portable profile checks, and offline Founder image and
+first-flash package verification. The legacy pump bench suite compiled.
+Physical evidence remains at the recorded bench checkpoints.
+
+## Founder bench identity and uptime validation
+
+The simulated recorder rejects absent, empty and malformed identities
+before taking a baseline or accepting a sample. Boolean and negative
+uptime fields are recorded as sample errors. The offline report marks
+the affected run incomplete or unsuccessful. All 31 recorder tests
+passed.
+
+## Founder bench client read timing
+
+The recorder measures status body reads and optional workload reads
+with the client's monotonic clock. The offline report keeps their
+peaks separate from device measurements. Simulated reports verify
+route isolation, error durations and omission of malformed or absent
+timings. All 30 recorder tests passed.
+
+## Founder equipment status JSON lifetime
+
+The status builder releases the temporary ArduinoJson allocation
+between the fan, catalog and equipment groups. A failed write in
+any of the three groups returns the complete HTTP 503 response on
+both aliases. The next request returns all groups. The blank host
+status fixture is byte-identical to the previous build, and both
+aliases still return the full seven-slot, 42-rule, 64-event fixture.
+The full fixture retains its 38,819 and 39,006-byte body sizes. The
+Founder host suite, route and JavaScript checks, Founder build
+`founder-dev.20261202.145`, and offline image and package verification
+passed. Physical heap and fragmentation measurements remain open.
+
+## Founder boot session in soak reports
+
+The simulated recorder accepts a stable boot ID and rejects malformed,
+changed or disappearing IDs even if uptime increases. Responses from
+older firmware without the optional field still use uptime checks.
+All 29 recorder tests passed.
+
+## Founder boot session identifier
+
+The Founder host fixture verifies the 16-digit lowercase hexadecimal
+format, stability across status requests and a changed identifier
+after simulated boot initialization. The browser export fixture
+confirms the identifier is omitted from diagnostic downloads. The
+Founder host suite, ten browser suites, route and JavaScript checks,
+all three PlatformIO builds, and offline image and package verification
+passed for the software checkpoint `founder-dev.20261202.144`.
+
+## Founder snapshot download bench workload
+
+The simulated paused recorder rotates live history and the four
+snapshot downloads at one additional read per interval. It records
+the response status, byte count or error, keeps the final status
+sample and omits all download contents. The offline report separates
+snapshot workload errors from history and status. All 28 recorder
+tests passed.
+
+## Founder cutoff lag in soak reports
+
+Simulated samples preserve cutoff counts and measured lag values.
+The offline report gives the observed counter delta and the lifetime
+lag peak. A configured `--max-cutoff-lag-us` accepts the boundary and
+fails on a higher, missing or saturated peak. The recorder continues
+to require a paused controller and zero reported duty throughout the
+recording. All 27 recorder tests passed.
+
+## Founder profile request UTF-8
+
+Both preview fixtures reject stray continuation bytes, overlong
+encodings, raw surrogate encodings, code points above U+10FFFF and
+incomplete multibyte sequences before processing the profile.
+Boundary Unicode scalars and existing escaped strings pass. The
+request reader and the profile text-length validator share the same
+UTF-8 scalar check. The Founder host suite, portable profile schema
+and validator tests, Founder build `founder-dev.20261202.143`, and
+offline image verification passed.
+
+## Founder control body limit before copy
+
+The HTTP fixture submits a padded command one byte above the 16 KiB
+limit. The handler returns the existing HTTP 400 JSON using zero
+body-argument reads. Settings and dispatch counters stay unchanged,
+and the same command ID at exactly 16 KiB reaches the command handler
+and updates the test settings. The Founder host suite, route and
+JavaScript checks, Founder build `founder-dev.20261202.142`, and
+offline image and package verification passed.
+
+## Founder preview body limits before copy
+
+The Founder HTTP fixture sends the exact existing body limit to each
+POST preview and confirms dispatch to the builder. One byte over the
+limit returns a complete HTTP 413 with zero indexed body-argument reads
+and no change to timing counters. The check runs at the application
+boundary after the HTTP server has framed the request.
+Both host suites, the HTTP route checks, Founder build
+`founder-dev.20261202.141`, and offline image verification passed.
+
+## Founder timed digital deadline lag
+
+The driver fixture covers an exact deadline and two outputs expiring on
+one delayed tick. The interrupt clears both outputs and counts them
+separately. The latest and peak lag are 3,000 µs for that tick, and a
+manual stop leaves the count unchanged. During a simulated blocked
+status send, the next status after the cutoff reports one expiration
+with zero lag. These fixtures exercise the software clock and GPIO
+adapter. The Founder host suite, build `founder-dev.20261202.140`, and
+offline image and package verification passed. The application ELF
+places the callback in IRAM and the counters in DRAM. Its callback
+calls remain limited to clock and critical-section functions. Physical
+cutoff and jitter measurements remain open.
+
+## Founder MQTT status in System diagnostics
+
+The browser fixture checks localized build and send timings, a send
+peak on a skipped cycle and the three MQTT status failure counts.
+The diagnostics download retains typed measurements and skips malformed
+values, unexpected fields and broker credentials. Older status responses
+continue to work without MQTT status timing. The ten browser suites,
+JavaScript and route checks and Founder build `founder-dev.20261202.139`
+passed.
+
+## Founder HTTP snapshot download timing in soak reports
+
+The simulated recorder retains timings only for the four documented
+snapshot download routes. The offline report keeps their timing and
+body-size peaks and the observed response and unavailable count deltas
+separate. All 26 recorder tests passed.
+
+## Founder HTTP snapshot download timing
+
+The host fixture serves the event, signal and both configuration
+downloads through their registered handlers. It injects independent
+build, header and send delays across the microsecond timer wrap.
+The event fallback counts the complete HTTP 503 body and only changes
+that route's counter and send peak. The setup-network rejection of
+virtual-sensor configuration leaves the download timing unchanged.
+
+The Founder host suite, route and JavaScript checks, Founder build
+`founder-dev.20261202.138`, and offline image and package verification
+passed. Physical timings remain open.
+
+## Founder MQTT status timing in soak reports
+
+The simulated recorder preserves MQTT status build time, payload size,
+available send time and failure counters. The offline report calculates
+peaks independently of connected-session service and reports observed
+changes in construction, oversize and transport failures. The fixture
+covers missing fields on older firmware and rejects invalid values.
+All 25 recorder tests passed.
+
+## Founder MQTT status timing
+
+The MQTT fixture injects independent delays into snapshot construction
+and the publish call across the 32-bit microsecond wrap. An oversized
+snapshot updates its measured bytes and build time and leaves the send
+peak intact. A failed in-budget publish records the send duration.
+Connected-session service timing remains independent.
+
+The Founder host suite, ten browser suites, route and JavaScript checks,
+Founder build `founder-dev.20261202.137` and offline image and package
+verification passed. Physical MQTT timing remains open.
+
+## Founder MQTT status packet budget
+
+The production network loop sends a packet that fits the 32 KiB buffer
+exactly, skips the next snapshot one byte above the limit and still
+publishes virtual signals. The fixture distinguishes an empty status
+build from the size skip and from a failed in-budget transport write.
+The transport failure closes the connection and a subsequent connection
+resumes publishing. The Founder host suite, route and JavaScript checks,
+Founder build `founder-dev.20261202.136` and offline image and package
+verification passed. Broker and controller measurements remain open.
+
+## Founder event snapshot row allocation
+
+The status and events routes share a buffered serializer that constructs
+one reusable event object. Its JSON slot pool holds the fields of one
+record even when the ring is full. The final response remains buffered
+so a failed write can return a complete HTTP 503.
+
+The Founder host suite passed with the original full-ring sizes and
+with mixed events that include escaped names, optional details and a
+configuration row without sensor fields. The embedded and standalone
+event objects matched, and the short-write fixtures confirmed HTTP 503
+and recovery. All ten browser suites, the three PlatformIO builds and
+offline image and package verification passed for
+`founder-dev.20261202.135`. Physical heap and runtime measurements remain
+open.
+
+## Founder timed cutoff during HTTP send
+
+The registered status route starts sending a snapshot while the scheduled
+pump pulse is active. During a simulated 1.5-second synchronous send,
+the timer callback leaves the pin high at 499 ms and drops it at 500 ms.
+Only after the send returns does the control pass update the durable
+ledger to `COMPLETED` with 500 ms recorded. The in-flight snapshot still
+shows its captured state, and another control pass leaves the output off
+and the completion record intact. The Founder host suite passed.
+Physical cutoff timing under a slow client remains open.
+
+## Founder full equipment status capacity
+
+The host fixture saves five auxiliary profiles and two PWM fans in Pause,
+with six temperature rules per slot and 39-character names. The persisted
+configuration occupies 7,211 bytes. A full ring contributes 64 configuration
+events. Both status aliases return HTTP 200 with equivalent equipment, event
+and output data. The observed bodies are 38,782 and 38,969 bytes, including
+the prior HTTP timing in the second reply. All 42 rules and diagnostic rows
+are present, and the complete Founder host suite passed.
+
+These sizes describe this configuration with the host sensor fixture.
+Sensor inventory, complex rules, runtime heap fragmentation and physical
+heap and stack margins remain to be measured.
+
+## Founder preview timing in soak reports
+
+The simulated recorder retains independent preview route timings, and the
+offline report summarizes the size, build and send peaks and observed
+HTTP response and 503 deltas. The fixture covers an unknown route,
+invalid timings, invalid counters and status from older firmware without
+the preview timing group. All 24 recorder tests passed.
+
+## Founder HTTP preview timing
+
+The host fixture exercises the saved and draft automation previews,
+profile bindings and profile import through the registered HTTP handlers.
+It crosses the microsecond timer wrap, injects separate build, header and
+send delays, and verifies per-route peaks and the complete HTTP 503 fallback.
+Preflight rejections leave the preview counters untouched. The existing
+`outputs` short-write fixture also passed on both status aliases.
+
+Founder and legacy host suites, ten browser suites, the HTTP route and
+embedded JavaScript checks, the Founder build `founder-dev.20261202.134`,
+and offline image and first-flash package verification passed.
+Physical timing and memory samples remain open.
+
+## Founder timed runs at Berlin daylight-saving transitions
+
+The host fixture supplies the Berlin schedule times around the skipped
+and repeated hour. The 02:30 spring occurrence is recorded as skipped
+with a 29-minute catch-up limit and runs at 03:00 with a 30-minute limit.
+The first autumn 02:30 occurrence completes its monotonic 500 ms pulse.
+The second 02:30 leaves the output off and the durable ledger unchanged.
+The Founder and legacy host suites, ten browser suites, recorder and
+route checks, Founder application image and offline first-flash package
+verification passed at this software checkpoint.
+
+## Founder decoded command identity validation
+
+The command fixture rejects embedded zero bytes in decoded names and
+IDs, a non-string ID and an ID beyond 47 bytes. Rejected requests leave
+settings and NVS unchanged. A valid ID still works once and is then
+rejected as a duplicate. The MQTT fixture also omits an invalid ID from
+the acknowledgment. The Founder host suite passed.
+
+## Founder HTTP control timing in soak reports
+
+The simulated recorder retains dispatch timings and fixed acknowledgment
+counts when available. The report computes the build, send and size
+peaks and the observed count deltas. The fixture covers a malformed
+fallback count and firmware responses without the optional timing
+object. All 23 recorder tests passed.
+
+## Founder HTTP control timing
+
+The control fixture crosses the 32-bit microsecond boundary while
+injecting delays into a preferences write and the response send. The
+status report preserves independent processing and send peaks and
+counts both fixed acknowledgments. A rejected media type leaves the
+dispatched command counters intact. The Founder host suite and HTTP
+route check passed.
+
+## Founder MQTT acknowledgment construction and writes
+
+The network fixture covers accepted and rejected outcomes with no
+detailed response. Both retain the command ID. A short JSON write
+counts as a failed acknowledgment without publishing a partial packet.
+A failed publish also increments the counter and closes the transport.
+The Founder host suite passed.
+
+## Founder HTTP command acknowledgment under memory pressure
+
+The cold-boot HTTP fixture injects a short acknowledgment write after
+a committed target change and after a failed preferences write. The
+fixed response preserves HTTP 200 with `ok: true` and HTTP 400 with
+`ok: false` respectively. The latter leaves the targets intact. A
+subsequent request returns a complete detailed acknowledgment.
+The Founder host suite passed.
+
+## Founder browser clock-loss setting
+
+The automation browser fixture checks the default off setting, save and
+reload for a PWM fan, and the live rule diagnosis. It rejects saving a
+date condition with opt-in and verifies that timed pumps have no
+checkbox. Switching to manual mode removes the opt-in. The browser
+suite and route check passed.
+
+## Founder clock-loss operation with explicit opt-in
+
+The production equipment fixture starts without calendar time, observes
+valid time while released, and then loses the clock. Continuous PWM and
+analog demand continue with usable readings and apply the configured
+fallback when readings age out. A timed pulse is interrupted, and the
+daily fan plan stays off until the clock returns. The pulse ledger prevents
+replay. The fixture verifies that a tachometer fault, an active override,
+the setup portal, Pause and the OTA inhibit clear permission. The
+default configuration still blocks automatic demand during clock loss.
+The Founder host suite passed. Physical validation remains open.
+
+## Founder clock-loss opt-in storage
+
+The configuration fixture rejects opt-in on the timed pump, a scheduled
+fan and a calendar-dependent rule. Invalid types and ineligible settings
+leave NVS and the configuration revision intact. Opt-in for continuous
+automatic PWM and analog outputs survives a reload and a schema 6 backup
+restore. The restore leaves operation paused. The Founder host suite,
+HTTP route check and ten browser suites passed.
+
+## Founder clock-loss configuration candidates
+
+The production fixture identifies the sensor-only PWM fan as a candidate.
+The mixed calendar condition and timed pump are ineligible, and the
+scheduled fan has no automatic decision. The fixture verifies that the
+existing clock-loss block applies to all affected outputs. The Founder
+host suite passed.
+
+## Founder OLED home clock snapshot
+
+The display fixture checks the unsynchronized clock placeholder. A
+valid frame samples the clock once and renders 11:59 together with
+the 12:00 next action. Next-action selection receives the same epoch,
+minute and day key used for the displayed clock. The Founder host suite
+passed.
+
+## Founder I²C root scan diagnostics
+
+The driver fixture checks separate counters for scope and probe failures.
+Both failures preserve the last successful scan timestamp. A complete
+retry advances the timestamp and the success counter. The status fixture
+checks null inventory age before the first complete scan and the
+four numeric fields after a scan. The Founder host suite passed.
+
+## Founder command deadline clock sample
+
+The command fixture still rejects a deadline at the current second and
+requests issued without a usable clock. A remote timed start with an
+expiry 61 seconds away is rejected, while the 60-second boundary passes
+with one validated clock sample. The Founder host suite passed.
+
+## Founder command body completion
+
+The shared command parser rejects a second object, an array, text and a
+zero byte after the command object. The fixture confirms that none
+changes the settings or writes NVS. JSON whitespace after the object
+is accepted. The Founder host suite passed.
+
+## Founder MQTT command payload copy
+
+The network fixture injects a copy failure and checks that command
+dispatch and acknowledgment are skipped. An embedded zero byte and a
+4097-byte payload also skip dispatch. A 4096-byte payload reaches the
+shared handler in full and produces an acknowledgment with its command
+ID. The Founder host suite passed.
+
+## Founder RTC backup reconfiguration
+
+The production driver fixture distinguishes an I²C timeout from an
+address NACK. After a timeout, a successful read retains the verified
+backup configuration. After a NACK, the driver reports it unverified
+until the backup registers are successfully written and read back.
+The fixture covers a failed reconfiguration and a successful retry.
+The Founder host suite passed.
+
+## Founder status clock snapshot
+
+The pump fixture checks that an entire status response samples the
+calendar once and reports a next action on the following day at 23:59.
+The clock-loss fixture checks that the same single sample produces an
+unknown status time and matching execution blocks. The Founder host
+suite passed.
+
+## Founder timed-run timestamp across a clock correction
+
+The scheduled pump fixture steps the clock back immediately after the
+reservation write. The start and completion records retain the reservation
+timestamp as their floor. The monotonic 500 ms cutoff still completes,
+the consumed occurrence stays blocked, and a later occurrence starts.
+The Founder host suite passed.
+
+## Founder MQTT session setup write failures
+
+The network fixture injects a failed subscription write and a failed
+availability write on successive connection attempts. Each failure closes
+the transport and increments the setup counter. Service and telemetry wait
+for a successful attempt at the existing retry interval. The Founder host
+suite passed.
+
+## Founder MQTT service timing
+
+The network fixture injects independent delays into connection attempts
+and connected service calls, including a timer crossing the 32-bit
+microsecond boundary. A failed connection updates its own measurements
+and leaves the previous service sample intact. The soak fixture checks
+independent maxima, zero-duration samples and missing values on older
+status responses. The Founder host suite and 22 soak tests passed.
+
+## Founder I²C root scan transport failures
+
+The device fixture stages a root ACK, injects a timeout on the next
+address and confirms that both downstream sensors remain available.
+The sensor on the staged address publishes a new sample, and the next
+scan interval completes successfully. The fixture also retains coverage
+of address NACKs and lost bus scope. The Founder host suite passed.
+
+## Founder JSON request body framing
+
+The production route fixture covers missing, shorter and longer bodies
+against the declared length. A validly framed body reaches the command
+or preview even when a URL argument has the same name as the framework's
+body argument. The Founder host suite and HTTP route check passed.
+Arduino WebServer handles socket reads before these checks.
+
+## Founder JSON media types
+
+The production route fixture checks the control endpoint and three POST
+preview endpoints. The exact JSON type reaches body validation with
+mixed case, boundary whitespace, or parameters. Missing, unrelated and
+look-alike types return HTTP 415. The Founder host suite and HTTP route
+check passed.
+
+## Founder interruption on sensor loss
+
+The host fixture invalidates the input of an active automatic pump. The
+pin is low when the interruption journal entry is written in that same
+pass. The following pass performs no duplicate journal write. The Founder
+host suite, `.112` application build and offline image verification passed.
+
+## Founder condition calendar dependence
+
+The host suite checks pure sensor conditions, an empty condition and a
+date range nested under a mixed OR tree. During clock loss, the status
+fixture marks the mixed time-window condition as calendar-dependent and
+the sensor-only fan condition as independent. Both retain the existing
+`WAIT_TIME` execution gate. The `.111` Founder build, offline application
+verification and HTTP route check passed.
+
+## Founder clock loss and recovery
+
+The Founder host suite ran the equipment controller with continuous PWM
+and analog demand, a mixed sensor and calendar condition, a periodic fan
+and an active sensor-triggered pump pulse. Losing the clock blocked the
+automatic outputs and recorded the pulse as interrupted. Recovering the
+clock with stale readings restored the periodic fan and the eligible
+sensor fallback. Fresh readings restored continuous demand. The pump
+occurrence stayed consumed during the same minute.
+
+On `founder-dev.20261202.110`, the host journal write hook observes
+both zero applied duty and a low pump pin when the interruption record
+is written. The Founder S3 build, route checks and offline application
+verification passed.
+
+## Founder next-action midnight label
+
+The host fixture reports an 08:00 action as today at 07:30 and as tomorrow
+at 23:59. The reported minute and day label come from the same calendar
+selection. The Founder host suite, route checks, `grova_founder_s3` build
+for `founder-dev.20261202.109` and offline image verification passed.
+
+## Founder baseline and next-action calendar snapshots
+
+Host fixtures confirm one clock sample for a configuration save and one
+for a next-action lookup. The stored pump baseline matches the sampled
+calendar, and the preview is unavailable without valid time. Existing
+backward-clock-step tests still verify the monotonic cutoff and the
+durable no-replay guard.
+
+Founder host suite, route checks, the Founder build for
+`founder-dev.20261202.108` and offline image verification passed.
+
+## Founder equipment calendar snapshot
+
+The equipment pass now uses one epoch for its local calendar, timed
+schedule selection, sensor pulse cooldown and reservation timestamp.
+The physical pulse still uses the independent monotonic cutoff. The host
+calendar fixture crosses midnight and New Year and verifies minute, weekday
+and both calendar date representations. The application fixtures cover
+clock loss, backward clock steps, pump cutoff and no replay.
+
+Founder host suite, route checks, the Founder build for
+`founder-dev.20261202.107` and offline application verification passed.
+
+## Founder bench HTTP counter windows
+
+All 22 recorder fixtures passed. The report keeps the first and last valid
+response and HTTP 503 counts for status and each history route. A delta
+requires at least two valid samples and counters that neither decreased nor
+reached saturation. Older logs and malformed optional fields still provide
+their timing peaks. Status counts represent responses completed before the
+sample's own HTTP request finished.
+
+## Founder HTTP response and 503 counters
+
+The status timing fixture checks previous-response counts across the two
+status aliases and injects an HTTP 503 into each. Direct status generation
+leaves the counts alone. History check fixtures confirm that a live-route
+503 increments its own count while the daily route retains its own values.
+The firmware counters saturate at the 32-bit maximum.
+
+Founder host suite, route checks, the Founder build for
+`founder-dev.20261202.106` and offline image verification passed.
+
+## Checked Founder automation previews
+
+Saved, draft and replay previews now verify JSON completion within a 32 KiB
+response budget. Denied writes returned complete HTTP 503 errors for all
+three paths without output-driver calls, NVS writes or changes to the
+observed status snapshot. Existing invalid and stale draft checks continued
+to return their validation errors.
+
+Founder host suite, route checks, the Founder build for
+`founder-dev.20261202.105` and offline application verification passed.
+
+## Checked Founder profile previews
+
+Both profile preview routes returned complete HTTP 503 errors when their
+final buffer write was denied. Denying all writes also denied the normal
+error builder, so the endpoints used a fixed JSON body from program
+memory. Both recovered with the original response on the next request.
+The equipment revision and NVS contents remained unchanged. Existing
+48-source and 12 KiB candidate-limit coverage passed.
+
+Founder host suite, route checks, the Founder build for
+`founder-dev.20261202.104` and offline application verification passed.
+
+## Checked Founder configuration persistence
+
+A denied final configuration write leaves the previous NVS bytes, revision
+and running output untouched during a regular save. A denied timed baseline
+write on clock recovery preserves the stored configuration, enters Pause,
+blocks another release and holds the scheduled pump off. Both failures
+were injected in the production equipment code through the host adapter.
+
+Both host suites, route checks, the Founder build for
+`founder-dev.20261202.103` and offline application verification passed.
+
+## Checked Founder configuration exports
+
+The equipment and virtual-sensor export fixtures deny each response's final
+buffer write. Each route returns HTTP 503 and the complete `Configuration
+unavailable` JSON. The next request returns the original complete export.
+An oversize document is rejected before any reservation and the same
+document succeeds at its exact size limit. The configured outputs and NVS
+snapshot were unchanged by the export checks.
+
+Both host suites, route checks, the `grova_founder_s3` build for
+`founder-dev.20261202.102` and offline image verification passed.
+
+## Windows host test cleanup
+
+The Windows host runner twice passed the test executables and then hit an
+access error while removing `wifi_web_tests.exe`. It now retries temporary
+cleanup for Windows access and sharing errors. A fault injection passed
+after one sharing violation and propagated an error after persistent
+locking. An unrelated permission error propagated immediately. The full
+Windows host suite passed with the cleanup change.
+
+## Checked Founder history metadata writes
+
+History metadata and summaries use the same checked buffered JSON writer
+as status. Buffer sources passed to ESP32 string concatenation have space
+for the terminating byte copied by the Arduino core. When a metadata
+write fails, the HTTP handler serves the full `HISTORY_MEMORY` body
+directly from program memory. Host injections covered an initial
+reservation failure and denied buffered writes in live and summary
+responses. Both recovered on the next request.
+
+Both host suites and route checks passed. The maximum live and monthly
+host responses remained within their existing caps. The Founder build for
+`founder-dev.20261202.101` and offline image verification passed.
+
+## Bounded Founder recorder reads
+
+All 21 recorder fixtures and 14 OTA-check fixtures passed. The recorder
+rejects status bodies over 1 MiB, a mismatch with the advertised length
+and a body that crosses the ten-second deadline checked between reads.
+It declines HTTP redirects for both status and history work. The paused
+`.92` reference completed a 5.16 s read-only run with two valid samples and
+no errors. The 1 MiB limit belongs to the host recorder.
+
+## Founder browser status timeout check
+
+In [PR run #269](https://github.com/grovahome/grova-cube-firmware/actions/runs/46863725605),
+all firmware builds and host suites passed. The browser suite found the
+status lock held at its separate assertion after a timeout. The fixture
+now pauses periodic polling for that scenario and samples the refresh
+result, connection and lock in one browser task. It verifies that
+activation remains disabled while offline and that a successful request
+reconnects before periodic polling resumes. All ten browser suites passed
+locally with Playwright Chromium.
+
+## Founder bench output identity checks
+
+The recorder and OTA status fixtures reject duplicated, absent and unknown
+auxiliary output IDs. Each of the five expected IDs must occur once, in any
+order, and both PWM fans must report numeric zero duty. All 19 recorder and
+14 OTA fixtures passed. A read-only check on the `.92` bench confirmed Pause,
+the expected ELF fingerprint, revision 16, `ota_0` in the valid/accepted
+state and all seven reported outputs off.
+
+## Streamed Founder bench reports
+
+All 19 recorder fixtures passed, including an offline report while the
+last JSON Lines record is still being written. A synthetic 30-day recording
+with 43,201 one-minute samples produced identical report values before and
+after the change. On this host, traced Python allocations peaked at
+83,281,883 bytes for the previous report and 161,263 bytes for the streamed
+report. The sample values and durations were simulated.
+
+## Founder bench memory floors
+
+All 18 recorder fixtures passed. A floor equal to the recorded minimum
+passes, while absent telemetry and values below the floor fail. A recording
+that aborted can still show the measured minima and returns a failure exit
+code when evaluated against a floor. On the `.92` reference file, 179,120 bytes
+of internal heap low-water and 2,276 bytes of loop stack low-water passed
+at those floors. An internal heap floor of 179,121 bytes failed. These
+thresholds exercised the CLI against known observations.
+
+## Founder bench status timing recording
+
+All 15 recorder fixtures passed, including missing and malformed status
+timing values, independent peaks and legacy reports. A read-only 15.09 s
+run at five-second intervals collected four healthy samples on
+`founder-dev.20261202.92` with equipment revision 16 and no uptime
+discontinuities. The status peaks observed since boot were 17,852 µs to
+build, 25,983 µs in the send call and 13,883 bytes. The minimum reported
+internal heap low-water mark was 179,120 bytes, the smallest sampled free
+block was 180,212 bytes and the loop stack low-water mark was 2,276 bytes.
+These are reference readings for the installed build and include peaks
+reached before recording began. The run used regular status polling on
+the paused bench board.
+
+## Founder status document lifetime
+
+The root status document now releases its allocations before equipment and
+event documents are populated. The response keeps the existing field order
+and bounded reservation hint. The host fixture verified byte-identical
+repeated responses, denied-reserve fallback and a valid response above the
+32 KiB reservation ceiling. The route checks, Founder build for
+`founder-dev.20261202.100` and offline image verification passed. The target
+heap low-water mark for this change remains to be measured on the board.
+
+## Founder compact signal snapshot write failures
+
+The compact telemetry fixture denies the final buffered write and verifies
+that the caller keeps its previous output. The signals route returns the
+documented 503 on a virtual snapshot write failure. Its next successful
+response contains the same compact snapshot as the MQTT builder. The
+16 KiB compact payload limit still applies.
+
+Both host suites, route checks, the `grova_founder_s3` build for
+`founder-dev.20261202.99` and offline image verification passed.
+Physical memory pressure remains open.
+
+## Founder fan status write failures
+
+The production fan writer rejects every too-short append limit with the
+default configuration for both fans, including nested rules, intervals and
+schedules. The status fixture checks rejection of the final JSON delimiter
+and confirms that both aliases return `STATUS_MEMORY` and recover after a
+fan section write failure.
+
+Both host suites, route checks, all three firmware builds and offline image
+verification for Founder `founder-dev.20261202.98` passed. The V1 firmware
+build verifies its two shared fan writer call sites. Physical memory pressure
+remains open.
+
+## Founder event log write failures
+
+The app fixture denies the final buffered write of the standalone snapshot
+and verifies that the partial snapshot is discarded. A denied event log
+write returns HTTP 503 with the documented JSON on both status aliases and
+the events route. The following request returns a complete event log.
+
+Both host suites, the HTTP route checks, the `grova_founder_s3` build for
+`founder-dev.20261202.97` and offline application verification passed.
+Physical memory pressure remains open.
+
+## Founder equipment status write failures
+
+The shared JSON writer rejects an overflowed document built with a denied
+allocator. The equipment fixture rejects the first, middle and final buffer
+writes. Incomplete equipment status returns HTTP 503 with `STATUS_MEMORY`
+on both aliases. Both recover with complete `equipment` and `fan_ports`
+arrays on the following request.
+
+Both host suites, the HTTP route checks, the `grova_founder_s3` build for
+`founder-dev.20261202.96` and offline application verification passed.
+Physical memory pressure remains open.
+
+## Founder device and signal snapshot write failures
+
+The physical device fixture exercises every byte limit below the complete
+populated `devices` section. The app fixture rejects the `devices` write
+on both status aliases and `/api/v1/signals`. Each route returns its
+documented HTTP 503 JSON and recovers on the next request. Fixed-decimal
+output and sensor fields now use stack buffers. The ESP32 formatter keeps
+the Arduino precision used before this change.
+
+Both host suites, the HTTP route checks, the `grova_founder_s3` build for
+`founder-dev.20261202.95` and offline application verification passed.
+Physical memory pressure remains open.
+
+## Founder outputs status memory failure
+
+The output writer rejects every simulated append limit below the complete
+section length. A forced write failure within `outputs` returns HTTP 503
+and the complete `STATUS_MEMORY` JSON on both Founder status aliases.
+The next request returns valid JSON with all five generic output rows
+and reports the previous error in HTTP timing.
+
+Both host suites and the route checks passed. The `grova_founder_s3` build
+for `founder-dev.20261202.94` and offline image verification passed.
+Physical memory pressure remains open.
+
+## Founder root status memory failure
+
+Both host suites and the HTTP route checks passed. The Founder HTTP
+fixture rejected the first buffered root write on `/api/v1/status` and
+a later buffered write on `/api/status`. Both returned HTTP 503 and the
+complete `STATUS_MEMORY` JSON. After each injection, the next request
+returned valid status and recorded the error response's code and body size
+in HTTP timing. The MQTT fixture skipped a failed status snapshot,
+published virtual signals independently and resumed status at the next
+interval. The status reservation fixture still verified byte-identical
+output and fallback after a denied reserve.
+
+The `grova_founder_s3` build for `founder-dev.20261202.93` and offline
+application verification passed. The tests inject application write failures
+in the host adapter. Physical heap pressure and failures in separately
+appended status sections remain open. This step used no board test or OTA.
+
+## Founder status buffer reservation
+
+Both host suites and the HTTP route checks passed. In the status fixture,
+the 8,266-byte response took nine output capacity increases on the first
+call and one on the next. The output was byte-identical. A denied initial
+reservation fell back to ordinary growth, and a synthetic 36 KiB field
+verified both the 32 KiB reservation ceiling and an intact larger response.
+The hint returned to the smaller size after the large field was removed.
+These capacity counts are from the host adapter.
+
+The `grova_founder_s3` build passed (124,800 bytes of RAM and 1,402,853
+bytes of flash), and the application image verified offline. On 2 December
+2026, application-only ArduinoOTA updated `grova-core-7C4FADB7F060` from
+`founder-dev.20261202.91` in `ota_1` to `founder-dev.20261202.92` in
+`ota_0`. The new build matched the application and reported SDK state
+`valid` and application acceptance `accepted`. The Founder profile, OTA
+readiness, Pause, seven reported zero duties, equipment revision 16 and
+the equipment payload digest were confirmed before and after the update.
+
+- Application SHA-256 `5744eb4c84af2c1ae3c1d40cd024a60a65b446c9b72c3349bef54a79e2d1b36a`
+- Matching image and running ELF SHA-256 `c9ae7701df9e30a91b698378c396d197ff9a5c02e8ea98eecea7fb068a748d26`
+
+The same LAN client made 17 status GETs at roughly half-second intervals
+on each build. All returned HTTP 200 and matching Content-Length. The
+16 previous-response records per build matched the received body sizes.
+This was a short comparison on the same paused board at different
+uptimes (258 s on .91 and 8 s on .92 at the first recorded pair).
+
+| Firmware | Median build (µs) | Maximum build (µs) | Median send call (µs) | Median body bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `.91` | 17,738.5 | 18,354 | 15,089 | 13,853 |
+| `.92` | 15,104.5 | 15,241 | 15,323.5 | 13,840 |
+
+Local evidence is `.cache/perf002-status-reservation-91.jsonl` and
+`.cache/perf002-status-reservation-92.jsonl`. Heap exhaustion during final
+assembly and electrical cutoff under load remain open.
+
+## Founder status HTTP timing
+
+Both host suites and the HTTP route checks passed. The production HTTP
+fixture exercised both status aliases across the 32-bit microsecond
+boundary. It checked that the first reply omits the counters, each
+subsequent reply describes the previous response and the three peaks are
+independent. Simulated cache-header setup was excluded. A direct status
+serialization left the HTTP counters alone. The same timing path passed
+the five history route regressions, including a 503 retaining earlier peaks.
+
+The `grova_founder_s3` build passed (124,792 bytes of RAM and 1,401,513
+bytes of flash). Offline application verification passed. On 2 December
+2026 application-only ArduinoOTA updated `grova-core-7C4FADB7F060` from
+`founder-dev.20261202.90` in `ota_0` to `founder-dev.20261202.91` in
+`ota_1`. The new build matched the image and reported SDK state `valid`
+and application acceptance `accepted`. Founder profile, OTA readiness,
+Pause, seven zero duties, revision 16 and the equipment payload digest
+were verified before and after OTA. The same post-check passed after
+the measurement.
+
+- Application SHA-256 `50db8a568edc21d67e589f6d53bfbb9dc9a5a57698e46e71148e5c25fb2bbb06`
+- Matching image and running ELF SHA-256 `421ec8c9be714aa0e187655b82e86dff362e2c6e22c5762653a7192b7d1e1616`
+
+Twelve paused GETs alternated between the two aliases at roughly
+one-second intervals. All returned HTTP 200 and matching Content-Length.
+All eleven consecutive pairs matched the previous response size, and
+the sampled status remained healthy without an uptime decrease. The
+largest observed build time was 17,871 µs, send-call time was 20,629 µs
+and body size was 13,849 bytes. The `web` stage peak since boot was
+41,710 µs. The phase peaks are independent. The run used one LAN client
+and did not measure slow clients, maximum configurations or electrical
+cutoff latency. Local recording `.cache/perf002-status-http-91.jsonl`
+has SHA-256 `45571c7c59a2c110201f9b2fbe56ddc1fe9ae17c72ccc2469a2d2e0add90bd64`.
+
+## Founder OLED page budget
+
+The production driver and display fixtures passed for 16 × 64-byte and
+8 × 128-byte page layouts. The tests checked the two-page limit, continuation
+without rendering again, zero writes for an unchanged canvas and a complete
+refresh after an injected write failure. They also checked that runtime
+initialization clears the display in bounded passes before powering it on,
+and exercised hot-plug, wake and the local menus. Both host suites and the
+HTTP route checks passed. The Founder application build passed (124,768
+bytes RAM and 1,401,245 bytes flash), the standalone image verified offline
+and the separate Founder bring-up build passed.
+
+On 2 December 2026, application-only ArduinoOTA updated
+`grova-core-7C4FADB7F060` from `founder-dev.20261202.89` in `ota_1` to
+`founder-dev.20261202.90` in `ota_0`. The board reported SDK state `valid`
+and application status `accepted`. Before and after the update it reported
+the Founder profile, OTA readiness, Pause, seven zero duties and revision 16.
+The equipment payload digest matched, including after the recording.
+
+- Application SHA-256 `207ab5d72a715084fed0d41ad686b7c43eb6488ac44e78c3a41488d48cc81e92`
+- Matching image and running ELF SHA-256 `aed45b7b7c08e904bd1a0562cde060b8cfcc170a0a58e45d3733076430cb5190`
+
+The detected SH1107 produced 11 healthy samples in a 10.08 s paused
+status recording with successful flush results, no errors and no uptime
+discontinuities. Observed since-boot peaks on the same board were:
+
+| Firmware | OLED flush (µs) | Regular `display_input` stage (µs) | `web` stage (µs) |
+| --- | ---: | ---: | ---: |
+| `.89` | 87,482 | 89,422 | 40,632 |
+| `.90` | 16,254 | 13,252 | 38,831 |
+
+The OLED flush counter includes the initial synchronous welcome frame.
+The stage peaks cover regular loop passes. The local `.90` recording is
+`.cache/perf002-oled-budget-90.jsonl` (SHA-256
+`cdb461845cbef3f641d0f56b90e6628651b514ef65999bed8fb832191e506fe8`).
+Visual checks of partially updated frames and electrical cutoff under load
+remain open. The page cap bounds the transfer work per pass. Bus fault timing
+still depends on controller timeouts and needs bench validation.
+
+## Founder OLED frame timing
+
+Both host suites passed. The production display fixture injected separate
+canvas and Wire delays across the 32-bit microsecond boundary. It checked
+both measured phases and verified that a throttled redraw and a missing
+OLED leave the recorded frame alone. The status fixture checked omission
+before the first attempt, independent peaks and a failed flush result.
+The HTTP route check and embedded JavaScript syntax check passed.
+
+The `grova_founder_s3` build passed (124,768 bytes of RAM and 1,401,005
+bytes of flash), and the standalone image passed offline verification.
+On 2 December 2026 ArduinoOTA updated `grova-core-7C4FADB7F060` from
+`founder-dev.20261201.88` in `ota_0` to `founder-dev.20261202.89` in
+`ota_1`. The read-only checks confirmed the Founder profile, OTA readiness,
+Pause, seven reported zero duties, equipment revision 16 and the same
+equipment payload digest. The new build matched the image and reported
+SDK state `valid` and application acceptance `accepted`.
+
+- Application SHA-256 `f5c1087dc8508576d61834133fe7ae780f7c8e0310fcce71835e5c427723d353`
+- Matching image and running ELF SHA-256 `d791ef06c38399056f1aeb82112ab029f55c8ed6d48034a1061bb46a867b8306`
+
+The board detected its SH1107. A paused recording ran for 10.14 s and
+returned 11 healthy samples with no errors or uptime discontinuities.
+All samples reported successful flushes, distinct latest timing pairs and
+nondecreasing peaks. The since-boot peaks were 1,899 µs for rendering,
+87,482 µs for the flush and 89,422 µs for the full `display_input` stage.
+The phase peaks are independent and may come from different loops. The
+flush includes page processing and I²C writes. No external cutoff or
+electrical timing was measured. The local recording is
+`.cache/perf002-oled-89.jsonl` (SHA-256
+`54f5ea79a53d8f01a13147adbff82e434adb61136743c93fd3063a711575c8b7`).
+
+## Founder bench history workload
+
+On 2 December 2026, the `grova_founder_s3` build at `9737763` passed
+(124,744 bytes of RAM and 1,400,453 bytes of flash). Offline application
+verification, 14 recorder tests, 14 OTA checker tests and four HTTP route
+checks passed.
+
+Application-only ArduinoOTA updated `grova-core-7C4FADB7F060` from
+`founder-dev.20261201.87` in `ota_1` to `founder-dev.20261201.88` in
+`ota_0`. After restart the expected Founder profile and ELF fingerprint
+matched. The SDK state was `valid` and application acceptance was
+`accepted`. OTA readiness, Pause, seven reported zero duties, revision 16
+and the equipment payload digest were confirmed before and after the update.
+The same post-check passed after the workload.
+
+- Application SHA-256 `5020043d893154d9bfb5f03693617e31bc3227fdf0c84e08c32352b8c4e48271`
+- Matching image and running ELF SHA-256 `a74f08fd73e96a95e416f56a0c363d860aed865f9f27e19d2854968b44da011b`
+
+The paused recording ran for 60.14 s with a five-second interval. It
+completed with 13 healthy status samples, five live GETs and four monthly
+GETs of one SCD41 temperature series. There were no errors or uptime
+discontinuities. The shortest interval between history requests was 5.01 s.
+For every request the next status row reported HTTP 200, the same response
+size as the client counted and nonzero timings for both server phases.
+
+| Route | JSON build peak (µs) | HTTP send-call peak (µs) | Response peak (bytes) |
+| --- | ---: | ---: | ---: |
+| Live | 5,414 | 2,999 | 1,889 |
+| Monthly | 3,388 | 2,777 | 1,344 |
+
+These counters are since boot and can include catalog reads before the
+recording. The sampled main-loop peak since boot was 92,300 µs, with its
+largest stage `display_input` at 89,323 µs. The sampled `web` stage peak
+was 45,157 µs. The local recording is
+`.cache/perf002-history-88-9737763.jsonl` (SHA-256
+`a74f109d6081e1ab22c7ceab5b0b976970b4a3fc5814bb2dd50b484fada09386`).
+
+This checkpoint verifies both routes and recorder telemetry on the S3
+with a freshly populated history and a single client. Full buffers, slow
+or concurrent clients and external cutoff timing remain open. The electrical
+cutoff check requires a logic analyzer and a supervised representative load.
+
+## Read-only history workload
+
+All 14 recorder tests passed. Mocked status and history responses verified
+route rotation, encoded series selection, the five-second cadence, the
+final status sample, HTTP 503 recording, aborts on changed Pause or
+equipment revision, bounded response size and detection of a short body.
+A loopback HTTP server confirmed GET, complete body reads and rejection
+of a redirect without contacting its destination. See the later
+[Founder bench run](#founder-bench-history-workload) for board measurements.
+
+## History HTTP timing in bench recordings
+
+All ten recorder tests passed with mocked status responses. The history
+test checked a 503 after a successful live response, independent maxima
+for build time, send time and body size, zero timings in the monthly route,
+and omission of unrecognized or malformed rows. The legacy JSON Lines
+fixture still reports status and memory with an empty history peak object.
+This change affected the host recorder and report. Real board timings and
+cutoff latency remain open.
+
+## History HTTP timing
+
+The Founder host fixture exercised the five production history HTTP
+handlers and read their counters through the production status handler.
+The simulated clock crossed the 32-bit microsecond boundary. JSON
+construction and simulated send delays were recorded independently.
+A separate delay when queueing the cache header was excluded. The body
+length and status matched each response. A later 503 replaced the latest
+live sample while preserving the earlier peaks. Unrequested routes were
+omitted.
+
+Both host suites, the mocked history browser suite, the HTTP route check
+and the `grova_founder_s3` build passed. Offline image verification passed.
+This instrumentation change had no OTA or board test. See the later
+[Founder bench run](#founder-bench-history-workload) for board measurements.
+
+## Bounded history response construction
+
+The Founder app host fixture filled the live ring with 120 captures and
+64 series and the hourly ring with 720 buckets. With wide finite float
+values it parsed a 326,030-byte live response and a 183,445-byte monthly
+response. The largest requested String reservations were 336,327 and
+196,608 bytes respectively. Injected initial reserve and late append
+failures returned HTTP status 503 and the complete HISTORY_MEMORY body
+from both serializers. Requested reservation sizes are host evidence.
+Runtime heap and control loop timing on the actual board remain open.
+
+Both host suites, the mocked history browser suite, the HTTP route check
+and the `grova_founder_s3` build passed. The standalone application passed
+offline image verification. No board test or OTA was performed.
+
+## Completed calendar-month report
+
+The production history response was tested for a 28-day February, a
+29-day leap February, and a 31-day December ending at the new year. The
+last case retained 719 completed hours out of 744 at the month boundary.
+The full-month sample denominator stayed at 89,280. Sparse sample data
+withheld the statistics, and an unavailable controller clock returned null.
+The host bucket fixture verified that a retained interval with uncorroborated
+time is excluded from the statistics.
+
+All ten mocked browser suites passed. The history suite checked retained
+and usable hours, partial sample coverage, available metrics, and missing
+clock or insufficient samples. JavaScript syntax and HTTP route checks
+passed. The `grova_founder_s3` build and offline image verification passed.
+No OTA or board test was performed.
+
+## Completed calendar-week report
+
+The Founder host suite checked the production month-tier response for a
+completed Monday-to-Monday week crossing New Year. At the next Monday's
+midnight and a day later, the reported week remained the same and excluded
+samples from the new week. A missing controller clock produced a null
+report. Hourly bucket fixtures covered 167-, 168- and 169-hour weeks,
+including excluded boundary buckets and inconsistent timestamps.
+
+The mocked history browser suite checked the period label and valid coverage,
+available statistics, insufficient coverage and missing clock states. All ten
+mocked browser suites, embedded JavaScript syntax and the HTTP route check
+passed. The `grova_founder_s3` build and offline image verification passed.
+No board test or OTA was performed.
+
+## Completed calendar-day comparison
+
+The Founder host suite verified the consecutive local midnight boundaries,
+zero prior-day coverage when only yesterday was retained, and a +2 °C difference
+between measured daily means of 21 °C and 23 °C. The browser history suite
+checked separate coverage for a 24-hour and a 25-hour day and withheld the
+difference when either day lacked sufficient data. All ten mocked browser
+suites passed, as did embedded JavaScript syntax and the HTTP route check.
+
+The `grova_founder_s3` build passed with 124,608 bytes of RAM and 1,396,849
+bytes of flash. The application image passed offline verification. No board
+test or OTA was performed.
+
+## Previous local calendar-day report
+
+Host fixtures exercised actual 23-, 24- and 25-hour UTC spans for a civil
+day, bucket boundaries crossing midnight, inconsistent or displaced UTC
+timestamps and uptime wrap. The production weekly response used local
+midnight boundaries, reported the expected sample count and returned null
+when the controller clock became unavailable.
+
+All ten mocked browser suites passed. The history suite also verified
+coverage, available statistics, withheld statistics at low coverage and
+missing controller time. Embedded JavaScript syntax and the Founder route
+check passed. The `grova_founder_s3` build and offline application
+verification passed. No OTA or board test was performed.
+
+## Aggregate history clock consistency
+
+The Founder host suite checked initially unknown time, missing time during a
+bucket, one-second rounding tolerance, a clock step, empty buckets, recovery
+in the following bucket and uptime wrap. The production history response
+retained the original epoch and distinguished a consistent bucket, a
+corrected bucket and an empty bucket.
+
+The mocked history browser suite passed with the additive API field. The
+`grova_founder_s3` build passed with 124,608 bytes of RAM and 1,392,493 bytes
+of flash. No OTA or board test was performed.
+
+## Short-horizon air temperature estimate
+
+The Founder host suite checked a steady series, a gradual rise, a fast
+trend, a step, a spike and missing or delayed captures. The production
+summary API returned the expected 21.9 °C estimate for a synthetic rise,
+omitted the estimate on unsupported windows, and returned null for stale
+history. All ten mocked browser suites passed, including the estimate label
+and unavailable state. JavaScript syntax and the Founder route check passed.
+
+The `grova_founder_s3` build passed with 124,608 bytes of RAM and 1,392,157
+bytes of flash. The standalone image passed offline verification. Accuracy
+against later real measurements remains open. No board test or OTA was
+performed.
+
+## Isolated history spike check
+
+The Founder host suite checked positive and negative spikes, the minimum
+deviation boundary, steady drift, steps, missing samples, long capture gaps
+and uptime wrap. The production summary API returned the suspect value and
+baseline, rejected invalid thresholds and output series, and returned zero
+checked points for a stale recorder.
+
+All ten mocked browser suites, JavaScript syntax and HTTP route checks
+passed. The history suite exercised threshold input, the suspect result,
+stale data and selection changes. The `grova_founder_s3` build passed with
+124,608 bytes of RAM and 1,390,973 bytes of flash. The standalone image
+passed offline verification. No OTA or board test was performed.
+
+## Configured history warning range
+
+The mocked history browser suite checked stored automatic rules from a PWM
+fan and an equipment device, exact source and measurement matching, disabled
+and manual-mode devices, one-sided limits, identical pairs and conflicting
+pairs. With a conflict the summary request omitted both bounds. An explicit
+browser range took precedence and clearing it restored the agreed pair.
+The suite also checked configuration revision changes, unavailable equipment
+settings and reconnect. The workflow sent zero control requests.
+
+Embedded JavaScript syntax, the Founder HTTP route check and all ten mocked
+browser suites passed. The `grova_founder_s3` build passed with 124,608 bytes
+of RAM and 1,387,885 bytes of flash. Offline verification passed for the
+standalone application. No board test or OTA was performed.
+
+## Linear history trend
+
+The Founder host suite checked a rising series with gaps and uptime wrap, a
+falling series with 31-second capture spacing, and a series with a single
+interior spike. It checked unavailable results for incomplete windows and
+invalid endpoints. The production summary API returned the expected slope
+for a five-minute series and null for a two-point window or stale recorder.
+
+The embedded JavaScript syntax and all ten mocked browser suites passed.
+The history suite checked a signed rate with coverage, the sparse and
+stale messages, and continued display of the endpoint rate. The Founder
+HTTP route check passed.
+
+The `grova_founder_s3` build passed (124,608 bytes of RAM and 1,386,221 bytes
+of flash). The standalone application passed offline image verification.
+No board test or OTA was performed.
+
+## History aggregate and target range acceptance
+
+The Founder host suite checked daily, weekly and monthly aggregates with
+missing values, and short-window dwell with clipped boundaries, irregular
+intervals, missing readings and uptime wrap. Captures more than 45 seconds
+apart contributed no dwell. The production summary tests verified unknown
+time and rejected invalid target bounds. The mocked history browser suite
+verified separate inside, outside and unknown durations and the chart gap.
+Both suites passed. This acceptance of existing behavior used no firmware
+build, board test or OTA.
+
+## Founder PWM port test stall regression
+
+The Founder controller host regression withheld tachometer pulses during a
+paused port test on each PWM channel. PWM stayed active one millisecond
+before the 8,000 ms stall delay elapsed. On the next simulated update, the
+production fan device latched the fault and wrote zero while time remained
+on the ten-second test. The test service then cleared the active port and
+rejected a new test on the faulted channel. The second channel could still
+start its own test after the first channel had latched its fault.
+
+Both host runners passed with Zig 0.13.0. Two temporary builds failed the
+expected assertions when the stall PWM write was removed or a start was
+allowed with a latched fault. No firmware build, board test or OTA was
+performed. Physical tachometer behavior and stop latency remain open.
+
+## Founder PWM port test regression
+
+The Founder controller host suite ran the production output-test service, fan
+arbiter, fan device and hardware driver against a simulated clock, LEDC calls
+and healthy tachometer pulses. It exercised FAN1 and FAN2 separately. Each
+test rejected a second start and kept its own demand despite nonzero normal
+requests for both fans. Only the selected channel wrote nonzero duty. The
+channel was active at 9,999 ms and received zero from the test service at
+10,000 ms. Later fan-loop updates in Pause kept all channels at zero.
+
+Both host runners passed with Zig 0.13.0. Temporary builds with the test routed
+always to FAN1 or with the deadline stop bypassed failed the expected
+assertions. The controller runner also executes the regression in CI.
+The [stall regression](#founder-pwm-port-test-stall-regression) adds simulated
+tachometer fault coverage. Measurements of physical PWM, tachometer feedback
+and stop latency remain open. No firmware build, OTA or board test was performed.
+
+## Founder PWM output authority review
+
+Reviewed production call paths from the application and OLED through equipment,
+the port-test service, the shared fan stack and the LEDC driver. The
+[architecture record](architecture.md#founder-pwm-fan-output-authority)
+describes ownership of FAN1/FAN2, test precedence, cancellation and the
+cooperative ten-second PWM test deadline.
+
+Both host runners passed with Zig 0.13.0. The Founder application fixture
+checked setpoint requests for daily plans, local override and cancellation,
+clock loss, sensor fallback and Pause using a fan adapter. The OLED fixture
+ran the production port-test service against a simulated driver and checked
+Fan 2 selection, level changes, timeout and cancellation on a WLAN trial.
+The WLAN fixture checked that the registered OTA start callback invokes fan
+force-off and holds Pause and output inhibition after a transfer error.
+
+The review traced shared fan arbitration and LEDC writes in source. The
+[subsequent host regression](#founder-pwm-port-test-regression)
+exercises that path through the LEDC call. Physical PWM/tachometer behavior
+and measured stop latency remain open. No firmware build, OTA or board test
+was performed for the review.
+
+## Founder HTTP route CI check
+
+`python tests/controller/http_routes_test.py` passed four tests locally.
+The Founder API table matched all 22 explicit method/path registrations,
+including the status alias, both HTML pages and the shared Wi-Fi API. The
+fixtures detected undocumented and stale pairs, duplicate entries and
+unsupported registration forms. The extractor ignored comments and embedded
+page text. In temporary copies, removing the documented status alias, changing
+the registered Wi-Fi scan method and duplicating a documented route each made
+the command exit with code 1 and identify the affected pairs. The PlatformIO
+workflow runs the same command before the builds.
+
+`python tests/controller/check_web.py` passed the embedded JavaScript syntax
+check. The change concerns CI and documentation. No firmware build, OTA or
+board test was performed for this check.
+
+## Interrupted OTA bench preparation
+
+Read-only checks confirmed both Founder boards on .87 in `ota_1`, in
+Pause with seven zero reported outputs. Their ELF fingerprints and
+equipment digests matched the .87 checkpoint at revisions 16 and 0.
+COM7 enumerated with hardware serial `7C:4F:AD:B7:F0:60`, matching the
+.115 board. The .118 board stayed reserved for later soak work.
+
+The existing .88 application passed the standalone image verifier.
+A separate Founder S3 recovery build from commit `266eae0` (.87)
+compiled and passed the verifier. The local Git-ignored copy was
+rechecked after copying.
+
+- .88 application SHA-256 `0a12fb37e24e314e1f1a63dfd0c6bcd4a13b4096512f7782edf654ac473bea60`
+- Rebuilt .87 application SHA-256 `68a321dcfaacb3145b375aa2870f107a348d4a44e79b53285b63072c302187d8`
+- Rebuilt .87 ELF SHA-256 `3b20a732779655e3e88def564c8bb1a3f7e50b6818eb4e87f681f45fa4ab9e4d`
+
+The .87 rebuild has a different ELF fingerprint from the installed .87
+image. USB recovery entry and physical load disconnection were not
+verified. No board reset, flash or transfer interruption was performed.
+The [bench procedure](board-bringup.md#interrupted-ota-bench-check) is
+ready for later hardware qualification.
+
+## Founder OTA transfer error status
+
+The Founder Wi-Fi host fixture invoked all five ArduinoOTA error callbacks.
+Authentication and begin errors before start reported their codes without
+changing operation. Connection, receive and end errors after start left
+Pause, output inhibition, forced fan stop and saved settings intact. The
+last error was replaced by the next error and cleared at initialization.
+The status host fixture verified field omission before a failure and the
+reported code after a failure.
+
+The Founder and shared host suites and the `grova_founder_s3` build
+passed (124,608 bytes of RAM and 1,385,661 bytes of flash). No OTA was
+performed. Both boards remain on .87. Deliberate
+transfer interruption and rollback still need physical acceptance.
+
+## Founder OTA slot and acceptance check
+
+Fourteen OTA checker tests passed on Python 3.11 and 3.14. They verify
+matching slot and acceptance, a routine boot with slot metadata only,
+and rejection of missing metadata, wrong slot, pending or failed
+application acceptance and an inconsistent SDK state. The existing
+preflight remains usable with older firmware. All nine recorder
+regressions passed.
+
+The read-only checker confirmed `ota_1`, SDK state `valid` and
+application status `accepted` on both paused Founder boards running
+`founder-dev.20261201.87`. The ELF fingerprint and the two saved equipment
+digests matched at revisions 16 and 0. Both reported zero duty on all
+seven outputs. No new firmware build, OTA or soak run was performed.
+
+## Founder navigation and shared banners
+
+The mocked Founder UI suite used Tab, Enter and Space to move through
+Overview, Devices, Sensors and System at 320, 390 and 1180 pixels. It
+verified one current navigation item, one visible view, retained
+keyboard focus and visible Pause and settings-warning banners without
+horizontal overflow.
+
+The warning action opened System diagnostics and focused its content.
+The next status refresh retained focus. An offline view switch retained
+the unknown output and warning states and disabled release. Reconnect
+restored the current Pause state and cleared the resolved warning.
+This sequence sent no control requests.
+
+The UI and diagnostics browser suites passed. This test and
+documentation change used no new firmware build, OTA or board test.
+
+## Automation preview isolation acceptance
+
+The Founder host suite instrumented digital, PWM and fan driver writes
+and NVS writes around each production preview call. It compared the
+complete status before and after, including outputs, timed-run state,
+equipment revision and the event ring. Saved automatic fan and timed
+pump previews, live-input drafts, synthetic readings, missing input,
+historical replay and rejected requests left both status and storage
+unchanged and made no driver or storage writes.
+
+The mocked automation and diagnostics browser suites passed. On the paused
+`founder-dev.20261201.87` board, test readings of 35 and 20 °C produced
+100% and 0% simulated demand. A five-minute replay returned ten captures.
+The read-only checks matched equipment revision 16, the equipment payload,
+the event log, Pause and all seven reported zero duties before and after.
+Earlier live wizard checks cover [draft preview](#automation-draft-preview-checkpoint)
+and [historical replay](#historical-automation-preview-checkpoint).
+
+This test and documentation change used no new firmware build or OTA.
+The 24-hour soak remains deferred.
+
+## Founder diagnostics export acceptance
+
+A mocked malformed status reproduced a download error. The corrected
+download omits malformed fields, rejects arbitrary text in metadata
+fields and exports only aggregate sensor and rule counts. The golden
+file excludes private values even when injected into normally known
+fields. The size guard uses UTF-8 bytes, including multibyte text.
+Embedded JavaScript syntax and all ten mocked browser suites passed.
+
+The `grova_founder_s3` build passed (124,600 bytes of RAM and 1,385,165
+bytes of flash). Offline application verification passed.
+
+Both paused Founder boards accepted `founder-dev.20261201.87` via
+application-only ArduinoOTA. After reboot both reported `ota_1`,
+`valid`, `accepted`, OTA readiness and seven zero output setpoints.
+The board at .115 (`grova-core-7C4FADB7F060`) retained revision 16
+and the same equipment payload. The board at .118
+(`grova-core-7C4FADB7F400`) updated from `founder-dev.20261125.1`,
+retained revision 0 and the same equipment payload, and detected no sensors.
+
+A read-only live browser check downloaded valid v1 diagnostics files
+of 1,719 bytes on .115 and 1,741 bytes on .118. The latter reported
+zero detected or ready physical sensors and zero configured virtual
+sensors. Both downloads
+included the matching ELF fingerprint and excluded board identity,
+network addresses, raw configuration and events.
+
+- Application SHA-256 `0880a996e4525e47a7dc807b306610236d64e48cddc862206a6a69d9ef45a056`
+- Matching image and running ELF SHA-256 `666b85a577f31a7324844585038364b6f077c6045b42c04c497ef3a3a3585e52`
+
+No load measurements or long-duration recording were performed.
+
+## Founder API documentation acceptance
+
+Compared the Founder HTTP method and route inventory with `web.cpp` and
+the shared Wi-Fi handlers. Grouped the Founder diagnostics with the Founder
+reference. The setup-only and write contracts were checked against the code.
+
+On paused `founder-dev.20261201.86`, checked both status routes, signals,
+events, both backups, raw history, all three aggregate catalogs and a
+per-series response from each tier, a 15-minute summary, an invalid preview
+slot, profile binding candidates from the checked-in example and a stale
+profile import revision. The read-only requests and preview calls returned
+the documented status codes and JSON headers. Equipment revision 16, the
+configuration payload, Pause and seven reported zero duties were unchanged.
+No new build or OTA.
+
+## Acceptance of bounded automation conditions
+
+The Founder host suite passed every AND/OR operand combination with
+true, false and unknown inputs, and all three NOT cases. Traced and
+untraced AND/OR evaluation returned the same results. A four-level
+tree and a 15-node tree were accepted. A fifth level, a sixteenth node,
+invalid operand counts and malformed children were rejected.
+
+A nested AND/NOT expression survived serialization into equipment
+storage and the backup export. A malformed replacement left the
+equipment revision and NVS unchanged. The saved condition blocked
+normal demand while the existing limit action and missing-input
+fallback retained precedence. The mocked automation browser suite
+passed its preview, paused save, reopen and removal checks.
+
+The existing [paused board checkpoint](#saved-automation-conditions-checkpoint)
+covers a nested save, a live-sensor preview and reopening the editor.
+No actuator behavior was measured. This test and documentation change
+used no new firmware build or OTA.
+
+## Founder OTA equipment payload comparison
+
+Ten OTA tests passed on Python 3.11 and 3.14. The equipment digest stayed
+stable when JSON key order, export time and firmware label changed. A
+payload change at the same revision was detected. Stale revisions, an
+incompatible export envelope, missing payload and oversized response
+were rejected, and the receipt contained no equipment details.
+
+On the paused `founder-dev.20261201.86` board, the checker read the
+status and equipment export at revision 16. A second run matched both
+the equipment digest and the verified application image. No new build
+or OTA was needed.
+
+## Founder application OTA boot acceptance
+
+The Founder host suite confirmed a pending image after local startup
+without a valid time source. It refused on equipment storage failure,
+output driver failure, a failed durable Pause write, an SDK confirmation
+error and an unreadable SDK state. The prior release did not resume.
+Failure kept outputs inhibited. Repeated finish calls did not repeat
+SDK confirmation. The mocked browser displayed the OTA boot warning.
+
+The `grova_founder_s3` build passed (124,600 bytes of RAM and 1,383,965
+bytes of flash). Embedded JavaScript syntax, the standalone application
+check and the linked Founder rollback hook were verified.
+
+The paused `grova-core-7C4FADB7F060` moved from
+`founder-dev.20261201.85` in `ota_1` to
+`founder-dev.20261201.86` in `ota_0` via application-only ArduinoOTA.
+A status GET at six seconds uptime returned `valid` and `accepted`.
+Board identity, profile, OTA readiness, health, Pause, revision 16,
+the equipment configuration payload and seven reported zero duties
+matched the expected state.
+
+- Application SHA-256 `d041a2162cc47b506ed2acd1071ee2ecfe97956a0ad06bfd29c38380018aa947`
+- Matching image and running ELF SHA-256 `a91495d7a756f8f75ab0571a2a63ecd106dbed6a8db83a3af40f0aa77e67a113`
+
+Failure-triggered rollback and electrical output behavior still require
+physical qualification. See [boot acceptance](architecture.md#founder-ota-boot-acceptance).
+
+## Founder OTA acceptance design review
+
+Reviewed the pinned Arduino `initArduino()` implementation and the Founder
+startup order. Arduino can mark a pending image valid before GROVA setup.
+The documented gate waits for critical local initialization and a safe
+Pause before the first operator-input or control loop. The review also
+identified that the OLED output-test path is available while normally
+paused, so refusal must retain the separate driver inhibit.
+
+Documentation only. No new build, OTA or recovery test.
+
+## Founder OTA slot and boot state
+
+The Founder host suite checked both slot names, all SDK states, missing
+boot metadata, SDK failure and omission for a factory or unknown slot.
+The `grova_founder_s3` build passed (124,592 bytes of RAM and 1,383,561
+bytes of flash). The standalone application passed offline verification.
+
+The preflight confirmed `grova-core-7C4FADB7F060`, Founder S3,
+`founder-dev.20261201.84`, OTA ready, Pause, revision 16 and all seven
+reported duties at zero. ArduinoOTA installed `founder-dev.20261201.85`.
+After six seconds uptime, the healthy board reported `ota_1` and
+`valid`. The ELF fingerprint, Pause, equipment revision 16, equipment
+configuration export and zero reported duties all matched expectations.
+
+- Application SHA-256 `ecf3ea6cc67e521169bb0cf0aeaf4bbc795c53f9a2a0dda70f9b40da2f5a4f0c`
+- Matching image and running ELF SHA-256 `21e325d95864bb0066005b3335f998b5f55dee635442043838d17b5f95728afa`
+
+This was a normal OTA boot. The pinned Arduino core can mark the
+image valid before application initialization. Failure-triggered
+rollback remains a separate validation.
+
+## Founder OTA application verification
+
+Eight OTA checks passed on Python 3.11 and 3.14. A multi-segment fixture
+was accepted. Wrong chip, malformed segment lengths, missing descriptor
+or ELF digest, invalid checksum, altered image hash, trailing data and
+oversize were rejected. The status command did not contact the mocked
+controller when the application file was invalid.
+
+All 23 first-flash package tests passed on Python 3.11. A first-flash
+package from the existing .84 build passed. The standalone .84 image
+passed verification and its ELF fingerprint matched a live read-only
+status response from the paused Founder board at revision 16.
+CI now checks the standalone application after the Founder build.
+No new firmware build or OTA was needed for this host-tool change.
+
+## Founder OTA fingerprint checkpoint
+
+The first application-only OTA from `founder-dev.20261201.82` to
+`founder-dev.20261201.83` succeeded. Status confirmed .83, Pause and
+equipment revision 16, but the fingerprint check failed. The linked
+ESP32 SDK formatted only 16 hexadecimal digits, so the status code
+omitted the field. The controller now encodes all 32 bytes in its
+running application's descriptor.
+
+The corrected `grova_founder_s3` build used 124,592 bytes of RAM and
+1,383,073 bytes of flash. The Founder host and OTA status suites,
+mocked diagnostics browser check and package verification passed.
+Embedded JavaScript syntax and all ten mocked browser suites passed
+on .83 before the status-only correction.
+
+Before the second OTA, `grova-core-7C4FADB7F060` reported .83,
+Founder S3, OTA readiness, Pause, revision 16 and zero duty on all
+seven outputs. After a successful ArduinoOTA transfer, a status GET
+at six seconds uptime confirmed `founder-dev.20261201.84`, health,
+OTA readiness, Pause, revision 16 and seven zero duties. The equipment
+configuration export's payload matched before and after.
+
+- Application SHA-256 `e83b4903781c903789d0a9b45a3170014d02fcddec5b62d4588d37f6d8ac5885`
+- Matching image and running ELF SHA-256 `b1d9fd840577c7c8bd08b5fd8ea4ff06fa26689807cbd7084d6c461cd51e5cfe`
+
+The test covered a successful paused update and reboot. Electrical
+output measurements, interrupted updates and rollback remain open.
+
+## Founder OTA status check
+
+Five mocked tests passed. They cover a ready paused board, a specific ELF
+fingerprint despite an unchanged version label, an older status with no
+fingerprint, unsafe or mismatched status, and a redirect. Nine existing
+bench recorder tests also passed.
+
+A live status GET found `grova-core-7C4FADB7F060` on
+`founder-dev.20261201.82` with the Founder S3 hardware and firmware profiles.
+The board reported OTA readiness, Pause, zero duty for all seven outputs
+and equipment revision 16. The installed image did not report an ELF
+fingerprint. Esptool reported the ELF digest of the existing local
+application image. No new build or OTA occurred in this step.
+
+## Firmware release trust review
+
+Compared the documented first-flash and OTA guarantees with the package
+verifier, Founder Wi-Fi coordinator and locally installed ArduinoOTA and
+Update sources. The package manifest is unsigned. The coordinator sets
+no OTA password and the framework applies the sender's transfer MD5.
+The board record distinguishes automatic USB entry from unqualified manual
+BOOT/RESET recovery. The architecture now records the production release
+decisions and hardware acceptance still needed.
+
+Documentation only. No new build, OTA or board test.
+
+## First-flash bootloader consistency
+
+The previous verifier accepted a changed bootloader payload, flash
+header or embedded SHA-256 when the manifest hash matched. The verifier
+now rejects those changes and checks a declared digest on the standalone
+image. It accepts `esptool merge_bin`'s DIO, 16 MiB and 80 MHz flash
+parameter update and the corresponding digest refresh.
+
+All 23 package tests passed under Python 3.11 and 3.14. A temporary
+package assembled from the existing Founder S3 build also passed.
+This host-tool change used no new firmware build, OTA or board test.
+
+## First-flash boot_app0 consistency
+
+The previous verifier accepted a changed byte at `0xe000` when the
+merged image matched its manifest hash. The verifier now compares the
+merged bytes at that offset with the standalone `boot_app0.bin`.
+
+All 20 package tests passed under Python 3.11 and 3.14. A temporary
+package assembled from the existing Founder S3 build also passed.
+This host-tool change used no new firmware build, OTA or board test.
+
+## First-flash partition overlaps
+
+The verifier previously accepted non-ota_0 ranges with a common start,
+with one range contained in another, or with a one-byte overlap. It
+now rejects all three. Adjacent ranges still pass when the table lists
+them in reverse order.
+
+All 19 package tests passed under Python 3.11 and 3.14. A temporary
+package assembled from the existing Founder S3 build also passed.
+This host-tool change used no new firmware build, OTA or board test.
+
+## First-flash partition ranges
+
+The previous verifier accepted a partition ending one byte beyond the
+16 MiB flash, one starting at the flash limit, and one with zero size.
+The test packages had matching hashes and identical standalone and merged
+partition tables. The verifier now rejects all three cases and accepts a
+partition ending exactly at the flash limit. The existing out-of-flash
+`ota_0` test also checks the new range error.
+
+All 17 package tests passed on Python 3.11 and 3.14. A temporary package
+assembled from the existing `grova_founder_s3` build with `--skip-build`
+also passed verification. This host-tool change used no new firmware build,
+OTA or board test.
+
+## First-flash ota_0 overlap
+
+The previous verifier accepted a one-byte overlap at either end of
+`ota_0` and a data partition contained within the unused part of the
+app slot. The new check rejects all three cases. Partitions touching
+the slot boundaries still pass.
+
+All 15 package tests passed on Python 3.11 and 3.14. A package assembled
+from the existing Founder S3 build also passed. No firmware changes,
+OTA or board tests.
+
+## First-flash application partition fit
+
+The verifier compares the merged partition table with `partitions.bin`
+and checks the `ota_0` entry at the application offset. The package
+tests accept an exact fit and reject a partition one byte too small,
+an entry outside flash, a wrong offset or subtype, a bad table
+checksum and a different table in the merged image.
+
+All 13 offline package tests passed on Python 3.11 and 3.14. A package
+assembled from the existing Founder S3 build also passed. No firmware
+changes, OTA or board tests.
+
+## First-flash package read bounds
+
+The offline fixture matched the manifest hashes of a standalone binary
+and a merged image that were each one byte beyond the 16 MiB capacity.
+The verifier previously accepted both. It now reads at most the capacity
+plus one byte per binary and rejects both oversized cases. The exact
+capacity remains valid.
+
+All ten package tests passed on Python 3.11 and 3.14. The verifier also
+accepted a temporary package from the current Founder build. No firmware
+changes, OTA or board tests.
+
+## Real first-flash package in CI
+
+The CI workflow now assembles a temporary first-flash package after
+the Founder S3 build and runs the offline verifier. The same commands
+passed locally against the latest compiled S3 binaries, and the eight
+synthetic package tests passed on Python 3.14.
+
+This change updates CI and documentation. No OTA or physical tests.
+
+## MQTT connect timing in System diagnostics
+
+The mocked System view displayed 0 ms for the latest MQTT connection
+attempt and 125 ms for the maximum. The diagnostics download preserved
+both numbers and omitted the MQTT configuration object. Missing timings
+omitted the row and export fields.
+
+The `grova_founder_s3` build passed (124,592 bytes of RAM and 1,382,897
+bytes of flash). Embedded JavaScript syntax and all ten mocked browser
+suites passed. No OTA or broker timing measurements.
+
+## Application consistency in the first-flash package
+
+The offline verifier now compares the standalone application with the
+bytes at its offset in the merged image. The previous verifier accepted
+shortened, changed and shifted applications when the merged file's
+separate hash matched. The new cases reject all three.
+
+All eight package tests passed on Python 3.11 and 3.14. A temporary package
+from the real Founder build also passed. No firmware changes, OTA or
+physical tests.
+
+## Founder application image chip ID
+
+The offline package fixture supplied a matching manifest hash for three
+incompatible binaries: an ESP32 chip ID, a truncated header and invalid
+image magic. The previous verifier accepted all three. It now rejects
+them using the same application bytes that it hashes.
+
+All seven package tests passed on Python 3.11 and 3.14. The verifier also
+accepted a temporary package assembled from the real Founder S3 build.
+No firmware changes, OTA or hardware tests.
+
+## Offline Founder package verification
+
+Six offline tests accepted a complete package and rejected incorrect
+target metadata or offsets, missing and duplicate components, altered
+standalone or merged binaries, and an absent file. They passed on
+Python 3.11 and 3.14. The packager also assembled a real first-flash image
+from the previously compiled Founder S3 files in a temporary directory.
+The new verification command accepted that package.
+
+This tooling change used an existing build. No OTA or physical tests.
+Signed provenance and board compatibility acceptance remain open.
+
+## Scheduled pump after a backward clock step
+
+The Founder host suite moved the wall clock back an hour during a 500 ms
+scheduled pulse. The simulated GPIO stayed high at 499 monotonic
+milliseconds. The timer callback turned it off at 500 ms before the
+next application loop, which recorded a completed 500 ms command.
+Visiting the same scheduled minute again kept the output off. The next
+scheduled minute started its own pulse.
+
+All Founder host tests passed. This test-only change used no build, OTA
+or electrical timing measurements.
+
+## MQTT connection timing in bench reports
+
+The offline fixture supplied populated, zero and absent MQTT timings.
+The recorder kept the latest and maximum fields in the sample and
+retained 125 ms as the largest reported boot-to-date maximum. Older logs
+without the fields returned a null aggregate.
+
+All nine recorder tests passed on Python 3.11 and 3.14. This recorder
+change used no firmware build, OTA or broker measurements.
+
+## MQTT connection attempt timing
+
+The Founder host adapter advanced its clock by 17 ms for a successful
+connection, 125 ms for a failed connection and 25 ms for recovery.
+The status showed each latest value and retained 125 ms as the maximum.
+Both fields were absent before the first attempt.
+
+The `grova_founder_s3` build passed (124,592 bytes of RAM and 1,382,337
+bytes of flash). All Founder host tests passed. The durations came from
+the simulated clock. No OTA, network or control-loop timing measurements.
+
+## Optional MQTT settings diagnostics
+
+Founder host fixtures covered a blank MQTT namespace, a truncated record
+and a namespace that could not be opened. Only the blank namespace initially
+reported healthy settings. Saving a valid replacement recovered the
+truncated record. An unavailable namespace rejected the save.
+
+The mocked System view distinguished the storage failure from disabled
+MQTT. The download included the boolean health flag and omitted the MQTT
+configuration object. The `grova_founder_s3` build passed (124,584 bytes
+of RAM and 1,382,105 bytes of flash). Founder host tests, embedded JavaScript
+syntax and the diagnostics browser suite passed. No OTA or physical tests.
+
+## On-demand MQTT packet buffer
+
+The Founder host adapter reproduced a 32 KiB allocation on an unconfigured
+controller. It now retains the library's 256-byte default until a broker
+connection is attempted. The fixture confirmed allocation before connecting,
+shrink after disabling MQTT, and no connection or publishing when a growth
+request fails. The next attempt at the 30-second boundary succeeded.
+
+The `grova_founder_s3` build passed (124,584 bytes of static RAM and
+1,381,733 bytes of flash). All Founder host tests passed. Runtime heap
+measurements with a real broker remain open. No OTA or physical tests.
+
+## Founder MQTT transport timeout
+
+The Founder network host fixture captured the TCP transport and MQTT
+protocol timeout arguments. It reproduced 1,000 seconds at the transport
+before the change. The pinned ESP32 Wi-Fi client converts its seconds
+argument into the TCP connection limit in milliseconds. Both settings now
+receive one second. DNS resolution has a separate timeout.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,381,689
+bytes of flash). All Founder host tests passed, including MQTT topic,
+telemetry cadence and reconnect tests. No OTA or network timing measurements.
+
+## In-flight status before a lost profile reply
+
+The backup browser suite held a successful status response with the original
+equipment revision while the simulated controller saved the profile and
+dropped its acknowledgement. The browser applied the older status to its
+general state and kept the import outcome pending. A new request eventually
+reported the updated revision and Pause, with exactly one save command.
+Serving a temporary script without the request-time check made the test
+fail by reporting the old revision as the outcome.
+
+The mocked backup and profile import suite passed. The change covers tests
+and documentation. No build, OTA or board tests.
+
+## Keyboard focus from rule warnings
+
+The mocked browser pressed Enter on a central warning while viewing
+Sensors. It opened the corresponding fan rule diagnosis in Overview and
+focused the summary. The next status refresh retained that focus. Before
+the change, the diagnosis opened but the focus assertion failed.
+The browser sent no commands.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,381,689
+bytes of flash). Embedded JavaScript syntax and all ten mocked browser
+suites passed. No OTA or physical accessibility checks.
+
+## Firmware fingerprint in System diagnostics
+
+The mocked System view displayed the full 64-digit fingerprint and
+exported it unchanged. It fit at 390 pixels without horizontal overflow.
+A value containing a newline and a status without the field both omitted
+the fingerprint. The browser sent no commands.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,381,609
+bytes of flash). Embedded JavaScript syntax and all ten mocked browser
+suites passed. No OTA or live S3 verification.
+
+## Virtual sensor settings in the warning panel
+
+The diagnostic browser fixture kept the general board status healthy
+and operation released while the virtual-sensor settings were unavailable.
+The UI showed a central warning and opened System diagnostics on Enter.
+The operation banner continued to show the reported release. When
+settings recovered or the field was absent, the warning cleared.
+The browser sent no commands.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,381,209
+bytes of flash). Embedded JavaScript syntax and all ten mocked browser
+suites passed. No OTA or physical storage-fault tests.
+
+## Failed settings checks in the warning panel
+
+The diagnostics browser fixture reported failed clock and WLAN settings
+checks with the equipment check healthy. The central warning named the
+two failed checks. Pressing Enter on its link opened and focused System
+diagnostics. A status without per-subsystem checks kept the generic
+message. The warning cleared on recovery. The browser sent no commands.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,381,081
+bytes of flash). Embedded JavaScript syntax and all ten mocked browser
+suites passed. No OTA or physical storage-fault tests.
+
+## Revision guard for paused saves
+
+The Founder host test reproduced a successful pause-and-save command
+without a revision. The dispatcher now rejects missing, null, boolean
+and stale revisions before pausing or writing equipment. The host scenario
+kept the simulated fan at 37%, with unchanged Pause, equipment revision
+and stored bytes. A valid revision still exercised the storage-failure
+and successful-save paths.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,380,793
+bytes of flash). Founder host tests and the mocked backup and profile import
+browser suite passed. No OTA or physical output measurements.
+
+## Bench recorder uptime regression
+
+The simulated recorder previously accepted uptime readings of 100, 99
+and 100 seconds. It now records the drop as one discontinuity and exits
+unsuccessfully after retaining the samples. Equal readings followed by a
+rise still pass within the existing five-second progress tolerance.
+
+All eight offline recorder tests passed on Python 3.11 and 3.14. No firmware
+change, OTA or physical soak.
+
+## Bench recorder firmware fingerprint
+
+The Founder host status fixture returned the simulated full ELF fingerprint.
+The SDK app image description in the compiled S3 binary contained the
+same SHA-256 as an independent hash of the local ELF file. In the offline
+recorder tests, a different or disappearing fingerprint aborted a run
+whose version label stayed the same. An invalid field also aborted. The
+report includes the fingerprint for stable runs and accepts older logs
+without it.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,380,613
+bytes of flash). Founder host tests and all seven offline recorder tests
+passed. The recorder suite ran on Python 3.11 and 3.14. No OTA or board tests.
+
+## Heap and stack low-water marks in bench reports
+
+The offline recorder logged a loop stack low-water mark, a missing value
+and zero from three simulated samples. Its report retained the zero-byte
+minimum and used the controller's reported internal-heap low-water mark
+independently of the lowest sampled free heap. Older logs with neither
+low-water field produced null values for the new report fields.
+
+All six offline recorder tests passed on Python 3.11 and 3.14. No firmware
+change, OTA or hardware measurements.
+
+## Founder loop stack diagnostics
+
+The Founder host status fixture reported 4,096 bytes and then zero for the
+loop task's simulated stack low-water mark. The diagnostics browser suite
+displayed and exported 768 bytes from mocked status and omitted the value
+when it was absent.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,380,665
+bytes of flash). Founder host tests, embedded JavaScript syntax and all ten
+mocked browser suites passed. No OTA. Measuring the stack reserve under
+representative S3 load remains open.
+
+## Bench recorder equipment revision
+
+The simulated recorder previously completed despite a revision change from
+0 to 1 while Pause and all seven zero-duty readings held. It now stops
+before sampling the changed configuration and logs both revisions.
+Missing, boolean and out-of-range revisions also abort. A stable revision
+of zero permits recording and appears in the summary. Older logs continue
+to summarize with a null revision.
+
+All five offline recorder tests passed on Python 3.11 and 3.14. This
+recorder-only change used no firmware build, OTA or physical soak.
+
+## Profile firmware compatibility
+
+The Founder host regression reproduced the old asymmetry: a valid but
+unmatched firmware requirement returned role candidates and then failed
+import preview. Both previews now return 400 for a mismatch before building
+candidates. Omitting the requirement or stating the running version passed.
+Null, empty and oversized declarations still fail. The host test verified
+that the rejected import returned no configuration draft.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,380,353
+bytes of flash). Founder host tests, the portable example and all six
+profile format tests passed, as did the mocked backup and profile import
+browser suite. No OTA or board tests.
+
+## Missing profile save reply
+
+The mocked browser dropped the reply after saving a reviewed profile and,
+in a second run, after persisting Pause without saving the equipment.
+Both attempts downloaded an equipment backup and issued exactly one paused
+save. Settings held the missing-reply message through a failed status request.
+The regular poll then showed the reported revision and Pause. The revision
+advanced only after the simulated save. Both cases cleared the apply action.
+The regression timed out on the missing-reply status before the UI change.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,380,445
+bytes of flash). Founder host tests, embedded JavaScript syntax and all ten
+mocked browser suites passed. No OTA or electrical measurements.
+
+## Wi-Fi setup browser test synchronization
+
+[GitHub Actions run 109](https://github.com/grovahome/grova-cube-firmware/actions/runs/46650173183)
+passed all firmware builds and host tests. The Wi-Fi browser test sometimes
+checked for the rejected login before the page had processed the status update.
+The test now waits for the rendered trial status and lets the wizard's polling
+deliver both the simulated rejection and the successful retry.
+
+## Confirmed profile save rejection
+
+The browser fixture rejected a paused profile write after setting Pause
+and kept the equipment revision unchanged. With background polling held,
+the old UI continued to show a running controller. Settings now requests
+status after the confirmed rejection and displays the reported Pause state
+and the save error. The backup was downloaded, exactly one save command was
+sent, and the apply action required a new review. A reviewed retry succeeded.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,379,373
+bytes of flash). Founder host tests, embedded JavaScript syntax and all ten
+mocked browser suites passed. No OTA or electrical measurements.
+
+## WLAN signal strength diagnostics
+
+The Founder Wi-Fi host case covered a station with IP and a -62 dBm
+reading, loss of IP and an unavailable SDK reading. The status host case
+verified that the reading is optional and omitted while disconnected.
+The mocked browser rendered the value in dBm, exported the signed number
+and omitted it after the field disappeared.
+
+The `grova_founder_s3` build used 124,584 bytes of RAM and 1,379,277 bytes of
+flash. The `grova_core_v1` build used 56,216 bytes of RAM and 1,039,245 bytes
+of flash. Both builds, Founder and shared host suites, embedded JavaScript
+syntax and all ten browser suites passed. No OTA or board radio measurements.
+
+## Bench recorder output-state gate
+
+The mocked recorder previously completed when a paused status reported
+nonzero PWM duty. The new regression checks both PWM fans and the five
+auxiliary outputs. Nonzero duty, a missing fan value, a boolean fan value
+or an incomplete auxiliary list produced a terminal `aborted` record and
+an unsuccessful report after one valid sample. Fully reported numeric zero
+allowed recording to finish. The offline recorder suite passed on Python
+3.11 and 3.14. No physical soak or OTA.
+
+## PSRAM in bench recorder reports
+
+Two offline recorder tests passed on Python 3.11 and 3.14. A mocked run
+logged PSRAM samples with populated fields, missing values and zero bytes.
+Its summary preserved the first, last and minimum sampled free bytes and
+the minimum low-water and largest-block values. An older log without
+PSRAM fields still passed the status checks and reported `null` for the new
+aggregates. The tests used simulated status and time. No board run or OTA.
+
+## PSRAM diagnostics
+
+Founder host status tests verified configured total, current free, minimum
+free and largest-block PSRAM values. With simulated PSRAM absent, the status
+reported zero total and omitted the three counters. The browser showed
+the counters in KiB, preserved a zero low-water value, and exported the raw
+byte counts. Absent counters were omitted from the System view and export.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,378,953
+bytes of flash). Founder host tests, embedded JavaScript syntax and all ten
+browser suites passed. No OTA or board measurements.
+
+## Profile candidate response budget
+
+With 48 simulated temperature sources across eight mux channels, a profile
+received every candidate for its temperature role and produced a valid
+import draft. A profile with 16 total sensor roles on the same catalog
+received 503 from both previews, with neither a partial candidate report
+nor an import draft. The equipment backup, revision and Pause were preserved.
+The builder stops as soon as the serialized candidate rows alone exceed the
+existing 12 KiB response limit. Peak heap and latency under load remain open.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,378,341
+bytes of flash). Founder host tests and the browser suite for backup and
+profile import passed. No OTA.
+
+## Profile file encoding in Settings
+
+The mocked browser regression showed that a file with a malformed multibyte
+sequence reached the role preview before strict decoding was added. Settings
+now rejects malformed UTF-8 and a UTF-8 byte order mark before sending a
+preview request. A valid file with an umlaut, a literal U+FFFD replacement
+character and a supplementary character reached the preview and displayed its
+profile name unchanged. The backup, cancellation and paused save checks passed.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,378,153
+bytes of flash). Founder host tests, six profile format tests, the example
+validator, embedded JavaScript syntax and all ten browser suites passed. No OTA.
+
+## String escapes in portable profiles
+
+Founder host tests and the host package validator reproduced acceptance
+of a lone surrogate before the change. Both previews now return 400 for
+lone or mismatched surrogate escapes, malformed hexadecimal escapes and
+the non-JSON apostrophe escape. Valid surrogate pairs at both ends of the
+supplementary range, a plain apostrophe and standard escapes passed. The
+package validator rejects lone surrogates in keys and values and decodes
+a valid pair to one Unicode character.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,377,785
+bytes of flash). Founder host tests, six profile format tests, the example
+validator and the backup and profile import browser suite passed. No OTA.
+
+## Number syntax in profile previews
+
+The Founder host regression reproduced acceptance of a leading plus sign
+before validation was added. Both previews now reject leading plus signs,
+leading zeroes, missing integer or fractional digits, missing exponent
+digits and joined numbers. Zero, signed zero, negative fractions, valid
+exponents and whitespace after a number passed. Invalid requests produced
+no import draft.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,377,537
+bytes of flash). Founder host tests, the example validator, five profile
+format tests and the backup and profile import browser suite passed. No OTA.
+
+## Control characters in profile JSON strings
+
+Both preview endpoints returned 400 for each literal byte U+0000–U+001F in
+a valid profile description. All 32 escaped Unicode forms passed, along
+with the five named control escapes. The import preview returned no draft
+for the invalid requests. The test preserved embedded NUL bytes in the
+request and reproduced a failure before the reader check was added.
+
+Founder host tests, all ten browser suites, the example validator and five
+profile format tests passed. The `grova_founder_s3` build passed (124,584
+bytes of RAM and 1,377,213 bytes of flash). No OTA.
+
+## JSON quoting in profile previews
+
+The new Founder host case reproduced acceptance of a single-quoted key
+before the change. Both preview endpoints now return 400 for single-quoted
+keys, unquoted keys and single-quoted string values. The import wrapper
+also rejects an unquoted key. Standard whitespace before the key separator
+and double-quoted text with an apostrophe, escaped quotes, colons and
+backslashes still pass. Rejected profile requests produce no import draft.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,377,205
+bytes of flash). Founder host tests, the example profile validator, five
+profile format tests, embedded JavaScript syntax and ten browser suites
+passed. No OTA.
+
+## Canceling profile import during backup
+
+The browser suite held the equipment backup response while the user either
+selected a replacement profile or cleared the file input. After the response
+arrived, the original import issued neither a download nor a control request.
+The replacement preview or empty selection stayed visible, and the simulated
+equipment revision and Pause state were preserved. A subsequent fresh review
+downloaded the backup and saved the profile while paused. Temporarily omitting
+the final preview check in the served HTML reproduced the unwanted control
+request and failed the regression.
+
+The Founder host suite, embedded JavaScript syntax and all ten browser suites
+passed. The step changed only tests and documentation and used no OTA. Physical
+acceptance still requires a supervised import with loads disconnected and
+electrical measurements at the outputs.
+
+## Duplicate keys in profile preview requests
+
+Founder host tests verified 400 for an escaped duplicate profile ID, a
+duplicate key inside a rule, and a duplicate mapping field in the import
+wrapper. Valid text containing colons, escaped quotes and backslashes
+passed both previews.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,377,209
+bytes of flash). Profile format, example validation, embedded JavaScript
+syntax and all ten mocked browser suites passed. No OTA.
+
+## Profile preview document reuse
+
+The import preview passes its parsed profile to the same validator and
+candidate builder as the binding preview. It uses the candidate document
+directly. The previous intermediate profile and candidate JSON strings
+and their reparsing are removed. No runtime heap measurements were taken.
+
+Founder host tests passed, including 413 for a compact nested profile
+above 12 KiB inside a request within the 14 KiB limit. The
+`grova_founder_s3` build passed (124,584 bytes of RAM and 1,376,953 bytes
+of flash). Profile format, example validation, embedded JavaScript syntax
+and the simulated backup and paused import flow passed. No OTA.
+
+## Paused profile save and rollback
+
+The Founder host suite submitted a resolved profile draft through the
+production app command dispatcher. A paused save with a start flag was
+rejected while the simulated fan stayed at 37%. An injected equipment
+storage write failure left operation paused, brought the simulated fan to
+zero and preserved the equipment bytes and revision. A retry succeeded
+while paused. Replaying the old revision was rejected. The production
+restore command restored the previous equipment configuration with a new
+revision, retained Pause and kept the simulated fan at zero.
+
+All ten mocked browser suites passed, including the backup and paused
+import flow. This test-only slice used no board or OTA.
+
+## Single JSON object per profile preview
+
+Founder host tests passed for both preview endpoints. A second object,
+a second scalar, extra text and a vertical tab after a valid request
+returned 400. A suffix of JSON whitespace was accepted.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,377,513
+bytes of flash). Profile format, example validation, embedded JavaScript
+syntax and the simulated backup and paused import flow passed. No OTA.
+
+## Portable profile request limits
+
+Founder host tests accepted an otherwise valid request at exactly 12 KiB
+for binding preview and 14 KiB for import preview. One extra byte returned
+413. The deepest supported rule structure passed. A nested target and
+an import wrapper with an undeclared `start_plans` field returned 400.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,376,265
+bytes of flash). Profile format, example validation, embedded JavaScript
+syntax and the simulated backup and paused import flow passed. No OTA.
+
+## Portable automation in both previews
+
+Founder host tests exercised invalid portable options and rules through
+both preview entry points. A rule referring to a declared optional sensor
+was accepted by the binding preview. The import preview rejected it
+for a mapped device until that sensor had a local assignment. Valid
+unmapped optional entries could still be skipped and equipment backup,
+revision and Pause remained unchanged.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,376,037
+bytes of flash). Profile format, example validation, embedded JavaScript
+syntax and the simulated backup and paused import flow passed. No OTA.
+
+## Portable profile envelope and role labels
+
+Founder host tests passed for both previews. Unknown top-level fields and
+missing or non-object automation were rejected. The tests confirmed the
+80-code-point role label limit and rejection of embedded NUL in role IDs,
+quantities and capabilities. Equipment backup, revision and Pause were unchanged.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,375,845
+bytes of flash). Profile format, example validation, embedded JavaScript
+syntax and the simulated backup and paused import flow passed. No OTA.
+
+## Portable profile text metadata
+
+HUB-004 validates the required name, description, category, author and
+license in both previews. Founder host tests covered absence, null, empty
+text, invalid UTF-8 and both sides of the schema length boundaries. The
+optional firmware requirement was tested as absent, null, empty, overlong,
+well-formed but incompatible, and an exact match. Invalid input produced
+no import draft. Equipment backup, revision and Pause were unchanged.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,375,977
+bytes of flash). The five profile format tests, example profile validator,
+embedded JavaScript syntax and all ten mocked browser suites passed. No OTA.
+
+## Portable profile identity and version
+
+HUB-004 checks the required profile ID and version in both controller
+previews. The Founder host tests covered missing fields, numeric version
+input, illegal ID and version characters, an embedded NUL and the 48- and
+40-character boundaries. A numeric version with a valid suffix was
+accepted. Rejected requests returned 400 without an import draft and the
+equipment backup, revision and Pause remained unchanged.
+
+The `grova_founder_s3` build passed (124,584 bytes of RAM and 1,375,545
+bytes of flash). The five profile format tests, example profile validator,
+embedded JavaScript syntax and ten mocked browser suites passed. No OTA.
+
+## Portable profile safety notes
+
+HUB-004 uses the same safety note checks in the role and import previews.
+The Founder host suite exercised both entry points. Missing notes, a wrong
+JSON type, an empty array or string, an invalid UTF-8 sequence, a ninth
+note and a 401-code-point note returned 400 without an import draft.
+Eight notes, including a 400-code-point note with four-byte characters,
+were accepted. Equipment backup, revision and Pause remained unchanged.
+
+The `grova_founder_s3` PlatformIO build passed (124,584 bytes of RAM and
+1,375,005 bytes of flash). All five profile format tests, the example
+profile validator, embedded JavaScript syntax and ten mocked browser
+suites passed. Electrical acceptance of paused import remains open.
+
+## Portable automation validation for unmapped roles
+
+HUB-004 adds import-preview checks for portable automation entries with or
+without a local device mapping. The production-controller host regression
+reproduced acceptance of an invalid entry before the fix. Afterward, invalid
+fallbacks, demand policies, pulse durations, cooldowns and sensor rules
+returned 400 without a configuration draft. A valid optional entry without
+a device or sensor assignment was skipped, including at the portable pulse
+and cooldown boundaries. The existing fan draft, the stored equipment
+backup, revision and Pause were checked for the expected state.
+
+The `grova_founder_s3` PlatformIO build passed (124,584 bytes of RAM and
+1,374,553 bytes of flash). The Founder and shared host suites, five profile
+format tests, the example profile validator, embedded JavaScript syntax and
+all ten mocked browser suites passed.
+
+A read-only status check found the bench core `grova-core-7C4FADB7F060`
+on `founder-dev.20261201.82`, paused at equipment revision 16. This test
+slice had no OTA deployment. The paused import and the electrical
+output state during it still need bench acceptance.
+
+## 24-hour soak procedure
+
+Run `python tools/record_soak.py http://<controller> --version <firmware> --output <new.jsonl>`
+against a paused bench controller. Defaults are 24 hours and one status
+request per minute. The JSON Lines log records completed duration, API
+failures, uptime discontinuities, heap, PSRAM when available, loop timing
+and valid sensor count. It also retains the controller's internal-heap
+and loop-stack low-water marks, reported as `heap_low_water_min_bytes`
+and `loop_stack_low_water_min_bytes`. The report includes the first, last and minimum
+sampled free PSRAM and the minima for the PSRAM low-water mark and largest
+free block. A `null` aggregate means the log contains no value for it.
+A controller identity/version change or a released Pause aborts the run.
+Use `--cube-id` to check the controller from the first response.
+For a populated bench, use `--min-configured-equipment` and
+`--min-valid-sensors` to require counts in every sample. Equipment means
+configured auxiliary devices plus enabled PWM ports. A valid physical
+sensor has at least one signal flagged valid.
+When the status supplies `firmware_elf_sha256`, the recorder saves the
+fingerprint and requires it to remain stable. Firmware without the field
+can still be recorded using the required version label.
+Available MQTT timing samples retain the last connection attempt and the
+maximum since controller boot. The report summarizes that maximum as
+`mqtt_connect_peak_since_boot_ms`.
+The recorder retains `status_http_timing` when available. The report
+summarizes independent build-time, send-call and body-size peaks in
+`status_http_peaks_since_boot`. The status aliases share these counters.
+The optional `control_http_timing` object supplies
+`control_http_peaks_since_boot` and `control_http_counts`, including the
+observed delta for fixed command acknowledgments. The recorder reads
+these measurements from status while polling the paused controller.
+When response counts are available, `status_http_counts` and
+`history_http_counts` contain first and last observations, sample counts and
+deltas. The delta is `null` when there is only one observation, a count
+decreased or a count saturated. These deltas span the observed counter
+snapshots, which can include requests made by other clients.
+Each sample also retains available `history_http_timing` rows for `live`,
+`daily`, `weekly`, `monthly` and `summary`, including the last HTTP status
+and the latest and peak counters. The offline report aggregates the largest
+observed `max_build_us`, `max_send_us` and `max_bytes` independently for
+each route under `history_http_peaks_since_boot`. The counters can reflect
+requests made before recording began. Logs without usable timings produce
+an empty peak object. See the [status API](api.md) for counter semantics.
+The equipment revision must be a stable unsigned 32-bit integer throughout
+the run. The report includes the revision of the sampled configuration.
+All five auxiliary outputs and both PWM fans must report numeric zero for
+their current applied percentages. An absent, duplicated or unexpected
+auxiliary ID or a missing or nonzero duty aborts the run. The recorder caps
+each status body at 1 MiB, checks the advertised length and checks a ten-second
+body deadline between reads. Requests stay on the selected origin. Run
+`python tools/record_soak.py --report <run.jsonl>` to summarize a
+running or completed file without contacting the board. Any decrease in
+reported uptime records a discontinuity. A pass requires the
+terminal record and a review of sensor and
+memory trends. The paused run does not measure cutoff latency under load.
+
+Add `--min-heap-low-water-bytes`, `--min-largest-heap-block-bytes`,
+`--min-loop-stack-low-water-bytes`, `--min-psram-low-water-bytes` or
+`--min-largest-psram-block-bytes` to
+`--report` to check a minimum in bytes. The report includes the measured
+minimum, required floor and sample count for every selected metric. A floor
+check requires a value from every status sample. With an acceptance limit
+specified, the report exits with code 1 for a failed limit, an incomplete or
+unhealthy run, uptime discontinuities, a failed workload request or a
+selected route without a successful nonempty response. Allow enough time for
+the full route rotation. Standard offline reports remain available without
+thresholds.
+
+Use `--max-sample-gap-s` to set the longest acceptable interval between
+two successful status reads. This check requires at least two samples.
+The standard run and workload checks apply with this limit.
+
+Use `--require-no-http-unavailable` on builds that expose firmware
+response counters. Select enough workload rotations to observe at least
+two counter snapshots and an increase in responses for every route.
+The check fails when the firmware's observed HTTP 503 count increases.
+
+Use `--max-loop-us` to cap the controller's reported peak since boot.
+Every status sample must include a peak. Work before the recording can
+contribute to this counter.
+
+Use `--min-recorded-duration-s 86400` to require a completed 24-hour
+soak. The report retains UTC start and completion times alongside the
+monotonic recorded duration.
+
+### Short history workload
+
+Use a separate short recording to exercise history reads on a confirmed
+paused bench controller. For example, run:
+
+```text
+python tools/record_soak.py http://<controller> --version <firmware> --output <new.jsonl> --duration 60 --interval 5 --history-route live --history-route monthly --history-series <source> <signal>
+```
+
+Select the source and signal from the controller's history catalog. The
+recorder rotates through unique requested routes in order and starts at
+most one history GET per interval of at least five seconds. Each request
+follows a successful, healthy status sample. A final status read collects
+the last counters. With history enabled, the client rejects redirects,
+uses a five-second socket timeout and discards bodies in chunks with a
+1 MiB ceiling and an elapsed-time check during body reads.
+
+Without `--history-series`, aggregate routes exercise their catalogs. A
+series is required for `summary`, which requests a 15-minute window.
+The log stores each request's route, HTTP status and bytes read or error.
+The report includes workload request and error counts and the largest
+successful response per route alongside the board's separate since-boot
+peaks. A history request failure makes the
+recorder exit nonzero and is counted separately from status checks.
+
+## Curve and demand policy checkpoint
+
+Built and installed `founder-dev.20261201.82` via ArduinoOTA.
+Application SHA-256:
+`db1812b8fda443e767d39097eebc0d62a43d8d1f6c908f22c7b7c42ba1a2a427`.
+On the paused bench core, a 390 px touch-enabled wizard preview converted
+an entered 25 °C test sample to 50% using the configured curve. The
+preview API combined three rules to 100%, 25%, and 50% under the highest,
+lowest, and first-active policies respectively. An explicit upper limit
+action requested 15% under all three. Only the preview endpoint accepted
+POST during the browser check. Equipment revision 16, Pause, unassigned
+devices and zero reported output setpoints were verified. Electrical
+output and the physical rate of change remain unmeasured.
+
+## Calendar automation conditions checkpoint
+
+Built and installed `founder-dev.20261201.81` via ArduinoOTA.
+Application SHA-256:
+`25ba868a7ab028c57b07afd2fa5cb5d78d5d271bfdc775eda3fd23f7c562bf35`.
+Against the board's Europe/Berlin clock, a draft preview with matching
+time, weekday and one-day date range returned TRUE and 100% requested
+demand for a synthetic reading. A different weekday or date returned
+FALSE and 0%. Revision 16, active Pause, unassigned devices and zero
+reported output setpoints were preserved. This used the simulation API
+without saving or releasing Pause. All ten browser suites passed.
+
+## Saved automation conditions checkpoint
+
+Built and installed `founder-dev.20261201.80` via ArduinoOTA.
+Application SHA-256:
+`7fe44a40c418dd2170d618816331e9f9734e782fe7d3ed0ab13b1721808d5b4b`.
+A touch-enabled 390 px session saved a temporary FAN1 assignment with
+a nested AND/NOT condition while paused. Status and the schema 2 backup
+retained the expression. A saved-rule preview using the live SHT4x
+reported FALSE and 0% demand, and the editor reopened at revision 15
+with the saved condition selected. The original configuration was
+restored and matched the pretest backup apart from revision 16.
+Pause, both disabled fan ports, no assignments and zero reported
+output setpoints were confirmed afterward. The test never released
+Pause and did not measure live actuator behavior.
+
+## Historical automation preview checkpoint
+
+Built and installed `founder-dev.20261201.79` via ArduinoOTA.
+Application SHA-256:
+`93fc4b40291c81caff42a1a9d1f2c3db5a391e009df2c0961e366c43aa0c5d00`.
+The 390 px touch-enabled wizard replayed a five-minute request against
+two retained captures after reboot. The SHT4x capture with a reading
+matched by uptime and returned 100% at a 10 °C target and 0% at 35 °C.
+The capture without a valid reading reported a missing input. The
+per-capture list rendered both frames. Pause, revision 14, unassigned
+outputs and zero output setpoints were preserved. This validates a
+short live replay, with longer coverage bounds exercised in software.
+
+## Simulated readings in the device wizard checkpoint
+
+Built and installed `founder-dev.20261201.78` via ArduinoOTA.
+Application SHA-256:
+`9ebfa018e5f1d5034c9bacc52fbeecc474dd6a78e2b22fe29833672d57dd2ff6`.
+At 390 px with touch enabled, a draft FAN1 rule with a 25 °C target
+returned 100% for a 35 °C test reading without delay and 0% at 20 °C.
+With a five-second delay, the 35 °C case returned 0% and the wizard
+showed the waiting rule and five seconds. Only the preview route
+accepted POST. Pause, revision 14, unassigned outputs and zero output
+setpoints were confirmed after the test.
+
+## Automation draft preview checkpoint
+
+Built and installed `founder-dev.20261201.77` via ArduinoOTA.
+Application SHA-256:
+`e5d2f034259eb5350014a56b0c158552e9ef472968bf2012cf3d91b44f2229b5`.
+A touch-enabled 390 px browser session drafted a FAN1 rule using live
+SHT4x temperature (about 22 °C). A 10 °C target returned 0% with a
+pending five-second delay and 100% with no delay. A 35 °C target
+returned 0% without a delay. Only the preview route accepted POST.
+The board remained paused and unassigned at revision 14 with zero
+output setpoints. Host and all ten browser suites passed before the
+version-only build. Saved-rule previews were covered by software tests.
+
+## Live chart controls checkpoint
+
+Built and installed `founder-dev.20261201.76` via ArduinoOTA.
+Application SHA-256:
+`774b7ca2b638e58c5b16148eb3609448dc7b03af181d0022815fbe1ab0271f08`.
+After reboot the same board was healthy, paused, and OTA ready, with
+equipment revision 14 retained and all output setpoints at zero.
+A read-only, touch-enabled 390 px browser session compared live SHT4x
+and SCD41 temperature in the one-minute window. It opened individual
+capture details, set a browser-local 15–30 °C target, and downloaded
+two captures with both series in the CSV. No page errors or controller
+writes occurred. Electrical output behavior and long-duration retention
+were outside the scope of this checkpoint.
+
+## Live comparison and event overlay checkpoint
+
+Built and installed `founder-dev.20261201.75` via ArduinoOTA.
+Application SHA-256:
+`d420a743c7d6a219e16bffe00aa91ee5f5198fdf878f1e53e29b5515cdf1b9f`.
+The board returned healthy and OTA ready after reboot. Pause, equipment
+revision 14 and zero output setpoints were preserved. At 390 px, a read-only
+Playwright session compared live SHT4x and SCD41 temperature readings and
+opened the event overlay without page errors or controller writes.
+There were no retained events in the plotted live interval. Marker
+placement, filtering and unknown time were verified with the browser fixture.
+All ten browser suites passed before the version-only rebuild.
+
+## Dashboard card search and sensor actions
+
+Built and installed `founder-dev.20261201.74` via ArduinoOTA.
+Application SHA-256:
+`fca9fdc541b3850ab98c48d276a214c712e3e898fa87088030283bd0f1fe5c7e`.
+All ten browser suites passed. On the healthy, paused bench controller
+at revision 14, Playwright at 390 px verified adding and removing an
+SHT4x temperature card from Sensors and finding the same card with a
+multi-term search. There were no non-GET requests or page errors.
+Virtual sensor actions and focus retention were checked in simulation.
+
+## Additional physical-source cards
+
+Built and installed `founder-dev.20261201.73` via ArduinoOTA.
+Application SHA-256:
+`ff9f81977c22ee0b69c774b0efcfc25404512827357226e9e8c9f412f6ba146e`.
+All ten browser regression suites passed. On the healthy, paused bench
+core at revision 14, Playwright verified that exact-source SHT4x
+temperature and SCD41 CO2 cards persisted across reload at 390 px without
+controller writes or JavaScript errors. Two sources of the same quantity,
+source loss/recovery and migration from virtual-only preferences were
+verified with simulated data.
+
+## Named virtual dashboard cards
+
+Built and installed `founder-dev.20261201.72` via ArduinoOTA.
+Application SHA-256:
+`27baf41bc88ac9479078efe4841979814b2bda506d893019549ac5733ebff0f5`.
+The bench controller reported healthy and paused at equipment revision 14.
+Playwright verified opt-in, reload persistence and a 390 px layout against
+the live page. The browser supplied a named test series using the board's
+actual climate VPD reading. No controller writes occurred. Independent
+named sources, history selection and unavailable measurements were covered
+by the simulated browser regression.
+
+## Fixed dashboard measurement source
+
+Built and installed `founder-dev.20261130.71` via ArduinoOTA.
+Application SHA-256:
+`2f95a42f91c4a2c654f361af46c6ca28d17560f78b2fff5bc355f6e64233b61d`.
+On the healthy, paused bench core at revision 14, Playwright at 390 px
+confirmed that selecting SHT4x channel 3 persisted across reload and that
+restoring the default layout returned the card to automatic selection.
+No controller writes or browser errors were observed. Source loss,
+recovery and selection between equal sensor types were simulated.
+
+## Missing physical sensors and connection status
+
+Built and installed `founder-dev.20261130.70` via ArduinoOTA.
+Application SHA-256:
+`35f07ec2f9f8cee219d52eb4e91f2e21eac2c808e34eccdfeb7762d868d38645`.
+The bench core restarted healthy and paused at equipment revision 14.
+Playwright tested the live page at 390 px with three detected sensors.
+A simulated HTTP status failure preserved the displayed cards and labeled
+them cached. Reconnecting to the board cleared the notice. Sensor removal,
+first detection after page load and controller switching passed in mocked
+browser tests. A physical sensor disconnect remains open.
+
+## Physical sensor readings and history links
+
+Built and installed `founder-dev.20261130.69` via ArduinoOTA.
+Application SHA-256:
+`577af66a032dc2ab895c3205d8390ccbf4dbef2c07bc0728f8aa19dfe213d1a0`.
+The bench core restarted healthy and paused at equipment revision 14.
+Playwright at 390 px confirmed three detected sensors and two readings on
+SHT4x channel 3. Its temperature link kept focus through a refresh and
+selected the exact source and quantity when pressed. The page generated
+no writes, JavaScript errors or horizontal overflow. Direct rule and
+virtual sensor dependencies were tested with simulated data.
+
+## Device backup input validation
+
+Built and installed `founder-dev.20261130.68` via ArduinoOTA.
+Application SHA-256:
+`8c4146909220d191f176bef5a0c285c492120f7132132bf430e5d22d9543e4cd`.
+The bench core restarted healthy and paused at equipment revision 14.
+It rejected an equipment backup with an unsupported physical input for an
+automatic fan rule with HTTP 400 and the expected validation message.
+The re-exported equipment configuration and revision were unchanged.
+The host regression also verified rejection while an output was running.
+
+## Virtual backup input validation
+
+Built and installed `founder-dev.20261130.67` via ArduinoOTA.
+Application SHA-256:
+`a2b0c68df8f131372e4e50dd7acfe36df1b1f16c748aa3a9c69aadfd0e5a31dc6`.
+The testboard restarted healthy and paused at equipment revision 14.
+Controller host tests verified that unsupported physical bindings are
+rejected before pause or writes, and that a supported binding can be
+restored with no current sample. Once physical signals returned, the
+virtual signal recovered through its usual refresh path. A live restore
+request with an unsupported channel was rejected with HTTP 400 and the
+expected validation message. The backup export and both configuration
+revisions (virtual 44, equipment 14) were identical afterward. The bench
+controller remained healthy and paused.
+
+## Physical and virtual rule reference checks
+
+Built and installed `founder-dev.20261130.66` via ArduinoOTA.
+Application SHA-256:
+`c6291e67182040793ee80b3fcf821d914b8153148c1f1cf513562d64fdb913ea`.
+The bench controller restarted healthy and paused at equipment revision 14.
+The status endpoint reported zero missing virtual and zero unsupported
+physical references with no configured outputs. Host tests covered a stored
+unsupported physical binding and virtual configuration corruption and recovery.
+The browser regression covered nonzero counts in System and the export.
+A live browser check confirmed both zero counts matched the status API and
+that the export issued no controller writes.
+
+## Aggregate diagnostics
+
+Built and installed `founder-dev.20261130.65` via ArduinoOTA.
+Application SHA-256:
+`327c26dfe58875383f4834638c1989ea802463217a83f303e0029e8c83b2797d`.
+Playwright verified the diagnosis download against the live, healthy, paused
+bench core at equipment revision 14. It exported three detected and ready
+physical sensors, zero configured virtual sensors and zero automation inputs.
+Sensor definitions, device configuration and controller identity were excluded.
+No non-GET requests or page errors were observed. Nonzero rule-input counts
+and virtual configuration failures were tested against simulated data.
+
+## Configurable measurement cards
+
+Built and installed `founder-dev.20261130.64` via ArduinoOTA.
+Application SHA-256:
+`3dfd54e24c89fa0639786df2e30d34546670ffe749c0739cf57b30e40684f02a`.
+All ten browser regression suites passed before deployment. Playwright on
+the healthy, paused bench controller at 390 px verified reordering, width,
+visibility, persistence across page reload and restoration of the default
+layout. No non-GET requests, JavaScript errors or horizontal overflow were
+observed. Preferences are browser-local.
+
+## Browser-local dashboard analysis ranges
+
+Built and installed `founder-dev.20261130.63` via ArduinoOTA.
+Application SHA-256:
+`75eba6565646fc05f8c2ffdc397c42cc9bb3a229b9b892ecc8793d9aba50a089`.
+On the healthy, paused bench core, Playwright at 390 px confirmed that
+applying and removing a temperature range persisted across page reloads.
+The browser issued only GET requests and reported no page errors.
+Controller switching and invalid browser storage were covered by the
+simulated dashboard regression.
+
+## Dashboard analysis ranges
+
+Built and installed `founder-dev.20261130.62` via ArduinoOTA.
+Application SHA-256:
+`bca5139afc165df72e34642c047e9fae677339e6413921bce9ddb5f139944673`.
+The bench core booted healthy and paused at equipment revision 14.
+Playwright at 390 px verified that a 0–60 °C range applied only to the
+temperature card and was immediately removed by the clear button. No
+non-GET requests, page errors or horizontal overflow were observed.
+
+## Dashboard mini charts
+
+Built and installed `founder-dev.20261130.61` via ArduinoOTA.
+Application SHA-256:
+`5397debe182f941f9b9e86539dbb489e4302571c8c7fbebed6806bb63f83bfa7`.
+The bench controller reported healthy and paused after reboot.
+All ten Playwright browser suites passed against the simulated controller.
+The dashboard regression verified that the compact canvas draws a curve
+from slightly uneven sample intervals and hides it when a point is missing.
+The live Playwright test at 390 px confirmed that the temperature chart stayed
+hidden during warm-up and drew a curve after a complete measurement window.
+No JavaScript errors or horizontal overflow were observed.
+
+## Dashboard five-minute change
+
+Built and installed `founder-dev.20261130.60` via ArduinoOTA.
+Application SHA-256:
+`6c04fc94a244c4920ead559fbb49dfd6af016997a7906967c691a0b077193f5b`.
+The controller reported healthy and paused at equipment revision 14 with
+no assigned outputs and one history sample nine seconds after boot.
+Browser regression tests covered a five-minute change, a missing sample,
+recovery, disconnect and restart. The live Playwright check at 390 px
+verified that the temperature trend was hidden during warm-up and appeared
+after a full window of SHT4x measurements (0 °C change in this run). The
+page had no JavaScript errors or horizontal overflow.
+
+## Dashboard history links
+
+Built and installed `founder-dev.20261130.58` via ArduinoOTA on the bench core.
+Application SHA-256:
+`fa1fcf358790a122ff7d4cd4895a8370bbc76a57a612c2ef9e921c2a6c757f21`.
+The controller booted healthy and paused at equipment revision 14 with no
+assigned outputs. Its embedded page contained the new link handler, and four
+valid readings matched history by source and quantity. Playwright on the live
+ESP32 at 390 px found four history links. Selecting Temperature focused the
+series selector and selected SHT4x channel 3. No horizontal overflow or page
+errors were observed. Physical phone performance remains open.
+
+The subsequent local dashboard changes (sensor source label and keyboard
+focus retention during polling) passed the controller host suite with Zig and
+all ten browser suites with Edge using simulated controller data. These
+changes were installed as `founder-dev.20261130.59` via ArduinoOTA.
+Application SHA-256:
+`5683948d8d646901c0876b25a9457230028b498563eecc5d556f03e1c5c213c7`.
+On the healthy paused bench core at revision 14, Playwright at 390 px
+verified the SHT4x channel 3 label, focus through refresh, and opening the
+correct temperature series with Enter. Physical phone testing remains open.
+
+## Local event snapshot checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.57` via ArduinoOTA.
+Application SHA-256:
+`47dd21563b044ce57a2f132648ebc3a8ecc710cd6481440f9f58a81c66af6221`.
+The controller booted healthy and paused at equipment revision 14 with
+all output setpoints at zero. `GET /api/v1/events` returned HTTP 200
+with `Cache-Control: no-store`. Its two events and the buffer metadata
+matched `event_log` in the full status response. The response used 278
+bytes. Host tests also compare both response forms after configuration
+changes. A full event buffer and allocation failure were outside the
+live check.
+
+
+## Local signal snapshot checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.56` via ArduinoOTA.
+Application SHA-256:
+`e5a3bc960396dae36287fa6a39a3e7f3abab0503cc1f715e2022d6536d25f06c`.
+The controller booted healthy and paused at equipment revision 14 with
+all output setpoints at zero. The signal endpoint returned HTTP 200 and
+`Cache-Control: no-store`. Three physical sources and an empty virtual
+inventory used 1,335 response bytes.
+
+A temporary named sensor on the SHT4x produced six virtual signals,
+including 1.466612 kPa air VPD. The signal endpoint matched the full
+status response's source, signal IDs and virtual configuration revision.
+The response used 2,143 bytes. The temporary sensor was removed and
+Pause and equipment revision 14 were preserved.
+
+A separate paused-board check sent ten pairs of concurrent status and
+signal requests at 500 ms intervals after each pair completed. All 20
+requests returned HTTP 200. Both routes had a median round-trip time of
+101.5 ms and a maximum of 125.0 ms at the reported precision. The
+since-boot web stage maximum was 58,776 µs. All auxiliary output setpoints
+remained zero. Higher client counts and allocation failures remain open.
+
+
+## Analog fan virtual climate rule checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.55` via ArduinoOTA.
+Application SHA-256:
+`40908cb0208b7aa724503d7499003719192a97aff3cfa3179dfcc23360100b39`.
+After reboot the controller was healthy and paused with valid SCD41,
+VEML7700 and SHT4x readings. Equipment revision remained 12.
+
+A temporary 0–10 V fan rule on the paused board accepted named air VPD
+from the SHT4x on channel 3 at 1.466787 kPa. The API marked the source as
+in use and reported 0% applied. The temporary rule and sensor were removed
+and the original assignments restored. Equipment revision advanced to 14.
+Both PWM setpoints and all five auxiliary setpoints were zero throughout.
+
+The host test separately checks 3.6 V and 2.5 V reported setpoints for a
+drying-potential rule with valid and stale input respectively, followed by
+0 V in Pause. The browser test covers saving and reopening a named VPD
+rule. Actual output voltage and fan behavior under load remain open.
+
+
+## Virtual sensor input locks checkpoint — 30 November 2026
+
+Installed `founder-dev.20261130.54` via ArduinoOTA. Application SHA-256:
+`23f5c8ec0a1929fcd2e4786f918c614346fa160388e1dbb17b9b55383cfa28b3`.
+The controller booted healthy and paused with three valid sensor sources
+and the OLED detected.
+
+On the paused board a temporary standard-pressure drying-potential rule
+locked the comparison reference and drying-pressure settings in the API.
+The margin, leaf VPD and CO₂ settings stayed editable. Both fan setpoints
+and all five auxiliary setpoints stayed at zero. The original fan
+configuration was restored and the two temporary sensor definitions were
+removed. Equipment revision advanced from 10 to 12. A browser test with
+mocked API responses covers the matching editor controls.
+
+
+## Differential climate PWM rules checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.53` via ArduinoOTA.
+Application SHA-256:
+`ba26496cf1533e5d88cd1ef21727f60789c3c3f30bbd5a1a315f8b01f172d169`.
+After reboot the controller reported healthy and paused at equipment
+revision 10 with all five auxiliary output setpoints at zero. The SCD41,
+VEML7700 and SHT4x were valid. Host and browser tests cover temperature
+and humidity differences and both drying-potential pressure modes,
+signed targets, stale fallback and input protection. Physical validation
+under PWM load remains open.
+
+A paused live check compared SHT4x temperature and humidity on channel 3
+with an SCD41 reference on channel 1. The status API reported valid values
+of -1.375219 K, +7.869305 percentage points and +0.775720 g/kg of estimated
+drying potential at standard pressure. Both temporary definitions were
+removed. Equipment revision 10 and Pause were preserved, and the check
+left all five auxiliary setpoints at zero. Measured-pressure operation
+and PWM output under load remain open.
+
+
+The .52 soak was interrupted by the OTA before its 24-hour target.
+The interim log contained nine samples and one request error at the
+nine-minute mark. It contained no unhealthy samples or uptime
+discontinuities, with at least three valid sensors per successful sample.
+
+
+## VEML7700 configuration readback checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.52` via ArduinoOTA.
+Application SHA-256:
+`959eb7bb0194282181a09660574ccbaf5bef4d793c181f833bb0794c26690041`.
+At eight seconds uptime, the controller was healthy and paused at equipment
+revision 10 with all five auxiliary output setpoints at zero. All three
+sensors reported valid measurements. The VEML7700 configuration readback
+succeeded and the sensor reported 46.541 lx on channel 2. The peak sensor
+stage took 5,706 µs. Lux accuracy against a reference meter remains open.
+
+
+## VEML7700 startup timing checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.51` for `grova_founder_s3` via
+ArduinoOTA. Application SHA-256:
+`034da3f1632467a29792540513f200383a2320d7034ba0c760a6d9f8b95387c5`.
+After reboot, the controller remained paused at equipment revision 10, with
+all five auxiliary output setpoints at zero and three valid physical sensors.
+
+At eight seconds uptime, the sensor stage peak was 5,712 µs. The .50 boot
+check had reported 114,537 µs. The VEML7700 on channel 2 returned fresh
+0 lx readings, consistent with the lighting confirmed at the test bench.
+A measured response under nonzero illumination remains open.
+
+Subsequent host tests verify startup configuration readback, rejection
+when the shutdown bit remains set, and recovery after a correct readback.
+This additional check has not yet been exercised on the installed binary.
+
+
+## Deferred SHT4x responses checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.50` via ArduinoOTA.
+Application SHA-256:
+`4c3c8a6197158d554d844b92de826f3db2fcd9c5ec334e208a096be0a920c4e8`.
+The board remained paused at equipment revision 10 with five zero auxiliary
+output setpoints. The SCD41, VEML7700 and SHT4x all reported valid values.
+
+Six subsequent status reads over about ten seconds found four distinct
+SHT4x temperature sample timestamps on channel 3. The observed successive
+sample intervals were 3,015, 3,078 and 3,015 ms. The sensor stage peaked
+at 114,537 µs, so the approximately 115 ms peak persists after this change.
+Host tests verify that SHT4x commands release the mux channel and responses
+are read on the same channel after the minimum wait. Multi-sensor validation
+on physical hardware remains open.
+
+
+## OLED changed-column updates checkpoint — 30 November 2026
+
+Installed `founder-dev.20261130.49` via ArduinoOTA. Application SHA-256:
+`139ee7429eaade687aaf65f88663060490e8d22a33bd6aecc2deb1ee110aca53`.
+The board remained paused at equipment revision 10, and all five auxiliary
+output setpoints remained zero through the reboot.
+
+The status captured at 17 seconds uptime reported healthy and OLED ready
+with SH1107 rotation 2 and offset 96. The display and input peak was
+89,828 µs and the longest loop was 131,353 µs. These are short since-boot
+observations. The host transport test checks one-byte updates at nonzero
+column addresses, unchanged-frame suppression and full replay after a
+transfer failure. A visual check on the physical panel remains open.
+
+
+## Deferred OLED power-on checkpoint — 30 November 2026
+
+Installed `founder-dev.20261130.48` via ArduinoOTA. Application SHA-256:
+`05e7e47362b7e1ffddbef6f2bdf98738eb9079eded29c63176191dc19f67e765`.
+After reboot the paused controller reported a healthy status and a ready
+OLED. Equipment revision was 10 and all five auxiliary output setpoints
+were zero.
+
+At about 55 seconds uptime, a local HTTP request reapplied the existing
+OLED rotation and offset. The SH1107 was ready again on the status read
+after a 350 ms wait. Rotation 2, offset 96, Pause and equipment revision
+were preserved, with no observed reboot. The since-boot display and input
+peak was 107,499 µs before the request and 108,271 µs afterwards. The
+stage includes both input and display work. This check confirms availability
+after reconfiguration. Isolated reconfiguration latency, physical hot-plug
+and visual verification remain open.
+
+
+## OLED transfer batching checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.47` via ArduinoOTA.
+Application SHA-256:
+`e962a8ba7915b546a007d5151848eab2bd2142c0bb357714e97144ff3d58b215`.
+After reboot the API reported healthy with the OLED detected, Pause active,
+equipment revision 10 and zero setpoints on all five auxiliary outputs.
+
+The 30-second status recording completed with seven samples, three valid
+physical sensors and no errors or uptime discontinuities. Since-boot peaks
+were 157,247 µs for the whole loop and 107,765 µs for display and input,
+versus 162,245 µs and 119,711 µs respectively on .45. These are observed
+maxima from separate boots. The display stage includes initialization,
+which still contains a synchronous 100 ms wait before turning the OLED on.
+The host transfer test checks that a full SH1107 frame uses 16 data
+transactions and a changed page uses one. Visual verification remains open.
+
+
+## System timing diagnostics checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.46` via ArduinoOTA.
+Application SHA-256:
+`e91a31e49ec3e6d0953f1164833a02bf2206bd7d9414e99e9247479671ed50d2`.
+After reboot the controller reported healthy and paused at equipment
+revision 10, with all five auxiliary output setpoints at zero. All ten
+browser suites passed against the production HTML and mocked responses.
+A subsequent live, GET-only browser check found the highest-stage row in
+System and downloaded a diagnostic report with all eight stage peaks.
+The live check recorded no JavaScript errors or write requests.
+
+On the preceding .45 build, a 30-second read-only recording at five-second
+intervals finished with seven samples, no request errors, no unhealthy
+samples and no uptime discontinuities. Three physical sensors remained
+valid. The diagnostic report preserved all eight per-stage maxima seen in
+the sampled API responses. The 24-hour run remains open.
+
+
+## Per-stage loop timing checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.45` via ArduinoOTA.
+Application SHA-256:
+`a445331bf9790749a43c6bda8cc27da317c1bd4e5837a031ceb3be5bda068d21`.
+The board remained paused at equipment revision 10, with all five auxiliary
+output setpoints at zero.
+
+At 42 seconds uptime, the longest completed loop was 162,245 µs. The
+independent stage peaks were 119,711 µs for display and input, 114,414 µs
+for sensors, 67,832 µs for the web server and 276 µs for USB serial.
+The 239,737 µs combined web and serial peak recorded on .39 did not recur
+within this brief observation. A longer comparison under matched conditions
+and hardware cutoff latency under load remain open.
+
+
+## CO₂ difference PWM rule checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.44` for `grova_founder_s3` via
+ArduinoOTA. Application SHA-256:
+`b73b926389dfe4cce957004d124482c46e2ece6f3dd8347e4799016e39471869`.
+PlatformIO reported 119,776 bytes of static RAM and 1,257,513 application bytes.
+
+After reboot the API confirmed healthy, OTA ready and OLED present. Pause
+persisted, equipment revision remained 10 and the five auxiliary output
+setpoints remained zero. Host and browser tests cover the signed CO₂ target,
+persisted source, stale fallback and protection against rebinding through
+edits or backup restore. Validation with two physical CO₂ sensors and
+a suitable PWM load is pending.
+
+
+## OLED vapor pressure checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.43` for `grova_founder_s3` via
+ArduinoOTA. Application SHA-256:
+`9457b85aecd55ede9017474e266333a3f7115f0fb0b8ec2c5e6857b04aff67cb`.
+The application uses 1,257,117 bytes and static RAM remains at 119,776 bytes.
+
+The status API confirmed the new version, healthy status, OLED detection
+and OTA readiness. Pause persisted, all five auxiliary outputs reported
+zero setpoints and equipment revision remained 10. The host integration
+test matches both OLED vapor pressure values to the status API for the
+same virtual sensor. The physical display still needs a visual check.
+
+
+## OLED leaf VPD and dew point margin checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.42` for `grova_founder_s3` via
+ArduinoOTA. Application SHA-256:
+`dd4440871789acb58044643174e63d1b78f594f53a255ca12a05165c938d2f1f`.
+PlatformIO reported 119,776 bytes of static RAM and 1,256,829 application
+bytes (19.2% of the app partition).
+
+After reboot, the status API reported healthy, OLED present and OTA ready.
+Pause persisted. Equipment revision remained 10 and all five auxiliary
+output setpoints were zero. Host OLED tests cover navigating to the named
+sensor detail page, its estimated leaf VPD marker and a negative dew point
+margin. Visual verification on the physical panel remains pending.
+
+
+## Leaf VPD PWM rules build and OTA checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.41` for `grova_founder_s3` via
+ArduinoOTA from the local worktree. Application SHA-256:
+`c1850e89ad04573a9ebdeec7512f9abe1b136e5d8b6328a1e059d6e9f6b78937`.
+PlatformIO reported 119,776 bytes of static RAM and 1,256,213 application
+bytes (19.2% of the app partition).
+
+After reboot the status API confirmed the new version, healthy status,
+OTA readiness, persistent Pause, equipment revision 10 and zero setpoints
+on all five auxiliary outputs. Host tests confirmed stale measured leaf VPD
+fallback, estimated leaf VPD demand and protection of configured inputs.
+The automation browser test confirmed the separate signal choices and saved
+targets. No PWM load was exercised during OTA acceptance.
+
+
+## Virtual climate build and OTA checkpoint — 30 November 2026
+
+Built and installed `founder-dev.20261130.40` for `grova_founder_s3` over
+ArduinoOTA from the local worktree based on `4fa7c7a`.
+Application SHA-256: `bcb99249f38868f8a9f5cb9c8072b135caad5ad807c37d4aa6c02b14d06f671b`.
+PlatformIO reported 119,776 bytes of static RAM and a 1,255,705-byte
+application (19.2% of the app partition).
+
+After reboot, the status API confirmed the new version, healthy status,
+OTA readiness, three valid physical sensors, persistent Pause, equipment
+revision 10 and zero setpoints for all five outputs. No named virtual
+sensor was configured on the board. Virtual PWM behavior remains covered by
+host tests and requires a separate board test under a suitable load.
+
+A read-only live check of the automatic preview on .40 selected temperature
+and humidity from the same SHT4x on multiplexer channel 3. With Pause active,
+the API reported OK quality. The reported VPD matched saturation pressure
+minus vapor pressure within 0.001 kPa. The pressure ratio reproduced the
+physical relative humidity within 0.001 percentage points.
+
+The preceding .39 run was interrupted for this OTA. The interim report
+captured 310 samples over 5 h 9 min with zero request errors, unhealthy
+samples or uptime discontinuities. Minimum sampled free heap was 196,716
+bytes. The 24-hour run remains open.
+
+
+## OLED page caching checkpoint — 30 November 2026
+
+Installed `founder-dev.20261130.39` via ArduinoOTA. At 18 seconds uptime,
+the status API detected the SH1107 at rotation 2 and offset 96, and the three
+previously detected sensors had valid signals. Pause and equipment revision
+were preserved and all five output setpoints reported zero. The longest
+recorded loop was 162237 µs, of which 114414 µs occurred in the sensor stage.
+The previous build reported 310291 µs after 249 seconds uptime. The observation
+windows differ. The host test confirmed unchanged-page suppression, a 64-byte
+single-page transfer, and a full 1024-byte repaint after a bus error.
+Physical pixel inspection and logic-analyzer measurements remain open.
+
+At 63 seconds uptime, a four-client LAN probe completed 48 read requests
+covering status, raw history, a daily series and a monthly series. Response
+medians were 93–94 ms and the longest response was 145 ms. The recorded
+main-loop maximum stayed at 162237 µs, and free internal heap moved from
+196744 to 196804 bytes. The board stayed healthy and paused with zero
+output setpoints. This brief run used partially populated buffers.
+
+Installed application SHA-256
+`2e97925fedd8744c75579d01a98a595574b0c995d0b319582bad70296ad212e4`.
+
+## Deferred VEML7700 integration checkpoint — 30 November 2026
+
+Installed `founder-dev.20261130.38` via ArduinoOTA on the paused test board.
+VEML7700 on channel 2 returned a valid 0.0 lx at the 18-second check.
+The longest completed loop was 157952 µs, with 119598 µs in
+`display_input`. Before updating, .37 reported a 437422 µs maximum,
+including 316125 µs in the sensor stage, after 11878 seconds uptime.
+Observation windows differed. Illuminated lux accuracy, repeated starts and
+soak measurements remain open. The controller was healthy and paused,
+with equipment revision unchanged and five zero output setpoints.
+
+Installed application SHA-256
+`a237fae9c61c98ffcff26aec8d672f6a8db9039da3394e30a608157020acbc06`.
+
+## Separate sensor and clock timing checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.37` via ArduinoOTA. At 15 seconds uptime,
+the longest completed loop was 437422 µs. The standalone `sensors` stage
+accounted for 316125 µs. The controller stayed healthy and paused with
+revision 10, the mux detected and all five output setpoints at zero.
+The trace identifies the sensor stage. Per-driver attribution remains open.
+
+Installed application SHA-256
+`31ff34425f443f958c26f42df25b542f78aef11abb62c0d2f0bfdd171d5cfb2a`.
+
+## Staggered I²C root discovery checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.36` via ArduinoOTA. At 13 seconds uptime,
+the SCD41, VEML7700 and SHT4x all reported valid signals. Equipment revision
+was preserved and the controller remained healthy and paused with five
+zero output setpoints. The observed peak was 439300 µs, including 316886 µs
+in `sensors_clock`. Before the update, .35 reported 437419 and 316139 µs
+respectively. This run did not demonstrate a reduction in the overall peak.
+Host tests confirmed that each loop probes at most one root sensor address
+during discovery.
+
+Installed application SHA-256
+`09a684a0ef3f463acf9ec1042d50fc412d5cffbbc2305eaa92e3a95b28cf549f`.
+
+## Deferred SCD41 startup checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.35` via ArduinoOTA on the paused controller.
+The SCD41 at `ch1/0x62` provided a valid 525 ppm CO₂ reading at the 11-second
+check. The recorded main-loop maximum was 437419 µs, of which the
+`sensors_clock` section accounted for 316139 µs. The earlier .34 maximum
+was 1127418 µs, including 1005685 µs in that section. These are observed
+maxima from separate boots and observation windows. Soak and worst-case
+stress measurements remain open. The controller stayed healthy and paused,
+with equipment revision preserved and all five output setpoints at zero.
+
+Installed application SHA-256
+`dd1c5bc56ce6c9daa688af2d2f404b8951e6755b90447a5b8716795226363995`.
+
+## Main-loop section timing checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.34` via ArduinoOTA. On the paused controller
+at equipment revision 10, the longest completed loop recorded before the
+30-request LAN probe was 1127418 µs; `sensors_clock` accounted for 1005685 µs
+of that loop. The maximum was unchanged by these requests. The probe
+confirmed consistent attribution and healthy paused operation. It did not
+reproduce the 2.17 s peak from the previous firmware or distinguish sensor
+work from clock work within the measured section.
+
+Installed application SHA-256
+`a074be6408134424f3389ddc16a5c63100cbeae2d0306dcfdbf8f4fa9c745138`.
+
+## Main-loop timing checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.33` via ArduinoOTA. The controller was
+healthy and paused with equipment revision 10 and zero output setpoints
+after update. In 30 sequential LAN status requests, reported last-loop
+times ranged from 3346 to 165085 microseconds. The recorded maximum
+increased from 1172851 to 2169857 microseconds during the probe. This
+measures total completed loop time. The responsible subsystem and the
+independent output cutoff latency were not measured in this run.
+
+Installed application SHA-256
+`67f9b9264b0b6936fd96990569528e975b74d0d78773252ad17a9d5f8ed05184`.
+
+## I²C root-bus checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.32` via ArduinoOTA. The controller reported
+the OLED and multiplexer present. VEML7700 on channel 2 and SHT4x on channel 3
+returned valid signals. At the post-update check the clock source was NTP.
+The controller remained healthy and paused at revision 10, with five zero
+output setpoints. The host suite verifies transaction counts. Electrical
+bus-lock recovery and logic-analyzer measurements remain open.
+
+Installed application SHA-256
+`46e43da3eace3006d27626d22b261d53074daea09f4cb91ba5129ce356af1beb`.
+
+## I²C multiplexer isolation checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.31` via ArduinoOTA on the paused controller.
+The mux reported available and the clock synchronized from the RTC.
+The VEML7700 on channel 2 and SHT4x on channel 3 delivered valid signals.
+The controller remained healthy and paused at equipment revision 10, with
+zero on all five output setpoints.
+
+The ESP32-S3 build and host suite passed. The host tests injected failed
+mux selection and deselection, verified refusal to use a potentially
+connected root bus, and restored service after a successful refresh.
+An electrical bus lock and recovery are still open on the physical board.
+
+A subsequent host test counted one mux write for a root-bus scope and two
+for a downstream scope, confirming that the redundant root-bus deselect
+was removed while downstream isolation still clears the channel.
+
+Installed application SHA-256
+`cf2168cf4df8e5238b7f750e797d20b24fe3464dc5fe8d117eed8196d378278a`.
+
+## Schedule fault recovery checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.30` via ArduinoOTA on the paused controller.
+The regular software restart preserved Pause and equipment revision 10.
+The controller reported healthy operation, five zero output setpoints and
+neither a pending schedule resume nor a resume error.
+
+The ESP32-S3 build and full host suite passed. Host cases covered brownout
+with durable Pause, a watchdog reset with a failed Pause write and successful
+operation-record revocation, and a subsequent ordinary reboot. The board
+check covered an ordinary restart. Actual fault resets and simultaneous
+storage failures still require controlled hardware validation.
+
+Installed application SHA-256
+`9d0897fd6dafbd61cb169ac3700715410ad1d81b466beac394624015e6684bc7`.
+
+## Configuration readiness checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.29` via ArduinoOTA. The paused controller
+reported healthy operation, equipment revision 10 and zero on all five
+output setpoints. Application, equipment, pause, clock, fan and Wi-Fi
+configuration all reported ready. The live Edge download matched the six
+status booleans exactly, omitted controller ID and IP, and the System view
+displayed no configuration warning. Only same-origin read requests were
+allowed during the browser probe.
+
+Host tests exercised distinct application storage and output driver failures.
+The browser test exercised failed subsystem labels and discarded an extra
+private field. Fault injection on the physical controller remains open.
+
+Installed application SHA-256
+`4294fac97a1350d4c5ee089f41e9bb93e9b2e59f5104391686b8de73047f5857`.
+
+## Diagnostic export checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.28` via ArduinoOTA. A live Edge session opened
+System, expanded the diagnostics panel and downloaded the version 1 report.
+Its 26 fields included 17 s uptime, 198976 bytes free internal heap and a
+largest free block of 188404 bytes. The report omitted the controller ID, IP,
+MQTT configuration, equipment, sensor data and event payloads. The browser
+allowed only same-origin GET requests. The controller remained healthy and
+paused at revision 10, with all five output setpoints at zero.
+
+Installed application SHA-256
+`dbb10db68a2174b837172bfab82c9e9277d91939b6f29d9223b5877aa47561a3`.
+
+## Boot event checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.27` via ArduinoOTA on the paused test controller.
+The status API and the first event (`BOOT`, sequence 1) both reported
+`SOFTWARE`. The event was recorded 739 ms after boot. The controller remained
+healthy and paused, equipment revision stayed at 10 and all five output
+setpoints reported zero.
+
+The S3 build passed. The event and history browser checks verified the
+localized label and JSON export with test data. Hardware classification of
+brownout, watchdog and panic resets remains open.
+
+Installed application SHA-256
+`77b95e7d60be5f593e03808ddc8ebc6fc438b0d6fa1c71f1296d75c08e10bfcc`.
+
+## Reset and heap diagnostics checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.26` via ArduinoOTA on the paused test controller.
+The status API reported `SOFTWARE` after restart, 199964 bytes of free internal
+heap and a low-water mark of 188176 bytes. The running controller served the
+new System entries. It reported healthy operation, Pause enabled, equipment
+revision 10 and zero on all five output setpoints.
+
+The ESP32-S3 build, host and browser suites passed. The browser regression
+covered heap formatting and the Brownout label with mocked status data.
+Physical brownout, panic and watchdog reset classification remain open.
+
+Installed application SHA-256
+`bcf6b9841540b2ee4ffe8fc90032a85619cb1f56e2933ea7cc519bae981cf916`.
+
+## CSV and history coverage checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.25` via ArduinoOTA on the paused test controller.
+The live page served the CSV control. Live daily, weekly and monthly API
+responses included the expected and required sample counts (720/360,
+2880/1440 and 20160/10080 respectively) and returned null statistics during
+startup. The controller reported healthy operation, equipment revision 10
+and Pause enabled, with all five output setpoints at zero.
+
+The S3 build, host suite and ten browser suites passed. The browser test
+verified the generated CSV contents using a mocked controller response.
+A live Edge session downloaded the daily CSV for `SCD41@ch1/0x62` temperature.
+The header and the one data row with two valid readings matched all seven
+fields from the exact API response used by the page. The browser probe
+allowed only same-origin GET requests. Completed-window coverage remains
+open for hardware validation.
+
+Installed application SHA-256
+`a55d3a5b3ad1baf2b1a8601e89047a2f0ad5100e7f1bdcbc1731d1796f1fb0fc`.
+
+## History window summary checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.24` via ArduinoOTA on the paused test controller.
+The running firmware served the updated history page and returned the expected
+6 h, 24 h and 168 h windows with 72, 48 and 168 required buckets respectively.
+Immediately after reboot, each window reported zero completed buckets and null
+minimum, maximum and mean. The five output setpoints remained zero. The
+controller reported healthy operation, Pause enabled and equipment revision 10.
+
+The ESP32-S3 build, full host suite and ten browser suites passed. Completed
+windows and weighting were verified in the host tests. The hardware check
+covered startup responses and delivery of the UI. Completed windows on the
+physical board remain open.
+
+Installed application SHA-256
+`14ce426fc749f8741850758acc50ae8e6f51e1322a6b21fd27c3665e77fc656a`.
+
+## Monthly history checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.23` via ArduinoOTA on the paused test controller.
+The daily, weekly and monthly endpoints all reported availability. The monthly
+endpoint reported 720 one-hour intervals and up to 64 series. Its first bucket
+for `SCD41@ch1/0x62` had one valid reading out of two captures. The raw history
+contained one missing reading and 24.65 °C, matching the bucket minimum,
+maximum and mean of 24.65 °C.
+
+The controller was healthy after restart. Pause remained enabled, equipment
+revision stayed at 10, and all five output setpoints reported zero. PlatformIO,
+the host suite and all ten browser suites passed. The host tests cover the
+monthly API contract and missing readings. A simulated 721-hour run exercises
+rollover and parses the production JSON response, verifying all 720 retained
+buckets in chronological order. The recorder test fills all 64 series slots,
+checks the omission count and retained values when a new series arrives, and
+verifies that an expired slot can be reused.
+A LAN probe issued 40 sequential requests for one series with one hourly
+bucket and 15 catalog entries. Response times were 15–142 ms with a 23 ms lower
+median. Free heap was 198044 bytes before and 198036 after. Uptime advanced and
+the controller stayed healthy and paused with zero on all five output
+setpoints.
+
+A separate four-client LAN probe mixed 60 monthly-series requests with 20
+status requests while the monthly series contained one hourly bucket.
+All completed: monthly 66–212 ms (lower median 90 ms), status 84–209 ms
+(lower median 91 ms). Status checks reported healthy, paused operation
+and all five output setpoints at zero. Uptime advanced from 164 to 166 s
+and free heap moved from 198044 to 198084 bytes.
+Thirty-day hardware retention and concurrent requests against full monthly
+buffers remain open.
+
+Installed application SHA-256
+`540c05ef4e74462ddc6bf5896e1670a4ee655e0b213164d9558336b2bc2cb5e1`.
+
+## Weekly history checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.22` via ArduinoOTA on the paused test controller.
+Both aggregate tiers answered from PSRAM after restart. The initial half-hour
+bucket for `SHT4x@ch3/0x44` contained 2 valid readings
+from 3 captures. Its mean was 22.753 °C,
+with minimum 22.704 °C and maximum 22.802 °C.
+The retained 30-second readings independently confirmed these values.
+
+Equipment, display and virtual sensor configuration were preserved. The S3
+build, complete host suite and all ten browser suites passed. The weekly
+retention and missing-data paths passed simulated rollover. Seven-day
+hardware retention and max-series performance remain open.
+
+Installed application SHA-256
+`d778a28a4c599ee9fb18e04822b1a02f0ce5328cc189085fb738f17be7fad759`.
+
+## Daily history checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.21` via ArduinoOTA on the paused test controller.
+The daily tier was available on the device with 8385815 bytes
+of PSRAM. The first five-minute bucket for `SHT4x@ch3/0x44` contained
+2 valid readings from 3 captures, with a mean of
+22.523 °C, minimum 22.517 °C and maximum 22.530 °C.
+The existing raw history independently confirmed the bucket values.
+
+Equipment, display and named-sensor configuration were preserved. The S3
+build, complete host suite and ten browser suites passed. Ring rollover,
+missing buckets and uptime wrap were tested in software. The real board test
+covered initial allocation and capture. A full 24-hour soak and maximum
+traffic/series benchmark remain open.
+
+Installed application SHA-256
+`27292ed9bb54046d6fbaf1bc2bf49a4085edd346ee883ce7cda2eef6f3a96dae`.
+
+## History rate checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.20` via ArduinoOTA on the paused controller.
+The one-minute window for `SHT4x@ch3/0x44` had two valid captures
+30.001 seconds apart. It returned a signed change of
+-0.0294 °C and a rate of -0.0587 °C/min.
+Both the rate and the distribution statistics were checked against the
+retained raw history. The one-hour request expected 120 points and was
+still warming up. A full one-hour window passed the host test.
+
+Equipment, display and named-sensor settings were preserved and all output
+commands stayed at zero. The S3 build, controller host tests and all ten
+browser suites passed.
+
+Installed application SHA-256
+`14e02df00099704b54c72d32e4323668e8d99295b05df5c5aef6d99d61144c2e`.
+
+## History distribution development build — 29 November 2026
+
+`founder-dev.20261129.19` passed the ESP32-S3 build, controller host suite
+and all ten browser suites. Host cases covered odd and even sample counts,
+a large baseline with a single outlier, missing points, and null statistics
+when the window was incomplete. The browser displays the median and
+population standard deviation in the series unit. This development build was
+tested locally.
+
+## History target range checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.18` via ArduinoOTA on the paused controller.
+The five-minute target-window summary used real measurements from
+`SHT4x@ch3/0x44`. It reported 30.003 seconds inside 0–60 °C
+and zero outside. Evaluating the same samples against 100–101 °C reported
+zero inside and 30.003 seconds outside. Both results reported
+269.997 seconds as unobserved after the restart. The observed
+duration matched the timestamps of the adjacent valid raw captures.
+
+The controller remained paused with all output commands at zero. Equipment,
+display and named-sensor settings were preserved. The S3 build, controller
+host tests and all ten browser suites passed. Crossings, long gaps and
+clock wrap were exercised with controlled host samples.
+
+Installed application SHA-256
+`bd0012da40b23b482f3f92521dce0deb6e617ce93313a312ed83ed7b58156c9e`.
+
+## History summary checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.17` via ArduinoOTA on the paused test controller.
+The history summary for `SHT4x@ch3/0x44` was unavailable during warmup
+(1 of 11 expected readings). The five-minute window
+then reported 10 of 11 expected readings.
+
+| Statistic | Temperature |
+| --- | --- |
+| Mean | 22.282 °C |
+| Minimum | 22.255 °C |
+| Maximum | 22.306 °C |
+| Change | +0.027 °C |
+
+A separate calculation from the same retained HTTP history confirmed each
+statistic within 0.003 °C. The 15-minute window was still warming up.
+The controller remained paused with zero output commands and preserved
+equipment, display and virtual-sensor settings.
+
+The S3 build, controller host suite and all ten browser suites passed.
+The shorter live verification did not cover a mature 15- or 30-minute
+window or time-in-range reporting.
+
+Installed application SHA-256
+`a79607aec57ad12d66b5d3b5a9da2026fda7dcc5d1ce320954ac88e549100a74`.
+
+## OLED climate navigation checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.16` via ArduinoOTA on the paused test controller.
+The controller detected the SH1107 OLED after restart and kept
+rotation 2 along with its existing display and equipment settings.
+The four climate quantities were valid for a temporary named sensor using
+`SHT4x@ch3/0x44`. The temporary definition was removed. The controller
+remained paused with output commands at zero.
+
+The S3 build, controller host suite and all ten browser suites passed.
+Host OLED checks covered 64×128 and 128×64 rendering, turning through
+the Climate pages, labels and units, missing values and removal of a named
+source. Readability on the physical OLED and encoder operation were outside
+the remote check.
+
+Installed application SHA-256
+`12de9cd716c3e952d345723a5fd64cb8ff6e0cda1dccdf978a55d479abed31d9`.
+
+## Named climate MQTT development build — 29 November 2026
+
+`founder-dev.20261129.15` passed the S3 build, controller host suite and
+all ten browser suites. The host test generated the compact snapshot with
+eight named sensors and optional signals, checked it against the HTTP
+signal arrays and verified the 16 KiB cap, deletion and unhealthy settings.
+A simulated transport test checked the topic, non-retained publish,
+ten-second cadence and reconnect. The test controller had no configured
+MQTT broker when this transport test was recorded. Live broker
+delivery and interoperability remain open.
+
+## Named climate PWM rules development build — 29 November 2026
+
+`founder-dev.20261129.14` passed the S3 build, controller host suite and all
+ten browser suites. The host integration path saved a PWM rule for each new
+quantity and verified the measured value, unit, proportional demand, blocked
+deletion, target bounds and rejection of a physical binding for a named-only
+quantity. When the physical temperature sample reached ten seconds of age,
+the simulated fan request returned to the configured 25% fallback. A fresh
+sample restored proportional control. Browser checks covered selecting both
+quantities and clearing an old target when the quantity changed.
+
+This build was tested locally. A PWM fan and tachometer
+under real load were outside this software test.
+
+## Named climate signal development build — 29 November 2026
+
+`founder-dev.20261129.13` passed the local S3 build, controller host suite
+and all ten browser suites. The status API and history share quantity IDs
+and units. The host suite checked the estimated and measured-pressure
+variants, equality with the established flat status value, the sample
+timestamp and age, a stale pressure value with usable temperature, and
+existing named air VPD rule behavior. The browser suite verified that the
+new signal records drive the displayed value and stale indication.
+
+This development build was tested locally.
+
+## Ventilation drying potential checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.12` via ArduinoOTA on the paused controller.
+The standard-pressure ventilation estimate used two real temperature and
+humidity pairs. The sensors were compared as test inputs without designating
+them as indoor and outdoor installations.
+
+| Role | Source | Temperature | Relative humidity |
+| --- | --- | --- | --- |
+| Local | `SHT4x@ch3/0x44` | 23.099 °C | 41.042% |
+| Reference | `SCD41@ch1/0x62` | 24.578 °C | 32.274% |
+
+The firmware returned +1.020 g/kg with 1013.25 hPa assumed. A separate
+calculation from the reported inputs gave +1.020 g/kg. The history
+API recorded the estimated series and the backup used version 6.
+The temporary definitions were removed. Equipment and display settings
+were preserved and the controller remained paused with all output commands
+zero. The existing virtual-sensor configuration revision survived OTA.
+
+The S3 build, all controller host tests and all ten browser suites passed.
+The measured-pressure mode and missing pressure behavior were verified in
+software. No pressure sensor was detected on this test board, so a live
+measured-pressure comparison remains open.
+
+Installed application SHA-256
+`f77d9cbd31a671c025893d423184c950197b807021afcaca6ab6760e1b452908`.
+
+## CO₂ comparison development build — 29 November 2026
+
+`founder-dev.20261129.11` passed the local S3 build, controller host tests and
+all ten browser suites. The host scenario supplied 535 and 720 ppm from two
+simulated sources at the same address on different multiplexer channels.
+It verified −185 ppm, time alignment, stale and disconnected input handling,
+post-recovery values, RAM history gaps, format-5 backup restore and migration
+of the previous stored layout. Browser checks covered source availability,
+distinct CO₂ selections, display in ppm and removing the pair.
+
+The paused test controller reports one physical CO₂ source, SCD41 on mux
+channel 1 during this checkpoint. The live comparison with two physical
+CO₂ sensors remains open.
+
+## Climate comparison checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.10` via ArduinoOTA on the paused test controller.
+Compared `SHT4x@ch3/0x44` against `SCD41@ch1/0x62` using two
+named climate sensors. Checked the subtraction against both physical
+input values and confirmed both history series:
+
+| Quantity | Local | Reference | Difference |
+| --- | --- | --- | --- |
+| Temperature | 22.922 °C | 24.538 °C | -1.616 K |
+| Relative humidity | 41.217% | 32.290% | +8.922 percentage points |
+
+The virtual sensor export reported version 4. The test
+definitions were removed and equipment and display settings were preserved.
+The controller stayed paused with output commands at zero. The S3 build,
+Controller host tests and all ten browser suites passed. The live comparison
+checks the data path using two real sensors and uses their reported values
+as inputs.
+
+Installed application SHA-256
+`ce58867004acac82c07c6d1278472c0241edbabb51d0c275d81267e767a93b70`.
+
+## Wet-bulb estimate checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.9` via ArduinoOTA on the paused ESP32-S3 test
+controller. The live input from `SHT4x@ch3/0x44` supplied
+22.82 °C and 41.31% RH.
+The firmware reported an estimated wet-bulb temperature of
+14.82 °C. The result matched an independent
+calculation within 0.15 °C, and the named sensor history contained the
+expected estimated-temperature series. An independent wet-bulb instrument
+was not used.
+
+The test entry was removed. The equipment and display configuration survived
+the update. The controller stayed paused with output commands at zero. The
+versioned S3 build, controller host tests and all ten browser suites passed.
+
+Installed application SHA-256
+`5bce4fbb749af3ebbe7a04d990464422c40c2b9e3c5b488f646d1cd9073284ce`.
+
+## Leaf VPD checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.8` via ArduinoOTA on the paused ESP32-S3 test
+controller. Using the same live temperature source for the measured-input
+mode and the air reference produced 1.612 kPa
+in the measured-input path. Using a −2 K offset produced
+1.296 kPa in the estimated path. The history
+API contained two distinct source quantities, and the scoped backup used
+version 3. This exercise verified the two data paths using the existing air
+sensor. Independent leaf temperature instrumentation remains open.
+
+Both test entries were removed. The prior display and equipment configuration
+survived the update, and output commands remained zero. The S3 build, controller
+host suite and all ten browser suites passed.
+
+Installed application SHA-256
+`294f89a59e3ce629e896a895b5d699da0128e739dea94083ceaadb5fb98e20e3`.
+
+## Dew point margin checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.7` via ArduinoOTA on the paused ESP32-S3 test
+controller. A temporary named sensor consumed the calculated dew point of
+another named entry. The real temperature input from `SHT4x@ch3/0x44`
+produced 13.89 K in status and a Kelvin series in
+the history API. The scoped backup reported version 2 and included the dependency.
+Both temporary entries were removed. Virtual settings revision, display and
+equipment configuration survived the update, and output commands remained zero.
+
+The S3 build, controller host tests and all ten browser suites passed.
+Host tests covered cycles, depth, input quantity, stale or misaligned samples,
+older storage records and backup restore. The board check used the existing
+air sensor as the physical temperature input. An independently instrumented
+surface and dependency load testing remain open.
+
+Installed application SHA-256
+`ab30ba9caf310110db65852f5420994c9f21ce08b8b53fc27c698b05d411502c`.
+
+## Virtual sensor recovery checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.6` via ArduinoOTA on the paused ESP32-S3 test
+controller. The prior virtual settings revision 8
+survived the update. A temporary named sensor was exported, removed, restored
+with the same identity and inputs, then removed again. Equipment configuration
+matched the pre-update snapshot, and all output and fan demands stayed at zero.
+
+The versioned S3 build, controller host suite and all ten browser suites
+passed. Host checks cover migration with existing definitions, simulated erase
+without rebinding, guarded restore and failed writes. Full flash erase and
+physical fan actuation were not performed on the board.
+
+Installed application SHA-256
+`f47ce64701f91e848e6c5243729121c8d0ef1b6248d6b7c5a35ad074a7e38060`.
+
+## Named history and rule checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.5` via ArduinoOTA on the paused ESP32-S3 test
+controller. A temporary named virtual sensor based on `SHT4x@ch3/0x44`
+produced air VPD, dew point and absolute humidity in the RAM history API.
+Renaming preserved the source key. The test entry was removed and equipment
+configuration matched the pre-update snapshot. Output and fan demands stayed
+at zero throughout the board check.
+
+The S3 build, controller host suite and all ten browser suites passed.
+Host checks cover the fan rule, foreign-key rejection, stale-input fallback,
+recovery, data gaps and protection of referenced definitions. Physical fan
+operation remains open. No fan rule was changed during this OTA check.
+
+Installed application SHA-256
+`3d833cc57c035d9726f2c7d3773d7675ed2e63e3c748923551ee499894698696`.
+
+## Named virtual sensor checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.4` via ArduinoOTA on the paused ESP32-S3 test
+controller. Two temporary named virtual climate sensors reported valid air
+VPD using the physical SCD41 and SHT4x inputs on separate ports. Renaming
+retained the assigned ID. Both entries were removed after verification.
+The equipment configuration matched the pre-update snapshot, and the
+controller reported no output or fan commands during verification.
+
+The S3 build, controller host suite and all ten browser suites passed.
+Host coverage also exercises missing and stale inputs, failed storage
+commit, reboot reload, concurrent edits and non-reuse of deleted IDs.
+On-board persistence through another power cycle has not been measured.
+
+Installed application SHA-256
+`7f04e778a5a89eb0dcf1a11feced967ddcb7d931c30e74d968c320e1b4fda91a`.
+
+## VPD rule and history checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.3` via ArduinoOTA on the paused ESP32-S3 test
+controller. The controller reported air VPD from `SHT4x@ch3/0x44` in
+both live status and the RAM history. Equipment configuration and display
+settings matched the pre-update state. The controller detected the OLED
+and reported zero output and fan commands throughout verification.
+
+The S3 build, controller host suite and all ten browser suites passed.
+The host suite covers PWM fan demand, stale-input fallback, recovery, Pause,
+history gaps and OLED rendering in portrait and landscape. The OTA check
+used read-only requests. Electrical fan output and visual OLED acceptance
+on the panel remain open.
+
+Installed application SHA-256
+`f1d85935feb3e0d8a3d754735653985187c7dce16cfc9c06d33142b39ce16567`.
+
+## Virtual climate preview checkpoint — 29 November 2026
+
+Installed `founder-dev.20261129.2` via ArduinoOTA on the paused GROVA Core
+ESP32-S3 test controller. The S3 build, controller host suite and all ten
+browser suites passed. A live SHT4x pair supplied air VPD, dew point and
+absolute humidity. The reported VPD matched an independent calculation
+from the measured inputs within 0.01 kPa.
+
+The controller also accepted separate SCD41 temperature and SHT4x humidity
+assignments and produced a valid cross-port reading. Automatic source
+selection was restored after verification. The controller reported zero
+output and fan commands before and after the update. The normalized
+equipment configuration matched the pre-update snapshot. This checkpoint
+does not validate electrical outputs, actuator behavior or sensor accuracy
+against reference instrumentation.
+
+Installed application SHA-256
+`de64001ca1758db0c2c8df1c36c91aaf3834b19faefb104d99c85c241d63617f`.
+
+## OLED operation checkpoint — 25 November 2026
 
 Installed `founder-dev.20261125.1` via ArduinoOTA on the GROVA Core ESP32-S3
 (`grova_founder_s3`). The build, controller and browser tests passed.

@@ -14,7 +14,9 @@ nav button{min-height:44px;text-align:left;border:1px solid transparent;border-r
 nav button[aria-current="page"]{color:var(--accent);background:var(--selected);border-color:transparent;font-weight:650}
 button,input,select,textarea{border-color:var(--line)}button{min-height:44px}
 button.primary{color:var(--accent-text)}button:not(:disabled):hover{border-color:var(--accent)}
-input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.skip-link{position:fixed;z-index:5;top:10px;left:10px;background:var(--panel);padding:8px 12px;border-radius:8px}
+.skip-link:not(:focus){width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
 .safety{margin:0 0 14px;padding:12px 15px;background:var(--selected)}
 .safety[data-paused="true"]{color:var(--pause-text);background:var(--pause);border-color:transparent}
 .safety[data-paused="true"] .sub{color:inherit}
@@ -41,6 +43,7 @@ body[data-wizard-step="details"] .identity-field,body[data-wizard-step="details"
 body[data-wizard-step="review"] #equipmentEditor,body[data-wizard-step="port"] #equipmentEditor{display:none}
 body[data-wizard-step="identity"] #wizardIdentityHint:not(:empty){display:block}
 body[data-wizard-quick="true"][data-wizard-step="mode"] .identity-field{display:block}#wizardIdentityHint{display:none}#wizardReview dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:9px}
+#draftConditions .simulation-condition{min-width:0;margin-inline:0;padding-inline:.5rem}#draftConditions select{max-width:100%}
 #wizardReview dd{margin:0;overflow-wrap:anywhere}#wizardReview dt{color:var(--muted)}
 #wizardError{color:light-dark(#a1232d,#ffadb2);margin:8px 0}#wizardError:empty{display:none}
 #wizardActions{margin-top:15px}.plan-slot{border:1px solid var(--line);border-radius:10px;padding:10px}
@@ -49,21 +52,125 @@ dialog{max-width:min(480px,calc(100% - 24px));color:var(--text);background:var(-
 dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 @media(max-width:740px){.app-layout{display:block}nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}nav button{text-align:center;padding:7px 2px;font-size:13px}}
 @media(max-width:520px){main{padding:12px}.controller-layout{grid-template-columns:minmax(0,1fr)}.map-ports{grid-template-columns:repeat(2,minmax(0,1fr))}.map-ports button{padding:6px}.card{padding:12px}}
-</style></head><body><main>
+#sensorList .sensor-reading{align-items:baseline;flex-wrap:wrap;gap:4px 12px}
+#sensorList .sensor-reading > :last-child{text-align:end;margin-inline-start:auto}
+#sensorList .sensor-reading a{margin-inline-start:10px}
+.dashboard-card-toggle{margin:4px 0 8px;font-size:14px}
+#sensorList .sensor-uses{margin:4px 0 10px}
+#signals .card-wide{grid-column:1/-1}
+body[data-show-onboarding] #view-overview .heading [data-add-device]{display:none}
+#signals .metric{line-height:1.2;overflow-wrap:anywhere}
+.metric-age{display:block;margin-top:5px}
+.metric-trend canvas{display:block;width:100%;max-width:144px;height:22px;margin-top:3px}
+@media(min-width:360px) and (max-width:520px){
+ #signals{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #signals h3{font-size:15px;overflow-wrap:anywhere}
+ #signals .metric{font-size:clamp(22px,6vw,28px);margin-top:6px}
+}
+</style></head><body><a class="skip-link" href="#appContent">Zum Inhalt springen</a><main>
 <header><div><h1>GROVA <span>Core</span></h1><span id="connection" class="sub">Verbindung wird hergestellt …</span></div><span class="pill" id="boardHealth">Verbinden …</span></header>
 <div class="app-layout">
 <nav aria-label="Hauptnavigation"><button id="nav-overview" aria-current="page" onclick="showView('overview')">Übersicht</button><button id="nav-manage" onclick="showView('manage')">Geräte</button><button id="nav-sensors" onclick="showView('sensors')">Sensoren</button><button id="nav-settings" onclick="showView('settings')">System</button></nav>
-<div class="app-content">
+<div class="app-content" id="appContent" tabindex="-1" role="region" aria-label="Inhalt">
 <div id="message" role="status" aria-live="polite"></div>
 <section class="safety" id="operationState" aria-label="Ausgangssicherheit"><div><strong id="lockState">Ausgangszustand wird geladen</strong><p id="lockHelp" class="sub"></p></div><div class="actions"><button id="rest" onclick="toggleRest()" disabled>Ausgänge freigeben</button></div></section>
 <dialog id="resumeDialog" aria-labelledby="resumeTitle"><form method="dialog"><h3 id="resumeTitle">Betrieb fortsetzen?</h3><p id="resumeDescription"></p><ul id="resumeDevices"></ul><div class="actions"><button value="cancel" autofocus>Abbrechen</button><button id="confirmResume" type="button" class="primary" onclick="resumeOperation()">Betrieb freigeben</button></div></form></dialog>
 <section id="warningPanel" class="safety" aria-labelledby="warningHeading" hidden><h2 id="warningHeading">Warnungen <span id="warningCount"></span></h2><p id="warningStatus" class="sub"></p><div id="warningList" class="stack"></div></section>
+<section id="onboarding" class="card" aria-labelledby="onboardingTitle" hidden>
+<h2 id="onboardingTitle">Core einrichten</h2><p id="onboardingStep" class="sub"></p>
+<div class="actions">
+<button type="button" id="onboardingDevice" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button>
+<button type="button" id="onboardingProfile" onclick="openOnboardingSetting('applicationProfileFile')" hidden>Optionales Profil prüfen</button>
+<button type="button" id="onboardingTime" onclick="openOnboardingSetting('manualClock')" hidden>Uhrzeit einstellen</button>
+<button type="button" id="onboardingReview" onclick="toggleRest()" hidden>Freigabe prüfen</button>
+<button type="button" onclick="closeOnboarding()">Zur Übersicht</button>
+</div></section>
 <section id="view-overview" aria-label="Übersicht">
 <div class="heading"><div><h2>Übersicht</h2><p class="sub">Messwerte und Gerätezustände auf einen Blick.</p></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
 <div class="overview-stack">
+<p class="sub" id="signalConnectionNotice" role="status" hidden>Verbindung unterbrochen. Die Karten zeigen den zuletzt empfangenen Stand.</p>
+<details id="dashboardSettings" class="card" hidden>
+<summary>Messwertkarten auswählen</summary>
+<label>Messwertkarten suchen<input type="search" id="dashboardCardSearch" oninput="filterDashboardChoices()"></label>
+<p class="sub" id="dashboardCardSearchEmpty" role="status" hidden>Keine passenden Messwertkarten.</p>
+<div id="dashboardCardChoices"></div>
+<button type="button" id="resetDashboardCards" onclick="resetDashboardCards()" disabled>Standardansicht wiederherstellen</button>
+<div class="actions">
+<button type="button" id="loadSharedDashboard" onclick="syncDashboardLayout('load')" disabled>Layout vom Core laden</button>
+<button type="button" id="saveSharedDashboard" onclick="syncDashboardLayout('save')" disabled>Layout auf dem Core speichern</button>
+<button type="button" id="resetSharedDashboard" onclick="syncDashboardLayout('reset')" disabled>Core-Layout zurücksetzen</button>
+</div>
+<p class="sub" id="dashboardLayoutStatus" role="status"></p>
+<details>
+<summary>Layout-Sicherung</summary>
+<button type="button" onclick="exportDashboardLayout()">Layout herunterladen</button>
+<label>Layoutdatei<input id="dashboardLayoutFile" type="file" accept=".json,application/json" onchange="previewDashboardLayout(this.files[0])"></label>
+<p class="sub" id="dashboardBackupStatus" role="status"></p>
+<button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled>Layout im Browser übernehmen</button>
+</details>
+</details>
 <div class="grid" id="signals"></div>
+<section class="card" id="virtualClimate" aria-labelledby="virtualClimateHeading" hidden>
+<h3 id="virtualClimateHeading">Berechnetes Raumklima</h3>
+<p class="sub" id="virtualClimateSource"></p><div id="virtualClimateValues"></div>
+<details id="climateInputSettings">
+<summary>Messquellen ändern</summary>
+<label>Temperatur<select id="climateTemperatureSource" onchange="climateSourceEdited()"></select></label>
+<label>Luftfeuchtigkeit<select id="climateHumiditySource" onchange="climateSourceEdited()"></select></label>
+<div class="actions"><button id="saveClimateSources" onclick="saveClimateInputs('fixed')" disabled>Messquellen übernehmen</button>
+<button id="resetClimateSources" onclick="saveClimateInputs('auto')" disabled>Automatisch wählen</button></div>
+</details>
+</section>
 <section class="card" aria-label="Nächste geplante Aktion"><h3>Nächste geplante Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
-<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p class="sub">Letzte Stunde · Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="drawHistory()"></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p></details>
+<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled>Live-Verlauf als JSON</button></div><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
+<option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option><option value="15" selected>Letzte 15 Minuten</option>
+<option value="30">Letzte 30 Minuten</option><option value="60">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
+<form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
+<fieldset><legend>Zeit im Zielbereich <span id="trendTargetUnit"></span></legend>
+<p class="sub">Eigene Grenzen werden in diesem Browser gespeichert und haben Vorrang.</p>
+<p id="trendTargetSource" class="sub" role="status" hidden></p>
+<div class="grid"><label>Untergrenze<input type="number" id="trendTargetLower" step="any"></label>
+<label>Obergrenze<input type="number" id="trendTargetUpper" step="any"></label></div>
+<button type="submit">Zielbereich auswerten</button> <button type="button" id="clearTrendTarget" onclick="clearHistoryTarget()" disabled>Analysebereich entfernen</button><p id="trendTargetError" class="sub" role="alert"></p>
+<p id="trendTargetSummary" class="sub" role="status"></p></fieldset></form></details>
+<details id="trendSpikes" hidden><summary>Auffällige Einzelwerte</summary>
+<form onsubmit="event.preventDefault();applyHistorySpikeDelta()">
+<label>Mindestabweichung <span id="trendSpikeUnit"></span><input id="trendSpikeDelta" type="number" step="any"></label>
+<button type="submit">Einzelwerte prüfen</button>
+<p id="trendSpikeResult" class="sub" role="status"></p></form></details>
+<form id="lightThresholdForm" hidden onsubmit="event.preventDefault();applyLightThreshold()">
+<fieldset><legend>Zeit nach Helligkeit</legend>
+<label>Lichtschwelle (lx)<input type="number" id="lightThreshold" min="0" step="any"></label>
+<button type="submit">Lichtschwelle auswerten</button>
+<p id="lightThresholdResult" class="sub" role="status"></p></fieldset></form>
+<details id="climateScore" ontoggle="if(this.open)openClimateScore()"><summary>Klimabewertung</summary>
+<form id="climateScoreForm" onsubmit="event.preventDefault();calculateClimateScore()" oninput="clearClimateScore()">
+<label>Bewertungszeitraum<select id="climateScoreWindow">
+<option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option>
+<option value="15" selected>Letzte 15 Minuten</option><option value="30">Letzte 30 Minuten</option>
+<option value="60">Letzte Stunde</option></select></label>
+<div id="climateScoreInputs"></div>
+<button type="button" id="climateScoreAdd" onclick="addClimateScoreComponent(true)" disabled>Messgröße hinzufügen</button>
+<button type="submit" id="climateScoreSubmit" disabled>Klimabewertung berechnen</button>
+<p id="climateScoreResult" role="status"></p><ul id="climateScoreBreakdown" hidden></ul>
+</form></details></details>
+<details class="card" id="dailyHistory"><summary>Verlauf nach Zeitraum</summary>
+<label>Zeitraum<select id="historyTier" onchange="refreshDailyHistory()">
+<option value="daily">Bis zu 24 Stunden · 5 Minuten</option>
+<option value="weekly">Bis zu 7 Tage · 30 Minuten</option>
+<option value="monthly">Bis zu 30 Tage · 1 Stunde</option>
+</select></label><p class="sub">Messhistorie seit dem letzten Neustart</p>
+<label>Messreihe<select id="dailySeries" onchange="loadDailySeries()"></select></label>
+<p class="sub" id="dailyHistoryStatus" role="status"></p>
+<p class="sub" id="bucketSummary" role="status"></p>
+<p class="sub" id="calendarYesterday" role="status"></p>
+<p class="sub" id="calendarComparison" role="status"></p>
+<p class="sub" id="calendarWeek" role="status"></p>
+<p class="sub" id="calendarMonth" role="status"></p>
+<button type="button" id="historyCsv" hidden>Messreihe als CSV herunterladen</button>
+<div style="max-height:24rem;overflow:auto"><table id="dailyHistoryTable" hidden>
+<caption id="dailyHistoryCaption"></caption><thead><tr><th>Zeit</th><th>Mittel</th><th>Min</th><th>Max</th><th>Gültig</th></tr></thead>
+<tbody id="dailyBuckets"></tbody></table></div></details>
 <section class="card controller-card" aria-label="Controller-Anschlussplan"><div class="heading"><div><h3>Anschlussplan</h3><p class="sub">GROVA DC022B · Gehäuse-Draufsicht</p></div></div><div class="controller-layout"><svg id="controllerMap" viewBox="0 0 1000 1000" aria-labelledby="controllerTitle controllerDesc"><title id="controllerTitle">GROVA DC022B · vereinfachte Draufsicht</title><desc id="controllerDesc">Ausgänge oben von links nach rechts: 12 Volt 1, 12 Volt 2, 5 Volt, 0 bis 10 Volt 1 und 2. Sensoren unten links, Lüfter rechts neben der Anschlusswanne.</desc>
 <rect x="50" y="50" width="900" height="900" rx="48" fill="#718367"/><rect x="63" y="63" width="874" height="874" rx="36" fill="#d9ccb0"/>
 <path d="M88 405 Q80 405 80 415 V515 Q80 540 100 540 V845 Q100 860 125 870 V905 Q125 915 140 915 H420 Q430 915 430 900 V595 Q430 580 465 580 V445 Q465 430 450 430 H160 Q155 430 155 415 V405Z" fill="#17231e"/>
@@ -99,7 +206,9 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <text x="744" y="822" class="case-wordmark" text-anchor="middle">GROVA</text><text x="744" y="850" text-anchor="middle">CORE · DC022B</text></svg>
 <div><div id="mapPorts" class="map-ports" role="group" aria-label="Anschlüsse und Belegung"></div><p id="mapInfo" class="sub map-note" role="status"></p></div></div></section>
 <section aria-label="Gerätezustände"><div class="heading"><h3>Gerätezustand</h3></div><p class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="grid"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
-<details id="eventHistory" class="card"><summary>Letzte Ereignisse</summary><p class="sub">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub"></p><button id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button><div id="eventList"></div></details>
+<details id="eventHistory" class="card"><summary>Letzte Ereignisse</summary><p class="sub">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
+<label>Bereich<select id="eventCategory" aria-controls="eventList" onchange="if(state)renderEvents(state)"><option value="all">Alle Bereiche</option><option value="system">System</option><option value="configuration">Konfiguration</option><option value="operation">Betrieb</option><option value="automation">Automatik</option></select></label>
+<label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> Nur Warnungen</label><div id="eventList"></div></details>
 </div></section>
 <section id="view-manage" aria-label="Geräte" hidden>
 <div id="manageActions" class="heading"><div><h2>Geräte</h2><p class="sub">Eingerichtete Geräte und ihre Steuerung.</p></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
@@ -116,11 +225,78 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <div id="wizardReview" hidden></div><p id="wizardError" role="alert"></p>
 <div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden>Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
 </section></section>
-<section id="view-sensors" aria-label="Sensoren" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><div id="sensorList"></div></section></section>
+<section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
+<section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
+<div class="heading"><h3 id="namedClimateHeading">Virtuelle Klimasensoren</h3>
+<button type="button" id="addNamedClimate" onclick="editNamedClimate()">Sensor hinzufügen</button></div>
+<p class="sub" id="namedClimateStatus"></p>
+<div class="stack" id="namedClimateList"></div>
+<form id="namedClimateForm" hidden onsubmit="event.preventDefault();saveNamedClimate(false)">
+<h4 id="namedClimateEditorTitle">Virtueller Klimasensor</h4>
+<p class="sub" id="namedClimateRuleHint" hidden></p>
+<label>Name<input id="namedClimateName" maxlength="39" required></label>
+<label>Temperatur<select id="namedClimateTemperature" required></select></label>
+<label>Luftfeuchtigkeit<select id="namedClimateHumidity" required></select></label>
+<label><input type="checkbox" id="namedMarginEnabled" onchange="updateNamedMarginInputs()">Taupunktabstand berechnen</label>
+<fieldset id="namedMarginInputs" hidden>
+<label>Temperatur am Messpunkt<select id="namedMarginSurface" required></select></label>
+<label>Taupunkt von<select id="namedMarginDewPoint" required></select></label>
+</fieldset>
+<label>Mit welchem Klimasensor vergleichen?<select id="namedComparisonReference" aria-describedby="namedComparisonHelp" onchange="updateNamedDryingInputs()"></select></label>
+<p class="sub" id="namedComparisonHelp">GROVA zieht die Temperatur und relative Luftfeuchtigkeit der Referenz von den Werten dieses Sensors ab.</p>
+<fieldset id="namedDryingFields" hidden disabled>
+<legend>Trocknungspotenzial beim Lüften</legend>
+<label>Luftdruck für den Feuchtevergleich<select id="namedDryingMode" onchange="updateNamedDryingInputs()">
+<option value="">Aus</option><option value="standard">Standarddruck (Schätzung)</option>
+<option value="measured">Gemessener Luftdruck</option>
+</select></label>
+<label id="namedDryingLocalField" hidden>Luftdruck am Messort<select id="namedDryingLocal" required disabled></select></label>
+<label id="namedDryingReferenceField" hidden>Luftdruck an der Referenz<select id="namedDryingReference" required disabled></select></label>
+<p class="sub">Wähle die Außenluft als Referenz. Positive Werte bedeuten, dass sie weniger Wasser pro kg trockener Luft enthält.</p>
+</fieldset>
+<label><input type="checkbox" id="namedCo2Enabled" aria-describedby="namedCo2Availability" onchange="updateNamedCo2Inputs()">CO₂ vergleichen</label>
+<p class="sub" id="namedCo2Availability" hidden>Für den Vergleich müssen zwei CO₂-Sensoren erkannt sein.</p>
+<fieldset id="namedCo2Inputs" hidden disabled>
+<legend>CO₂-Vergleich</legend>
+<label>CO₂ am Messort<select id="namedCo2Source" onchange="updateNamedCo2Inputs()" required></select></label>
+<label>CO₂ an der Referenz<select id="namedCo2Reference" onchange="updateNamedCo2Inputs()" required></select></label>
+<p class="sub">Messort minus Referenz. Wähle zwei verschiedene CO₂-Sensoren.</p>
+</fieldset>
+<label>Blatt-VPD
+<select id="namedLeafMode" onchange="updateNamedLeafInputs()">
+<option value="">Aus</option><option value="measured">Blatttemperatur gemessen</option>
+<option value="estimated">Blatttemperatur geschätzt</option>
+</select></label>
+<label id="namedLeafSourceField" hidden>Temperatur am Blatt<select id="namedLeafSource" required></select></label>
+<label id="namedLeafOffsetField" hidden>Abweichung zur Lufttemperatur in K<input type="number" id="namedLeafOffset" min="-100" max="100" step="any" required></label>
+<div class="actions"><button id="saveNamedClimateButton" class="primary">Speichern</button>
+<button type="button" id="removeNamedClimate" onclick="saveNamedClimate(true)" hidden>Entfernen</button>
+<button type="button" onclick="closeNamedClimate()">Abbrechen</button></div>
+</form>
+</section></section>
 <section id="view-settings" aria-label="Einstellungen" hidden><div class="heading"><h2>System</h2></div><div class="settings stack">
 <section class="card"><h3>WLAN</h3><p id="wifiStatus" class="sub"></p><a href="/wifi">WLAN einrichten oder wechseln →</a></section>
-<section class="card"><h3>Uhrzeit</h3><div id="clock"></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button></section>
+<section class="card"><h3>Uhrzeit</h3><div id="clock"></div><button id="rtcToggle" onclick="send({cmd:'set_rtc_config',enabled:!state.rtc.enabled})" disabled>Hardware-Uhr umschalten</button><button id="manualClock" type="button" onclick="useBrowserTime()" hidden disabled>Browserzeit übernehmen</button><label id="manualRtcOption" hidden><input id="manualRtcWrite" type="checkbox" disabled> Auch in der Hardware-Uhr speichern</label><p id="manualClockHint" class="sub" hidden>Zum Einstellen der Uhrzeit zuerst den Betrieb pausieren.</p></section>
+<section class="card"><h3>Anwendungsprofil prüfen</h3>
+<p class="sub">Datei auswählen und Sensoren und Geräte den Profilrollen zuordnen.</p>
+<label>Profildatei<input id="applicationProfileFile" type="file" accept=".json,application/json" onchange="previewApplicationProfile(this.files[0])"></label>
+<details><summary>Profilbibliothek auf dem Core</summary>
+<button type="button" id="loadProfileCatalog" onclick="loadProfileCatalog()">Profilbibliothek laden</button>
+<div id="profileCatalogChoices" hidden>
+<label>Profil<select id="profileCatalogEntry"></select></label>
+<button type="button" onclick="previewCatalogEntry()">Ausgewähltes Profil prüfen</button>
+</div><p id="profileCatalogStatus" class="sub" role="status"></p></details>
+<p id="applicationProfileStatus" role="status">Noch kein Profil ausgewählt.</p>
+<div id="applicationProfileBindings" hidden></div></section>
 <section class="card"><h3>Geräte und Regeln sichern</h3><p class="sub">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()">Konfiguration herunterladen</button><label>Sicherung auswählen<input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary>Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled>Ausgewählte Sicherung wiederherstellen</button></section>
+<details class="card" id="virtualBackupPanel" hidden>
+<summary>Virtuelle Klimasensoren sichern</summary>
+<p class="sub">Bei einer Wiederherstellung zuerst die Klimasensoren und danach Geräte und Regeln importieren.</p>
+<button type="button" id="downloadVirtualBackup" onclick="exportVirtualSensors()" disabled>Klimasensoren herunterladen</button>
+<label>Sicherung der Klimasensoren<input id="virtualBackupFile" type="file" accept="application/json,.json" onchange="previewVirtualBackup(this.files[0])"></label>
+<p id="virtualBackupStatus" class="sub" role="status">Noch keine Sicherung ausgewählt.</p>
+<button type="button" id="restoreVirtualBackup" onclick="importVirtualSensors()" disabled>Klimasensoren wiederherstellen</button>
+</details>
 <section class="card"><h3>Display</h3><p id="displayStatus" class="sub"></p>
 <details><summary>Display einstellen</summary><form onsubmit="event.preventDefault();saveDisplay()">
 <label>Controller<select id="displayController" onchange="updateDisplayOffset(true)">
@@ -134,14 +310,16 @@ dialog::backdrop{background:#0008}dialog li{overflow-wrap:anywhere}
 <button id="saveDisplay" type="submit" disabled>Display speichern</button></form></details></section>
 <section class="card"><details><summary>Erweitert</summary><details><summary>MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label>Benutzer<input id="mqttUser" maxlength="64" autocomplete="username"></label><label>Passwort<input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><button onclick="saveMqtt()">MQTT speichern</button><p class="sub">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
 
-<details><summary>Diagnose &amp; Ausgangstests</summary><div id="system"></div><details><summary>Freie Ausgänge testen</summary><p class="notice">Nur ohne schutzbedürftige Last testen. Zugeordnete Anschlüsse sind gesperrt. 0–10 V sind Sollwerte, keine Spannungsmessung.</p><div id="outputs"></div></details><details><summary>Sensor-Rohdaten</summary><pre id="devices"></pre></details></details></details></section></div></section>
+<details><summary>Diagnose &amp; Ausgangstests</summary><div id="system" tabindex="-1"></div><button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled>Diagnose herunterladen</button><details><summary>Freie Ausgänge testen</summary><p class="notice">Nur ohne schutzbedürftige Last testen. Zugeordnete Anschlüsse sind gesperrt. 0–10 V sind Sollwerte, keine Spannungsmessung.</p><div id="outputs"></div></details><details><summary>Sensor-Rohdaten</summary><pre id="devices"></pre></details></details></details></section></div></section>
 <script>
 const el=id=>document.getElementById(id);
 let selectedConnector='all', currentView='overview', bulkOpen=false, wizard=null, equipmentSaving=false;
 let state=null,initialized=false,busy=false,connected=false,equipmentRevision=-1,equipmentDirty=false;
 let pendingEquipment=null,statusBusy=false,lastCommandUncertain=false;
-let backupDraft=null,backupRevision=-1,backupLoadSerial=0,historyData=null,historyBusy=false;
-const signalNames={'climate.temperature_c':'Temperatur','climate.humidity_pct':'Luftfeuchtigkeit','climate.pressure_hpa':'Luftdruck','climate.co2_ppm':'CO₂','light.lux':'Helligkeit','light.uv_index':'UV-Index'};
+let statusVisibilityEpoch=0;
+let backupDraft=null,backupRevision=-1,backupLoadSerial=0,historyData=null,historyBusy=false,historyFetchedAt=null,historySession=0;
+const airVpdQuantity='climate.air_vpd_kpa';
+const signalNames={'climate.saturation_vapor_pressure_kpa':'Sättigungsdampfdruck','climate.vapor_pressure_kpa':'Wasserdampfpartialdruck',[airVpdQuantity]:'Luft-VPD','climate.dew_point_c':'Taupunkt','climate.wet_bulb_estimated_c':'Feuchtkugeltemperatur (geschätzt)','climate.temperature_difference_k':'Temperaturdifferenz','climate.humidity_difference_pp':'Feuchtedifferenz (relativ)','climate.co2_difference_ppm':'CO₂-Differenz','climate.drying_potential_g_kg':'Trocknungspotenzial','climate.drying_potential_estimated_g_kg':'Trocknungspotenzial (geschätzt)','climate.dew_point_margin_k':'Taupunktabstand','climate.leaf_vpd_kpa':'Blatt-VPD (gemessene Blatttemperatur)','climate.leaf_vpd_estimated_kpa':'Blatt-VPD (geschätzt)','climate.absolute_humidity_g_m3':'Absolute Luftfeuchtigkeit','climate.temperature_c':'Temperatur','climate.humidity_pct':'Luftfeuchtigkeit','climate.pressure_hpa':'Luftdruck','climate.co2_ppm':'CO₂','light.lux':'Helligkeit','light.uv_index':'UV-Index'};
 const reasons={REST:'Ausgänge gesperrt',OTA:'Firmware-Update',STORAGE:'Speicher prüfen',OUTPUT_INIT:'Ausgang nicht bereit',MANUAL:'Manuelle Bedienung',RUNTIME_COMPLETE:'Laufzeit beendet',SCHEDULE:'Zeitplan aktiv',WAIT_TIME:'Warte auf gültige Uhrzeit',OFF:'Aus',FAULT:'Fehler',AUTO:'Vorhandene Regel aktiv'};
 function showView(view){
  if(view!==currentView&&(pendingEquipment||equipmentSaving)&&wizard)return;
@@ -153,7 +331,7 @@ function showView(view){
  }
  if(view==='overview'&&connected)refreshHistory();
 }
-const row=(parent,name,value)=>{const d=document.createElement('div');d.className='row';const a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=value;d.append(a,b);parent.append(d);};
+const row=(parent,name,value)=>{const d=document.createElement('div');d.className='row';const a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=value;d.append(a,b);parent.append(d);return d;};
 function button(parent,text,handler,energize=false){const b=document.createElement('button');b.textContent=text;b.onclick=handler;if(energize)b.dataset.energize='1';parent.append(b);return b;}
 function operatingPanel(box,label='Bedienen'){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=label;details.append(summary);box.append(details);return details;}
 function numberField(parent,id,label,value,min,max,step=1){const l=document.createElement('label');l.textContent=label;const input=document.createElement('input');Object.assign(input,{id,type:'number',value,min,max,step});l.append(input);parent.append(l);return input;}
@@ -161,7 +339,15 @@ async function apiRequest(url,options={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  try{const response=await fetch(url,{...options,signal:controller.signal});const data=await response.json();return {response,data};}finally{clearTimeout(timer);}
 }
-function showOffline(){connected=false;el('nextAction').textContent='Board nicht erreichbar.';el('connection').textContent='Board nicht erreichbar';el('boardHealth').textContent='Offline';el('lockState').textContent='Ausgangszustand unbekannt';delete el('operationState').dataset.paused;el('lockHelp').textContent='Angezeigte Werte sind zuletzt empfangen. Verbindung prüfen.';el('warningPanel').hidden=false;el('warningCount').textContent='(Stand unbekannt)';el('warningStatus').textContent='Warnungsstand unbekannt: Board nicht erreichbar. Angezeigte Diagnosen sind zuletzt empfangen.';el('eventMeta').textContent='Board nicht erreichbar. Letzter empfangener Protokollstand.';el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';gateControls();}
+function showOffline(){const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
+ trendAggregateAt=-Infinity;
+ if(wasConnected&&el('climateScore').open){clearClimateScore('Board nicht erreichbar.');syncClimateScore();}
+ if(wasConnected&&currentView==='overview'&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
+ const sensorNotice=el('sensorConnectionNotice');
+ sensorNotice.textContent=el('sensorList').childElementCount?
+  'Verbindung unterbrochen. Messwerte, Alter und Zuordnungen zeigen den zuletzt empfangenen Stand.':
+  'Verbindung unterbrochen. Der aktuelle Sensorstatus ist unbekannt.';
+ sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;el('nextAction').textContent='Board nicht erreichbar.';el('connection').textContent='Board nicht erreichbar';el('boardHealth').textContent='Offline';el('lockState').textContent='Ausgangszustand unbekannt';delete el('operationState').dataset.paused;el('lockHelp').textContent='Angezeigte Werte sind zuletzt empfangen. Verbindung prüfen.';el('warningPanel').hidden=false;el('warningCount').textContent='(Stand unbekannt)';el('warningStatus').textContent='Warnungsstand unbekannt: Board nicht erreichbar. Angezeigte Diagnosen sind zuletzt empfangen.';el('eventMeta').textContent='Board nicht erreichbar. Letzter empfangener Protokollstand.';el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';gateControls();}
 function settleEquipment(d){if(!pendingEquipment||busy)return;
  if(d.equipment_revision>pendingEquipment.expected){
   const wasWizard=pendingEquipment.wizard;
@@ -174,17 +360,62 @@ function settleEquipment(d){if(!pendingEquipment||busy)return;
  else if(pendingEquipment.uncertain){pendingEquipment=null;el('message').textContent='Keine neue Belegung bestätigt. Entwurf bleibt erhalten; bei Bedarf erneut übernehmen.';}
 }
 async function send(payload){lastCommandUncertain=false;if(!connected){el('message').textContent='Board nicht erreichbar. Der tatsächliche Gerätezustand ist unbekannt.';return false;}if(busy){el('message').textContent='Ein Befehl wird noch verarbeitet.';return false;}busy=true;gateControls();let acknowledged=false;
- try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(!r.ok||!result.ok)throw Error(result.message||'Befehl abgelehnt');el('message').textContent=payload.cmd==='configure_equipment'?'Gespeichert; warte auf bestätigten Boardstand.':payload.cmd==='stop_all'?'Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.':payload.cmd==='set_rest_mode'?(payload.enabled?'Ausgänge gesperrt.':'Betrieb freigegeben. Gespeicherte Zeitpläne laufen wieder.'):'Gespeichert / übernommen.';await refresh();return true;
- }catch(e){if(!acknowledged){lastCommandUncertain=true;showOffline();el('message').textContent='Antwort fehlt. Ausführung unklar; Status wird neu abgefragt. Keine automatische Wiederholung.';}else el('message').textContent=e.message;return false;}finally{busy=false;gateControls();}}
+ try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1'},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(!r.ok||!result.ok)throw Error(result.message||'Befehl abgelehnt');el('message').textContent=payload.cmd==='configure_equipment'?'Gespeichert; warte auf bestätigten Boardstand.':payload.cmd==='stop_all'?'Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.':payload.cmd==='set_rest_mode'?(payload.enabled?'Ausgänge gesperrt.':'Betrieb freigegeben. Gespeicherte Zeitpläne laufen wieder.'):'Gespeichert / übernommen.';await refresh();return true;
+ }catch(e){if(!acknowledged){lastCommandUncertain=true;showOffline();el('message').textContent='Antwort fehlt. Ausführung unklar; Status wird neu abgefragt. Keine automatische Wiederholung.';}else{
+  el('message').textContent=e.message;
+  if(payload.cmd==='stop_all'||(payload.cmd==='set_rest_mode'&&payload.enabled===true))await refresh();
+ }return false;}finally{busy=false;gateControls();}}
 
 function toggleRest(){
  if(!state||el('rest').disabled)return;
- if(!state.rest_mode.enabled){send({cmd:'set_rest_mode',enabled:true});return;}
+ if(!state.rest_mode.enabled||state.pause_save_failed===true){send({cmd:'set_rest_mode',enabled:true});return;}
  const dialog=el('resumeDialog');
  dialog.dataset.revision=String(state.equipment_revision);
+ dialog.dataset.bootSession=state.boot_session_id||'';
  updateResumeDialog();
  el('confirmResume').disabled=false;
  dialog.showModal();
+}
+function closeOnboarding(){
+ if(location.hash==='#onboarding')history.replaceState(null,'',location.pathname+location.search);
+ updateOnboarding();
+ showView('overview');
+}
+function openOnboardingSetting(field){
+ showView('settings');
+ if(currentView==='settings')el(field).focus();
+}
+function updateOnboarding(){
+ const panel=el('onboarding');
+ if(location.hash==='#onboarding'&&connected&&state?.rest_mode?.enabled===false){
+  history.replaceState(null,'',location.pathname+location.search);
+ }
+ panel.hidden=location.hash!=='#onboarding'||!connected||state?.rest_mode?.enabled!==true||!!wizard;
+ document.body.toggleAttribute('data-show-onboarding',!panel.hidden);
+ if(panel.hidden)return;
+ const hasEquipment=state.equipment.length>0||state.fan_ports?.some(f=>f.enabled);
+ const chooseClock=state.time_synced===false&&!el('manualClock').disabled;
+ el('onboardingStep').textContent=hasEquipment?
+  'Die Geräte sind zugeordnet. Prüfe bei Bedarf ein Profil und bestätige anschließend die Freigabe.':
+  'Ordne angeschlossene Geräte zu. Wenn du nur Messwerte ansehen willst, kannst du direkt zur Übersicht.';
+ el('onboardingProfile').hidden=!hasEquipment;
+ el('onboardingProfile').disabled=busy||equipmentSaving||!!pendingEquipment;
+ el('onboardingReview').hidden=!hasEquipment;
+ el('onboardingReview').disabled=el('rest').disabled;
+ el('onboardingTime').hidden=!chooseClock;
+}
+async function useBrowserTime(){
+ if(el('manualClock').disabled)return;
+ const epoch_s=Math.floor(Date.now()/1000),boot_session_id=state.boot_session_id;
+ const writeRtc=!el('manualRtcWrite').disabled&&el('manualRtcWrite').checked;
+ const date=new Date(epoch_s*1000).toLocaleString('de-DE',{timeZone:state.schedule_timezone||'Europe/Berlin'});
+ const request={cmd:'set_manual_time',epoch_s,boot_session_id};
+ if(writeRtc)request.write_rtc=true;
+ if(confirm('Browserzeit '+date+(writeRtc?' auch in der Hardware-Uhr speichern?':' übernehmen?')+
+    ' Der Betrieb bleibt pausiert.')&&await send(request)){
+  el('message').textContent=writeRtc?'Browserzeit in der Hardware-Uhr gespeichert und geprüft. Der Betrieb bleibt pausiert.':
+   'Browserzeit übernommen. Der Betrieb bleibt pausiert.';
+ }
 }
 function updateResumeDialog(){
  const devices=[...(state?.equipment||[]),...(state?.fan_ports||[]).filter(f=>f.enabled)].filter(e=>e.plan?.enabled||e.mode==='automatic');
@@ -196,9 +427,12 @@ function updateResumeDialog(){
  el('resumeDescription').textContent=devices.length?'Diese Geräte können je nach Zeitplan oder Messwert anlaufen.':'Die Ausgänge werden für die manuelle Bedienung freigegeben.';
 }
 function resumeOperation(){
- if(el('confirmResume').disabled||el('rest').disabled||!state?.rest_mode.enabled)return;
- el('resumeDialog').close();
- send({cmd:'set_rest_mode',enabled:false});
+ const dialog=el('resumeDialog');
+ if(!dialog.open||el('confirmResume').disabled||el('rest').disabled||!state?.rest_mode.enabled)return;
+ const payload={cmd:'set_rest_mode',enabled:false,expected_revision:Number(dialog.dataset.revision)};
+ if(dialog.dataset.bootSession)payload.boot_session_id=dialog.dataset.bootSession;
+ dialog.close();
+ send(payload);
 }
 function saveMqtt(){send({cmd:'set_mqtt_config',host:el('mqttHost').value,port:Number(el('mqttPort').value),user:el('mqttUser').value,password:el('mqttPassword').value});el('mqttPassword').value='';}
 function updateDisplayOffset(reset){
@@ -224,28 +458,1040 @@ function renderNextAction(d){
    (next.tomorrow?'Morgen ':'Heute ')+timeText(next.minute)+' · '+next.name+' · '+(next.pulse?'Impuls':next.percent===0?'Aus':next.variable?next.percent+' %':'Ein');
 }
 function overrideText(seconds){return 'Manuell übersteuert · noch '+Math.ceil(seconds/60)+' min';}
-function renderSensors(d){el('signals').replaceChildren();for(const s of d.signals.filter(s=>s.valid)){const box=document.createElement('article'),title=document.createElement('h3'),value=document.createElement('p');box.className='card';title.textContent=signalNames[s.id]||'Messwert';value.className='metric';value.textContent=s.value.toLocaleString('de-DE',{maximumFractionDigits:1})+' '+(s.unit==='C'?'°C':s.unit);box.append(title,value);el('signals').append(box);}if(!d.signals.some(s=>s.valid))el('signals').textContent='Noch keine aktuellen Messwerte. Sensoren anschließen und Erkennung prüfen.';
- el('sensorList').replaceChildren();if(!d.devices.length)el('sensorList').textContent='Keine unterstützten Sensoren erkannt.';for(const sensor of d.devices){const box=document.createElement('div');row(box,sensor.type,sensor.valid?'Messbereit':sensor.ready?'Warte auf Messwert':'Nicht bereit');const p=document.createElement('p');p.className='sub';p.textContent=(sensor.channel<0?'Systembus':'I²C-Port '+sensor.channel)+' · Adresse 0x'+sensor.address.toString(16).toUpperCase();box.append(p);el('sensorList').append(box);}}
-function gateControls(){const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=!connected||busy||equipmentSaving||!!pendingEquipment||(state?.rest_mode.enabled&&(!state.settings_ok||!state.outputs_ready));
+const seenOverviewSignals=new Set(),hiddenOverviewSignals=new Set(),wideOverviewSignals=new Set();
+const rememberedPhysicalSensors=new Map();
+let dashboardCardOrder=[];
+const dashboardCardSources=new Map(),visibleSourceCards=new Set();
+function dashboardCardsStorageKey(cubeId){return 'grova.dashboard.hidden-signals.v1:'+cubeId;}
+function loadDashboardCards(cubeId){
+ let saved;
+ try{
+  if(cubeId)saved=JSON.parse(localStorage.getItem(dashboardCardsStorageKey(cubeId))||'[]');
+ }catch(e){/* Show the default layout when browser storage is unavailable. */}
+ applyDashboardCards(saved);
+ el('dashboardLayoutStatus').textContent='';
+ el('dashboardLayoutFile').value='';
+ clearDashboardBackup();
+}
+function applyDashboardCards(saved){
+ visibleSourceCards.clear();
+ hiddenOverviewSignals.clear();wideOverviewSignals.clear();
+ dashboardCardOrder=[];dashboardCardSources.clear();
+  const hidden=Array.isArray(saved)?saved:saved?.hidden;
+  if(Array.isArray(hidden))for(const id of hidden.slice(0,64)){
+   if(typeof id==='string'&&id.length<=100)hiddenOverviewSignals.add(id);
+  }
+  if(Array.isArray(saved?.wide))for(const id of saved.wide.slice(0,512)){
+   if(typeof id==='string'&&id.length<=100)wideOverviewSignals.add(id);
+  }
+  const sourceCards=saved?.sourceCards??saved?.virtual;
+  if(Array.isArray(sourceCards))for(const id of sourceCards.slice(0,512)){
+   if(typeof id==='string'&&id.length<=100)visibleSourceCards.add(id);
+  }
+  if(Array.isArray(saved?.sources))for(const entry of saved.sources.slice(0,64)){
+   if(Array.isArray(entry)&&entry.length===2&&entry.every(value=>typeof value==='string'&&value.length<=80)){
+    dashboardCardSources.set(...entry);
+   }
+  }
+  if(Array.isArray(saved?.order)){
+   dashboardCardOrder=[...new Set(saved.order.slice(0,512).filter(id=>typeof id==='string'&&id.length<=100))];
+  }
+}
+function dashboardCardLayout(){
+ return {hidden:[...hiddenOverviewSignals],order:[...dashboardCardOrder],wide:[...wideOverviewSignals],
+  sources:[...dashboardCardSources],sourceCards:[...visibleSourceCards]};
+}
+function validDashboardLayout(layout){
+ const id=(value,max)=>typeof value==='string'&&value.length>0&&value.length<=max&&
+  !/[^a-zA-Z0-9_.@/|\-]/.test(value);
+ const keys=['hidden','order','wide','sourceCards','sources'];
+ if(!layout||Object.keys(layout).length!==keys.length||!keys.every(key=>Array.isArray(layout[key])))return false;
+ for(const [key,limit] of [['hidden',64],['order',512],['wide',512],['sourceCards',512]]){
+  if(layout[key].length>limit||!layout[key].every(value=>id(value,100)))return false;
+ }
+ return layout.sources.length<=64&&layout.sources.every(entry=>
+  Array.isArray(entry)&&entry.length===2&&entry.every(value=>id(value,80)));
+}
+const dashboardBackupLimit=12288;
+let dashboardBackup=null,dashboardBackupGeneration=0;
+function clearDashboardBackup(){
+ dashboardBackupGeneration++;
+ dashboardBackup=null;
+ el('dashboardBackupStatus').textContent='';
+ el('applyDashboardBackup').disabled=true;
+}
+function exportDashboardLayout(){
+ const layout=dashboardCardLayout(),status=el('dashboardBackupStatus');
+ const backup={format:'grova-dashboard-layout',version:1,layout};
+ if(!validDashboardLayout(layout)||new TextEncoder().encode(JSON.stringify(backup)).byteLength>dashboardBackupLimit){
+  status.textContent='Layout überschreitet die Grenzen der Sicherung.';
+  return;
+ }
+ downloadJson(backup,'grova-dashboard-layout.json',dashboardBackupLimit,0);
+ status.textContent='Layout heruntergeladen.';
+}
+async function previewDashboardLayout(file){
+ clearDashboardBackup();
+ if(!file||!state?.cube_id)return;
+ const generation=dashboardBackupGeneration,status=el('dashboardBackupStatus');
+ try{
+  if(file.size>dashboardBackupLimit)throw Error('Layoutdatei ist größer als 12 KiB.');
+  const bytes=await file.arrayBuffer();
+  if(generation!==dashboardBackupGeneration)return;
+  const saved=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  if(saved?.format!=='grova-dashboard-layout'||saved.version!==1||
+     Object.keys(saved).length!==3||!validDashboardLayout(saved.layout)){
+   throw Error('Die Datei enthält kein unterstütztes Dashboard-Layout.');
+  }
+  dashboardBackup=saved.layout;
+  status.textContent='Vorschau · '+saved.layout.sourceCards.length+' Einzelquellen · '+saved.layout.hidden.length
+   +' ausgeblendete Karten · '+saved.layout.sources.length+' feste Messquellen';
+  el('applyDashboardBackup').disabled=false;
+ }catch(error){
+  if(generation===dashboardBackupGeneration)status.textContent='Layout nicht geladen. '+error.message;
+ }
+}
+function restoreDashboardLayout(){
+ if(!dashboardBackup||!state?.cube_id)return;
+ applyDashboardCards(dashboardBackup);
+ saveDashboardCards();
+ renderSensors(state);
+ renderNamedClimate(state.virtual_sensors);
+ clearDashboardBackup();
+ el('dashboardLayoutFile').value='';
+ el('dashboardBackupStatus').textContent='Layout im Browser übernommen.';
+}
+function saveDashboardCards(){
+ if(!state?.cube_id)return;
+ try{
+  localStorage.setItem(dashboardCardsStorageKey(state.cube_id),JSON.stringify(dashboardCardLayout()));
+ }catch(e){/* Keep the selection for this page when browser storage is unavailable. */}
+}
+let dashboardLayoutBusy=false;
+function gateDashboardLayout(){
+ const disabled=!connected||busy||dashboardLayoutBusy;
+ for(const id of ['loadSharedDashboard','saveSharedDashboard','resetSharedDashboard'])el(id).disabled=disabled;
+}
+async function syncDashboardLayout(action){
+ if(!connected||!state||busy||dashboardLayoutBusy)return;
+ if(action==='reset'&&!confirm('Gespeichertes Layout auf dem Core auf die Standardansicht zurücksetzen?'))return;
+ const {cube_id,boot_session_id}=state,status=el('dashboardLayoutStatus');
+ const layout=action==='save'?dashboardCardLayout():undefined;
+ dashboardLayoutBusy=true;
+ gateDashboardLayout();
+ status.textContent=action==='load'?'Layout wird geladen …':'Core-Layout wird aktualisiert …';
+ try{
+  const {response,data}=await apiRequest('/api/v1/dashboard/layout',{cache:'no-store'});
+  if(!connected||state?.cube_id!==cube_id||state.boot_session_id!==boot_session_id){
+   throw Error('Core-Verbindung hat sich geändert.');
+  }
+  if(!response.ok||data.version!==1||!isUint32(data.revision))throw Error('Core-Layout nicht verfügbar.');
+  if(action!=='load'){
+   const cmd=action==='reset'?'reset_dashboard_layout':'set_dashboard_layout';
+   const ok=await send({cmd,layout,expected_layout_revision:data.revision,boot_session_id});
+   const done=action==='reset'?'Core-Layout zurückgesetzt.':'Layout auf dem Core gespeichert.';
+   status.textContent=ok?done:el('message').textContent;
+  }else if(data.layout===null){
+   status.textContent='Auf dem Core ist noch kein Layout gespeichert.';
+  }else{
+   if(!validDashboardLayout(data.layout)){
+    throw Error('Ungültiges Core-Layout.');
+   }
+   applyDashboardCards(data.layout);
+   saveDashboardCards();
+   renderSensors(state);
+   renderNamedClimate(state.virtual_sensors);
+   status.textContent='Layout vom Core übernommen.';
+  }
+ }catch(error){status.textContent=error.message;}
+ finally{dashboardLayoutBusy=false;gateDashboardLayout();}
+}
+function dashboardCardToggle(parent,key,title){
+ const shown=visibleSourceCards.has(key);
+ const toggle=button(parent,shown?'Vom Dashboard entfernen':'Zum Dashboard hinzufügen',()=>{
+  if(shown)visibleSourceCards.delete(key);
+  else visibleSourceCards.add(key);
+  saveDashboardCards();
+  renderSensors(state);
+  renderNamedClimate(state.virtual_sensors);
+ });
+ toggle.className='dashboard-card-toggle';
+ toggle.dataset.cardKey=key;
+ toggle.setAttribute('aria-label',toggle.textContent+': '+title);
+ return toggle;
+}
+function resetDashboardCards(){
+ visibleSourceCards.clear();
+ hiddenOverviewSignals.clear();
+ wideOverviewSignals.clear();
+ dashboardCardOrder=[];dashboardCardSources.clear();
+ saveDashboardCards();
+ renderSensors(state);
+ renderNamedClimate(state.virtual_sensors);
+ el('dashboardSettings').querySelector('summary').focus();
+}
+function filterDashboardChoices(){
+ const terms=el('dashboardCardSearch').value.trim().toLocaleLowerCase('de-DE').split(/\s+/).filter(Boolean);
+ let found=false;
+ for(const item of el('dashboardCardChoices').children){
+  item.hidden=!terms.every(term=>item.dataset.searchLabel.includes(term));
+  if(!item.hidden)found=true;
+ }
+ el('dashboardCardSearchEmpty').hidden=found||!terms.length;
+}
+function renderDashboardChoices(signals,devices){
+ const choices=el('dashboardCardChoices');
+ const available=signals.filter(signal=>signal.exact||seenOverviewSignals.has(signal.id)||
+  hiddenOverviewSignals.has(signal.id)||dashboardCardSources.has(signal.id));
+ const ids=available.map(signal=>signal.id);
+ const labels=available.map(signal=>signal.label||signalNames[signal.id]||signal.id);
+ const visible=id=>id.includes('|')?visibleSourceCards.has(id):!hiddenOverviewSignals.has(id);
+ el('dashboardSettings').hidden=!ids.length;
+ el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length||dashboardCardSources.size||visibleSourceCards.size);
+ const sourceOptions=ids.map(id=>{
+  const options=devices.filter(device=>device.source&&device.signals?.some(signal=>signal.id===id))
+   .map(device=>[device.source,device.type+' · '+(device.channel<0?'Systembus':'I²C-Port '+device.channel)+
+    ' · 0x'+device.address.toString(16).toUpperCase()]);
+  const pinned=dashboardCardSources.get(id);
+  if(pinned&&!options.some(([source])=>source===pinned))options.push([pinned,pinned+' · nicht erkannt']);
+  return options;
+ });
+ const signature=JSON.stringify([ids,labels,sourceOptions]);
+ if(choices.dataset.signature===signature){
+  for(const input of choices.querySelectorAll('input')){
+   input.checked=input.dataset.width?wideOverviewSignals.has(input.value):visible(input.value);
+  }
+  for(const select of choices.querySelectorAll('select'))select.value=dashboardCardSources.get(select.dataset.signal)||'';
+  return;
+ }
+ choices.dataset.signature=signature;
+ choices.replaceChildren();
+ for(const [index,id] of ids.entries()){
+  const item=document.createElement('div');item.className='actions';
+  item.dataset.searchLabel=labels[index].toLocaleLowerCase('de-DE');
+  const label=document.createElement('label'),input=document.createElement('input');
+  input.type='checkbox';input.value=id;input.checked=visible(id);
+  input.onchange=()=>{
+   if(available[index].exact){
+    if(input.checked)visibleSourceCards.add(id);
+    else visibleSourceCards.delete(id);
+   }else if(input.checked)hiddenOverviewSignals.delete(id);
+   else hiddenOverviewSignals.add(id);
+   saveDashboardCards();
+   renderSensors(state);
+   if(available[index].exact)renderNamedClimate(state.virtual_sensors);
+  };
+  label.append(input,' '+labels[index]);
+  item.append(label);
+  for(const [offset,text] of [[-1,'Nach oben'],[1,'Nach unten']]){
+   const move=button(item,text,()=>{
+    const next=index+offset;
+    dashboardCardOrder=[...ids];
+    [dashboardCardOrder[index],dashboardCardOrder[next]]=[dashboardCardOrder[next],dashboardCardOrder[index]];
+    saveDashboardCards();
+    renderSensors(state);
+    choices.querySelectorAll('input:not([data-width])')[next]?.focus({preventScroll:true});
+   });
+   move.disabled=index+offset<0||index+offset>=ids.length;
+   move.setAttribute('aria-label',text+': '+labels[index]);
+  }
+  const widthLabel=document.createElement('label'),widthInput=document.createElement('input');
+  widthInput.type='checkbox';widthInput.value=id;widthInput.dataset.width='wide';
+  widthInput.checked=wideOverviewSignals.has(id);
+  widthInput.onchange=()=>{
+   if(widthInput.checked)wideOverviewSignals.add(id);
+   else wideOverviewSignals.delete(id);
+   saveDashboardCards();
+   renderSensors(state);
+  };
+  widthInput.setAttribute('aria-label','Breit: '+labels[index]);
+  widthLabel.append(widthInput,' Breit');
+  item.append(widthLabel);
+  if(sourceOptions[index].length){
+   const sourceLabel=document.createElement('label'),select=document.createElement('select');
+   sourceLabel.textContent='Messquelle';
+   select.dataset.signal=id;
+   select.setAttribute('aria-label','Messquelle: '+(signalNames[id]||id));
+   select.add(new Option('Automatisch',''));
+   for(const [source,text] of sourceOptions[index])select.add(new Option(text,source));
+   select.value=dashboardCardSources.get(id)||'';
+   select.onchange=()=>{
+    if(select.value)dashboardCardSources.set(id,select.value);
+    else dashboardCardSources.delete(id);
+    saveDashboardCards();
+    renderSensors(state);
+   };
+   sourceLabel.append(select);
+   item.append(sourceLabel);
+  }
+  choices.append(item);
+ }
+ filterDashboardChoices();
+}
+function physicalCardLabel(quantity,source){
+ const match=/^([A-Za-z0-9]+)@(root0|ch[0-7])[/]0x([0-9A-F]{2})$/.exec(source);
+ const connection=match?(match[2]==='root0'?'Systembus':'I²C-Port '+match[2][2]):'';
+ const location=match?match[1]+' · '+connection+' · 0x'+match[3]:source;
+ return (signalNames[quantity]||quantity)+' · '+location;
+}
+function renderSensors(d){
+ const cards=el('signals');
+ const focusedSeries=cards.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
+ let focusTarget;
+ cards.replaceChildren();
+ const positions=new Map(dashboardCardOrder.map((id,index)=>[id,index]));
+ const virtualSignals=(d.virtual_sensors?.items||[]).flatMap(item=>
+  (item.signals||[]).map(reading=>({...reading,source:item.source,quantity:reading.id,
+   id:seriesKey({source:item.source,signal:reading.id}),exact:true,valid:reading.quality==='OK',
+   label:item.name+' · '+(signalNames[reading.id]||reading.id)})));
+ const physicalSignals=d.devices.flatMap(device=>(device.source?device.signals||[]:[]).map(reading=>({
+  ...reading,source:device.source,quantity:reading.id,id:seriesKey({source:device.source,signal:reading.id}),exact:true,
+  label:physicalCardLabel(reading.id,device.source)
+ })));
+ const detectedKeys=new Set(physicalSignals.map(signal=>signal.id));
+ for(const key of visibleSourceCards){
+  if(detectedKeys.has(key)||key.startsWith('virtual/'))continue;
+  const [source,quantity]=key.split('|');
+  if(!source||!quantity)continue;
+  physicalSignals.push({id:key,source,quantity,exact:true,valid:false,label:physicalCardLabel(quantity,source)});
+ }
+ const signals=[...d.signals,...physicalSignals,...virtualSignals].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
+ for(const alias of signals){
+  if(alias.exact&&!visibleSourceCards.has(alias.id))continue;
+  const pinned=dashboardCardSources.get(alias.id);
+  const device=pinned&&d.devices.find(candidate=>candidate.source===pinned);
+  const sample=device?.signals?.find(reading=>reading.id===alias.id);
+  const signal=pinned?{...alias,...sample,source:pinned,valid:sample?.valid===true}:alias;
+  const valid=signal.valid&&Number.isFinite(signal.value);
+  if(valid||pinned||alias.exact)seenOverviewSignals.add(signal.id);
+  if(!seenOverviewSignals.has(signal.id)||hiddenOverviewSignals.has(signal.id))continue;
+  const box=document.createElement('article'),title=document.createElement('h3'),value=document.createElement('p');
+  box.className=wideOverviewSignals.has(signal.id)?'card card-wide':'card';title.textContent=signal.label||signalNames[signal.id]||'Messwert';value.className='metric';
+  value.textContent=valid?signal.value.toLocaleString('de-DE',{maximumFractionDigits:1})+' '+unitLabel(signal.unit):'—';
+  box.append(title,value);
+  const sensor=d.devices.find(device=>device.source===signal.source);
+  if((valid&&sensor)||pinned){
+   const source=document.createElement('small');
+   source.className='metric-age';
+   source.textContent=sensor?sensor.type+' · '+(sensor.channel<0?'Systembus':'I²C-Port '+sensor.channel):pinned+' · nicht erkannt';
+   box.append(source);
+  }
+  if(!valid||Number.isFinite(signal.age_ms)&&signal.age_ms>=0){
+   const note=document.createElement('small');note.className='metric-age';
+   note.textContent=valid?'Vor '+measure(signal.age_ms/1000,'s'):'Kein aktueller Messwert';
+   box.append(note);
+  }
+  if(signal.source){
+   const key=seriesKey({source:signal.source,signal:signal.quantity||signal.id});
+   const link=document.createElement('a');
+   link.href='#trendSeries';link.textContent='Verlauf';
+   link.setAttribute('aria-label','Verlauf: '+title.textContent);
+   link.dataset.series=key;
+   link.hidden=!historyData?.series.some(s=>seriesKey(s)===key);
+   link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
+   box.append(link);
+   const trend=document.createElement('small');
+   trend.className='metric-age metric-trend';trend.dataset.trend=key;trend.hidden=true;
+   if(valid){
+    const target=document.createElement('small');
+    target.className='metric-age';target.dataset.target=key;
+    target.dataset.value=signal.value;target.dataset.unit=signal.unit;
+    target.hidden=true;
+    box.append(target);
+    const caption=document.createElement('span'),curve=document.createElement('canvas');
+    curve.width=144;curve.height=22;
+    curve.setAttribute('aria-hidden','true');
+    trend.append(caption,curve);
+    box.append(trend);
+   }
+   if(!link.hidden&&key===focusedSeries)focusTarget=link;
+  }
+  cards.append(box);
+ }
+ updateCardTrends();
+ updateCardTargets();
+ focusTarget?.focus({preventScroll:true});
+ renderDashboardChoices(signals,d.devices);
+ if(!cards.childElementCount)cards.textContent=(seenOverviewSignals.size||physicalSignals.length||virtualSignals.length)?
+  'Keine Messwertkarte sichtbar. Wähle oben die gewünschten Karten.':
+  'Noch keine aktuellen Messwerte. Sensoren anschließen und Erkennung prüfen.';
+ const directRules=new Map(),virtualInputs=new Map();
+ const addUse=(map,source,signal,name)=>{
+  if(!source)return;
+  const key=seriesKey({source,signal});
+  if(!map.has(key))map.set(key,new Set());
+  map.get(key).add(name);
+ };
+ for(const device of [...d.equipment,...(d.fan_ports||[])]){
+  if(!device.enabled||device.mode!=='automatic')continue;
+  for(const rule of device.automation?.rules||[]){
+   const quantities=rule.signal===airVpdQuantity?
+    ['climate.temperature_c','climate.humidity_pct']:[rule.signal];
+   for(const quantity of quantities){
+    addUse(directRules,rule.source,quantity,device.name);
+   }
+  }
+ }
+ for(const item of d.virtual_sensors?.items||[]){
+  const inputs=[
+   [item.temperature_source,'climate.temperature_c'],
+   [item.humidity_source,'climate.humidity_pct'],
+   [item.margin?.surface_temperature_source,'climate.temperature_c'],
+   [item.leaf_vpd?.temperature_source,'climate.temperature_c'],
+   [item.co2_comparison?.source,'climate.co2_ppm'],
+   [item.co2_comparison?.reference_source,'climate.co2_ppm'],
+   [item.drying_potential?.pressure_source,'climate.pressure_hpa'],
+   [item.drying_potential?.reference_pressure_source,'climate.pressure_hpa']
+  ];
+  for(const [source,quantity] of inputs)addUse(virtualInputs,source,quantity,item.name);
+ }
+ const list=el('sensorList');
+ const focusedSensorSeries=list.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
+ const focusedSensorCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
+ let sensorFocusTarget;
+ list.replaceChildren();
+ const presentSources=new Set();
+ for(const sensor of d.devices){
+  if(!sensor.source)continue;
+  presentSources.add(sensor.source);
+  rememberedPhysicalSensors.delete(sensor.source);
+  const {source,type,channel,address}=sensor;
+  const signals=(sensor.signals||[]).map(({id,unit})=>({id,unit}));
+  rememberedPhysicalSensors.set(source,{source,type,channel,address,signals});
+ }
+ while(rememberedPhysicalSensors.size>96){
+  rememberedPhysicalSensors.delete(rememberedPhysicalSensors.keys().next().value);
+ }
+ const missing=new Map([...rememberedPhysicalSensors].filter(([source])=>!presentSources.has(source)));
+ for(const key of new Set([...directRules.keys(),...virtualInputs.keys()])){
+  const [source,id]=key.split('|');
+  if(presentSources.has(source))continue;
+  let sensor=missing.get(source);
+  if(!sensor){
+   const match=/^([A-Za-z0-9]+)@(root0|ch[0-7])\/0x([0-9A-F]{2})$/.exec(source);
+   if(!match)continue;
+   sensor={source,type:match[1],channel:match[2]==='root0'?-1:Number(match[2][2]),address:parseInt(match[3],16),signals:[]};
+   missing.set(source,sensor);
+  }
+  if(!sensor.signals.some(signal=>signal.id===id)){
+   missing.set(source,{...sensor,signals:[...sensor.signals,{id}]});
+  }
+ }
+ if(!d.devices.length&&!missing.size)list.textContent='Keine unterstützten Sensoren erkannt.';
+ for(const sensor of [...d.devices,...missing.values()]){
+  const absent=!!sensor.source&&!presentSources.has(sensor.source);
+  const box=document.createElement('article');
+  box.dataset.sensorSource=sensor.source||'';
+  row(box,sensor.type,absent?(rememberedPhysicalSensors.has(sensor.source)?'Nicht mehr erkannt':'Konfiguriert · nicht erkannt'):sensor.valid?'Messbereit':sensor.ready?'Warte auf Messwert':'Nicht bereit');
+  const location=document.createElement('p');
+  location.className='sub';
+  location.textContent=(sensor.channel<0?'Systembus':'I²C-Port '+sensor.channel)+' · Adresse 0x'+sensor.address.toString(16).toUpperCase();
+  box.append(location);
+  for(const reading of sensor.signals||[]){
+   const valid=!absent&&reading.valid&&Number.isFinite(reading.value);
+   const age=valid&&Number.isFinite(reading.age_ms)?' · Vor '+measure(reading.age_ms/1000,'s'):'';
+   const value=absent?'Kein aktueller Messwert':valid?measure(reading.value,reading.unit)+age
+    :reading.quality==='MISSING'&&sensor.ready?'Warte auf Messwert'
+    :diagnosticLabels[reading.quality]||'Kein gültiger Messwert';
+   const title=signalNames[reading.id]||reading.id;
+   const group=document.createElement('div');
+   group.className='sensor-measurement';
+   const measurement=row(group,title,value);
+   measurement.classList.add('sensor-reading');
+   box.append(group);
+   if(sensor.source){
+    const key=seriesKey({source:sensor.source,signal:reading.id});
+    for(const [label,uses] of [['Verwendet in Automatikregeln',directRules],['Eingang für virtuelle Sensoren',virtualInputs]]){
+     const names=uses.get(key);
+     if(!names)continue;
+     const note=document.createElement('p');
+     note.className='sub sensor-uses';
+     note.textContent=label+' · '+[...names].join(', ');
+     group.append(note);
+    }
+    const link=document.createElement('a');
+    link.href='#trendSeries';
+    link.textContent='Verlauf';
+    link.setAttribute('aria-label','Verlauf: '+title);
+    link.dataset.series=key;
+    link.hidden=!historyData?.series.some(series=>seriesKey(series)===key);
+    link.onclick=event=>{event.preventDefault();openHistorySeries(key);};
+    measurement.lastElementChild.append(link);
+    if(!link.hidden&&key===focusedSensorSeries)sensorFocusTarget=link;
+    if(!absent||visibleSourceCards.has(key)){
+     const toggle=dashboardCardToggle(group,key,title);
+     if(key===focusedSensorCard)sensorFocusTarget=toggle;
+    }
+   }
+  }
+  list.append(box);
+ }
+ sensorFocusTarget?.focus({preventScroll:true});
+}
+let climateSourcesEdited=false;
+function climateSourceEdited(){climateSourcesEdited=true;gateClimateInputs();}
+function gateClimateInputs(){
+ const editable=connected&&!busy&&!!state?.settings_ok&&!!state?.virtual_climate?.input_mode;
+ el('saveClimateSources').disabled=!editable||!el('climateTemperatureSource').value||!el('climateHumiditySource').value;
+ el('resetClimateSources').disabled=!editable||state.virtual_climate.input_mode!=='fixed'&&!climateSourcesEdited;
+}
+function climateSourceOptions(select,id,selected){
+ const options=[['','Messquelle auswählen']];
+ for(const sensor of state.devices){
+  if(sensor.source&&sensor.signals?.some(signal=>signal.id===id)){
+   options.push([sensor.source,sensor.type+' · '+(sensor.channel<0?'Systembus':'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16)]);
+  }
+ }
+ if(selected&&!options.some(([source])=>source===selected))options.push([selected,'Nicht verbunden · '+selected]);
+ const signature=JSON.stringify(options);
+ if(select.dataset.options!==signature){
+  select.replaceChildren(...options.map(([value,text])=>new Option(text,value)));
+  select.dataset.options=signature;
+ }
+ select.value=selected||'';
+}
+async function saveClimateInputs(mode){
+ const request={cmd:'set_climate_inputs',mode};
+ if(mode==='fixed'){
+  request.temperature_source=el('climateTemperatureSource').value;
+  request.humidity_source=el('climateHumiditySource').value;
+ }
+ if(await send(request)){
+  climateSourcesEdited=false;
+  renderVirtualClimate(state?.virtual_climate);
+  gateClimateInputs();
+ }
+}
+function renderVirtualClimate(climate){
+ const panel=el('virtualClimate'),source=el('virtualClimateSource'),values=el('virtualClimateValues');
+ const settings=el('climateInputSettings');
+ panel.hidden=!climate||(!climate.source&&!climate.input_mode);
+ if(panel.hidden)return;
+ settings.hidden=!climate.input_mode;
+ source.textContent=climate.source||(climate.temperature_source&&climate.humidity_source
+  ? 'Temperatur · '+climate.temperature_source+' / Feuchte · '+climate.humidity_source
+  : 'Warte auf einen Sensor mit Temperatur und Luftfeuchtigkeit.');
+ if(!settings.hidden){
+  const temp=el('climateTemperatureSource'),humidity=el('climateHumiditySource');
+  climateSourceOptions(temp,'climate.temperature_c',climateSourcesEdited?temp.value:climate.temperature_source);
+  climateSourceOptions(humidity,'climate.humidity_pct',climateSourcesEdited?humidity.value:climate.humidity_source);
+ }
+ const fields=[['Luft-VPD','air_vpd_kpa','kPa'],['Taupunkt','dew_point_c','C'],
+   ['Absolute Luftfeuchtigkeit','absolute_humidity_g_m3','g/m³'],
+   ['Feuchtkugeltemperatur (geschätzt)','wet_bulb_estimated_c','C']];
+ values.replaceChildren();
+ for(const [label,key,unit] of fields)row(values,label,measure(climate[key],unit));
+}
+let namedClimateDraft=null;
+function updateNamedClimateImpact(registry,saved){
+ const hint=el('namedClimateRuleHint');
+ hint.hidden=!saved?.in_use;
+ if(hint.hidden)return;
+ const references=new Map(),dependentNames=[];
+ for(const item of registry.items){
+  const quantities=[];
+  if(item.margin?.dew_point_source_id===saved.id)quantities.push('climate.dew_point_margin_k');
+  if(item.comparison_reference_id===saved.id){
+   quantities.push('climate.temperature_difference_k','climate.humidity_difference_pp',
+    'climate.drying_potential_g_kg','climate.drying_potential_estimated_g_kg');
+  }
+  if(quantities.length){
+   dependentNames.push(item.name);
+   if(item.source)references.set(item.source,quantities);
+  }
+ }
+ const rules=[];
+ for(const device of [...state.equipment,...(state.fan_ports||[])]){
+  for(const [index,rule] of (device.automation?.rules||[]).entries()){
+   if(!rule.source)continue;
+   if(rule.source===saved.source||references.get(rule.source)?.includes(rule.signal)){
+    rules.push(device.name+' · Regel '+(index+1)+' ('+(signalNames[rule.signal]||rule.signal)+')');
+   }
+  }
+ }
+ const uses=[];
+ if(dependentNames.length)uses.push('Virtuelle Sensoren · '+dependentNames.join(', ')+'.');
+ if(rules.length)uses.push('Gespeicherte Regeln · '+rules.join(', ')+'.');
+ hint.textContent=[...uses,'Entferne zuerst die Zuordnungen, um gesperrte Eingänge zu ändern oder den Sensor zu löschen.'].join(' ');
+}
+function gateNamedClimate(){
+ const registry=state?.virtual_sensors;
+ const editable=connected&&!busy&&!!registry?.settings_ok;
+ el('addNamedClimate').disabled=!editable||registry.items.length>=registry.capacity;
+ el('saveNamedClimateButton').disabled=!editable||!namedClimateDraft;
+ const saved=registry?.items.find(item=>item.id===namedClimateDraft?.id);
+ const inUse=!!saved?.in_use,locks=saved?.rule_input_locks;
+ el('removeNamedClimate').disabled=!editable||!namedClimateDraft?.id||inUse;
+ updateNamedClimateImpact(registry,saved);
+ el('namedClimateTemperature').disabled=!editable||inUse;
+ el('namedClimateHumidity').disabled=!editable||inUse;
+ const co2=el('namedCo2Enabled');
+ const available=state?.devices.filter(sensor=>sensor.signals?.some(signal=>signal.id==='climate.co2_ppm')).length>=2;
+ co2.disabled=!editable||!!locks?.co2||(!co2.checked&&!available);
+ el('namedCo2Inputs').disabled=!editable||!!locks?.co2||!co2.checked;
+ el('namedMarginEnabled').disabled=!editable||!!locks?.margin;
+ el('namedMarginInputs').disabled=!editable||!!locks?.margin||!el('namedMarginEnabled').checked;
+ el('namedComparisonReference').disabled=!editable||!!locks?.comparison;
+ el('namedDryingFields').disabled=!editable||!!locks?.drying||!el('namedComparisonReference').value;
+ const leafMode=el('namedLeafMode');
+ leafMode.disabled=!editable||!!locks?.leaf_vpd;
+ el('namedLeafSource').disabled=leafMode.disabled||leafMode.value!=='measured';
+ el('namedLeafOffset').disabled=leafMode.disabled||leafMode.value!=='estimated';
+ el('namedCo2Availability').hidden=available||co2.checked;
+}
+function updateNamedMarginInputs(){
+ const enabled=el('namedMarginEnabled').checked,fields=el('namedMarginInputs');
+ fields.hidden=!enabled;
+ gateNamedClimate();
+}
+function updateNamedDryingInputs(){
+ const reference=el('namedComparisonReference').value,fields=el('namedDryingFields');
+ fields.hidden=!reference;
+ gateNamedClimate();
+ const mode=el('namedDryingMode');
+ if(!reference)mode.value='';
+ mode.querySelector('[value="measured"]').disabled=mode.value!=='measured'&&el('namedDryingLocal').options.length<2;
+ const measured=mode.value==='measured';
+ for(const id of ['namedDryingLocal','namedDryingReference']){
+  el(id+'Field').hidden=!measured;
+  el(id).disabled=!measured;
+ }
+}
+function updateNamedCo2Inputs(){
+ const enabled=el('namedCo2Enabled').checked,fields=el('namedCo2Inputs');
+ fields.hidden=!enabled;
+ gateNamedClimate();
+ const source=el('namedCo2Source'),reference=el('namedCo2Reference');
+ for(const [picker,other] of [[source,reference],[reference,source]]){
+  for(const option of picker.options)option.disabled=!!option.value&&option.value===other.value;
+  picker.setCustomValidity(enabled&&picker.value&&picker.value===other.value?'Bitte zwei verschiedene CO₂-Messquellen wählen.':'');
+ }
+ gateNamedClimate();
+}
+function updateNamedLeafInputs(){
+ const mode=el('namedLeafMode').value;
+ for(const [field,match] of [['namedLeafSourceField','measured'],['namedLeafOffsetField','estimated']]){
+  el(field).hidden=mode!==match;
+ }
+ gateNamedClimate();
+}
+function namedClimateOptions(picker, emptyLabel, selected){
+ const options=[['',emptyLabel]];
+ for(const item of state?.virtual_sensors?.items||[]){
+  if(item.id!==namedClimateDraft?.id)options.push([String(item.id),item.name]);
+ }
+ const signature=JSON.stringify(options);
+ if(picker.dataset.options!==signature){
+  picker.replaceChildren(...options.map(([value,label])=>new Option(label,value)));
+  picker.dataset.options=signature;
+ }
+ picker.value=String(selected||'');
+}
+function editNamedClimate(id){
+ const registry=state.virtual_sensors,item=registry.items.find(item=>item.id===id);
+ namedClimateDraft={id:item?.id,revision:registry.revision};
+ el('namedClimateEditorTitle').textContent=item?'Klimasensor bearbeiten':'Klimasensor hinzufügen';
+ el('namedClimateName').value=item?.name||'';
+ const temp=el('namedClimateTemperature'),humidity=el('namedClimateHumidity');
+ climateSourceOptions(temp,'climate.temperature_c',item?.temperature_source);
+ climateSourceOptions(humidity,'climate.humidity_pct',item?.humidity_source);
+ el('namedMarginEnabled').checked=!!item?.margin;
+ climateSourceOptions(el('namedMarginSurface'),'climate.temperature_c',item?.margin?.surface_temperature_source);
+ namedClimateOptions(el('namedMarginDewPoint'),'Taupunktquelle auswählen',item?.margin?.dew_point_source_id);
+ namedClimateOptions(el('namedComparisonReference'),'Kein Vergleich',item?.comparison_reference_id);
+ el('namedDryingMode').value=item?.drying_potential?.pressure_mode||'';
+ climateSourceOptions(el('namedDryingLocal'),'climate.pressure_hpa',item?.drying_potential?.pressure_source);
+ climateSourceOptions(el('namedDryingReference'),'climate.pressure_hpa',item?.drying_potential?.reference_pressure_source);
+ updateNamedDryingInputs();
+ updateNamedMarginInputs();
+ el('namedCo2Enabled').checked=!!item?.co2_comparison;
+ climateSourceOptions(el('namedCo2Source'),'climate.co2_ppm',item?.co2_comparison?.source);
+ climateSourceOptions(el('namedCo2Reference'),'climate.co2_ppm',item?.co2_comparison?.reference_source);
+ updateNamedCo2Inputs();
+ el('namedLeafMode').value=item?.leaf_vpd?.mode||'';
+ climateSourceOptions(el('namedLeafSource'),'climate.temperature_c',item?.leaf_vpd?.temperature_source);
+ el('namedLeafOffset').value=item?.leaf_vpd?.offset_k??'';
+ updateNamedLeafInputs();
+ el('removeNamedClimate').hidden=!item;
+ el('namedClimateForm').hidden=false;
+ el('namedClimateName').focus();
+ gateNamedClimate();
+}
+function closeNamedClimate(){
+ namedClimateDraft=null;el('namedClimateForm').hidden=true;gateNamedClimate();
+}
+async function saveNamedClimate(remove){
+ const draft=namedClimateDraft;
+ if(!draft)return;
+ const request={cmd:remove?'delete_virtual_sensor':'save_virtual_sensor',expected_revision:draft.revision};
+ if(draft.id)request.id=draft.id;
+ if(remove){
+  if(el('removeNamedClimate').disabled||!confirm('Virtuellen Klimasensor entfernen?'))return;
+ }else{
+  request.name=el('namedClimateName').value.trim();
+  request.temperature_source=el('namedClimateTemperature').value;
+  request.humidity_source=el('namedClimateHumidity').value;
+  if(el('namedMarginEnabled').checked){
+   request.margin={surface_temperature_source:el('namedMarginSurface').value,
+    surface_signal:'climate.temperature_c',dew_point_source_id:Number(el('namedMarginDewPoint').value),
+    dew_point_signal:'climate.dew_point_c'};
+  }else if(state.virtual_sensors.items.some(item=>item.id===draft.id&&item.margin)){
+   request.margin=null;
+  }
+  const reference=el('namedComparisonReference').value;
+  if(reference||state.virtual_sensors.items.some(item=>item.id===draft.id&&item.comparison_reference_id)){
+   request.comparison_reference_id=reference?Number(reference):null;
+  }
+  const pressureMode=el('namedDryingMode').value;
+  if(reference&&pressureMode){
+   request.drying_potential={pressure_mode:pressureMode};
+   if(pressureMode==='measured'){
+    request.drying_potential.pressure_source=el('namedDryingLocal').value;
+    request.drying_potential.reference_pressure_source=el('namedDryingReference').value;
+   }
+  }else if(state.virtual_sensors.items.some(item=>item.id===draft.id&&item.drying_potential)){
+   request.drying_potential=null;
+  }
+  if(el('namedCo2Enabled').checked){
+   request.co2_comparison={source:el('namedCo2Source').value,reference_source:el('namedCo2Reference').value};
+  }else if(state.virtual_sensors.items.some(item=>item.id===draft.id&&item.co2_comparison)){
+   request.co2_comparison=null;
+  }
+  const leafMode=el('namedLeafMode').value;
+  if(leafMode==='measured'){
+   request.leaf_vpd={mode:leafMode,temperature_signal:'climate.temperature_c',
+    temperature_source:el('namedLeafSource').value};
+  }else if(leafMode==='estimated'){
+   request.leaf_vpd={mode:leafMode,offset_k:Number(el('namedLeafOffset').value)};
+  }else if(state.virtual_sensors.items.some(item=>item.id===draft.id&&item.leaf_vpd)){
+   request.leaf_vpd=null;
+  }
+ }
+ if(await send(request)&&namedClimateDraft===draft)closeNamedClimate();
+}
+function renderNamedClimate(registry){
+ const panel=el('namedClimatePanel'),list=el('namedClimateList');
+ const focusedCard=list.contains(document.activeElement)?document.activeElement.dataset.cardKey:undefined;
+ let focusTarget;
+ panel.hidden=!registry;
+ if(!registry)return;
+ el('namedClimateStatus').textContent=registry.settings_ok
+  ? registry.items.length+' von '+registry.capacity+' gespeichert'
+  : 'Gespeicherte Klimasensoren sind nicht verfügbar.';
+ const signature=JSON.stringify(registry.items.map(item=>[item.id,item.name,item.temperature_source,item.humidity_source]));
+ if(list.dataset.signature!==signature){
+  list.replaceChildren();
+  for(const item of registry.items){
+   const card=document.createElement('article'),title=document.createElement('h4'),sources=document.createElement('p'),values=document.createElement('div');
+   card.className='card';title.textContent=item.name;
+   sources.className='sub';
+   sources.textContent='Temperatur · '+item.temperature_source+' / Feuchte · '+item.humidity_source;
+   values.id='namedClimateValues'+item.id;
+   card.append(title,sources,values);button(card,'Bearbeiten',()=>editNamedClimate(item.id)).setAttribute('aria-label',item.name+' bearbeiten');
+   list.append(card);
+  }
+  list.dataset.signature=signature;
+ }
+ for(const item of registry.items){
+  const values=el('namedClimateValues'+item.id);
+  values.replaceChildren();
+  if(item.comparison_reference_id){
+   const reference=registry.items.find(entry=>entry.id===item.comparison_reference_id);
+   row(values,'Vergleich mit',reference?.name||'Referenz fehlt');
+  }
+  if(item.co2_comparison){
+   row(values,'CO₂-Messort',item.co2_comparison.source);
+   row(values,'CO₂-Referenz',item.co2_comparison.reference_source);
+  }
+  if(Array.isArray(item.signals)){
+   for(const signal of item.signals){
+    const title=signalNames[signal.id]||signal.id;
+    row(values,title,signal.quality==='OK'
+     ? measure(signal.value,signal.unit)
+     : diagnosticLabels[signal.quality]||'Kein gültiger Messwert');
+    if(item.source){
+     const key=seriesKey({source:item.source,signal:signal.id});
+     const toggle=dashboardCardToggle(values,key,item.name+' · '+title);
+     if(key===focusedCard)focusTarget=toggle;
+    }
+   }
+   continue;
+  }
+  row(values,'Luft-VPD',measure(item.air_vpd_kpa,'kPa'));
+  row(values,'Taupunkt',measure(item.dew_point_c,'C'));
+  row(values,'Absolute Luftfeuchtigkeit',measure(item.absolute_humidity_g_m3,'g/m³'));
+  row(values,'Feuchtkugeltemperatur (geschätzt)',measure(item.wet_bulb_estimated_c,'C'));
+  row(values,'Sättigungsdampfdruck',measure(item.saturation_vapor_pressure_kpa,'kPa'));
+  row(values,'Wasserdampfpartialdruck',measure(item.vapor_pressure_kpa,'kPa'));
+  if(item.margin)row(values,'Taupunktabstand',measure(item.dew_point_margin_k,'K'));
+  if(item.comparison_reference_id){
+   row(values,'Temperaturdifferenz',measure(item.temperature_difference_k,'K'));
+   row(values,'Feuchtedifferenz (relativ)',measure(item.humidity_difference_pp,'pp'));
+  }
+  if(item.drying_potential){
+   const basis=item.drying_potential.pressure_mode==='standard'?'geschätzt':'Luftdruck gemessen';
+   row(values,'Trocknungspotenzial ('+basis+')',measure(item.drying_potential_g_kg,'g/kg'));
+  }
+  if(item.co2_comparison)row(values,'CO₂-Differenz',measure(item.co2_difference_ppm,'ppm'));
+  if(item.leaf_vpd)row(values,item.leaf_vpd.mode==='estimated'?'Blatt-VPD (geschätzt)':'Blatt-VPD (gemessene Blatttemperatur)',
+    measure(item.leaf_vpd_kpa,'kPa'));
+ }
+ focusTarget?.focus({preventScroll:true});
+ if(namedClimateDraft){
+  const temp=el('namedClimateTemperature'),humidity=el('namedClimateHumidity');
+  climateSourceOptions(temp,'climate.temperature_c',temp.value);
+  climateSourceOptions(humidity,'climate.humidity_pct',humidity.value);
+  const surface=el('namedMarginSurface');
+  climateSourceOptions(surface,'climate.temperature_c',surface.value);
+  const dewPoint=el('namedMarginDewPoint'),reference=el('namedComparisonReference');
+  namedClimateOptions(dewPoint,'Taupunktquelle auswählen',dewPoint.value);
+  namedClimateOptions(reference,'Kein Vergleich',reference.value);
+  const dryLocal=el('namedDryingLocal'),dryReference=el('namedDryingReference');
+  climateSourceOptions(dryLocal,'climate.pressure_hpa',dryLocal.value);
+  climateSourceOptions(dryReference,'climate.pressure_hpa',dryReference.value);
+  updateNamedDryingInputs();
+  const co2Source=el('namedCo2Source'),co2Reference=el('namedCo2Reference');
+  climateSourceOptions(co2Source,'climate.co2_ppm',co2Source.value);
+  climateSourceOptions(co2Reference,'climate.co2_ppm',co2Reference.value);
+  updateNamedCo2Inputs();
+  const leaf=el('namedLeafSource');
+  climateSourceOptions(leaf,'climate.temperature_c',leaf.value);
+ }
+}
+function gateControls(){el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=!connected||busy||equipmentSaving||!!pendingEquipment||(state?.rest_mode.enabled&&state.pause_save_failed!==true&&(!state.settings_ok||!state.outputs_ready));
  const resumeDialog=el('resumeDialog');
+ gateDashboardLayout();
+ const resumeBootChanged=resumeDialog.open&&resumeDialog.dataset.bootSession!==(state?.boot_session_id||'');
  const resumeChanged=resumeDialog.open&&resumeDialog.dataset.revision!==String(state?.equipment_revision);
- el('confirmResume').disabled=el('rest').disabled||!state?.rest_mode.enabled||resumeChanged;
- if(resumeChanged)el('resumeDescription').textContent='Die Belegung wurde geändert. Schließe den Dialog und prüfe die Freigabe erneut.';
+ const pauseSaveFailed=state?.pause_save_failed===true;
+ el('confirmResume').disabled=el('rest').disabled||!state?.rest_mode.enabled||resumeBootChanged||resumeChanged||pauseSaveFailed;
+ if(pauseSaveFailed)el('resumeDescription').textContent='Schließe den Dialog und speichere die Pause erneut.';
+ else if(resumeBootChanged)el('resumeDescription').textContent='Der Core wurde neu gestartet. Schließe den Dialog und prüfe die Freigabe erneut.';
+ else if(resumeChanged)el('resumeDescription').textContent='Die Belegung wurde geändert. Schließe den Dialog und prüfe die Freigabe erneut.';
  else if(resumeDialog.open&&connected)updateResumeDialog();
  document.querySelectorAll('[data-add-device]').forEach(b=>b.disabled=!connected||busy||equipmentSaving||!!pendingEquipment||!state?.settings_ok||!availablePorts().length);
  el('bulkEquipment').disabled=!connected||busy||equipmentSaving||!!pendingEquipment;
  el('wizardNext').disabled=!connected||!state?.settings_ok||busy||equipmentSaving||!!pendingEquipment||conflict;
  for(const id of ['wizardBack','wizardCancel','wizardRemove'])el(id).disabled=busy||equipmentSaving||!!pendingEquipment;
- if(wizard&&conflict&&!pendingEquipment)el('wizardError').textContent='Belegung wurde auf dem Core geändert. Brich den Entwurf ab und öffne das Gerät erneut.';el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;el('restoreConfiguration').disabled=!connected||busy||!!pendingEquipment||!backupDraft||backupRevision!==state?.equipment_revision;}
-async function refresh(){if(statusBusy)return false;statusBusy=true;try{const wasConnected=connected;const {response:r,data:d}=await apiRequest('/api/v1/status',{cache:'no-store'});if(!r.ok)throw Error('Status nicht erreichbar');state=d;connected=true;if(!initialized){buildControls(d);initialized=true;}
- el('connection').textContent=d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Board bereit':'Board prüfen';el('rest').textContent=d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';el('lockState').textContent=d.rest_mode.enabled?'Ausgänge pausiert':'Ausgänge freigegeben';el('operationState').dataset.paused=String(d.rest_mode.enabled);el('lockHelp').textContent=d.rest_mode.enabled?'Betrieb pausiert. Einstellungen bleiben gespeichert; zum Fortsetzen freigeben.':d.equipment.some(e=>e.plan?.enabled||e.mode==='automatic')?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':d.fan_ports?.some(f=>f.enabled&&(f.plan?.enabled||f.mode==='automatic'))?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':'Manuelle Bedienung freigegeben.';
- renderNextAction(d);renderSensors(d);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
+ if(wizard&&conflict&&!pendingEquipment)el('wizardError').textContent='Belegung wurde auf dem Core geändert. Brich den Entwurf ab und öffne das Gerät erneut.';el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;el('restoreConfiguration').disabled=!connected||busy||!!pendingEquipment||!backupDraft||backupRevision!==state?.equipment_revision;
+ const manualClockAvailable=connected&&state?.manual_time_available===true;
+ el('manualClock').hidden=!manualClockAvailable;
+ el('manualClock').disabled=!manualClockAvailable||busy||state?.rest_mode?.enabled!==true||
+  !/^[0-9a-f]{16}$/.test(state?.boot_session_id||'');
+ const hardwareClockAvailable=manualClockAvailable&&state?.manual_time_rtc_available===true;
+ el('manualRtcOption').hidden=!hardwareClockAvailable;
+ el('manualRtcWrite').disabled=!hardwareClockAvailable||el('manualClock').disabled;
+ if(!hardwareClockAvailable)el('manualRtcWrite').checked=false;
+ el('manualClockHint').hidden=!manualClockAvailable||state?.rest_mode?.enabled!==false;
+ updateOnboarding();
+}
+async function refresh(){if(statusBusy)return false;statusBusy=true;
+ // Only a status request started after the missing reply can resolve it.
+ const profileSave=pendingProfileSave;
+ const visibilityEpoch=statusVisibilityEpoch;
+ try{
+ const wasConnected=connected;
+ const {response:r,data:d}=await apiRequest('/api/v1/status',{cache:'no-store'});
+ if(visibilityEpoch!==statusVisibilityEpoch)return false;
+ if(!r.ok)throw Error('Status nicht erreichbar');
+ const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s||
+  (state.boot_session_id&&d.boot_session_id&&state.boot_session_id!==d.boot_session_id));
+ if(restarted){
+  seenOverviewSignals.clear();
+  rememberedPhysicalSensors.clear();
+  ++historySession;
+  historyData=null;historyFetchedAt=null;historyPointUptime=null;
+  el('trendLiveJson').disabled=true;
+  clearClimateScore();syncClimateScore();
+  trendAggregate=null;trendAggregateCatalog=null;++trendAggregateRequest;
+  trendAggregateBusy=false;trendAggregateAt=-Infinity;
+  el('trendSeries').replaceChildren();
+  refreshHistoryComparison();
+  el('trendStatus').textContent='Verlauf wird nach dem Neustart neu geladen.';
+  drawHistory();refreshHistorySummary();
+ }
+ if(state?.cube_id!==d.cube_id){
+  loadHistoryTargets(d.cube_id);
+  loadDashboardCards(d.cube_id);
+ }
+ const historyConfigChanged=state?.equipment_revision!==d.equipment_revision||
+  state?.equipment_settings_ok!==d.equipment_settings_ok;
+ state=d;connected=true;refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
+ syncClimateScore();
+ if(profileSave&&profileSave===pendingProfileSave){
+  pendingProfileSave=null;
+  profileSave(d);
+ }
+ el('connection').textContent=d.wifi_direct?'Direkt verbunden · '+d.ip:d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Board bereit':'Board prüfen';el('rest').textContent=d.pause_save_failed===true?'Pause erneut speichern':d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';el('lockState').textContent=d.rest_mode.enabled?'Ausgänge pausiert':'Ausgänge freigegeben';el('operationState').dataset.paused=String(d.rest_mode.enabled);el('lockHelp').textContent=d.pause_save_failed===true?'Die Ausgänge sind pausiert. Die Pause konnte nicht vollständig gespeichert werden.':d.rest_mode.enabled?'Betrieb pausiert. Einstellungen bleiben gespeichert; zum Fortsetzen freigeben.':d.equipment.some(e=>e.plan?.enabled||e.mode==='automatic')?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':d.fan_ports?.some(f=>f.enabled&&(f.plan?.enabled||f.mode==='automatic'))?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':'Manuelle Bedienung freigegeben.';
+ renderNextAction(d);renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
- renderFans(d);renderWarnings(d);renderEvents(d);
- el('wifiStatus').textContent=d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
- el('system').replaceChildren();row(el('system'),'Board-ID',d.cube_id);row(el('system'),'Firmware',d.firmware_version||'Unbekannt');row(el('system'),'Build',(d.firmware_build_date||'')+' '+(d.firmware_build_time||''));row(el('system'),'OTA',d.ota_ready?'Bereit im Heimnetz':'Nicht bereit');row(el('system'),'Softwarestatus',d.warning);row(el('system'),'Ausgangstreiber',d.outputs_ready?'Bereit':'Initialisierung fehlgeschlagen');row(el('system'),'Zeitquelle',d.time_source);row(el('system'),'Batterieumschaltung',d.rtc.backup_configured?'Konfiguriert':'Nicht konfiguriert');row(el('system'),'I²C-Multiplexer',d.mux_present?'Erkannt':'Nicht erkannt');row(el('system'),'MQTT',d.mqtt_connected?'Verbunden':'Getrennt');row(el('system'),'Speicher',Math.round(d.flash_bytes/1048576)+' MB Flash / '+Math.round(d.psram_bytes/1048576)+' MB PSRAM');
- el('devices').textContent=JSON.stringify(d.devices,null,2);gateControls();if(!wasConnected&&currentView==='overview')refreshHistory();
- }catch(e){showOffline();return false;}finally{statusBusy=false;}}
+ renderFans(d);renderWarnings(d);
+ const historyEventsChanged=renderEvents(d);
+ el('wifiStatus').textContent=d.wifi_direct?'GROVA-Direktmodus · '+d.ip:d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
+ if(d.time_source==='manual')row(el('clock'),'Zeitquelle','Manuell bis zum nächsten NTP-Abgleich oder Neustart');
+ el('system').replaceChildren();row(el('system'),'Board-ID',d.cube_id);row(el('system'),'Firmware',d.firmware_version||'Unbekannt');row(el('system'),'Build',(d.firmware_build_date||'')+' '+(d.firmware_build_time||''));row(el('system'),'OTA',d.ota_ready?'Bereit im Heimnetz':'Nicht bereit');row(el('system'),'Softwarestatus',d.warning);row(el('system'),'Ausgangstreiber',d.outputs_ready?'Bereit':'Initialisierung fehlgeschlagen');row(el('system'),'Zeitquelle',d.time_source);row(el('system'),'Batterieumschaltung',d.rtc.backup_configured?'Konfiguriert':'Nicht konfiguriert');
+ const scan=i2cRootDiagnostics(d.i2c_root_scan);
+ row(el('system'),'I²C-Multiplexer',muxLabels[scan?.mux_state]??(d.mux_present?'Erkannt':'Nicht erkannt'));
+ if(scan?.completed_count===0)row(el('system'),'I²C-Root-Scan','Erster Durchlauf ausstehend');
+ else if(Number.isFinite(scan?.inventory_age_ms))row(el('system'),'Letzter I²C-Root-Scan',
+  'Vor '+measure(scan.inventory_age_ms/1000,'s'));
+ if(scan?.scope_failure_count>0||scan?.transport_failure_count>0){
+  row(el('system'),'I²C-Scanfehler (Isolation / Übertragung)',
+   (scan.scope_failure_count??'—')+' / '+(scan.transport_failure_count??'—'));
+ }
+ row(el('system'),'Speicher',Math.round(d.flash_bytes/1048576)+' MB Flash / '+Math.round(d.psram_bytes/1048576)+' MB PSRAM');
+ const mqttTransport=mqttTransportDiagnostics(d.mqtt);
+ const mqttStatus=d.mqtt?.settings_ok===false?'Konfiguration nicht verfügbar':
+  d.mqtt_connected?'Verbunden':d.mqtt?.configured===false?'Deaktiviert':
+  mqttTransport?.broker_lookup_pending?'Broker-Adresse wird ermittelt':
+  mqttTransport?.tcp_connect_pending?'TCP-Verbindung wird aufgebaut':
+  mqttTransport?.broker_handshake_pending?'Warte auf Broker-Antwort':'Getrennt';
+ row(el('system'),'MQTT',mqttStatus);
+ const mqttTiming=mqttConnectTiming(d.mqtt);
+ if(mqttTiming){
+  const label=mqttTransport?.max_tcp_connect_ms===undefined?'MQTT-Verbindungsversuch':'MQTT-Broker-Antwort';
+  row(el('system'),label+' (zuletzt / Maximum)',
+   measure(mqttTiming.last_connect_ms,'ms')+' / '+measure(mqttTiming.max_connect_ms,'ms'));
+ }
+ if(mqttTransport?.max_broker_lookup_ms!==undefined){
+  row(el('system'),'MQTT-Adressauflösung (zuletzt / Maximum)',
+   measure(mqttTransport.last_broker_lookup_ms,'ms')+' / '+measure(mqttTransport.max_broker_lookup_ms,'ms'));
+ }
+ if(mqttTransport?.max_tcp_connect_ms!==undefined){
+  row(el('system'),'MQTT-TCP-Aufbau (zuletzt / Maximum)',
+   measure(mqttTransport.last_tcp_connect_ms,'ms')+' / '+measure(mqttTransport.max_tcp_connect_ms,'ms'));
+ }
+ if(mqttTransport?.tcp_connect_failures>0)row(el('system'),'MQTT-TCP-Fehler',mqttTransport.tcp_connect_failures);
+ if(mqttTransport?.minimum_free_mqtt_connect_stack!==undefined){
+  row(el('system'),'Kleinster freier Stack beim MQTT-Aufbau',measure(mqttTransport.minimum_free_mqtt_connect_stack,'B'));
+ }
+ const transportFailures=mqttTransportFailureKeys.map(key=>mqttTransport?.[key]);
+ if(transportFailures.some(value=>value>0)){
+  row(el('system'),'MQTT-Transportfehler (Auflösung / Empfang / Versand)',
+   transportFailures.map(value=>value??'—').join(' / '));
+ }
+ if(mqttTransport?.receive_frame_disconnects>0){
+  row(el('system'),'Abgewiesene MQTT-Empfangspakete',mqttTransport.receive_frame_disconnects);
+ }
+ if(mqttTransport?.session_count>0)row(el('system'),'Aufgebaute MQTT-Sitzungen seit Start',mqttTransport.session_count);
+ if(isUint32(d.status_http_send_failures)){
+  row(el('system'),'Unvollständige HTTP-Statussendungen seit Start',d.status_http_send_failures);
+ }
+ const routeSendFailures=httpRouteSendDiagnostics(d);
+ if(routeSendFailures){
+  row(el('system'),'Unvollständige HTTP-Sendungen seit Start (Verlauf / Vorschau / Export)',
+   ['history','preview','snapshot'].map(group=>routeSendFailures[group]??'—').join(' / '));
+ }
+ const telemetry=mqttTelemetryDiagnostics(d.mqtt),virtualTelemetry=mqttTelemetryDiagnostics(d.mqtt,true);
+ const milliseconds=us=>us===undefined?'—':measure(us/1000,'ms');
+ for(const [label,metrics,failurePrefix] of [['MQTT-Status',telemetry,'telemetry_'],['MQTT-Signal',virtualTelemetry,'']]){
+  if(!metrics)continue;
+  if(metrics.max_build_us!==undefined)row(el('system'),label+'aufbau (zuletzt / Maximum)',
+   milliseconds(metrics.last_build_us)+' / '+milliseconds(metrics.max_build_us));
+  if(metrics.max_send_us!==undefined)row(el('system'),label+'versand (zuletzt / Maximum)',
+   milliseconds(metrics.last_send_us)+' / '+milliseconds(metrics.max_send_us));
+  const failures=mqttTelemetryFailureKeys.map(key=>metrics[failurePrefix+key]);
+  if(failures.some(value=>value>0))row(el('system'),label+'fehler (Aufbau / Größe / Versand)',
+   failures.map(value=>value??'—').join(' / '));
+ }
+ if(telemetry?.telemetry_compact_published_count>0){
+  row(el('system'),'Kompakte MQTT-Statussendungen',telemetry.telemetry_compact_published_count);
+ }
+ const published=[telemetry?.telemetry_published_count,virtualTelemetry?.virtual_telemetry_published_count];
+ if(published.some(value=>value>0)||(d.mqtt?.configured===true&&published.some(value=>value!==undefined))){
+  row(el('system'),'Erfolgreiche MQTT-Sendungen (Status / virtuelle Signale)',
+   published.map(value=>value??'—').join(' / '));
+ }
+ if(d.reset_reason)row(el('system'),'Letzte Neustartursache',resetLabels[d.reset_reason]||'Unbekannt');
+ const resumeBlocker=scheduleResumeBlockerLabel(d);
+ if(resumeBlocker)row(el('system'),'Automatischer Wiederanlauf wartet',resumeBlocker);
+ const timedCutoff=timedCutoffDiagnostics(d.timed_digital_cutoff);
+ if(timedCutoff){
+  row(el('system'),'Digitale Zeitabschaltungen',timedCutoff.deadline_count);
+  row(el('system'),'Firmware-Timerverzögerung (zuletzt / Maximum)',
+   measure(timedCutoff.last_lag_us,'µs')+' / '+measure(timedCutoff.max_lag_us,'µs'));
+ }
+ const fingerprint=firmwareFingerprint(d);
+ if(fingerprint)row(el('system'),'Firmware-Fingerabdruck (ELF SHA-256)',fingerprint);
+ const counts=sensorCounts(d);
+ row(el('system'),'Physische Sensoren',counts.physical_ready+' / '+counts.physical_detected+' messbereit');
+ const virtualSensorSettings=d.virtual_sensors;
+ if(virtualSensorSettings?.settings_ok===false){
+  row(el('system'),'Virtuelle Sensoren','Konfiguration nicht verfügbar');
+ }else if(counts.virtual_configured!==null){
+  row(el('system'),'Virtuelle Sensoren',counts.virtual_configured+' konfiguriert');
+ }
+ if(d.missing_virtual_rule_references>0){
+  row(el('system'),'Fehlende virtuelle Regelquellen',d.missing_virtual_rule_references);
+ }
+ if(d.unsupported_physical_rule_references>0){
+  row(el('system'),'Ungültige physische Regelquellen',d.unsupported_physical_rule_references);
+ }
+ const ruleInputs=ruleInputCounts(d);
+ if(ruleInputs.valid+ruleInputs.unavailable+ruleInputs.pending){
+  row(el('system'),'Regelquellen',ruleInputs.valid+' gültig · '+ruleInputs.unavailable+
+   ' nicht nutzbar · '+ruleInputs.pending+' ohne Prüfergebnis');
+ }
+ const failedSettings=failedSettingsLabels(d);
+ if(d.virtual_sensors?.settings_ok===false)failedSettings.push('Virtuelle Sensoren');
+ if(failedSettings.length)row(el('system'),'Konfiguration prüfen',failedSettings.join(', '));
+ const optionalFailures=failedOptionalSettingsLabels(d);
+ if(optionalFailures.length)row(el('system'),'Optionale Einstellungen prüfen',optionalFailures.join(', '));
+ if(Number.isFinite(d.uptime_s)){
+  const days=Math.floor(d.uptime_s/86400),hours=Math.floor(d.uptime_s/3600)%24;
+  const minutes=Math.floor(d.uptime_s/60)%60;
+  const duration=days?days+' d '+hours+' h':hours?hours+' h '+minutes+' min'
+   :minutes?minutes+' min':d.uptime_s+' s';
+  row(el('system'),'Betriebszeit',duration);
+ }
+ if(Number.isFinite(d.loop_timing?.last_us)&&Number.isFinite(d.loop_timing?.max_us)){
+  row(el('system'),'Hauptschleife (zuletzt / Maximum)',
+   measure(d.loop_timing.last_us/1000,'ms')+' / '+measure(d.loop_timing.max_us/1000,'ms'));
+  const [peak]=loopStagePeaks(d.loop_timing).sort((a,b)=>b[2]-a[2]);
+  if(peak)row(el('system'),'Längster einzelner Schritt',peak[1]+' · '+measure(peak[2]/1000,'ms'));
+ }
+ if(Number.isFinite(d.largest_free_heap_block)){
+  row(el('system'),'Größter freier Heap-Block',measure(d.largest_free_heap_block/1024,'KiB'));
+ }
+ if(Number.isFinite(d.free_heap))row(el('system'),'Freier interner Heap',measure(d.free_heap/1024,'KiB'));
+ if(Number.isFinite(d.minimum_free_heap)){
+  row(el('system'),'Niedrigster freier Heap seit Start',measure(d.minimum_free_heap/1024,'KiB'));
+ }
+ if(Number.isFinite(d.minimum_free_loop_stack)){
+  row(el('system'),'Kleinster freier Stack der Hauptschleife',measure(d.minimum_free_loop_stack,'B'));
+ }
+ for(const [key,label] of [['free_psram','Freier PSRAM'],['minimum_free_psram','Niedrigster freier PSRAM seit Start'],
+  ['largest_free_psram_block','Größter freier PSRAM-Block']]){
+  if(Number.isFinite(d[key]))row(el('system'),label,measure(d[key]/1024,'KiB'));
+ }
+ if(Number.isFinite(d.wifi_rssi_dbm))row(el('system'),'WLAN-Signalstärke',measure(d.wifi_rssi_dbm,'dBm'));
+ if(d.ota_ready===true&&typeof d.ota_hostname==='string'&&/^GROVA-[0-9A-F]{12}$/.test(d.ota_hostname)){
+  row(el('system'),'OTA-Hostname',d.ota_hostname+'.local');
+ }
+ el('devices').textContent=JSON.stringify(d.devices,null,2);gateControls();
+ if(currentView==='overview'){
+  if(!wasConnected||restarted){refreshHistory();refreshDailyHistory();}
+  else if(el('trendHistory').open){
+   if(historyConfigChanged||(historyEventsChanged&&el('trendEvents').open))drawHistory();
+   if(historyConfigChanged)refreshHistorySummary();
+  }
+ }
+ }catch(e){
+  if(visibilityEpoch===statusVisibilityEpoch)showOffline();
+  return false;
+ }finally{
+  statusBusy=false;
+  if(visibilityEpoch!==statusVisibilityEpoch&&!document.hidden)refresh();
+ }}
+function pollStatus(){if(!document.hidden)refresh();}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)return;
+ ++statusVisibilityEpoch;
+ connected=false;
+ el('connection').textContent='Boardstatus wird geprüft …';
+ gateControls();
+ pollStatus();
+});
 function selectField(parent,id,label,options,value){const l=document.createElement('label');l.textContent=label;const input=document.createElement('select');input.id=id;for(const [v,text] of options){const o=document.createElement('option');o.value=v;o.textContent=text;input.append(o);}input.value=value??'';input.onchange=()=>{equipmentDirty=true;};l.append(input);parent.append(l);return input;}
 function inputField(parent,id,label,value,type='text'){const l=document.createElement('label');l.textContent=label;const input=document.createElement('input');input.id=id;input.type=type;input.value=value;input.oninput=()=>{equipmentDirty=true;};l.append(input);parent.append(l);return input;}
 
@@ -277,7 +1523,7 @@ function filterConnectorEditor(){
 }
 function mapAction(id){
  if(id==='display'){showView('settings');el('displayController').closest('details').open=true;el('displayController').focus();return;}
- if(id==='sensors'){showView('sensors');return;}
+ if(id==='sensors'){showView('sensors');el('view-sensors').focus();return;}
  if(futureConnectors[id]){el('mapInfo').textContent=futureConnectors[id].join(' · ');return;}
  if(!connected||!state)return;
  const existing=portDevice(id);
@@ -293,25 +1539,33 @@ function updateControllerMap(){
  if(!state)return;
  const ids=outputIds(),available=new Set(availablePorts());
  const signature=JSON.stringify([ids.map(id=>[id,available.has(id),portDevice(id)?.name,portDevice(id)?.output,portDevice(id)?.mode,portDevice(id)?.plan?.enabled]),state.devices.map(d=>[d.type,d.channel])]);
- if(el('mapPorts').dataset.signature===signature)return;
- el('mapPorts').dataset.signature=signature;
- el('mapPorts').replaceChildren();el('deviceLinks').replaceChildren();
+ const mapPorts=el('mapPorts'),deviceLinks=el('deviceLinks');
+ if(mapPorts.dataset.signature===signature)return;
+ const active=document.activeElement,focusedPort=active?.dataset?.connector;
+ const focusedList=mapPorts.contains(active)?mapPorts:deviceLinks.contains(active)?deviceLinks:null;
+ mapPorts.dataset.signature=signature;
+ mapPorts.replaceChildren();deviceLinks.replaceChildren();
  for(const id of ids){
   const device=portDevice(id),occupied=!available.has(id);
   const description=device?'Belegt · '+device.name:occupied?'Belegt':'Frei · Gerät hinzufügen';
   const node=document.querySelector('#controllerMap [data-connector="'+id+'"]');
   node?.classList.toggle('is-occupied',occupied);
   node?.setAttribute('aria-label',mapPortName(id)+' · '+description);
-  addPortLink(el('mapPorts'),id,mapPortName(id),description,occupied,()=>mapAction(id));
+  addPortLink(mapPorts,id,mapPortName(id),description,occupied,()=>mapAction(id));
   if(device&&(!device.output||device.output===id)){
    const mode=device.mode==='automatic'?'Sensorgesteuert':device.plan?.enabled?'Zeitgesteuert':'Manuell';
-   addPortLink(el('deviceLinks'),id,device.name,mapPortName(id)+' · '+mode,true,()=>mapAction(id));
+   addPortLink(deviceLinks,id,device.name,mapPortName(id)+' · '+mode,true,()=>mapAction(id));
   }
  }
  const sensorText=state.devices.length?state.devices.map(d=>d.type+' · '+(d.channel<0?'Systembus':'Kanal '+d.channel)).join(', '):'Keine Sensoren erkannt';
  document.querySelector('#controllerMap [data-connector="sensors"]').classList.toggle('is-occupied',state.devices.length>0);
- addPortLink(el('mapPorts'),'sensors','I²C-Sensoren',sensorText,false,()=>showView('sensors'));
- if(!el('deviceLinks').childElementCount){const empty=document.createElement('p');empty.className='sub';empty.textContent='Noch keine Geräte eingerichtet.';el('deviceLinks').append(empty);}
+ addPortLink(mapPorts,'sensors','I²C-Sensoren',sensorText,false,()=>mapAction('sensors'));
+ if(!deviceLinks.childElementCount){const empty=document.createElement('p');empty.className='sub';empty.textContent='Noch keine Geräte eingerichtet.';deviceLinks.append(empty);}
+ if(focusedList&&focusedPort&&document.activeElement===document.body){
+  const replacement=focusedList.querySelector('[data-connector="'+CSS.escape(focusedPort)+'"]');
+  const fallback=focusedList===deviceLinks?el('bulkEquipment'):mapPorts.querySelector('button');
+  (replacement||fallback)?.focus({preventScroll:!!replacement});
+ }
 }
 for(const node of document.querySelectorAll('#controllerMap [data-connector]')){
  const id=node.dataset.connector;
@@ -370,23 +1624,66 @@ function readPlan(id,p){const enabled=el(id+'_plan_enabled').checked,slots=[];
  return {enabled,slots,...(p.timed?{catch_up_minutes:Number(el(id+'_catchup').value)}:{})};
 }
 let operationEditors={};
-function sensorOptions(){const all=[];for(const d of (state?.devices||[]).filter(d=>d.source))for(const v of d.signals||[]){const key=d.source+'|'+v.id;if(!all.some(x=>x[0]===key))all.push([key,(signalNames[v.id]||v.id)+' ['+v.unit+'] · '+d.type+' · '+(d.channel<0?'Systembus':'I²C '+d.channel)+' · 0x'+d.address.toString(16)+(v.valid?'':' · kein gültiger Wert')]);}return all;}
-function refreshSensorOptions(){const available=sensorOptions();for(const select of document.querySelectorAll('.rule-source')){const selected=select.value,options=[...available];if(selected&&!options.some(o=>o[0]===selected)){const [source,signal]=selected.split('|');options.push([selected,'Nicht verbunden · '+source+' · '+(signalNames[signal]||signal)]);}if(!selected)options.unshift(['','Bitte Messwert auswählen']);const signature=JSON.stringify(options);if(select.dataset.options===signature)continue;select.dataset.options=signature;select.replaceChildren();for(const [value,label] of options){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.value=selected;}}
+function displaySignalSource(source){
+ return state?.virtual_sensors?.items.find(item=>item.source===source)?.name||source;
+}
+const vaporPressureQuantities=['climate.saturation_vapor_pressure_kpa','climate.vapor_pressure_kpa'];
+const leafVpdQuantities=['climate.leaf_vpd_kpa','climate.leaf_vpd_estimated_kpa'];
+const namedRuleQuantities=[airVpdQuantity,'climate.dew_point_c','climate.wet_bulb_estimated_c',
+ 'climate.absolute_humidity_g_m3','climate.dew_point_margin_k','climate.co2_difference_ppm',
+ 'climate.temperature_difference_k','climate.humidity_difference_pp','climate.drying_potential_g_kg',
+ 'climate.drying_potential_estimated_g_kg',...vaporPressureQuantities,...leafVpdQuantities];
+function sensorOptions(allowClimateSignals=false){
+ const options=new Map();
+ for(const sensor of state?.devices||[]){
+  if(!sensor.source)continue;
+  const location=sensor.type+' · '+(sensor.channel<0?'Systembus':'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16);
+  const add=(id,unit,valid)=>options.set(sensor.source+'|'+id,
+    (signalNames[id]||id)+' ['+unit+'] · '+location+(valid?'':' · kein gültiger Wert'));
+  for(const value of sensor.signals||[])add(value.id,value.unit,value.valid);
+  if(allowClimateSignals&&sensor.air_vpd_kpa!==undefined)add(airVpdQuantity,'kPa',Number.isFinite(sensor.air_vpd_kpa));
+ }
+ if(allowClimateSignals){
+  for(const item of state?.virtual_sensors?.items||[]){
+   if(!item.source)continue;
+   const signals=item.signals||[{id:airVpdQuantity,unit:'kPa',quality:Number.isFinite(item.air_vpd_kpa)?'OK':'MISSING'}];
+   for(const signal of signals){
+    if(!namedRuleQuantities.includes(signal.id))continue;
+    options.set(item.source+'|'+signal.id,signalNames[signal.id]+' ['+unitLabel(signal.unit)+'] · '+item.name+' (virtuell)'
+     +(signal.quality==='OK'?'':' · kein gültiger Wert'));
+   }
+  }
+ }
+ return [...options];
+}
+function refreshSensorOptions(){for(const select of document.querySelectorAll('.rule-source')){const selected=select.value,options=sensorOptions(select.dataset.climateSignals==='1');if(selected&&!options.some(o=>o[0]===selected)){const [source,signal]=selected.split('|');options.push([selected,'Nicht verbunden · '+source+' · '+(signalNames[signal]||signal)]);}if(!selected)options.unshift(['','Bitte Messwert auswählen']);const signature=JSON.stringify(options);if(select.dataset.options===signature)continue;select.dataset.options=signature;select.replaceChildren();for(const [value,label] of options){const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}select.value=selected;}}
 function makeSensorEditor(parent,id,p,initial={}){
  const box=document.createElement('fieldset');box.id=id+'_sensor_fields';parent.append(box);const legend=document.createElement('legend');legend.textContent='Sensorregelung';box.append(legend);
- const hint=document.createElement('p');hint.className='sub';hint.textContent='Zielwert: normale Regelung. Minimum/Maximum: Warnung und optional eine besondere Leistung. Oben stehende Grenzwertaktionen haben Vorrang. Bis zu sechs Messwerte. Normale Anforderungen nutzen die höchste benötigte Leistung. Kurze Messaussetzer werden mit dem letzten gültigen Wert überbrückt. Ab 10 Sekunden ohne gültigen Messwert folgen Warnung und Ersatzverhalten.';box.append(hint);
+ const hint=document.createElement('p');hint.className='sub';hint.textContent='Zielwert: normale Regelung. Minimum/Maximum: Warnung und optional eine besondere Leistung. Oben stehende Grenzwertaktionen haben Vorrang. Bis zu sechs Messwerte. Die gewählte Strategie kombiniert normale Anforderungen. Kurze Messaussetzer werden mit dem letzten gültigen Wert überbrückt. Ab 10 Sekunden ohne gültigen Messwert folgen Warnung und Ersatzverhalten.';box.append(hint);
  const analog=['0_10v','pwm'].includes(p?.connection),pulse=!!p?.timed;
+ const strategy=selectField(box,id+'_demand_policy','Normale Anforderungen kombinieren',[
+  ['highest','Höchste Anforderung'],['lowest','Niedrigste Anforderung (einschließlich Aus)'],['priority','Erste aktive Regel nach Priorität']
+ ],initial.demand_policy||'highest');
+ strategy.onchange=markEquipmentDirty;
  const fallback=numberField(box,id+'_fallback','Bei fehlendem Messwert: Leistung / %',initial.fallback_percent||0,0,pulse?0:100,analog?1:100);if(pulse){fallback.parentElement.hidden=true;const note=document.createElement('p');note.className='notice';note.textContent='Bei fehlendem Sensor keine Bewässerung. Jede Anforderung löst nur einen begrenzten Impuls aus; danach gilt die gespeicherte Mindestpause. Besteht die Anforderung weiterhin, folgt nach der Pause ein neuer Impuls.';box.append(note);}
  const pulseDuration=numberField(box,id+'_sensor_pulse','Impuls / Sekunden',(initial.pulse_ms||Math.min(p?.max_runtime_ms||1000,1000))/1000,.001,(p?.max_runtime_ms||10000)/1000,.001);pulseDuration.parentElement.hidden=!pulse;
  const cooldown=numberField(box,id+'_sensor_cooldown','Mindestpause nach Lauf / Minuten',(initial.cooldown_s||3600)/60,1,1440,1);cooldown.parentElement.hidden=!pulse;
  const rows=document.createElement('div');rows.id=id+'_sensor_rules';box.append(rows);
- function addRule(rule={}){if(rows.children.length>=6)return;const row=document.createElement('fieldset');row.className='sensor-rule';const order=document.createElement('legend');order.textContent='Regel';row.append(order);
-  const options=sensorOptions(),selected=rule.source?rule.source+'|'+rule.signal:options[0]?.[0]||'';if(selected&&!options.some(o=>o[0]===selected))options.push([selected,'Nicht verbunden · '+rule.source+' · '+(signalNames[rule.signal]||rule.signal)]);if(!options.length)options.push(['','Noch keine Sensoren erkannt']);
-  const source=selectField(row,'','Messwert / Sensor',options,selected);source.className='rule-source';
+ function addRule(rule={},originalIndex){if(rows.children.length>=6)return;const row=document.createElement('fieldset');row.className='sensor-rule';if(originalIndex!==undefined)row.dataset.originalRuleIndex=originalIndex;const order=document.createElement('legend');order.textContent='Regel';row.append(order);
+  const allowClimateSignals=p?.connection==='pwm'||p?.id==='fan_0_10v';
+  const options=sensorOptions(allowClimateSignals),selected=rule.source?rule.source+'|'+rule.signal:options[0]?.[0]||'';if(selected&&!options.some(o=>o[0]===selected))options.push([selected,'Nicht verbunden · '+rule.source+' · '+(signalNames[rule.signal]||rule.signal)]);if(!options.length)options.push(['','Noch keine Sensoren erkannt']);
+  const source=selectField(row,'','Messwert / Sensor',options,selected);source.className='rule-source';source.dataset.climateSignals=allowClimateSignals?'1':'0';
   const direction=selectField(row,'','Dieses Gerät soll den Messwert',[['lower','Senken'],['raise','Erhöhen']],rule.direction||'lower');direction.className='rule-direction';
-  const defaults=(selected.endsWith('humidity_pct')?[65,10,2]:selected.endsWith('co2_ppm')?[800,400,50]:selected.endsWith('lux')?[10000,5000,500]:[24,4,.5]);
-  function field(cls,label,value,step='.1'){const i=inputField(row,'',label,value,'number');i.className=cls;i.step=step;i.oninput=markEquipmentDirty;return i;}
-  field('rule-target','Zielwert',rule.target??defaults[0]);
+  const isPressureRule=key=>[airVpdQuantity,...vaporPressureQuantities,...leafVpdQuantities].includes(key.split('|')[1]);
+  const signalOf=key=>key.split('|')[1];
+  const defaultsFor=key=>isPressureRule(key)?['',.5,.05]:['climate.dew_point_c','climate.wet_bulb_estimated_c','climate.dew_point_margin_k','climate.temperature_difference_k'].includes(signalOf(key))?['',4,.5]:
+   signalOf(key)==='climate.humidity_difference_pp'?['',10,2]:
+   signalOf(key)==='climate.co2_difference_ppm'?['',400,50]:
+   ['climate.absolute_humidity_g_m3','climate.drying_potential_g_kg','climate.drying_potential_estimated_g_kg'].includes(signalOf(key))?['',2,.2]:
+   key.endsWith('humidity_pct')?[65,10,2]:key.endsWith('co2_ppm')?[800,400,50]:key.endsWith('lux')?[10000,5000,500]:[24,4,.5];
+  const defaults=defaultsFor(selected);
+  function field(cls,label,value,step=isPressureRule(selected)?'.01':'.1'){const i=inputField(row,'',label,value,'number');i.className=cls;i.step=step;i.oninput=markEquipmentDirty;return i;}
+  const target=field('rule-target','Zielwert',rule.target??defaults[0]);
   const limits=document.createElement('details'),limitsTitle=document.createElement('summary');
   limitsTitle.textContent='Grenzwerte und Aktionen';limits.className='rule-limits';limits.open=!wizard;
   limits.append(limitsTitle);row.append(limits);
@@ -395,22 +1692,130 @@ function makeSensorEditor(parent,id,p,initial={}){
   const low=field('rule-below','Unter Minimum: Leistung / % (leer = nur Warnung)',rule.below_percent??'',analog?'1':'100');const high=field('rule-above','Über Maximum: Leistung / % (leer = nur Warnung)',rule.above_percent??'',analog?'1':'100');low.min=high.min='0';low.max=high.max='100';limits.append(minimum.parentElement,maximum.parentElement,low.parentElement,high.parentElement);
   const more=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Regelverhalten';more.append(summary);row.append(more);
   const band=field('rule-band','Regelbereich ab Zielwert',rule.band??defaults[1]);const hys=field('rule-hysteresis','Hysterese',rule.hysteresis??defaults[2]);const delay=field('rule-delay','Verzögerung / Sekunden',rule.delay_s??5,'1');more.append(band.parentElement,hys.parentElement,delay.parentElement);
-  source.onchange=()=>markEquipmentDirty();direction.onchange=markEquipmentDirty;
+  let curveFields;
+  if(analog&&!pulse){
+   const model=selectField(row,'','Leistungsberechnung',[
+    ['proportional','Proportional zum Sollwert'],['curve','Eigene Kennlinie']
+   ],rule.curve?'curve':'proportional');
+   model.className='rule-demand-model';
+   const curve=document.createElement('fieldset'),legend=document.createElement('legend'),help=document.createElement('p');
+   legend.textContent='Kennlinie';
+   help.className='sub';
+   help.textContent='Messwerte müssen aufsteigen. Die Leistung darf durchgehend steigen oder fallen. Außerhalb gilt der nächstgelegene Endwert. Grenzwertaktionen haben Vorrang.';
+   curve.append(legend,help);
+   row.append(curve);
+   curveFields=document.createElement('div');
+   curveFields.className='curve-points';
+   curve.append(curveFields);
+   const deadband=numberField(curve,'','Kennlinienhysterese in der Einheit des Messwerts',rule.curve_hysteresis??0,0,2e9,'any');
+   const slew=numberField(curve,'','Maximale Änderung in Prozentpunkten pro Sekunde',rule.curve_slew_pct_s??0,0,100,'any');
+   deadband.className='curve-hysteresis';
+   slew.className='curve-slew';
+   deadband.oninput=slew.oninput=markEquipmentDirty;
+   const optional=document.createElement('p');optional.className='sub';
+   optional.textContent='0 deaktiviert die jeweilige Begrenzung.';
+   curve.append(optional);
+   function renumberPoints(){
+    const points=[...curveFields.children];
+    points.forEach((point,index)=>{
+     point.querySelector('legend').textContent='Stützpunkt '+(index+1);
+     point.querySelector('button').hidden=points.length<=2;
+    });
+    addPoint.disabled=points.length>=6;
+   }
+   function pointRow(initial={}){
+    const point=document.createElement('fieldset'),name=document.createElement('legend');
+    point.className='curve-point';
+    point.append(name);
+    const input=numberField(point,'','Messwert',initial.input??'',-1e9,1e9,'any');
+    const percent=numberField(point,'','Leistung / %',initial.percent??'',0,100,1);
+    input.className='curve-input';
+    percent.className='curve-percent';
+    input.oninput=percent.oninput=markEquipmentDirty;
+    button(point,'Stützpunkt entfernen',()=>{
+     if(curveFields.children.length>2){point.remove();renumberPoints();markEquipmentDirty();}
+    });
+    curveFields.append(point);
+    renumberPoints();
+   }
+   const addPoint=button(curve,'Stützpunkt hinzufügen',()=>{
+    if(curveFields.children.length<6){pointRow();markEquipmentDirty();}
+   });
+   for(const point of rule.curve||[{},{}])pointRow(point);
+   function demandModel(){
+    const custom=model.value==='curve';
+    curve.hidden=custom?false:true;
+    direction.parentElement.hidden=custom;
+    band.parentElement.hidden=custom;
+   }
+   model.onchange=()=>{demandModel();markEquipmentDirty();};
+   demandModel();
+  }
+  let previousQuantity=signalOf(selected);
+  source.onchange=()=>{
+   const nextQuantity=signalOf(source.value);
+   if(nextQuantity!==previousQuantity&&
+      (namedRuleQuantities.includes(nextQuantity)||namedRuleQuantities.includes(previousQuantity))){
+    const [,defaultBand,defaultHysteresis]=defaultsFor(source.value);
+    for(const input of [target,minimum,maximum,band,hys])input.step=isPressureRule(source.value)?'.01':'.1';
+    for(const input of [target,minimum,maximum,low,high])input.value='';
+    band.value=defaultBand;
+    hys.value=defaultHysteresis;
+   }
+   if(curveFields&&nextQuantity!==previousQuantity){
+    for(const input of curveFields.querySelectorAll('.curve-input'))input.value='';
+    row.querySelector('.curve-hysteresis').value='0';
+   }
+   previousQuantity=nextQuantity;
+   markEquipmentDirty();
+  };
+  direction.onchange=markEquipmentDirty;
   const actions=document.createElement('div');actions.className='actions';button(actions,'Höher priorisieren',()=>{if(row.previousElementSibling)rows.insertBefore(row,row.previousElementSibling);renumber();markEquipmentDirty();});button(actions,'Niedriger priorisieren',()=>{if(row.nextElementSibling)rows.insertBefore(row.nextElementSibling,row);renumber();markEquipmentDirty();});button(actions,'Regel entfernen',()=>{row.remove();renumber();markEquipmentDirty();});row.append(actions);rows.append(row);renumber();
  }
  function renumber(){[...rows.children].forEach((r,i)=>r.querySelector('legend').textContent='Priorität '+(i+1));add.disabled=rows.children.length>=6;}
- const add=button(box,'Messwert hinzufügen',()=>{addRule();markEquipmentDirty();});add.id=id+'_sensor_add';for(const r of initial.rules||[])addRule(r);
+ const add=button(box,'Messwert hinzufügen',()=>{addRule();markEquipmentDirty();});add.id=id+'_sensor_add';for(const [index,rule] of (initial.rules||[]).entries())addRule(rule,index);
  for(const input of [fallback,pulseDuration,cooldown])input.oninput=markEquipmentDirty;
- return {box,read(){const config={fallback_percent:pulse?0:Number(fallback.value),rules:[]};if(!Number.isInteger(config.fallback_percent)||config.fallback_percent<0||config.fallback_percent>100||(!analog&&![0,100].includes(config.fallback_percent)))throw Error('Ersatzleistung passt nicht zum Ausgang.');
+ return {box,read(){const config={fallback_percent:pulse?0:Number(fallback.value),rules:[]};if(strategy.value!=='highest')config.demand_policy=strategy.value;if(!Number.isInteger(config.fallback_percent)||config.fallback_percent<0||config.fallback_percent>100||(!analog&&![0,100].includes(config.fallback_percent)))throw Error('Ersatzleistung passt nicht zum Ausgang.');
   if(pulse){config.pulse_ms=Math.round(Number(pulseDuration.value)*1000);config.cooldown_s=Number(cooldown.value)*60;if(!Number.isInteger(config.pulse_ms)||config.pulse_ms<1||config.pulse_ms>p.max_runtime_ms||!Number.isInteger(config.cooldown_s)||config.cooldown_s<60||config.cooldown_s>86400)throw Error('Impulsdauer oder Mindestpause ungültig.');}
   for(const row of rows.children){const get=c=>row.querySelector('.rule-'+c).value,key=get('source').split('|');if(key.length!==2||!key[0])throw Error('Bitte einen erkannten Messwert auswählen.');const r={source:key[0],signal:key[1],direction:get('direction'),target:Number(get('target')),band:Number(get('band')),hysteresis:Number(get('hysteresis')),delay_s:Number(get('delay'))};
    if(get('target')===''||!Number.isFinite(r.target)||!Number.isFinite(r.band)||r.band<=0||!Number.isFinite(r.hysteresis)||r.hysteresis<0||r.hysteresis>r.band||!Number.isInteger(r.delay_s)||r.delay_s<0||r.delay_s>300)throw Error('Zielwert oder Regelverhalten ungültig.');
    for(const [field,key] of [['min','minimum'],['max','maximum'],['below','below_percent'],['above','above_percent']])if(get(field)!==''){r[key]=Number(get(field));if(!Number.isFinite(r[key]))throw Error('Ungültiger Grenzwert.');}
    if((r.minimum!==undefined&&r.minimum>=r.target)||(r.maximum!==undefined&&r.maximum<=r.target)||(r.minimum!==undefined&&r.maximum!==undefined&&r.hysteresis>=r.maximum-r.minimum))throw Error('Minimum muss unter und Maximum über dem Zielwert liegen.');
    for(const [action,limit] of [['below_percent','minimum'],['above_percent','maximum']])if(r[action]!==undefined&&(r[limit]===undefined||!Number.isInteger(r[action])||r[action]<0||r[action]>100||(!analog&&![0,100].includes(r[action]))))throw Error('Grenzwertaktion passt nicht zum Gerät. Schaltausgänge und Impulse unterstützen 0 oder 100 %.');
+   if(row.querySelector('.rule-demand-model')?.value==='curve'){
+    r.curve=[...row.querySelectorAll('.curve-point')].map(point=>{
+     const input=point.querySelector('.curve-input'),percent=point.querySelector('.curve-percent');
+     if(!input.value||!percent.value||!input.validity.valid||!percent.validity.valid){
+      throw Error('Gib für jeden Stützpunkt einen Messwert und eine ganze Leistung von 0 bis 100 % ein.');
+     }
+     return {input:input.valueAsNumber,percent:percent.valueAsNumber};
+    });
+    const rising=r.curve[0].percent<=r.curve.at(-1).percent;
+    if(r.curve.some((point,index)=>{
+     if(index===0)return false;
+     const previous=r.curve[index-1];
+     return point.input<=previous.input||(rising?point.percent<previous.percent:point.percent>previous.percent);
+    }))throw Error('Die Messwerte der Kennlinie müssen aufsteigen. Die Leistung muss durchgehend steigen oder fallen.');
+    const deadband=row.querySelector('.curve-hysteresis'),slew=row.querySelector('.curve-slew');
+    const span=r.curve.at(-1).input-r.curve[0].input;
+    if(!deadband.validity.valid||deadband.valueAsNumber>span||!slew.validity.valid){
+     throw Error('Die Hysterese darf die Kennlinienspanne nicht überschreiten. Die Änderungsgrenze liegt zwischen 0 und 100 Prozentpunkten pro Sekunde.');
+    }
+    if(deadband.valueAsNumber>0)r.curve_hysteresis=deadband.valueAsNumber;
+    if(slew.valueAsNumber>0)r.curve_slew_pct_s=slew.valueAsNumber;
+   }
    config.rules.push(r);
   }
-  if(!config.rules.length)throw Error('Bitte mindestens einen Messwert für die Sensorregelung hinzufügen.');return config;
+  if(!config.rules.length)throw Error('Bitte mindestens einen Messwert für die Sensorregelung hinzufügen.');
+  if(initial.condition){
+   if(config.rules.length!==initial.rules.length||config.rules.some((rule,index)=>
+     Number(rows.children[index].dataset.originalRuleIndex)!==index||
+     rule.source!==initial.rules[index].source||rule.signal!==initial.rules[index].signal)){
+    throw Error('Die gespeicherte Bedingung verwendet die Reihenfolge der Messwerte. Entferne zuerst die Bedingung im letzten Schritt und speichere.');
+   }
+   config.condition=initial.condition;
+  }
+  return config;
  }};
 }
 function makeOperationEditor(parent,id,p,old={}){
@@ -423,9 +1828,25 @@ function makeOperationEditor(parent,id,p,old={}){
  const modeHelp={manual:'Über die Gerätekarte bedienen.',scheduled:'Nach Uhrzeit oder in einem wiederkehrenden Intervall steuern.',automatic:'Auf eine ausgewählte Messgröße reagieren.'};
  const plan=makePlanEditor(parent,id,p,old.plan||{});plan.classList.add('operation-details');el(id+'_plan_enabled').parentElement.hidden=true;
  const sensors=makeSensorEditor(parent,id,p,old.automation||{});sensors.box.classList.add('operation-details');
+ let clockLoss;
+ if(p&&!p.timed){
+  const label=document.createElement('label'),hint=document.createElement('small');
+  clockLoss=document.createElement('input');
+  clockLoss.type='checkbox';clockLoss.id=id+'_continue_on_clock_loss';clockLoss.style.width='auto';
+  clockLoss.checked=old.continue_on_clock_loss===true;clockLoss.onchange=markEquipmentDirty;
+  hint.id=clockLoss.id+'_hint';
+  hint.textContent='Wirkt nach Freigabe mit gültiger Uhr. Bei fehlenden Messwerten gilt die eingestellte Ersatzleistung.';
+  clockLoss.setAttribute('aria-describedby',hint.id);
+  label.append(clockLoss,' Bei Uhrausfall weiter regeln');sensors.box.append(label,hint);
+ }
  function update(){modeHint.textContent=modeHelp[mode.value];plan.hidden=mode.value!=='scheduled'||!p;sensors.box.hidden=mode.value!=='automatic'||!p;const enabled=el(id+'_plan_enabled');if(mode.value==='scheduled'&&!enabled.checked){enabled.checked=true;enabled.onchange();}else if(mode.value!=='scheduled')enabled.checked=false;}
  mode.onchange=()=>{update();markEquipmentDirty();};update();
- return {read(){const selected=mode.value;return {mode:selected,...(fan?{fan_role:role.value}:{}),plan:selected==='scheduled'?readPlan(id,p):{...(old.plan||{slots:[]}),enabled:false},...(selected==='automatic'?{automation:sensors.read()}:old.automation?{automation:old.automation}:{})};}};
+ return {read(){
+  const selected=mode.value;
+  const row={mode:selected,...(fan?{fan_role:role.value}:{}),plan:selected==='scheduled'?readPlan(id,p):{...(old.plan||{slots:[]}),enabled:false},...(selected==='automatic'?{automation:sensors.read()}:old.automation?{automation:old.automation}:{})};
+  if(selected==='automatic'&&clockLoss?.checked)row.continue_on_clock_loss=true;
+  return row;
+ }};
 }
 function buildEquipmentEditor(d){if(!d)return;operationEditors={};el('equipmentEditor').replaceChildren();const group=document.createElement('fieldset');group.id='portEditorFields';el('equipmentEditor').append(group);
  for(const c of orderedPorts(d)){
@@ -462,6 +1883,10 @@ function refreshPortUse(){
   el(id+'_fields').hidden=!!owner||!active.checked;
  }
 }
+function conditionUsesCalendar(condition){
+ return condition?.op==='time_window'||condition?.op==='date_range'||
+  (Array.isArray(condition?.args)&&condition.args.some(conditionUsesCalendar));
+}
 function equipmentPayload(){
  const active=orderedPorts(state).filter(c=>el('port_'+c.id+'_active').checked&&!el('port_'+c.id+'_active').disabled),kept=state.equipment.filter(e=>active.some(c=>c.id===e.output)),used=new Set(kept.map(e=>e.id)),free=['dev1','dev2','dev3','dev4','dev5'].filter(id=>!used.has(id)),equipment=[],fan_ports=[];
  for(const c of active){const id='port_'+c.id,profile=state.device_catalog.find(p=>p.id===el(id+'_profile').value);if(!profile)throw Error('Bitte für '+portLabel(c)+' einen Gerätetyp auswählen.');const name=el(id+'_name').value;if(!name.trim()||new TextEncoder().encode(name).length>39)throw Error('Bitte einen gültigen, kürzeren Gerätenamen eingeben.');
@@ -473,6 +1898,10 @@ function equipmentPayload(){
   }
   for(let n=1;n<=2;n++){const id='port_FAN'+n,enabled=el(id+'_active').checked,name=el(id+'_name').value||'Lüfter '+n;if(new TextEncoder().encode(name).length>39||!name.trim())throw Error('Lüftername ist ungültig.');fan_ports.push({enabled,name,...(enabled?operationEditors[id].read():{mode:'manual',fan_role:el(id+'_role').value,plan:{enabled:false,slots:[]}})});}
  const payload={cmd:'configure_equipment',expected_revision:equipmentRevision,equipment,fan_ports,start_plans:false};
+ if(wizard?.step==='review'&&!wizard.removing)wizard.applyCondition?.(payload);
+ if([...equipment,...fan_ports].some(row=>row.continue_on_clock_loss&&conditionUsesCalendar(row.automation?.condition))){
+  throw Error('Bei einer Zeit- oder Datumsbedingung muss „Bei Uhrausfall weiter regeln“ deaktiviert sein.');
+ }
  if(new TextEncoder().encode(JSON.stringify(payload)).length>12288)throw Error('Konfiguration zu groß. Bitte weniger Regeln oder Zeiten verwenden.');
  return payload;
 }
@@ -592,6 +2021,7 @@ function renderWizard(){
 function describeWizard(payload){
  const id=wizard.id,review=el('wizardReview'),isFan=/^FAN[12]$/.test(id);
  review.replaceChildren();
+ wizard.applyCondition=null;
  const p=document.createElement('p');p.className='notice';
  p.textContent=(state.rest_mode.enabled?'Die Ausgänge bleiben nach dem Speichern pausiert.':'Beim Speichern werden alle Ausgänge pausiert. Danach kannst du den Betrieb separat freigeben.');
  if(wizard.removing){
@@ -607,14 +2037,20 @@ function describeWizard(payload){
    const sensor=rule.source;
    const signal=signalNames[rule.signal]||rule.signal;
    const direction=rule.direction==='raise'?'Unterhalb des Zielwerts':'Oberhalb des Zielwerts';
-   fields.push(['Regel '+(index+1),signal+' · '+sensor+' · Ziel '+rule.target+' · '+direction]);
+   fields.push(['Regel '+(index+1),signal+' · '+sensor+(rule.curve?' · '+rule.curve.length+' Kennlinienpunkte':' · Ziel '+rule.target+' · '+direction)]);
   }
+  fields.push(['Normale Anforderungen',({highest:'Höchste Anforderung',lowest:'Niedrigste Anforderung',priority:'Erste aktive Regel'})[device.automation.demand_policy||'highest']]);
   fields.push(['Bei Sensorausfall',profile.timed?'Kein Impuls':device.automation.fallback_percent+' %']);
+  if(!profile.timed)fields.push(['Bei Uhrausfall',device.continue_on_clock_loss?'Sensorregelung fortsetzen':'Automatik anhalten']);
  }else fields.push(['Steuerung','Manuell']);
  if(profile.timed)fields.push(['Maximale Laufzeit',device.max_runtime_ms/1000+' s']);
  const list=document.createElement('dl');
  for(const [label,value] of fields){const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=value;list.append(term,description);}
  review.append(list,p);
+ if(device.mode==='automatic'){
+  const slot=isFan?4+Number(id.slice(-1)):Number(device.id.slice(3))-1;
+  wizard.applyCondition=automationPreviewPanel(review,slot,device,profile,payload);
+ }
 }
 function advanceWizard(delta){
  if(!wizard||busy||pendingEquipment||equipmentSaving||(delta>0&&el('wizardNext').disabled))return;
@@ -665,58 +2101,1910 @@ function nextPlanAction(d,e,p){
  const next=changes[0],day=next.minute>minute&&next.delta<1440?'heute':'morgen';
  return 'Nächster regulärer Termin: '+day+' '+timeText(next.minute)+' · '+next.label;
 }
-const diagnosticLabels={NONE:'Keine Sperre',REST:'Betrieb pausiert',SETUP:'WLAN-Einrichtung aktiv',OTA:'Firmwareupdate aktiv',STORAGE:'Speicher prüfen',OUTPUT_INIT:'Ausgangstreiber nicht bereit',WAIT_TIME:'Uhrzeit fehlt',STARTUP_LOCK:'Startsperre nach Neustart',DISABLED:'Anschluss deaktiviert',TACHO_FAULT:'Drehzahlfehler',WAIT_EVALUATION:'Noch nicht ausgewertet',MISSING:'Sensor nicht erreichbar',STALE:'Messwert veraltet',INVALID:'Messwert ungültig',FALLBACK:'Anderer Messwert fehlt – Ersatzverhalten',DELAY:'Zustandswechsel verzögert',SAME_DEMAND:'Gleiche Anforderung – Reihenfolge entscheidet',SELECTED:'Bestimmt die Geräteanforderung',LOWER_PRIORITY:'Grenzwertaktion mit höherer Priorität hat Vorrang',LOWER_DEMAND:'Eine andere Regel fordert mehr Leistung',TARGET_REACHED:'Zielbereich erreicht'};
-function measure(value,unit=''){return value===null||value===undefined?'Kein gültiger Messwert':Number(value).toLocaleString('de-DE',{maximumFractionDigits:2})+(unit?' '+(unit==='C'?'°C':unit):'');}
+const diagnosticLabels={NONE:'Keine Sperre',REST:'Betrieb pausiert',SETUP:'WLAN-Einrichtung aktiv',OTA:'Firmwareupdate aktiv',STORAGE:'Speicher prüfen',OUTPUT_INIT:'Ausgangstreiber nicht bereit',WAIT_TIME:'Uhrzeit fehlt',STARTUP_LOCK:'Startsperre nach Neustart',DISABLED:'Anschluss deaktiviert',TACHO_FAULT:'Drehzahlfehler',WAIT_EVALUATION:'Noch nicht ausgewertet',MISSING:'Sensor nicht erreichbar',STALE:'Messwert veraltet',INVALID:'Messwert ungültig',FALLBACK:'Anderer Messwert fehlt – Ersatzverhalten',DELAY:'Zustandswechsel verzögert',SAME_DEMAND:'Gleiche Anforderung – Reihenfolge entscheidet',SELECTED:'Bestimmt die Geräteanforderung',LOWER_PRIORITY:'Grenzwertaktion mit höherer Priorität hat Vorrang',LOWER_DEMAND:'Eine andere Regel fordert mehr Leistung',HIGHER_DEMAND:'Eine andere Regel fordert weniger Leistung',NORMAL_PRIORITY:'Eine frühere aktive Regel hat Vorrang',CONDITION_FALSE:'Zusätzliche Bedingung nicht erfüllt',CONDITION_UNKNOWN:'Zusätzliche Bedingung unbekannt',TARGET_REACHED:'Zielbereich erreicht'};
+const loopStageLabels={wifi_ota:'WLAN und OTA',sensors:'Sensoren',clock:'Uhrzeit',display_input:'Anzeige und Eingabe',web:'Webserver',serial:'USB-Seriell',mqtt:'MQTT',control:'Regelung'};
+function loopStagePeaks(timing){
+ return Object.entries(loopStageLabels).flatMap(([stage,label])=>{
+  const us=timing?.max_stage_us?.[stage];
+  return Number.isFinite(us)&&us>=0?[[stage,label,us]]:[];
+ });
+}
+function unitLabel(unit){return unit==='C'?'°C':unit==='pp'?'Prozentpunkte':unit;}
+function measure(value,unit=''){return value===null||value===undefined?'Kein gültiger Messwert':Number(value).toLocaleString('de-DE',{maximumFractionDigits:2})+(unit?' '+unitLabel(unit):'');}
 function demandText(value,e,p){if(value===null||value===undefined)return 'Nicht ausgewertet';return p?.timed?(value?'Begrenzter Impuls':'Kein Impuls'):['pwm','0_10v'].includes(p?.connection)?value+' %':value?'Ein':'Aus';}
+function simulationConditionEditor(parent,rules,clear,initial){
+ const panel=document.createElement('details'),title=document.createElement('summary');
+ panel.id='draftConditions';
+ title.textContent='Zusätzliche Bedingungen';
+ panel.append(title);
+ parent.append(panel);
+ const enabled=selectField(panel,'draftConditionEnabled','Bedingungen',[
+  ['off','Ohne zusätzliche Bedingung'],['preview','Nur in der Simulation testen'],['save','Mit dem Gerät speichern']
+ ],initial?'save':'off');
+ const hint=document.createElement('p');
+ hint.className='sub';
+ hint.textContent='Eine gespeicherte Bedingung begrenzt die normale Automatik. Grenzwertaktionen und Ersatzverhalten behalten Vorrang.';
+ panel.append(hint);
+ const tree=document.createElement('div'),description=document.createElement('p');
+ description.id='draftConditionText';
+ description.className='notice';
+ tree.hidden=description.hidden=enabled.value==='off';
+ panel.append(tree,description);
+ const names=new Map(sensorOptions(true));
+ const options=rules.map((rule,i)=>[String(i),'Regel '+(i+1)+' · '+
+  (names.get(rule.source+'|'+rule.signal)||(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source))]);
+ const daysOfWeek=['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
+ const maxNodes=15;
+ const groups=[['and','UND'],['or','ODER'],['not','NICHT']];
+ const comparisons=[['gt','Größer als'],['ge','Größer oder gleich'],['lt','Kleiner als'],
+  ['le','Kleiner oder gleich'],['eq','Gleich'],['ne','Ungleich']];
+ const leaves=[['above_target','Über dem Sollwert'],['below_target','Unter dem Sollwert'],['time_window','Tägliches Zeitfenster'],['date_range','Datumsbereich'],
+  ['is_valid','Messwert gültig'],['is_invalid','Messwert ungültig'],...comparisons,
+  ['within','Innerhalb eines Bereichs'],['outside','Außerhalb eines Bereichs']];
+ function buildNode(parent,depth,caption,saved={}){
+  const box=document.createElement('fieldset'),legend=document.createElement('legend'),args=document.createElement('div');
+  legend.textContent=caption;
+  box.className='simulation-condition';
+  const verdict=document.createElement('p');
+  verdict.className='sub condition-verdict';
+  verdict.hidden=true;
+  box.append(legend,verdict);
+  parent.append(box);
+  const operator=selectField(box,'','Operator',depth<4?[...leaves,...groups]:leaves,saved.op||'above_target');
+  operator.className='simulation-condition-op';
+  box.append(args);
+  let read;
+  function update(original={}){
+   args.replaceChildren();
+   const op=operator.value;
+   if(groups.some(([value])=>value===op)){
+    const initialChildren=original.args||Array.from({length:op==='not'?1:2},()=>({}));
+    const list=document.createElement('div'),children=[];
+    args.append(list);
+    function renumber(){
+     children.forEach((child,index)=>{
+      child.legend.textContent='Bedingung '+(index+1);
+      if(child.remove)child.remove.hidden=children.length<=2;
+     });
+    }
+    function addChild(initial={}){
+     const child=buildNode(list,depth+1,'Bedingung',initial);
+     if(op!=='not'){
+      child.remove=button(child.box,'Bedingung entfernen',()=>{
+       if(children.length<=2)return;
+       const index=children.indexOf(child);
+       children.splice(index,1);
+       child.box.remove();
+       renumber();
+       changed();
+       children[Math.min(index,children.length-1)].operator.focus();
+      });
+     }
+     children.push(child);
+     return child;
+    }
+    for(const child of initialChildren)addChild(child);
+    renumber();
+    if(op!=='not'){
+     const add=button(args,'Bedingung hinzufügen',()=>{
+      if(tree.querySelectorAll('.simulation-condition').length>=maxNodes)return;
+      const child=addChild();
+      renumber();
+      changed();
+      child.operator.focus();
+     });
+     add.className='condition-add';
+    }
+    read=()=>({op,args:children.map(child=>child.read())});
+    return;
+   }
+   if(op==='date_range'){
+    const formatted=date=>date?String(date).replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3'):'';
+    const start=inputField(args,'','Erster Tag',formatted(original.start_date),'date');
+    const end=inputField(args,'','Letzter Tag',formatted(original.end_date),'date');
+    for(const input of [start,end]){input.min='2000-01-01';input.max='9999-12-31';input.required=true;}
+    read=()=>{
+     if(!start.validity.valid||!end.validity.valid||start.value>end.value)throw Error('Wähle einen gültigen Datumsbereich.');
+     return {op,start_date:Number(start.value.replaceAll('-','')),end_date:Number(end.value.replaceAll('-',''))};
+    };
+    return;
+   }
+   if(op==='time_window'){
+    const start=inputField(args,'','Von',timeText(original.start_minute??480),'time');
+    const end=inputField(args,'','Bis',timeText((original.end_minute??1200)%1440),'time');
+    const weekdays=document.createElement('fieldset'),dayLegend=document.createElement('legend');
+    dayLegend.textContent='Starttage';
+    weekdays.append(dayLegend);
+    args.append(weekdays);
+    const days=daysOfWeek.map((name,index)=>{
+     const label=document.createElement('label'),input=document.createElement('input');
+     input.type='checkbox';
+     input.checked=Boolean((original.weekdays??127)&(1<<index));
+     label.append(input,' '+name);
+     weekdays.append(label);
+     return input;
+    });
+    read=()=>{
+     const from=minuteValue(start.value),to=minuteValue(end.value,true);
+     if(from===to)throw Error('Beginn und Ende des Zeitfensters müssen sich unterscheiden.');
+     const mask=days.reduce((total,day,index)=>total|(day.checked?1<<index:0),0);
+     if(!mask)throw Error('Wähle mindestens einen Starttag.');
+     const condition={op,start_minute:from,end_minute:to};
+     if(mask!==127)condition.weekdays=mask;
+     return condition;
+    };
+    return;
+   }
+   const input=selectField(args,'','Messwert',options,String(original.rule??0));
+   input.onchange=changed;
+   const operand=()=>({op,rule:Number(input.value)});
+   read=operand;
+   const numeric=(host,label,initial='')=>numberField(host,'',label,initial,-1e9,1e9,'any');
+   const valueOf=field=>{
+    if(!field.value||!field.validity.valid)throw Error('Gib einen gültigen Zahlenwert für die Bedingung ein.');
+    return field.valueAsNumber;
+   };
+   if(op==='within'||op==='outside'){
+    const lower=numeric(args,'Untergrenze',original.lower??''),upper=numeric(args,'Obergrenze',original.upper??'');
+    read=()=>{
+     const low=valueOf(lower),high=valueOf(upper);
+     if(low>high)throw Error('Die Untergrenze muss kleiner oder gleich der Obergrenze sein.');
+     return {...operand(),lower:low,upper:high};
+    };
+   }else if(comparisons.some(([value])=>value===op)){
+    const mode=selectField(args,'','Vergleichen mit',[['constant','Zahl'],['signal','Anderer Messwert']],original.right_rule===undefined?'constant':'signal');
+    const right=document.createElement('div');
+    args.append(right);
+    function updateRight(operandValue={}){
+     right.replaceChildren();
+     if(mode.value==='constant'){
+      const value=numeric(right,'Vergleichswert',operandValue.value??'');
+      read=()=>({...operand(),value:valueOf(value)});
+     }else{
+      const candidates=options.filter(([i])=>(i!==input.value||i===String(operandValue.right_rule))&&rules[i].signal===rules[input.value].signal);
+      const other=selectField(right,'','Zweiter Messwert',candidates,operandValue.right_rule===undefined?candidates[0]?.[0]:String(operandValue.right_rule));
+      other.onchange=changed;
+      const offset=numeric(right,'Offset zum zweiten Messwert',operandValue.offset??'0');
+      read=()=>{
+       if(!other.value)throw Error('Wähle eine weitere Regel mit derselben Messgröße.');
+       return {...operand(),right_rule:Number(other.value),offset:valueOf(offset)};
+      };
+     }
+    }
+    mode.onchange=input.onchange=()=>{updateRight();changed();};
+    updateRight(original);
+   }
+  }
+  let current=operator.value;
+  operator.onchange=()=>{
+   const children=operator.value==='not'?1:groups.some(([op])=>op===operator.value)?2:0;
+   const otherNodes=tree.querySelectorAll('.simulation-condition').length-args.querySelectorAll('.simulation-condition').length;
+   if(otherNodes+children>maxNodes){
+    operator.value=current;
+    description.textContent='Die Bedingung darf höchstens '+maxNodes+' Elemente enthalten.';
+    return;
+   }
+   current=operator.value;
+   update();
+   changed();
+  };
+  update(saved);
+  return {box,legend,operator,read:()=>read()};
+ }
+ const root=buildNode(tree,1,'Bedingung',initial);
+ const read=root.read;
+ const operatorLabels=new Map([...leaves,...groups]);
+ function ruleLabel(index){
+  const rule=rules[index];
+  return 'Regel '+(index+1)+' ('+(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source)+')';
+ }
+ function describe(node){
+  if(node.op==='and'||node.op==='or')return '('+node.args.map(describe).join(' '+operatorLabels.get(node.op)+' ')+')';
+  if(node.op==='not')return 'NICHT ('+describe(node.args[0])+')';
+  if(node.op==='time_window'){
+   const days=daysOfWeek.filter((day,index)=>(node.weekdays??127)&(1<<index));
+   return (days.length===7?'Täglich':days.join(', '))+' '+timeText(node.start_minute)+'–'+timeText(node.end_minute)+
+    (node.end_minute<node.start_minute?' am Folgetag':'');
+  }
+  if(node.op==='date_range'){
+   const dateText=value=>String(value).replace(/^(\d{4})(\d{2})(\d{2})$/,'$3.$2.$1');
+   return 'Vom '+dateText(node.start_date)+' bis '+dateText(node.end_date);
+  }
+  const label=ruleLabel(node.rule)+' '+operatorLabels.get(node.op).toLocaleLowerCase('de-DE');
+  if(node.op==='within'||node.op==='outside')return label+' von '+measure(node.lower)+' bis '+measure(node.upper);
+  if(node.right_rule!==undefined)return label+' '+ruleLabel(node.right_rule)+
+   (node.offset?' '+(node.offset>0?'+':'−')+' '+measure(Math.abs(node.offset)):'');
+  return node.value===undefined?label:label+' '+measure(node.value);
+ }
+ function showVerdicts(values=[]){
+  const labels={TRUE:'Erfüllt',FALSE:'Nicht erfüllt',UNKNOWN:'Unbekannt'};
+  tree.querySelectorAll('.condition-verdict').forEach((node,index)=>{
+   const label=labels[values[index]];
+   node.hidden=!label;
+   node.textContent=label||'';
+  });
+ }
+ function changed(){
+  showVerdicts();
+  const full=tree.querySelectorAll('.simulation-condition').length>=maxNodes;
+  for(const add of tree.querySelectorAll('.condition-add'))add.disabled=full;
+  tree.hidden=description.hidden=enabled.value==='off';
+  if(!description.hidden){
+   try{description.textContent='Bedingung: '+describe(read());}
+   catch(e){description.textContent=e.message;}
+  }
+  clear();
+ }
+ enabled.onchange=changed;
+ tree.addEventListener('input',changed);
+ changed();
+ return {panel,mode:()=>enabled.value,read,showVerdicts};
+}
+function automationPreviewPanel(parent,slot,device,profile,configuration){
+ const result=document.createElement('p');
+ result.className='sub';
+ result.setAttribute('role','status');
+ const inputs=new Map();
+ const replay=document.createElement('div');
+ const mode=configuration?selectField(parent,'draftReplayMinutes','Messwerte für die Simulation',[
+  ['0','Aktuell oder Testwerte'],['5','Verlauf · 5 Minuten'],['15','Verlauf · 15 Minuten'],
+  ['30','Verlauf · 30 Minuten'],['60','Verlauf · 60 Minuten']
+ ],'0'):null;
+ const rules=device.automation?.rules||[];
+ const condition=configuration&&rules.length?simulationConditionEditor(parent,rules,()=>{result.textContent='';replay.replaceChildren();},device.automation.condition):null;
+ if(configuration&&rules.length){
+  const details=document.createElement('details'),summary=document.createElement('summary'),hint=document.createElement('p');
+  summary.textContent='Optionale Testmesswerte';
+  hint.className='sub';
+  hint.textContent='Leere Felder verwenden aktuelle Messwerte. Eingaben gelten nur für die Simulation.';
+  details.append(summary,hint);
+  const labels=new Map(sensorOptions(true));
+  for(const rule of rules){
+   const key=rule.source+'|'+rule.signal;
+   if(inputs.has(key))continue;
+   const label=labels.get(key)||(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source);
+   const input=numberField(details,'draftReading'+inputs.size,label,'',-1e9,1e9,'any');
+   input.addEventListener('input',()=>{result.textContent='';condition?.showVerdicts();});
+   inputs.set(key,input);
+  }
+  parent.append(details);
+  mode.onchange=()=>{
+   details.hidden=Number(mode.value)>0;
+   condition?.showVerdicts();
+   result.textContent='';
+   replay.replaceChildren();
+  };
+ }
+ function applyCondition(payload){
+  if(!condition)return;
+  const target=slot>=5?payload.fan_ports[slot-5]:payload.equipment.find(item=>item.id===device.id);
+  if(condition.mode()==='save')target.automation.condition=condition.read();
+  else delete target.automation.condition;
+ }
+ const run=button(parent,configuration?'Entwurf simulieren':'Gespeicherte Regeln simulieren',async()=>{
+  const before=state;
+  const minutes=Number(mode?.value)||0,draft={slot,configuration};
+  if(minutes){
+   draft.replay_minutes=minutes;
+  }else{
+   const testReadings=rules.map(rule=>inputs.get(rule.source+'|'+rule.signal));
+   if(testReadings.some(input=>input&&!input.reportValidity()))return;
+   const values=testReadings.map(input=>input?.value?input.valueAsNumber:null);
+   if(values.some(value=>value!==null))draft.test_readings=values;
+  }
+  try{
+   if(condition){
+    draft.configuration=JSON.parse(JSON.stringify(configuration));
+    applyCondition(draft.configuration);
+    if(condition.mode()==='preview')draft.condition=condition.read();
+   }
+  }catch(e){
+   result.textContent=e.message;
+   return;
+  }
+  replay.replaceChildren();
+  condition?.showVerdicts();
+  if(mode)mode.disabled=true;
+  if(condition)condition.panel.inert=true;
+  run.disabled=true;
+  for(const input of inputs.values())input.disabled=true;
+  result.textContent='Vorschau wird berechnet …';
+  try{
+   const path='/api/v1/automation/preview';
+   const {response,data}=await (configuration
+    ?apiRequest(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft)})
+    :apiRequest(path+'?slot='+slot,{cache:'no-store'}));
+   if(!response.ok&&configuration&&response.status===400&&typeof data.message==='string'){
+    result.textContent='Entwurf konnte nicht simuliert werden. '+data.message;
+    return;
+   }
+   if(!response.ok||data.simulation!==true||data.slot!==slot){
+    throw Error('Preview unavailable');
+   }
+   if(state?.cube_id!==before?.cube_id||state?.uptime_s<before?.uptime_s||
+      data.equipment_revision!==before?.equipment_revision||data.equipment_revision!==state?.equipment_revision){
+    result.textContent='Gerätestand hat sich geändert. Starte die Vorschau erneut.';
+    return;
+   }
+   if(minutes){
+    const report=data.history_replay;
+    if(report?.minutes!==minutes||!Array.isArray(report.frames))throw Error('Replay unavailable');
+    result.textContent=renderAutomationReplay(replay,report,profile,Boolean(draft.condition));
+    return;
+   }
+   const status=data.automation_status;
+   if(!Number.isFinite(status?.demand_percent))throw Error('Preview unavailable');
+   const winner=Number.isInteger(status.winning_rule)&&status.winning_rule>=0?' · Priorität '+(status.winning_rule+1):'';
+   const pending=(status.rules||[]).flatMap((rule,index)=>Number.isFinite(rule.pending_ms)&&rule.pending_ms>0
+    ?['Regel '+(index+1)+' wartet noch '+measure(rule.pending_ms/1000,'s')]
+    :[]);
+   const reason=pending.length&&status.reason==='TARGET_REACHED'
+    ?pending.join(' · ')
+    :[automationText({...device,automation_status:status}),...pending].join(' · ');
+   result.textContent='Berechnete Anforderung: '+demandText(status.demand_percent,device,profile)+winner+' · '+reason+
+    (data.has_test_readings?'. Vorschau mit Testmesswerten.':'. Vorschau anhand aktueller Messwerte.')+
+    ' Ausgänge bleiben unverändert.';
+   const labels={TRUE:'erfüllt',FALSE:'nicht erfüllt',UNKNOWN:'unbekannt'};
+   const nodeResults=draft.condition?data.condition?.nodes:data.configured_condition_nodes;
+   if(Array.isArray(nodeResults))condition?.showVerdicts(nodeResults);
+   if(labels[status.condition_result])result.textContent+=' Bedingung '+(configuration?'im Entwurf':'der Automatik')+': '+labels[status.condition_result]+'.';
+   if(draft.condition){
+    const group=data.condition;
+    if(!labels[group?.result])throw Error('Condition unavailable');
+    result.textContent+=' Bedingung: '+labels[group.result]+'.';
+    if(Number.isFinite(group.gated_demand_percent)){
+     result.textContent+=' Anforderung mit Bedingung: '+demandText(group.gated_demand_percent,device,profile)+'.';
+    }
+   }
+  }catch(e){
+   result.textContent='Vorschau momentan nicht verfügbar.';
+  }finally{
+   run.disabled=false;
+   for(const input of inputs.values())input.disabled=false;
+   if(mode)mode.disabled=false;
+   if(condition)condition.panel.inert=false;
+  }
+ });
+ parent.append(result);
+ if(configuration)parent.append(replay);
+ return applyCondition;
+}
+function renderAutomationReplay(container,report,profile,condition){
+ const frames=report.frames;
+ if(!frames.length)return 'Im gewählten Zeitraum sind keine Messpunkte gespeichert.';
+ const missing=frames.filter(frame=>frame.missing_mask).length;
+ const demandOf=frame=>condition?frame.gated_demand_percent:frame.demand_percent;
+ const calls=frames.filter(frame=>demandOf(frame)>0).length;
+ const unknown=condition?frames.filter(frame=>frame.condition_result==='UNKNOWN').length:0;
+ const labels={TRUE:'erfüllt',FALSE:'nicht erfüllt',UNKNOWN:'unbekannt'};
+ const details=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ol');
+ summary.textContent='Ergebnisse pro Messpunkt';
+ for(const frame of frames){
+  const row=document.createElement('li');
+  const time=frame.epoch_s?new Date(frame.epoch_s*1000).toLocaleTimeString('de-DE',{
+   timeZone:state?.schedule_timezone||'Europe/Berlin'
+  }):measure(frame.uptime_ms/1000,'s')+' seit Start';
+  const reason=frame.missing_mask?' · Messwerte fehlen, Ersatzverhalten':
+   frame.winning_rule>=0?' · Regel '+(frame.winning_rule+1):'';
+  const value=demandOf(frame);
+  const demand=profile?.timed&&Number.isFinite(value)?(value>0?'Impuls angefordert':'Kein Impuls angefordert'):
+   demandText(value,null,profile);
+  const verdict=condition?' · Bedingung: '+(labels[frame.condition_result]||'unbekannt'):'';
+  row.textContent=time+' · '+demand+reason+verdict;
+  list.append(row);
+ }
+ details.append(summary,list);
+ container.append(details);
+ return frames.length+' Messpunkte · '+calls+' mit Anforderung · '+missing+
+  ' mit fehlenden Eingängen'+(condition?' · '+unknown+' mit unbekannter Bedingung':'')+
+  '. Simulation im '+report.interval_s+'-Sekunden-Raster.';
+}
 function diagnosticShell(parent,id){const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');details.id='diagnosis_'+id;summary.textContent='Regeldiagnose';content.id='diagnosisContent_'+id;details.append(summary,content);parent.append(details);}
-function renderDiagnostics(e,id,p,applied){const content=el('diagnosisContent_'+id);if(!content)return;content.replaceChildren();const status=e.automation_status||{},block=status.execution_block||'NONE',headline=document.createElement('p');headline.className='notice';headline.textContent=(block!=='NONE'?(diagnosticLabels[block]||block):'Aktuelle Regelentscheidung')+' · Ansteuerung: '+demandText(applied,e,p);content.append(headline);
+function renderDiagnostics(e,id,p,applied){const content=el('diagnosisContent_'+id);if(!content)return;content.replaceChildren();const status=e.automation_status||{},block=status.execution_block||'NONE',headline=document.createElement('p');headline.className='notice';headline.textContent=(block!=='NONE'?(diagnosticLabels[block]||block):status.continuing_without_clock===true?'Sensorregelung bei Uhrausfall aktiv':'Aktuelle Regelentscheidung')+' · Ansteuerung: '+demandText(applied,e,p);content.append(headline);
  row(content,'Geräteanforderung',status.evaluated_age_ms===null||status.evaluated_age_ms===undefined?'Noch nicht ausgewertet':demandText(status.demand_percent,e,p)+(block!=='NONE'?' (letzte Auswertung)':''));
  if(status.cooldown_remaining_s&&!e.remaining_ms)row(content,'Mindestpause','Noch '+status.cooldown_remaining_s+' s');
  if(!status.rules?.length){const hint=document.createElement('p');hint.className='sub';hint.textContent=e.automation?.rules?.length?'Diagnose wird geladen.':'Keine Sensorregeln eingerichtet.';content.append(hint);return;}
- for(const [n,d] of status.rules.entries()){const r=e.automation?.rules?.[n]||{},box=document.createElement('section'),title=document.createElement('h4');title.textContent='Priorität '+(n+1)+' · '+(signalNames[d.signal]||d.signal)+(d.selected?' · maßgeblich':'');box.append(title);row(box,'Sensor',d.source);row(box,'Messwert',measure(d.value,d.unit));row(box,'Messwertalter',d.age_ms===null||d.age_ms===undefined?'Unbekannt':measure(d.age_ms/1000,'s'));row(box,'Messwertstatus',d.input_state==='OK'?'Gültig':diagnosticLabels[d.input_state]||'Unbekannt');row(box,'Zielwert',measure(r.target,d.unit)+' · '+(r.direction==='raise'?'erhöhen':'senken'));
+ for(const [n,d] of status.rules.entries()){const r=e.automation?.rules?.[n]||{},box=document.createElement('section'),title=document.createElement('h4');title.textContent='Priorität '+(n+1)+' · '+(signalNames[d.signal]||d.signal)+(d.selected?' · maßgeblich':'');box.append(title);row(box,'Sensor',displaySignalSource(d.source));row(box,'Messwert',measure(d.value,d.unit));row(box,'Messwertalter',d.age_ms===null||d.age_ms===undefined?'Unbekannt':measure(d.age_ms/1000,'s'));row(box,'Messwertstatus',d.input_state==='OK'?'Gültig':diagnosticLabels[d.input_state]||'Unbekannt');row(box,'Zielwert',measure(r.target,d.unit)+' · '+(r.direction==='raise'?'erhöhen':'senken'));
  row(box,'Grenzen',(r.minimum!==undefined?'Min '+measure(r.minimum,d.unit):'Kein Minimum')+' / '+(r.maximum!==undefined?'Max '+measure(r.maximum,d.unit):'Kein Maximum'));row(box,'Normale Anforderung',demandText(d.normal_demand_percent,e,p));
  const limit=d.observed_limit!=='NONE'?d.observed_limit:d.active_limit,action=limit==='BELOW_MINIMUM'?r.below_percent:limit==='ABOVE_MAXIMUM'?r.above_percent:undefined;
  row(box,'Grenzwertaktion',!limit||limit==='NONE'?'Keine aktiv':action===undefined?'Nur Warnung; normale Zielregelung':demandText(action,e,p));row(box,'Regelanforderung',demandText(d.requested_percent,e,p));row(box,'Entscheidung',(diagnosticLabels[d.decision]||d.decision||'Unbekannt')+(d.pending_ms?' · noch '+Math.ceil(d.pending_ms/1000)+' s':''));content.append(box);}
+}
+function failedSettingsLabels(d){
+ return Object.entries(settingsCheckLabels)
+  .filter(([key])=>d.settings_checks?.[key]===false).map(([,label])=>label);
+}
+function failedOptionalSettingsLabels(d){
+ return Object.entries(optionalSettingsCheckLabels)
+  .filter(([key])=>d.optional_settings_checks?.[key]===false).map(([,label])=>label);
 }
 function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=>({e,id:e.id,p:d.device_catalog.find(p=>p.id===e.profile)})),...(d.fan_ports||[]).map((e,i)=>({e,id:'FAN'+(i+1),p:{connection:'pwm'}})).filter(x=>x.e.enabled)];for(const {e,id,p} of devices){if(e.mode!=='automatic')continue;const status=e.automation_status||{};for(const [n,r] of (status.rules||[]).entries()){const rule=e.automation?.rules?.[n]||{},label=e.name+' · '+(signalNames[r.signal]||r.signal)+' · '+r.source;
  if(r.input_state!=='OK'){entries.push({id,text:label+': '+(diagnosticLabels[r.input_state]||'Messwert fehlt')+'. Ersatzverhalten: '+demandText(e.automation?.fallback_percent??0,e,p)+(status.execution_block&&status.execution_block!=='NONE'?' · '+(diagnosticLabels[status.execution_block]||status.execution_block):'')+'.'});continue;}
  const observed=r.observed_limit&&r.observed_limit!=='NONE'?r.observed_limit:null,active=r.active_limit&&r.active_limit!=='NONE'?r.active_limit:null,limit=observed||active;if(!limit)continue;const low=limit==='BELOW_MINIMUM',action=low?rule.below_percent:rule.above_percent;const state=observed?(low?'unter Minimum':'über Maximum'):'Grenzwertwarnung bleibt durch Hysterese aktiv';
  let text=label+': '+measure(r.value,r.unit)+' · '+state+' ('+measure(low?rule.minimum:rule.maximum,r.unit)+'). '+(action===undefined?'Nur Warnung.':'Grenzwertaktion: '+demandText(action,e,p)+'.');if(status.execution_block&&status.execution_block!=='NONE')text+=' '+(diagnosticLabels[status.execution_block]||status.execution_block)+'.';else if(status.reason==='SENSOR_MISSING')text+=' Ersatzverhalten wegen eines fehlenden Messwerts hat Vorrang.';else if(!active)text+=' Grenzwertaktion noch nicht aktiv'+(r.pending_ms?' · Verzögerung '+Math.ceil(r.pending_ms/1000)+' s':'')+'.';else if(action!==undefined&&!r.selected)text+=' Höhere Priorität oder Ersatzverhalten hat Vorrang.';entries.push({id,text});}}
- if(d.warning&&d.warning!=='OK')entries.push({text:'Board prüfen · '+(({SETTINGS:'Einstellungen oder Speicher prüfen',OUTPUT_INIT:'Ausgangstreiber nicht bereit',FAN_FAULT:'Drehzahlfehler',RESUME_FAILED:'Automatischer Wiederanlauf fehlgeschlagen'})[d.warning]||d.warning)});return entries;}
-function renderWarnings(d){const entries=warningEntries(d);el('warningPanel').hidden=!entries.length;el('warningCount').textContent='('+entries.length+')';el('warningStatus').textContent='Aktueller Boardstand · '+new Date().toLocaleTimeString('de-DE');el('warningList').replaceChildren();for(const w of entries){const box=document.createElement('div'),text=document.createElement('p');text.textContent=w.text;box.append(text);if(w.id)button(box,'Zur Regeldiagnose',()=>{showView('overview');const target=el('diagnosis_'+w.id);if(target){target.open=true;target.scrollIntoView({behavior:'smooth'});}});el('warningList').append(box);}if(d.healthy&&entries.length)el('boardHealth').textContent=entries.length+' Warnung'+(entries.length===1?'':'en');}
-function downloadJson(payload,name){const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ const references=[];
+ if(d.missing_virtual_rule_references>0)references.push(d.missing_virtual_rule_references+' fehlende virtuelle');
+ if(d.unsupported_physical_rule_references>0)references.push(d.unsupported_physical_rule_references+' nicht unterstützte physische');
+ if(references.length)entries.push({text:'Regelquellen prüfen · '+references.join(', '),system:true});
+ if(d.virtual_sensors?.settings_ok===false){
+  entries.push({text:'Konfiguration virtueller Sensoren nicht verfügbar.',system:true});
+ }
+ const optionalFailures=failedOptionalSettingsLabels(d);
+ if(optionalFailures.length)entries.push({
+  text:'Optionale Einstellungen verwenden Standardwerte · '+optionalFailures.join(', '),system:true
+ });
+ if(d.warning==='SETTINGS'){
+  const failed=failedSettingsLabels(d);
+  const details=failed.length?' · '+failed.join(', '):'';
+  entries.push({text:'Board prüfen · Einstellungen oder Speicher prüfen'+details,system:true});
+ }else if(d.warning&&d.warning!=='OK'){
+  const warning={OUTPUT_INIT:'Ausgangstreiber nicht bereit',FAN_FAULT:'Drehzahlfehler',RESUME_FAILED:'Automatischer Wiederanlauf fehlgeschlagen',PAUSE_SAVE_FAILED:'Pause konnte nicht vollständig gespeichert werden',OTA_BOOT:'Firmware-Start konnte nicht bestätigt werden'}[d.warning];
+  entries.push({text:'Board prüfen · '+(warning||d.warning),system:d.warning==='PAUSE_SAVE_FAILED'});
+ }
+ return entries;
+}
+function renderWarnings(d){const entries=warningEntries(d);el('warningPanel').hidden=!entries.length;el('warningCount').textContent='('+entries.length+')';el('warningStatus').textContent='Aktueller Boardstand · '+new Date().toLocaleTimeString('de-DE');const list=el('warningList'),signature=JSON.stringify(entries);
+ if(d.healthy&&entries.length)el('boardHealth').textContent=entries.length+' Warnung'+(entries.length===1?'':'en');
+ if(list.dataset.signature===signature)return;
+ list.dataset.signature=signature;
+ list.replaceChildren();
+ for(const w of entries){const box=document.createElement('div'),text=document.createElement('p');text.textContent=w.text;box.append(text);if(w.system)button(box,'Zur Systemdiagnose',()=>{
+ showView('settings');
+ const system=el('system');
+ for(let parent=system.parentElement;parent;parent=parent.parentElement){
+  if(parent.tagName==='DETAILS')parent.open=true;
+ }
+ system.focus();
+});else if(w.id)button(box,'Zur Regeldiagnose',()=>{
+ showView('overview');
+ const target=el('diagnosis_'+w.id);
+ if(!target)return;
+ target.open=true;
+ target.querySelector('summary')?.focus({preventScroll:true});
+ target.scrollIntoView({behavior:'smooth'});
+});list.append(box);}}
+function downloadJson(payload,name,maxBytes=Infinity,indent=2){
+ const file=new Blob([JSON.stringify(payload,null,indent)],{type:'application/json'});
+ if(file.size>maxBytes)return false;
+ const url=URL.createObjectURL(file),a=document.createElement('a');
+ a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ return true;
+}
+let virtualBackupDraft=null,virtualBackupRequest=0;
+function gateVirtualBackup(){
+ const registry=state?.virtual_sensors;
+ const panel=el('virtualBackupPanel');
+ panel.hidden=!registry?.backup_restore_available;
+ const editable=connected&&!busy&&!panel.hidden;
+ el('downloadVirtualBackup').disabled=!editable||!registry?.settings_ok;
+ el('virtualBackupFile').disabled=!editable;
+ el('restoreVirtualBackup').disabled=!editable||!virtualBackupDraft||
+  virtualBackupDraft.revision!==registry.revision;
+}
+async function exportVirtualSensors(){
+ if(el('downloadVirtualBackup').disabled)return;
+ try{
+  const {response,data}=await apiRequest('/api/v1/virtual-sensors/configuration',{cache:'no-store'});
+  if(!response.ok||data.format!=='grova-virtual-climate')throw Error('Sicherung nicht verfügbar.');
+  downloadJson(data,'grova-klimasensoren.json');
+ }catch(error){el('virtualBackupStatus').textContent=error.message;}
+}
+async function previewVirtualBackup(file){
+ const serial=++virtualBackupRequest;
+ const status=el('virtualBackupStatus');
+ virtualBackupDraft=null;
+ gateVirtualBackup();
+ if(!file){status.textContent='Noch keine Sicherung ausgewählt.';return;}
+ try{
+  if(file.size>8192)throw Error('Datei überschreitet 8 KiB.');
+  const backup=JSON.parse(await file.text());
+  if(serial!==virtualBackupRequest)return;
+  if(backup.format!=='grova-virtual-climate'||![1,2,3,4,5,6].includes(backup.version)||
+     'grova-core-'+backup.controller!==state?.cube_id||!Array.isArray(backup.items)||
+     backup.items.length>state.virtual_sensors.capacity||
+     !backup.items.every(item=>item&&typeof item.name==='string')){
+   throw Error('Dateiformat oder Controller passt nicht.');
+  }
+  virtualBackupDraft={backup,revision:state.virtual_sensors.revision};
+  status.textContent=backup.items.length+' Klimasensoren'+
+   (backup.items.length?' · '+backup.items.map(item=>item.name).join(', '):'')+
+   '. Wiederherstellen pausiert den Betrieb.';
+ }catch(error){if(serial===virtualBackupRequest)status.textContent='Nicht geladen. '+error.message;}
+ gateVirtualBackup();
+}
+async function importVirtualSensors(){
+ if(el('restoreVirtualBackup').disabled)return;
+ const {backup,revision}=virtualBackupDraft;
+ const saved=await send({cmd:'restore_virtual_sensors',expected_revision:revision,backup});
+ if(saved||lastCommandUncertain){
+  virtualBackupDraft=null;
+  el('virtualBackupFile').value='';
+  el('virtualBackupStatus').textContent=saved
+   ? 'Wiederhergestellt. Der Betrieb bleibt pausiert.'
+   : 'Antwort fehlt. Prüfe den aktuellen Stand im Sensorbereich.';
+ }
+ gateVirtualBackup();
+}
+function sensorCounts(d){
+ const records=items=>Array.isArray(items)?items.filter(item=>item&&typeof item==='object'&&!Array.isArray(item)):[];
+ const devices=records(d.devices),virtual=d.virtual_sensors;
+ return {
+  physical_detected:devices.length,
+  physical_ready:devices.filter(sensor=>sensor.valid===true).length,
+  virtual_configured:virtual?.settings_ok!==false&&Array.isArray(virtual?.items)?records(virtual.items).length:null
+ };
+}
+function ruleInputCounts(d){
+ const ruleInputs={valid:0,unavailable:0,pending:0};
+ for(const devices of [d.equipment,d.fan_ports]){
+  if(!Array.isArray(devices))continue;
+  for(const device of devices){
+   if(!device||device.enabled!==true||device.mode!=='automatic'||!Array.isArray(device.automation?.rules))continue;
+   for(const [index,rule] of device.automation.rules.entries()){
+    if(!rule||typeof rule!=='object'||Array.isArray(rule))continue;
+    const input=device.automation_status?.rules?.[index]?.input_state;
+    if(input==='OK')++ruleInputs.valid;
+    else if(['MISSING','STALE','INVALID'].includes(input))++ruleInputs.unavailable;
+    else ++ruleInputs.pending;
+   }
+  }
+ }
+ return ruleInputs;
+}
+function firmwareFingerprint(d){
+ const value=d.firmware_elf_sha256;
+ return typeof value==='string'&&value.length===64&&!/[^0-9a-f]/i.test(value)?value:null;
+}
+function mqttConnectTiming(mqtt){
+ const last=mqtt?.last_connect_ms,max=mqtt?.max_connect_ms;
+ if(!Number.isSafeInteger(last)||!Number.isSafeInteger(max)||last<0||max<last)return null;
+ return {last_connect_ms:last,max_connect_ms:max};
+}
+const mqttTransportFailureKeys=['broker_lookup_failures','receive_budget_disconnects','transport_write_failures'];
+const isUint32=value=>Number.isInteger(value)&&value>=0&&value<=0xffffffff;
+const httpDiagnosticRoutes={
+ history:['live','daily','weekly','monthly','summary'],
+ preview:['automation_saved','automation_draft','profile_bindings','profile_import','climate_score'],
+ snapshot:['events','signals','equipment_configuration','virtual_sensor_configuration','dashboard_layout']
+};
+function httpRouteSendDiagnostics(status){
+ const totals={};
+ for(const [group,routes] of Object.entries(httpDiagnosticRoutes)){
+  const timings=status[group+'_http_timing'];
+  if(!timings||typeof timings!=='object'||Array.isArray(timings))continue;
+  const observed=routes.filter(route=>Object.hasOwn(timings,route)).map(route=>timings[route]);
+  if(observed.length&&observed.every(timing=>isUint32(timing?.send_failure_count)&&
+      isUint32(timing.response_count)&&timing.send_failure_count<=timing.response_count)){
+   totals[group]=observed.reduce((sum,timing)=>sum+timing.send_failure_count,0);
+  }
+ }
+ return Object.keys(totals).length?totals:null;
+}
+function timedCutoffDiagnostics(cutoff){
+ const count=cutoff?.deadline_count,last=cutoff?.last_lag_us,max=cutoff?.max_lag_us;
+ if(!isUint32(count)||count===0||!isUint32(last)||!isUint32(max)||max<last)return null;
+ return {deadline_count:count,last_lag_us:last,max_lag_us:max};
+}
+function mqttTransportDiagnostics(mqtt){
+ const values={};
+ for(const key of ['broker_lookup_pending','tcp_connect_pending','broker_handshake_pending']){
+  if(typeof mqtt?.[key]==='boolean')values[key]=mqtt[key];
+ }
+ for(const phase of ['broker_lookup','tcp_connect']){
+  const lastKey='last_'+phase+'_ms',maxKey='max_'+phase+'_ms';
+  const last=mqtt?.[lastKey],max=mqtt?.[maxKey];
+  if(isUint32(last)&&isUint32(max)&&max>=last){
+   values[lastKey]=last;
+   values[maxKey]=max;
+  }
+ }
+ for(const key of [...mqttTransportFailureKeys,'tcp_connect_failures','minimum_free_mqtt_connect_stack',
+  'receive_frame_disconnects','session_count']){
+  if(isUint32(mqtt?.[key]))values[key]=mqtt[key];
+ }
+ return Object.keys(values).length?values:null;
+}
+const mqttTelemetryFailureKeys=['build_failures','oversize_skips','publish_failures'];
+function mqttTelemetryDiagnostics(mqtt,virtual=false){
+ const values={};
+ const timing=virtual?mqtt?.virtual_telemetry_timing:mqtt?.telemetry_timing;
+ for(const [lastKey,maxKey] of [['last_build_us','max_build_us'],['last_send_us','max_send_us'],['last_bytes','max_bytes']]){
+  const last=timing?.[lastKey],max=timing?.[maxKey];
+  if(!isUint32(max)||(isUint32(last)&&last>max))continue;
+  values[maxKey]=max;
+  if(isUint32(last))values[lastKey]=last;
+ }
+ const failureSource=virtual?timing:mqtt;
+ for(const field of mqttTelemetryFailureKeys){
+  const key=virtual?field:'telemetry_'+field;
+  if(isUint32(failureSource?.[key]))values[key]=failureSource[key];
+ }
+ const publishKey=virtual?'virtual_telemetry_published_count':'telemetry_published_count';
+ if(isUint32(mqtt?.[publishKey]))values[publishKey]=mqtt[publishKey];
+ const compact=mqtt?.telemetry_compact_published_count;
+ if(!virtual&&isUint32(compact)&&compact<=values.telemetry_published_count){
+  values.telemetry_compact_published_count=compact;
+ }
+ return Object.keys(values).length?values:null;
+}
+const muxLabels={unknown:'Buszustand ungeklärt',absent:'Direktbus',isolation_required:'Isolation erforderlich',available:'Erkannt'};
+const scheduleResumeBlockerLabels={NO_AUTOMATION:'Keine aktive Automatisierung',WAIT_TIME:'Uhrzeit fehlt',
+ STORAGE:'Einstellungen oder Speicher prüfen',OUTPUT_INIT:'Ausgangstreiber nicht bereit',
+ OTA:'Ausgänge nach Firmwareupdate gesperrt',SETUP:'WLAN-Einrichtung aktiv'};
+function scheduleResumeBlockerLabel(d){
+ const key=d.schedule_resume_blocker;
+ return d.schedule_resume_pending===true&&typeof key==='string'&&Object.hasOwn(scheduleResumeBlockerLabels,key)
+  ?scheduleResumeBlockerLabels[key]:null;
+}
+function i2cRootDiagnostics(scan){
+ const values={};
+ if(typeof scan?.mux_state==='string'&&Object.hasOwn(muxLabels,scan.mux_state))values.mux_state=scan.mux_state;
+ for(const key of ['completed_count','scope_failure_count','transport_failure_count','inventory_age_ms']){
+  const value=scan?.[key];
+  if(Number.isInteger(value)&&value>=0&&value<=0xffffffff)values[key]=value;
+ }
+ if(scan?.inventory_age_ms===null&&values.completed_count===0)values.inventory_age_ms=null;
+ return Object.keys(values).length?values:null;
+}
+function downloadDiagnostics(){
+ if(!connected||!state)return;
+ const snapshot={format:'grova-diagnostics',version:1,paused:state.rest_mode?.enabled===true};
+ const counter=value=>Number.isSafeInteger(value)&&value>=0;
+ const counters=['uptime_s','free_heap','minimum_free_heap','largest_free_heap_block','minimum_free_loop_stack',
+  'flash_bytes','psram_bytes','free_psram','minimum_free_psram','largest_free_psram_block',
+  'missing_virtual_rule_references','unsupported_physical_rule_references'];
+ for(const key of counters)if(counter(state[key]))snapshot[key]=state[key];
+ if(isUint32(state.status_http_send_failures))snapshot.status_http_send_failures=state.status_http_send_failures;
+ const routeSendFailures=httpRouteSendDiagnostics(state);
+ if(routeSendFailures)snapshot.http_route_send_failures=routeSendFailures;
+ const flags=['healthy','settings_ok','outputs_ready','equipment_settings_ok','oled_present','mux_present',
+  'time_synced','wifi_connected','mqtt_connected','pause_save_failed'];
+ for(const key of flags)if(typeof state[key]==='boolean')snapshot[key]=state[key];
+ const identifiers={
+  firmware_build_env:['grova_founder_s3'],hardware_profile:['grova_founder_s3'],
+  reset_reason:[...Object.keys(resetLabels),'UNKNOWN'],
+  warning:['OK','SETTINGS','OUTPUT_INIT','FAN_FAULT','RESUME_FAILED','PAUSE_SAVE_FAILED','OTA_BOOT'],
+  time_source:['none','rtc','ntp','system','manual']
+ };
+ for(const [key,values] of Object.entries(identifiers))if(values.includes(state[key]))snapshot[key]=state[key];
+ const buildFields={
+  firmware_version:/^(?:founder-dev\.\d{8}\.\d{1,10}|v\d{1,5}\.\d{1,5}\.\d{1,5})$/,
+  firmware_build_date:/^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ 0-3]\d \d{4}$/,
+  firmware_build_time:/^\d{2}:\d{2}:\d{2}$/
+ };
+ for(const [key,pattern] of Object.entries(buildFields)){
+  const value=state[key];
+  if(typeof value==='string'&&value.length<=31&&value===value.trim()&&pattern.test(value))snapshot[key]=value;
+ }
+ const rssi=state.wifi_rssi_dbm;
+ if(Number.isInteger(rssi)&&rssi>=-127&&rssi<0)snapshot.wifi_rssi_dbm=rssi;
+ const fingerprint=firmwareFingerprint(state);
+ if(fingerprint)snapshot.firmware_elf_sha256=fingerprint;
+ if(state.settings_checks){
+  snapshot.settings_checks={};
+  for(const key of Object.keys(settingsCheckLabels)){
+   const value=state.settings_checks[key];
+   if(typeof value==='boolean')snapshot.settings_checks[key]=value;
+  }
+ }
+ const optionalChecks=Object.keys(optionalSettingsCheckLabels)
+  .filter(key=>typeof state.optional_settings_checks?.[key]==='boolean')
+  .map(key=>[key,state.optional_settings_checks[key]]);
+ if(optionalChecks.length)snapshot.optional_settings_checks=Object.fromEntries(optionalChecks);
+ snapshot.sensors=sensorCounts(state);
+ const scan=i2cRootDiagnostics(state.i2c_root_scan);
+ if(scan)snapshot.i2c_root_scan=scan;
+ snapshot.rule_inputs=ruleInputCounts(state);
+ const virtualSettingsOk=state.virtual_sensors?.settings_ok;
+ if(typeof virtualSettingsOk==='boolean')snapshot.virtual_sensor_settings_ok=virtualSettingsOk;
+ const mqttSettingsOk=state.mqtt?.settings_ok;
+ if(typeof mqttSettingsOk==='boolean')snapshot.mqtt_settings_ok=mqttSettingsOk;
+ const mqttTiming=mqttConnectTiming(state.mqtt);
+ if(mqttTiming)snapshot.mqtt_connect=mqttTiming;
+ const mqttTelemetry=mqttTelemetryDiagnostics(state.mqtt);
+ if(mqttTelemetry)snapshot.mqtt_telemetry=mqttTelemetry;
+ const mqttVirtualTelemetry=mqttTelemetryDiagnostics(state.mqtt,true);
+ if(mqttVirtualTelemetry)snapshot.mqtt_virtual_telemetry=mqttVirtualTelemetry;
+ const mqttTransport=mqttTransportDiagnostics(state.mqtt);
+ if(mqttTransport)snapshot.mqtt_transport=mqttTransport;
+ if(scheduleResumeBlockerLabel(state))snapshot.schedule_resume_blocker=state.schedule_resume_blocker;
+ const timedCutoff=timedCutoffDiagnostics(state.timed_digital_cutoff);
+ if(timedCutoff)snapshot.timed_digital_cutoff=timedCutoff;
+ if(counter(state.loop_timing?.last_us)&&counter(state.loop_timing?.max_us)&&
+    state.loop_timing.max_us>=state.loop_timing.last_us){
+  snapshot.loop_timing={last_us:state.loop_timing.last_us,max_us:state.loop_timing.max_us};
+  const peaks=loopStagePeaks(state.loop_timing).filter(([, ,us])=>counter(us));
+  if(peaks.length)snapshot.loop_timing.max_stage_us=Object.fromEntries(peaks.map(([stage,,us])=>[stage,us]));
+ }
+ downloadJson(snapshot,'grova-diagnose.json',4096);
+}
 async function downloadConfiguration(){if(!connected||busy)return;try{const {response:r,data:b}=await apiRequest('/api/v1/configuration',{cache:'no-store'});if(!r.ok||b.format!=='grova-core-equipment')throw Error(b.message||'Sicherung nicht verfügbar.');downloadJson(b,'grova-geraete-regeln.json');el('message').textContent='Konfiguration heruntergeladen. Auf dem Core wurde nichts gespeichert.';}catch(e){el('message').textContent=e.message;}}
-async function previewConfiguration(file){const generation=++backupLoadSerial;el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;backupRevision=-1;gateControls();if(!file){el('backupPreview').textContent='Noch keine Sicherung ausgewählt.';return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||c?.schema!==1||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');backupDraft=b;backupRevision=state.equipment_revision;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name,(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name,'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;backupRevision=-1;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
+let profilePreviewGeneration=0,refreshProfileBindingStatus=null,pendingProfileSave=null;
+let catalogEntries=[];
+async function loadProfileCatalog(){
+ const button=el('loadProfileCatalog'),choices=el('profileCatalogChoices'),status=el('profileCatalogStatus');
+ if(button.disabled)return;
+ button.disabled=true;
+ choices.hidden=true;
+ catalogEntries=[];
+ status.textContent='Profilbibliothek wird geladen …';
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+ try{
+  const response=await fetch('/api/v1/profiles/catalog',{
+   cache:'no-store',redirect:'error',signal:controller.signal
+  });
+  if(!response.ok||!response.body)throw Error();
+  const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+  let raw='',size=0;
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   size+=value.byteLength;
+   if(size>65536)throw Error();
+   raw+=decoder.decode(value,{stream:true});
+  }
+  const catalog=JSON.parse(raw+decoder.decode());
+  if(catalog?.format!=='grova-bundled-profile-catalog'||catalog.schema_version!==1||
+     !Array.isArray(catalog.profiles)||!catalog.profiles.length||catalog.profiles.length>24)throw Error();
+  const metadata=['id','version','name','category','author','license'],identities=new Set();
+  const select=el('profileCatalogEntry');
+  const options=catalog.profiles.map((entry,index)=>{
+   if(typeof entry?.profile!=='string'||metadata.some(key=>typeof entry[key]!=='string'||!entry[key].trim()))throw Error();
+   if(new TextEncoder().encode(entry.profile).byteLength>12288)throw Error();
+   const profile=JSON.parse(entry.profile);
+   const identity=JSON.stringify([entry.id,entry.version]);
+   if(profile?.format!=='grova-application-profile'||profile.schema_version!==1||
+      metadata.some(key=>profile[key]!==entry[key])||identities.has(identity))throw Error();
+   identities.add(identity);
+   return new Option(entry.name+' · '+entry.version+' · '+entry.license,String(index));
+  });
+  catalogEntries=catalog.profiles;
+  select.replaceChildren(...options);
+  choices.hidden=false;
+  status.textContent='';
+ }catch{
+  status.textContent='Profilbibliothek nicht verfügbar. Du kannst weiterhin eine Profildatei auswählen.';
+ }finally{
+  clearTimeout(timer);
+  controller.abort();
+  button.disabled=false;
+ }
+}
+function previewCatalogEntry(){
+ const entry=catalogEntries[el('profileCatalogEntry').value];
+ if(!entry)return;
+ el('applicationProfileFile').value='';
+ previewApplicationProfile(new Blob([entry.profile],{type:'application/json'}));
+}
+async function previewApplicationProfile(file){
+ const generation=++profilePreviewGeneration,status=el('applicationProfileStatus'),bindings=el('applicationProfileBindings');
+ refreshProfileBindingStatus=null;
+ bindings.replaceChildren();
+ bindings.hidden=true;
+ if(!file){status.textContent='Noch kein Profil ausgewählt.';return;}
+ if(!connected){status.textContent='Verbinde dich mit dem Core, um Rollen zu prüfen.';return;}
+ status.textContent='Profilrollen werden geprüft …';
+ try{
+  if(file.size>12288)throw Error('Profildatei ist zu groß (maximal 12 KiB).');
+  const bytes=await file.arrayBuffer();
+  if(generation!==profilePreviewGeneration)return;
+  const encodingError='Speichere die Profildatei als gültiges UTF-8 ohne BOM.';
+  let raw;
+  try{
+   // Preserve a leading BOM so it can be rejected consistently with the controller.
+   raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+  }catch{throw Error(encodingError);}
+  if(raw.startsWith('\uFEFF'))throw Error(encodingError);
+  const profile=JSON.parse(raw);
+  if(profile?.format!=='grova-application-profile'||profile.schema_version!==1){
+   throw Error('Wähle eine portable GROVA-Profildatei mit Schema 1.');
+  }
+  const controller=state.cube_id;
+  const {response,data}=await apiRequest('/api/v1/profiles/bindings/preview',{
+   method:'POST',headers:{'Content-Type':'application/json'},body:raw
+  });
+  if(generation!==profilePreviewGeneration)return;
+  if(!response.ok)throw Error(data.message||'Rollen konnten nicht geprüft werden.');
+  if(!connected||controller!==state?.cube_id||data.equipment_revision!==state.equipment_revision){
+   throw Error('Der Gerätestand hat sich geändert. Wähle die Datei erneut.');
+  }
+  renderProfileBindings(bindings,status,profile,data,controller);
+ }catch(e){
+  if(generation===profilePreviewGeneration)status.textContent='Profil nicht geladen. '+e.message;
+ }
+}
+function renderProfileBindings(parent,status,profile,report,controller){
+ const title=document.createElement('h4'),description=document.createElement('p');
+ title.textContent=typeof profile.name==='string'?profile.name:'Anwendungsprofil';
+ description.textContent=typeof profile.description==='string'?profile.description:'';
+ description.className='sub';
+ parent.append(title,description);
+ const selections=[];
+ const groups=[
+  ['Sensorrollen',report.sensor_roles,profile.sensor_roles,true],
+  ['Geräterollen',report.device_roles,profile.device_roles,false]
+ ];
+ for(const [heading,roles,declared,isSensor] of groups){
+  const section=document.createElement('fieldset'),legend=document.createElement('legend');
+  legend.textContent=heading;
+  section.append(legend);
+  parent.append(section);
+  for(const [id,role] of Object.entries(roles||{})){
+   const label=declared?.[id]?.label||id;
+   const options=role.candidates.map(candidate=>isSensor
+    ?[candidate.source,displaySignalSource(candidate.source)+' · '+(candidate.quality==='OK'?'Aktuell':diagnosticLabels[candidate.quality]||candidate.quality)]
+    :[String(candidate.slot),candidate.name]);
+   const select=selectField(section,'profile-role-'+id,label+' · '+(role.required?'Pflicht':'Optional'),
+    [['',options.length?'Auswählen':'Keine passenden Kandidaten'],...options],'');
+   select.disabled=!options.length;
+   select.onchange=()=>{
+    selectionGeneration++;
+    review.replaceChildren();
+    summarize();
+   };
+   selections.push({id,select,required:role.required,isSensor,hasCandidates:options.length>0});
+  }
+ }
+ const review=document.createElement('div');
+ let selectionGeneration=0,requesting=false,applying=false;
+ const validate=button(parent,'Änderungen prüfen',async()=>{
+  const generation=++selectionGeneration;
+  requesting=true;
+  review.replaceChildren();
+  summarize();
+  status.textContent='Lokale Regeln werden geprüft …';
+  const payload={profile,expected_revision:report.equipment_revision,sensor_bindings:{},device_bindings:{}};
+  for(const {id,select,isSensor} of selections){
+   if(select.value==='')continue;
+   if(isSensor)payload.sensor_bindings[id]=select.value;
+   else payload.device_bindings[id]=Number(select.value);
+  }
+  try{
+   const {response,data}=await apiRequest('/api/v1/profiles/import/preview',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
+   });
+   if(generation!==selectionGeneration||!validate.isConnected||
+      !connected||state?.cube_id!==controller||state.equipment_revision!==report.equipment_revision)return;
+   if(!response.ok||data.equipment_revision!==report.equipment_revision||
+      !Array.isArray(data.changes)||!data.configuration){
+    throw Error(data.message||'Änderungen konnten nicht geprüft werden.');
+   }
+   renderProfileChanges(review,profile,data,async apply=>{
+    const isCurrent=()=>generation===selectionGeneration&&validate.isConnected&&connected&&
+     state?.cube_id===controller&&state.equipment_revision===report.equipment_revision;
+    if(!isCurrent()||applying)return;
+    if(busy||pendingEquipment||equipmentSaving||equipmentDirty){
+     status.textContent='Schließe die laufende Bearbeitung der Gerätekonfiguration zuerst ab.';
+     return;
+    }
+    apply.disabled=true;
+    applying=true;
+    summarize();
+    status.textContent='Profil und Sicherung werden geprüft …';
+    try{
+     const checked=await apiRequest('/api/v1/profiles/import/preview',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
+     });
+     if(!isCurrent()||!checked.response.ok||
+        checked.data.equipment_revision!==report.equipment_revision||
+        JSON.stringify(checked.data.configuration)!==JSON.stringify(data.configuration)||
+        JSON.stringify(checked.data.changes)!==JSON.stringify(data.changes)){
+      throw Error('Die Vorschau ist nicht mehr aktuell. Prüfe die Änderungen erneut.');
+     }
+     const {response, data:backup}=await apiRequest('/api/v1/configuration',{cache:'no-store'});
+     if(!response.ok||backup.format!=='grova-core-equipment'||
+        backup.hardware_profile!==state?.hardware_profile||
+        backup.configuration?.revision!==report.equipment_revision){
+      throw Error('Die aktuelle Gerätekonfiguration konnte nicht gesichert werden.');
+     }
+     if(!isCurrent()||busy||pendingEquipment||equipmentSaving||equipmentDirty){
+      throw Error('Der Gerätestand hat sich geändert. Prüfe die Änderungen erneut.');
+     }
+     downloadJson(backup,'grova-geraete-vor-profilimport.json');
+     const saved=await send({...checked.data.configuration,cmd:'configure_equipment',
+      expected_revision:report.equipment_revision,start_plans:false,pause_before_save:true});
+     if(!saved&&!lastCommandUncertain){
+      const message=el('message').textContent;
+      await refresh();
+      throw Error(message);
+     }
+     if(validate.isConnected){
+      refreshProfileBindingStatus=null;
+      parent.replaceChildren();
+      parent.hidden=true;
+      el('applicationProfileFile').value='';
+      if(saved){
+       status.textContent='Profil übernommen. Prüfe die Geräte und wähle „Betrieb fortsetzen“, wenn du bereit bist.';
+      }else{
+       const fileGeneration=profilePreviewGeneration,missingReply=el('message').textContent;
+       status.textContent='Antwort fehlt. Gerätestand wird neu abgefragt.';
+       pendingProfileSave=d=>{
+        const revision=d.equipment_revision;
+        const outcome=d.cube_id!==controller?'Ein anderer Core antwortet. Der Importstatus ist unbekannt.'
+         :revision===report.equipment_revision?'Unveränderte Geräterevision '+revision+'. Prüfe die Änderungen vor einem neuen Versuch.'
+         :'Neue Geräterevision '+revision+'. Prüfe die gespeicherten Geräte und Regeln, bevor du den Betrieb fortsetzt.';
+        if(fileGeneration===profilePreviewGeneration)status.textContent=outcome;
+        if(el('message').textContent===missingReply)el('message').textContent=outcome;
+       };
+      }
+     }
+    }catch(e){
+     if(validate.isConnected){
+      const error=document.createElement('p');
+      error.className='notice';
+      error.textContent=e.message;
+      review.replaceChildren(error);
+     }
+    }finally{
+     applying=false;
+     if(!parent.hidden&&validate.isConnected)summarize();
+    }
+   });
+  }catch(e){
+   if(generation===selectionGeneration&&validate.isConnected){
+    const error=document.createElement('p');error.className='notice';error.textContent=e.message;
+    review.replaceChildren(error);
+   }
+  }finally{
+   requesting=false;
+   if(validate.isConnected)summarize();
+  }
+ });
+ validate.id='applicationProfileValidate';
+ parent.append(review);
+ function summarize(){
+  validate.disabled=true;
+  if(!connected||state?.cube_id!==controller||state.equipment_revision!==report.equipment_revision){
+   review.replaceChildren();
+   for(const item of selections)item.select.disabled=true;
+   status.textContent='Der Gerätestand hat sich geändert. Wähle die Datei erneut.';
+   return;
+  }
+  if(applying){
+   for(const item of selections)item.select.disabled=true;
+   return;
+  }
+  for(const item of selections)item.select.disabled=!item.hasCandidates;
+  const missing=selections.filter(item=>item.required&&item.select.disabled).length;
+  const open=selections.filter(item=>item.required&&!item.select.disabled&&!item.select.value).length;
+  const devices=selections.filter(item=>!item.isSensor&&item.select.value).map(item=>item.select.value);
+  if(missing)status.textContent=missing+' Pflichtrollen ohne passenden Kandidaten.';
+  else if(open)status.textContent=open+' Pflichtrollen warten auf Zuordnung.';
+  else if(new Set(devices).size!==devices.length)status.textContent='Ein Gerät kann nur einer Profilrolle zugeordnet werden.';
+  else{
+   status.textContent='Alle Pflichtrollen zugeordnet. Prüfe jetzt die geplanten Änderungen.';
+   validate.disabled=requesting;
+  }
+ }
+ parent.hidden=false;
+ refreshProfileBindingStatus=summarize;
+ summarize();
+}
+function renderProfileChanges(parent,profile,preview,approve){
+ const title=document.createElement('h4');
+ title.textContent='Geplante Änderungen';
+ parent.append(title);
+ const changes=document.createElement('ul');
+ for(const change of preview.changes){
+  const device=change.slot>=5?preview.configuration?.fan_ports?.[change.slot-5]:
+   preview.configuration?.equipment?.find(row=>row.id==='dev'+(change.slot+1));
+  const item=document.createElement('li'),heading=document.createElement('strong');
+  heading.textContent=change.name+' · '+change.rule_count+' Sensorregeln';
+  item.append(heading);
+  const details=document.createElement('ul');
+  for(const rule of device?.automation?.rules||[]){
+   const row=document.createElement('li');
+   row.textContent=(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source)+
+    ' · Sollwert '+measure(rule.target)+' · '+(rule.direction==='raise'?'erhöhen':'senken');
+   details.append(row);
+  }
+  const fallback=document.createElement('p');
+  fallback.className='sub';
+  fallback.textContent='Bei fehlendem Messwert: '+measure(device?.automation?.fallback_percent,'%');
+  item.append(details,fallback);
+  changes.append(item);
+ }
+ parent.append(changes);
+ if(Array.isArray(profile.safety_notes)&&profile.safety_notes.length){
+  const notes=document.createElement('ul');
+  for(const note of profile.safety_notes){
+   if(typeof note!=='string')continue;
+   const row=document.createElement('li');row.textContent=note;notes.append(row);
+  }
+  parent.append(notes);
+ }
+ const notice=document.createElement('p');
+ notice.className='sub';
+ notice.textContent='Beim Übernehmen lädt der Browser eine Sicherung herunter. Alle Ausgänge werden pausiert. Gib den Betrieb anschließend separat frei.';
+ parent.append(notice);
+ button(parent,'Aktuelle Konfiguration sichern',downloadConfiguration);
+ const apply=button(parent,'Pausiert übernehmen',()=>approve(apply));
+}
+async function previewConfiguration(file){const generation=++backupLoadSerial;el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;backupRevision=-1;gateControls();if(!file){el('backupPreview').textContent='Noch keine Sicherung ausgewählt.';return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||![1,2,3,4,5,6].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');backupDraft=b;backupRevision=state.equipment_revision;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name,(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name,'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;backupRevision=-1;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
 async function restoreConfiguration(){if(!backupDraft||!connected||busy||pendingEquipment)return;if(backupRevision!==state.equipment_revision){el('message').textContent='Belegung wurde geändert. Sicherung erneut auswählen.';return;}pendingEquipment={expected:backupRevision,uncertain:false};const saved=await send({cmd:'restore_equipment',expected_revision:backupRevision,backup:backupDraft});if(saved){backupDraft=null;el('backupFile').value='';el('backupPreview').textContent='Wiederhergestellt. Betrieb bleibt pausiert; Zuordnungen prüfen und bei Bedarf fortsetzen.';}else if(lastCommandUncertain){pendingEquipment.uncertain=true;}else{pendingEquipment=null;await refresh();}gateControls();}
-function seriesLabel(s){if(s.kind==='sensor')return (signalNames[s.signal]||s.signal)+' · '+s.source;const port=state?.output_capabilities?.find(c=>c.id===s.source);return (port?portLabel(port):s.source==='FAN1'?'PWM-Lüfter 1':s.source==='FAN2'?'PWM-Lüfter 2':s.source)+' · Ansteuerung';}
+function seriesLabel(s){if(s.kind==='sensor')return (signalNames[s.signal]||s.signal)+' · '+displaySignalSource(s.source);const port=state?.output_capabilities?.find(c=>c.id===s.source);return (port?portLabel(port):s.source==='FAN1'?'PWM-Lüfter 1':s.source==='FAN2'?'PWM-Lüfter 2':s.source)+' · Ansteuerung';}
 function seriesKey(s){return s.source+'|'+s.signal;}
-async function refreshHistory(){if(historyBusy||currentView!=='overview'||!el('trendHistory').open)return;if(!connected){el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';return;}historyBusy=true;try{const {response:r,data:h}=await apiRequest('/api/v1/history',{cache:'no-store'});if(!r.ok||!Array.isArray(h.samples)||!Array.isArray(h.series))throw Error('Verlauf momentan nicht verfügbar.');historyData=h;const select=el('trendSeries'),selected=select.value;select.replaceChildren();for(const s of [...h.series].sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1))){const option=document.createElement('option');option.value=seriesKey(s);option.textContent=seriesLabel(s);select.append(option);}if([...select.options].some(o=>o.value===selected))select.value=selected;el('trendStatus').textContent=h.samples.length+' / '+h.capacity+' Messpunkte · alle '+h.interval_s+' s · zuletzt geladen '+new Date().toLocaleTimeString('de-DE')+(h.omitted?' · '+h.omitted+' Messreihen wegen Speichergrenze nicht aufgezeichnet':'');drawHistory();}catch(e){el('trendStatus').textContent=historyData?'Verlauf konnte nicht aktualisiert werden. Angezeigt wird der zuletzt geladene Stand.':'Verlauf momentan nicht verfügbar.';}finally{historyBusy=false;}}
-function drawHistory(){const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'),width=Math.max(240,canvas.clientWidth),height=170,scale=Math.min(devicePixelRatio||1,2);canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);ctx.clearRect(0,0,width,height);const palette=getComputedStyle(el('trendHistory'));const s=historyData?.series.find(s=>seriesKey(s)===el('trendSeries').value),samples=historyData?.samples||[],values=s?.values||[],finite=values.filter(v=>typeof v==='number'&&Number.isFinite(v));if(!s||!finite.length){el('trendSummary').textContent='Noch keine gültigen Messpunkte für diese Auswahl.';ctx.fillStyle=palette.color;ctx.font='13px system-ui';ctx.fillText('Noch keine gültigen Messpunkte',12,40);return;}
- const low=Math.min(...finite),high=Math.max(...finite),pad=low===high?Math.max(1,Math.abs(low)*.05):(high-low)*.1,min=s.unit==='%'&&low>=0&&high<=100?Math.max(0,low-pad):low-pad,max=s.unit==='%'&&low>=0&&high<=100?Math.min(100,high+pad):high+pad,left=60,right=12,top=16,bottom=30,w=width-left-right,h=height-top-bottom;ctx.font='11px system-ui';ctx.strokeStyle=palette.borderTopColor;ctx.fillStyle=palette.color;for(let n=0;n<=4;n++){const y=top+n*h/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();ctx.fillText(measure(max-(max-min)*n/4),2,y+4);}
- const origin=samples[0]?.uptime_ms||0,last=samples[samples.length-1],duration=last?((last.uptime_ms-origin)>>>0):0;ctx.strokeStyle=getComputedStyle(el('boardHealth')).color;ctx.lineWidth=2;ctx.beginPath();let down=false;for(let n=0;n<samples.length;n++){const value=values[n];if(typeof value!=='number'||!Number.isFinite(value)){down=false;continue;}const x=left+(duration?(((samples[n].uptime_ms-origin)>>>0)/duration)*w:w/2),y=top+(max-value)/(max-min)*h;if(down)ctx.lineTo(x,y);else ctx.moveTo(x,y);down=true;}ctx.stroke();ctx.fillStyle=getComputedStyle(el('boardHealth')).color;for(let n=0;n<samples.length;n++){const value=values[n];if(typeof value!=='number'||!Number.isFinite(value))continue;const x=left+(duration?(((samples[n].uptime_ms-origin)>>>0)/duration)*w:w/2),y=top+(max-value)/(max-min)*h;ctx.beginPath();ctx.arc(x,y,2,0,Math.PI*2);ctx.fill();}
- const time=t=>t?.epoch_s?new Date(t.epoch_s*1000).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit',timeZone:state?.schedule_timezone||'Europe/Berlin'}):t?'+'+measure(t.uptime_ms/60000,'min'):'';ctx.fillStyle=palette.color;ctx.fillText(time(samples[0]),left,height-8);ctx.textAlign='right';ctx.fillText(time(last),width-right,height-8);ctx.textAlign='left';const latest=values[samples.length-1];el('trendSummary').textContent=seriesLabel(s)+' · letzter Messpunkt: '+measure(latest,s.unit)+' · Min '+measure(low,s.unit)+' / Max '+measure(high,s.unit)+'. Fehlende Messwerte bleiben Lücken.';canvas.setAttribute('aria-label',el('trendSummary').textContent);}
+function openHistorySeries(key){
+ if(trendHistoryTier()&&trendAggregateCatalog?.some(series=>seriesKey(series)===key)){
+  el('trendHistory').open=true;
+  el('trendSeries').value=key;
+  if(currentView!=='overview')showView('overview');
+  changeTrendSeries();
+  el('trendSeries').focus();
+  return;
+ }
+ if(trendHistoryTier()){el('trendRange').value='60';changeTrendRange();}
+ const select=el('trendSeries');
+ select.value=key;
+ refreshHistoryComparison();
+ el('trendHistory').open=true;
+ if(currentView!=='overview')showView('overview');
+ drawHistory();
+ refreshHistorySummary();
+ select.focus();
+}
+function updateCardTrends(){
+ const samples=historyData?.samples.slice(-11);
+ const fresh=historyFetchedAt!==null&&performance.now()-historyFetchedAt<=60000;
+ const collecting=fresh&&samples?.length<11;
+ const span=samples?.length===11?(samples[10].uptime_ms-samples[0].uptime_ms)>>>0:0;
+ const continuous=span>=300000&&span<=315000&&samples.slice(1).every((sample,i)=>{
+  const gap=(sample.uptime_ms-samples[i].uptime_ms)>>>0;
+  return gap>=30000&&gap<=45000;
+ });
+ for(const label of el('signals').querySelectorAll('[data-trend]')){
+  const series=historyData?.series.find(s=>seriesKey(s)===label.dataset.trend);
+  const values=series?.values?.slice(-11);
+  const ready=fresh&&continuous&&values?.length===11&&values.every(Number.isFinite);
+  label.hidden=!collecting&&!ready;
+  if(label.hidden)continue;
+  const curve=label.lastElementChild;
+  curve.hidden=!ready;
+  if(!ready){
+   const count=samples.reduce((sum,_,i)=>sum+Number(Number.isFinite(values?.[i])),0);
+   label.firstElementChild.textContent='Mini-Verlauf sammelt Messpunkte · '+count+' / 11';
+   continue;
+  }
+  const change=Number((values[10]-values[0]).toFixed(1));
+  label.firstElementChild.textContent='Ca. 5 min · '+(change>0?'+':'')+measure(change,series.unit==='%'?'Prozentpunkte':series.unit);
+  const ctx=curve.getContext('2d');
+  if(!ctx)continue;
+  const low=Math.min(...values),range=Math.max(...values)-low;
+  const width=curve.width,height=curve.height;
+  ctx.clearRect(0,0,width,height);
+  ctx.beginPath();
+  values.forEach((value,i)=>{
+   const elapsed=(samples[i].uptime_ms-samples[0].uptime_ms)>>>0;
+   const x=1+elapsed*(width-2)/span;
+   const y=range?height-2-(value-low)*(height-4)/range:height/2;
+   if(i===0)ctx.moveTo(x,y);
+   else ctx.lineTo(x,y);
+  });
+  ctx.strokeStyle=getComputedStyle(label).color;
+  ctx.lineWidth=1.5;
+  ctx.stroke();
+ }
+}
+function renderTrendSeries(catalog){
+ const select=el('trendSeries'),selected=select.value;
+ select.replaceChildren();
+ for(const series of [...catalog].sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1))){
+  select.add(new Option(seriesLabel(series),seriesKey(series)));
+ }
+ if(catalog.some(s=>seriesKey(s)===selected))select.value=selected;
+ refreshHistoryComparison();
+}
+function showLiveHistory(){
+ if(historyData){
+  renderTrendSeries(historyData.series);
+  const h=historyData;
+  el('trendStatus').textContent=h.samples.length+' / '+h.capacity+' Messpunkte · alle '+h.interval_s+
+   ' s · zuletzt geladen '+new Date().toLocaleTimeString('de-DE')+
+   (h.omitted?' · '+h.omitted+' Messreihen wegen Speichergrenze nicht aufgezeichnet':'');
+ }else el('trendStatus').textContent=connected?'Verlauf wird geladen …':'Board nicht erreichbar.';
+ drawHistory();
+ refreshHistorySummary();
+}
+async function refreshHistory(){
+ if(document.hidden||currentView!=='overview'||!el('trendHistory').open)return;
+ if(!connected){el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';return;}
+ if(trendHistoryTier()&&!trendAggregateBusy&&performance.now()-trendAggregateAt>=60000)loadTrendAggregate();
+ if(historyBusy)return;
+ historyBusy=true;
+ const session=historySession;
+ try{
+  const {response,data:h}=await apiRequest('/api/v1/history',{cache:'no-store'});
+  if(session!==historySession)return;
+  if(!response.ok||!Array.isArray(h.samples)||!Array.isArray(h.series))throw Error('Verlauf momentan nicht verfügbar.');
+  historyData=h;historyFetchedAt=performance.now();
+  el('trendLiveJson').disabled=!h.samples.length||!h.series.length;
+  syncClimateScore();
+  updateCardTrends();
+  const keys=new Set(h.series.map(seriesKey));
+  for(const link of document.querySelectorAll('#signals [data-series],#sensorList [data-series]')){
+   link.hidden=!keys.has(link.dataset.series);
+  }
+  if(!trendHistoryTier())showLiveHistory();
+ }catch(e){
+  if(session!==historySession)return;
+  historyFetchedAt=null;updateCardTrends();
+  if(!trendHistoryTier())el('trendStatus').textContent=historyData?
+   'Verlauf konnte nicht aktualisiert werden. Angezeigt wird der zuletzt geladene Stand.':'Verlauf momentan nicht verfügbar.';
+ }finally{
+  historyBusy=false;
+  if(session!==historySession)refreshHistory();
+ }
+}
+let climateScoreGeneration=0,climateScoreBusy=false;
+function climateScoreSeries(){return (historyData?.series||[]).filter(s=>s.kind==='sensor'&&s.signal.startsWith('climate.'));}
+function clearClimateScore(message=''){
+ ++climateScoreGeneration;
+ el('climateScoreResult').textContent=message;
+ const breakdown=el('climateScoreBreakdown');breakdown.replaceChildren();breakdown.hidden=true;
+}
+function syncClimateScore(){
+ if(!el('climateScore').open)return;
+ const series=climateScoreSeries(),inputs=el('climateScoreInputs');
+ const choices=series.map(s=>[seriesKey(s),seriesLabel(s)+' ('+unitLabel(s.unit)+')']);
+ const signature=JSON.stringify(choices);
+ for(const select of inputs.querySelectorAll('select')){
+  if(select.dataset.choices===signature)continue;
+  const current=select.value;
+  select.replaceChildren(new Option('Messgröße auswählen',''),...choices.map(([key,label])=>new Option(label,key)));
+  if(choices.some(([key])=>key===current))select.value=current;
+  else if(current)clearClimateScore();
+  select.dataset.choices=signature;
+ }
+ for(const remove of inputs.querySelectorAll('button'))remove.disabled=inputs.childElementCount<2;
+ el('climateScoreAdd').disabled=!connected||inputs.childElementCount>=Math.min(3,series.length);
+ el('climateScoreSubmit').disabled=!connected||!series.length||climateScoreBusy;
+}
+function addClimateScoreComponent(focus=false){
+ const inputs=el('climateScoreInputs');
+ if(inputs.childElementCount>=3)return;
+ const component=document.createElement('fieldset'),legend=document.createElement('legend');
+ legend.textContent='Messgröße';
+ const label=document.createElement('label'),select=document.createElement('select');
+ label.textContent='Messreihe';select.required=true;label.append(select);component.append(legend,label);
+ const fields=document.createElement('div');fields.className='grid';component.append(fields);
+ const lower=numberField(fields,'','Zielbereich von','','','','any'),upper=numberField(fields,'','Zielbereich bis','','','','any');
+ const weight=numberField(fields,'','Gewicht',1,1,100);
+ [lower,upper,weight].forEach(input=>{input.required=true;});
+ const remove=button(component,'Messgröße entfernen',()=>{
+  component.remove();clearClimateScore();syncClimateScore();inputs.querySelector('select')?.focus();
+ });remove.type='button';
+ inputs.append(component);clearClimateScore();syncClimateScore();
+ if(focus)select.focus();
+}
+function openClimateScore(){
+ if(!el('climateScoreInputs').childElementCount)addClimateScoreComponent();
+ syncClimateScore();
+}
+async function calculateClimateScore(){
+ if(!connected||climateScoreBusy)return;
+ clearClimateScore();
+ const series=climateScoreSeries(),fields=[...el('climateScoreInputs').children];
+ const selected=fields.map(field=>series.find(s=>seriesKey(s)===field.querySelector('select').value));
+ if(selected.some(s=>!s)||new Set(selected.map(seriesKey)).size!==selected.length){
+  clearClimateScore('Wähle für jede Messgröße eine eigene Messreihe.');return;
+ }
+ const components=fields.map((field,index)=>{
+  const [lower,upper,weight]=[...field.querySelectorAll('input')].map(input=>input.valueAsNumber);
+  const {source,signal}=selected[index];return {source,signal,lower,upper,weight};
+ });
+ if(components.some(({lower,upper,weight})=>!Number.isFinite(lower)||!Number.isFinite(upper)||
+    lower>upper||!Number.isInteger(weight)||weight<1||weight>100)){
+  clearClimateScore('Prüfe die Grenzen und wähle ein ganzzahliges Gewicht von 1 bis 100.');return;
+ }
+ const window_min=Number(el('climateScoreWindow').value),generation=climateScoreGeneration;
+ climateScoreBusy=true;syncClimateScore();
+ const result=el('climateScoreResult');result.textContent='Klimabewertung wird berechnet …';
+ try{
+  const {response,data}=await apiRequest('/api/v1/history/climate-score',{
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({window_min,components})
+  });
+  if(generation!==climateScoreGeneration||!connected)return;
+  if(!response.ok||!Array.isArray(data.components)||data.components.length!==components.length)throw Error();
+  result.textContent=(Number.isFinite(data.score_percent)?'Klimabewertung '+measure(data.score_percent,'%'):
+   'Klimabewertung nicht verfügbar. Benötigte Abdeckung je Messgröße: '+measure(data.minimum_coverage_percent,'%')+'.')
+   +' · '+measure(window_min,'min');
+  const reasons={SERIES_MISSING:'Messreihe fehlt',STALE:'Verlauf veraltet',INSUFFICIENT_COVERAGE:'zu wenige gültige Messwerte'};
+  const breakdown=el('climateScoreBreakdown');
+  data.components.forEach((item,index)=>{
+   const li=document.createElement('li');
+   li.textContent=seriesLabel(selected[index])+' · Gewicht '+measure(item.weight_percent,'%')+
+    ' · Abdeckung '+measure(item.coverage_percent,'%')+
+    (Number.isFinite(item.points)?' · '+measure(item.in_range_percent,'%')+' im Zielbereich · '+measure(item.points)+' Punkte':
+     ' · '+(reasons[item.reason]||'nicht auswertbar'));
+   breakdown.append(li);
+  });
+  breakdown.hidden=false;
+ }catch{
+  if(generation===climateScoreGeneration)result.textContent='Klimabewertung konnte nicht geladen werden.';
+ }finally{climateScoreBusy=false;syncClimateScore();}
+}
+let historySummaryRequest=0, historyTargetKey='', historyTarget=null;
+const historyTargets=new Map(),maxHistoryTargets=64;
+function historyTargetsStorageKey(cubeId){return 'grova.history.analysis-ranges.v1:'+cubeId;}
+function loadHistoryTargets(cubeId){
+ historyTargets.clear();
+ if(!cubeId)return;
+ try{
+  const ranges=JSON.parse(localStorage.getItem(historyTargetsStorageKey(cubeId))||'[]');
+  if(!Array.isArray(ranges))return;
+  for(const entry of ranges.slice(-maxHistoryTargets)){
+   if(!Array.isArray(entry))continue;
+   const [key,target]=entry;
+   if(typeof key==='string'&&key.length<=160&&typeof target?.lower==='string'&&target.lower.trim()&&
+      typeof target.upper==='string'&&target.upper.trim()&&Number.isFinite(Number(target.lower))&&
+      Number.isFinite(Number(target.upper))&&Number(target.lower)<=Number(target.upper)){
+    historyTargets.set(key,target);
+   }
+  }
+ }catch(e){/* A blocked or corrupt browser store leaves the ranges empty. */}
+}
+function saveHistoryTargets(){
+ if(!state?.cube_id)return;
+ try{
+  localStorage.setItem(historyTargetsStorageKey(state.cube_id),JSON.stringify([...historyTargets]));
+ }catch(e){/* The current page can still use the range. */}
+}
+function configuredHistoryRange(series){
+ if(!connected||state?.equipment_settings_ok!==true||series?.kind!=='sensor')return {};
+ const devices=[...(state.equipment||[]),...(state.fan_ports||[]).filter(fan=>fan.enabled)];
+ let range=null;
+ for(const device of devices){
+  if(device.mode!=='automatic')continue;
+  for(const rule of device.automation?.rules||[]){
+   const {source,signal,minimum,maximum}=rule;
+   if(source!==series.source||signal!==series.signal||!Number.isFinite(minimum)||
+      !Number.isFinite(maximum)||minimum>=maximum)continue;
+   if(range&&(range.lower!==minimum||range.upper!==maximum))return {conflict:true};
+   range={lower:minimum,upper:maximum};
+  }
+ }
+ return {range};
+}
+function updateCardTargets(){
+ for(const label of el('signals').querySelectorAll('[data-target]')){
+  const target=historyTargets.get(label.dataset.target);
+  label.hidden=!target;
+  if(!target)continue;
+  const {lower,upper}=target,value=Number(label.dataset.value);
+  const position=value<Number(lower)?'Unterhalb':value>Number(upper)?'Oberhalb':'Im Bereich';
+  label.textContent=position+' · Analysebereich '+measure(lower)+'–'+measure(upper,label.dataset.unit);
+ }
+}
+let lightThreshold=null,historySpikeDelta=null;
+function clearHistoryTarget(){
+ el('trendTargetLower').value=el('trendTargetUpper').value='';
+ applyHistoryTarget();
+}
+function applyHistoryTarget(){
+ const low=el('trendTargetLower').value,high=el('trendTargetUpper').value,error=el('trendTargetError');
+ error.textContent='';
+ if(!low&&!high){
+  historyTarget=null;
+  historyTargets.delete(historyTargetKey);
+ }else if(!low||!high||!Number.isFinite(Number(low))||!Number.isFinite(Number(high))||Number(low)>Number(high)){
+  error.textContent='Gib beide Grenzen ein. Die Obergrenze muss mindestens so hoch sein wie die Untergrenze.';
+  return;
+ }else{
+  historyTarget={lower:low,upper:high};
+  historyTargets.delete(historyTargetKey);
+  historyTargets.set(historyTargetKey,historyTarget);
+  if(historyTargets.size>maxHistoryTargets)historyTargets.delete(historyTargets.keys().next().value);
+ }
+ saveHistoryTargets();
+ updateCardTargets();
+ drawHistory();
+ refreshHistorySummary();
+}
+function applyLightThreshold(){
+ const value=el('lightThreshold').value;
+ lightThreshold=value===''?null:value;
+ refreshHistorySummary();
+}
+function applyHistorySpikeDelta(){
+ const value=el('trendSpikeDelta').value;
+ if(value&&(!Number.isFinite(Number(value))||Number(value)<=0)){
+  el('trendSpikeResult').textContent='Gib eine Mindestabweichung größer als null ein.';
+  return;
+ }
+ historySpikeDelta=value||null;
+ refreshHistorySummary();
+}
+function historyDuration(seconds){
+ if(seconds<60)return measure(seconds,'s');
+ const minutes=Math.floor(seconds/60);
+ return minutes+' min '+measure(seconds-minutes*60,'s');
+}
+async function refreshHistorySummary(){
+ if(document.hidden)return;
+ const serial=++historySummaryRequest,summary=el('trendWindowSummary');
+ if(trendHistoryTier())return;
+ const selected=el('trendSeries').value;
+ const series=historyData?.series.find(item=>seriesKey(item)===selected);
+ const targetSummary=el('trendTargetSummary');
+ const thresholdResult=el('lightThresholdResult');
+ const spikeResult=el('trendSpikeResult');
+ spikeResult.textContent='';
+ thresholdResult.textContent='';
+ if(selected!==historyTargetKey){
+  historyTargetKey=selected;
+  historyTarget=historyTargets.get(selected)||null;
+  lightThreshold=null;
+  historySpikeDelta=null;
+  el('lightThreshold').value='';
+  el('trendSpikeDelta').value='';
+  el('trendTargetLower').value=historyTarget?.lower||'';
+  el('trendTargetUpper').value=historyTarget?.upper||'';
+  el('trendTargetError').textContent='';
+ }
+ el('trendTargetForm').hidden=!series;
+ el('clearTrendTarget').disabled=!historyTarget;
+ el('lightThresholdForm').hidden=series?.signal!=='light.lux';
+ el('trendSpikes').hidden=series?.kind!=='sensor';
+ const {range,conflict}=configuredHistoryRange(series);
+ const target=historyTarget||range;
+ const source=el('trendTargetSource');
+ source.textContent=historyTarget?'Eigener Analysebereich.':conflict
+  ?'Die Automatikregeln verwenden unterschiedliche Warngrenzen. Gib einen eigenen Bereich ein.'
+  :range?'Warngrenzen aus der Automatik: '+measure(range.lower,series.unit)+' bis '+measure(range.upper,series.unit)+'.':'';
+ source.hidden=!source.textContent;
+ if(!series||!connected||currentView!=='overview'||!el('trendHistory').open){
+  summary.textContent=targetSummary.textContent='';
+  return;
+ }
+ el('trendTargetUnit').textContent='('+(series.unit==='C'?'°C':series.unit==='pp'?'Prozentpunkte':series.unit)+')';
+ el('trendSpikeUnit').textContent='('+unitLabel(series.unit)+')';
+ const query=new URLSearchParams({source:series.source,signal:series.signal,minutes:el('trendWindow').value,
+  ...(target||{}),
+  ...(series.kind==='sensor'&&historySpikeDelta!==null?{spike_delta:historySpikeDelta}:{}),
+  ...(series.signal==='light.lux'&&lightThreshold!==null?{light_threshold_lux:lightThreshold}:{})});
+ summary.textContent='Auswertung wird geladen …';
+ targetSummary.textContent=target?'Zielbereich wird ausgewertet …':'';
+ try{
+  const {response,data}=await apiRequest('/api/v1/history/summary?'+query,{cache:'no-store'});
+  if(serial!==historySummaryRequest||!connected)return;
+  if(!response.ok||data.source!==series.source||data.signal!==series.signal||
+     data.window_min!==Number(query.get('minutes')))throw Error('Auswertung nicht verfügbar.');
+  if(data.target){
+   const t=data.target;
+   targetSummary.textContent='Im Zielbereich '+historyDuration(t.inside_s)
+    +' · außerhalb '+historyDuration(t.outside_s)+' · unbekannt '+historyDuration(t.unknown_s);
+  }
+  if(historySpikeDelta!==null){
+   const spikes=data.spikes;
+   if(!data.current||!spikes?.checked)spikeResult.textContent='Zu wenig aktuelle Messpunkte für die Einzelwertprüfung.';
+   else{
+    const latest=spikes.latest;
+    spikeResult.textContent=spikes.count+' auffällige Einzelwerte · '+spikes.checked+' geprüft';
+    if(latest)spikeResult.textContent+=' · zuletzt vor '+historyDuration(((data.latest_uptime_ms-latest.uptime_ms)>>>0)/1000)
+     +' · '+measure(latest.value,data.unit)+' bei erwartetem Wert '+measure(latest.baseline,data.unit);
+   }
+  }
+  let coverage=data.samples_valid+' von '+data.samples_expected+' gültigen Messpunkten';
+  const exposure=data.light_exposure;
+  if(data.current&&series.signal==='light.lux'&&exposure){
+   if(Number.isFinite(exposure.threshold_lux)){
+    thresholdResult.textContent='Ab '+measure(exposure.threshold_lux,'lx')+' '+historyDuration(exposure.at_or_above_s)
+     +' · darunter '+historyDuration(exposure.below_s)+' · unbekannt '+historyDuration(exposure.unknown_s);
+    const transitions=exposure.transitions,latest=transitions?.latest;
+    if(latest&&['rising','falling'].includes(latest.direction)){
+     thresholdResult.textContent+=' · Zuletzt erkannter Lichtwechsel '+(latest.direction==='rising'?'nach oben':'nach unten')
+      +' · vor '+historyDuration(((data.latest_uptime_ms-latest.uptime_ms)>>>0)/1000)
+      +' · '+measure(latest.before_lux,'lx')+' → '+measure(latest.after_lux,'lx');
+    }else if(transitions?.checked>0){
+     thresholdResult.textContent+=' · Kein anhaltender Lichtwechsel erkannt';
+    }
+   }
+   coverage+=' · '+(Number.isFinite(exposure.lux_hours)?measure(exposure.lux_hours,'lx·h')
+    :'Zu wenig Lichtmessungen für Luxstunden');
+   coverage+=' · beobachtet '+historyDuration(exposure.observed_s)
+    +' · unbekannt '+historyDuration(exposure.unknown_s);
+  }
+  const estimate=data.temperature_estimate;
+  const projection=estimate?(data.current&&Number.isFinite(estimate.value)
+   ?' · Schätzung '+measure(estimate.ahead_s/60,'min')+' nach letztem Messpunkt: '+measure(estimate.value,data.unit)
+   :' · Schätzung nicht verfügbar'):'';
+  const trend=Number.isFinite(data.trend_per_minute)
+   ?'Linearer Trend '+(data.trend_per_minute>0?'+':'')+measure(data.trend_per_minute,data.unit)+'/min'
+   :'Trend nicht verfügbar';
+  if(!data.current){summary.textContent='Die letzten Messpunkte sind zu alt. · Trend nicht verfügbar'+projection+' · '+coverage;return;}
+  if(data.mean===null){summary.textContent='Für diesen Zeitraum fehlen noch Messpunkte. · '+trend+projection+' · '+coverage;return;}
+  summary.textContent='Mittel '+measure(data.mean,data.unit)+' · Min '+measure(data.minimum,data.unit)
+   +' · Max '+measure(data.maximum,data.unit)
+   +(Number.isFinite(data.median)?' · Median '+measure(data.median,data.unit):'')
+   +(Number.isFinite(data.standard_deviation)?' · Standardabweichung '+measure(data.standard_deviation,data.unit):'')
+   +(data.change===null?' · Änderung nicht bestimmbar':' · Änderung '+(data.change>0?'+':'')+measure(data.change,data.unit))
+   +(Number.isFinite(data.rate_per_minute)?' · '+(data.rate_per_minute>0?'+':'')
+     +measure(data.rate_per_minute,data.unit)+'/min über '+historyDuration(data.change_span_s):'')
+   +' · '+trend+projection+' · '+coverage;
+ }catch(error){if(serial===historySummaryRequest){
+  summary.textContent='Auswertung nicht verfügbar.';
+  targetSummary.textContent='';
+  if(historySpikeDelta!==null)spikeResult.textContent='Einzelwertprüfung nicht verfügbar.';
+ }}
+}
+const trendTiers={
+ daily:{step:'5 Minuten',capacity:288},
+ weekly:{step:'30 Minuten',capacity:336},
+ monthly:{step:'1 Stunde',capacity:720}
+};
+let trendAggregate=null,trendAggregateCatalog=null,trendAggregateRequest=0;
+let trendAggregateAt=-Infinity,trendAggregateBusy=false;
+function trendHistoryTier(){
+ const range=el('trendRange').value;
+ return Object.hasOwn(trendTiers,range)?range:null;
+}
+function changeTrendRange(){
+ const tier=trendHistoryTier();
+ ++trendAggregateRequest;++historySummaryRequest;
+ trendAggregate=null;trendAggregateCatalog=null;trendAggregateBusy=false;
+ trendAggregateAt=-Infinity;historyPointUptime=null;
+ el('trendResolution').textContent=(tier?'Mittelwerte je '+trendTiers[tier].step:'Messpunkte alle 30 Sekunden')+
+  ' · seit dem letzten Neustart';
+ el('trendAnalysis').hidden=!!tier;
+ el('trendCsv').textContent=tier?'Mittelwerte als CSV':'Live-Verlauf als CSV';
+ el('trendPointDetails').querySelector('summary').textContent=tier?'Einzelne Zeitabschnitte':'Einzelne Messpunkte';
+ if(tier){
+  el('trendSpikes').hidden=true;
+  el('lightThresholdForm').hidden=true;
+  drawHistory();
+  loadTrendAggregate();
+ }else{
+  showLiveHistory();
+  if(!historyData)refreshHistory();
+ }
+}
+function changeTrendSeries(comparisonOnly=false){
+ if(!comparisonOnly)refreshHistoryComparison();
+ if(trendHistoryTier()){
+  trendAggregate=null;historyPointUptime=null;
+  drawHistory();
+  loadTrendAggregate(false);
+ }else{
+  drawHistory();
+  if(!comparisonOnly)refreshHistorySummary();
+ }
+}
+async function loadTrendAggregate(reloadCatalog=true){
+ if(document.hidden)return;
+ const tier=trendHistoryTier();
+ if(!tier||!connected){el('trendStatus').textContent='Board nicht erreichbar.';return;}
+ const serial=++trendAggregateRequest,path=bucketHistoryPath(tier);
+ const current=()=>serial===trendAggregateRequest&&tier===trendHistoryTier()&&connected&&!document.hidden;
+ const status=el('trendStatus');
+ trendAggregateBusy=true;trendAggregateAt=performance.now();
+ status.textContent='Zeitraum wird geladen …';
+ try{
+  if(reloadCatalog||!trendAggregateCatalog){
+   const {response,data}=await apiRequest(path,{cache:'no-store'});
+   if(!current())return;
+   if(!response.ok||data.available===false||!Array.isArray(data.series))throw Error('Zeitraum nicht verfügbar.');
+   trendAggregateCatalog=data.series;
+   renderTrendSeries(trendAggregateCatalog);
+  }
+  const choices=['trendSeries','trendCompare'].map(id=>trendAggregateCatalog.find(s=>seriesKey(s)===el(id).value))
+   .filter(Boolean);
+  if(trendAggregate&&trendAggregate.series.map(seriesKey).join('\n')!==choices.map(seriesKey).join('\n')){
+   trendAggregate=null;
+   drawHistory();
+  }
+  const reports=[];
+  for(const series of choices){
+   const query=new URLSearchParams({source:series.source,signal:series.signal});
+   const {response,data}=await apiRequest(path+'?'+query,{cache:'no-store'});
+   if(!current())return;
+   if(!response.ok||data.source!==series.source||data.signal!==series.signal||
+      !Array.isArray(data.buckets)||data.buckets.length>trendTiers[tier].capacity){
+    throw Error('Messreihe für diesen Zeitraum nicht verfügbar.');
+   }
+   reports.push(data);
+  }
+  const samples=reports[0]?.buckets||[];
+  trendAggregate={samples,series:choices.map((series,index)=>{
+   const byUptime=new Map(reports[index].buckets.map(bucket=>[bucket.uptime_ms,bucket]));
+   return {...series,values:samples.map(({uptime_ms})=>{
+    const bucket=byUptime.get(uptime_ms);
+    return bucket?.valid>0&&Number.isFinite(bucket.mean)?bucket.mean:null;
+   })};
+  })};
+  status.textContent=samples.length?samples.length+' Zeitabschnitte · Mittelwerte je '+trendTiers[tier].step:
+   'Für diesen Zeitraum liegen noch keine Daten vor.';
+  drawHistory();
+ }catch(error){
+  if(!current())return;
+  status.textContent=trendAggregate?'Verlauf konnte nicht aktualisiert werden. Angezeigt wird der zuletzt geladene Stand.':
+   error.message;
+ }finally{
+  if(serial===trendAggregateRequest){
+   trendAggregateBusy=false;
+   if(!current())trendAggregateAt=-Infinity;
+  }
+ }
+}
+function refreshHistoryComparison(){
+ const select=el('trendCompare'),previous=select.value,key=el('trendSeries').value;
+ const series=trendHistoryTier()?(trendAggregateCatalog||[]):(historyData?.series||[]);
+ const primary=series.find(s=>seriesKey(s)===key);
+ const matches=primary?.kind==='sensor'?series.filter(s=>s.kind==='sensor'&&s.signal===primary.signal&&s.unit===primary.unit&&seriesKey(s)!==key):[];
+ select.replaceChildren(new Option('Kein Vergleich',''));
+ for(const match of matches)select.add(new Option(seriesLabel(match),seriesKey(match)));
+ if(matches.some(s=>seriesKey(s)===previous))select.value=previous;
+ select.disabled=!matches.length;
+}
+function drawHistoryEvents(ctx,origin,duration,left,top,w,h){
+ const details=el('trendEvents'),list=el('trendEventList'),note=el('trendEventNote');
+ if(!details.open)return;
+ list.replaceChildren();
+ const log=state?.event_log,events=(log?.events||[]).filter(e=>Number.isInteger(e.uptime_ms)&&
+  ((e.uptime_ms-origin)>>>0)<=duration).reverse();
+ note.textContent=events.length?'Gepunktete Linien markieren protokollierte Ereignisse.':'Keine protokollierten Ereignisse im angezeigten Zeitraum.';
+ if(log?.overwritten)note.textContent+=' Ältere Einträge wurden möglicherweise bereits überschrieben.';
+ ctx.save();
+ ctx.strokeStyle=getComputedStyle(details).color;
+ ctx.globalAlpha=.55;
+ ctx.lineWidth=1;
+ ctx.setLineDash([2,3]);
+ for(const e of events){
+  const x=left+(duration?(((e.uptime_ms-origin)>>>0)/duration)*w:w/2);
+  ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,top+h);ctx.stroke();
+  const item=document.createElement('li');
+  const time=e.epoch_s?new Date(e.epoch_s*1000).toLocaleTimeString('de-DE',{
+   hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:state.schedule_timezone||'Europe/Berlin'
+  }):'+'+measure(((e.uptime_ms-origin)>>>0)/1000,'s')+' ab Diagrammbeginn';
+  item.textContent=(Number.isInteger(e.sequence)?'#'+e.sequence+' · ':'')+time+' · '+eventText(e);
+  list.append(item);
+ }
+ ctx.restore();
+}
+function selectedHistorySeries(){
+ const series=historyData?.series||[];
+ return ['trendSeries','trendCompare'].map(id=>series.find(s=>seriesKey(s)===el(id).value)).filter(Boolean);
+}
+function liveHistoryWindow(){
+ const samples=historyData?.samples||[],series=selectedHistorySeries();
+ const end=samples[samples.length-1]?.uptime_ms;
+ const limit=Number(el('trendRange').value)*60000;
+ const first=samples.findIndex(sample=>((end-sample.uptime_ms)>>>0)<=limit);
+ return {
+  samples:samples.slice(first),
+  series:series.map(item=>({...item,values:item.values.slice(first)}))
+ };
+}
+function trendWindowData(){
+ return trendHistoryTier()?(trendAggregate||{samples:[],series:[]}):liveHistoryWindow();
+}
+function downloadLiveHistoryJson(){
+ if(!historyData?.samples.length||!historyData.series.length)return;
+ if(!downloadJson(historyData,'grova-verlauf-live.json',384*1024,0)){
+  el('trendStatus').textContent='Live-Verlauf ist für den JSON-Download zu groß.';
+ }
+}
+function downloadTrendHistoryCsv(){
+ const {samples,series}=trendWindowData(),tier=trendHistoryTier();
+ if(!series.length||!samples.length)return;
+ const valueColumn=tier?'mean:':'value:';
+ const headers=['uptime_ms','epoch_s',...series.map(s=>valueColumn+seriesKey(s)+' ['+s.unit+']')];
+ const number=value=>Number.isFinite(value)?value:'';
+ const rows=[headers,...samples.map((sample,n)=>[
+  number(sample.uptime_ms),sample.time_consistent===false?'':number(sample.epoch_s),
+  ...series.map(s=>number(s.values[n]))
+ ])];
+ downloadCsv(rows,tier?'grova-diagramm-'+tier+'.csv':'grova-verlauf-live.csv');
+}
+let historyPointUptime=null;
+function selectHistoryPoint(){
+ const {samples}=trendWindowData();
+ historyPointUptime=samples[Number(el('trendPoint').value)]?.uptime_ms??null;
+ drawHistory();
+}
+function updateHistoryPoint(samples,series){
+ const control=el('trendPoint'),output=el('trendPointValue');
+ control.disabled=!samples.length||!series.length;
+ control.max=Math.max(0,samples.length-1);
+ if(control.disabled){output.textContent='Keine Messpunkte verfügbar.';return null;}
+ const selected=samples.findIndex(sample=>sample.uptime_ms===historyPointUptime);
+ const index=selected<0?samples.length-1:selected;
+ control.value=index;
+ const sample=samples[index];
+ const time=sample.epoch_s&&sample.time_consistent!==false?new Date(sample.epoch_s*1000).toLocaleString('de-DE',{
+  timeZone:state?.schedule_timezone||'Europe/Berlin'
+ }):measure(sample.uptime_ms/1000,'s')+' seit Start · Uhrzeit unbekannt';
+ control.setAttribute('aria-valuetext',(trendHistoryTier()?'Zeitabschnitt ':'Messpunkt ')+(index+1)+' von '+samples.length+' · '+time);
+ output.textContent=[time,...series.map(item=>seriesLabel(item)+' · '+measure(item.values[index],item.unit))].join(' | ');
+ return sample;
+}
+function drawHistoryTarget(ctx,series,min,max,left,top,w,h){
+ const manual=series&&historyTargets.get(seriesKey(series)),note=el('trendBand');
+ const target=manual||configuredHistoryRange(series).range;
+ note.hidden=!target||min===undefined;
+ if(note.hidden){note.textContent='';return;}
+ const lower=Number(target.lower),upper=Number(target.upper);
+ note.textContent=(manual?'Zielbereich':'Warngrenzen')+' der Hauptreihe: '+measure(lower,series.unit)+' bis '+measure(upper,series.unit);
+ if(upper<min||lower>max){
+  note.textContent+=' · '+(upper<min?'unterhalb':'oberhalb')+' der dargestellten Skala';
+  return;
+ }
+ const y=top+(max-Math.min(max,upper))*h/(max-min);
+ const bottom=top+(max-Math.max(min,lower))*h/(max-min);
+ ctx.save();
+ ctx.fillStyle='#75c69a';
+ ctx.globalAlpha=.28;
+ ctx.fillRect(left,Math.min(y,top+h-2),w,Math.max(2,bottom-y));
+ ctx.restore();
+}
+function historyMedian(values,samples,count){
+ const maximumGap=(historyData?.interval_s??30)*1500;
+ return samples.map((_,index)=>{
+  if(index+1<count)return null;
+  const first=index+1-count,window=values.slice(first,index+1);
+  if(window.length!==count||!window.every(Number.isFinite))return null;
+  for(let n=first+1;n<=index;n++){
+   const gap=(samples[n].uptime_ms-samples[n-1].uptime_ms)>>>0;
+   if(!gap||gap>maximumGap)return null;
+  }
+  return window.sort((a,b)=>a-b)[Math.floor(count/2)];
+ });
+}
+function drawHistory(){const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'),width=Math.max(240,canvas.clientWidth),height=170,scale=Math.min(devicePixelRatio||1,2);canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);ctx.clearRect(0,0,width,height);const palette=getComputedStyle(el('trendHistory'));const aggregate=!!trendHistoryTier();el('trendFilterLabel').hidden=aggregate;const {series,samples}=trendWindowData(),[s,comparison]=series;el('trendCsv').disabled=!s||!samples.length;const point=updateHistoryPoint(samples,series);const finite=series.flatMap(item=>item.values.filter(Number.isFinite));if(!s||!finite.length){drawHistoryTarget(ctx,null);el('trendEventList').replaceChildren();el('trendEventNote').textContent='Keine Messreihe mit gültigen Werten im Diagramm.';el('trendSummary').textContent=aggregate?'Noch keine gültigen Mittelwerte für diese Auswahl.':'Noch keine gültigen Messpunkte für diese Auswahl.';canvas.setAttribute('aria-label',el('trendSummary').textContent);ctx.fillStyle=palette.color;ctx.font='13px system-ui';ctx.fillText('Noch keine gültigen Messpunkte',12,40);return;}
+ const low=Math.min(...finite),high=Math.max(...finite),pad=low===high?Math.max(1,Math.abs(low)*.05):(high-low)*.1,min=s.unit==='%'&&low>=0&&high<=100?Math.max(0,low-pad):low-pad,max=s.unit==='%'&&low>=0&&high<=100?Math.min(100,high+pad):high+pad,left=60,right=12,top=16,bottom=30,w=width-left-right,h=height-top-bottom;drawHistoryTarget(ctx,s,min,max,left,top,w,h);ctx.font='11px system-ui';ctx.strokeStyle=palette.borderTopColor;ctx.fillStyle=palette.color;for(let n=0;n<=4;n++){const y=top+n*h/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();ctx.fillText(measure(max-(max-min)*n/4),2,y+4);}
+ const origin=samples[0]?.uptime_ms||0,last=samples[samples.length-1],duration=last?((last.uptime_ms-origin)>>>0):0; drawHistoryEvents(ctx,origin,duration,left,top,w,h);
+ if(point&&el('trendPointDetails').open){
+  const x=left+(duration?(((point.uptime_ms-origin)>>>0)/duration)*w:w/2);
+  ctx.strokeStyle=palette.color;ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,top+h);ctx.stroke();
+ }
+ for(const [index,item] of series.entries()){
+  const color=index?'#62baff':getComputedStyle(el('boardHealth')).color;
+  const points=samples.map((sample,n)=>{
+   const value=item.values[n];
+   if(!Number.isFinite(value))return null;
+   return [left+(duration?(((sample.uptime_ms-origin)>>>0)/duration)*w:w/2),top+(max-value)/(max-min)*h];
+  });
+  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2;ctx.setLineDash(index?[5,4]:[]);ctx.beginPath();
+  let down=false;
+  for(const point of points){
+   if(!point){down=false;continue;}
+   if(down)ctx.lineTo(...point);else ctx.moveTo(...point);
+   down=true;
+  }
+  ctx.stroke();ctx.setLineDash([]);
+  for(const point of points){if(!point)continue;ctx.beginPath();ctx.arc(...point,aggregate&&samples.length>120?1:2,0,Math.PI*2);ctx.fill();}
+ }
+ const filter=Number(el('trendFilter').value);
+ let filterSummary='';
+ if(!aggregate&&(filter===3||filter===5)){
+  const smoothed=historyMedian(s.values,samples,filter);
+  let continuous=false;
+  ctx.strokeStyle='#ad7b26';ctx.lineWidth=2;ctx.setLineDash([2,3]);ctx.beginPath();
+  for(const [index,value] of smoothed.entries()){
+   if(!Number.isFinite(value)){continuous=false;continue;}
+   const x=left+(duration?(((samples[index].uptime_ms-origin)>>>0)/duration)*w:w/2);
+   const y=top+(max-value)/(max-min)*h;
+   if(continuous)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+   continuous=true;
+  }
+  ctx.stroke();ctx.setLineDash([]);
+  const recent=smoothed.at(-1);
+  filterSummary=' · Median aus '+filter+' Messpunkten (gepunktet): '+measure(recent,s.unit);
+ }
+ const time=t=>t?.epoch_s&&t.time_consistent!==false?new Date(t.epoch_s*1000).toLocaleString('de-DE',{...(aggregate?{day:'2-digit',month:'2-digit'}:{}),hour:'2-digit',minute:'2-digit',timeZone:state?.schedule_timezone||'Europe/Berlin'}):t?'+'+measure(t.uptime_ms/(aggregate?3600000:60000),aggregate?'h':'min'):'';ctx.fillStyle=palette.color;ctx.fillText(time(samples[0]),left,height-8);ctx.textAlign='right';ctx.fillText(time(last),width-right,height-8);ctx.textAlign='left';const summaries=series.map((item,index)=>{
+ const valid=item.values.filter(Number.isFinite),label=seriesLabel(item)+(comparison?(index?' (gestrichelt)':' (durchgezogen)'):'');
+ if(!valid.length)return label+' · keine gültigen Messpunkte';
+ return label+(aggregate?' · letzter Mittelwert: ':' · letzter Messpunkt: ')+measure(item.values[samples.length-1],item.unit)+' · Min '+measure(Math.min(...valid),item.unit)+' / Max '+measure(Math.max(...valid),item.unit)+(aggregate?' der Mittelwerte':'');
+ });el('trendSummary').textContent=summaries.join(' | ')+filterSummary+'. Fehlende Messwerte bleiben Lücken.';canvas.setAttribute('aria-label',el('trendSummary').textContent);}
 el('trendHistory').addEventListener('toggle',()=>{if(el('trendHistory').open)refreshHistory();});
-window.addEventListener('resize',()=>{if(el('trendHistory').open)drawHistory();});setInterval(()=>{if(el('trendHistory').open&&!el('view-overview').hidden)refreshHistory();},30000);
+let dailyCatalog=[], dailyRequest=0;
+function bucketHistoryPath(tier=el('historyTier').value){
+ return '/api/v1/history/'+(['weekly','monthly'].includes(tier)?tier:'daily');
+}
+function downloadHistoryCsv(buckets){
+ const rows=[['uptime_ms','epoch_s','captures','valid','minimum','maximum','mean']];
+ for(const bucket of buckets){
+  rows.push(rows[0].map(key=>Number.isFinite(bucket[key])?bucket[key]:''));
+ }
+ downloadCsv(rows,'grova-verlauf-'+el('historyTier').value+'.csv');
+}
+function downloadCsv(rows,filename){
+ const field=value=>typeof value==='string'&&/[,"\r\n]/.test(value)?'"'+value.replaceAll('"','""')+'"':value;
+ const csv=rows.map(row=>row.map(field).join(',')).join('\r\n')+'\r\n';
+ const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ const link=document.createElement('a');
+ link.href=url;
+ link.download=filename;
+ document.body.append(link);
+ link.click();
+ link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function bucketSummaryText(summary,unit){
+ if(!summary)return '';
+ const period=summary.window_hours===168?'7 Tage':summary.window_hours+' Stunden';
+ if(!summary.complete_window){
+  return 'Auswertung für '+period+' sammelt Daten · '+summary.buckets_available+' / '+summary.buckets_expected+' abgeschlossene Abschnitte';
+ }
+ const coverage=summary.valid+' / '+summary.captures+' gültige Messungen';
+ if(!summary.valid)return period+' · Keine gültigen Messwerte · '+coverage;
+ if(summary.valid<summary.samples_required){
+  return period+' · Zu wenige Messwerte für die Auswertung · '+summary.valid+' / '+summary.samples_required+' benötigt';
+ }
+ return period+' · Mittel '+measure(summary.mean,unit)+' · Min '+measure(summary.minimum,unit)
+  +' · Max '+measure(summary.maximum,unit)+' · '+coverage;
+}
+async function refreshDailyHistory(){
+ if(document.hidden||!connected||currentView!=='overview'||!el('dailyHistory').open)return;
+ const serial=++dailyRequest,status=el('dailyHistoryStatus');
+ el('bucketSummary').textContent='';
+ el('calendarYesterday').textContent='';
+ el('calendarComparison').textContent='';
+ el('calendarWeek').textContent='';
+ el('calendarMonth').textContent='';
+ el('historyCsv').hidden=true;
+ el('historyCsv').onclick=null;
+ status.textContent='Verlauf wird geladen …';
+ try{
+  const {response,data}=await apiRequest(bucketHistoryPath(),{cache:'no-store'});
+  if(serial!==dailyRequest||document.hidden)return;
+  if(!response.ok||!Array.isArray(data.series))throw Error('Verlauf nicht verfügbar.');
+  const picker=el('dailySeries'),previous=picker.value;
+  dailyCatalog=data.series.sort((a,b)=>(a.kind==='sensor'?0:1)-(b.kind==='sensor'?0:1));
+  picker.replaceChildren(...dailyCatalog.map(series=>new Option(seriesLabel(series),seriesKey(series))));
+  if(dailyCatalog.some(series=>seriesKey(series)===previous))picker.value=previous;
+  if(!data.available||!dailyCatalog.length){
+   status.textContent=data.available?'Noch keine Messwerte im Verlauf.':'Verlauf nicht verfügbar.';
+   el('dailyHistoryTable').hidden=true;
+   return;
+  }
+  await loadDailySeries();
+ }catch(error){
+  if(serial===dailyRequest){status.textContent='Verlauf nicht verfügbar.';el('dailyHistoryTable').hidden=true;}
+ }
+}
+function calendarPeriodText(label,period,unit,rangeValues=''){
+ const date=epoch=>new Date(epoch*1000).toLocaleDateString('de-DE',{timeZone:state?.schedule_timezone||'Europe/Berlin'});
+ const dates=date(period.start_epoch_s)+(rangeValues?' bis '+date(period.end_epoch_s-1):'');
+ let text=label+' ('+dates+') · '+period.samples_valid+' von '+period.samples_expected+' gültigen Messpunkten';
+ text+=Number.isFinite(period.mean)?' · Mittel '+measure(period.mean,unit)+' · Min '+measure(period.minimum,unit)
+  +' · Max '+measure(period.maximum,unit):' · Zu wenig Daten für '+(rangeValues||'Tageswerte');
+ if(unit==='lx'&&Object.hasOwn(period,'light_sampled_lux_hours')){
+  text+=Number.isFinite(period.light_sampled_lux_hours)
+   ?' · Belichtung aus Messpunkten '+measure(period.light_sampled_lux_hours,'lx·h')
+   :' · Zu wenig Daten für die Belichtung';
+ }
+ return text;
+}
+async function loadDailySeries(){
+ if(document.hidden)return;
+ const serial=++dailyRequest,status=el('dailyHistoryStatus'),table=el('dailyHistoryTable');
+ const series=dailyCatalog.find(item=>seriesKey(item)===el('dailySeries').value);
+ table.hidden=true;
+ el('bucketSummary').textContent='';
+ el('calendarYesterday').textContent='';
+ el('calendarComparison').textContent='';
+ el('calendarWeek').textContent='';
+ el('calendarMonth').textContent='';
+ el('historyCsv').hidden=true;
+ el('historyCsv').onclick=null;
+ if(!series||!connected)return;
+ status.textContent='Messreihe wird geladen …';
+ try{
+  const query=new URLSearchParams({source:series.source,signal:series.signal});
+  const {response,data}=await apiRequest(bucketHistoryPath()+'?'+query,{cache:'no-store'});
+  if(serial!==dailyRequest)return;
+  if(!response.ok||data.source!==series.source||data.signal!==series.signal||!Array.isArray(data.buckets)){
+   throw Error('Messreihe nicht verfügbar.');
+  }
+  const body=el('dailyBuckets'),rows=document.createDocumentFragment();
+  const latest=data.buckets.at(-1);
+  for(const [i,bucket] of [...data.buckets].reverse().entries()){
+   const row=document.createElement('tr');
+   const age=((latest.uptime_ms-bucket.uptime_ms)>>>0)/60000;
+   const time=bucket.epoch_s?new Date(bucket.epoch_s*1000).toLocaleString('de-DE',
+      {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:state?.schedule_timezone||'Europe/Berlin'})
+      :i?'−'+measure(age,'min'):'Jüngster Abschnitt';
+   for(const value of [time+(i===0?' · Läuft':''),measure(bucket.mean,series.unit),measure(bucket.minimum,series.unit),
+     measure(bucket.maximum,series.unit),bucket.valid+' / '+bucket.captures]){
+    const cell=document.createElement('td');cell.textContent=value;row.append(cell);
+   }
+   rows.append(row);
+  }
+  body.replaceChildren(rows);
+  el('bucketSummary').textContent=bucketSummaryText(data.summary,series.unit);
+  if(el('historyTier').value==='weekly'&&data.calendar_yesterday!==undefined){
+   const day=data.calendar_yesterday;
+   el('calendarYesterday').textContent=day?calendarPeriodText('Gestern',day,series.unit)
+    :'Gestern · Steuerungsuhr nicht verfügbar';
+   if(day?.previous_day){
+    const delta=day.mean_delta;
+    const deltaUnit=series.unit==='%'?'Prozentpunkte':series.unit;
+    el('calendarComparison').textContent=calendarPeriodText('Vorgestern',day.previous_day,series.unit)
+     +(Number.isFinite(delta)?' · Mittelwertänderung gestern: '+(delta>0?'+':'')+measure(delta,deltaUnit)
+      :' · Vergleich nicht verfügbar');
+   }
+  }
+  if(el('historyTier').value==='monthly'&&data.calendar_last_week!==undefined){
+   const week=data.calendar_last_week;
+   el('calendarWeek').textContent=week?calendarPeriodText('Letzte Kalenderwoche',week,series.unit,'Wochenwerte')
+    :'Letzte Kalenderwoche · Steuerungsuhr nicht verfügbar';
+  }
+  if(el('historyTier').value==='monthly'&&data.calendar_last_month!==undefined){
+   const month=data.calendar_last_month;
+   el('calendarMonth').textContent=month
+    ?calendarPeriodText('Letzter Kalendermonat',month,series.unit,'Monatswerte')
+     +' · '+month.buckets_retained+' von '+month.buckets_expected+' vollständigen Stundenintervallen im Verlauf'
+     +' · '+month.buckets_used+' auswertbar'
+    :'Letzter Kalendermonat · Steuerungsuhr nicht verfügbar';
+  }
+  el('dailyHistoryCaption').textContent=seriesLabel(series);
+  table.hidden=!data.buckets.length;
+  const csv=el('historyCsv');
+  csv.hidden=!data.buckets.length;
+  csv.onclick=csv.hidden?null:()=>downloadHistoryCsv(data.buckets);
+  status.textContent=data.buckets.length+' Abschnitte · gültige Werte / Aufnahmen'
+   +(data.omitted_samples?' · Speichergrenze erreicht':'');
+ }catch(error){if(serial===dailyRequest)status.textContent='Messreihe nicht verfügbar.';}
+}
+el('dailyHistory').addEventListener('toggle',()=>{if(el('dailyHistory').open)refreshDailyHistory();});
+setInterval(()=>{if(!document.hidden)refreshDailyHistory();},300000);
+window.addEventListener('resize',()=>{if(el('trendHistory').open)drawHistory();});
+setInterval(()=>{if(!document.hidden)refreshHistory();},30000);
+const settingsCheckLabels={application:'Anwendung',equipment:'Geräte',pause:'Pausenmodus',
+ clock:'Uhrzeit',fan:'Lüfter',wifi:'WLAN'};
+const optionalSettingsCheckLabels={climate_inputs:'Klimaquellen',targets:'Angezeigte Sollwerte'};
+const resetLabels={POWER_ON:'Einschalten',EXTERNAL:'Externer Reset',SOFTWARE:'Software-Neustart',
+  PANIC:'Firmware-Absturz',INTERRUPT_WATCHDOG:'Interrupt-Watchdog',TASK_WATCHDOG:'Task-Watchdog',
+  WATCHDOG:'Watchdog',DEEP_SLEEP:'Aufwachen aus Tiefschlaf',BROWNOUT:'Versorgungsspannung zu niedrig',
+  SDIO:'SDIO-Reset'};
 const eventLabels={BOOT:'Core gestartet – RAM-Protokoll neu begonnen',CONFIGURATION_SAVED:'Geräte und Regeln gespeichert',PAUSED:'Betrieb pausiert',RELEASED:'Betrieb freigegeben',INPUT_LOST:'Messwert nicht verfügbar',INPUT_RECOVERED:'Messwert wieder verfügbar',BELOW_MINIMUM:'Minimum unterschritten',ABOVE_MAXIMUM:'Maximum überschritten',LIMIT_CLEARED:'Vorherige Grenzwertwarnung beendet',FALLBACK_REQUIRED:'Ersatzverhalten erforderlich; Betrieb gesperrt',FALLBACK_ACTIVE:'Ersatzverhalten aktiv',FALLBACK_ENDED:'Ersatzverhalten nicht mehr erforderlich'};
-function eventText(e){let text=eventLabels[e.type]||e.type;if(e.input_state)text+=' · '+(diagnosticLabels[e.input_state]||e.input_state);if(e.name)text+=' · '+e.name;if(e.priority)text+=' · Priorität '+e.priority;if(e.source)text+=' · '+(signalNames[e.signal]||e.signal)+' · '+e.source;if(e.value!==null&&e.value!==undefined)text+=' · '+measure(e.value,e.unit);if(e.limit!==undefined)text+=' · Grenze: '+measure(e.limit,e.unit);if(e.percent!==undefined)text+=' · '+(e.percent===0?'Aus':e.percent===100?'Ein':e.percent+' %');if(e.revision!==undefined)text+=' · Revision '+e.revision;return text;}
-function renderEvents(d){const log=d.event_log||{events:[],count:0,overwritten:0};el('eventMeta').textContent=log.count+' Einträge'+(log.overwritten?' · '+log.overwritten+' ältere Einträge ersetzt':'')+' · nur seit diesem Neustart';const signature=JSON.stringify(log);if(el('eventList').dataset.signature===signature)return;el('eventList').dataset.signature=signature;el('eventList').replaceChildren();if(!log.events.length){el('eventList').textContent='Noch keine Ereignisse.';return;}for(const e of log.events){const box=document.createElement('div'),date=document.createElement('p'),text=document.createElement('p');date.className='sub';date.textContent='#'+e.sequence+' · '+(e.epoch_s?new Date(e.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Uhrzeit unbekannt · '+measure(e.uptime_ms/1000,'s')+' seit Start');text.textContent=eventText(e);box.append(date,text);el('eventList').append(box);}}
+function eventText(e){let text=eventLabels[e.type]||e.type;if(e.reset_reason)text+=' · '+(resetLabels[e.reset_reason]||'Unbekannt');if(e.input_state)text+=' · '+(diagnosticLabels[e.input_state]||e.input_state);if(e.name)text+=' · '+e.name;if(e.priority)text+=' · Priorität '+e.priority;if(e.source)text+=' · '+(signalNames[e.signal]||e.signal)+' · '+displaySignalSource(e.source);if(e.value!==null&&e.value!==undefined)text+=' · '+measure(e.value,e.unit);if(e.limit!==undefined)text+=' · Grenze: '+measure(e.limit,e.unit);if(e.percent!==undefined)text+=' · '+(e.percent===0?'Aus':e.percent===100?'Ein':e.percent+' %');if(e.revision!==undefined)text+=' · Revision '+e.revision;return text;}
+function renderEvents(d){
+ const log=d.event_log||{events:[],count:0,overwritten:0},list=el('eventList');
+ const warningsOnly=el('eventWarningsOnly').checked;
+ const category=el('eventCategory').value,allCategories=category==='all';
+ const events=allCategories&&!warningsOnly?log.events:log.events.filter(e=>
+  (allCategories||e.category===category)&&(!warningsOnly||e.severity==='warning'));
+ if(connected){
+  const selected=!allCategories?events.length+' von ':warningsOnly?events.length+' Warnungen · ':'';
+  const meta=selected+
+   log.count+' Einträge'+(log.overwritten?' · '+log.overwritten+' ältere Einträge ersetzt':'')+' · nur seit diesem Neustart';
+  if(el('eventMeta').textContent!==meta)el('eventMeta').textContent=meta;
+ }
+ const signature=JSON.stringify([log,category,warningsOnly,d.schedule_timezone]);
+ if(list.dataset.signature===signature)return false;
+ list.dataset.signature=signature;
+ list.replaceChildren();
+ if(!events.length)list.textContent=!allCategories?'Keine Ereignisse im ausgewählten Bereich.':
+  warningsOnly?'Keine Warnungen im Protokoll.':'Noch keine Ereignisse.';
+ for(const e of events){
+  const box=document.createElement('div'),date=document.createElement('p'),text=document.createElement('p');
+  date.className='sub';
+  date.textContent='#'+e.sequence+' · '+(e.epoch_s?new Date(e.epoch_s*1000).toLocaleString('de-DE',{
+   timeZone:d.schedule_timezone||'Europe/Berlin'
+  }):'Uhrzeit unbekannt · '+measure(e.uptime_ms/1000,'s')+' seit Start');
+  text.textContent=(e.severity==='warning'?'Warnung · ':'')+eventText(e);
+  box.append(date,text);list.append(box);
+ }
+ return true;
+}
 function downloadEventLog(){if(!state?.event_log)return;const snapshot={cube_id:state.cube_id,firmware_version:state.firmware_version,downloaded_at:new Date().toISOString(),connection_live:connected,...state.event_log};const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='grova-ereignisse.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function automationText(e){const a=e.automation_status||{},rules=e.automation?.rules||[],rule=rules[a.winning_rule];const name=rule?(signalNames[rule.signal]||rule.signal)+' · '+rule.source:'';const labels={NOT_CONFIGURED:'Keine Sensorregel eingerichtet',SENSOR_MISSING:'Messwert fehlt / veraltet · Ersatzverhalten',TARGET_REACHED:'Zielbereich erreicht',TARGET_CONTROL:'Zielregelung',BELOW_MINIMUM:'Warnung: unter Minimum',ABOVE_MAXIMUM:'Warnung: über Maximum'};return (a.cooldown_remaining_s&&a.demand_percent&&!e.remaining_ms?'Mindestpause · noch '+a.cooldown_remaining_s+' s · ':'')+(labels[a.reason]||'Sensorregelung bereit')+(name?' · '+name:'')+(a.warning_mask&& !['BELOW_MINIMUM','ABOVE_MAXIMUM'].includes(a.reason)?' · Grenzwertwarnung':'');}
+function automationText(e){const a=e.automation_status||{},rules=e.automation?.rules||[],rule=rules[a.winning_rule];const name=rule?(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source):'';const labels={NOT_CONFIGURED:'Keine Sensorregel eingerichtet',SENSOR_MISSING:'Messwert fehlt / veraltet · Ersatzverhalten',TARGET_REACHED:'Zielbereich erreicht',TARGET_CONTROL:'Zielregelung',CONDITION_FALSE:'Gespeicherte Bedingung nicht erfüllt',CONDITION_UNKNOWN:'Gespeicherte Bedingung unbekannt',BELOW_MINIMUM:'Warnung: unter Minimum',ABOVE_MAXIMUM:'Warnung: über Maximum'};return (a.cooldown_remaining_s&&a.demand_percent&&!e.remaining_ms?'Mindestpause · noch '+a.cooldown_remaining_s+' s · ':'')+(labels[a.reason]||'Sensorregelung bereit')+(name?' · '+name:'')+(a.warning_mask&& !['BELOW_MINIMUM','ABOVE_MAXIMUM'].includes(a.reason)?' · Grenzwertwarnung':'');}
 function automationInfo(e){if(!e.automation?.rules?.length)return 'Noch keine Sensorregel eingerichtet. Gerät bleibt aus.';return e.automation.rules.map((r,i)=>(i+1)+'. '+(signalNames[r.signal]||r.signal)+' → Ziel '+r.target+(r.minimum!==undefined?' · Min '+r.minimum:'')+(r.maximum!==undefined?' · Max '+r.maximum:'')).join(' / ');}
 function planText(e,p){if(e.plan?.interval){const i=e.plan.interval;return 'Alle '+i.every_minutes+' min ab '+timeText(i.anchor_minute)+' · '+(p.timed?i.runtime_ms/1000+' s':i.duration_minutes+' min'+(['0_10v','pwm'].includes(p.connection)?' · '+i.percent+' %':''));}return 'Täglich · '+(e.plan?.slots||[]).map(s=>timeText(s.start_minute)+(p.timed?' für '+s.runtime_ms/1000+' s':'–'+timeText(s.end_minute)+(['0_10v','pwm'].includes(p.connection)?' · '+s.percent+' %':''))).join(' / ');}
 function percentSlider(parent,id,initial=0){const input=numberField(parent,id,'Leistung / %',initial,0,100),value=document.createElement('output');input.type='range';input.step='1';value.textContent=initial+' %';input.oninput=()=>value.textContent=input.value+' %';input.parentElement.append(value);return input;}
-function renderFans(d){const signature=JSON.stringify(d.fan_ports?.map(({automation_status,override_remaining_s,...config})=>config));if(el('fans').dataset.signature!==signature){el('fans').dataset.signature=signature;el('fans').replaceChildren();for(let n=1;n<=2;n++){const f=d.fan_ports?.[n-1];if(!f?.enabled)continue;const box=document.createElement('article');box.className='card';box.id='fanCard'+n;const title=document.createElement('h3');title.textContent=f.name;const role=document.createElement('p');role.className='sub';role.textContent=({circulation:'Umluft',intake:'Zuluft',exhaust:'Abluft'})[f.fan_role]||'Lüfter';box.append(role);const live=document.createElement('p'),note=document.createElement('p');live.id='fan'+n;live.className='device-status';note.id='fanReason'+n;note.className='sub';box.append(title,live,note);if(f.mode==='automatic'){const hint=document.createElement('p');hint.className='notice';hint.textContent=automationInfo(f);box.append(hint);diagnosticShell(box,'FAN'+n);}else if(f.plan?.enabled){const summary=document.createElement('p');summary.textContent=planText(f,{connection:'pwm',timed:false});const next=document.createElement('p');next.id='fan'+n+'_next';next.className='notice';box.append(summary,next);}else{const panel=operatingPanel(box),input=percentSlider(panel,'fanvalue'+n,d['fan'+n]?.target_pct||0);panel.open=true;const set=button(panel,'Übernehmen',()=>send({cmd:'set_fan_manual',fan:n,percent:Number(input.value)}),true);set.dataset.fan=n;button(panel,'Stopp',()=>send({cmd:'set_fan_manual',fan:n,percent:0}));}button(box,'Betriebsart / Zeitplan bearbeiten',()=>{startWizard('FAN'+n);});el('fans').append(box);}}
+function renderFans(d){const signature=JSON.stringify(d.fan_ports?.map(({automation_status,override_remaining_s,...config})=>config));if(el('fans').dataset.signature!==signature){el('fans').dataset.signature=signature;el('fans').replaceChildren();for(let n=1;n<=2;n++){const f=d.fan_ports?.[n-1];if(!f?.enabled)continue;const box=document.createElement('article');box.className='card';box.id='fanCard'+n;const title=document.createElement('h3');title.textContent=f.name;const role=document.createElement('p');role.className='sub';role.textContent=({circulation:'Umluft',intake:'Zuluft',exhaust:'Abluft'})[f.fan_role]||'Lüfter';box.append(role);const live=document.createElement('p'),note=document.createElement('p');live.id='fan'+n;live.className='device-status';note.id='fanReason'+n;note.className='sub';box.append(title,live,note);if(f.mode==='automatic'){const hint=document.createElement('p');hint.className='notice';hint.textContent=automationInfo(f);box.append(hint);diagnosticShell(box,'FAN'+n);automationPreviewPanel(box,4+n,f,{connection:'pwm'});}else if(f.plan?.enabled){const summary=document.createElement('p');summary.textContent=planText(f,{connection:'pwm',timed:false});const next=document.createElement('p');next.id='fan'+n+'_next';next.className='notice';box.append(summary,next);}else{const panel=operatingPanel(box),input=percentSlider(panel,'fanvalue'+n,d['fan'+n]?.target_pct||0);panel.open=true;const set=button(panel,'Übernehmen',()=>send({cmd:'set_fan_manual',fan:n,percent:Number(input.value)}),true);set.dataset.fan=n;button(panel,'Stopp',()=>send({cmd:'set_fan_manual',fan:n,percent:0}));}button(box,'Betriebsart / Zeitplan bearbeiten',()=>{startWizard('FAN'+n);});el('fans').append(box);}}
  for(let n=1;n<=2;n++){const config=d.fan_ports?.[n-1],f=d['fan'+n];if(!config?.enabled)continue;el('fan'+n).textContent=f.current_pct+' %';el('fanReason'+n).textContent=config.override_remaining_s&&!f.tacho_fault?overrideText(config.override_remaining_s):f.tacho_fault?'Drehzahlfehler – Anschluss prüfen':d.rest_mode.enabled?'Betrieb pausiert':config.mode==='automatic'?automationText(config):config.plan?.enabled?'Zeitplan · '+(d.time_synced?'aktiv':'warte auf Uhrzeit'):'Manuelle Bedienung';if(config.mode==='automatic')renderDiagnostics(config,'FAN'+n,{connection:'pwm'},f.current_pct);if(config.mode!=='automatic'&&config.plan?.enabled)el('fan'+n+'_next').textContent=nextPlanAction(d,config,{connection:'0_10v',timed:false});}
 }
 function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentRevision!==d.equipment_revision))buildEquipmentEditor(d);const signature=JSON.stringify(d.equipment.map(e=>[e.id,e.name,e.profile,e.output,e.max_runtime_ms,e.plan,e.mode,e.automation,e.fan_role]));if(el('equipment').dataset.signature!==signature){el('equipment').replaceChildren();el('equipment').dataset.signature=signature;
  for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile),box=document.createElement('article'),label=document.createElement('h3'),live=document.createElement('p'),reason=document.createElement('p');box.className='card';label.textContent=e.name;live.id=e.id+'_live';live.className='device-status';reason.id=e.id+'_reason';reason.className='sub';box.append(label,live,reason);const override=document.createElement('p');override.id=e.id+'_override';override.className='sub';override.hidden=true;box.append(override);if(e.fan_role){const role=document.createElement('p');role.className='sub';role.textContent=({circulation:'Umluft',intake:'Zuluft',exhaust:'Abluft'})[e.fan_role]||'Lüfter';box.append(role);}if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const history=document.createElement('p');history.id=e.id+'_history';history.className='notice';box.append(history);}const panel=operatingPanel(box),actions=document.createElement('div');if(p.id.startsWith('fan_'))panel.open=true;actions.className='actions';let start;
- if(e.mode==='automatic'){panel.remove();const note=document.createElement('p');note.className='notice';note.textContent=automationInfo(e);box.append(note);diagnosticShell(box,e.id);button(actions,'Betriebsart bearbeiten',()=>{startWizard(e.output);});box.append(actions);el('equipment').append(box);continue;}
+ if(e.mode==='automatic'){panel.remove();const note=document.createElement('p');note.className='notice';note.textContent=automationInfo(e);box.append(note);diagnosticShell(box,e.id);automationPreviewPanel(box,Number(e.id.slice(3))-1,e,p);button(actions,'Betriebsart bearbeiten',()=>{startWizard(e.output);});box.append(actions);el('equipment').append(box);continue;}
  if(e.plan?.enabled){const summary=document.createElement('p');summary.className='sub';summary.textContent=planText(e,p);box.append(summary);const next=document.createElement('p');next.id=e.id+'_next';next.className='notice';box.append(next);button(actions,'Zeitplan bearbeiten',()=>{startWizard(e.output);});panel.remove();box.append(actions);el('equipment').append(box);continue;}
  if(p.timed){const input=numberField(panel,e.id+'_duration','Laufzeit / Sekunden',Math.min(1000,e.max_runtime_ms)/1000,.001,e.max_runtime_ms/1000,.001);start=button(actions,'Für diese Zeit starten',()=>send({cmd:'run_device',id:e.id,runtime_ms:Math.round(Number(input.value)*1000),event_id:eventId()}),true);}
  else if(p.connection==='0_10v'){const input=p.id==='fan_0_10v'?percentSlider(panel,e.id+'_percent',e.requested_percent||0):numberField(panel,e.id+'_percent',p.id==='light_0_10v'?'Helligkeit / %':'Leistung / %',0,0,100);start=button(actions,'Übernehmen',()=>send({cmd:'set_device',id:e.id,percent:Number(input.value)}),true);}
  else start=button(actions,'Einschalten',()=>send({cmd:'set_device',id:e.id,state:true}),true);
  start.dataset.device=e.id;button(actions,'Stopp',()=>send({cmd:'stop_device',id:e.id}));panel.append(actions);const info=document.createElement('p');info.className='sub';info.textContent=e.output+(p.timed?' · maximal '+e.max_runtime_ms/1000+' s':'');panel.append(info);el('equipment').append(box);}}
  for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile);const override=el(e.id+'_override');override.hidden=!e.override_remaining_s;override.textContent=e.override_remaining_s?overrideText(e.override_remaining_s):'';if(e.mode==='automatic')renderDiagnostics(e,e.id,p,e.applied_percent);if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const r=e.last_run,labels={RESERVED:'Start gespeichert, Ausführung noch nicht bestätigt',STARTED:'Ausgang angesteuert',COMPLETED:'Ansteuerung regulär beendet',INTERRUPTED:'Ansteuerung unterbrochen',INTERRUPTED_UNKNOWN:'Neustart: Abschluss unklar; wird nicht wiederholt',START_FAILED:'Start abgelehnt',SKIPPED:'Nicht gestartet: Termin außerhalb der Nachholfrist',LEGACY_UNKNOWN:'Alter Lauf: Ausführung nicht nachgewiesen'};let text='Noch kein automatischer Lauf erfasst.';if(r&&r.state!=='NONE'){const year=Math.floor(r.scheduled_date_key/1000),day=r.scheduled_date_key%1000,date=new Date(Date.UTC(year,0,day+1)).toLocaleDateString('de-DE',{timeZone:'UTC'});text='Letzter automatischer Impuls · '+date+' '+timeText(r.scheduled_minute)+' · '+(r.durable===false?'Speicherfehler: Abschluss unklar':labels[r.state]||'Status unklar')+'.';}el(e.id+'_history').textContent=text+' Wasserfluss wird nicht gemessen.';}if(e.plan?.enabled)el(e.id+'_next').textContent=nextPlanAction(d,e,p);el(e.id+'_live').textContent=e.applied_percent>0?(p.connection==='0_10v'?e.applied_percent+' %':'Ein'):'Aus';el(e.id+'_reason').textContent=d.rest_mode.enabled?'Betrieb pausiert':!d.equipment_settings_ok||!d.outputs_ready?'Betrieb blockiert – Einstellungen prüfen':(e.plan?.enabled||e.mode==='automatic')&&!d.time_synced?'Warte auf gültige Uhrzeit':e.startup_remaining_ms?'Startsperre · noch '+Math.ceil(e.startup_remaining_ms/1000)+' s':e.remaining_ms?'Noch '+(e.remaining_ms/1000).toLocaleString('de-DE')+' s':e.mode==='automatic'?automationText(e):reasons[e.reason]||'Status prüfen';}}
-refresh();setInterval(refresh,3000);
+pollStatus();setInterval(pollStatus,3000);
 </script></div></div></main></body></html>
 )HTML";

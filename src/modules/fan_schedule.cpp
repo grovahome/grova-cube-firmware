@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "modules/fan_schedule.h"
+#include "modules/json_append.h"
 #include "modules/time_sync.h"
 
 static FanScheduleConfig FAN_SCHEDULE_CONFIGS[2][FAN_MAX_SCHEDULES_PER_CHANNEL] = {
@@ -70,7 +71,7 @@ FanScheduleDemand fanSchedule_evaluate(int fan) {
   return demand;
 }
 
-void fanSchedule_appendJson(String& json, int fan) {
+void fanSchedule_appendJson(JsonAppender& json, int fan) {
   json += "\"schedules\":[";
   for (int i = 0; i < FAN_MAX_SCHEDULES_PER_CHANNEL; i++) {
     if (i > 0) json += ",";

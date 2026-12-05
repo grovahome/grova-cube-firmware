@@ -1,0 +1,120 @@
+"""Verify a standalone, unsigned Founder S3 OTA application image offline."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+from stat import S_ISREG
+import struct
+
+
+ESP32S3_IMAGE_CHIP_ID = 9
+IMAGE_HEADER_SIZE = 24
+SEGMENT_HEADER = struct.Struct("<II")
+# Both application slots in the pinned default_16MB.csv have this size.
+FOUNDER_OTA_SLOT_BYTES = 0x640000
+APP_DESCRIPTOR_MAGIC = b"\x32\x54\xcd\xab"
+APP_DESCRIPTOR_SIZE = 256
+APP_DESCRIPTOR_ELF_OFFSET = 144
+SHA256_SIZE = hashlib.sha256().digest_size
+FOUNDER_VERSION_PREFIX = b"\x1eGROVA-FOUNDER-S3:"
+FOUNDER_VERSION = re.compile(rb"[A-Za-z0-9][A-Za-z0-9_.-]{0,30}\x00")
+
+
+def verify_image_header(data, filename):
+    # Espressif images have an eight-byte common header and a 16-byte extended header.
+    if len(data) < IMAGE_HEADER_SIZE or data[0] != 0xe9:
+        raise ValueError(f"Invalid ESP32 image header in {filename}")
+    chip_id = int.from_bytes(data[12:14], "little")
+    if chip_id != ESP32S3_IMAGE_CHIP_ID:
+        raise ValueError(f"Incompatible {filename} chip ID {chip_id}; expected ESP32-S3")
+
+
+def verify_ota_image(path):
+    if not S_ISREG(path.stat().st_mode):
+        raise ValueError(f"Expected a regular OTA image file for {path.name}")
+    with path.open("rb") as image_file:
+        data = image_file.read(FOUNDER_OTA_SLOT_BYTES + 1)
+    return verify_ota_image_data(data, path.name)
+
+
+def verify_image_segments(data, footer_limit, label):
+    if not 1 <= data[1] <= 16:
+        raise ValueError(f"Invalid {label} segment count")
+    cursor = IMAGE_HEADER_SIZE
+    checksum = 0xef
+    for index in range(data[1]):
+        start = cursor + SEGMENT_HEADER.size
+        if start >= footer_limit:
+            raise ValueError(f"Truncated {label} segment header")
+        _, size = SEGMENT_HEADER.unpack_from(data, cursor)
+        cursor = start + size
+        if cursor >= footer_limit:
+            raise ValueError(f"{label} segment extends beyond the image data")
+        segment = memoryview(data)[start:cursor]
+        if index == 0:
+            first_segment = segment
+        for byte in segment:
+            checksum ^= byte
+
+    checksum_offset = cursor | 15
+    if checksum_offset + 1 != footer_limit:
+        raise ValueError(f"Unexpected {label} image footer length")
+    if data[checksum_offset] != checksum:
+        raise ValueError(f"Invalid {label} image checksum")
+    return first_segment
+
+
+def verify_ota_image_data(data, filename):
+    if len(data) > FOUNDER_OTA_SLOT_BYTES:
+        raise ValueError("Application exceeds the Founder S3 OTA slot capacity")
+    verify_image_header(data, filename)
+    if data[23] != 1:
+        raise ValueError("Invalid OTA segment count or missing image digest")
+    footer_limit = len(data) - SHA256_SIZE
+    first = verify_image_segments(data, footer_limit, "OTA")
+    # The pinned Arduino/ESP-IDF layout stores the app descriptor in the first segment.
+    if len(first) < APP_DESCRIPTOR_SIZE or first[:4] != APP_DESCRIPTOR_MAGIC:
+        raise ValueError("Invalid OTA application descriptor")
+    elf_end = APP_DESCRIPTOR_ELF_OFFSET + SHA256_SIZE
+    elf_digest = bytes(first[APP_DESCRIPTOR_ELF_OFFSET:elf_end])
+    if not any(elf_digest):
+        raise ValueError("OTA application ELF fingerprint unavailable")
+    if hashlib.sha256(data[:footer_limit]).digest() != data[footer_limit:]:
+        raise ValueError("Invalid OTA image SHA-256")
+
+    report = {
+        "application_bytes": len(data),
+        "application_sha256": hashlib.sha256(data).hexdigest(),
+        "firmware_elf_sha256": elf_digest.hex(),
+    }
+    embedded = bytes(first)
+    marker = embedded.find(FOUNDER_VERSION_PREFIX, APP_DESCRIPTOR_SIZE)
+    if marker != -1:
+        start = marker + len(FOUNDER_VERSION_PREFIX)
+        match = FOUNDER_VERSION.match(embedded, start, start + 32)
+        if not match or embedded.find(FOUNDER_VERSION_PREFIX, start) != -1:
+            raise ValueError("Invalid or duplicate Founder firmware version in OTA image")
+        report["firmware_version"] = match.group()[:-1].decode("ascii")
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("application", type=Path, help="Standalone Founder firmware.bin")
+    parser.add_argument("--require-embedded-version", action="store_true",
+                        help="Require the firmware version record present in recent Founder builds")
+    args = parser.parse_args()
+    try:
+        report = verify_ota_image(args.application)
+        if args.require_embedded_version and "firmware_version" not in report:
+            raise ValueError("Founder firmware version is missing from the OTA image")
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

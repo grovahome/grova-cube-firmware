@@ -2,15 +2,19 @@
 #include <driver/timer.h>
 
 #include <cassert>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 
+#include "boards/grova_core_s3.h"
 #include "device_identity.h"
 #include "drivers/ssd1317.h"
 #include "drivers/ssd1317_protocol.h"
 #include "controller/i2c_bus.h"
+#include "controller/clock.h"
 #include "controller/output_policy.h"
 #include "controller/outputs.h"
+#include "controller/timed_digital.h"
 #include "controller/rtc.h"
 #include "controller/rtc_codec.h"
 #include "modules/signal_registry.h"
@@ -37,7 +41,26 @@ void ledcWrite(int ch, int v) {
   pwm[ch] = v;
 }
 void neopixelWrite(int, int, int, int) {}
+
+static void checkCalendarSnapshot() {
+#ifdef _WIN32
+  assert(_putenv_s("TZ", "UTC0") == 0);
+  _tzset();
+#else
+  assert(setenv("TZ", "UTC0", 1) == 0);
+  tzset();
+#endif
+  const auto before = founderClock::calendarAt(1704067199);
+  const auto after = founderClock::calendarAt(1704067200);
+  assert(before.epoch + 1 == after.epoch);
+  assert(before.minute == 1439 && before.dayKey == 2023364 && before.date == 20231231 && before.weekday == 6);
+  assert(after.minute == 0 && after.dayKey == 2024000 && after.date == 20240101 && after.weekday == 0);
+  const auto unknown = founderClock::calendarAt(0);
+  assert(!unknown.epoch && unknown.minute == 1440 && unknown.dayKey == -1);
+}
+
 int main(int argc, char**) {
+  checkCalendarSnapshot();
   if (argc > 1) {
     testTimer::fail = true;
     founderOutputs::preinit();
@@ -93,9 +116,34 @@ int main(int argc, char**) {
   uint8_t encoded[7];
   assert(!rv3032::encode(0, encoded));
   assert(!rv3032::encode(4102444800UL, encoded));
-  // Bus scopes select exactly one channel and restore isolation, including failures.
+  // A transport error during the first probe leaves a possibly selected channel isolated from callers.
+  Wire.mask = 8;
+  Wire.muxProbeTimeout = true;
   founderBus::begin();
+  assert(!strcmp(founderBus::muxStateName(), "unknown"));
+  {
+    founderBus::Scope direct;
+    assert(!direct && !founderBus::hasMux() && Wire.mask == 8);
+  }
+  {
+    founderBus::Scope downstream(0);
+    assert(!downstream && Wire.mask == 8);
+  }
+  Wire.muxProbeTimeout = false;
+  Wire.mux = false;
+  Wire.mask = 0;
+  founderBus::refresh();
+  assert(!strcmp(founderBus::muxStateName(), "absent"));
+  {
+    founderBus::Scope direct;
+    assert(direct && !founderBus::hasMux());
+  }
+  Wire.mux = true;
+  Wire.mask = 8;
+  // Bus scopes select exactly one channel and restore isolation, including failures.
+  founderBus::refresh();
   assert(founderBus::hasMux() && Wire.mask == 0);
+  assert(!strcmp(founderBus::muxStateName(), "available"));
   {
     founderBus::Scope channel(3);
     assert(channel && Wire.mask == 8);
@@ -112,12 +160,38 @@ int main(int argc, char**) {
     founderBus::Scope broken(0);
     assert(!broken);
   }
+  assert(!founderBus::hasMux());
+  assert(!strcmp(founderBus::muxStateName(), "isolation_required"));
+  Wire.failMask = false;
+  {
+    founderBus::Scope beforeRefresh(3);
+    assert(!beforeRefresh && Wire.mask == 0);
+  }
+  founderBus::refresh();
+  {
+    founderBus::Scope channel(3);
+    assert(channel && Wire.mask == 8);
+    Wire.failMask = true;
+  }
+  assert(!founderBus::hasMux() && Wire.mask == 8);
+  Wire.failMask = false;
+  {
+    founderBus::Scope direct;
+    assert(direct && founderBus::hasMux() && Wire.mask == 0);
+  }
+  {
+    founderBus::Scope recovered(3);
+    assert(recovered && Wire.mask == 8);
+    Wire.failMask = true;
+  }
+  assert(!founderBus::hasMux() && Wire.mask == 8);
   Wire.failMask = false;
   Wire.mux = false;
   founderBus::refresh();
+  assert(!founderBus::hasMux());
   {
     founderBus::Scope direct;
-    assert(direct);
+    assert(!direct && Wire.mask == 8);
   }
   {
     founderBus::Scope downstream(0);
@@ -125,6 +199,18 @@ int main(int argc, char**) {
   }
   Wire.mux = true;
   founderBus::refresh();
+  assert(founderBus::hasMux() && Wire.mask == 0);
+  const unsigned muxWritesBeforeRoot = Wire.muxWrites;
+  {
+    founderBus::Scope direct;
+    assert(direct && Wire.mask == 0);
+  }
+  assert(Wire.muxWrites == muxWritesBeforeRoot + 1);
+  {
+    founderBus::Scope channel(2);
+    assert(channel && Wire.mask == 4);
+  }
+  assert(Wire.muxWrites == muxWritesBeforeRoot + 3 && Wire.mask == 0);
   // Actual production RTC driver configures backup with charging disabled.
   Wire.memory[0xC0] = 0x0F;
   assert(founderRtc::begin());
@@ -140,10 +226,28 @@ int main(int argc, char**) {
   assert(!founderRtc::read(stamp));
   Wire.failRegister = -1;
   assert(founderRtc::write(1709208000));
+  Wire.rtcShortCalendar = true;
+  assert(!founderRtc::write(1735689599));
+  assert(Wire.memory[0x11] & 1);
+  Wire.rtcShortCalendar = false;
+  assert(!founderRtc::read(stamp));
+  assert(founderRtc::write(1709208000));
+  assert(founderRtc::read(stamp) && stamp == 1709208000);
+  Wire.rootTimeoutAddress = founder::RTC_ADDRESS;
+  assert(!founderRtc::read(stamp));
+  assert(!founderRtc::present() && founderRtc::backupConfigured());
+  Wire.rootTimeoutAddress = -1;
+  assert(founderRtc::read(stamp) && founderRtc::backupConfigured());
   Wire.rtc = false;
   assert(!founderRtc::read(stamp));
-  assert(!founderRtc::present());
+  assert(!founderRtc::present() && !founderRtc::backupConfigured());
   Wire.rtc = true;
+  Wire.memory[0xC0] = 0x0F;
+  assert(founderRtc::read(stamp) && founderRtc::present() && !founderRtc::backupConfigured());
+  Wire.failRegister = 0xC0;
+  assert(!founderRtc::begin() && !founderRtc::backupConfigured());
+  Wire.failRegister = -1;
+  assert(founderRtc::begin() && founderRtc::backupConfigured() && Wire.memory[0xC0] == 0x20);
   // Drive the real generic output service: reboot/setup/Rest/OTA never replay output.
   founderOutputs::preinit();
   founderOutputs::begin();
@@ -168,11 +272,31 @@ int main(int argc, char**) {
   assert(founderOutputs::startTest(1, 100, 10000));
   founderOutputs::interlock(true, false);
   assert(pins[5] == 1 && pins[4] == 0);
+  assert(founderDigital::cutoffTiming().deadlineCount == 0);
   nowMs += 10000;
   testTimer::fire();
   assert(pins[5] == 0);
+  const auto exact = founderDigital::cutoffTiming();
+  assert(exact.deadlineCount == 1 && exact.lastLagUs == 0 && exact.maxLagUs == 0);
   nowMs -= 10000;
   founderOutputs::stopTest();
+  assert(founderDigital::pulse(0, 2) && founderDigital::pulse(2, 3));
+  ++nowMs;
+  founderDigital::set(0, true);
+  assert(founderDigital::remainingMs(0) == 1);
+  testTimer::fire();
+  assert(pins[4] == 1 && pins[6] == 1 && founderDigital::cutoffTiming().deadlineCount == 1);
+  nowMs += 4;
+  testTimer::fire();
+  const auto late = founderDigital::cutoffTiming();
+  assert(pins[4] == 0 && pins[6] == 0);
+  assert(late.deadlineCount == 3 && late.lastLagUs == 3000 && late.maxLagUs == 3000);
+  assert(founderDigital::pulse(0, 2));
+  founderDigital::set(0, false);
+  nowMs += 2;
+  testTimer::fire();
+  assert(founderDigital::cutoffTiming().deadlineCount == 3);
+  nowMs -= 7;
   assert(founderOutputs::startTest(3, 50, 10000));
   founderOutputs::interlock(true, false);
   assert(pwm[2] == 2048 && pwm[3] == 0);
@@ -207,6 +331,7 @@ int main(int argc, char**) {
   assert(oled.begin(0x3C, 80));
   assert(Wire.oledBytes == 1024);
   assert(!oled.begin(0x3C, 96));
+  oled.drawPixel(0, 0, 1);
   Wire.failOledData = true;
   assert(!oled.display());
   Wire.failOledData = false;

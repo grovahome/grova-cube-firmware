@@ -3,6 +3,7 @@
 #include "boards/grova_core_s3.h"
 #include "controller/output_policy.h"
 #include "controller/timed_digital.h"
+#include "modules/json_append.h"
 namespace founderOutputs {
 static Policy policy;
 static const int pins[] = {founder::OUTPUTS[0].pin, founder::OUTPUTS[1].pin,
@@ -180,36 +181,33 @@ float applied(unsigned channel) {
 unsigned remainingMs(unsigned channel) {
   return channel < 3 ? founderDigital::remainingMs(channel) : 0;
 }
-void appendJson(String& j) {
+bool appendJson(String& output) {
+  JsonAppender j(output);
   j += "\"outputs\":[";
   for (int i = 0; i < 5; ++i) {
-    if (i) {
-      j += ',';
-    }
+    if (!j.ok()) return false;
+    const bool isSwitch = i < 3;
+    const bool assigned = owners[i] >= 0;
+    if (i) j += ',';
     j += "{\"id\":\"";
     j += names[i];
     j += "\",\"kind\":\"";
-    j += i < 3 ? "switch" : "0_10v";
+    j += isSwitch ? "switch" : "0_10v";
     j += "\",\"percent\":";
-    j += String(applied(i), 2);
+    j.fixed<2>(applied(i));
     j += " ,\"voltage_setpoint\":";
-    if (i < 3) {
-      j += "null";
-    } else {
-      j += String(values[i] / 10.0f, 2);
-    }
+    if (isSwitch) j += "null";
+    else j.fixed<2>(values[i] / 10.0f);
     j += " ,\"assigned\":";
-    j += owners[i] >= 0 ? "true" : "false";
+    j += assigned ? "true" : "false";
     j += " ,\"device_slot\":";
-    if (owners[i] >= 0) {
-      j += owners[i];
-    } else {
-      j += "null";
-    }
+    if (assigned) j += owners[i];
+    else j += "null";
     j += " ,\"ready\":";
     j += policy.ready ? "true" : "false";
     j += '}';
   }
   j += ']';
+  return j.ok();
 }
 }  // namespace founderOutputs

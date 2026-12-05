@@ -1,35 +1,42 @@
 #include <Arduino.h>
 #include <Preferences.h>
+#include <atomic>
 #include <esp_sntp.h>
+#include <esp_timer.h>
 #include <sys/time.h>
 #include <time.h>
 
 #include "config.h"
+#include "controller/clock.h"
 #include "controller/rtc.h"
+#include "controller/rtc_codec.h"
 #include "modules/time_sync.h"
 static Preferences settings;
 static bool enabled = true, settingsOk = false, valid = false, readOk = false, writeOk = false,
             bootRtc = false;
-static volatile bool ntpReceived = false;
+static std::atomic<uint32_t> ntpReceived{0};
 static bool ntpKnown = false;
+static uint32_t manualEpoch = 0;
+static int64_t manualStartedUs = 0;
+static constexpr uint32_t ProbeIntervalMs = 30000;
+static constexpr uint32_t WriteIntervalMs = 6 * 60 * 60 * 1000;
 static uint32_t lastProbe = 0, lastWrite = 0;
-static void synced(timeval*) {
-  ntpReceived = true;
+static uint32_t validatedEpoch(time_t stamp) {
+  return stamp >= time_t(rv3032::EarliestEpoch) && uint64_t(stamp) <= UINT32_MAX ? uint32_t(stamp) : 0;
 }
-static bool restoreRtc() {
+static void synced(timeval* time) {
+  if (time && validatedEpoch(time->tv_sec)) ntpReceived.store(1, std::memory_order_relaxed);
+}
+static void readRtc() {
   uint32_t stamp = 0;
   readOk = enabled && founderRtc::read(stamp);
   valid = readOk;
-  if (!readOk) {
-    return false;
-  }
+  if (!readOk || ntpKnown || bootRtc || manualEpoch) return;
   timeval tv = {};
   tv.tv_sec = stamp;
-  if (settimeofday(&tv, nullptr) != 0) {
-    return false;
+  if (stamp && validatedEpoch(tv.tv_sec) == stamp && settimeofday(&tv, nullptr) == 0) {
+    bootRtc = true;
   }
-  bootRtc = true;
-  return true;
 }
 void time_begin() {
   settingsOk = settings.begin("founder-time", false);
@@ -40,45 +47,79 @@ void time_begin() {
   setenv("TZ", TIMEZONE_TZ, 1);
   tzset();
   if (enabled) {
-    restoreRtc();
+    readRtc();
   }
   sntp_set_time_sync_notification_cb(synced);
   configTzTime(TIMEZONE_TZ, "pool.ntp.org");
 }
 void time_loop() {
-  bool networkSync = ntpReceived;
+  const uint32_t now = millis();
+  const bool pendingSync = ntpReceived.exchange(0, std::memory_order_relaxed);
+  const uint32_t syncStamp = pendingSync ? validatedEpoch(time(nullptr)) : 0;
+  const bool networkSync = syncStamp != 0;
   if (networkSync) {
-    ntpReceived = false;
     ntpKnown = true;
+    manualEpoch = 0;
   }
-  if (millis() - lastProbe >= 30000) {
-    lastProbe = millis();
+  if (now - lastProbe >= ProbeIntervalMs) {
+    lastProbe = now;
     if (!founderRtc::backupConfigured()) {
       founderRtc::begin();
     }
-    uint32_t stamp = 0;
-    readOk = enabled && founderRtc::read(stamp);
-    valid = readOk;
-    if (!ntpKnown && !bootRtc && readOk) {
-      restoreRtc();
-    }
+    readRtc();
   }
   if (enabled && ntpKnown &&
-      (networkSync || millis() - lastWrite >= 21600000UL ||
-       (!writeOk && millis() - lastWrite >= 30000))) {
-    lastWrite = millis();
-    writeOk = founderRtc::write(uint32_t(time(nullptr)));
-    valid = writeOk;
+      (networkSync || now - lastWrite >= WriteIntervalMs ||
+       (!writeOk && now - lastWrite >= ProbeIntervalMs))) {
+    lastWrite = now;
+    const uint32_t stamp = networkSync ? syncStamp : validatedEpoch(time(nullptr));
+    writeOk = false;
+    if (stamp && stamp <= rv3032::LatestEpoch) {
+      writeOk = founderRtc::write(stamp);
+      valid = writeOk;
+    }
   }
 }
 static tm local() {
-  time_t now = time(nullptr);
+  const time_t now = founderClock::epoch();
   tm t = {};
   localtime_r(&now, &t);
   return t;
 }
+uint32_t founderClock::epoch() {
+  if (manualEpoch) {
+    const uint64_t stamp = uint64_t(manualEpoch) + (esp_timer_get_time() - manualStartedUs) / 1000000;
+    return stamp <= UINT32_MAX ? uint32_t(stamp) : 0;
+  }
+  return bootRtc || ntpKnown ? validatedEpoch(time(nullptr)) : 0;
+}
+bool founderClock::manualTimeAvailable() {
+  return !ntpReceived.load(std::memory_order_relaxed) &&
+         (!ntpKnown || !validatedEpoch(time(nullptr)));
+}
+bool founderClock::manualRtcWriteAvailable() {
+  return settingsOk && enabled && founderRtc::present() && manualTimeAvailable();
+}
+bool founderClock::setManualEpoch(uint32_t stamp, bool writeRtc) {
+  if (stamp < rv3032::EarliestEpoch || stamp > rv3032::LatestEpoch || !manualTimeAvailable()) {
+    return false;
+  }
+  if (writeRtc) {
+    if (!manualRtcWriteAvailable()) return false;
+    lastWrite = millis();
+    writeOk = founderRtc::write(stamp);
+    valid = writeOk;
+    if (!writeOk) return false;
+  }
+  manualStartedUs = esp_timer_get_time();
+  manualEpoch = stamp;
+  return true;
+}
 bool isTimeSynced() {
-  return (bootRtc || ntpKnown) && time(nullptr) >= 1704067200;
+  return founderClock::epoch() != 0;
+}
+founderClock::CalendarTime founderClock::calendar() {
+  return calendarAt(epoch());
 }
 int getHour() {
   return isTimeSynced() ? local().tm_hour : 0;
@@ -94,7 +135,7 @@ int getDateKey() {
   return isTimeSynced() ? (t.tm_year + 1900) * 1000 + t.tm_yday : -1;
 }
 unsigned long getEpochSeconds() {
-  return isTimeSynced() ? time(nullptr) : 0;
+  return founderClock::epoch();
 }
 unsigned long long getEpochMillis() {
   return uint64_t(getEpochSeconds()) * 1000;
@@ -121,7 +162,7 @@ bool rtc_lastWriteOk() {
   return writeOk;
 }
 const char* time_getSourceName() {
-  return ntpKnown ? "ntp" : bootRtc ? "rtc" : "none";
+  return manualEpoch ? "manual" : ntpKnown ? "ntp" : bootRtc ? "rtc" : "none";
 }
 bool rtc_setEnabled(bool value) {
   if (!settingsOk || settings.putBool("rtc", value) != 1) {
@@ -129,7 +170,7 @@ bool rtc_setEnabled(bool value) {
   }
   enabled = value;
   if (enabled && !ntpKnown && !bootRtc) {
-    restoreRtc();
+    readRtc();
   }
   if (!enabled) {
     readOk = false;

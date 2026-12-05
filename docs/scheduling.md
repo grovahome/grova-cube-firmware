@@ -43,10 +43,21 @@ retained instead of being overwritten at every boot. A checksummed application
 intent record AND an explicitly saved Rest release must agree; missing or corrupt
 intent/Rest records cannot implicitly arm a plan. Only a previously released
 system with enabled plans, valid RTC/NTP time, ready storage/output drivers and
-no provisioning/OTA interlock is automatically released. Saved manual ON demands
-are never replayed. An explicit Pause/stop_all is durable, so a reboot does not
-undo it. No valid time means planned outputs stay OFF. A router outage alone
+no provisioning/OTA interlock is automatically released. An explicit Pause or
+Stop all stops outputs before writing both Pause records, then clears the saved
+manual fan requests. Either successfully saved Pause record blocks automatic
+release. The command reports failure when any required write fails.
+Before a fresh release from Pause, Founder saves the Rest gate as paused,
+clears the saved manual fan requests, writes Run intent and commits the Rest
+release. Power loss before either Pause record commits can leave the previous
+release in storage. A malformed operation intent keeps the controller in
+Pause. Saving Pause explicitly repairs that record when storage is writable.
+No valid time means planned outputs stay OFF. A router outage alone
 does not prevent plans when saved WLAN credentials and valid RTC time exist.
+
+Automatic release is eligible after a recognized power-on, external,
+software, deep-sleep or SDIO reset. An unknown or fault reset revokes
+the saved release and enters Pause.
 
 ## Pump execution and interruption
 
@@ -89,6 +100,8 @@ absent. Do not select a generic switch to bypass timed pump protections.
   midnight/all-day windows, duplicate events and duration limits.
 - Production app/output tests: time unavailable, automatic light start/stop,
   durable global pause, invalid edits, missing/corrupt ledger and write failure.
+- A simulated backward wall-clock step during a pulse preserves its
+  monotonic cutoff and prevents a replay when the scheduled minute repeats.
 - Separate host processes with shared NVS bytes: restart during a reserved pump
   pulse never replays it; next scheduled event runs; paused system stays paused.
 - Browser workflow: fixed 12-V port → light → two periods → save → reload,

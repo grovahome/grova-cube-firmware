@@ -10,11 +10,28 @@ const {chromium}=require(args['--playwright']||'playwright');
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
+  let previewRevision=null;
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
+   if(req.url().endsWith('/api/v1/automation/preview?slot=5')){
+    assert.equal(req.method(),'GET');
+    return route.fulfill({json:{simulation:true,slot:5,equipment_revision:previewRevision??d.equipment_revision,
+     automation_status:{reason:'ABOVE_MAXIMUM',demand_percent:100,winning_rule:0}}});
+   }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
-    if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;
+    if(p.cmd==='set_rest_mode'){
+     d.rest_mode.enabled=p.enabled;
+     if(p.enabled===true&&d.pause_save_failed===true){
+      d.pause_save_failed=false;d.warning='OK';d.healthy=true;
+      d.settings_ok=true;d.settings_checks.application=true;
+     }
+    }
+    if(p.cmd==='set_manual_time'){
+     assert(d.rest_mode.enabled&&d.manual_time_available);
+     assert.equal(p.boot_session_id,d.boot_session_id);
+     d.epoch_s=p.epoch_s;d.time_synced=true;d.time_source='manual';
+    }
     if(p.cmd==='configure_equipment'){
      assert.equal(p.expected_revision,d.equipment_revision);
      d.equipment=p.equipment.map(e=>({...e,max_runtime_ms:e.max_runtime_ms||0,startup_remaining_ms:0,remaining_ms:0,requested_percent:0,applied_percent:0,reason:e.plan.enabled?'SCHEDULE':'REST'}));
@@ -25,12 +42,47 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    return route.fulfill({contentType:'text/html',body:html});
   });
+  d.devices[0].signals[0].age_ms=1200;
+  d.devices[1].signals[1]={...d.devices[1].signals[1],valid:false,value:null,quality:'STALE'};
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
+  const sensors=page.locator('#sensorList article');
+  assert.match(await sensors.nth(0).textContent(),/I²C-Port 0.*26 °C · Vor 1,2 s/);
+  assert.match(await sensors.nth(1).textContent(),/I²C-Port 1.*27 °C.*Messwert veraltet/);
   d.fan_ports[0]={enabled:true,name:'Klima',mode:'automatic',fan_role:'exhaust',plan:{enabled:false,slots:[]},automation:{fallback_percent:35,rules:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',direction:'lower',target:24,minimum:18,maximum:30,above_percent:100},{source:'SHT4x@ch1/0x44',signal:'climate.humidity_pct',direction:'lower',target:65,maximum:75,above_percent:70}]},automation_status:{reason:'ABOVE_MAXIMUM',demand_percent:100,winning_rule:0,warning_mask:10,execution_block:'NONE',evaluated_age_ms:5,rules:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',input_state:'OK',value:32,age_ms:1200,observed_limit:'ABOVE_MAXIMUM',active_limit:'ABOVE_MAXIMUM',normal_demand_percent:100,requested_percent:100,selected:true,limit_action_percent:100,pending_ms:0,decision:'SELECTED'},{source:'SHT4x@ch1/0x44',signal:'climate.humidity_pct',unit:'%',input_state:'OK',value:80,age_ms:1500,observed_limit:'ABOVE_MAXIMUM',active_limit:'ABOVE_MAXIMUM',normal_demand_percent:100,requested_percent:70,selected:false,limit_action_percent:70,pending_ms:0,decision:'LOWER_PRIORITY'}]}};
+  d.virtual_sensors.items=[{
+   id:1,name:'VPD Regal',source:'virtual/000000000000/1',temperature_source:'SHT4x@ch0/0x44',
+   humidity_source:'SHT4x@ch1/0x44',signals:[]
+  }];
   d.fan1.current_pct=60;d.equipment_revision++;d.rest_mode.enabled=false;await page.evaluate(()=>refresh());
+  for(const sensor of await sensors.all()){
+   assert.match(await sensor.textContent(),/Verwendet in Automatikregeln · Klima/);
+   assert.match(await sensor.textContent(),/Eingang für virtuelle Sensoren · VPD Regal/);
+  }
+  await page.setViewportSize({width:390,height:900});
+  await page.evaluate(()=>showView('sensors'));
+  const measurements=sensors.nth(0).locator('.sensor-measurement');
+  assert.match(await measurements.filter({hasText:'Temperatur'}).innerText(),/VPD Regal/);
+  assert(!(await measurements.filter({hasText:'Luftfeuchtigkeit'}).innerText()).includes('VPD Regal'));
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.equal(await page.locator('#warningPanel').isVisible(),true);assert.equal(await page.locator('#warningList>div').count(),2);
-  await page.locator('#warningList').getByRole('button',{name:'Zur Regeldiagnose',exact:true}).first().click();assert.equal(await page.locator('#diagnosis_FAN1').getAttribute('open'),'');
+  const ruleWarning=page.locator('#warningList').getByRole('button',{name:'Zur Regeldiagnose',exact:true}).first();
+  await ruleWarning.press('Enter');
+  const diagnosis=page.locator('#diagnosis_FAN1');
+  const diagnosisSummary=diagnosis.locator('summary');
+  assert.equal(await diagnosis.getAttribute('open'),'');
+  assert(await diagnosisSummary.isVisible());
+  assert(await diagnosisSummary.evaluate(node=>node===document.activeElement));
+  const unplugged=d.devices.pop();
+  await page.evaluate(()=>refresh());
+  assert(await diagnosisSummary.evaluate(node=>node===document.activeElement));
+  assert.match(await sensors.nth(1).textContent(),/Nicht mehr erkannt/);
+  assert.match(await sensors.nth(1).textContent(),/Kein aktueller Messwert/);
+  assert(!(await sensors.nth(1).textContent()).includes('27 °C'));
+  assert.match(await sensors.nth(1).textContent(),/Verwendet in Automatikregeln · Klima/);
+  d.devices.push(unplugged);
+  await page.evaluate(()=>refresh());
+  assert.match(await sensors.nth(1).textContent(),/27 °C/);
   const panel=page.locator('#diagnosisContent_FAN1');let text=await panel.innerText();assert(text.includes('32 °C')&&text.includes('1,2 s')&&text.includes('60 %')&&text.includes('100 %'));assert(text.includes('höherer Priorität'));
   await page.evaluate(()=>refresh());assert.equal(await page.locator('#diagnosis_FAN1').getAttribute('open'),'');
   // Measured limit violation during debounce is visible without claiming the action is active.
@@ -39,13 +91,495 @@ const {chromium}=require(args['--playwright']||'playwright');
   status.reason='SENSOR_MISSING';status.demand_percent=35;status.rules[0]={...status.rules[0],input_state:'MISSING',value:null,age_ms:null,observed_limit:'NONE',active_limit:'NONE',normal_demand_percent:null,requested_percent:null,decision:'MISSING'};status.rules[1]={...status.rules[1],input_state:'STALE',value:null,age_ms:14000,observed_limit:'NONE',active_limit:'NONE',normal_demand_percent:null,requested_percent:null,decision:'STALE'};await page.evaluate(()=>refresh());text=await panel.innerText();assert(text.includes('Kein gültiger Messwert')&&text.includes('14 s'));assert((await page.locator('#warningList').innerText()).includes('Ersatzverhalten: 35 %'));assert.equal(await page.locator('#warningList>div').count(),2);
   // Paused diagnostics use fresh readings while controller requests are explicitly unavailable.
   d.rest_mode.enabled=true;status.execution_block='REST';status.rules[0]={...status.rules[0],input_state:'OK',value:32,age_ms:100,observed_limit:'ABOVE_MAXIMUM',decision:'REST'};await page.evaluate(()=>refresh());assert((await panel.innerText()).includes('Betrieb pausiert'));assert((await panel.innerText()).includes('Nicht ausgewertet'));
+  const previewButton=page.getByRole('button',{name:'Gespeicherte Regeln simulieren',exact:true});
+  const previewResult=page.locator('#fanCard1 [role=status]');
+  await previewButton.click();
+  await page.waitForFunction(()=>document.querySelector('#fanCard1 [role=status]')?.textContent&&!document.querySelector('#fanCard1 [role=status]').textContent.includes('berechnet …'));
+  assert.match(await previewResult.innerText(),/Berechnete Anforderung: 100 %.*Priorität 1.*über Maximum/);
+  assert.equal(packets.length,0);
+  previewRevision=d.equipment_revision-1;
+  await previewButton.click();
+  await page.waitForFunction(()=>document.querySelector('#fanCard1 [role=status]')?.textContent.includes('Gerätestand hat sich geändert'));
+  const marginSignal='climate.dew_point_margin_k';
+  d.equipment_revision++;
+  const marginSource='virtual/000000000000/2';
+  d.fan_ports[0].automation.rules[0]={source:marginSource,signal:marginSignal,direction:'lower',target:-1};
+  status.rules[0]={...status.rules[0],source:marginSource,signal:marginSignal,unit:'K',value:-2.5,observed_limit:'NONE'};
+  await page.evaluate(()=>refresh());
+  await panel.getByText('Priorität 1 · Taupunktabstand',{exact:true}).waitFor({state:'attached',timeout:5000});
+  text=await panel.textContent();
+  assert(text.includes('Taupunktabstand')&&text.includes('-2,5 K')&&text.includes('-1 K'),text);
+  status.rules[0].input_state='STALE';
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#system').textContent(),/Regelquellen0 gültig · 2 nicht nutzbar/);
+  status.rules[0].input_state='OK';
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#system').textContent(),/Regelquellen1 gültig · 1 nicht nutzbar/);
+  d.missing_virtual_rule_references=1;
+  d.unsupported_physical_rule_references=2;
+  const psram={free_psram:65536,minimum_free_psram:0,largest_free_psram_block:16384};
+  Object.assign(d,psram);
+  d.minimum_free_loop_stack=768;
+  d.wifi_rssi_dbm=-62;
+  d.ota_ready=true;
+  d.ota_hostname='GROVA-001122AABBCC';
+  d.mqtt={configured:false,settings_ok:false};
+  d.time_source='ntp';
+  d.mux_present=false;
+  d.i2c_root_scan={mux_state:'isolation_required',completed_count:0,scope_failure_count:3,
+   transport_failure_count:1,inventory_age_ms:null};
+  const fingerprint='a1'.repeat(32);
+  d.firmware_elf_sha256=fingerprint;
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#system').textContent(),/Fehlende virtuelle Regelquellen1/);
+  assert.match(await page.locator('#warningList').textContent(),/Regelquellen prüfen · 1 fehlende virtuelle, 2 nicht unterstützte physische/);
+  const systemLink=page.getByRole('button',{name:'Zur Systemdiagnose'});
+  await systemLink.focus();
+  await page.evaluate(()=>refresh());
+  assert(await systemLink.evaluate(node=>node===document.activeElement));
+  await systemLink.press('Enter');
+  assert(await page.locator('#system').isVisible());
+  assert(await page.locator('#system').evaluate(node=>node===document.activeElement));
+  const [ruleDiagnostics]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const ruleExport=JSON.parse(fs.readFileSync(await ruleDiagnostics.path(),'utf8'));
+  assert.deepEqual(ruleExport.rule_inputs,{valid:1,unavailable:1,pending:0});
+  assert.equal(ruleExport.missing_virtual_rule_references,1);
+  assert.equal(ruleExport.unsupported_physical_rule_references,2);
+  assert.equal(ruleExport.wifi_rssi_dbm,-62);
+  assert.equal(ruleExport.ota_hostname,undefined);
+  assert.equal(ruleExport.mqtt_settings_ok,false);
+  assert.equal(ruleExport.mqtt,undefined);
+  assert.equal(ruleExport.mqtt_connect,undefined);
+  assert.equal(ruleExport.minimum_free_loop_stack,768);
+  assert.equal(ruleExport.firmware_elf_sha256,fingerprint);
+  assert.equal(ruleExport.time_source,'ntp');
+  assert.deepEqual(ruleExport.i2c_root_scan,d.i2c_root_scan);
+  const [scrubbedDownload]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>{
+    const current=state;
+    const privateText='private-ssid@192.0.2.8';
+    state={cube_id:privateText,ip:privateText,boot_session_id:'1234567890abcdef',
+     firmware_version:privateText.repeat(1024),
+     firmware_build_env:'grova_founder_s3',hardware_profile:'grova_founder_s3',
+     firmware_build_date:'Dec  1 2026',firmware_build_time:'22:15:07',
+     warning:privateText,time_source:'rtc',reset_reason:'SOFTWARE',
+     rest_mode:{enabled:true},healthy:true,settings_ok:'yes',free_heap:-1,flash_bytes:16777216,
+     schedule_resume_pending:true,schedule_resume_blocker:privateText,
+     status_http_send_failures:4294967296,
+     history_http_timing:{live:{response_count:4,send_failure_count:5,secret:privateText}},
+     preview_http_timing:{climate_score:{response_count:4,send_failure_count:privateText}},
+     snapshot_http_timing:{[privateText]:{response_count:4,send_failure_count:1}},
+     timed_digital_cutoff:{deadline_count:1,last_lag_us:6,max_lag_us:4,secret:privateText},
+     wifi_rssi_dbm:-62,settings_checks:{equipment:true,wifi:privateText},
+     devices:[null,{valid:true,source:privateText}],virtual_sensors:{items:[{name:privateText}]},
+     equipment:[null,{enabled:true,mode:'automatic',automation:{rules:privateText}}],
+     fan_ports:{name:privateText},
+     mqtt:{settings_ok:false,broker:privateText,password:privateText,last_connect_ms:-1,max_connect_ms:0,
+      broker_lookup_pending:privateText,last_broker_lookup_ms:2,max_broker_lookup_ms:1,
+      broker_lookup_failures:true,receive_budget_disconnects:-1,transport_write_failures:4294967296,
+      receive_frame_disconnects:privateText,
+      session_count:privateText,
+      tcp_connect_pending:privateText,broker_handshake_pending:1,last_tcp_connect_ms:1,max_tcp_connect_ms:0,
+      tcp_connect_failures:-1,minimum_free_mqtt_connect_stack:privateText,
+      telemetry_timing:{last_build_us:180,max_build_us:100,last_send_us:true,max_send_us:privateText,
+       last_bytes:0,max_bytes:4294967296,secret:privateText},
+      telemetry_build_failures:-1,telemetry_oversize_skips:true,telemetry_publish_failures:privateText,
+      telemetry_published_count:true,telemetry_compact_published_count:0,virtual_telemetry_published_count:-1,
+      virtual_telemetry_timing:{max_build_us:privateText,build_failures:privateText,secret:privateText}},
+     event_log:{events:[{name:privateText}]},
+     i2c_root_scan:{mux_state:privateText,completed_count:-1,scope_failure_count:true,
+      transport_failure_count:4294967296,inventory_age_ms:privateText},
+     loop_timing:{last_us:0,max_us:9,max_stage_us:{web:2,mqtt:1.5,secret:privateText}}};
+    try{downloadDiagnostics();}finally{state=current;}
+   })
+  ]);
+  const scrubbedBytes=fs.readFileSync(await scrubbedDownload.path());
+  assert(scrubbedBytes.length<=4096);
+  assert(await page.evaluate(()=>{
+   const createObjectURL=URL.createObjectURL;
+   let attempted=false;
+   URL.createObjectURL=()=>{attempted=true;return createObjectURL(new Blob([]));};
+   try{downloadJson({text:'ä'.repeat(2048)},'oversized.json',4096);}
+   finally{URL.createObjectURL=createObjectURL;}
+   return !attempted;
+  }));
+  assert.deepEqual(JSON.parse(scrubbedBytes),{
+   format:'grova-diagnostics',version:1,paused:true,
+   firmware_build_env:'grova_founder_s3',hardware_profile:'grova_founder_s3',
+   firmware_build_date:'Dec  1 2026',firmware_build_time:'22:15:07',
+   time_source:'rtc',reset_reason:'SOFTWARE',healthy:true,flash_bytes:16777216,
+   wifi_rssi_dbm:-62,settings_checks:{equipment:true},
+   sensors:{physical_detected:1,physical_ready:1,virtual_configured:1},
+   rule_inputs:{valid:0,unavailable:0,pending:0},mqtt_settings_ok:false,
+   loop_timing:{last_us:0,max_us:9,max_stage_us:{web:2}}
+  });
+  for(const [key,bytes] of Object.entries(psram))assert.equal(ruleExport[key],bytes);
+  const system=page.locator('#system');
+  assert.match(await system.textContent(),/OTA-HostnameGROVA-001122AABBCC\.local/);
+  d.ota_ready=false;
+  await page.evaluate(()=>refresh());
+  assert.doesNotMatch(await system.textContent(),/OTA-Hostname/);
+  d.ota_ready=true;
+  d.ota_hostname='not-a-local-host';
+  await page.evaluate(()=>refresh());
+  assert.doesNotMatch(await system.textContent(),/OTA-Hostname/);
+  delete d.ota_hostname;
+  const httpStatusFailures=/Unvollständige HTTP-Statussendungen seit Start/;
+  delete d.status_http_send_failures;
+  await page.evaluate(()=>refresh());
+  assert.doesNotMatch(await system.textContent(),httpStatusFailures);
+  for(const [counter,expected] of [[0,0],[3,3],[-1,undefined],[4294967296,undefined]]){
+   d.status_http_send_failures=counter;
+   await page.evaluate(()=>refresh());
+   const label=system.getByText(httpStatusFailures);
+   assert.equal(await label.count(),expected===undefined?0:1);
+   if(expected!==undefined)assert.equal(await label.locator('..').textContent(),
+    'Unvollständige HTTP-Statussendungen seit Start'+expected);
+   const exported=await page.evaluate(()=>{
+    const save=downloadJson;
+    let snapshot;
+    downloadJson=payload=>{snapshot=payload;};
+    try{downloadDiagnostics();}finally{downloadJson=save;}
+    return snapshot;
+   });
+   assert(exported);
+   assert.equal(exported.status_http_send_failures,expected);
+  }
+  delete d.status_http_send_failures;
+  d.history_http_timing={live:{response_count:5,send_failure_count:2},
+   summary:{response_count:4,send_failure_count:1},daily:{response_count:1,send_failure_count:0}};
+  d.preview_http_timing={automation_saved:{response_count:9,send_failure_count:0}};
+  d.snapshot_http_timing={dashboard_layout:{response_count:4,send_failure_count:2}};
+  await page.evaluate(()=>refresh());
+  assert.match(await system.getByText('Unvollständige HTTP-Sendungen seit Start (Verlauf / Vorschau / Export)',{exact:true})
+   .locator('..').textContent(),/3 \/ 0 \/ 2$/);
+  d.snapshot_http_timing={events:{response_count:8,send_failure_count:2},signals:{response_count:4}};
+  await page.evaluate(()=>refresh());
+  const httpRoutesLabel=system.getByText('Unvollständige HTTP-Sendungen seit Start (Verlauf / Vorschau / Export)',{exact:true});
+  assert.match(await httpRoutesLabel.locator('..').textContent(),/3 \/ 0 \/ —$/);
+  const [routeDownload]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const routeBytes=fs.readFileSync(await routeDownload.path());
+  assert(routeBytes.length<=4096);
+  const routeExport=JSON.parse(routeBytes);
+  assert.deepEqual(routeExport.http_route_send_failures,{history:3,preview:0});
+  for(const group of ['history','preview','snapshot']){
+   assert(!Object.hasOwn(routeExport,group+'_http_timing'));
+   delete d[group+'_http_timing'];
+  }
+  await page.evaluate(()=>refresh());
+  assert.equal(await httpRoutesLabel.count(),0);
+  assert.match(await system.textContent(),/WLAN-Signalstärke-62 dBm/);
+  assert.match(await system.textContent(),/MQTTKonfiguration nicht verfügbar/);
+  assert.match(await system.textContent(),/I²C-MultiplexerIsolation erforderlich/);
+  assert.match(await system.textContent(),/I²C-Root-ScanErster Durchlauf ausstehend/);
+  assert.match(await system.textContent(),/I²C-Scanfehler \(Isolation \/ Übertragung\)3 \/ 1/);
+  assert.match(await system.textContent(),/Kleinster freier Stack der Hauptschleife768 B/);
+  assert(await system.getByText(fingerprint,{exact:true}).isVisible());
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  assert.match(await system.textContent(),/Freier PSRAM64 KiB/);
+  assert.match(await system.textContent(),/Niedrigster freier PSRAM seit Start0 KiB/);
+  assert.match(await system.textContent(),/Größter freier PSRAM-Block16 KiB/);
+  d.psram_bytes=0;
+  for(const key of Object.keys(psram))delete d[key];
+  delete d.wifi_rssi_dbm;
+  d.mqtt.settings_ok=true;
+  delete d.minimum_free_loop_stack;
+  d.mux_present=true;
+  d.i2c_root_scan={mux_state:'available',completed_count:2,scope_failure_count:3,
+   transport_failure_count:1,inventory_age_ms:1500};
+  d.firmware_elf_sha256=fingerprint.slice(1)+'\n';
+  await page.evaluate(()=>refresh());
+  assert.doesNotMatch(await system.textContent(),/Freier PSRAM|freier PSRAM/);
+  assert.doesNotMatch(await system.textContent(),/WLAN-Signalstärke/);
+  assert.match(await system.textContent(),/MQTTDeaktiviert/);
+  assert.match(await system.textContent(),/I²C-MultiplexerErkannt/);
+  assert.match(await system.textContent(),/Letzter I²C-Root-ScanVor 1,5 s/);
+  assert.doesNotMatch(await system.textContent(),/Erster Durchlauf ausstehend/);
+  assert.doesNotMatch(await system.textContent(),/freier Stack der Hauptschleife/);
+  assert.equal(await system.getByText('Firmware-Fingerabdruck (ELF SHA-256)',{exact:true}).count(),0);
+  const [withoutPsram]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const withoutPsramExport=JSON.parse(fs.readFileSync(await withoutPsram.path(),'utf8'));
+  assert.equal(withoutPsramExport.psram_bytes,0);
+  assert.equal(withoutPsramExport.wifi_rssi_dbm,undefined);
+  assert.equal(withoutPsramExport.mqtt_settings_ok,true);
+  assert.equal(withoutPsramExport.minimum_free_loop_stack,undefined);
+  assert.equal(withoutPsramExport.firmware_elf_sha256,undefined);
+  d.mqtt={...d.mqtt,configured:true,last_connect_ms:0,max_connect_ms:125,
+   broker_lookup_pending:true,last_broker_lookup_ms:0,max_broker_lookup_ms:7000,
+   broker_lookup_failures:2,receive_budget_disconnects:0,transport_write_failures:1,
+   telemetry_timing:{last_build_us:2500,max_build_us:6000,max_send_us:10000,last_bytes:39000,max_bytes:39000},
+   telemetry_build_failures:0,telemetry_oversize_skips:2,telemetry_publish_failures:1,
+   telemetry_published_count:7,telemetry_compact_published_count:2,virtual_telemetry_published_count:0,
+   virtual_telemetry_timing:{last_build_us:1000,max_build_us:2000,last_send_us:3000,max_send_us:4000,
+    last_bytes:60,max_bytes:65,build_failures:0,oversize_skips:0,publish_failures:1,
+    secret:'private-broker'}};
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>state?.mqtt?.max_connect_ms===125);
+  assert.match(await system.textContent(),/MQTT-Verbindungsversuch \(zuletzt \/ Maximum\)0 ms \/ 125 ms/);
+  assert.match(await system.textContent(),/MQTTBroker-Adresse wird ermittelt/);
+  assert.match(await system.textContent(),/MQTT-Adressauflösung \(zuletzt \/ Maximum\)0 ms \/ 7\.000 ms/);
+  assert.match(await system.textContent(),/MQTT-Transportfehler \(Auflösung \/ Empfang \/ Versand\)2 \/ 0 \/ 1/);
+  assert.match(await system.textContent(),/MQTT-Statusaufbau \(zuletzt \/ Maximum\)2,5 ms \/ 6 ms/);
+  assert.match(await system.textContent(),/MQTT-Statusversand \(zuletzt \/ Maximum\)— \/ 10 ms/);
+  assert.match(await system.textContent(),/MQTT-Statusfehler \(Aufbau \/ Größe \/ Versand\)0 \/ 2 \/ 1/);
+  assert.match(await system.textContent(),/MQTT-Signalaufbau.*1 ms \/ 2 ms/);
+  assert.match(await system.textContent(),/MQTT-Signalversand.*3 ms \/ 4 ms/);
+  assert.match(await system.textContent(),/Erfolgreiche MQTT-Sendungen.*7 \/ 0/);
+  assert.match(await system.textContent(),/Kompakte MQTT-Statussendungen2/);
+  const [withMqttTiming]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const timingExport=JSON.parse(fs.readFileSync(await withMqttTiming.path(),'utf8'));
+  assert.deepEqual(timingExport.mqtt_connect,{last_connect_ms:0,max_connect_ms:125});
+  assert.deepEqual(timingExport.mqtt_transport,{broker_lookup_pending:true,last_broker_lookup_ms:0,
+   max_broker_lookup_ms:7000,broker_lookup_failures:2,receive_budget_disconnects:0,transport_write_failures:1});
+  assert.deepEqual(timingExport.mqtt_telemetry,{last_build_us:2500,max_build_us:6000,max_send_us:10000,
+   last_bytes:39000,max_bytes:39000,telemetry_build_failures:0,telemetry_oversize_skips:2,telemetry_publish_failures:1,
+   telemetry_published_count:7,telemetry_compact_published_count:2});
+  assert.deepEqual(timingExport.mqtt_virtual_telemetry,{last_build_us:1000,max_build_us:2000,
+   last_send_us:3000,max_send_us:4000,last_bytes:60,max_bytes:65,
+   build_failures:0,oversize_skips:0,publish_failures:1,virtual_telemetry_published_count:0});
+  assert.equal(timingExport.mqtt,undefined);
+  Object.assign(d.mqtt,{telemetry_compact_published_count:8,
+   broker_lookup_pending:false,tcp_connect_pending:true,broker_handshake_pending:false,
+   last_tcp_connect_ms:38,max_tcp_connect_ms:132,tcp_connect_failures:3,minimum_free_mqtt_connect_stack:904,
+   receive_frame_disconnects:2,session_count:4});
+  await page.evaluate(()=>refresh());
+  assert.match(await system.textContent(),/MQTTTCP-Verbindung wird aufgebaut/);
+  assert.doesNotMatch(await system.textContent(),/Kompakte MQTT-Statussendungen/);
+  assert.match(await system.textContent(),/MQTT-TCP-Aufbau \(zuletzt \/ Maximum\)38 ms \/ 132 ms/);
+  assert.match(await system.textContent(),/MQTT-Broker-Antwort \(zuletzt \/ Maximum\)0 ms \/ 125 ms/);
+  assert.match(await system.textContent(),/MQTT-TCP-Fehler3/);
+  assert.match(await system.textContent(),/Abgewiesene MQTT-Empfangspakete2/);
+  assert.match(await system.textContent(),/Aufgebaute MQTT-Sitzungen seit Start4/);
+  assert.match(await system.textContent(),/Kleinster freier Stack beim MQTT-Aufbau904 B/);
+  Object.assign(d.mqtt,{tcp_connect_pending:false,broker_handshake_pending:true});
+  await page.evaluate(()=>refresh());
+  assert.match(await system.textContent(),/MQTTWarte auf Broker-Antwort/);
+  const [workerExport]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())]);
+  const worker=JSON.parse(fs.readFileSync(await workerExport.path(),'utf8')).mqtt_transport;
+  assert.deepEqual(worker,{broker_lookup_pending:false,tcp_connect_pending:false,broker_handshake_pending:true,
+   last_broker_lookup_ms:0,max_broker_lookup_ms:7000,last_tcp_connect_ms:38,max_tcp_connect_ms:132,
+   broker_lookup_failures:2,receive_budget_disconnects:0,transport_write_failures:1,tcp_connect_failures:3,
+   minimum_free_mqtt_connect_stack:904,receive_frame_disconnects:2,session_count:4});
+  for(const key of ['tcp_connect_pending','broker_handshake_pending','last_tcp_connect_ms','max_tcp_connect_ms',
+   'tcp_connect_failures','minimum_free_mqtt_connect_stack'])delete d.mqtt[key];
+  delete d.mqtt.last_connect_ms;
+  delete d.mqtt.max_connect_ms;
+  delete d.mqtt.telemetry_timing;
+  delete d.mqtt.telemetry_build_failures;
+  delete d.mqtt.telemetry_oversize_skips;
+  delete d.mqtt.telemetry_publish_failures;
+  delete d.mqtt.telemetry_published_count;
+  delete d.mqtt.telemetry_compact_published_count;
+  delete d.mqtt.virtual_telemetry_timing;
+  delete d.mqtt.virtual_telemetry_published_count;
+  delete d.mqtt.broker_lookup_pending;
+  delete d.mqtt.last_broker_lookup_ms;
+  delete d.mqtt.max_broker_lookup_ms;
+  delete d.mqtt.broker_lookup_failures;
+  delete d.mqtt.receive_budget_disconnects;
+  delete d.mqtt.receive_frame_disconnects;
+  delete d.mqtt.session_count;
+  delete d.mqtt.transport_write_failures;
+  delete d.firmware_elf_sha256;
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>state?.mqtt?.max_connect_ms===undefined);
+  assert.doesNotMatch(await system.textContent(),/MQTT-Verbindungsversuch/);
+  assert.doesNotMatch(await system.textContent(),/MQTT-Status/);
+  assert.doesNotMatch(await system.textContent(),/Abgewiesene MQTT-Empfangspakete/);
+  assert.doesNotMatch(await system.textContent(),/MQTT-Adressauflösung|MQTT-Transportfehler|Broker-Adresse wird ermittelt/);
+  d.schedule_resume_pending=true;
+  d.schedule_resume_blocker='WAIT_TIME';
+  d.timed_digital_cutoff={deadline_count:2,last_lag_us:0,max_lag_us:42,unexpected:'private-text'};
+  await page.evaluate(()=>refresh());
+  assert.match(await system.textContent(),/Automatischer Wiederanlauf wartetUhrzeit fehlt/);
+  assert.match(await system.textContent(),/Digitale Zeitabschaltungen2/);
+  assert.match(await system.textContent(),/Firmware-Timerverzögerung \(zuletzt \/ Maximum\)0 µs \/ 42 µs/);
+  const [resumeDiagnostics]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const resumeAndCutoff=JSON.parse(fs.readFileSync(await resumeDiagnostics.path(),'utf8'));
+  assert.equal(resumeAndCutoff.schedule_resume_blocker,'WAIT_TIME');
+  assert.deepEqual(resumeAndCutoff.timed_digital_cutoff,{deadline_count:2,last_lag_us:0,max_lag_us:42});
+  d.schedule_resume_pending=false;
+  delete d.timed_digital_cutoff;
+  await page.evaluate(()=>refresh());
+  assert.doesNotMatch(await system.textContent(),/Automatischer Wiederanlauf wartet|Zeitabschaltungen|Timerverzögerung/);
+  delete d.schedule_resume_blocker;
+  assert.equal(await system.getByText('Firmware-Fingerabdruck (ELF SHA-256)',{exact:true}).count(),0);
+  for(const key of Object.keys(psram))assert.equal(withoutPsramExport[key],undefined);
+  assert.match(await page.locator('#system').textContent(),/Ungültige physische Regelquellen2/);
+  d.missing_virtual_rule_references=0;
+  d.unsupported_physical_rule_references=0;
+  await page.evaluate(()=>refresh());
+  assert(!(await page.locator('#system').textContent()).includes('Fehlende virtuelle Regelquellen'));
+  assert(!(await page.locator('#warningList').textContent()).includes('Regelquellen prüfen'));
+  assert(!('equipment' in ruleExport)&&!('fan_ports' in ruleExport));
   // Recovery clears central warnings; manual/disabled ports never show old sensor warnings.
   status.rules=[];await page.evaluate(()=>refresh());assert.equal(await page.locator('#warningPanel').isVisible(),false);
-  d.warning='SETTINGS';await page.evaluate(()=>refresh());assert((await page.locator('#warningList').innerText()).includes('Einstellungen oder Speicher'));d.warning='OK';
-  d.fan_ports[0].mode='manual';await page.evaluate(()=>refresh());assert.equal(await page.locator('#diagnosis_FAN1').count(),0);assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  assert.match(await page.locator('#system').textContent(),/Regelquellen0 gültig · 0 nicht nutzbar · 2 ohne Prüfergebnis/);
+  d.warning='SETTINGS';
+  const previousChecks=d.settings_checks;
+  d.settings_checks={equipment:true,clock:false,wifi:false};
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#warningList').innerText(),/Einstellungen oder Speicher prüfen · Uhrzeit, WLAN/);
+  const settingsWarningLink=page.getByRole('button',{name:'Zur Systemdiagnose',exact:true});
+  await settingsWarningLink.press('Enter');
+  assert(await page.locator('#system').evaluate(node=>node===document.activeElement));
+  assert.match(await page.locator('#system').innerText(),/Uhrzeit, WLAN/);
+  delete d.settings_checks;
+  await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#warningList p').innerText(),'Board prüfen · Einstellungen oder Speicher prüfen');
+  d.settings_checks=previousChecks;
+  d.warning='OTA_BOOT';
+  d.healthy=false;
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#warningList').innerText(),/Firmware-Start konnte nicht bestätigt werden/);
+  d.healthy=true;
+  d.warning='OK';
+  d.fan_ports[0].mode='manual';await page.evaluate(()=>refresh());assert(!(await page.locator('#sensorList').textContent()).includes('Verwendet in Automatikregeln'));assert.equal(await page.locator('#diagnosis_FAN1').count(),0);assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  d.devices=[
+   {type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,valid:true},
+   {type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,valid:false}
+  ];
+  d.virtual_sensors={...d.virtual_sensors,settings_ok:false};
+  const wasPaused=d.rest_mode.enabled;
+  d.rest_mode.enabled=false;
+  await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#warningList p').innerText({timeout:5000}),'Konfiguration virtueller Sensoren nicht verfügbar.');
+  assert.equal(await page.locator('#operationState').getAttribute('data-paused'),'false');
+  await page.getByRole('button',{name:'Zur Systemdiagnose',exact:true}).press('Enter');
+  assert(await page.locator('#system').evaluate(node=>node===document.activeElement));
+  assert.match(await page.locator('#system').textContent(),/Konfiguration prüfenVirtuelle Sensoren/);
+  assert.match(await page.locator('#system').textContent(),/Physische Sensoren1 \/ 2 messbereit/);
+  assert.match(await page.locator('#system').textContent(),/Virtuelle SensorenKonfiguration nicht verfügbar/);
+  d.virtual_sensors.settings_ok=true;
+  d.virtual_sensors.items=[];
+  d.rest_mode.enabled=wasPaused;
+  await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  assert(!(await page.locator('#system').textContent()).includes('Konfiguration prüfen'));
+  assert.match(await page.locator('#system').textContent(),/Virtuelle Sensoren0 konfiguriert/);
+  d.optional_settings_checks={climate_inputs:false,targets:true,private_field:'private-setting'};
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#warningList p').innerText(),/Standardwerte · Klimaquellen/);
+  assert.match(await page.locator('#system').textContent(),/Optionale Einstellungen prüfenKlimaquellen/);
+  assert.equal(await page.locator('#rest').isDisabled(),false);
+  const [optionalDiagnostics]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const optionalExport=JSON.parse(fs.readFileSync(await optionalDiagnostics.path(),'utf8'));
+  assert.deepEqual(optionalExport.optional_settings_checks,{climate_inputs:false,targets:true});
+  delete d.optional_settings_checks;
+  await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  d.pause_save_failed=true;
+  d.warning='PAUSE_SAVE_FAILED';
+  d.healthy=false;
+  d.settings_ok=false;
+  d.settings_checks.application=false;
+  d.rest_mode.enabled=true;
+  await page.evaluate(()=>refresh());
+  assert.match(await page.locator('#warningList').innerText(),/Pause konnte nicht vollständig gespeichert werden/);
+  const [pauseDownload]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())]);
+  const pauseReport=JSON.parse(fs.readFileSync(await pauseDownload.path(),'utf8'));
+  assert.equal(pauseReport.warning,'PAUSE_SAVE_FAILED');
+  assert.equal(pauseReport.pause_save_failed,true);
+  assert.equal(pauseReport.settings_checks.application,false);
+  assert.equal(pauseReport.paused,true);
+  await page.getByRole('button',{name:'Pause erneut speichern',exact:true}).click();
+  await page.waitForFunction(()=>state.pause_save_failed===false);
+  assert.deepEqual(packets.splice(0),[{cmd:'set_rest_mode',enabled:true}]);
+  assert.equal(await page.locator('#resumeDialog').isVisible(),false);
+  assert.equal(await page.getByRole('button',{name:'Betrieb fortsetzen',exact:true}).isEnabled(),true);
+  assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  const virtualSensors=d.virtual_sensors;
+  delete d.virtual_sensors;
+  await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#warningPanel').isVisible(),false);
+  d.virtual_sensors=virtualSensors;
   // Offline data is labelled unknown; this page must not issue any control POST.
   await page.evaluate(()=>showOffline());assert((await page.locator('#warningStatus').innerText()).includes('unbekannt'));assert((await page.locator('#warningCount').innerText()).includes('unbekannt'));assert.equal(packets.length,0);
+  await page.evaluate(()=>showView('sensors'));
+  assert.match(await page.locator('#sensorConnectionNotice').innerText(),/zuletzt empfangenen Stand/);
+  assert.equal(await sensors.count(),2);
+  await page.evaluate(()=>refresh());
+  assert(await page.locator('#sensorConnectionNotice').isHidden());
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
-  assert.deepEqual(errors,[]);console.log('Diagnostics UI passed: values/units/ages, rule contributions, priority, pending limits, missing/stale/fallback, paused data, warning recovery/navigation, offline and mobile; no control requests');
+  const replacementId='grova-test-second-controller';
+  d.cube_id=replacementId;
+  d.devices=[];
+  await page.evaluate(()=>refresh());
+  assert.equal(await sensors.count(),0);
+  assert.match(await page.locator('#sensorList').innerText(),/Keine unterstützten Sensoren erkannt/);
+  d.virtual_sensors.items=[{id:1,name:'VPD Regal',source:'virtual/000000000000/1',
+   temperature_source:'SHT4x@ch3/0x44',humidity_source:'SHT4x@ch3/0x44',signals:[]}];
+  await page.evaluate(()=>refresh());
+  assert.equal(await sensors.count(),1);
+  assert.match(await sensors.first().innerText(),/Konfiguriert · nicht erkannt/);
+  assert.match(await sensors.first().innerText(),/I²C-Port 3/);
+  assert.match(await sensors.first().innerText(),/Eingang für virtuelle Sensoren · VPD Regal/);
+  d.devices=[{type:'SHT4x',source:'SHT4x@ch3/0x44',channel:3,address:68,ready:true,valid:true,
+   signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:25.1,age_ms:200}]}];
+  await page.evaluate(()=>refresh());
+  assert.equal(await sensors.count(),1);
+  assert.match(await sensors.first().innerText(),/Messbereit/);
+  assert.match(await sensors.first().innerText(),/25,1 °C/);
+  assert.match(await sensors.first().innerText(),/Eingang für virtuelle Sensoren · VPD Regal/);
+  await page.evaluate(()=>showView('settings'));
+  const manualClock=page.getByRole('button',{name:'Browserzeit übernehmen'});
+  assert(await page.locator('#manualClock').isHidden());
+  d.manual_time_available=true;d.rest_mode.enabled=false;
+  d.boot_session_id='a1234567890bcdef';
+  await page.evaluate(()=>refresh());
+  assert(await manualClock.isVisible()&&await manualClock.isDisabled());
+  assert(await page.locator('#manualClockHint').isVisible());
+  d.rest_mode.enabled=true;
+  await page.evaluate(()=>refresh());
+  assert(await manualClock.isEnabled());
+  const epoch=Date.UTC(2026,11,3,15,45,20)/1000;
+  await page.evaluate(stamp=>{Date.now=()=>stamp*1000;},epoch);
+  const dismiss=page.waitForEvent('dialog').then(dialog=>dialog.dismiss());
+  await Promise.all([manualClock.click(),dismiss]);
+  assert.equal(packets.length,0);
+  const accept=page.waitForEvent('dialog').then(dialog=>{
+   assert.match(dialog.message(),/16:45:20.*Betrieb bleibt pausiert/);
+   return dialog.accept();
+  });
+  await Promise.all([manualClock.click(),accept]);
+  await page.waitForFunction(()=>state?.time_source==='manual'&&!busy);
+  assert.deepEqual(packets,[{cmd:'set_manual_time',epoch_s:epoch,boot_session_id:d.boot_session_id}]);
+  assert.match(await page.locator('#clock').innerText(),/Manuell bis zum nächsten NTP-Abgleich/);
+  assert.match(await page.locator('#message').textContent(),/Browserzeit übernommen/);
+  assert(await page.locator('#manualRtcOption').isHidden());
+  d.manual_time_rtc_available=true;
+  await page.evaluate(()=>refresh());
+  const writeRtc=page.getByRole('checkbox',{name:'Auch in der Hardware-Uhr speichern'});
+  assert(await writeRtc.isVisible()&&await writeRtc.isEnabled());
+  await writeRtc.check();
+  const acceptRtc=page.waitForEvent('dialog').then(dialog=>{
+   assert.match(dialog.message(),/Hardware-Uhr speichern.*Betrieb bleibt pausiert/);
+   return dialog.accept();
+  });
+  await Promise.all([manualClock.click(),acceptRtc]);
+  await page.waitForFunction(()=>!busy);
+  assert.deepEqual(packets[1],{cmd:'set_manual_time',epoch_s:epoch,boot_session_id:d.boot_session_id,write_rtc:true});
+  assert.match(await page.locator('#message').textContent(),/Hardware-Uhr gespeichert und geprüft/);
+  const [manualDiagnostics]=await Promise.all([
+   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  assert.equal(JSON.parse(fs.readFileSync(await manualDiagnostics.path(),'utf8')).time_source,'manual');
+  d.manual_time_available=false;d.time_source='ntp';
+  await page.evaluate(()=>refresh());
+  assert(await page.locator('#manualClock').isHidden());
+  assert(await page.locator('#manualRtcOption').isHidden());
+  assert.deepEqual(errors,[]);console.log('Diagnostics UI passed: values, rules, recovery, offline, mobile and confirmed browser time in Pause');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

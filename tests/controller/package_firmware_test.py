@@ -1,0 +1,688 @@
+"""Exercise first-flash package verification without building or connecting."""
+
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import struct
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import package_firmware
+from create_ota_catalog import create_catalog
+from firmware_image import verify_ota_image_data
+from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, OTA_SIGNATURE_NAMESPACE
+from select_ota_release import verify_release_manifest
+
+PARTS = {
+    "bootloader.bin": "0x0",
+    "partitions.bin": "0x8000",
+    "boot_app0.bin": "0xe000",
+    "firmware.bin": "0x10000",
+}
+FACTORY_IMAGE = "grova-core-s3-first-flash.bin"
+FLASH_BYTES = 16 * 1024 * 1024
+
+
+def image_header(chip_id):
+    header = bytearray(24)
+    header[0] = 0xe9
+    header[12:14] = chip_id.to_bytes(2, "little")
+    return bytes(header)
+
+
+def image(chip_id, flash_settings, payload, with_digest=True):
+    header = bytearray(image_header(chip_id))
+    header[1] = 1
+    header[2:4] = flash_settings
+    header[23] = int(with_digest)
+    image = bytes(header) + struct.pack("<II", 0x40378000, len(payload)) + payload
+    checksum = 0xef
+    for byte in payload:
+        checksum ^= byte
+    image = image.ljust(len(image) | 15, b"\x00") + bytes([checksum])
+    return image + hashlib.sha256(image).digest() if with_digest else image
+
+
+def application_image(chip_id, identity=b""):
+    descriptor = bytearray(256)
+    descriptor[:4] = b"\x32\x54\xcd\xab"
+    descriptor[144:176] = hashlib.sha256(b"test ELF").digest()
+    return image(chip_id, b"\x00\x20", descriptor + identity)
+
+
+def bootloader_image(flash_settings, payload=b"boot", with_digest=True):
+    return image(9, flash_settings, payload, with_digest)
+
+
+def data_partition(offset, size, subtype=2):
+    return struct.pack("<HBBII16sI", 0x50aa, 1, subtype, offset, size, b"data", 0)
+
+
+def app_partition(offset, size, subtype):
+    return struct.pack("<HBBII16sI", 0x50aa, 0, subtype, offset, size, b"app", 0)
+
+
+OTA_DATA = (data_partition(0xe000, 0x2000, subtype=0),)
+OTA1 = (app_partition(0x650000, 0x640000, subtype=0x11),)
+
+
+def partition_table(offset=0x10000, size=0x640000, subtype=0x10, valid_checksum=True,
+                    before=(), after=(), ota_data=OTA_DATA, ota1=OTA1):
+    entry = app_partition(offset, size, subtype)
+    entries = b"".join((*ota_data, *before, entry, *ota1, *after))
+    checksum = hashlib.md5(entries, usedforsecurity=False).digest() if valid_checksum else bytes(16)
+    return (entries + b"\xeb\xeb" + b"\xff" * 14 + checksum).ljust(0xc00, b"\xff")
+
+
+class PackageFirmwareTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.package = Path(temporary.name)
+        self.manifest = {
+            "environment": "grova_founder_s3",
+            "chip": "esp32s3",
+            "module": "ESP32-S3-WROOM-1-N16R8",
+            "components": [self.artifact(name, offset) for name, offset in PARTS.items()],
+            "factory_image": self.artifact(FACTORY_IMAGE, "0x0"),
+        }
+
+    def artifact(self, name, offset):
+        data = name.encode("ascii")
+        if name == "bootloader.bin":
+            data = bootloader_image(b"\x02\x4f")
+        if name == "firmware.bin":
+            data = application_image(9)
+        if name == "partitions.bin":
+            data = partition_table()
+        if name == "boot_app0.bin":
+            data = data.ljust(0x2000, b"\xff")
+        if name == FACTORY_IMAGE:
+            data = b""
+            for component, component_offset in sorted(PARTS.items(), key=lambda part: int(part[1], 16)):
+                data = data.ljust(int(component_offset, 16), b"\xff")
+                data += (self.package / component).read_bytes()
+        (self.package / name).write_bytes(data)
+        return {"file": name, "offset": offset, "sha256": hashlib.sha256(data).hexdigest()}
+
+    def verify(self):
+        return self.verify_manifest(json.dumps(self.manifest))
+
+    def verify_manifest(self, raw, *options):
+        (self.package / "manifest.json").write_text(raw, encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, str(ROOT / "tools/package_firmware.py"), "--verify", str(self.package), *options],
+            cwd=self.package, capture_output=True, text=True,
+        )
+
+    def test_verifies_package_independently_of_component_order(self):
+        self.manifest["components"].reverse()
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Verified", result.stdout)
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "OpenSSH is needed for the optional manifest signature")
+    def test_first_flash_verification_requires_its_own_signature_namespace(self):
+        key = self.package / "publisher"
+        signature = self.package / "manifest.sig"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+                       check=True, capture_output=True, timeout=10)
+        raw = json.dumps(self.manifest)
+        options = ("--signature", str(signature), "--publisher-key", str(key.with_suffix(".pub")))
+        for namespace in (OTA_SIGNATURE_NAMESPACE, FIRST_FLASH_SIGNATURE_NAMESPACE):
+            with self.subTest(namespace=namespace):
+                signature.write_bytes(subprocess.run(
+                    ["ssh-keygen", "-Y", "sign", "-f", str(key), "-n", namespace],
+                    input=raw.encode("utf-8"), check=True, capture_output=True, timeout=10,
+                ).stdout)
+                result = self.verify_manifest(raw, *options)
+                if namespace == FIRST_FLASH_SIGNATURE_NAMESPACE:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("Verified package manifest signature", result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("does not match the trusted publisher", result.stderr)
+        result = self.verify_manifest(raw + " ", *options)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match the trusted publisher", result.stderr)
+
+    def test_rejected_staging_preserves_the_existing_package(self):
+        marker = b"existing package"
+        path = self.package / "manifest.json"
+        path.write_bytes(marker)
+
+        def rejected(staged, _packages):
+            (staged / "manifest.json").write_bytes(b"rejected package")
+            self.assertEqual(staged.parent.parent, self.package.parent)
+            raise ValueError("Rejected staging")
+
+        with patch.object(package_firmware, "assemble_package", side_effect=rejected):
+            with self.assertRaisesRegex(ValueError, "Rejected staging"):
+                package_firmware.create_package(self.package, self.package)
+        self.assertEqual(path.read_bytes(), marker)
+
+    def test_rejects_wrong_target(self):
+        self.manifest["environment"] = "grova_core_v1"
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("environment", result.stderr)
+
+    def test_rejects_a_directory_instead_of_a_component(self):
+        firmware = self.package / "firmware.bin"
+        firmware.unlink()
+        firmware.mkdir()
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Expected a regular package file for firmware.bin", result.stderr)
+
+    def test_rejects_a_linked_component_even_when_its_digest_matches(self):
+        firmware = self.package / "firmware.bin"
+        original = firmware.rename(self.package / "original.bin")
+        try:
+            firmware.symlink_to(original)
+        except OSError as error:
+            self.skipTest(f"Symbolic links are unavailable: {error}")
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Expected a regular package file for firmware.bin", result.stderr)
+
+    def test_rejects_ambiguous_or_oversized_manifest(self):
+        valid = json.dumps(self.manifest)
+        at_limit = self.verify_manifest(valid.ljust(16 * 1024))
+        self.assertEqual(at_limit.returncode, 0, at_limit.stderr)
+        invalid = (
+            (valid.replace('{"environment":', '{"environment":"grova_core_v1","environment":', 1),
+             "Duplicate manifest field: environment"),
+            (valid.replace('"offset":', '"offset":"0x1000","offset":', 1), "Duplicate manifest field: offset"),
+            (valid.ljust(16 * 1024 + 1), "Manifest exceeds 16 KiB"),
+        )
+        for raw, error in invalid:
+            with self.subTest(error=error):
+                result = self.verify_manifest(raw)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+
+    def test_rejects_wrong_offset(self):
+        self.manifest["components"][0]["offset"] = "0x1000"
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("offset", result.stderr)
+
+    def test_rejects_incompatible_application_with_matching_hash(self):
+        for data, expected in (
+            (application_image(0), "chip ID"),
+            (application_image(9)[:23], "image header"),
+            (bytes(24), "image header"),
+        ):
+            with self.subTest(data=data):
+                (self.package / "firmware.bin").write_bytes(data)
+                entry = next(row for row in self.manifest["components"] if row["file"] == "firmware.bin")
+                entry["sha256"] = hashlib.sha256(data).hexdigest()
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+
+    def test_rejects_corrupt_application_even_when_both_artifacts_match_the_manifest(self):
+        original = application_image(9)
+        offset = int(PARTS["firmware.bin"], 16)
+        factory = self.package / FACTORY_IMAGE
+        prefix = factory.read_bytes()[:offset]
+        for data, error in (
+            (image_header(9), "Invalid OTA segment count"),
+            (original[:-33] + bytes([original[-33] ^ 1]) + original[-32:], "Invalid OTA image checksum"),
+            (original[:-1] + bytes([original[-1] ^ 1]), "Invalid OTA image SHA-256"),
+        ):
+            with self.subTest(error=error):
+                (self.package / "firmware.bin").write_bytes(data)
+                factory.write_bytes(prefix + data)
+                entry = next(row for row in self.manifest["components"] if row["file"] == "firmware.bin")
+                entry["sha256"] = hashlib.sha256(data).hexdigest()
+                self.manifest["factory_image"]["sha256"] = hashlib.sha256(prefix + data).hexdigest()
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+
+    def test_rejects_missing_or_duplicate_component(self):
+        original = list(self.manifest["components"])
+        for rows in (original[:-1], original[:-1] + [original[0]]):
+            with self.subTest(rows=rows):
+                self.manifest["components"] = rows
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("components", result.stderr)
+
+    def test_rejects_changed_artifact(self):
+        for name in ("firmware.bin", FACTORY_IMAGE):
+            with self.subTest(name=name):
+                path = self.package / name
+                original = path.read_bytes()
+                path.write_bytes(original + b"changed")
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"SHA-256 mismatch for {name}", result.stderr)
+                path.write_bytes(original)
+
+    def test_rejects_missing_artifact(self):
+        (self.package / "partitions.bin").unlink()
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("partitions.bin", result.stderr)
+
+    def test_rejects_different_merged_application_with_matching_hash(self):
+        path = self.package / FACTORY_IMAGE
+        merged = path.read_bytes()
+        for data in (merged[:-1], merged[:-1] + b"\x01", b"\x00" + merged):
+            with self.subTest(size=len(data)):
+                path.write_bytes(data)
+                self.manifest["factory_image"]["sha256"] = hashlib.sha256(data).hexdigest()
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Merged application differs from firmware.bin", result.stderr)
+
+    def replace_bootloaders(self, standalone, merged):
+        (self.package / "bootloader.bin").write_bytes(standalone)
+        self.manifest["components"][0]["sha256"] = hashlib.sha256(standalone).hexdigest()
+        path = self.package / FACTORY_IMAGE
+        with path.open("r+b") as factory:
+            factory.write(merged.ljust(int(PARTS["partitions.bin"], 16), b"\xff"))
+        self.manifest["factory_image"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def test_accepts_merged_bootloader_flash_header_update(self):
+        for with_digest in (True, False):
+            with self.subTest(with_digest=with_digest):
+                self.replace_bootloaders(
+                    bootloader_image(b"\x00\x20", with_digest=with_digest),
+                    bootloader_image(b"\x02\x4f", with_digest=with_digest),
+                )
+                result = self.verify()
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_different_merged_bootloader_with_matching_hash(self):
+        standalone = bootloader_image(b"\x02\x4f")
+        for merged in (
+            bootloader_image(b"\x00\x4f"),
+            bootloader_image(b"\x02\x4f", payload=b"diff"),
+            standalone[:-1] + bytes([standalone[-1] ^ 1]),
+        ):
+            with self.subTest(merged=merged):
+                self.replace_bootloaders(standalone, merged)
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Merged bootloader", result.stderr)
+
+    def test_rejects_bootloader_with_invalid_embedded_digest(self):
+        original = bootloader_image(b"\x02\x4f")
+        corrupted = original[:-1] + bytes([original[-1] ^ 1])
+        self.replace_bootloaders(corrupted, original)
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid bootloader.bin embedded SHA-256", result.stderr)
+
+    def test_rejects_corrupt_bootloader_with_a_matching_embedded_digest(self):
+        template = bootloader_image(b"\x02\x4f")
+        payload = template[:-32]
+        for offset, value, expected in (
+            (1, 0, "Invalid bootloader segment count"),
+            (28, 0xff, "bootloader segment extends beyond the image data"),
+            (len(payload) - 1, payload[-1] ^ 1, "Invalid bootloader image checksum"),
+        ):
+            with self.subTest(expected=expected):
+                damaged = payload[:offset] + bytes([value]) + payload[offset + 1:]
+                corrupted = damaged + hashlib.sha256(damaged).digest()
+                self.replace_bootloaders(corrupted, corrupted)
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+
+    def test_rejects_different_merged_boot_app0_with_matching_hash(self):
+        path = self.package / FACTORY_IMAGE
+        offset = int(PARTS["boot_app0.bin"], 16)
+        merged = bytearray(path.read_bytes())
+        merged[offset] ^= 1
+        path.write_bytes(merged)
+        self.manifest["factory_image"]["sha256"] = hashlib.sha256(merged).hexdigest()
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Merged boot_app0.bin differs", result.stderr)
+
+    def test_rejects_binary_larger_than_target_flash_with_matching_hash(self):
+        for name in ("bootloader.bin", FACTORY_IMAGE):
+            with self.subTest(name=name):
+                path = self.package / name
+                original = path.read_bytes()
+                entry = (self.manifest["factory_image"] if name == FACTORY_IMAGE else
+                         next(row for row in self.manifest["components"] if row["file"] == name))
+                original_sha = entry["sha256"]
+                with path.open("r+b") as image:
+                    image.truncate(FLASH_BYTES + 1)
+                entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+                result = self.verify()
+                path.write_bytes(original)
+                entry["sha256"] = original_sha
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"{name} exceeds the Founder S3 flash capacity", result.stderr)
+
+    def test_allows_merged_image_at_the_flash_size_limit(self):
+        path = self.package / FACTORY_IMAGE
+        with path.open("ab") as image:
+            image.write(b"\xff" * (FLASH_BYTES - image.tell()))
+        self.manifest["factory_image"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_non_erased_bytes_outside_components_with_matching_hash(self):
+        path = self.package / FACTORY_IMAGE
+        original = path.read_bytes()
+        for data, detail in (
+            (original[:0x9000] + b"\x00" + original[0x9001:], "before boot_app0.bin"),
+            (original + b"\xff\x00", "after firmware.bin"),
+        ):
+            with self.subTest(detail=detail):
+                path.write_bytes(data)
+                self.manifest["factory_image"]["sha256"] = hashlib.sha256(data).hexdigest()
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(detail, result.stderr)
+
+    def replace_partition_table(self, table, update_merged=True):
+        (self.package / "partitions.bin").write_bytes(table)
+        entry = next(row for row in self.manifest["components"] if row["file"] == "partitions.bin")
+        entry["sha256"] = hashlib.sha256(table).hexdigest()
+        if update_merged:
+            path = self.package / FACTORY_IMAGE
+            merged = bytearray(path.read_bytes())
+            offset = int(PARTS["partitions.bin"], 16)
+            merged[offset:offset + len(table)] = table
+            path.write_bytes(merged)
+            self.manifest["factory_image"]["sha256"] = hashlib.sha256(merged).hexdigest()
+
+    def test_accepts_application_that_exactly_fills_partition(self):
+        size = (self.package / "firmware.bin").stat().st_size
+        self.replace_partition_table(partition_table(size=size))
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_incompatible_application_partition(self):
+        size = (self.package / "firmware.bin").stat().st_size
+        for table, error in (
+            (partition_table(size=size - 1), "does not fit"),
+            (partition_table(size=FLASH_BYTES), "Invalid partition range"),
+            (partition_table(offset=0x20000), "at the declared offset"),
+            (partition_table(subtype=0x11), "at the declared offset"),
+            (partition_table(valid_checksum=False), "partition table checksum"),
+        ):
+            with self.subTest(error=error):
+                self.replace_partition_table(table)
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+
+    def test_rejects_mismatched_merged_partition_table(self):
+        self.replace_partition_table(partition_table(size=0x630000), update_merged=False)
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Merged partition table differs", result.stderr)
+
+    def test_rejects_missing_partition_checksum_and_data_after_the_end_marker(self):
+        valid = partition_table()
+        marker = valid.index(b"\xeb\xeb" + b"\xff" * 14)
+        for table, expected in (
+            (valid[:marker].ljust(len(valid), b"\xff"), "Missing partition table checksum"),
+            (valid[:-1] + b"\x00", "Partition table padding after the end marker is not erased"),
+        ):
+            with self.subTest(expected=expected):
+                self.replace_partition_table(table)
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+
+    def test_accepts_partitions_adjacent_to_ota0(self):
+        self.replace_partition_table(partition_table())
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_partition_in_reserved_flash_area(self):
+        for offset in (0x1000, 0x8000):
+            with self.subTest(offset=offset):
+                self.replace_partition_table(partition_table(before=(data_partition(offset, 0x1000),)))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("overlaps the bootloader or partition table area", result.stderr)
+
+    def test_rejects_invalid_secondary_ota_slot(self):
+        for slots, error in (
+            ((), "one secondary ota_1"),
+            ((*OTA1, app_partition(0xc90000, 0x1000, subtype=0x11)), "one secondary ota_1"),
+            ((app_partition(0x650001, 0x640000, subtype=0x11),), "64 KiB boundary"),
+            ((app_partition(0x650000, 0x100, subtype=0x11),), "does not fit the ota_1"),
+            ((app_partition(0x650000, 0x1001, subtype=0x11),), "whole flash sectors"),
+        ):
+            with self.subTest(error=error):
+                self.replace_partition_table(partition_table(ota1=slots))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+
+    def test_rejects_invalid_ota_data_partition(self):
+        for entries in (
+            (),
+            (data_partition(0xe000, 0x2000),),
+            (data_partition(0xc000, 0x2000, subtype=0),),
+            (data_partition(0xe000, 0x1000, subtype=0),),
+            (*OTA_DATA, data_partition(0xb000, 0x2000, subtype=0)),
+        ):
+            with self.subTest(entries=entries):
+                self.replace_partition_table(partition_table(ota_data=entries))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("OTA data partition", result.stderr)
+
+    def test_rejects_truncated_ota_data_component(self):
+        boot_file = self.package / "boot_app0.bin"
+        data = boot_file.read_bytes()[:-1]
+        boot_file.write_bytes(data)
+        entry = next(row for row in self.manifest["components"] if row["file"] == boot_file.name)
+        entry["sha256"] = hashlib.sha256(data).hexdigest()
+        result = self.verify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must occupy exactly two OTA data sectors", result.stderr)
+
+    def test_accepts_partition_ending_at_flash_limit(self):
+        self.replace_partition_table(partition_table(
+            after=(data_partition(FLASH_BYTES - 0x1000, 0x1000),)))
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_empty_or_out_of_flash_partitions(self):
+        for offset, size in (
+            (FLASH_BYTES - 0x1000, 0x1001),
+            (FLASH_BYTES, 1),
+            (0x650000, 0),
+        ):
+            with self.subTest(offset=offset, size=size):
+                self.replace_partition_table(partition_table(
+                    after=(data_partition(offset, size),)))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Invalid partition range", result.stderr)
+
+    def test_accepts_adjacent_non_ota0_partitions_in_reverse_order(self):
+        self.replace_partition_table(partition_table(after=(
+            data_partition(0xc91000, 0x1000),
+            data_partition(0xc90000, 0x1000),
+        )))
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_overlapping_non_ota0_partitions(self):
+        for start in (0x650000, 0x650800, 0x650fff):
+            with self.subTest(start=start):
+                self.replace_partition_table(partition_table(after=(
+                    data_partition(start, 0x800),
+                    data_partition(0x650000, 0x1000),
+                )))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Partitions overlap", result.stderr)
+
+    def test_rejects_partitions_overlapping_ota0(self):
+        for before, after in (
+            ((data_partition(0xe000, 0x2001),), ()),
+            ((), (data_partition(0x64ffff, 0x1000),)),
+            ((data_partition(0x20000, 0x1000),), ()),
+        ):
+            with self.subTest(before=before, after=after):
+                self.replace_partition_table(partition_table(before=before, after=after))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ota_0 overlaps another partition", result.stderr)
+
+
+class OtaReleaseManifestTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name)
+        self.manifest_path = directory / "releases.json"
+        image = application_image(9)
+        digest = hashlib.sha256(image).hexdigest()
+        channels = {}
+        for channel, version in (("stable", "v1.2.0"), ("beta", "founder-dev.20261205.230")):
+            filename = f"{channel}.bin"
+            (directory / filename).write_bytes(image)
+            channels[channel] = {"version": version, "file": filename, "sha256": digest}
+        self.manifest = {"format": "grova-founder-ota-catalog", "version": 1,
+                         "target": package_firmware.TARGET, "channels": channels}
+
+    def verify(self, *args, **kwargs):
+        self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
+        return verify_release_manifest(self.manifest_path, *args, **kwargs)
+
+    def test_stable_default_and_explicit_beta(self):
+        self.assertEqual(self.verify()["version"], "v1.2.0")
+        self.assertFalse(self.verify()["catalog_signature_verified"])
+        self.assertEqual(self.verify("beta")["version"], "founder-dev.20261205.230")
+        self.manifest["channels"].pop("stable")
+        with self.assertRaisesRegex(ValueError, "No stable release"):
+            self.verify()
+
+    def test_cross_channel_and_older_selection_policy(self):
+        self.assertEqual(self.verify(installed="v1.1.9")["transition"], "upgrade")
+        self.assertEqual(self.verify(installed="v1.2.0")["transition"], "current")
+        for installed in ("v1.2.1", "v1.10.0"):
+            with self.assertRaisesRegex(ValueError, "older"):
+                self.verify(installed=installed)
+        with self.assertRaisesRegex(ValueError, "allow-channel-switch"):
+            self.verify("beta", installed="v1.2.0")
+        self.assertEqual(self.verify("beta", installed="v1.2.0", allow_switch=True)["transition"], "channel_switch")
+        with self.assertRaisesRegex(ValueError, "older"):
+            self.verify("beta", installed="founder-dev.20261205.231")
+
+    def test_checks_embedded_version_against_catalog_when_available(self):
+        self.assertNotIn("firmware_version", self.verify())
+        with self.assertRaisesRegex(ValueError, "version is missing"):
+            self.verify(require_embedded_version=True)
+        artifact = self.manifest_path.parent / "stable.bin"
+        data = application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.0\x00")
+        artifact.write_bytes(data)
+        entry = self.manifest["channels"]["stable"]
+        entry["sha256"] = hashlib.sha256(data).hexdigest()
+        self.assertEqual(self.verify(require_embedded_version=True)["firmware_version"], "v1.2.0")
+        entry["version"] = "v1.2.1"
+        with self.assertRaisesRegex(ValueError, "version in the release image does not match"):
+            self.verify()
+
+    def test_builds_and_reopens_catalog_from_images_of_both_channels(self):
+        folder = self.manifest_path.parent
+        stable, beta = folder / "stable.bin", folder / "beta.bin"
+        stable.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.0\x00"))
+        beta.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:founder-dev.20261205.239\x00"))
+        images = {"stable": stable, "beta": beta}
+        create_catalog(self.manifest_path, images)
+        self.assertEqual(verify_release_manifest(self.manifest_path)["version"], "v1.2.0")
+        self.assertEqual(verify_release_manifest(self.manifest_path, "beta")["version"], "founder-dev.20261205.239")
+        existing = self.manifest_path.read_bytes()
+        with self.assertRaises(FileExistsError):
+            create_catalog(self.manifest_path, images)
+        self.assertEqual(self.manifest_path.read_bytes(), existing)
+
+    def test_catalog_writer_rejects_unknown_versions_and_artifacts_outside_catalog_directory(self):
+        folder = self.manifest_path.parent
+        stable = folder / "stable.bin"
+        with self.assertRaisesRegex(ValueError, "no embedded Founder"):
+            create_catalog(self.manifest_path, {"stable": stable})
+        stable.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:founder-dev.20261205.239\x00"))
+        with self.assertRaisesRegex(ValueError, "does not belong to the stable channel"):
+            create_catalog(self.manifest_path, {"stable": stable})
+        with self.assertRaisesRegex(ValueError, "alongside the output"):
+            create_catalog(self.manifest_path, {"beta": folder / "other" / "beta.bin"})
+        self.assertFalse(self.manifest_path.exists())
+
+    def test_rejects_invalid_or_repeated_embedded_versions(self):
+        prefix = b"\x1eGROVA-FOUNDER-S3:"
+        for identity in (prefix + b"v1.2.0/extra\x00", prefix + b"x" * 32,
+                         prefix + b"v1.2.0\x00" + prefix + b"v1.2.0\x00"):
+            with self.subTest(identity=identity):
+                with self.assertRaisesRegex(ValueError, "Invalid or duplicate"):
+                    verify_ota_image_data(application_image(9, identity), "founder.bin")
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "OpenSSH is needed for the optional catalog signature")
+    def test_verifies_catalog_signature_with_only_the_pinned_publisher_key(self):
+        directory = self.manifest_path.parent
+        publisher, other = directory / "publisher", directory / "other"
+        for key in (publisher, other):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+                           check=True, capture_output=True, timeout=10)
+        self.verify()
+        payload = self.manifest_path.read_bytes()
+        signature = directory / "release.sig"
+        signature.write_bytes(subprocess.run(
+            ["ssh-keygen", "-Y", "sign", "-f", str(publisher), "-n", OTA_SIGNATURE_NAMESPACE],
+            input=payload, check=True, capture_output=True, timeout=10,
+        ).stdout)
+        options = {"signature": signature, "publisher_key": publisher.with_suffix(".pub")}
+        self.assertTrue(self.verify(**options)["catalog_signature_verified"])
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            self.verify(signature=signature, publisher_key=other.with_suffix(".pub"))
+        self.manifest["channels"]["beta"]["version"] = "founder-dev.20261205.231"
+        with (patch("select_ota_release.verify_ota_image") as verify_image,
+              self.assertRaisesRegex(ValueError, "does not match")):
+            self.verify(**options)
+        verify_image.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "Supply both"):
+            self.verify(signature=signature)
+
+    def test_rejects_wrong_target_version_artifact_and_digest(self):
+        target = self.manifest["target"]
+        self.manifest["target"] = {**target, "chip": "esp32"}
+        with self.assertRaisesRegex(ValueError, "target"):
+            self.verify()
+        self.manifest["target"] = target
+        stable = self.manifest["channels"]["stable"]
+        for update, error in (
+            ({"version": "founder-dev.20261205.230"}, "stable channel"),
+            ({"file": "../stable.bin"}, "filename"),
+            ({"sha256": "0" * 64}, "does not match"),
+        ):
+            with self.subTest(update=update):
+                self.manifest["channels"]["stable"] = {**stable, **update}
+                with self.assertRaisesRegex(ValueError, error):
+                    self.verify()
+        self.manifest["channels"]["stable"] = stable
+        (self.manifest_path.parent / "stable.bin").unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.verify()
+        (self.manifest_path.parent / "stable.bin").mkdir()
+        with self.assertRaisesRegex(ValueError, "regular OTA image file"):
+            self.verify()
+
+
+if __name__ == "__main__":
+    unittest.main()

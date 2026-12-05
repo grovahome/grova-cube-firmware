@@ -5,6 +5,6 @@ namespace founderNetwork {
 void begin();
 void loop();
 bool configure(JsonObjectConst object);
-void appendConfig(JsonObject object);
+void appendStatus(JsonObject object, bool includeBrokerDetails);
 bool connected();
 }  // namespace founderNetwork

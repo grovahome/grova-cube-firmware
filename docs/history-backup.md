@@ -1,6 +1,26 @@
 # RAM measurement history and equipment backup
 
+## Shared dashboard layout
+
+Under **Messwertkarten auswählen**, use **Layout auf dem Core speichern**
+to share the current card selection, order, widths and sensor bindings
+with another browser. On that browser, select **Layout vom Core laden**.
+Local changes and the default-view reset stay local until you save again.
+Use **Layout-Sicherung** to download the current browser layout as a
+separate JSON file. Select it in another browser, review the preview,
+then choose **Layout im Browser übernehmen**. To share the result on
+the controller, save it explicitly on the Core.
+**Core-Layout zurücksetzen** asks for confirmation and restores the
+shared defaults. Use **Layout vom Core laden** to apply those defaults
+in the current browser.
+
 ## Measurement history
+
+Use **Messreihe glätten** in the live chart to overlay a trailing median
+of three or five measurements on the selected series. The dotted line
+resumes after a full window of contiguous valid measurements. The
+underlying values remain available in the chart, point inspection and
+CSV export.
 
 The overview offers a lazy-loaded canvas chart via GET /api/v1/history. The chart
 selects a concrete sensor source/measurement or one of the seven physical output
@@ -9,11 +29,37 @@ channels. Invalid/missing measurements are null gaps, not zero values or lines
 bridging those gaps. Y axes use one unit per selection; 0..100% bounds apply to
 normal percentage series. Offline/failed refreshes are labelled last loaded.
 
+To compare two sensors, select the first under **Messreihe** and the second
+under **Vergleichsreihe**. The menu lists other sources with the same measurement
+and unit. The first line is solid and the comparison is dashed. Both use the
+same axes and have separate latest, minimum and maximum values below the chart.
+The time-window and target-range controls apply to **Messreihe**.
+**Live-Verlauf als CSV** downloads the displayed raw samples for the selected
+series. Column headers identify the source, signal and unit. Missing values
+and unknown UTC timestamps stay empty. Uptime is relative to controller boot.
+For the 24-hour, seven-day and 30-day chart ranges, **Mittelwerte als CSV**
+downloads the plotted bucket means for the selected series. Comparison
+values align by bucket uptime, and missing values or inconsistent bucket
+timestamps produce empty cells.
+
+Open **Ereignisse im Diagramm** to show dotted markers for retained controller
+events inside the plotted window. Events align by monotonic uptime, even if
+the clock was unset or adjusted. The list gives the recorded local time where
+available and otherwise shows the offset from the left edge of the chart.
+The sequence number matches the entry in the event log and its JSON
+export. The open timeline refreshes when a status response contains
+new events. Markers reflect the bounded event log and can overlap.
+
+Open **Einzelne Messpunkte** and move the slider by touch or keyboard to
+inspect one capture. It shows the timestamp and the recorded value or gap
+for each plotted series. It starts at the newest capture.
+
 The fixed RAM ring has 120 captures, at most one per 30 seconds, about one hour.
 There is no synthetic backfill. Timestamps retain UTC only when valid; plotting
 uses monotonic capture order and handles millis wrap. At most 64 series, including
 seven reserved output series, are retained. Series with no valid values left in
-the window are pruned; omitted series count is visible. Output values are driver
+the window are pruned using a per-series count updated as captures are
+written and overwritten. The omitted series count is visible. Output values are driver
 actuation setpoints, not measured voltage/light/flow. Short pump impulses can fall
 between captures; the durable watering journal remains the evidence for those runs.
 
@@ -21,6 +67,157 @@ Only the open chart in the overview refreshes every 30 s. History is not added t
 the frequent status response. Serialization is bounded and writes directly into
 a reserved response String, avoiding a full 64x120 ArduinoJson DOM. The history
 contains no Preferences, filesystem or flash writes and resets on reboot/OTA.
+
+The small chart in a measurement card uses eleven valid, consecutive
+captures spanning about five minutes. During the initial capture window
+the card shows the count of valid samples for its source.
+
+The live JSON response is limited to 384 KiB and each aggregate response
+to 192 KiB. Serialization grows the buffer in bounded steps for unusually
+wide numeric values. These are response limits. Runtime heap measurements
+under load are tracked separately.
+
+The status API reports the JSON generation duration, HTTP send call duration
+and body size by history route. Each has a latest value and a peak since boot.
+See [diagnostic fields](api.md#reset-and-memory-diagnostics).
+
+In the overview, use **Auswertungszeitraum** for a 1-, 5-, 15-, 30- or 60-minute
+summary of the selected series. **Diagrammzeitraum** independently selects the most recent 1, 5, 15, 30 or 60 minutes ending at the latest retained capture. The chart, event markers and live CSV use that selection.
+GROVA displays the mean, minimum, maximum, median, standard deviation,
+signed change, change per minute and the number of valid samples. **Linearer
+Trend** shows the fitted rate across all valid points in the selected window.
+It requires at least three valid points and the same coverage and freshness as
+the endpoint change. Incomplete or stale windows show an unavailable trend
+with the valid point count. See the
+[history summary API](api.md#history-window-summary) for the validity rules.
+
+For the five-minute air temperature window, the overview can show a
+**Schätzung** for five minutes after the last measurement. It requires
+consistent recent measurements. Stale data, gaps, abrupt changes and fast
+trends can make the estimate unavailable. The estimate is for display only.
+
+Enter both bounds under **Zeit im Zielbereich** and select **Zielbereich
+auswerten**. The results show the estimated time inside and outside the range
+in the selected window. Time without adjacent measurements is shown separately
+as **unbekannt**. Each browser range belongs to its selected series.
+**Analysebereich entfernen** removes that saved range. The live chart shades the visible part of
+the primary series target band. Targets entirely outside the current scale
+are named under the chart. The scale remains based on plotted measurements.
+
+Only adjacent valid captures at most 45 seconds apart contribute to the
+inside and outside times. Those durations and the unknown time add up to
+the selected window. See the [acceptance checks](software-validation.md#history-aggregate-and-target-range-acceptance).
+
+With no saved browser range, the overview uses **Warngrenzen aus der Automatik**
+when saved rules in sensor-controlled devices provide a matching pair of
+minimum and maximum warning limits. Source and measurement must both match
+the selected series. Each rule must supply both bounds. Identical pairs may
+be shared by multiple rules. Different pairs prompt you to enter your own
+range. The automatic range follows the controller configuration when online,
+including in Pause. A browser range takes precedence until removed. These
+warning limits are used for read-only history analysis.
+
+For a light series, the short-window summary also displays illuminance
+exposure in lx·h, alongside observed and unknown time. It requires adjacent
+valid measurements for at least half the selected window. Missing intervals
+are excluded from the total.
+
+In **Zeit nach Helligkeit**, enter a lux threshold and select **Lichtschwelle
+auswerten**. The result lists the durations at or above the threshold, below
+it, and without usable data. Clear the field and submit to remove it. Changing
+the selected series clears the threshold.
+
+For sensor series, open **Auffällige Einzelwerte**, enter a positive
+**Mindestabweichung** in the series unit and select **Einzelwerte prüfen**.
+The history reports how many points it could check and shows the most
+recent suspect value with its interpolated baseline. Four nearby valid
+captures are needed to distinguish an isolated departure from a step or
+trend. Stale data and gaps limit the check. The result is a read-only
+observation from retained data. It triggers no equipment action or event.
+Switching series clears the threshold.
+
+## Climate score
+
+Open **Klimabewertung** under **Messwertverlauf**. Choose a recent window
+and add up to three distinct climate series. Enter an inclusive target
+range in each series' unit and an integer weight from 1 to 100.
+**Klimabewertung berechnen** shows the score from 0 to 100 and each
+series' coverage, normalized weight, observed time in range as a
+percentage, and contribution in points. Editing the analysis clears
+the previous result. The selections are used for this browser session.
+
+The [preview](api.md#current-founder-esp32-s3-api) uses the most recent
+capture as its window end. It estimates time in range between valid
+adjacent captures and excludes data gaps. Every chosen series needs
+at least 75% observed coverage. Missing or stale data suppress the
+score, and the interface shows the reason. The calculation does not
+change equipment configuration or control outputs.
+
+## Daily and weekly history
+
+Open **Verlauf nach Zeitraum**, choose **Bis zu 24 Stunden** or **Bis zu 7 Tage**
+and select a series. The daily view uses 288 five-minute intervals and the
+weekly view uses 336 thirty-minute intervals. Both show mean, minimum, maximum
+and valid values per capture. The current interval is labelled **Läuft**.
+
+Choose **Bis zu 30 Tage** for 720 hourly intervals.
+
+Above the table, the selected series shows coverage, mean, minimum and maximum
+for the latest completed sliding window. The daily, weekly and monthly views
+use 6 hours, 24 hours and 7 days respectively. While the window fills, a counter
+shows the completed intervals. Once the window is full, the summary shows how
+many captures contributed valid readings. Statistics require at least half
+of the expected 30-second readings.
+
+In **Bis zu 7 Tage**, **Gestern** summarizes the last completed local
+calendar day for the selected series. Coverage is based on the actual length
+of that day. Half-hour segments with inconsistent timestamps or segments
+crossing midnight are excluded. Mean, minimum and maximum require at least
+half of the expected valid readings. With an unavailable controller clock,
+the rolling history can still be read.
+
+**Vorgestern** shows the preceding completed calendar day with its own
+data coverage. The change in mean is shown only when both days meet the
+minimum coverage. For percentage series, the change is in percentage points.
+
+Select an illuminance series to see **Belichtung aus Messpunkten** in
+lux-hours for the two completed days. The estimate uses only valid
+30-second captures and requires 75% of the day's expected readings.
+
+The short-window **Lichtschwelle** analysis can show the last sustained
+change in measured illuminance. It requires two consecutive readings
+on each side of the threshold, at least 5% away, without a capture gap.
+The display shows the direction and the readings around the change.
+
+In **Bis zu 30 Tage**, **Letzte Kalenderwoche** summarizes the previous
+completed local Monday-to-Monday week. Its coverage includes the full
+calendar week, including an hour gained or lost at a daylight-saving
+transition. The report uses eligible completed hourly buckets and shows
+minimum, maximum and mean once at least half of the expected data is valid.
+
+**Letzter Kalendermonat** shows the last completed local month, the number
+of complete hourly intervals still in the ring and how many of those can
+be used for the report. The 30-day ring may retain only part of a month.
+The valid-sample count is compared with the full calendar month, and
+statistics require at least 50% valid sample coverage.
+
+Each tier stores up to 64 series and reads the same 30-second captures.
+The API indicates whether all captures in a bucket agree on its calendar
+timestamp. Rolling summaries use uptime and retain valid measurements
+through clock changes.
+The three fixed PSRAM allocations total at most 1384 KiB. The web interface
+fetches one series at a time and only while the section is open. All tiers
+reset at reboot and require no flash writes. See the
+[history API](api.md#daily-and-weekly-history).
+
+## CSV export
+
+Choose a period and series, then select **Messreihe als CSV herunterladen**.
+The browser exports the loaded buckets in chronological order, including the
+current partial bucket. The columns are uptime in milliseconds, Unix time in
+seconds, total captures, valid captures, minimum, maximum and mean. Values use
+the selected series unit and a decimal point. Unknown timestamps and missing
+measurements are empty fields. The filename identifies the selected period.
 
 ## Equipment backup
 
@@ -42,7 +239,9 @@ canonical stored configuration remains bounded to 12 KiB.
 
 The backend first dry-validates the complete configuration using the production
 profile/voltage/assignment/plan/rule/protection parser, without NVS writes or output
-changes. It then durably pauses through the existing operation contract and saves
+changes. The backup format and hardware profile must match in full. Equipment
+identifiers and names containing embedded zero bytes are rejected during
+validation. It then durably pauses through the existing operation contract and saves
 the configuration. Imported start_plans or operation fields cannot release outputs.
 After success, and after reboot, operation stays paused until explicitly resumed.
 Configuration write failure retains the previous assignment and Pause; inability
@@ -50,6 +249,28 @@ to persist Pause prevents the restore. Stale revision or malformed/unsafe input 
 rejected before pausing. Lost acknowledgements are reconciled by revision/status,
 never automatic command replay. An explicit restore necessarily writes NVS; normal
 plotting, downloads and event recording do not. Durable watering protection remains.
+
+## Virtual climate sensor backup
+
+In **System → Virtuelle Klimasensoren sichern** download the definitions for
+this controller. Save that file alongside the existing device and rule backup.
+For recovery, restore virtual sensors first and devices and rules second.
+The sensor file preserves names, exact physical inputs and stable source keys.
+It excludes measurements, output configuration and credentials.
+
+The sensor restore validates the file, controller identifier and current
+revision before durably pausing. It replaces the named sensor definitions
+as one settings record. A definition used by an existing fan rule must keep
+its key and input assignments. A failed write leaves the prior definitions
+in place and operation paused. A valid backup can also replace an unreadable
+sensor settings record.
+
+New definitions have independent random source identities, so reusing a
+numeric display ID after a full erase does not bind an older fan rule to the
+new sensor. Existing installations retain their earlier keys during migration.
+Both backup files are needed to restore a fan rule with a named VPD source
+after a full erase. These backups have separate restore steps. Firmware older
+than the identity migration cannot read the new sensor record after it is saved.
 
 ## Verification
 

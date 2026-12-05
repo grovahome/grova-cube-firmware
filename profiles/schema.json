@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:grova:application-profile:1",
+  "title": "GROVA portable application profile",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "grova-application-profile"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,47}(?![\\s\\S])"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "category": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "version": {
+      "$ref": "#/$defs/version"
+    },
+    "minimum_firmware_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "sensor_roles": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/role"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/sensor"
+      },
+      "maxProperties": 16
+    },
+    "device_roles": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/role"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/device"
+      },
+      "maxProperties": 7
+    },
+    "automation": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/role"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/automation"
+      },
+      "maxProperties": 7
+    },
+    "safety_notes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 400
+      },
+      "minItems": 1,
+      "maxItems": 8
+    }
+  },
+  "required": [
+    "format",
+    "schema_version",
+    "id",
+    "name",
+    "description",
+    "category",
+    "author",
+    "license",
+    "version",
+    "sensor_roles",
+    "device_roles",
+    "automation",
+    "safety_notes"
+  ],
+  "$defs": {
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z.-]+)?(?![\\s\\S])",
+      "maxLength": 40
+    },
+    "role": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}(?![\\s\\S])"
+    },
+    "sensor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "quantity": {
+          "enum": [
+            "climate.temperature_c",
+            "climate.humidity_pct",
+            "climate.co2_ppm",
+            "climate.pressure_hpa",
+            "light.lux",
+            "climate.air_vpd_kpa",
+            "climate.dew_point_c",
+            "climate.absolute_humidity_g_m3"
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "required",
+        "quantity"
+      ]
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "capability": {
+          "enum": [
+            "switch",
+            "variable",
+            "timed_pulse"
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "required",
+        "capability"
+      ]
+    },
+    "automation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rule"
+          },
+          "minItems": 1,
+          "maxItems": 6
+        },
+        "fallback_percent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "demand_policy": {
+          "enum": [
+            "highest",
+            "lowest",
+            "priority"
+          ]
+        },
+        "pulse_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "cooldown_s": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86400
+        }
+      },
+      "required": [
+        "rules",
+        "fallback_percent"
+      ]
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sensor_role": {
+          "$ref": "#/$defs/role"
+        },
+        "direction": {
+          "enum": [
+            "raise",
+            "lower"
+          ]
+        },
+        "target": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+        },
+        "band": {
+          "type": "number",
+          "minimum": 1e-06,
+          "maximum": 1000000
+        },
+        "hysteresis": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "delay_s": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300
+        }
+      },
+      "required": [
+        "sensor_role",
+        "direction",
+        "target",
+        "band",
+        "hysteresis",
+        "delay_s"
+      ]
+    }
+  }
+}

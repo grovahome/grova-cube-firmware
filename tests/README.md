@@ -17,12 +17,201 @@ From the repository root, after building the S3 target to install ArduinoJson:
 python tests/controller/run_tests.py
 python tests/host/run_tests.py
 python tests/controller/check_web.py
+python tests/controller/http_routes_test.py
 ```
 
 The host runners require a C++17 compiler (`g++` by default). For Zig use
 `--compiler /path/to/zig --zig`. The JavaScript check requires Node.js and accepts
 `--node /path/to/node`. The runners create temporary executables and do not contact
 or control a board. Fake Arduino/sensor/storage headers are test adapters, not firmware.
+The controller host runner sends every checked-in example from
+`profiles/examples` through the production HTTP bindings preview in
+the simulated controller. It checks that Pause, stored configuration
+and reported output levels remain intact.
+
+The HTTP route test uses the Python standard library. It compares the
+[Founder route table](../docs/api.md#current-founder-esp32-s3-api) with the
+explicit `server.on` registrations in the Founder application and shared Wi-Fi
+module and reports missing, stale and duplicate method/path pairs.
+It also verifies that the bench recorder's status, history and snapshot
+paths are distinct documented Founder GET routes.
+
+Run `python tests/controller/check_ota_test.py` for the mocked Founder OTA
+status checks. It sends no requests to a controller.
+Run `python tests/controller/record_soak_test.py` for the bench recorder's
+simulated status and offline report tests. This suite uses the Python standard library.
+Supply one recording per report. An open log can be inspected during the
+run, and duration acceptance requires the completed log.
+Use `python tools/compare_soak.py BEFORE.jsonl AFTER.jsonl` to compare
+two completed paused captures with the same controller, equipment
+revision, sampling interval, sensor inventory and workload routes.
+The comparison includes each duration and firmware fingerprint and
+reports differences in the sampled memory and client-response peaks. The run
+summary includes uptime and history capture counters at the start and end.
+Use them to distinguish early startup from a warmed history ring. A history
+capture peak delta requires every new capture to be identifiable on both sides.
+Memory and HTTP metrics include the number of samples with a value on each side. A delta
+requires complete coverage of that metric in both captures.
+It rejects a capture if the controller ID, firmware fingerprint, slot,
+equipment revision or inventory counts change between its samples.
+Use `--mqtt-state connected` or `--mqtt-state disconnected` to pin the
+reported broker state in every sample of both runs. Older recorder versions
+wrote false when the firmware omitted the connection field. Their offline
+samples cannot distinguish missing telemetry from a disconnected broker.
+For runs with at least ten samples in one boot, `memory_change_bytes` compares
+the median of the first five samples with the median of the last five for each
+fully observed free-memory or largest-block metric. The signed change is in bytes.
+To apply a preselected limit, add `--max-memory-drop-bytes free_heap BYTES`.
+Repeat the option for `largest_free_heap_block`, `free_psram` or
+`largest_free_psram_block`. The report fails if a requested median drop exceeds
+the limit or the metric lacks evidence. A limit of zero allows stable or rising
+medians. Use the separate minimum-memory limits for short-lived dips.
+The `http_client_failures` section lists observed 503 responses and failed
+reads per route. `failures_without_status` includes earlier status errors
+without a recorded HTTP code and transport errors where no code was captured.
+The controller's own HTTP counter deltas are reported separately.
+Use `--report FILE --interim` to check an open log with the usual limits.
+The interim check measures coverage through the last complete JSON line
+and reports sample health separately as `interim_status_checks_passed`.
+Add `--max-interim-age-s SECONDS` to fail an open capture when the last
+complete record is too old or has an unusable timestamp. Leave enough
+time for the configured interval and a delayed status or workload read.
+The report keeps `complete` and `status_checks_passed` false while the
+terminal record is missing. A finished record must have a finite elapsed
+time, and any terminal sample, failure or discontinuity totals must
+match the records in the file. Omit `--interim` when applying
+`--min-recorded-duration-s` for acceptance.
+Use `--min-controller-uptime-advance-s SECONDS` to require that the
+controller uptime advances by the specified duration across a single
+boot with valid evidence in every sample. Combine it with cadence and
+recorded-duration checks when qualifying a completed workload.
+Use `--require-completed-recording` when an automated final report needs
+a failing exit status for an unfinished, unhealthy or incomplete workload.
+Use `--require-no-timed-cutoffs` to require an unchanged digital timer
+expiry count over the samples of a paused workload. From `.247` the
+controller reports a zero baseline before the first expiry. The report
+rejects absent, decreasing and saturated counters. Electrical measurements
+are recorded separately on the bench.
+Use `--require-clean-i2c-root-scans` to require continuous evidence of
+the same usable mux state, at least one new completed root scan, and
+zero new root-scope or probe transport failures. This checks the root
+inventory scanner. Use `--require-sensor-source` to qualify readings
+from individual sensors.
+This checks the recorded requested duration. Use a separate duration
+floor to require an independently chosen time. Ctrl+C during a capture
+writes an `operator_interrupt` abort record and the recorder exits with 130.
+Use `--require-recorded-pause` on recordings that contain output
+evidence. This verifies a true Pause flag and numeric zero for each
+of the seven uniquely named outputs in every status sample.
+Use `--require-zero-analog-setpoints` in recording or report mode to
+require numeric 0 V setpoints for both analog outputs. This is controller
+telemetry. Use an electrical measurement for the delivered voltage.
+Offline reports can enforce a minimum contiguous PSRAM block with
+`--min-largest-psram-block-bytes`.
+Use `--min-configured-equipment`, `--min-automatic-rules` and
+`--min-valid-sensors` with `--report` to verify those minimums across
+every sample. `--max-sample-gap-s` includes the beginning and end of
+a completed recording.
+Use `--max-wall-clock-gap-s` to check the same edges against the
+recorder's timezone-aware timestamps. Missing or backward timestamps
+fail this independent check.
+`--max-workload-route-gap-s` checks the coverage of each history and
+snapshot route separately. Give explicit `--history-route` or
+`--snapshot-route` options to require particular routes in the report.
+Use `--max-http-peak ROUTE METRIC LIMIT` to cap the controller's since-boot
+HTTP response peak. Routes are `status`, `history/ROUTE`,
+`snapshot/ROUTE` and `preview/ROUTE`. The metrics are `build_us`,
+`send_us` and `bytes`.
+Repeat the option for different route and metric pairs. Each check needs
+counter evidence in every status sample and an observed counter increase.
+History and snapshot checks also require a successful recorded read of
+the selected route. These limits include peaks reached before recording.
+Use `read_ms` with the same option to cap client-observed request time
+during recording. That metric requires a valid timing for every read
+of the selected route and does not depend on firmware HTTP counters.
+Use `read_bytes` to cap the number of bytes received in every status,
+history or snapshot response recorded for the selected route.
+Use `--require-no-status-send-failures` to qualify a recording from
+Founder `.215` or later with complete status transport counters and
+zero new incomplete status sends. It complements
+`--require-no-http-unavailable`, which checks HTTP 503 responses.
+On Founder `.229` or later, use
+`--require-no-route-send-failures history/weekly` or the equivalent
+snapshot route to require an observed response and zero new send failures.
+From Founder `.235`, include shared layouts in a workload with
+`--snapshot-route dashboard_layout` and qualify the corresponding
+`snapshot/dashboard_layout` counters.
+From Founder `.230`, use the same check for `preview/ROUTE`. Preview
+routes are `automation_saved`, `automation_draft`, `profile_bindings`,
+`profile_import` and `climate_score`. Exercise the selected preview
+separately during the capture. The recorder
+qualifies the resulting controller counters. The client-side metrics
+apply to status, history and snapshot reads recorded by the tool.
+An explicit untouched-route marker supplies the zero starting count
+for a route first used during recording. The first attempted send
+must then expose its counter. For older logs without a marker for
+that route, the check needs a sampled counter before the workload.
+Repeat `--require-sensor-source SOURCE` in either mode to require a
+valid signal from every selected physical source.
+The board ID, ELF, slot and equipment revision pins also work with
+`--report` and require matching evidence in every sample.
+Use `--max-loop-stage-us STAGE MICROSECONDS` to cap an individual
+since-boot loop stage. Repeat the option with a different stage name
+to check several limits. Each selected stage must have a typed value
+in every status sample. Choose limits for the qualified workload.
+Use `--max-history-capture-us` to cap the measured since-boot history
+capture time. The report checks timing in every status sample and
+requires an observed increase in the capture counter during the run.
+Use `--max-window-history-capture-us` for the maximum duration of captures
+after the first status sample. It requires one boot, a valid timing row in
+every sample, and evidence for each new capture. A skipped count, saturated
+counter, inconsistent peak or a run without a new capture leaves it unknown.
+Use `--expect-boot-session` in either mode to require the boot ID
+from the qualified run.
+For a broker bench report, `--max-mqtt-tcp-connect-ms` and
+`--max-mqtt-handshake-ms` cap the reported since-boot peaks.
+`--min-mqtt-connect-stack-bytes` requires an observed connection worker
+stack low-water mark. `--require-mqtt-connected` requires at least one
+status sample with an active MQTT session. Select fixture-specific limits
+and pin the controller and boot session for comparison. A configured limit
+requires a valid measurement, and a connected sample alone establishes
+only that a session was active at that sample. Use `--max-mqtt-status-send-us`
+and `--max-mqtt-virtual-send-us` to cap each stream's since-boot send peak
+on `.201` or later. Each selected limit requires a successful client send
+during the sampled interval and complete counter coverage. The peak includes
+failed send attempts. These checks do not measure subscriber delivery.
+Use `--require-no-mqtt-publish-failures` to require complete counters
+and zero new snapshot build failures, oversize skips or send failures
+for either stream. Combine it with the send limits to qualify a run
+with observed publications.
+Use `--require-no-mqtt-transport-failures` to require zero new transport
+write failures, receive-budget disconnects and receive-frame disconnects.
+Each counter must be valid in every status sample, with at least two
+samples and no counter decrease or saturation. Pair the option with
+`--require-mqtt-connected-throughout` for the steady-state broker workload.
+From Founder `.237`, use `--require-no-mqtt-reconnects` for a
+steady-state workload on one session. It requires a connected session
+in every sample and a complete, unchanged nonzero session counter.
+This catches a reconnect between samples even if both samples are connected.
+For a populated broker bench, add `--require-full-mqtt-status` to require
+observed status publishes with zero new compact publishes. It requires
+the compact counter from Founder `.210` and valid total/compact counters
+throughout the recording. Use it with the MQTT send timing and failure
+checks when full status delivery is part of the workload.
+Run `python tests/controller/actuation_history_test.py` for the offline
+actuator history comparison. Download **Live-Verlauf als JSON** from
+Founder `.245` or save a live history response with
+`curl --fail --create-dirs --output .cache/live-history.json http://BOARD/api/v1/history`
+and analyze one output and one exact signal with
+`python tools/compare_actuation_history.py .cache/live-history.json --output OUT12_1 --sensor-source SHT4x@ch3/0x44 --quantity climate.temperature_c`.
+The result compares medians around the latest observed change. It needs
+complete output evidence, steady levels on the other outputs and at least
+75% of the nominal sensor captures in each window.
+
+Run `python tests/controller/package_firmware_test.py` for the offline
+Founder first-flash package checks. After the Founder application build,
+CI also assembles and verifies a real first-flash package under
+`.cache/first-flash`.
 
 Install the pinned browser dependency with `npm ci`, then install Chromium with
 `npx playwright install chromium`. Run the browser suites through the shared runner:
@@ -54,8 +243,30 @@ verification. Executing this suite uploads test firmware and exercises a pump ou
 It requires explicit hardware-test authorization, the correct legacy board and a
 disconnected pump/load. It is not the S3 pump acceptance procedure.
 
+## Output authority regressions
+
+The S3 application host suite exercises a scheduled pump with the production app,
+equipment and driver code. It checks setup blocking, manual ownership rejection,
+immediate Pause cutoff, same-occurrence replay prevention, immediate OTA inhibit
+and rejection of the next due pulse while OTA is latched. The Wi-Fi host suite
+invokes the registered OTA start callback and checks driver inhibit, fan force-off
+and entry into Rest through test adapters. The existing timer test checks cutoff
+independently of the application loop.
+
+The Founder PWM port-test fixture runs the production test service and fan
+stack with simulated LEDC, clock and tachometer signals. For both fan ports it
+checks exclusive test ownership under competing normal requests and verifies
+that the test service writes zero at the cooperative ten-second deadline.
+With tachometer pulses withheld, it checks the fault boundary, the fan
+device's immediate zero write and rejection of another test on the faulted
+channel.
+
 ## Why retain these tests?
 
 They guard against regressions such as repeated watering after restart, losing a
 saved pause, accepting invalid configuration, selecting the wrong sensor or ignoring
 an output cutoff. Passing tests do not replace physical sensor, electrical or load tests.
+
+The backup browser suite also holds a status response that started before a
+profile save. After the save reply is lost, this older response must leave the
+import outcome pending until a new status request returns.

@@ -1,7 +1,21 @@
 #pragma once
 #include <Arduino.h>
+#include <ArduinoJson.h>
+namespace founderAutomation { struct Config; struct Condition; }
 namespace founderHistory {
+constexpr char HistoryMemoryError[] = R"({"error":"HISTORY_MEMORY"})";
+constexpr size_t MaxClimateScoreRequestBytes = 2048;
 void begin();
 void loop();
-String json();
+void appendCaptureTiming(JsonDocument& status);
+int liveJson(String& output);
+void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
+                            bool analog, unsigned minutes, const founderAutomation::Condition& condition);
+int dailyJson(const String& source, const String& signal, String& output);
+int monthlyJson(const String& source, const String& signal, String& output);
+int weeklyJson(const String& source, const String& signal, String& output);
+int summaryJson(const String& source, const String& signal, const String& minutes, const String& lower,
+                const String& upper, String& output, const String& lightThreshold = "",
+                const String& spikeDelta = "");
+int climateScoreJson(const String& body, String& output);
 }  // namespace founderHistory

@@ -1,6 +1,7 @@
 """Exercise production Founder drivers with a deterministic bus and GPIO adapter."""
 from pathlib import Path
-import argparse,subprocess,tempfile
+import argparse,subprocess,sys,tempfile
+from profile_contract_cases import profile_cases
 p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_argument('--zig',action='store_true');p.add_argument('--status-output',type=Path);p.add_argument('--blank-output',type=Path);p.add_argument('--boot-frames',type=Path);a=p.parse_args()
 root=Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
@@ -13,9 +14,23 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     auto_binary=Path(temp)/'automation_tests.exe'
     subprocess.run([a.compiler]+(['c++'] if a.zig else [])+['-std=c++17','-Wall','-Wextra','-Isrc','tests/controller/automation_test.cpp','-o',str(auto_binary)],cwd=root,check=True)
     subprocess.run([str(auto_binary)],cwd=root,check=True)
+    climate_binary = Path(temp) / 'virtual_climate_tests.exe'
+    climate_command = [a.compiler] + (['c++'] if a.zig else [])
+    subprocess.run(climate_command + ['-std=c++17', '-Wall', '-Wextra',
+                   '-Itests/controller/include', '-Isrc', 'tests/controller/virtual_climate_test.cpp',
+                   '-o', str(climate_binary)], cwd=root, check=True)
+    subprocess.run([str(climate_binary)], cwd=root, check=True)
     schedule_binary=Path(temp)/'schedule_tests.exe'
     subprocess.run([a.compiler]+(['c++'] if a.zig else [])+['-std=c++17','-Wall','-Wextra','-Isrc','tests/controller/schedule_test.cpp','-o',str(schedule_binary)],cwd=root,check=True)
     subprocess.run([str(schedule_binary)],cwd=root,check=True)
+    clock_binary = Path(temp) / 'founder_clock_tests.exe'
+    subprocess.run([a.compiler] + (['c++'] if a.zig else []) + [
+        '-std=c++17', '-Wall', '-Wextra', '-Itests/controller/include', '-Itests/host/include',
+        '-Isrc', '-Iinclude', 'tests/controller/clock_test.cpp', 'src/controller/clock.cpp',
+        '-o', str(clock_binary),
+    ], cwd=root, check=True)
+    subprocess.run([str(clock_binary)], cwd=root, check=True)
+    subprocess.run([str(clock_binary), '--manual-rtc'], cwd=root, check=True)
     led_binary=Path(temp)/'led_tests.exe'
     subprocess.run([a.compiler]+(['c++'] if a.zig else [])+['-std=c++17','-Wall','-Wextra','-Isrc','tests/controller/led_test.cpp','-o',str(led_binary)],cwd=root,check=True)
     subprocess.run([str(led_binary)],cwd=root,check=True)
@@ -33,6 +48,21 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     display_command=[a.compiler]+(['c++'] if a.zig else [])
     subprocess.run(display_command+['-std=c++17','-Wall','-Wextra','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','-DGROVA_FOUNDER_APP=1','tests/controller/display_test.cpp','src/controller/display.cpp','src/controller/output_test.cpp','src/controller/i2c_bus.cpp','src/modules/signal_registry.cpp','-o',str(display_binary)],cwd=root,check=True)
     subprocess.run([str(display_binary)],cwd=root,check=True)
+    fan_output_binary = Path(temp) / 'fan_output_tests.exe'
+    subprocess.run(boot_command + [
+        '-std=c++17', '-Wall', '-Wextra', '-DGROVA_FOUNDER_APP=1',
+        '-Itests/controller/include', '-Itests/host/include', '-Isrc', '-Iinclude',
+        '-I.pio/libdeps/grova_founder_s3/ArduinoJson/src',
+        'tests/controller/fan_output_test.cpp', 'src/controller/output_test.cpp',
+        'src/controller/outputs.cpp', 'src/controller/timed_digital.cpp',
+        'src/modules/fan.cpp', 'src/modules/fan_arbiter.cpp', 'src/modules/fan_control.cpp',
+        'src/modules/fan_demand.cpp', 'src/modules/fan_device.cpp', 'src/modules/fan_hw_driver.cpp',
+        'src/modules/fan_interval.cpp', 'src/modules/fan_schedule.cpp',
+        'src/modules/rest_mode.cpp', 'src/modules/signal_registry.cpp',
+        '-o', str(fan_output_binary),
+    ], cwd=root, check=True)
+    subprocess.run([str(fan_output_binary)], cwd=root, check=True)
+
     binary=Path(temp)/'founder_tests.exe'
     command=[a.compiler]+(['c++'] if a.zig else [])
     command+=['-std=c++17','-Wall','-Wextra','-Itests/controller/include','-Isrc','-Iinclude','tests/controller/test.cpp','src/controller/i2c_bus.cpp','src/controller/rtc.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/signal_registry.cpp','-o',str(binary)]
@@ -43,8 +73,41 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
 
     api_binary=Path(temp)/'founder_app_tests.exe'
     api_command=[a.compiler]+(['c++'] if a.zig else [])
-    api_command+=['-std=c++17','-Wall','-Wextra','-DARDUINOJSON_ENABLE_ARDUINO_STRING=1','-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0','-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0','-DARDUINOJSON_ENABLE_PROGMEM=0','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','tests/controller/app_test.cpp','src/controller/app.cpp','src/controller/equipment.cpp','src/controller/automation.cpp','src/controller/event_log.cpp','src/controller/history.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/rest_mode.cpp','src/modules/signal_registry.cpp','-o',str(api_binary)]
+    subprocess.run([sys.executable, 'tools/embed_profile_catalog.py', temp], cwd=root, check=True)
+    api_command += ['-I', temp]
+    api_command += ['src/controller/dashboard_layout.cpp']
+    api_command+=['-std=c++17','-Wall','-Wextra','-DARDUINOJSON_ENABLE_ARDUINO_STRING=1','-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0','-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0','-DARDUINOJSON_ENABLE_PROGMEM=0','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','tests/controller/app_test.cpp','-Itests/host/wifi_include','src/controller/app.cpp','src/controller/virtual_sensors.cpp','src/controller/equipment.cpp','src/controller/automation.cpp','src/controller/event_log.cpp','src/controller/history.cpp','src/controller/web.cpp','src/controller/profile_bindings.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/rest_mode.cpp','src/modules/signal_registry.cpp','-o',str(api_binary)]
     subprocess.run(api_command,cwd=root,check=True)
+    subprocess.run([str(api_binary), '--status-reservation'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--status-capacity'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--snapshot-http-timing'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--direct-http'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--http-origin'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--profile-catalog'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--event-pages'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--dashboard-layout'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--control-ack-memory'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--command-boot-session'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--mqtt-output-replay'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--pause-interlock'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--pause-save-warning'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--pause-release-storage'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--status-send-budget'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--read-send-budget'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--climate-score'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--command-json-shape'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--manual-time'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--optional-startup'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--history-capture-timing'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--status-signal-age'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--virtual-signal-capture-time'], cwd=root, check=True)
+    for example in sorted((root / 'profiles' / 'examples').glob('*.json')):
+        subprocess.run([str(api_binary), '--portable-profile-example', str(example)], cwd=root, check=True)
+    for name, raw, binding_status, import_status in profile_cases():
+        case = Path(temp) / f'{name}.json'
+        case.write_bytes(raw)
+        subprocess.run([str(api_binary), '--portable-profile-contract', str(case),
+                        str(binding_status), str(import_status)], cwd=root, check=True)
     result=subprocess.run([str(api_binary)]+(['status'] if a.status_output else []),cwd=root,check=True,text=True,capture_output=bool(a.status_output))
     if a.status_output:
         lines=result.stdout.splitlines();a.status_output.write_text(lines[0],encoding='utf-8');print('\n'.join(lines[1:]))
@@ -52,12 +115,21 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     blank=subprocess.run([str(api_binary),'--blank'],cwd=root,check=True,text=True,capture_output=True)
     if a.blank_output:a.blank_output.write_text(blank.stdout.strip(),encoding='utf-8')
     snapshot=Path(temp)/'nvs-snapshot.bin'
-    for args in [('--driver-failure',),('--app-storage-failure',),('--storage-failure',),('--empty-config',),('--empty-ledger',),('--profile-matrix',),('--small-pulse',),('--reboot-save',str(snapshot)),('--reboot-load',str(snapshot))]:
+    for args in [('--virtual-climate',),('--named-virtual',),('--named-vpd-fan',),('--virtual-recovery',),('--dew-graph',),('--leaf-vpd',),('--climate-comparison',),('--co2-comparison',),('--drying-potential',),('--vpd-fan',),('--driver-failure',),('--app-storage-failure',),('--storage-failure',),('--empty-config',),('--empty-ledger',),('--profile-matrix',),('--small-pulse',),('--reboot-save',str(snapshot)),('--reboot-load',str(snapshot))]:
         subprocess.run([str(api_binary),*args],cwd=root,check=True)
     plan_snapshot=Path(temp)/'plan-nvs.bin'
-    for mode in ['--plan-integration','--plan-local','--plan-save','--plan-load','--plan-no-intent-load','--plan-corrupt-intent-load','--plan-paused-save','--plan-paused-load','--plan-release-fail-save','--plan-release-fail-load','--plan-corrupt','--plan-history-save','--plan-history-load','--plan-reserved-save','--plan-reserved-load','--plan-journal-faults','--plan-history-stop','--plan-journal-migration']:
+    subprocess.run([str(api_binary), '--plan-baseline-write-failure'], cwd=root, check=True)
+    for mode in ('--plan-dst-skip', '--plan-dst-catchup', '--plan-dst-fold', '--plan-http-send-stall'):
+        subprocess.run([str(api_binary), mode], cwd=root, check=True)
+    for mode in ['--plan-integration','--plan-local','--plan-interlocks','--plan-clock-step','--plan-save','--plan-load','--plan-no-intent-load','--plan-corrupt-intent-load','--plan-paused-save','--plan-paused-load','--plan-release-fail-save','--plan-release-fail-load','--plan-corrupt','--plan-history-save','--plan-history-load','--plan-reserved-save','--plan-reserved-load','--plan-journal-faults','--plan-history-stop','--plan-journal-migration']:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)
-    for mode in ['--fan-integration','--fan-save','--fan-load','--auto-integration','--auto-save','--auto-load','--backup-integration','--backup-save','--backup-load']:
+    ota_snapshot = Path(temp) / 'ota-nvs.bin'
+    subprocess.run([str(api_binary), '--plan-save', str(ota_snapshot)], cwd=root, check=True)
+    for scenario in ['accept', 'settings', 'driver', 'rest', 'confirm', 'state']:
+        subprocess.run([str(api_binary), '--ota-boot-' + scenario, str(ota_snapshot)], cwd=root, check=True)
+    print('Founder pending OTA boot: local acceptance, durable Pause and failure interlocks passed')
+
+    for mode in ['--fan-integration','--fan-save','--fan-load','--auto-integration','--auto-save','--auto-load','--auto-clock-loss','--auto-clock-loss-config','--auto-clock-loss-enabled','--backup-integration','--backup-save','--backup-load']:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)
     print('Blank boot, unavailable/corrupt storage and fresh-process restart passed')
 
@@ -78,3 +150,18 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     web_command+=['-std=c++17','-DGROVA_FOUNDER_APP=1','-Itests/host/wifi_include','-Itests/host/include','-Isrc','-Iinclude','tests/host/wifi_web_test.cpp','tests/controller/wifi_glue.cpp','src/modules/wifi_web.cpp','src/modules/wifi_ota.cpp','src/modules/rest_mode.cpp','-o',str(web_binary)]
     subprocess.run(web_command,cwd=root,check=True)
     subprocess.run([str(web_binary)],cwd=root,check=True)
+
+    network_binary = Path(temp) / 'founder_network_tests.exe'
+    network_command = [a.compiler] + (['c++'] if a.zig else [])
+    subprocess.run(network_command + ['-std=c++17', '-Wall', '-Wextra',
+                   '-DARDUINOJSON_ENABLE_ARDUINO_STRING=1', '-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0',
+                   '-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0', '-DARDUINOJSON_ENABLE_PROGMEM=0',
+                   '-Itests/host/include', '-Itests/controller/include', '-Itests/host/wifi_include',
+                   '-Isrc', '-Iinclude', '-I.pio/libdeps/grova_founder_s3/ArduinoJson/src',
+                   'tests/controller/network_test.cpp', 'src/controller/network.cpp', '-o', str(network_binary)],
+                   cwd=root, check=True)
+    subprocess.run([str(network_binary)], cwd=root, check=True)
+    for scenario in ("corrupt", "unavailable", "dns", "tcp-dial", "receive-budget", "write-budget",
+                     "configuration-text", "virtual-telemetry", "snapshot-backpressure",
+                     "snapshot-wifi-loss", "snapshot-broker-change"):
+        subprocess.run([str(network_binary), scenario], cwd=root, check=True)

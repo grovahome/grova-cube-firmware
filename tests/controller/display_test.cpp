@@ -1,18 +1,22 @@
+#include "drivers/ssd1317.h"
 #include "controller/display.h"
 
 #include <Adafruit_GFX.h>
 #include <Arduino.h>
 #include <Wire.h>
+#include <esp_timer.h>
 
 #include <cassert>
 #include <iostream>
 
 #include "controller/boot_animation.h"
+#include "controller/clock.h"
 #include "controller/equipment.h"
 #include "controller/i2c_bus.h"
 #include "controller/output_test.h"
 #include "modules/signal_registry.h"
 #include "controller/outputs.h"
+#include "controller/virtual_sensors.h"
 static unsigned long now = 100;
 unsigned long millis() {
   return now;
@@ -21,7 +25,43 @@ void delay(unsigned long ms) {
   now += ms;
 }
 static bool paused = true;
+static founderClock::CalendarTime shownCalendar, actionCalendar;
+static unsigned clockReads = 0;
+founderClock::CalendarTime founderClock::calendar() {
+  ++clockReads;
+  return shownCalendar;
+}
+static grovaClimate::AirValues preview;
+static unsigned savedClimatePages = 0;
+static bool namedDetailsAvailable = true;
+namespace founderVirtualSensors {
+unsigned namedCount() { return savedClimatePages; }
+const char* readClimatePage(unsigned index, grovaClimate::AirValues& values,
+                            LeafAndCondensation* detail) {
+  if (index >= savedClimatePages) return nullptr;
+  values = {};
+  if (detail) *detail = namedDetailsAvailable ? LeafAndCondensation{0.85f, -1.5f, true}
+                                              : LeafAndCondensation{NAN, NAN, true};
+  values.vpdKpa = 1.34f;
+  values.saturationKpa = 2.51f;
+  values.vaporKpa = 1.17f;
+  values.dewPointC = 12.3f;
+  return "Greenhouse";
+}
+}
 namespace founderApp {
+static unsigned measuredFrames = 0;
+static uint32_t measuredRenderUs = 0, measuredFlushUs = 0;
+static bool measuredFlushOk = false;
+static bool fault = false;
+bool hasFault() { return fault; }
+void recordOledFrame(uint32_t renderUs, uint32_t flushUs, bool flushOk) {
+  ++measuredFrames;
+  measuredRenderUs = renderUs;
+  measuredFlushUs = flushUs;
+  measuredFlushOk = flushOk;
+}
+grovaClimate::AirValues climatePreviewValues() { return preview; }
 bool setRest(bool enabled) {
   paused = enabled;
   return true;
@@ -67,9 +107,10 @@ bool cancelLocalOverride(unsigned) {
   overrideSeconds = 0;
   return true;
 }
-NextAction nextAction() {
+NextAction nextAction(const founderClock::CalendarTime& calendar) {
+  actionCalendar = calendar;
   NextAction action;
-  if (!paused) {
+  if (!paused && calendar.epoch) {
     action.name = "Grow Light";
     action.minute = 720;
   }
@@ -96,11 +137,10 @@ void fan_stopTest() {
   simulatedPercent = 0;
 }
 static bool setupActive = true;
+static bool directMode = false;
+bool wifiOTA_directMode() { return directMode; }
 bool wifiOTA_setupActive() {
   return setupActive;
-}
-bool isTimeSynced() {
-  return false;
 }
 namespace founderOutputs {
 float applied(unsigned channel) {
@@ -176,52 +216,178 @@ bool rtc_hasValidTime() {
 const char* time_getSourceName() {
   return "NONE";
 }
-int getHour() {
-  return 0;
+static void checkPageBudget(GrovaOledProfile profile, unsigned pages, unsigned columns) {
+  using Flush = GrovaSSD1317::Flush;
+  TwoWire bus;
+  GrovaSSD1317 panel(bus);
+  assert(panel.begin(0x3C, 0, profile));
+  panel.fillScreen(1);
+  auto bytes = bus.oledBytes;
+  assert(panel.flush(2) == Flush::Pending);
+  assert(bus.oledBytes - bytes == 2 * columns);
+  bus.failOledData = true;
+  bytes = bus.oledBytes;
+  assert(panel.flush(2) == Flush::Failed);
+  assert(bus.oledBytes == bytes);
+  bus.failOledData = false;
+  for (unsigned page = 2; page <= pages; page += 2) {
+    bytes = bus.oledBytes;
+    assert(panel.flush(2) == (page == pages ? Flush::Complete : Flush::Pending));
+    assert(bus.oledBytes - bytes == 2 * columns);
+  }
+  bytes = bus.oledBytes;
+  assert(panel.flush(2) == Flush::Complete && bus.oledBytes == bytes);
 }
-int getMinute() {
-  return 0;
+
+static void clearPreparedPanel(unsigned columns) {
+  for (unsigned sent = 0; sent < 1024; sent += 2 * columns) {
+    const auto bytes = Wire.oledBytes;
+    founderDisplay::loop();
+    assert(Wire.oledBytes - bytes == 2 * columns);
+    assert(!Wire.oledPowered && !founderDisplay::present());
+  }
 }
+
+static void waitForText() {
+  for (unsigned step = 0; step < 8 && testGraphics::lines.empty(); ++step) {
+    founderDisplay::loop();
+  }
+}
+
 int main() {
+  checkPageBudget(GrovaOledProfile::Sh1107, 16, 64);
+  checkPageBudget(GrovaOledProfile::Ssd1317, 8, 128);
+  {
+    GrovaSSD1317 panel;
+    assert(panel.begin(0x3C, 96, GrovaOledProfile::Sh1107));
+    const auto first = Wire.oledBytes;
+    const auto firstWrites = Wire.oledDataWrites;
+    assert(first == 1024 && firstWrites == 16);
+    assert(panel.display() && Wire.oledBytes == first);
+    panel.drawPixel(0, 0, 1);
+    assert(panel.display() && Wire.oledBytes == first + 1);
+    assert(Wire.oledDataWrites == firstWrites + 1);
+    // Raw canvas pixel (0, 0) maps to native SH1107 page zero, column 63.
+    assert((Wire.oledPosition == std::array<uint8_t, 3>{0xB0, 0x0F, 0x13}));
+    assert(Wire.tx.size() == 2 && Wire.tx[1] == 0x01);
+    panel.drawPixel(1, 0, 1);
+    Wire.failOledData = true;
+    assert(!panel.display());
+    Wire.failOledData = false;
+    assert(panel.display() && Wire.oledBytes == first + 1 + 1024);
+  }
   founderBus::begin();
   founderDisplay::begin();
-  founderDisplay::loop();
+  founderDisplay::loop(true);
   assert(founderDisplay::present());
   assert(testGraphics::textCalls == 0);
+  assert(founderApp::measuredFrames == 1 && founderApp::measuredFlushOk);
   const auto bytes = Wire.oledBytes;
+  const auto writes = Wire.oledDataWrites;
   now += 50;
   founderDisplay::loop();
   assert(Wire.oledBytes == bytes);
+  assert(founderApp::measuredFrames == 1);
   now += 50;
   founderDisplay::navigate(0, false);
+  simulatedTimerOffsetUs = int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+  testGraphics::onFillScreen = [] { simulatedTimerOffsetUs += 23; };
+  Wire.onOledDataWrite = [] { simulatedTimerOffsetUs += 37; };
   founderDisplay::loop();
+  testGraphics::onFillScreen = nullptr;
+  Wire.onOledDataWrite = nullptr;
+  simulatedTimerOffsetUs = 0;
   assert(Wire.oledBytes > bytes && testGraphics::textCalls == 0);
+  assert(founderApp::measuredFrames == 2 && founderApp::measuredFlushOk);
+  assert(founderApp::measuredRenderUs == 23);
+  assert(founderApp::measuredFlushUs == 37 * (Wire.oledDataWrites - writes));
+  now += 1300;
+  founderDisplay::loop();
+  unsigned slices = 0;
+  for (unsigned step = 0; step < 4; ++step) {
+    const auto before = Wire.oledDataWrites;
+    founderDisplay::loop();
+    assert(Wire.oledDataWrites - before <= 4);  // Two 128-byte pages, two chunks each.
+    slices += Wire.oledDataWrites > before;
+  }
+  assert(slices > 0 && founderApp::measuredRenderUs == 0);
   now += founderBoot::DurationMs;
   founderDisplay::loop();
   assert(testGraphics::lines.find("GROVA Wi-Fi Setup") != std::string::npos);
   testGraphics::textCalls = 0;
   Wire.oled = false;
+  const auto frames = founderApp::measuredFrames;
   now += 500;
   founderDisplay::loop();
   assert(!founderDisplay::present());
+  assert(founderApp::measuredFrames == frames);
   Wire.oled = true;
   now += 10000;
+  const auto hotPlugAt = now;
+  founderDisplay::loop();
+  assert(now == hotPlugAt && !founderDisplay::present());
+  clearPreparedPanel(128);
+  now += 99;
+  founderDisplay::loop();
+  assert(!founderDisplay::present());
+  now += 1;
   founderDisplay::loop();
   assert(founderDisplay::present() && testGraphics::textCalls > 0);  // No replay after hot-plug.
   founderDisplay::begin();
   testGraphics::textCalls = 0;
-  founderDisplay::loop();
+  founderDisplay::loop(true);
   assert(testGraphics::textCalls == 0);
-  setupActive = false;
+  directMode = true;
   founderDisplay::navigate(1, false);
   founderDisplay::loop();
   assert(testGraphics::lines.find("Press: Menu") != std::string::npos);
-  auto check = [](int turn, bool pressed, const char* expected) {
+  assert(testGraphics::lines.find("--:--") != std::string::npos);
+  const unsigned beforeClock = clockReads;
+  paused = false;
+  shownCalendar.epoch = 1800000000;
+  shownCalendar.minute = 719;
+  shownCalendar.dayKey = 2026010;
+  testGraphics::lines.clear();
+  now += 500;
+  waitForText();
+  assert(clockReads == beforeClock + 1);
+  assert(actionCalendar.epoch == shownCalendar.epoch && actionCalendar.minute == 719 &&
+         actionCalendar.dayKey == shownCalendar.dayKey);
+  assert(testGraphics::lines.find("11:59") != std::string::npos);
+  assert(testGraphics::lines.find("12:00 Off Grow Light") != std::string::npos);
+  paused = true;
+  shownCalendar = {};
+  auto completeStartup = [] {
+    clearPreparedPanel(std::string(founderDisplay::controller()) == "SH1107" ? 64 : 128);
+    now += GrovaSSD1317::PowerOnDelayMs;
+    founderDisplay::loop();
+    assert(founderDisplay::present());
+  };
+  auto finishReconfiguration = [&] {
+    const auto startedAt = now;
+    founderDisplay::loop();
+    assert(now == startedAt && !founderDisplay::present());
+    completeStartup();
+  };
+  auto check = [&](int turn, bool pressed, const char* expected) {
     testGraphics::lines.clear();
     founderDisplay::navigate(turn, pressed);
     founderDisplay::loop();
-    assert(testGraphics::lines.find(expected) != std::string::npos);
+    if (!founderDisplay::present()) completeStartup();
+    waitForText();
+    if (testGraphics::lines.find(expected) == std::string::npos) {
+      std::cerr << "Expected OLED text: " << expected << "\nFrame: " << testGraphics::lines << "\n";
+      assert(false);
+    }
   };
+  check(0, true, "Turn/Press  Hold:Home");
+  check(3, true, "Network");
+  check(-1, true, "192.168.4.1");
+  assert(testGraphics::lines.find("GROVA-test") != std::string::npos);
+  assert(testGraphics::lines.find("test-only") != std::string::npos);
+  assert(testGraphics::lines.find("Direct AP") != std::string::npos);
+  directMode = setupActive = false;
+  founderDisplay::navigate(0, false, true);
   check(0, true, "Turn/Press  Hold:Home");
   check(0, true, "Temperature");
   check(0, true, "Turn/Press  Hold:Home");
@@ -235,18 +401,19 @@ int main() {
   testGraphics::lines.clear();
   founderDisplay::navigate(0, false, true);
   founderDisplay::loop();
+  waitForText();
   assert(testGraphics::lines.find("Press: Menu") != std::string::npos);
   assert(founderDisplay::configure(1, 80));
   testGraphics::textCalls = 0;
   now += 500;
-  founderDisplay::loop();
+  finishReconfiguration();
   assert(testGraphics::textCalls > 0);  // Rotation setting must not replay welcome.
   assert(!founderDisplay::selectController("unknown"));
   assert(founderDisplay::selectController("ssd1306"));
   assert(std::string(founderDisplay::controller()) == "SSD1306");
   assert(founderDisplay::offset() == 0);
   assert(!founderDisplay::configure(0, 80));
-  founderDisplay::loop();
+  finishReconfiguration();
   assert(founderDisplay::present());
   founderDisplay::begin();
   assert(std::string(founderDisplay::controller()) == "SSD1306");
@@ -259,7 +426,7 @@ int main() {
   founderDisplay::begin();
   assert(std::string(founderDisplay::controller()) == "SSD1312");
   assert(founderDisplay::rotation() == 2 && founderDisplay::offset() == 0);
-  founderDisplay::loop();
+  founderDisplay::loop(true);
   assert(founderDisplay::present());
   assert(founderDisplay::selectController("sh1107"));
   assert(founderDisplay::offset() == 96);
@@ -267,21 +434,75 @@ int main() {
   founderDisplay::begin();
   assert(std::string(founderDisplay::controller()) == "SH1107");
   assert(founderDisplay::rotation() == 2 && founderDisplay::offset() == 96);
-  founderDisplay::loop();
+  founderDisplay::loop(true);
   assert(founderDisplay::present());
   check(0, true, "Press: Menu");  // Dismiss the welcome.
   signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 23, "SHT4x@ch3/0x44");
   check(0, true, "Climate");
   check(0, true, "SHT4x / Port 3");
+  assert(testGraphics::lines.find("-- kPa") != std::string::npos);
+  preview.vpdKpa = 1.25f;
+  preview.dewPointC = 9.3f;
+  preview.absoluteHumidityGm3 = 8.6f;
+  preview.wetBulbEstimatedC = 13.7f;
   now += 4500;
   testGraphics::lines.clear();
   founderDisplay::loop();
+  waitForText();
   assert(testGraphics::lines.find("Last 4s") != std::string::npos);
+  assert(testGraphics::lines.find("Air VPD") != std::string::npos);
+  assert(testGraphics::lines.find("1.25 kPa") != std::string::npos);
+  assert(founderDisplay::configure(1, 96));
+  now += 500;
+  testGraphics::lines.clear();
+  finishReconfiguration();
+  assert(testGraphics::lines.find("Air VPD") != std::string::npos);
+  assert(testGraphics::lines.find("1.25 kPa") != std::string::npos);
+  check(1, false, "*Estimate");
+  assert(testGraphics::lines.find("9.3 C") != std::string::npos);
+  assert(testGraphics::lines.find("8.6 g/m3") != std::string::npos);
+  assert(testGraphics::lines.find("13.7 C") != std::string::npos);
+  assert(founderDisplay::configure(2, 96));
+  now += 500;
+  preview.absoluteHumidityGm3 = 130.2f;
+  check(0, false, "Calculated climate");
+  assert(testGraphics::lines.find("13.7 C est") != std::string::npos);
+  assert(testGraphics::lines.find("130.2 g/m3") != std::string::npos);
+  savedClimatePages = 1;
+  check(1, false, "Greenhouse");
+  assert(testGraphics::lines.find("1.34 kPa") != std::string::npos);
+  assert(testGraphics::lines.find("-- g/m3") != std::string::npos);
+  check(1, false, "Greenhouse");
+  assert(testGraphics::lines.find("Leaf VPD*") != std::string::npos);
+  assert(testGraphics::lines.find("0.85 kPa") != std::string::npos);
+  assert(testGraphics::lines.find("-1.5 K") != std::string::npos);
+  assert(founderDisplay::configure(1, 96));
+  now += 500;
+  check(0, false, "*Estimate");
+  assert(testGraphics::lines.find("Dew margin") != std::string::npos);
+  assert(testGraphics::lines.find("0.85 kPa") != std::string::npos);
+  assert(testGraphics::lines.find("-1.5 K") != std::string::npos);
+  assert(founderDisplay::configure(2, 96));
+  assert(testGraphics::lines.find("2.51 kPa") != std::string::npos);
+  assert(testGraphics::lines.find("1.17 kPa") != std::string::npos);
+  namedDetailsAvailable = false;
+  now += 500;
+  check(0, false, "Greenhouse");
+  assert(testGraphics::lines.find("-- kPa") != std::string::npos);
+  assert(testGraphics::lines.find("-- K") != std::string::npos);
+  assert(testGraphics::lines.find("-1.5 K") == std::string::npos);
+  savedClimatePages = 0;
+  now += 500;
+  check(0, false, "Pressure");
+  check(0, true, "Climate");
+  check(0, true, "SHT4x / Port 3");
+  preview = {};
   signalRegistry_invalidate(SIGNAL_CLIMATE_TEMPERATURE_C);
   now += 500;
   testGraphics::lines.clear();
   founderDisplay::loop();
-  assert(testGraphics::lines.find("Offline 5s") != std::string::npos);
+  waitForText();
+  assert(testGraphics::lines.find("Offline ") != std::string::npos);
   founderDisplay::navigate(0, false, true);
   check(0, false, "Sensor offline");
   signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 24, "SHT4x@ch3/0x44");
@@ -296,13 +517,14 @@ int main() {
   founderDisplay::loop();
   assert(Wire.oledBytes == sleepingBytes);
   check(0, true, "Press: Menu");  // First input wakes without opening the menu.
+  for (unsigned step = 0; step < 7 && !Wire.oledPowered; ++step) founderDisplay::loop();
   assert(Wire.oledPowered);
   check(0, true, "Climate");
   check(3, true, "Settings");
   check(1, true, "Idle after 1 min");
   check(1, true, "GROVA Saver");
   founderDisplay::begin();
-  founderDisplay::loop();
+  founderDisplay::loop(true);
   now += 60000;
   const auto beforeSaver = Wire.oledBytes;
   founderDisplay::loop();
@@ -319,6 +541,30 @@ int main() {
   now += 60000;
   check(0, false, "Always On");
   assert(Wire.oledPowered);
+  check(1, true, "Carousel");
+  now += 60000;
+  check(0, false, "PAUSED");
+  now += 5000;
+  check(0, false, "Climate");
+  now += 5000;
+  check(0, false, "Outputs");
+  founderApp::fault = true;
+  now += 250;
+  check(0, false, "Warning");
+  assert(testGraphics::lines.find("Outputs") == std::string::npos);
+  founderApp::fault = false;
+  now += 5000;
+  check(0, false, "Fans");
+  check(1, false, "Idle after 1 min");  // Wake returns without moving the selection.
+  founderDisplay::begin();
+  founderDisplay::loop(true);
+  now += 65000;
+  check(0, false, "Climate");  // Carousel survives reboot.
+  check(0, true, "Press: Menu");
+  check(0, true, "Climate");
+  check(3, true, "Settings");
+  check(1, true, "Idle after 1 min");
+  check(-1, true, "Always On");
   founderDisplay::navigate(0, false, true);
   check(0, true, "Climate");
   check(4, true, "Service");
@@ -367,6 +613,8 @@ int main() {
   check(1, true, "Resume");
   check(3, true, "ACTIVE");
   assert(!paused);
+  shownCalendar.epoch = 1800000000;
+  shownCalendar.minute = 719;
   founderDisplay::navigate(0, false, true);
   check(0, false, "12:00 Off Grow Light");
   check(0, true, "Devices");
@@ -391,7 +639,7 @@ int main() {
   check(-2, true, "Low");
   assert(Wire.oledContrast == 0x13);  // First brightness preset in SH1107.
   founderDisplay::begin();
-  founderDisplay::loop();
+  founderDisplay::loop(true);
   assert(Wire.oledContrast == 0x13);  // Saved preset survives restart.
   std::cout << "OLED daily operation, configuration review, brightness and diagnostics passed\n";
 }

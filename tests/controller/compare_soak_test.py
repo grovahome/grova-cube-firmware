@@ -1,0 +1,119 @@
+"""Check that soak comparisons preserve the bench fixture and measurement window."""
+
+from pathlib import Path
+import sys
+import unittest
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from compare_soak import compare_reports
+from record_soak import FOUNDER_OUTPUT_IDS, summarize_rows
+
+
+def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly", size=90, peak=12,
+            second_sensor="SHT4x@ch3/0x44", second_sample=None, extra_reads=()):
+    start = {"type": "start", "firmware": build, "duration_s": 5, "interval_s": 5,
+             "history_routes": [route], "history_series": ["SHT4x@ch3/0x44", "climate.temperature_c"]}
+    sample = {"type": "sample", "healthy": True, "cube_id": "test-founder",
+              "firmware_elf_sha256": ("a" if build == "before" else "b") * 64, "equipment_revision": 1,
+              "running_slot": slot, "boot_session_id": boot, "paused": True, "mqtt_connected": False,
+              "output_duties": dict.fromkeys(FOUNDER_OUTPUT_IDS, 0), "configured_equipment_count": 2,
+              "automatic_rule_count": 3, "valid_sensor_count": 1, "valid_sensor_sources": ["SHT4x@ch3/0x44"],
+              "free_heap": 4000, "bytes": size, "read_ms": peak}
+    return summarize_rows(start, [
+        {**sample, "uptime_s": 100, "elapsed_s": 0},
+        {"type": "history_request", "elapsed_s": 1, "route": route, "status": 200, "bytes": 25, "read_ms": peak},
+        *extra_reads,
+        {**sample, "uptime_s": 105, "elapsed_s": 5, "valid_sensor_sources": [second_sensor],
+         **(second_sample or {})},
+        {"type": "finished", "elapsed_s": 5},
+    ])
+
+
+class CompareSoakTest(unittest.TestCase):
+    def test_compares_builds_and_slots_on_one_fixture(self):
+        result = compare_reports(capture(), capture("after", "ota_1", "abcdef0123456789", size=86, peak=16))
+        self.assertEqual(result["fixture"]["cube_id"], "test-founder")
+        self.assertEqual(result["fixture"]["valid_sensor_sources"], ["SHT4x@ch3/0x44"])
+        self.assertEqual(result["runs"]["after"]["running_slot"], "ota_1")
+        self.assertEqual(result["runs"]["before"]["recorded_duration_s"], 5)
+        self.assertEqual(result["runs"]["before"]["controller_uptime"]["first_s"], 100)
+        self.assertEqual(result["runs"]["before"]["controller_uptime"]["last_s"], 105)
+        self.assertEqual(result["metrics"]["status_read_peak_ms"], {"before": 12, "after": 16, "delta": 4,
+                                                                "before_samples": 2, "after_samples": 2})
+        self.assertEqual(result["metrics"]["status_response_peak_bytes"]["delta"], -4)
+        self.assertEqual(result["workloads"]["history/weekly"]["read_peaks_ms"]["delta"], 4)
+        self.assertIsNone(result["metrics"]["free_psram_min_bytes"]["delta"])
+
+    def test_rejects_different_fixtures_or_incomplete_evidence(self):
+        before = capture()
+        for changes, error in (
+            ({"cube_id": "other"}, "fixture differs"),
+            ({"equipment_revision": 2}, "fixture differs"),
+            ({"inventory_sample_counts": {}}, "inventory evidence"),
+            ({"valid_sensor_inventory": {"stable": False}}, "valid sensor sources throughout"),
+            ({"valid_sensor_inventory": {"stable": True, "first_sources": ["SHT4x@ch4/0x44"]}}, "fixture differs"),
+            ({"firmware_elf_sha256": None}, "ELF fingerprint"),
+            ({"paused_output_samples": 1}, "recorded Pause"),
+            ({"controller_uptime": {"samples_with_evidence": 2, "advance_s": None}}, "uptime evidence"),
+            ({"workload_checks_passed": False}, "cover all selected routes"),
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(before, {**before, **changes})
+        with self.assertRaisesRegex(ValueError, "history workload differs"):
+            compare_reports(before, capture(route="live"))
+        with self.assertRaisesRegex(ValueError, "valid sensor sources throughout"):
+            compare_reports(before, capture(second_sensor="SHT4x@ch4/0x44"))
+
+    def test_rejects_changes_within_a_single_capture(self):
+        for field, value in (("cube_id", "other"), ("firmware_elf_sha256", "c" * 64),
+                             ("running_slot", "ota_1"), ("equipment_revision", True),
+                             ("configured_equipment_count", 3), ("automatic_rule_count", 4)):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "changed during recording: " + field):
+                compare_reports(capture(), capture(second_sample={field: value}))
+
+    def test_memory_delta_requires_all_samples_from_each_run(self):
+        full = capture()
+        partial = capture(second_sample={"free_heap": None})
+        for before, after, counts in ((full, partial, (2, 1)), (partial, full, (1, 2))):
+            metric = compare_reports(before, after)["metrics"]["free_heap_min_bytes"]
+            self.assertEqual((metric["before_samples"], metric["after_samples"]), counts)
+            self.assertEqual((metric["before"], metric["after"]), (4000, 4000))
+            self.assertIsNone(metric["delta"])
+        self.assertEqual(compare_reports(full, full)["metrics"]["free_heap_min_bytes"]["delta"], 0)
+
+    def test_compares_history_peaks_only_when_the_new_captures_are_qualified(self):
+        before = {**capture(), "history_capture_counts": {"delta": {"capture_count": 4}},
+                  "history_capture_window_peak_us": 300}
+        after = {**capture(), "history_capture_counts": {"delta": {"capture_count": 3}},
+                 "history_capture_window_peak_us": 200}
+        peak = compare_reports(before, after)["metrics"]["history_capture_window_peak_us"]
+        self.assertEqual(peak, {"before": 300, "after": 200, "delta": -100, "before_captures": 4, "after_captures": 3})
+        incomplete = {**after, "history_capture_window_peak_us": None}
+        self.assertIsNone(compare_reports(before, incomplete)["metrics"]["history_capture_window_peak_us"]["delta"])
+
+    def test_http_delta_requires_coverage_per_metric_and_route(self):
+        after = capture(second_sample={"bytes": None}, extra_reads=[
+            {"type": "history_request", "route": "weekly", "elapsed_s": 2, "status": 200, "bytes": 33}])
+        result = compare_reports(capture(), after)
+        self.assertIsNone(result["metrics"]["status_response_peak_bytes"]["delta"])
+        self.assertEqual(result["metrics"]["status_read_peak_ms"]["delta"], 0)
+        weekly = result["workloads"]["history/weekly"]
+        self.assertIsNone(weekly["read_peaks_ms"]["delta"])
+        self.assertEqual(weekly["response_peaks_bytes"]["delta"], 8)
+
+    def test_optional_mqtt_state_requires_evidence_in_both_captures(self):
+        offline = capture()
+        self.assertEqual(compare_reports(offline, offline, "disconnected")["runs"]["after"]["mqtt_disconnected_samples"], 2)
+        for value in (True, None, 0):
+            mixed = capture(second_sample={"mqtt_connected": value})
+            for pair in ((mixed, offline), (offline, mixed)):
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "MQTT disconnected"):
+                    compare_reports(*pair, mqtt_state="disconnected")
+        with self.assertRaisesRegex(ValueError, "MQTT connected"):
+            compare_reports(offline, offline, "connected")
+
+
+if __name__ == "__main__":
+    unittest.main()

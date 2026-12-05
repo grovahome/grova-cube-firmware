@@ -1,5 +1,9 @@
 # Firmware architecture
 
+See the [master roadmap](MASTER_ROADMAP.md) for the current audit, safety
+and hardware gaps, feature matrix and implementation sequence.
+
+
 ## Current checkpoint — 16 November 2026
 
 Current platform: GROVA Core ESP32-S3. Active development branch:
@@ -51,8 +55,199 @@ MQTT settings are entered through the local webapp instead of compiled secrets.
 The current source selection is deterministic: SHT4x, AHT20, SCD41, then BME/BMP;
 within each family root precedes mux channels 0..7. Temperature and humidity
 may fall back independently. All detected instances are visible in the device
-list. User-defined signal routing and the future automation editor remain work
-for a later step; no microgreens phases are imposed on the new application.
+list. Automation binds to an exact source and quantity. The device service
+resolves that pair directly, with sample time and quality, independently of
+the selected alias. History and device status read the same measurement cache.
+
+A physical source ID uses the confirmed driver model, bus position and address
+(for example `SHT4x@ch0/0x44`). An unplugged source retains its original
+timestamp during the freshness window. The exact reference becomes stale even
+if the selected alias switches to another port. Moving a sensor changes its
+source ID and requires explicit remapping. A same-model replacement at the
+same address and port inherits the position-based ID. Serial-backed module
+identity is tracked separately in the roadmap.
+
+## Founder cooperative loop
+
+The [Founder entry point](../src/controller/main.cpp) runs the following
+stages in order on each pass. A synchronous handler that takes longer delays
+every later stage on that pass. For example, a slow HTTP response postpones
+the next equipment and fan update. The armed digital pulse timer can cut its
+GPIO independently. Its deadline counter and lag have separate telemetry.
+
+| Status timing field | Work included, in execution order |
+| --- | --- |
+| `wifi_ota` | Service WLAN and OTA. |
+| `sensors` | Evaluate the setup/trial and output gates, apply the output interlock, then service physical devices. |
+| `clock` | Service time synchronization. |
+| `display_input` | Poll the encoder, handle setup requests, navigate, then service the display and its supervised output test. |
+| `web` | Service local HTTP, including synchronous response writes. |
+| `serial` | Service USB commands with a budget of 80 input bytes per pass. |
+| `mqtt` | Service the broker state machine. Connection work delegated to the MQTT worker has separate TCP, handshake and worker stack telemetry. |
+| `control` | Check saved resume intent, evaluate named virtual sensors, service equipment and record its events, then sample history, service the fans and update the LED. |
+
+The [application](../src/controller/app.cpp) publishes active-pass duration as
+`loop_timing.last_us` and its since-boot maximum as `max_us`. Both exclude the
+five-millisecond delay after timing ends. `max_loop_stage` and
+`max_loop_stage_us` identify the longest stage **in the pass with the highest
+total**. Each entry in `max_stage_us` is the independent peak for that stage
+across all passes. These peaks can occur on different passes. A status response
+can only include timings already recorded when the response was built.
+
+## Firmware release trust boundaries
+
+The offline Founder OTA selector accepts a trusted JSON manifest with
+`format: "grova-founder-ota-catalog"`, `version: 1`, the Founder target
+object and a `channels` object. Each `stable` or `beta` entry has a
+`version`, local application `file` and lower-case `sha256`.
+Stable versions use `vMAJOR.MINOR.PATCH`, and beta uses the existing
+`founder-dev.YYYYMMDD.REVISION` version. Keep the applications alongside
+the manifest. Create a catalog from verified images with
+`python tools/create_ota_catalog.py releases.json --stable stable.bin --beta beta.bin`.
+Include only the channels being published. The builder derives each entry
+from the artifact's embedded version and SHA-256 and creates a new file.
+Inspect the selected artifact with
+`python tools/select_ota_release.py releases.json --installed-version v1.2.0`.
+Stable is the default. Specify `--channel beta` for beta and
+`--allow-channel-switch` when changing an installed channel.
+The selector verifies artifact bytes and refuses same-channel downgrades.
+From Founder `.236`, the verifier extracts the version embedded in the
+image and the selector compares it with the release label. Use
+`--require-embedded-version` to require this evidence from every selected
+artifact. The trusted manifest assigns the channel. Installation and
+manual recovery still use the existing Founder flow.
+
+The offline selector can verify a detached OpenSSH signature over the
+exact catalog bytes. Supply `--signature releases.json.sig` and
+`--publisher-key trusted-publisher.pub` together. Obtain the Ed25519
+public key through a trusted channel separate from the catalog. OpenSSH
+verifies the signature in the `founder-ota@grovahome` namespace, and
+the selector then checks the catalog label, target and application digest.
+The receipt records whether signature verification was performed.
+[OpenSSH signature verification](https://man.openbsd.org/ssh-keygen#Y_verify)
+
+| Path | Development use and checks |
+| --- | --- |
+| Founder first-flash package | Assemble from a trusted checkout or obtain the package from a trusted source. The offline verifier checks target metadata, image headers, artifact SHA-256 values and agreement between the merged image and the standalone components. Local development packaging generates an unsigned manifest. Distributed packages can supply a detached signature which the verifier checks against the trusted publisher key. Use the merged image only for first flash on a blank Founder S3. |
+| USB development and recovery | Identify the physical board and use the matching PlatformIO environment. The USB path allows locally built images. Automatic USB boot entry and manual BOOT/RESET are separate recovery paths. The [bench record](board-bringup.md#1-power-and-boot) tracks manual recovery qualification. |
+| ArduinoOTA on the development LAN | Use a trusted development network. GROVA configures no OTA password. The framework checks the transfer against the sender's MD5, which provides a transfer integrity check. The application inhibits outputs when OTA starts. Verify the intended board and paused configuration before sending an application image. After reboot, check identity, the expected build and the same equipment revision. |
+
+From Founder `.238`, ArduinoOTA starts only after a valid WLAN connection
+in station-only mode. Opening the local setup access point or losing the
+station connection stops the listener and its mDNS advertisement. OTA
+becomes available after the access point closes and the radio confirms
+station-only mode again.
+
+For signed first-flash packages, use
+`python tools/package_firmware.py --verify PACKAGE --signature MANIFEST.sig --publisher-key TRUSTED.pub`.
+The signature covers the exact `manifest.json` bytes under the
+`founder-first-flash@grovahome` namespace. The verifier checks it before
+reading the image files. The manifest and each image must be regular
+files in the package directory.
+
+Production release acceptance needs an independently provisioned publisher key,
+signed metadata binding the image digest to board profile and release
+version, and an authorized recovery and key rotation path. Device-side
+verification before activation is a separate acceptance gate. The choice
+of key custody, revocation and recovery owners is open. Secure Boot and flash
+encryption qualification require a dedicated board and a tested USB recovery
+procedure before any irreversible configuration change.
+
+## Founder OTA boot acceptance
+
+The pinned Arduino core calls the weak `verifyRollbackLater()` hook during
+`initArduino()`. Its default is false. It then calls the weak `verifyOta()`
+hook for a pending image. That hook defaults to true, so the SDK can mark a
+new image valid before GROVA initializes settings, outputs or local services.
+The SDK state in status describes that bootloader record.
+
+Founder now overrides `verifyRollbackLater()` and applies these gates:
+
+| Startup state | Action |
+| --- | --- |
+| Running slot has no pending boot record | Use the normal boot and schedule recovery path. |
+| Running slot is pending | Start with all outputs inhibited by the existing boot and Rest policies. Suppress saved auto-resume and revoke a previously stored release before calling the acceptance function. A regular paused bench update keeps the existing configuration and Pause. |
+| Critical local initialization completed | Require the existing application, equipment, Pause, clock, fan and WLAN storage checks, the output drivers, and successful boot Pause. Evaluate at the end of `setup()`, before the first control, HTTP, MQTT, serial or OLED input loop. Only then ask the SDK to mark the slot valid. |
+| Critical check or SDK acknowledgement fails | Keep runtime Pause and latch the driver inhibit. Preserve the pending SDK boot state for bench diagnosis, and report the acceptance failure separately. Any controlled retry or reboot requires a known recovery image and measured recovery. |
+
+The application must remain usable offline. Access-point setup, optional
+sensors, a broker, an external time source and remote diagnostics are outside
+this acceptance gate. Explicit release after accepted boot uses the existing
+operator workflow. Separate qualification is required for fallback into the
+previous application, with config readability on both versions, a verified
+local recovery path and no attached loads. Preserve readable configuration
+through the pending boot. Releases requiring irreversible migration need
+their own migration and recovery procedure before rollout.
+
+## Output authority on the ESP32-S3
+
+| Condition | Authority over the output | What happens on release |
+| --- | --- | --- |
+| OTA started | The OTA callback latches the generic driver inhibit, forces fans off and enters runtime Rest. A normal interlock update or a Resume command cannot clear the latch. | The latch ends at reboot. Boot starts with outputs off and applies the existing [schedule recovery checks](scheduling.md#save-and-restart-behavior). |
+| WLAN setup required or connection trial active | The main loop forces runtime Rest and applies the setup interlock. The command handler and equipment service also reject starts. | Boot or runtime recovery still requires ready settings, ready outputs, valid time and saved run intent. An explicit Pause remains in effect until Resume. |
+| Explicit Pause or Stop all | The application disables normal output requests, immediately stops active outputs, clears overrides and persists Pause. From `.205`, a global stop reaching the dispatcher can revoke automatic recovery even during an active Wi-Fi trial or OTA interlock. The separately supervised OLED output test can run only when its own conditions are met. | Resume reevaluates the current schedule. A pump occurrence already reserved or started stays consumed. The configured catch-up policy applies to eligible missed occurrences. |
+| Released and ready | The equipment service accepts the assigned mode's request. A direct manual start cannot take over a scheduled pump. Only its owner can request a timed pulse through the generic driver. | The independent digital timer cuts off a pulse even while the application loop is stalled. |
+
+An armed digital pulse retains its cutoff when the GPIO driver receives
+another ON request. OFF still stops the output and clears the deadline
+immediately.
+
+### Clock requirements for Founder control
+
+| Path | Current clock requirement |
+| --- | --- |
+| Local Pause and explicit Resume | The application checks storage, output readiness, provisioning and OTA state before release. A valid calendar is required for automatic recovery of persisted run intent. |
+| Local manual level or bounded timed start | The equipment service checks ownership, mode, release and driver readiness. A timed start also requires its startup lock to expire and reserves its event ID before starting. Its cutoff uses monotonic time. |
+| Daily plans and temporary overrides | The equipment loop requires a synchronized clock before applying the plan or override. Timed schedule occurrences additionally use the sampled date and persisted run ledger. |
+| Sensor-controlled fans and equipment | A valid clock is the default gate. Enabled continuous outputs can explicitly opt in to operation during clock loss after observing a valid clock in the same release. Timed sensor pulses use the clock for cooldown and the occurrence token. |
+| Remote MQTT commands | The application requires a request ID and valid future expiry. It checks the expiry against a synchronized clock before dispatching the command. |
+
+#### Continuous sensor demand during clock loss
+
+The setting is off by default and is stored per automatic continuous
+output. The equipment pass must observe valid calendar time while
+released with ready storage and drivers. Pause, setup, OTA, a fan
+tachometer fault or an active override clear the affected permission.
+Clearing the blocking condition while the clock is unavailable leaves
+the affected automatic output off until valid time returns. Sensor age,
+rule delays and curve updates use monotonic time. The configured sensor
+fallback applies once the operating gates pass.
+
+Any time window, weekday filter or date range makes the entire configured
+condition calendar-dependent, even if another branch can evaluate true.
+Timed sensor pulses, schedules, local overrides and recovery of persisted
+run intent require the clock. A clock-independent path cannot release Rest
+or consume a schedule token. On clock recovery, reevaluate the current
+clock and readings, and preserve the timed run ledger's consumed tokens.
+
+The host regressions cover the default clock gate, explicit opt-in, sensor
+fallback, overrides, setup, tachometer faults and the timed run ledger.
+
+### Founder PWM fan output authority
+
+This applies to FAN1 and FAN2 in `grova_founder_s3`. The shared
+[`fan_hw_driver.cpp`](../src/modules/fan_hw_driver.cpp) initializes the PWM and
+tachometer pins and owns LEDC channels 0 and 1. The generic output service owns
+the three switches and the two 0–10 V channels on LEDC 2 and 3. The Founder build
+includes the shared fan stack. Its web and local controls enter through the
+Founder application and equipment service.
+
+| Path | Owner and decision |
+| --- | --- |
+| Normal operation | HTTP and MQTT `set_fan_manual` pass through [the application command handler](../src/controller/app.cpp). The OLED device screen uses `setLocalLevel`. [Equipment](../src/controller/equipment.cpp) owns assignments and selects one request per fan from a manual setpoint, a daily plan or a sensor rule. A local override can temporarily replace a plan or rule for up to 15 minutes. Plans, rules and overrides require valid time. The sensor rule's configured fallback is part of its normal demand when the operating gates allow it. |
+| Normal request to PWM | Equipment hands the selected percentage to [`fan_setDemand`](../src/modules/fan.cpp), which updates the shared driver's RAM-only manual request on every pass, including zero when blocked. The driver's manual mode is the transport for Founder requests from all equipment modes. The shared arbiter checks tachometer fault and Rest before applying the ordinary running range. [`FanDevice`](../src/modules/fan_device.cpp) applies the cap, startup boost and ramp, monitors tachometer stall and writes through the hardware driver. |
+| OLED Output Test in Pause | The [OLED](../src/controller/display.cpp) requires a ready display and explicit encoder input. The [test service](../src/controller/output_test.cpp) owns one active port across all seven outputs. It requires Pause, ready auxiliary outputs and equipment settings, with the output inhibit clear and WLAN setup AP, setup requirement and connection trial all inactive. Native PWM ports can be tested with or without an equipment assignment. The fan service also requires an enabled hardware channel and a clear tachometer fault. |
+| Test request to PWM | The fan service gives the selected channel's test request directly to its existing `FanDevice`. For that channel, `fan_loop` services the test before ordinary arbitration, so normal requests have no effect while the test is active. The device still caps the request and applies startup boost, ramp and stall protection. The other fan follows ordinary Rest arbitration. |
+| Test completion and cancellation | The OLED stops the test on operator stop or exit and when it detects a display failure. The test service checks its ten-second deadline, continued availability and driver state in the main loop. The fan loop drops the test when Rest is released. When a stall latches, the fan device writes zero in that update. The test service then clears the active port, and the fan service rejects a new test on the faulted channel while its latch is set. The deadline for a PWM test is cooperative and depends on the loop continuing to run. |
+| Forced stop | Boot initializes both channels at zero. Failed OTA boot acceptance, explicit Pause or Stop all, and the ArduinoOTA start callback call `fan_forceOff`, which cancels a fan test and writes zero immediately to both channels. WLAN setup requirement or a connection trial forces Rest in the main loop. The test service also cancels during an active setup AP. Equipment's ordinary zero request applies to the normal path. For example, saving an assignment without toggling operation clears normal demand while a separate PWM Output Test can still run to its stop condition. |
+
+An encoder-requested Resume is blocked during a running test. A successful
+release through the application ends the special test path when the fan loop
+observes Rest released. Zero PWM describes the controller command. Verify
+actual fan stop, tachometer faults and stop latency with representative fans.
+See the [deadline](software-validation.md#founder-pwm-port-test-regression) and
+[stall](software-validation.md#founder-pwm-port-test-stall-regression) host coverage
+and [hardware checks](board-bringup.md#4-peripheral-checks).
 
 ## Initial setup and controls
 
@@ -88,8 +283,9 @@ keeps the original deadline. A timed device can be stopped from the OLED.
 Stopping an automated timed device uses the same Pause all behavior as the web.
 
 Settings saves brightness and the idle mode after one minute without encoder
-input. Choose Screen Off, GROVA Saver or Always On. A turn or press wakes the
-screen without changing the selected menu item.
+input. Choose Screen Off, GROVA Saver, Always On or Carousel. Carousel rotates
+read-only pages, gives active controller faults priority and returns to the
+previous screen on encoder input without changing the selected item.
 
 Service → Output Test runs one physical connection at a time while operation is paused.
 Select a port, turn to choose a level and press to start. Turn to change the
@@ -117,6 +313,17 @@ channels 2/3; fan channels remain 0/1 at 25 kHz / 8-bit. The voltage shown is a
 setpoint, not a measurement. These are general manual channels: no pump role,
 automatic pump schedule or independent timed pump cutoff is assigned to them.
 
+### Web navigation and shared status
+
+The Founder web app has Overview, Devices, Sensors and System views.
+The output safety banner and active warnings sit above the selected view.
+The main navigation marks the active view. A settings warning opens
+System diagnostics and focuses its content.
+
+If the board becomes unreachable, the banners mark the current output
+and warning states unknown. The release control stays disabled until a
+status response arrives. Changing views only affects browser navigation.
+
 ## I2C devices
 
 Native candidates currently ported from the previous line: SHT4x at 0x44/0x45
@@ -126,22 +333,61 @@ an active measurement; the driver must initialize and obtain valid data.
 Exact identity validation depends on the chip's identification protocol.
 LTR390 UV uses the previous fixed conversion divisor, not a new calibration.
 
-Discovery/reinitialization is retried about every ten seconds per location;
-sampling is staggered and stale signals expire after twelve seconds. Disconnects,
-CRC failures and read failures invalidate data and permit later reinitialization.
+Discovery checks ready locations about every ten seconds and retries unready
+locations about once a second. Sampling is staggered. The previous successful
+reading keeps its timestamp after a disconnect, CRC failure or short read
+and becomes stale at ten seconds.
+Selected-signal aliases continue applying that boundary during a root
+scan. Both alias and exact sensor reads use the elapsed sample age.
+
+AHT20 reset, calibration and conversion advance on separate sensor passes.
+The mux scope is released between passes. A reading is timestamped at its
+conversion request, and a phase that still reports busy after 250 ms is
+retried through discovery. See the [AHT20 reference timings](https://www.aosong.com/userfiles/files/media/AHT20%20%E8%8B%B1%E6%96%87%E7%89%88%E8%AF%B4%E6%98%8E%E4%B9%A6%20A0%2020201222.pdf#page=8).
+
+BME280 reset, calibration transfer and measurement warm-up also run
+across separate passes. The driver verifies the chip ID and samples
+calibration in two checked register reads before configuring the sensor.
+An NVM-copy bit still set at 250 ms triggers the normal reprobe.
+The vendor compensation remains in use. [BME280 register reference](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf#page=27)
+
+SCD41 checks for new periodic data at most once per second. A poll
+with data still pending keeps the existing sample timestamp. A failed
+read returns through stop and periodic restart before acquisition
+resumes. [SCD4x periodic command reference](https://sensirion.com/media/documents/E0F04247/631EF271/CD_DS_SCD40_SCD41_Datasheet_D1.pdf#page=9)
+
+VEML7700 writes shutdown, power-save and active configuration on
+separate passes, then verifies the configuration on a fourth pass.
+The first illuminance read waits for two integration cycles.
+
 Same-address devices on different mux ports are separate instances. A root-bus
 device with the same address as a downstream device cannot be isolated by this
 hardware; downstream candidates at that address are excluded while root is present.
+Sensor discovery starts probing downstream channels after the first complete
+root inventory. Root transactions require an explicit address NACK from the
+undetected mux or a successful deselect from a known mux. A timeout keeps
+root access gated until the bus can establish its topology. After a known
+mux error, a successful root deselect restores downstream access.
 This does not certify live electrical hot-plugging or bus-short recovery.
 
 ## RV-3032 time
 
 Dedicated driver uses UTC calendar registers, validates BCD/calendar/leap dates,
 and refuses PORF, VLF and STOP states. RTC time seeds the system when valid.
-Only a real SNTP callback authorizes writing system time back to the RTC;
-Wi-Fi connectivity alone does not prove the clock was synchronized.
+An SNTP notification and the current wall clock must both carry a valid
+timestamp before write-back is enabled. The loop checks the wall-clock
+range again at each periodic write before converting it to the RTC format.
+When an RTC appears after startup, the first successful read can seed the
+system before a valid SNTP update.
+The paused controller can accept a manual UTC epoch through its local
+API when valid NTP time is unavailable. Founder advances the chosen
+epoch with the monotonic timer for the current boot. A later valid
+SNTP update replaces it. Automatic RTC synchronization uses the system
+wall clock after valid SNTP. An explicit paused command can also write
+and verify a manual time on the RTC for later offline startup.
 Calendar writes use STOP, full write, restart, flag clearance and readback.
-A failed calendar write leaves STOP asserted so torn time is not used at boot.
+The driver attempts to reassert STOP after a failed verification so
+the next boot can reject an incomplete calendar write.
 
 The RAM PMU mirror selects level-switching backup with charging disabled;
 automatic EEPROM refresh is disabled in RAM so that setting remains active.
@@ -152,9 +398,19 @@ Register reference: [Micro Crystal application manual, rev 1.3](https://www.micr
 
 ## API and MQTT
 
+The Founder provisioning interface serves the setup page and WLAN API.
+Operational routes are available on the normal LAN and on the protected
+AP after an explicit direct commissioning. The direct interface uses
+the AP IP as its HTTP authority and requires the local request header
+for control. The provisioning interface returns 403 before serializing
+operational data or dispatching a command.
+
 GET `/api/v1/status` (alias `/api/status`) returns neutral capabilities,
 per-instance device data, six abstract signals, fan status and generic outputs.
 POST `/api/v1/control` requires JSON and is disabled on the setup interface.
+From `.203`, control and the three JSON POST previews reject a nonempty
+browser Origin from a different scheme, host or port before reading the body.
+Local HTTP clients can omit Origin under the existing LAN trust policy.
 Commands: `set_rest_mode`, `set_output`, `set_fan_manual`, `set_fan_auto`,
 `set_fan_policy`, `set_targets`, `set_display_config`, `set_rtc_config`,
 `set_mqtt_config` (HTTP only).
@@ -164,13 +420,40 @@ Old pump/light/grow commands are rejected, not redirected to a guessed channel.
 
 The optional broker is configured locally (host, port, user, password). Empty
 host disables MQTT. Broker password and WLAN setup key are absent from status.
+The Founder ESP32 client and the MQTT protocol read use a one-second
+timeout. Hostname resolution runs on lwIP outside the control loop.
+TCP dialing and the MQTT handshake share one short-lived worker.
+The control loop takes ownership after the worker completes, then
+subscribes, publishes availability and services commands. WLAN loss,
+setup and a broker configuration change invalidate a pending session.
+The MQTT client requests its 32 KiB packet buffer before the first
+connection attempt to a configured broker. An allocation failure waits
+for the normal retry interval. Disabling MQTT requests the smaller
+library-default buffer after disconnecting.
 The device ID, setup SSID and OTA hostname use all six factory MAC bytes.
 The older low-24-bit suffix could select only shared manufacturer bytes; the
 S3 path now avoids that collision and does not impersonate Cube 001 or 002.
-Topics remain `grova/v1/cubes/<id>/{telemetry,command,ack,availability}`.
-Remote commands require `cmd_id` (max 47 chars), nonzero `expires_at_s` and a
-usable clock; expired or repeated IDs are rejected. Deduplication is bounded to
-16 RAM entries and does not promise durable exactly-once execution.
+The controller uses `grova/v1/cubes/<id>/{telemetry,command,ack,availability}`.
+The MQTT status snapshot omits the board IP and broker host, port and
+username. It retains controller and boot identity for command binding.
+The transport drops retained publishes before command parsing.
+The command callback accepts up to 4096 bytes. Payloads with embedded zero
+bytes or an unsuccessful full copy are dropped before command parsing.
+Named virtual signals also have a compact snapshot topic documented in the
+[Founder API reference](api.md#founder-mqtt-virtual-climate-signals).
+Remote commands require `cmd_id` (max 47 bytes), nonzero `expires_at_s` and a
+usable clock. The 16-entry recent-ID cache rejects recent duplicates.
+From Founder `.204`, boot-bound MQTT commands carry a deadline within
+60 seconds and reserve an ID in a separate 16-entry window before dispatch.
+Only expired reservations can be replaced. The window tracks the greatest
+clock sample used for reservation, so a backward correction cannot make a
+released ID's previous packet timely again. Stops continue through the
+ordinary command path even when all 16 reservations are in use.
+From Founder `.200`, remote commands that release Pause, set device
+demand, start a timed output, request positive fan demand or change
+RTC configuration require the `boot_session_id` observed in status
+or MQTT telemetry. Stop commands can omit it while keeping the existing
+identity and deadline requirements. See the [client contract](api.md#current-founder-esp32-s3-api).
 The new MQTT packet does not claim compatibility with old automation controls;
 server hardware-profile/UI integration and Home Assistant discovery are pending.
 Broker transport and local control retain the LAN-only trust model of the
@@ -246,8 +529,10 @@ that every connected four-wire fan stops physically at a zero PWM request.
 
 `python tools/package_firmware.py` builds the integrated target and writes an
 ignored `dist/core-s3/` first-flash package with component addresses and
-SHA-256 hashes. It does not communicate with or flash any board. The merged
-image starts at 0x0 and overwrites the intervening NVS range; reserve it for the
+SHA-256 hashes. Run `python tools/package_firmware.py --verify dist/core-s3`
+to check the package's declared target, offsets and files offline.
+Use `--output-dir` when packaging into a separate directory.
+The merged image starts at 0x0 and overwrites the intervening NVS range. Reserve it for the
 first flash of a blank board. Use normal PlatformIO application upload/OTA for
 subsequent configured-device updates. See [today's bring-up guide](board-bringup.md).
 
@@ -314,3 +599,19 @@ frame cadence, Wi-Fi handoff, user skip, disconnect/recovery and rotation change
 `tests/controller/run_tests.py --boot-frames path.json` exports the actual renderer
 frames for a browser/GIF preview; it does not read or control a connected board.
 The welcome is not yet optically verified on the physical SSD1317 module.
+
+## Sensor binding checks at startup
+
+Named virtual references can be checked against the loaded virtual sensor
+configuration before the first automation evaluation. The equipment status
+reports missing bindings separately from input quality. A configured virtual
+sensor may still be warming up or waiting for its physical inputs.
+
+Physical sensors are discovered asynchronously. The device cache assigns a
+source ID after discovery. Before that point, a lookup miss can mean that
+discovery is still in progress, the physical sensor is disconnected, or the
+source and quantity do not match. Preserve stored physical bindings through
+discovery and transient failures. The automation evaluator continues to apply
+its existing missing-input behavior. The equipment status checks for impossible physical
+bindings against the supported source and quantity catalog independently of
+the discovery cache.

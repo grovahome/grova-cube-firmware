@@ -1,8 +1,25 @@
 # Board bring-up and acceptance
 
-## Current checkpoint — 25 November 2026
+## Recorded checkpoints
 
-The GROVA Core runs `founder-dev.20261125.1`, verified after OTA. The GME64128-02
+Both Founder boards were updated via application-only ArduinoOTA on
+3 December 2026 to `founder-dev.20261203.156`. Both report ELF SHA-256
+`5a138e221e9e9b2586de6fad9f703c4f189c4f121288845044057499ab7244ed`,
+SDK state `valid` and application status `accepted`. Read-only checks
+confirmed Pause, zero duty on all seven outputs and matching pre/post
+equipment configuration digests.
+
+| Board | Running slot | Equipment revision | Sensors after update |
+| --- | --- | ---: | ---: |
+| `192.168.1.115` · `grova-core-7C4FADB7F060` | `ota_1` | 16 | 3 valid |
+| `192.168.1.118` · `grova-core-7C4FADB7F400` | `ota_0` | 0 | 0 |
+
+Board 1 (.115) is for routine hardware checks. Board 2 (.118) is for
+long sensor runs and now has a fixed installation and two detected
+sensors. The populated memory run and completed soak evidence are
+pending. [Active soak](#board-2-sensor-soak)
+
+At the 25 November 2026 checkpoint, the GROVA Core ran `founder-dev.20261125.1`, verified after OTA. The GME64128-02
 OLED and rotary encoder are connected. The Core reports an active OLED I²C
 connection using the SH1107 profile with 180° rotation. Visual alignment and
 physical menu operation with this build remain to be confirmed.
@@ -19,6 +36,813 @@ terminals/sensors describe historical checkpoints.
 
 See [software validation](software-validation.md) for the installed checkpoint and
 [current prototype photos](hardware/core-s3/photos/README.md) for assembly views.
+
+## Founder performance acceptance records
+
+The software checkpoint on 3 December 2026 is `founder-dev.20261203.156`.
+The recorded hardware checkpoints above remain the bench baseline.
+For each physical result, record the board ID and fitted assembly, running
+version, ELF fingerprint and OTA slot, equipment revision, supply and load
+conditions, instrumentation, achieved duration and applied limits.
+
+### Board 1 populated memory and MQTT workloads on 5 December 2026
+
+Board 1 `grova-core-7C4FADB7F060` ran `founder-dev.20261204.190`
+(`grova_founder_s3`, `ota_1`, ELF
+`60ed9d692d3beeeb66006228e452b4bbac97adc0fed28bd5b426b8dd460bcd3f`)
+in boot session `9d259a86c4178fab`. The owner confirmed the supply had
+been checked and all loads were physically disconnected. The supply
+type was not specified. All status samples reported Pause, zero duty on
+all seven outputs and zero volts for both analog setpoints. SCD41
+`ch1/0x62`, VEML7700 `ch2/0x10` and SHT4x `ch3/0x44` stayed valid.
+The temporary equipment configuration at revision 17 used four slots:
+one PWM circulation fan, a 0–10 V exhaust fan, a 0–10 V light and a
+manual switched light. Five rules used temperature, humidity, CO₂ and lux.
+
+**PERF-001 / TEST-004 — PASS for the representative configuration.**
+The 105.09-second run completed 22 status samples and 21 GET requests
+across the five history and four snapshot routes at five-second cadence,
+with zero errors, zero new HTTP 503 responses and 105 seconds of uptime
+advance. The internal heap low-water mark had the smallest relative
+memory margin, at 174,960 bytes against a floor of 131,072 bytes. The
+worst client HTTP read was 277 ms against the 1,000 ms ceiling.
+
+| Memory criterion (bytes) | Minimum | PERF-001 | PERF-002 |
+| --- | ---: | ---: | ---: |
+| Internal heap low-water mark | 131,072 | 174,960 | 174,428 |
+| Largest free internal block, smallest sampled value | 98,304 | 172,020 | 172,020 |
+| PSRAM low-water mark | 4,194,304 | 6,863,507 | 6,863,507 |
+| Largest free PSRAM block, smallest sampled value | 4,194,304 | 6,946,804 | 6,815,732 |
+| Loop stack low-water mark | 1,024 | 2,340 | 2,340 |
+
+The memory floors use the documented soak guards for this short
+representative fixture. The loop peak since boot was 489.373 ms against
+the selected 750 ms ceiling in both recordings. The first memory capture
+ended at SSH logout without a terminal record. A detached replacement
+on the server completed independently of the SSH session.
+
+**PERF-002 — FAIL.** The recorder started before MQTT and completed
+120.08 seconds, 25 status samples and 24 rotating GET requests. The
+authenticated test subscriber was already listening when Board 1 was
+configured. A separate Mosquitto instance on the GROVA server isolated
+the board's fixed topics. The existing broker authenticated an
+independent probe client and its settings were left intact. A separate
+load client dispatched ten groups of three overlapping GETs over
+46.14 seconds, with one status, one history and one snapshot request per
+group. Its worst response was 184.95 ms against 1,000 ms. The recorder's
+status read peak was 283 ms. There were zero HTTP 503s.
+
+MQTT added four transport write failures and four status publish
+failures against a limit of zero new failures. After initial
+connection, 16 of 24 recorder samples were connected. The parallel
+client stopped on loss of the broker connection. The status recorder
+and subscriber continued. The subscriber received nine live messages
+on each of `telemetry` and `virtual-signals`, including four on each
+topic during the parallel requests. The worst observed TCP dial was
+37 ms and the worst handshake observed in this run was 9 ms. Both used
+a 1,000 ms ceiling. The reported since-boot handshake peak was 887 ms
+and the worker stack low-water mark was 2,592 bytes against 1,024 bytes.
+The data do not establish the cause of the transport failures.
+
+Founder .190 lacks the history capture timing, separate virtual-signal
+MQTT error counters, MQTT send timing, full versus compact status
+counters, HTTP incomplete-send counts and MQTT session counter needed
+for the full qualification. The locally verified
+`founder-dev.20261205.247` image provides those measurements. No update
+was installed during the test.
+
+The server retained the logs and reports under
+`/home/kai/.local/state/grova-bench/20261205-195633/`. The local copy
+is `.cache/soak/board1-founder-perf/20261205-195633/`. The raw recorder
+logs are `perf-001.jsonl` and `perf-002.jsonl`. The reports are
+`perf-001-report.json`, `perf-002-report.json` and
+`perf-002-delivery-and-parallel-report.json`. The supporting captures
+are `parallel.jsonl` and `subscriber.jsonl`. The reports were regenerated
+from the raw captures after removing a recording-only option from the
+offline command.
+
+Cleanup restored the original equipment configuration at revision 18
+and disabled the test MQTT settings. The equipment contents matched the
+backup apart from the revision, and the virtual-sensor backup was
+identical. Board 1 still reported the same boot ID, Pause and seven zero
+setpoints. The temporary broker was stopped and removed. Board 2 was
+untouched.
+
+#### PERF-002 follow-up with TCP capture
+
+On 5 December at 20:27 CET, the same board, build and boot reproduced
+four transport write failures and four status publish failures over
+105.14 seconds. The same equipment fixture was used at revision 19.
+Three parallel HTTP requests per group continued through reconnects
+for 21 groups. All 63 requests succeeded, with a 190.55 ms maximum
+response time. All 22 status samples confirmed Pause, three valid
+sensors and zero setpoints.
+
+For all four failures, the server captured 5,760 bytes of the
+approximately 21.5 KB status message followed by a FIN from Board 1.
+The bidirectional capture covered three of the four failures. In each,
+the server acknowledged the 5,760 bytes before the FIN and advertised
+available receive space. The board's SDK default TCP send buffer is
+5,760 bytes. The MQTT stage reached 128.226 ms, with about 24 ms spent
+building the status JSON. This timing supports expiry of the firmware's
+100 ms write budget. The transport closes the socket on an incomplete
+write. The capture does not show when the ACK reached the ESP32 or the
+socket's return code.
+
+The server record is
+`/home/kai/.local/state/grova-bench/20261205-202743/`. The local copy is
+`.cache/soak/board1-founder-perf/20261205-202743/`. The header-only
+records are `tcp-header.jsonl` and `tcp-bidirectional.jsonl`, with
+`tcp-board-findings.jsonl` and `tcp-findings.jsonl` as summaries.
+The original equipment contents were restored at revision 20. The
+board still reported the same boot, Pause and MQTT disabled. The
+temporary broker and both capture containers were removed.
+
+#### Board 1 startup and representative memory on Founder .251
+
+Board 1 accepted .251 in `ota_0`, ELF
+`0dc8b8229285d903ecf14b609574728dcfb222a63734e0d246f89ee24680004b`,
+boot `3a585e02d0b44dc4`. The startup comparison used three valid sensors,
+zero assigned devices and a disconnected broker on both builds. Each
+recording began at uptime 16 s. The table gives the device's last capture
+timing in microseconds for the same capture numbers.
+
+| Capture count | First seen at uptime | .250 | .251 |
+| ---: | ---: | ---: | ---: |
+| 1 (baseline) | 16 s | 5,026 | 613 |
+| 2 | 31 s | 5,718 | 837 |
+| 3 | 61 s | 496 | 454 |
+| 4 | 91 s | 468 | 452 |
+
+The .251 run lasted 90.15 s with 19 healthy paused samples. All three new
+captures were observed, with a peak of 837 µs against the selected 10,000 µs
+comparison limit. The warm .250 reference peaked at 483 µs with three new
+captures. The .251 raw log and report are
+`.cache/soak/board1-251-history-startup-20261205.jsonl` and
+`.cache/soak/board1-251-history-startup-20261205.history-report.json`.
+
+**PERF-001 / TEST-004: PASS on .251.** The four-device, five-rule fixture at
+revision 25 ran for 105.16 s with the same routes and thresholds as .250.
+All 22 paused samples, 11 history reads and 10 snapshot reads succeeded.
+The boot stayed stable, the three sensors remained valid, all seven duties
+and both analog setpoints were zero, and the broker stayed disabled. Eleven
+root scans completed without new transport or scope faults.
+
+| Criterion | Worst measured | Limit |
+| --- | ---: | ---: |
+| Internal heap low-water | 173,684 B | ≥131,072 B |
+| Largest free internal block | 172,020 B | ≥98,304 B |
+| PSRAM low-water | 6,941,443 B | ≥4,194,304 B |
+| Largest free PSRAM block | 6,946,804 B | ≥4,194,304 B |
+| Loop stack low-water | 2,340 B | ≥1,024 B |
+| Longest client read (status) | 178 ms | ≤1,000 ms |
+| Since-boot loop peak | 97.451 ms | ≤750 ms |
+
+Four new captures peaked at 527 µs during the populated workload. Restoration
+advanced the equipment revision to 26. The verifier checked the original
+equipment content from revision 22, virtual sensor and dashboard digests,
+accepted image, unchanged boot, Pause and seven zero outputs. The directory
+`.cache/soak/board1-251-perf001-20261205/` contains the raw `perf-001.jsonl`,
+`perf-001-report.json`, configuration backup, fixture and `verified-restore.json`.
+
+#### Board 1 representative memory recheck on Founder .250
+
+**PERF-001 / TEST-004: PASS.** On 5 December Board 1 accepted the verified
+.250 application in `ota_1` (ELF `9476ba069921b931020f238daed29e297a8766f7eb7aa1ee192acf00d4cb3c6a`,
+boot `54203f7c8a968db2`). OTA preserved the equipment, virtual sensor and
+dashboard layout digests at equipment revision 22. The operator's supply and
+physical load isolation confirmation applied to this bench. The board stayed
+paused throughout. Board 2 remained assigned to its detached server soak.
+
+The representative fixture used the same four devices, five rules and three
+physical sensors as the .248 populated test. MQTT was disabled. The .250 run
+covered 105.11 seconds at revision 23 with 22 status samples and 21 successful
+requests across five history and five snapshot routes, including the shared
+dashboard layout. There were zero new HTTP 503s. All 22 samples reported the
+same boot, healthy sensors, zero duty on seven outputs and zero analog
+setpoints. Eleven root scans completed without new scope or transport faults.
+
+| Criterion | Worst measured | Limit |
+| --- | ---: | ---: |
+| Internal heap low-water | 173,692 B | ≥131,072 B |
+| Largest free internal block | 172,020 B | ≥98,304 B |
+| PSRAM low-water | 6,941,443 B | ≥4,194,304 B |
+| Largest free PSRAM block | 6,946,804 B | ≥4,194,304 B |
+| Loop stack low-water | 2,340 B | ≥1,024 B |
+| Longest client read (status) | 200 ms | ≤1,000 ms |
+| Since-boot loop peak | 87.514 ms | ≤750 ms |
+
+Four new history captures peaked at 473 µs during the populated run.
+Restoring the saved configuration advanced the revision to 24. The payload
+matched the original, MQTT stayed disabled and the final status verified Pause
+and all seven zero outputs. Raw log and report are
+`.cache/soak/board1-250-perf001-20261205/perf-001.jsonl` and
+`.cache/soak/board1-250-perf001-20261205/perf-001-report.json`. The same
+directory contains the configuration backup, applied request and end receipt.
+
+The preceding status-only comparison at revision 22 used 90 seconds and a
+five-second interval on each build. Both sides recorded three new captures.
+The .248 peak was 527 µs late in its boot. On .250 the capture at uptime 31 s
+took 5,718 µs, followed by 496 and 468 µs. Those windows differ in time since
+startup. The comparison is `.cache/soak/board1-248-vs-250-history.json`.
+The .250 raw log and report are `.cache/soak/board1-250-history-reference-20261205.jsonl`
+and `.cache/soak/board1-250-history-reference-20261205.history-report.json`.
+
+#### Board 1 history capture timing on Founder .248
+
+On 5 December, a 90.11-second status-only run on `grova-core-7C4FADB7F060`
+recorded 19 healthy paused samples at revision 22 in `ota_0`, boot
+`9d2a5d1d34a5eccf`. All three physical sensors stayed valid, all seven
+duties and both analog setpoints were zero, and MQTT was disconnected.
+The configuration had zero assigned devices and zero automatic rules.
+The count advanced from 138 to 141. The slowest of these three new captures
+took 527 µs. The minimum sampled free heap was 187,060 bytes, largest free
+internal block 172,020 bytes, and loop stack low-water 2,340 bytes.
+
+The earlier 105.16-second populated MQTT run below recorded four new
+captures (count 2 to 6), with an in-window peak of 802 µs. In both recordings
+the since-boot peak was 5,693 µs. Each in-window peak covers every counter
+advance after the first sample. The two fixtures had different workloads.
+
+The status-only raw log and full report are
+`.cache/soak/board1-248-history-reference-20261205-2151.jsonl` and
+`.cache/soak/board1-248-history-reference-20261205-2151.history-report.json`.
+The populated run's reanalysis is archived locally beside its raw log as
+`.cache/soak/board1-founder-perf/20261205-204338/perf-002.history-report.json`.
+
+#### PERF-002 fix and hardware acceptance on Founder .248
+
+Board 1 passed the representative MQTT workload on `founder-dev.20261205.248`.
+The firmware keeps the serialized publish frame until the socket accepts
+all its bytes. It makes one nonblocking write per loop pass and closes an
+unfinished frame after one second. The Founder host suite passed, including
+a stalled write after 5,760 bytes, exact payload recovery and deadline expiry.
+
+The server recorded connection establishment before the 105.16-second
+steady-state measurement. Four configured slots and five rules exercised
+three sensors. All 22 samples showed the same boot and MQTT session,
+Pause, seven zero duties and zero analog setpoints. All 63 parallel requests
+across 21 overlapping groups succeeded. Peak parallel latency was 188.39 ms
+against 1,000 ms. The independent recorder's peak status read was 302 ms.
+There were zero new HTTP 503s, MQTT write failures, snapshot publish failures
+or reconnects. All 13 full status and 13 virtual signal publications across
+the setup and workload reached the subscriber. Ten of each were published
+between the first and last steady-state samples.
+
+TCP setup took 10 ms and the MQTT handshake took 8 ms, each against
+1,000 ms. The worker had 2,524 bytes of free stack against a 1,024-byte
+floor. The peak status send took 99.678 ms elapsed across loop passes,
+with a 32.790 ms MQTT loop-stage peak. Internal heap low-water was
+170,224 bytes, the smallest observed largest free internal block was
+163,828 bytes and the loop stack low-water was 2,340 bytes.
+The server archived the run at
+`/home/kai/.local/state/grova-bench/20261205-204338/`. The local copy
+is `.cache/soak/board1-founder-perf/20261205-204338/`, including
+`connect.jsonl`, `perf-002.jsonl`, `perf-002-report.json`,
+`parallel.jsonl`, `subscriber.jsonl` and `delivery-report.json`.
+
+Both boards accepted the same application ELF
+`0ec0dce2b09c7f7e88e514161f5bd6bc1ec6c750138b9ce4e4212a4b4b2b1a85`.
+Board 1 used `ota_0`, boot `9d2a5d1d34a5eccf`. Cleanup restored the
+original equipment at revision 22 and disabled the temporary MQTT connection.
+Board 2 used `ota_1`, boot `3bba189bdbdf0e80`, revision 0. Its post-OTA
+check confirmed both sensors, the pre-update equipment and virtual-sensor
+digests, Pause and seven zero outputs.
+
+### Paused reference workload on 2 December 2026
+
+Board `grova-core-7C4FADB7F060` ran `founder-dev.20261202.92` in
+`ota_0` at equipment revision 16. Its firmware fingerprint was
+`c9ae7701df9e30a91b698378c396d197ff9a5c02e8ea98eecea7fb068a748d26`.
+The 50.25-second read-only recording kept all seven reported outputs at
+zero and at least three sensors valid. It completed 11 status samples,
+five history requests and four snapshot downloads with zero errors.
+The peak client status read was 250 ms.
+
+| Reported metric | Observed minimum |
+| --- | ---: |
+| Internal heap low-water mark | 177,264 bytes |
+| Largest free internal heap block | 180,212 bytes |
+| PSRAM low-water mark | 6,933,347 bytes |
+| Largest free PSRAM block | 6,946,804 bytes |
+| Free loop stack low-water mark | 2,276 bytes |
+
+Low-water marks cover the recorded boot. This is a reference for the
+installed build and its existing equipment. The physical memory-margin
+check for the populated configuration on `.145` remains open.
+A 25.16-second follow-up retained the controller ID in the report and
+completed six status samples and four workload reads with zero errors.
+The internal heap low-water mark fell to 177,228 bytes and the
+smallest sampled largest free PSRAM block was again 6,946,804 bytes.
+
+### Memory-margin bench availability on 3 December 2026
+
+Both controllers answered read-only status requests in Pause with zero
+reported duty on all seven outputs. The `grova-core-7C4FADB7F060` board
+still ran `founder-dev.20261202.92` in `ota_0` at revision 16. It reported
+SCD41 on mux channel 1, VEML7700 on channel 2 and SHT4x on channel 3,
+with zero configured auxiliary devices and both PWM ports disabled in
+equipment settings. The `grova-core-7C4FADB7F400` board still ran
+`founder-dev.20261201.87` in `ota_1` at revision 0, with zero detected
+sensors and zero configured equipment slots.
+
+After the application update, both controllers reported
+`founder-dev.20261203.156` and the verified ELF fingerprint above. Both
+were still paused with zero reported duty on all seven outputs. A
+read-only recorder preflight pinned each board ID, slot and equipment
+revision and requested seven configured slots, 42 automatic rules and at
+least one valid sensor. Both stopped before the first workload request
+with `inventory_below_requirement`. The .115 board reported zero
+configured slots, zero rules and three valid sensors. The .118 board
+reported zero slots, zero rules and zero valid sensors.
+
+The populated memory-margin run remains blocked.
+Confirm the fitted assembly, supply path and physical load isolation on
+site before writing the populated equipment configuration. Agree on the
+required sensor inventory and memory floors for that confirmed setup.
+
+For the acceptance run, select the qualified controller and the required
+equipment and sensor counts with `--cube-id`, `--min-configured-equipment`
+and `--min-valid-sensors`. Use `--min-automatic-rules` to require the
+automatic rule population. Use `--expect-elf-sha256`, `--expect-slot`
+and `--expect-equipment-revision` to pin the recorded firmware and
+configuration to the preflight check. A one-slot minimum on the .92 board stopped
+before any workload request with zero configured slots and three valid
+sensors. See the [recorder checks](software-validation.md#founder-populated-bench-qualification).
+For a 24-hour soak, apply `--min-recorded-duration-s 86400` to the offline
+report in addition to the selected memory, cadence and response checks.
+
+### Paused Board 1 read-only reference on 5 December 2026
+
+At 18:17 CET Board 1 on Founder `.190` completed a 50.09-second recording
+with a terminal record, 11 healthy paused samples and zero reported duty
+on all seven outputs. The run pinned the controller ID, full ELF fingerprint,
+`ota_1`, boot session `9d259a86c4178fab` and equipment revision 16. There
+were three valid sensors, zero configured equipment slots and zero rules.
+The report passed coverage for all nine read-only history and snapshot
+routes, with no new HTTP 503s. The maximum status gaps were 5.02 seconds
+on the elapsed clock and 5.03 seconds on the wall clock. The local record
+is `.cache/soak/board1-founder-190-roadmap-reference-20261205-181714.jsonl`.
+
+The populated memory and current-build broker measurements are blocked by
+the missing representative equipment and rules, the disabled broker on
+Board 1 and the unconfirmed supply and physical load isolation. The earlier
+broker reference remains the active-session evidence. Board 2 answered
+read-only on `.156`, boot `9eee1c5b831ae75f`, with 201,254 seconds of
+uptime. A host demonstrated to survive the full recording window is still
+needed for a new workload soak. The prior 24-hour uptime acceptance stands.
+
+At 18:46 CET, Windows resolved Board 1's `GROVA-7C4FADB7F060.local`
+name to `192.168.1.115`. The corresponding query for Board 2's
+`GROVA-7C4FADB7F400.local` returned no address. Board 2 remained
+reachable at its numeric address.
+
+At 19:11 CET a second Board 1 recording ran for 300.11 seconds with
+61 healthy samples in Pause and 60 successful reads across the same
+nine routes. Controller uptime advanced by 300 seconds in the
+same boot. The largest status gaps were 5.02 seconds elapsed and
+5.07 seconds wall time. Client-read peaks were 203 ms for status and
+110 ms across the workload routes. The minimum sampled free heap was
+188,684 bytes, and the reported since-boot low-water mark was
+174,960 bytes. There were still zero configured slots and rules,
+three valid sensors and zero samples with a connected broker.
+The local file is
+`.cache/soak/board1-founder-190-roadmap-repeat-20261205-191109.jsonl`.
+
+At 19:16 CET two additional paused samples from the same boot reported
+0 V for both analog setpoints and zero duty on all seven outputs.
+These were controller readings. The measured electrical outputs,
+supply and physical load isolation remain open.
+
+At 19:17 CET the Windows host timed out on both Board 2 status paths
+at `192.168.1.118`. The local neighbor lookup had no resolved MAC
+address. The versioned status path timed out again at 19:36 CET.
+The owner confirmed that Board 2 had been powered off. After power was
+restored, a 19:41 CET status read at the same address identified
+`grova-core-7C4FADB7F400`, Founder `.156`, revision 0 and new boot session
+`93394c280ec39a5e`. The controller reported `POWER_ON`, healthy Pause,
+zero duty on all seven outputs and valid `SCD41@ch2/0x62` and
+`SHT4x@ch3/0x44` readings. The ELF SHA-256 matched the previous `.156`
+checkpoint. The installed application was retained.
+
+The subsequent 90.12-second `.156` recording finished normally with 19
+healthy status samples and 18 successful requests covering all nine
+selected history and snapshot routes. Uptime advanced 90 seconds in the
+same boot in `ota_0`. The I²C mux remained available with nine completed
+root scans and zero new scan failures. This documents recovery and short
+read-only operation after power was restored.
+
+At 19:44 CET Windows resolved `GROVA-7C4FADB7F060.local` to
+`192.168.1.115` and `GROVA-7C4FADB7F400.local` to `192.168.1.118`.
+Read-only status requests through both names returned their respective
+controller IDs and active OTA readiness. Board 2 was still in the new
+boot session. The LAN neighbor entry matched its hardware address.
+
+### Bench availability on 4 December 2026
+
+The 5 December read-only recheck showed Board 1 still on `.190`,
+paused at equipment revision 16 with zero enabled equipment and
+no active MQTT connection. The populated and broker workload
+measurements remain open.
+
+Before the station migration test, Board 1 (`.115`) reported Founder `.182`, Pause, zero configured
+equipment slots, no automatic rules and both PWM ports disabled.
+A pinned read-only recorder preflight passed three status samples with
+zero output duty and three valid sensors. The populated memory check
+requires a representative equipment and rule configuration, verified
+supply and physical load isolation.
+
+Board 1 had no test broker configured. The report with TCP dial,
+handshake, worker stack and connected-session checks rejected the
+preflight because those measurements were absent. For a live test, use
+the known test broker on Board 1, capture the connection and select
+limits appropriate for that fixture. Start within the qualified boot
+session before the connection attempts if the scenario needs to include
+their effect on the since-boot peaks. [Report options](../tests/README.md#hardware-free-checks)
+
+Use `--require-mqtt-connected` for a connection-establishment run.
+For a steady-state workload, start recording after the connection is
+established and use `--require-mqtt-connected-throughout`. It requires
+an active broker session in every status sample and fails on missing
+or invalid connection telemetry. Keep the status gap limits in the report.
+For Founder `.237` and later, use `--require-no-mqtt-reconnects` to
+require that those samples belong to the same initialized session.
+
+The 11:52 CET read-only recheck on `.190` still showed Pause, revision
+16, zero configured equipment and no configured or connected MQTT
+broker. The bench still requires a representative configuration,
+on-site confirmation of supply and load isolation, and a reachable
+test broker before the corresponding live measurements.
+
+The 16:58 CET read-only recheck still showed `.190`, Pause, revision 16,
+zero equipment slots and MQTT neither configured nor connected. Supply
+and load isolation still required on-site verification. The populated
+memory run and live broker measurements therefore remain pending.
+A later read-only OTA checker run on .190 confirmed health, valid settings
+and the equipment digest while paused. The new-boot check correctly rejected
+the recorded preflight ID while that same boot was still running. At
+19:34 CET Board 1 still reported .190, Pause, zero configured equipment
+slots and no configured MQTT broker.
+
+At 19:41 CET Board 1 connected to an isolated aMQTT 0.11.3 test broker
+on the Windows bench host (`192.168.1.112:11883`). The listener used
+temporary credentials and a publish allowlist for Board 1 telemetry,
+virtual signals, availability and acknowledgments. An observer received
+both `telemetry` and `virtual-signals`. On Founder `.190`, status
+reported since-boot peaks of 6 ms for TCP dial and 887 ms for the MQTT
+handshake, a worker stack low-water mark of 2,600 bytes, zero TCP dial
+failures and zero transport write failures. Board 1 stayed in Pause
+with zero reported outputs, revision 16, no configured slots and the
+same boot ID. The broker settings were restored to disabled and the
+temporary listener shut down.
+
+The existing server listener at `192.168.1.94:1883` answered on TCP and
+is documented as the GROVA deployment broker. The Windows test can
+be repeated independently using the local ignored helper
+`.cache/mqtt-bench-once.py`. The short `.190` reference leaves the
+populated `.212` workload and its sustained timing checks pending.
+
+At 22:02 CET a read-only recheck still found Board 1 on `.190` in
+Pause at revision 16, with no assigned outputs and no active MQTT
+session. The populated memory and current-build broker workloads
+remain pending until the bench has a representative equipment and
+rule configuration and on-site confirmation of supply and physical
+load isolation. Reported zero duty gives the software state only.
+
+A 100.11-second paused reference on `.190` captured 21 status samples
+and rotated nine history and snapshot routes at a five-second cadence.
+All samples matched the expected board, slot, ELF, boot session and
+revision. The three qualified sensors remained valid and all seven
+reported output duties were zero. The report found zero read errors or
+new HTTP 503s. The largest status gaps were 5.02 seconds monotonic and
+5.03 seconds wall clock. The internal heap, PSRAM and loop stack low-water
+marks were 175,100, 6,863,507 and 2,340 bytes, respectively. During the
+reference, the largest status body was 16,132 bytes. The existing
+since-boot loop peak was 489.373 ms, attributed to the web stage.
+The configuration had zero equipment slots and automatic rules.
+The locally recorded JSON Lines evidence is
+`.cache/soak/board1-founder-190-paused-baseline-20261204T110700Z.jsonl`.
+
+A separate 30.16-second read-only run on the same pinned boot recorded
+the Pause flag and all seven zero duties in all seven status samples.
+The independent output-evidence report returned success with zero read
+errors. The JSON Lines file is
+`.cache/soak/board1-founder-190-pause-evidence-20261204.jsonl`.
+
+### Founder station migration on Board 1
+
+On 4 December 2026, Board 1 (`192.168.1.115`,
+`grova-core-7C4FADB7F060`) accepted the application-only OTA from
+`.182` in `ota_1` to `founder-dev.20261204.185` in `ota_0`.
+The check matched ELF SHA-256
+`28e030b5dc2b35a19aa904351f8c51c5740921fc8797670c55a41101fe94e6d9`
+and SDK state `valid` with application state `accepted`. The new
+boot session was `f5a45fd50c91e285`.
+
+The existing station configuration reconnected at the same IP and
+reported `wifi_connected: true` and `wifi_direct: false`. The
+equipment revision remained 16 and the canonical equipment digest
+remained
+`5a2301acc38cf832ac4d8d2e7a66ee31b420dd566144179115b1951491718e23`.
+Both checks reported Pause and seven zero output duties.
+
+The 50.16-second read-only smoke recorded 11 healthy status samples,
+all nine workload routes and three pinned valid sensors. It observed
+zero read errors, uptime discontinuities or new HTTP 503 responses.
+The bench result covers migration of the existing station setup.
+Direct access still needs first-time phone and radio acceptance.
+
+### Founder history chart on Board 1
+
+On 4 December 2026, Board 1 (`192.168.1.115`) accepted the
+application-only OTA from `.185` in `ota_0` to `.190` in `ota_1`.
+The running ELF matched
+`60ed9d692d3beeeb66006228e452b4bbac97adc0fed28bd5b426b8dd460bcd3f`.
+SDK state was `valid` and application state was `accepted`.
+The boot ID changed to `9d259a86c4178fab`. Equipment revision 16,
+its backup digest, Pause and seven zero output duties matched
+the preflight.
+
+A read-only browser check of the installed page opened the 24-hour,
+seven-day and 30-day chart ranges and collapsed and reopened the
+analysis controls. The history began filling again after the restart.
+Board 2's recorder remained active on `.156`, with its original boot ID.
+
+For comparison with the full software capacity fixture, use
+`--min-configured-equipment 7 --min-automatic-rules 42` on the qualified
+bench and set the sensor minimum to the verified fitted assembly.
+Pass the same inventory requirements to `--report` to check each
+minimum independently against all recorded status samples.
+Pass the board ID, ELF, slot and equipment revision options to
+`--report` as well to verify each recorded sample against the
+qualified configuration.
+Repeat `--require-sensor-source` with each fitted source ID from
+`devices[].source` during recording and reporting. This checks that
+each selected sensor contributed a valid reading in every sample.
+Record enough workload rotations for the status, history and snapshot
+counters to report response deltas. Record the chosen memory floors
+with the run before using the report as acceptance evidence.
+
+The .92 board also completed a 100.08-second read-only reference run
+with 21 status samples, ten history reads and seven snapshot reads.
+All nine selected workload routes returned a successful response.
+There were zero read errors and no observed uptime discontinuities.
+Status peaked at 14,629 bytes and 165 ms at the client, daily history
+at 39,847 bytes, and the signal snapshot at 1,365 bytes. All 21 samples
+included every memory metric. The minima were 177,204 bytes for the
+heap low-water mark, 180,212 bytes for the largest free internal heap
+block, 6,916,459 bytes for the PSRAM low-water mark, 6,946,804 bytes for
+the largest free PSRAM block and 2,276 bytes for free loop stack.
+The report used 1-byte floors to exercise its presence checks.
+This run is evidence for the existing .92 inventory and read rotation.
+
+### Paused reference workload on .156
+
+On 3 December 2026, `grova-core-7C4FADB7F060` ran the verified
+`founder-dev.20261203.156` ELF in `ota_1` at revision 16. The recorder
+observed 100.16 seconds in Pause with zero reported duty on all seven
+outputs and three valid sensors in all 21 status samples. The largest
+status gap was 5.02 seconds. Twelve history and eight snapshot reads
+covered all nine selected routes. There were zero read errors and no
+observed restart. The HTTP counters advanced without a new 503 on
+status and on every selected route.
+
+The client status peak was 156 ms and 15,964 bytes. Live history peaked
+at 18,209 bytes. The reported minima were 176,076 bytes for internal
+heap, 172,020 bytes for its largest free block, 6,935,675 bytes for
+PSRAM, 6,946,804 bytes for its largest free block and 2,356 bytes for
+free loop stack. The since-boot loop peak was 312,593 µs with the web
+stage accounting for 309,601 µs. Since-boot peaks and low-water marks
+can include activity before the recording.
+
+The offline report passed the 100-second, six-second status gap, three
+valid sensor and HTTP count checks. Applying the populated inventory
+and 24-hour requirements to the same recording failed at zero configured
+slots, zero automatic rules and 100.16 seconds. The reference thresholds
+and observed memory values apply to this empty configuration.
+
+### Board 1 routine hardware checks
+
+The latest application-only update on 3 December moved board 1 from
+`.177` in `ota_0` to `.182` in `ota_1`. The new session
+`def8698403c081e9` matched the verified application ELF. The SDK
+and application reported `valid` and `accepted`. Revision 16 and
+the equipment digest matched, with Pause and all seven duties zero.
+
+The first check started during sensor warm-up and saw two valid
+sensors. Once all three were available, the 50.08-second reference
+recorded 11 status samples, six history reads and four snapshot
+downloads. It passed identity, sensor, coverage and HTTP counter
+checks. No status or workload errors, reboots or new 503 responses
+were observed. The controller rejected a manual clock request with
+HTTP 400 while valid NTP time was available and remained paused.
+MQTT was disabled on this board during routine checks.
+After the history warmed up, the SHT4x temperature, humidity and
+air VPD series each had 11 consecutive valid readings over
+300.039 seconds, satisfying the sensor-card mini-history check.
+
+Board 1 subsequently accepted the application-only update from `.172`
+in `ota_1` to `.177` in `ota_0`. The SDK and application reported
+`valid` and `accepted`. The new boot session was `ccdcb579c43cc286`,
+the equipment revision was still 16 and the new backup implementation
+produced the same digest. Both status checks confirmed Pause and
+zero duty on all seven outputs.
+
+A 95.09-second read-only test recorded 20 status samples, 11 history
+reads and eight snapshot downloads. Exact source checks passed for
+all three sensors. No status or workload errors, uptime discontinuities
+or added HTTP 503 responses were observed. All nine workload routes
+showed increasing firmware response counts.
+
+Later on 3 December 2026, the same board accepted the verified
+application-only update from `.162` in `ota_0` to `.172` in
+`ota_1`. The SDK reported `valid`, the app reported `accepted`
+and the ELF SHA-256 matched
+`f453db4f73fd27f920bb7ebb6143a62d5197c662a5007096152e5f029f22cacd`.
+Equipment revision 16 and its digest matched before and after the
+update. Pause and zero duty on all seven outputs were confirmed.
+
+The 50.17-second read-only check recorded 11 status samples, six
+history reads and four snapshot downloads. All nine selected routes
+responded. The three pinned sensor sources remained valid with no
+read errors or uptime discontinuities.
+
+On 3 December 2026, board 1 (`grova-core-7C4FADB7F060`) accepted
+the verified application-only OTA upgrade from `.156` in `ota_1`
+to `founder-dev.20261203.162` in `ota_0`. The SDK reported `valid`
+and the application reported `accepted`. The ELF SHA-256 matched
+`51a154e8659d87203b522ad4a6c179ac4e5ffca2f15667e5be4d5294c0b7ce55`.
+Equipment revision 16 and the equipment digest matched before and
+after the update. The board reported Pause and zero duty on all
+seven outputs.
+
+The board served the updated web application and completed a
+50.14-second read-only smoke covering all nine selected routes,
+eleven status samples, six history requests and four snapshot
+downloads. Three sensors remained valid. No read errors or uptime
+discontinuities were observed. Board 2 stayed on its existing
+image and continued the sensor soak.
+
+### Board 2 sensor soak
+
+On 5 December 2026 at 21:10 CET, the GROVA server started the 24-hour
+PERF-003 workload on Board 2, Founder .248, boot `3bba189bdbdf0e80`,
+`ota_1`, equipment revision 0. The detached Docker container
+`board2-perf003-20261205-211030` samples every 30 seconds and rotates
+five history and four snapshot routes. It pins both physical sensors
+and the firmware fingerprint and checks Pause and all seven outputs.
+The final report uses the 24-hour duration, cadence, memory and HTTP
+limits below. Capture and offline reporting both run on the server.
+The raw log `perf-003.jsonl` and eventual `report.json` and `result.json`
+reside under `/home/kai/.local/state/grova-bench/board2-perf003-20261205-211030/`.
+The result is pending until the recorder and report finish.
+
+The owner fitted sensors and set up board 2 at a fixed location on
+3 December 2026. Use board 1 (`192.168.1.115`) for routine hardware
+tests and board 2 (`192.168.1.118`) for long tests with sensors.
+
+The 24-hour read-only run on board 2 started at 10:25:12 CET on
+3 December 2026. It verified controller `grova-core-7C4FADB7F400`,
+the `.156` ELF fingerprint in the checkpoint above, `ota_0`,
+equipment revision 0 and boot session `9eee1c5b831ae75f`. Both
+`SCD41@ch2/0x62` and `SHT4x@ch3/0x44` were valid. The board was
+paused with no configured equipment or rules and all seven reported
+duties zero. The first status and history reads passed. The earlier
+board 1 reference was stopped after 290.12 seconds and 30 status
+samples with zero status errors.
+
+The first log, `.cache/soak/board2-founder-156-20261203T092511Z.jsonl`,
+contains 31,590.11 seconds, 1,054 status samples and 1,054 successful
+workload reads across nine routes. Every sample matched the pinned
+identity and both sensor sources. The record contains zero unhealthy
+samples, uptime discontinuities, read errors or new HTTP 503 responses.
+The largest status and route gaps were 30.02 and 270.30 seconds,
+respectively. All configured memory floors passed. The internal heap
+low-water mark was 174,148 bytes and the smallest sampled free block
+was 172,020 bytes. The PSRAM low-water mark was 6,882,595 bytes and
+the smallest sampled free block was 6,946,804 bytes. The loop stack
+low-water mark was 3,360 bytes.
+
+The last read was at 19:11:42 CET on 3 December. Windows logged a
+shutdown request at 19:12:04 CET (System event 1074), then logged OS
+shutdown (event 13). The file has no terminal record and failed the
+86,400-second duration check. Board 2 answered on 4 December with the
+same boot ID and advancing uptime.
+
+A fresh read-only recording started at 06:45:54 CET on 4 December in
+`.cache/soak/board2-founder-156-20261204T054554Z.jsonl`.
+It uses the same identity pins, 30-second status cadence and nine-route
+rotation. Its earliest completion is 06:45:54 CET on 5 December.
+Keep the recorder host running through the terminal record and collect
+the completed offline report. Leave Board 2 on `.156` with its current
+equipment configuration and exclude it from OTA during the soak.
+
+The 21,300.09-second interim report retained the expected boot ID,
+both sensors, nine-route coverage and zero read errors or new HTTP
+503s across 711 healthy samples. The memory floors passed, and the
+largest monotonic and wall-clock gaps were 30.02 and 30.88 seconds.
+At 16:58 CET the interim report passed again after 36,750.16 seconds
+and 1,226 healthy samples, with both sensors, the same boot ID, no read
+errors or new 503s and all nine routes covered. The largest monotonic and
+wall-clock gaps were 30.02 and 32.41 seconds. The recorder was still
+appending. The 17:53 CET recheck passed after 40,020.11 seconds and 1,335 healthy
+status samples. It retained the same boot ID and both qualified sensors,
+with zero read errors or new 503s. The log was still open. The duration
+check requires a terminal record and at least 86,400 seconds. At 19:34 CET
+the report passed again after 46,110.06 seconds and 1,538 healthy status
+samples, with both sensors, the same boot ID and zero read errors or new
+503s. The log remained open.
+
+At 22:02 CET the interim report passed after 54,960.14 seconds and
+1,833 healthy status samples with the same boot ID, both fitted
+sensors, and zero read errors or new HTTP 503s. The largest status
+gaps were 30.03 seconds monotonic and 32.43 seconds wall clock.
+All nine routes met the 300-second coverage limit. The terminal
+record was still pending and Board 2 continued on `.156`.
+
+At 22:18 CET the same interim checks passed with 55,921.09 recorded
+seconds and 1,865 healthy status samples. The new HTTP status
+send-failure check requires telemetry from `.215` or later and is
+outside the evidence for this `.156` soak.
+
+At 22:32 CET the pinned interim report passed with 56,760.14 recorded
+seconds and 1,893 healthy samples. Both sensors, all nine read routes,
+the boot session and the memory floors passed. There were zero
+read errors or new HTTP 503s. The terminal record was still pending.
+
+The 4 December restart ended at 22:36:54 CET after 57,060.06
+recorded seconds and 1,903 healthy samples, with no read errors or new
+HTTP 503s. Windows logged shutdown request 1074 at 22:37:21 CET and
+system shutdown 13 at 22:37:37 CET. The full report failed its duration
+and terminal-record checks. The read-only retry in
+`.cache/soak/board2-founder-156-20261205T074000Z.jsonl` started at
+08:37:52 CET and stopped appending at 08:40:22 CET without a terminal
+record when the command session ended.
+
+The owner accepted the **24-hour Board 2 uptime test** on 5 December.
+At 08:45 CET the paused board was healthy and reported 166,996 seconds
+of uptime (46 h 23 min) in boot session `9eee1c5b831ae75f` on `.156`.
+The automated workload evidence covers the recorded 57,060.06 seconds.
+The populated memory and broker workload checks remain open.
+
+The offline report includes `last_record_at_utc` even when the end
+record is missing. The `completion_failure` field distinguishes a
+missing terminal record, an aborted recording and a finished recording
+shorter than its requested duration. Interim reports allow an open
+recording. Final acceptance still requires the configured duration.
+
+The initial status reported 193,032 bytes of minimum internal heap,
+a 180,212-byte free internal heap block, 6,961,895 bytes of minimum
+PSRAM, a 6,946,804-byte free PSRAM block and 3,360 bytes of minimum
+free loop stack. Use these checks for the sensor soak, with rounded
+memory floors below the initial readings and a 45-second status gap.
+The nine-route rotation nominally revisits each route every 270
+seconds. The report permits a 300-second gap per route.
+For routine checks with firmware earlier than `.182`, allow two rotations
+if some routes have never been called since boot. That gives the report
+two observed response counts per route. From `.182`, the recorder
+can verify an explicit zero baseline for an untouched route.
+The populated equipment run still needs its own limits and physical
+qualification.
+
+For an interim check on the open file, replace
+`--min-recorded-duration-s 86400` with `--interim` in the command below.
+Add `--max-interim-age-s 90` to detect when a 30-second recording
+stops producing records.
+This recording started before per-sample output evidence was added.
+The original recorder enforced Pause and zero reported duty while collecting it.
+For a scheduled final check, use `--require-completed-recording` to
+make an abort or missing finish record fail the command. A graceful
+Ctrl+C writes an operator abort record. Power loss and forced process
+termination can still leave an open log.
+
+```powershell
+python tools/record_soak.py --report .cache/soak/board2-founder-156-20261204T054554Z.jsonl `
+  --cube-id grova-core-7C4FADB7F400 --expect-slot ota_0 --expect-equipment-revision 0 `
+  --expect-boot-session 9eee1c5b831ae75f `
+  --expect-elf-sha256 5a138e221e9e9b2586de6fad9f703c4f189c4f121288845044057499ab7244ed `
+  --require-sensor-source SCD41@ch2/0x62 --require-sensor-source SHT4x@ch3/0x44 `
+  --min-valid-sensors 2 --min-recorded-duration-s 86400 --max-sample-gap-s 45 `
+  --max-wall-clock-gap-s 45 `
+  --max-workload-route-gap-s 300 `
+  --min-heap-low-water-bytes 131072 --min-largest-heap-block-bytes 98304 `
+  --min-psram-low-water-bytes 4194304 --min-largest-psram-block-bytes 4194304 `
+  --min-loop-stack-low-water-bytes 1024 --require-no-http-unavailable
+```
+
+### Pending acceptance
+
+| Pending check | Evidence to attach | Existing evidence |
+| --- | --- | --- |
+| Status and download memory margin | Valid equipment and sensor inventory, response sizes, internal heap low-water mark, largest free heap block, PSRAM and loop stack before and during the recorded workload | Seven equipment slots, 42 rules, 64 events, and per-section HTTP 503 recovery passed on the host. [Validation](software-validation.md#founder-equipment-status-json-lifetime) |
+| Paused status, history and download soak | JSON Lines recording and offline report with the read rotation, sample interval, actual elapsed duration, boot continuity, HTTP errors and both client and controller timing | The recorded .92 run is a short reference point. The current pause checks, read rotation and restart detection have simulated coverage. [Validation](software-validation.md#founder-snapshot-download-bench-workload) |
+| Timed digital cutoff under delayed network work | External trace of the commanded interval and electrical cutoff, with corresponding firmware deadline count and lag, active HTTP or MQTT workload and recorded output state | Host tests cover the cutoff during a simulated 1.5-second status send and multiple deadlines on one delayed timer tick. [Validation](software-validation.md#founder-timed-digital-deadline-lag) |
+
+The paused recorder checks zero duty on all seven outputs. Timed output
+traces belong to a separate qualified bench run under the existing
+[power and boot](#1-power-and-boot) and [peripheral checks](#4-peripheral-checks).
+Record the firmware-observed lag with the electrical trace so both can
+be compared against the run's limits.
 
 ## Historical engineering record
 
@@ -72,9 +896,140 @@ C:\Users\Kai\.platformio\penv\Scripts\pio.exe device monitor --port COM7 --baud 
 COM7 is an example, not a detected device. No upload has been performed.
 The normal upload writes boot components and the app with their correct offsets.
 An optional prebuilt first-flash package is generated by
-`python tools/package_firmware.py`; consult its README and manifest before use.
+`python tools/package_firmware.py`. Verify its target, offsets and all
+artifact hashes with `python tools/package_firmware.py --verify dist/core-s3`.
+The verifier also checks that the application header declares ESP32-S3
+and that the merged image contains the same application at `0x10000`.
+The merged bootloader at `0x0` must match the standalone ESP32-S3
+bootloader after applying the expected DIO, 16 MiB and 80 MHz settings
+and refreshing the embedded SHA-256 when present.
+The merged `boot_app0.bin` must match the standalone file at `0xe000`.
+The partition table in the merged image must match `partitions.bin`.
+Its `ota_0` entry must start at `0x10000` and fit the complete application
+within flash. Partition ranges must be disjoint. They may touch at a boundary.
+Every declared partition must have a nonzero size and fit within the
+Founder's 16 MiB flash. A partition may end exactly at the flash limit.
+Each binary must also fit within that capacity.
+The package verifier checks the standalone application's descriptor,
+checksum and embedded SHA-256. Gaps outside packaged components must
+contain erased bytes. The packager verifies staged files before replacing
+the destination package.
+Consult the package README and the [release trust boundaries](architecture.md#firmware-release-trust-boundaries) before use.
 Do not erase flash or reuse the merged first-flash image for ordinary updates
 of a configured board: that would discard provisioning data.
+
+### Founder development OTA status check
+
+Before an application-only OTA update, use the known board ID and equipment
+revision from the bench record. Substitute the board’s current HTTP origin.
+
+```sh
+python tools/check_ota.py http://BOARD --board-id BOARD_ID --revision REVISION
+```
+
+Add `--require-zero-analog-setpoints` to include the reported voltage
+setpoints on both 0–10 V ports in the receipt. An export checks them
+on both surrounding status reads. Board 1 .251 exercised this after
+restoring the representative fixture.
+
+The command performs a status GET and requires the exact board, Founder S3
+profile and build environment, OTA readiness, Pause and all seven outputs
+reporting zero. It returns a small JSON receipt or exits with an error.
+From Founder `.238`, wait for the setup access point to close before an
+OTA preflight. The status flag represents readiness on station-only Wi-Fi.
+Add `--equipment` before the update to include `equipment_sha256` in the
+receipt. The command reads the equipment export between two status checks.
+It checks the export's revision and build, verifies that the controller
+remains paused with the same identity and hashes only the configuration
+payload. Add `--virtual-sensors` to hash the named virtual-sensor settings
+alongside or separately from equipment. The equipment receipt also supplies
+`equipment_content_sha256`. After restoring a backup at a new revision, pass
+the current `--revision` and the original `--expect-equipment-content-sha256`.
+The content hash covers every configuration field except its revision. The
+checker still pins the current revision across the export. The checker also pins their status
+revision across the read. The receipt contains the revision and digest.
+For builds starting at `.227`, add `--dashboard-layout` to include the
+shared layout revision and digest. An unset layout is recorded as
+revision zero. The same identity and Pause checks surround this read.
+A reported `boot_session_id` and running OTA slot must match
+across both status reads. Add `--expect-boot-session BOOT_ID` to compare
+with a known ID within the same boot. Save the preflight's boot ID for the
+post-update check. Use `--previous-boot-session BOOT_ID` after the update
+to require a different, valid boot ID. Use `--require-healthy` to require
+both controller health and valid settings across the check, including the
+second status read after an equipment export.
+
+Before sending the standalone application, verify the file offline:
+
+```sh
+python tools/firmware_image.py .pio/build/grova_founder_s3/firmware.bin
+```
+
+The verifier checks the unsigned ESP32-S3 application format, the Founder
+OTA slot size, segment bounds, application descriptor, checksum and image
+SHA-256. It reports the file hash, ELF fingerprint and the embedded version
+from Founder `.236` onward. Use `--require-embedded-version` when the
+preflight expects a recent image.
+
+After reconnect, repeat the board check with the same revision and add
+`--application .pio/build/grova_founder_s3/firmware.bin`. It verifies the
+local image again and compares its ELF fingerprint with the running build.
+When the image contains a version, the status version must match as well.
+Use `--expect-elf-sha256 ELF_SHA256` if you already have the expected
+fingerprint. Add `--expect-equipment-sha256` with the prior receipt's digest
+to verify the equipment payload after restart. Use
+`--expect-virtual-sensors-sha256` with the preflight digest to verify the
+named virtual-sensor configuration. Use `--expect-dashboard-layout-sha256`
+with the preflight digest to require the same shared layout and revision.
+For the first boot after
+the update, add `--expect-slot ota_0` or `--expect-slot ota_1` with the
+intended slot, and add `--require-accepted` to require both application
+acceptance and SDK state `valid`. The receipt includes the verified OTA
+fields. A routine later reboot can omit application acceptance, so use
+the slot and fingerprint checks for those boots. The update procedure
+requires a trusted image source and separate electrical output validation.
+
+### Interrupted OTA bench check
+
+The candidate for the supervised failure test is the Founder board at
+`192.168.1.115` (`grova-core-7C4FADB7F060`). Windows enumerated its USB
+serial interface as COM7 with the matching hardware serial number.
+Keep the separate soak board out of this test.
+
+The local recovery application is
+`dist/ota-recovery/founder-dev.20261201.87/firmware.bin`. It was built from
+`266eae0e789ee950280043ff4ef44f60e9082951` and passed the standalone
+application verifier. It has its own ELF fingerprint. See the
+[artifact and preflight record](software-validation.md#interrupted-ota-bench-preparation).
+USB enumeration confirms the board association. Recovery entry and
+physical load disconnection remain pending for the failure test.
+
+Once the local recovery path and disconnected loads have been verified:
+
+1. Establish a healthy paused baseline on a build that reports
+   `ota_last_error`, starting with .88. Record board identity, active
+   slot, boot state, uptime, ELF fingerprint and equipment digest.
+2. Start a verified application-only transfer and interrupt the host
+   transfer after data begins and before completion. Keep controller
+   power stable and retain the sender log to establish the interruption.
+3. Read status before any reboot. Check for the expected receive or end
+   error, the same running slot and ELF fingerprint, no restart, Pause,
+   seven zero reported duties and an unchanged equipment digest. Record
+   any electrical observations separately. A transfer that completed
+   before the interruption is inconclusive.
+
+From Founder `.244`, keep `ota_failure_count` from the preflight
+receipt. In the follow-up check use `--expect-boot-session` with the
+same boot ID, `--after-ota-failure-count` with the preflight count and
+`--expect-ota-error` with the expected phase. The count detects a
+new error even if the phase was already reported before the run.
+4. After a normal recovery boot, repeat the read-only slot, image and
+   configuration checks. If local recovery is required, use the verified
+   application through the qualified USB path and preserve NVS. A
+   first-flash image is intended for a blank board.
+
+This scenario covers an incomplete transfer. A boot-time rollback of
+a fully written image has its own acceptance check.
 
 ## 3. OLED and Wi-Fi
 

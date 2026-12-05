@@ -1,0 +1,528 @@
+"""Test the Founder OTA status check without contacting a controller."""
+
+import hashlib
+import io
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+from unittest.mock import call, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import check_ota
+from firmware_image import verify_ota_image
+
+
+BOARD = "grova-core-001122AABBCC"
+ELF_SHA256 = "a1" * 32
+STATUS = {
+    "cube_id": BOARD,
+    "hardware_profile": "grova_founder_s3",
+    "firmware_build_env": "grova_founder_s3",
+    "ota_ready": True,
+    "rest_mode": {"enabled": True},
+    "outputs": [{"id": port, "percent": 0} for port in
+                ("0_10V_OUT_2", "0_10V_OUT_1", "OUT12_2", "OUT5_1", "OUT12_1")],
+    "fan1": {"current_pct": 0},
+    "fan2": {"current_pct": 0},
+    "equipment_revision": 0,
+    "firmware_version": "founder-dev.test",
+    "firmware_elf_sha256": ELF_SHA256,
+    "ip": "192.0.2.1",
+}
+
+
+def ota_image(chip_id=9, descriptor_magic=0xabcd5432, elf=bytes.fromhex(ELF_SHA256), identity=b""):
+    header = bytearray(24)
+    header[0:2] = b"\xe9\x02"
+    header[12:14] = chip_id.to_bytes(2, "little")
+    header[23] = 1
+    descriptor = bytearray(256)
+    struct.pack_into("<I", descriptor, 0, descriptor_magic)
+    descriptor[144:176] = elf
+    data = bytes(header)
+    checksum = 0xef
+    for address, payload in ((0x3c000020, descriptor + identity), (0x40378000, b"code")):
+        data += struct.pack("<II", address, len(payload)) + payload
+        for byte in payload:
+            checksum ^= byte
+    data = data.ljust(len(data) | 15, b"\x00") + bytes([checksum])
+    return data + hashlib.sha256(data).digest()
+
+
+class CheckOtaTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.image = Path(directory.name) / "firmware.bin"
+
+    def run_check(self, status, *options, http_status=200, expect_request=True, equipment=None,
+                  virtual=None, dashboard=None, after_status=None, expect_followup=True):
+        argv = ["check_ota.py", "http://controller.test:8080", "--board-id", BOARD,
+                "--revision", "0", *options]
+        with (patch.object(sys, "argv", argv),
+              patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
+              patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
+              patch.object(check_ota, "HTTPConnection") as connection):
+            response = io.BytesIO(json.dumps(status).encode("utf-8"))
+            response.status = http_status
+            response.headers = {"Content-Length": str(response.getbuffer().nbytes)}
+            client = connection.return_value
+            paths = ["/api/v1/status"]
+            responses = [response]
+            for path, backup in ((check_ota.EQUIPMENT_PATH, equipment), (check_ota.VIRTUAL_SENSORS_PATH, virtual),
+                                 (check_ota.DASHBOARD_LAYOUT_PATH, dashboard)):
+                if backup is None:
+                    continue
+                backup_response = io.BytesIO(json.dumps(backup).encode("utf-8"))
+                backup_response.status = 200
+                backup_response.headers = {"Content-Length": str(backup_response.getbuffer().nbytes)}
+                responses.append(backup_response)
+                paths.append(path)
+            if len(paths) > 1 and expect_followup:
+                last_status = status if after_status is None else after_status
+                last_response = io.BytesIO(json.dumps(last_status).encode("utf-8"))
+                last_response.status = 200
+                last_response.headers = {"Content-Length": str(last_response.getbuffer().nbytes)}
+                responses.append(last_response)
+                paths.append("/api/v1/status")
+            client.getresponse.side_effect = responses
+            try:
+                result = check_ota.main()
+            except SystemExit as error:
+                result = error.code
+            if expect_request:
+                self.assertEqual(connection.call_args_list,
+                                 [call("controller.test", 8080, timeout=5)] * len(paths))
+                self.assertEqual(client.request.call_args_list, [call("GET", path) for path in paths])
+                self.assertEqual(client.close.call_count, len(paths))
+            else:
+                connection.assert_not_called()
+            return result, stdout.getvalue(), stderr.getvalue()
+
+    def test_application_option_checks_embedded_version_and_elf(self):
+        self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:founder-dev.test\x00"))
+        result, output, error = self.run_check(STATUS, "--application", str(self.image))
+        self.assertEqual((result, error), (0, ""))
+        self.assertEqual(json.loads(output)["firmware_version"], "founder-dev.test")
+        result, output, error = self.run_check(
+            {**STATUS, "firmware_version": "founder-dev.other"}, "--application", str(self.image))
+        self.assertEqual((result, output), (2, ""))
+        self.assertIn("Running firmware version does not match the OTA image", error)
+
+    def test_dashboard_layout_receipt_and_postflight_comparison(self):
+        layout = {"version": 1, "revision": 3, "layout": {
+            "hidden": ["climate.temperature_c"], "wide": [], "order": ["light.lux"], "sourceCards": [],
+            "sources": [["climate.temperature_c", "SHT4x@ch3/0x44"]],
+        }}
+        result, output, error = self.run_check(STATUS, "--dashboard-layout", dashboard=layout)
+        self.assertEqual((result, error), (0, ""))
+        receipt = json.loads(output)
+        self.assertEqual(receipt["dashboard_layout_revision"], 3)
+        digest = receipt["dashboard_layout_sha256"]
+        self.assertNotIn("SHT4x", output)
+        result, _, error = self.run_check(
+            STATUS, "--expect-dashboard-layout-sha256", digest.upper(), dashboard=layout)
+        self.assertEqual((result, error), (0, ""))
+        for changed in ({**layout, "revision": 4}, {**layout, "layout": {**layout["layout"], "hidden": []}}):
+            result, output, error = self.run_check(
+                STATUS, "--expect-dashboard-layout-sha256", digest, dashboard=changed, expect_followup=False)
+            self.assertEqual((result, output), (2, ""))
+            self.assertIn("Dashboard layout SHA-256 does not match", error)
+        result, output, error = self.run_check(
+            STATUS, "--dashboard-layout", dashboard=layout,
+            after_status={**STATUS, "boot_session_id": "0123456789abcdef"})
+        self.assertEqual((result, output), (2, ""))
+        self.assertIn("changed while reading the exports", error)
+
+    def test_checks_new_ota_failure_within_the_preflight_boot(self):
+        boot = "0123456789abcdef"
+        failed = {**STATUS, "boot_session_id": boot, "ota_last_error": "RECEIVE", "ota_failure_count": 3}
+        options = ("--expect-boot-session", boot, "--expect-ota-error", "RECEIVE",
+                   "--after-ota-failure-count", "2")
+        result, output, error = self.run_check(failed, *options)
+        self.assertEqual((result, error), (0, ""))
+        receipt = json.loads(output)
+        self.assertEqual(receipt["ota_failure_count"], 3)
+        self.assertEqual(receipt["ota_last_error"], "RECEIVE")
+        for changed, expected in (
+            ({"ota_failure_count": 2}, "failure count did not increase"),
+            ({"ota_failure_count": None}, "failure count did not increase"),
+            ({"ota_failure_count": True}, "failure count did not increase"),
+            ({"ota_last_error": "END"}, "error does not match"),
+            ({"boot_session_id": "abcdef0123456789"}, "Boot session ID does not match"),
+        ):
+            with self.subTest(changed=changed):
+                result, output, error = self.run_check({**failed, **changed}, *options)
+                self.assertEqual((result, output), (2, ""))
+                self.assertIn(expected, error)
+        result, _, error = self.run_check(failed, "--after-ota-failure-count", "2", expect_request=False)
+        self.assertEqual(result, 2)
+        self.assertIn("requires --expect-boot-session", error)
+
+    def test_dashboard_layout_accepts_unset_and_rejects_invalid_records(self):
+        unset = {"version": 1, "revision": 0, "layout": None}
+        result, output, error = self.run_check(STATUS, "--dashboard-layout", dashboard=unset)
+        self.assertEqual((result, error), (0, ""))
+        self.assertEqual(json.loads(output)["dashboard_layout_revision"], 0)
+        for record in ({**unset, "version": True}, {**unset, "revision": 2}, {**unset, "layout": {}},
+                       {**unset, "other_scope": "configuration"}):
+            with self.subTest(record=record):
+                result, output, error = self.run_check(
+                    STATUS, "--dashboard-layout", dashboard=record, expect_followup=False)
+                self.assertEqual((result, output), (2, ""))
+                self.assertIn("dashboard layout", error)
+
+    def test_rejects_oversized_truncated_and_delayed_status_bodies(self):
+        for headers, now, error in (
+            ({"Content-Length": str(check_ota.STATUS_MAX_BODY + 1)}, [0], "Status exceeds 1024 KiB"),
+            ({"Content-Length": "3"}, [0, 1, 2], "body_length"),
+            ({}, [0, 10], "body_deadline"),
+        ):
+            with (self.subTest(headers=headers, now=now),
+                  patch.object(check_ota, "HTTPConnection") as connection,
+                  patch.object(check_ota.time, "monotonic", side_effect=now)):
+                response = io.BytesIO(b"{}")
+                response.status = 200
+                response.headers = headers
+                connection.return_value.getresponse.return_value = response
+                with self.assertRaisesRegex(ValueError, error):
+                    check_ota.get_status("http://controller.test")
+                connection.return_value.close.assert_called_once()
+
+    def test_accepts_ready_paused_board_and_prints_allowed_fields(self):
+        result, stdout, stderr = self.run_check(STATUS)
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout), {
+            "cube_id": BOARD, "hardware_profile": "grova_founder_s3",
+            "firmware_version": "founder-dev.test", "firmware_elf_sha256": ELF_SHA256,
+            "equipment_revision": 0, "ota_ready": True, "paused": True, "all_outputs_off": True,
+        })
+
+    def test_checks_build_after_ota_even_when_version_is_unchanged(self):
+        result, _, stderr = self.run_check(STATUS, "--expect-elf-sha256", ELF_SHA256.upper())
+        self.assertEqual(result, 0, stderr)
+        result, stdout, stderr = self.run_check(STATUS, "--expect-elf-sha256", "b2" * 32)
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Firmware ELF SHA-256 does not match", stderr)
+
+    def test_preflight_accepts_older_status_without_elf_fingerprint(self):
+        status = {key: value for key, value in STATUS.items() if key != "firmware_elf_sha256"}
+        result, stdout, stderr = self.run_check(status)
+        self.assertEqual(result, 0, stderr)
+        self.assertIsNone(json.loads(stdout)["firmware_elf_sha256"])
+        result, _, stderr = self.run_check(status, "--expect-elf-sha256", ELF_SHA256)
+        self.assertEqual(result, 2)
+        self.assertIn("Firmware ELF SHA-256 does not match", stderr)
+
+    def test_rejects_unsafe_or_unknown_status(self):
+        for changes, message in (
+            ({"cube_id": "other"}, "Board ID"),
+            ({"hardware_profile": "grova_core_v1"}, "Founder S3"),
+            ({"firmware_build_env": "grova_founder_s3_bringup"}, "Founder S3"),
+            ({"ota_ready": 1}, "ready for OTA"),
+            ({"rest_mode": {"enabled": False}}, "Pause"),
+            ({"outputs": [{"percent": 0}] * 4}, "seven reported zero outputs"),
+            ({"outputs": [STATUS["outputs"][0], *STATUS["outputs"][:-1]]}, "seven reported zero outputs"),
+            ({"fan2": {"current_pct": 25}}, "seven reported zero outputs"),
+            ({"equipment_revision": False}, "Equipment revision"),
+            ({"equipment_revision": 1}, "Equipment revision"),
+            ({"firmware_elf_sha256": "a1"}, "Invalid firmware ELF SHA-256"),
+        ):
+            with self.subTest(changes=changes):
+                result, stdout, stderr = self.run_check({**STATUS, **changes})
+                self.assertEqual(result, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn(message, stderr)
+
+    def test_matches_verified_application_image_to_running_build(self):
+        data = ota_image()
+        self.image.write_bytes(data)
+        result, stdout, stderr = self.run_check(STATUS, "--application", str(self.image))
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["application_sha256"], hashlib.sha256(data).hexdigest())
+        self.assertEqual(verify_ota_image(self.image)["application_bytes"], len(data))
+
+        different = {**STATUS, "firmware_elf_sha256": "b2" * 32}
+        result, stdout, stderr = self.run_check(different, "--application", str(self.image))
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Firmware ELF SHA-256 does not match", stderr)
+
+    def test_rejects_invalid_application_before_contacting_board(self):
+        image = ota_image()
+        overrun = bytearray(image)
+        struct.pack_into("<I", overrun, 28, 0xffffffff)
+        bad_checksum = image[:-33] + bytes([image[-33] ^ 1])
+        for data, error in (
+            (b"", "Invalid ESP32 image header"),
+            (ota_image(chip_id=0), "chip ID"),
+            (ota_image(descriptor_magic=0), "application descriptor"),
+            (ota_image(elf=bytes(32)), "ELF fingerprint unavailable"),
+            (overrun, "segment extends"),
+            (bad_checksum + hashlib.sha256(bad_checksum).digest(), "image checksum"),
+            (image[:-1] + bytes([image[-1] ^ 1]), "image SHA-256"),
+            (image + b"\xff", "footer length"),
+        ):
+            with self.subTest(error=error):
+                self.image.write_bytes(data)
+                result, stdout, stderr = self.run_check(
+                    STATUS, "--application", str(self.image), expect_request=False)
+                self.assertEqual(result, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn(error, stderr)
+
+    def test_rejects_application_larger_than_ota_partition(self):
+        with self.image.open("wb") as image:
+            image.truncate(0x640001)
+        with self.assertRaisesRegex(ValueError, "OTA slot capacity"):
+            verify_ota_image(self.image)
+
+    def test_records_and_compares_equipment_content(self):
+        configuration = {
+            "revision": 0, "schema": 5,
+            "equipment": [{"name": "do-not-print"}], "fan_ports": [],
+        }
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": configuration, "created_at_s": 100}
+        result, stdout, stderr = self.run_check(STATUS, "--equipment", equipment=backup)
+        self.assertEqual(result, 0, stderr)
+        self.assertNotIn("do-not-print", stdout)
+        digest = json.loads(stdout)["equipment_sha256"]
+        after_status = {**STATUS, "firmware_version": "founder-dev.new"}
+        after_backup = {**backup, "firmware_version": "founder-dev.new", "created_at_s": 300,
+                        "configuration": dict(reversed(list(configuration.items())))}
+        result, stdout, stderr = self.run_check(
+            after_status, "--expect-equipment-sha256", digest.upper(), equipment=after_backup)
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["equipment_sha256"], digest)
+
+        changed = {**after_backup, "configuration": {**configuration, "equipment": []}}
+        result, stdout, stderr = self.run_check(
+            after_status, "--expect-equipment-sha256", digest, equipment=changed, expect_followup=False)
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Equipment configuration SHA-256 does not match", stderr)
+
+    def test_verifies_restored_content_across_revisions(self):
+        configuration = {"schema": 5, "fan_ports": [], "equipment": []}
+        backup = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                  "firmware_version": STATUS["firmware_version"], "configuration": {**configuration, "revision": 0}}
+        code, stdout, stderr = self.run_check(STATUS, "--equipment", equipment=backup)
+        self.assertEqual(code, 0, stderr)
+        receipt = json.loads(stdout)
+        args = ["--revision", "2", "--expect-equipment-content-sha256", receipt["equipment_content_sha256"]]
+        new_status = {**STATUS, "equipment_revision": 2}
+        updated = {**backup, "configuration": {**configuration, "revision": 2}}
+        code, stdout, stderr = self.run_check(new_status, *args, equipment=updated)
+        self.assertEqual(code, 0, stderr)
+        self.assertNotEqual(json.loads(stdout)["equipment_sha256"], receipt["equipment_sha256"])
+        for export, error in ((backup, "revision does not match"),
+                              ({**updated, "configuration": {**updated["configuration"], "schema": 6}},
+                               "content SHA-256 does not match")):
+            code, stdout, stderr = self.run_check(new_status, *args, equipment=export, expect_followup=False)
+            self.assertEqual(code, 2)
+            self.assertEqual(stdout, "")
+            self.assertIn(error, stderr)
+
+    def test_optional_analog_check_requires_two_zero_setpoints_around_the_export(self):
+        outputs = [{**port, "voltage_setpoint": 0} if port["id"].startswith("0_10V") else port
+                   for port in STATUS["outputs"]]
+        status = {**STATUS, "outputs": outputs}
+        backup = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                  "firmware_version": STATUS["firmware_version"],
+                  "configuration": {"schema": 5, "revision": 0, "fan_ports": [], "equipment": []}}
+        options = ["--require-zero-analog-setpoints", "--equipment"]
+        code, stdout, stderr = self.run_check(status, *options, equipment=backup)
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(json.loads(stdout)["analog_setpoints_v"], {"0_10V_OUT_1": 0, "0_10V_OUT_2": 0})
+        for value in (None, True, 0.1):
+            changed = [{**port, "voltage_setpoint": value} if port["id"] == "0_10V_OUT_1" else port
+                       for port in outputs]
+            code, stdout, stderr = self.run_check(status, *options, equipment=backup, after_status={**status, "outputs": changed})
+            self.assertEqual(code, 2)
+            self.assertEqual(stdout, "")
+            self.assertIn("zero setpoints for both analog outputs", stderr)
+
+    def test_rejects_stale_or_invalid_equipment_export(self):
+        configuration = {"revision": 0, "schema": 5, "equipment": [], "fan_ports": []}
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": configuration}
+        for changed, error in (
+            ({"configuration": {**configuration, "revision": 1}}, "revision does not match"),
+            ({"configuration": {**configuration, "revision": False}}, "revision does not match"),
+            ({"firmware_version": "old"}, "reported Founder build"),
+            ({"version": True}, "reported Founder build"),
+            ({"configuration": {}}, "no valid configuration payload"),
+            ({"configuration": {**configuration, "equipment": ["x" * 16384]}}, "exceeds 16 KiB"),
+        ):
+            with self.subTest(error=error):
+                result, stdout, stderr = self.run_check(
+                    STATUS, "--equipment", equipment={**backup, **changed}, expect_followup=False)
+                self.assertEqual(result, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn(error, stderr)
+
+    def test_pins_ota_boot_session(self):
+        current = "1234567890abcdef"
+        status = {**STATUS, "boot_session_id": current}
+        result, stdout, stderr = self.run_check(status, "--expect-boot-session", current)
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["boot_session_id"], current)
+        for observed, message in (
+            (STATUS, "Boot session ID does not match"),
+            ({**status, "boot_session_id": "fedcba0987654321"}, "Boot session ID does not match"),
+            ({**status, "boot_session_id": None}, "Invalid boot session ID"),
+        ):
+            with self.subTest(observed=observed):
+                result, stdout, stderr = self.run_check(observed, "--expect-boot-session", current)
+                self.assertEqual((result, stdout), (2, ""))
+                self.assertIn(message, stderr)
+        result, stdout, stderr = self.run_check(status, "--expect-boot-session", "XYZ", expect_request=False)
+        self.assertEqual((result, stdout), (2, ""))
+        self.assertIn("16 lowercase hexadecimal digits", stderr)
+
+    def test_requires_new_boot_and_healthy_status_when_requested(self):
+        previous = "1234567890abcdef"
+        current = "fedcba0987654321"
+        healthy = {**STATUS, "healthy": True, "settings_ok": True}
+        ready = {**healthy, "boot_session_id": current}
+        options = ("--previous-boot-session", previous, "--require-healthy")
+        result, stdout, stderr = self.run_check(ready, *options)
+        self.assertEqual(result, 0, stderr)
+        report = json.loads(stdout)
+        self.assertEqual(report["boot_session_id"], current)
+        self.assertIs(report["healthy"], True)
+        self.assertIs(report["settings_ok"], True)
+        for status, message in (
+            (healthy, "unavailable to prove a new boot"),
+            ({**ready, "boot_session_id": previous}, "still in the preflight boot session"),
+            ({**ready, "healthy": 1}, "healthy operation and valid settings"),
+            ({**ready, "settings_ok": False}, "healthy operation and valid settings"),
+        ):
+            with self.subTest(status=status):
+                result, stdout, stderr = self.run_check(status, *options)
+                self.assertEqual((result, stdout), (2, ""))
+                self.assertIn(message, stderr)
+        result, stdout, stderr = self.run_check(
+            ready, "--previous-boot-session", "invalid", expect_request=False)
+        self.assertEqual((result, stdout), (2, ""))
+        self.assertIn("16 lowercase hexadecimal digits", stderr)
+
+    def test_equipment_receipt_requires_same_paused_controller_on_both_sides(self):
+        status = {**STATUS, "boot_session_id": "1234567890abcdef", "healthy": True,
+                  "settings_ok": True, "firmware_ota": {"running_slot": "ota_1"}}
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        for changes, message in (
+            ({"boot_session_id": "fedcba0987654321"}, "boot session changed"),
+            ({"firmware_ota": {"running_slot": "ota_0"}}, "boot session changed"),
+            ({"firmware_elf_sha256": "b2" * 32}, "boot session changed"),
+            ({"equipment_revision": 1}, "Equipment revision does not match"),
+            ({"rest_mode": {"enabled": False}}, "Pause"),
+            ({"healthy": False}, "healthy operation and valid settings"),
+        ):
+            with self.subTest(changes=changes):
+                result, stdout, stderr = self.run_check(
+                    status, "--equipment", "--require-healthy",
+                    equipment=backup, after_status={**status, **changes})
+                self.assertEqual((result, stdout), (2, ""))
+                self.assertIn(message, stderr)
+
+    def test_virtual_snapshot_is_pinned_and_compared_without_exposing_content(self):
+        expected = {"settings_ok": True, "revision": 4}
+        status = {**STATUS, "virtual_sensors": expected, "boot_session_id": "1234567890abcdef"}
+        virtual = {"format": "grova-virtual-climate", "version": 1,
+                   "controller": BOARD.removeprefix("grova-core-"), "next_id": 2,
+                   "items": [{"id": 1, "name": "private-zone"}]}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                     "firmware_version": STATUS["firmware_version"],
+                     "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        result, stdout, stderr = self.run_check(
+            status, "--virtual-sensors", "--equipment", virtual=virtual, equipment=equipment)
+        self.assertEqual(result, 0, stderr)
+        self.assertNotIn("private-zone", stdout)
+        receipt = json.loads(stdout)
+        self.assertEqual(receipt["virtual_sensors_revision"], 4)
+        digest = receipt["virtual_sensors_sha256"]
+        self.assertIn("equipment_sha256", receipt)
+        reordered = dict(reversed(list(virtual.items())))
+        result, _, stderr = self.run_check(
+            status, "--expect-virtual-sensors-sha256", digest.upper(), virtual=reordered)
+        self.assertEqual(result, 0, stderr)
+        for backup, message in (
+            ({**virtual, "items": []}, "Virtual sensor configuration SHA-256 does not match"),
+            ({**virtual, "controller": "AAAAAAAAAAAA"}, "virtual sensor export for this Founder"),
+        ):
+            result, stdout, stderr = self.run_check(
+                status, "--expect-virtual-sensors-sha256", digest, virtual=backup, expect_followup=False)
+            self.assertEqual((result, stdout), (2, ""))
+            self.assertIn(message, stderr)
+        for change in ({"revision": 5}, {"settings_ok": False}):
+            result, stdout, _ = self.run_check(
+                status, "--virtual-sensors", virtual=virtual,
+                after_status={**status, "virtual_sensors": {**expected, **change}})
+            self.assertEqual((result, stdout), (2, ""))
+
+    def test_matches_slot_and_explicit_accepted_boot(self):
+        ota = {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted",
+               "extra": "do-not-print"}
+        status = {**STATUS, "firmware_ota": ota}
+        result, stdout, stderr = self.run_check(
+            status, "--expect-slot", "ota_1", "--require-accepted", "--expect-elf-sha256", ELF_SHA256)
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["firmware_ota"], {
+            "running_slot": "ota_1", "state": "valid", "acceptance": "accepted",
+        })
+
+    def test_can_check_slot_without_first_boot_acceptance(self):
+        status = {**STATUS, "firmware_ota": {"running_slot": "ota_0", "state": "valid"}}
+        result, stdout, stderr = self.run_check(status, "--expect-slot", "ota_0")
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["firmware_ota"], {"running_slot": "ota_0"})
+
+        result, stdout, stderr = self.run_check(status, "--require-accepted")
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("has not reported OTA acceptance", stderr)
+
+    def test_strict_postflight_rejects_missing_or_mismatched_boot_evidence(self):
+        accepted = {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted"}
+        for status, message in (
+            (STATUS, "slot unavailable or invalid"),
+            ({**STATUS, "firmware_ota": []}, "slot unavailable or invalid"),
+            ({**STATUS, "firmware_ota": {**accepted, "running_slot": "factory"}}, "slot unavailable or invalid"),
+            ({**STATUS, "firmware_ota": {**accepted, "running_slot": "ota_0"}}, "slot does not match"),
+            ({**STATUS, "firmware_ota": {**accepted, "state": "pending_verify"}}, "boot state is not valid"),
+            ({**STATUS, "firmware_ota": {**accepted, "acceptance": "pending"}}, "has not reported OTA acceptance"),
+            ({**STATUS, "firmware_ota": {**accepted, "acceptance": "safety_failed"}}, "has not reported OTA acceptance"),
+        ):
+            with self.subTest(status=status.get("firmware_ota")):
+                result, stdout, stderr = self.run_check(
+                    status, "--expect-slot", "ota_1", "--require-accepted")
+                self.assertEqual(result, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn(message, stderr)
+
+    def test_rejects_unsupported_slot_before_contacting_board(self):
+        result, stdout, stderr = self.run_check(
+            STATUS, "--expect-slot", "factory", expect_request=False)
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("invalid choice", stderr)
+
+    def test_rejects_http_redirect(self):
+        result, stdout, stderr = self.run_check(STATUS, http_status=302)
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Status returned HTTP 302", stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

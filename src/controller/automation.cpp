@@ -1,13 +1,62 @@
 #include "controller/automation.h"
 
+#include "controller/clock.h"
 #include "controller/devices.h"
+#include "controller/rtc_codec.h"
+#include "controller/virtual_climate.h"
+#include "controller/virtual_sensors.h"
 #include "modules/signal_registry.h"
 namespace founderAutomation {
+static_assert(SIGNAL_COUNT == PhysicalSignalCount, "Physical sensor IDs must match");
+
+
+using founderVirtualSensors::Quantity;
+static Quantity virtualQuantity(unsigned signal) {
+  switch (signal) {
+    case AirVpdSignal: return Quantity::AirVpd;
+    case DewPointSignal: return Quantity::DewPoint;
+    case AbsoluteHumiditySignal: return Quantity::AbsoluteHumidity;
+    case SaturationVaporPressureSignal: return Quantity::SaturationVaporPressure;
+    case VaporPressureSignal: return Quantity::VaporPressure;
+    case EstimatedWetBulbSignal: return Quantity::WetBulb;
+    case DewPointMarginSignal: return Quantity::DewPointMargin;
+    case LeafVpdSignal: return Quantity::LeafVpd;
+    case EstimatedLeafVpdSignal: return Quantity::EstimatedLeafVpd;
+    case Co2DifferenceSignal: return Quantity::Co2Difference;
+    case TemperatureDifferenceSignal: return Quantity::TemperatureDifference;
+    case HumidityDifferenceSignal: return Quantity::HumidityDifference;
+    case DryingPotentialSignal: return Quantity::DryingPotential;
+    case EstimatedDryingPotentialSignal: return Quantity::EstimatedDryingPotential;
+    default: return Quantity::Count;
+  }
+}
+
+const char* quantityName(unsigned signal) {
+  return isVirtualQuantity(signal)
+             ? founderVirtualSensors::quantityInfo(virtualQuantity(signal)).id
+             : signalRegistry_name(static_cast<SignalId>(signal));
+}
+
+const char* quantityUnit(unsigned signal) {
+  return isVirtualQuantity(signal)
+             ? founderVirtualSensors::quantityInfo(virtualQuantity(signal)).unit
+             : signalRegistry_unit(static_cast<SignalId>(signal));
+}
+bool knowsNamedSignal(unsigned signal, const char* source) {
+  return isVirtualQuantity(signal) && founderVirtualSensors::knowsSignal(source, virtualQuantity(signal));
+}
 static bool number(JsonVariantConst v) {
   return v.is<float>() && isfinite(v.as<float>());
 }
+static const char* demandPolicyName(DemandPolicy policy) {
+  switch (policy) {
+    case DemandPolicy::Lowest: return "lowest";
+    case DemandPolicy::Priority: return "priority";
+    default: return "highest";
+  }
+}
 bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsigned maxRuntime,
-           String& error) {
+           String& error, bool allowClimateSignals) {
   if (value.isNull()) {
     return true;
   }
@@ -20,6 +69,13 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
   if (!value.is<JsonObjectConst>() || !value["rules"].is<JsonArrayConst>() ||
       value["rules"].size() > MaxRules) {
     return fail();
+  }
+  if (!value["demand_policy"].isNull()) {
+    if (!value["demand_policy"].is<const char*>()) return fail();
+    const char* policy = value["demand_policy"];
+    if (!strcmp(policy, "lowest")) next.demandPolicy = DemandPolicy::Lowest;
+    else if (!strcmp(policy, "priority")) next.demandPolicy = DemandPolicy::Priority;
+    else if (strcmp(policy, "highest")) return fail();
   }
   if (!value["fallback_percent"].isNull()) {
     if (!value["fallback_percent"].is<unsigned>() ||
@@ -46,23 +102,37 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
   }
   for (JsonObjectConst item : value["rules"].as<JsonArrayConst>()) {
     auto& r = next.rules[next.count++];
-    SignalId id;
-    if (!item["source"].is<const char*>() || !item["signal"].is<const char*>() ||
-        !signalRegistry_idFromName(item["signal"], id)) {
+    const char* quantity = item["signal"];
+    if (!item["source"].is<const char*>() || !quantity) {
       return fail();
     }
-    const char* source = item["source"];
-    size_t len = strlen(source);
-    if (!len || len >= sizeof(r.source)) {
+    const auto sourceText = item["source"].as<JsonString>();
+    const char* source = sourceText.c_str();
+    const size_t len = sourceText.size();
+    const bool named = founderVirtualSensors::isNamedSource(source);
+    SignalId physical;
+    if (signalRegistry_idFromName(quantity, physical)) {
+      if (named) return fail();
+      r.signal = physical;
+    } else {
+      unsigned signal = AirVpdSignal;
+      while (isVirtualQuantity(signal) && strcmp(quantity, quantityName(signal))) {
+        ++signal;
+      }
+      if (!allowClimateSignals || !isVirtualQuantity(signal) || (!named && signal != AirVpdSignal)) {
+        return fail();
+      }
+      r.signal = signal;
+    }
+    if (!len || len >= sizeof(r.source) || strlen(source) != len) {
       return fail();
     }
-    for (const char* p = source; *p; ++p) {
-      if (uint8_t(*p) < 32) {
+    for (size_t i = 0; i < len; ++i) {
+      if (uint8_t(source[i]) < 32) {
         return fail();
       }
     }
     strcpy(r.source, source);
-    r.signal = id;
     if (!number(item["target"]) || !item["direction"].is<const char*>()) {
       return fail();
     }
@@ -109,28 +179,64 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
         return fail();
       }
     }
+    if (!item["curve"].isNull()) {
+      const auto points = item["curve"].as<JsonArrayConst>();
+      if (!analog || pulse || points.size() < 2 || points.size() > MaxCurvePoints) return fail();
+      for (const auto point : points) {
+        if (!point.is<JsonObjectConst>() || point.size() != 2 || !number(point["input"]) ||
+            !point["percent"].is<unsigned>() || point["percent"].as<unsigned>() > 100) return fail();
+        auto& knot = r.curve[r.curveCount++];
+        knot.input = point["input"];
+        knot.percent = point["percent"];
+      }
+    }
+    if (!item["curve_hysteresis"].isNull()) {
+      if (!r.curveCount || !number(item["curve_hysteresis"])) return fail();
+      r.curveHysteresis = item["curve_hysteresis"];
+    }
+    if (!item["curve_slew_pct_s"].isNull()) {
+      if (!r.curveCount || !number(item["curve_slew_pct_s"])) return fail();
+      r.curveSlew = item["curve_slew_pct_s"];
+    }
     r.belowPercent = item["below_percent"].isNull() ? -1 : item["below_percent"].as<int>();
     r.abovePercent = item["above_percent"].isNull() ? -1 : item["above_percent"].as<int>();
     if ((!r.hasMinimum && r.belowPercent >= 0) || (!r.hasMaximum && r.abovePercent >= 0)) {
       return fail();
     }
   }
+  if (!value["condition"].isNull() &&
+      !parseCondition(value["condition"].as<JsonObjectConst>(), next, next.condition)) {
+    error = "Invalid saved automation condition";
+    return false;
+  }
   return valid(next, analog, pulse, maxRuntime) || fail();
 }
 void append(JsonObject row, const Config& c) {
   auto a = row["automation"].to<JsonObject>();
   a["fallback_percent"] = c.fallbackPercent;
+  if (c.demandPolicy != DemandPolicy::Highest) a["demand_policy"] = demandPolicyName(c.demandPolicy);
+  if (c.condition.count) appendCondition(a["condition"].to<JsonObject>(), c.condition);
   auto rules = a["rules"].to<JsonArray>();
   for (unsigned n = 0; n < c.count; ++n) {
     const auto& r = c.rules[n];
     auto v = rules.add<JsonObject>();
     v["source"] = r.source;
-    v["signal"] = signalRegistry_name(static_cast<SignalId>(r.signal));
+    v["signal"] = quantityName(r.signal);
     v["direction"] = r.raise ? "raise" : "lower";
     v["target"] = r.target;
     v["band"] = r.band;
     v["hysteresis"] = r.hysteresis;
     v["delay_s"] = r.delaySeconds;
+    if (r.curveCount) {
+      if (r.curveHysteresis > 0) v["curve_hysteresis"] = r.curveHysteresis;
+      if (r.curveSlew > 0) v["curve_slew_pct_s"] = r.curveSlew;
+      auto points = v["curve"].to<JsonArray>();
+      for (unsigned n = 0; n < r.curveCount; ++n) {
+        auto point = points.add<JsonObject>();
+        point["input"] = r.curve[n].input;
+        point["percent"] = r.curve[n].percent;
+      }
+    }
     if (r.hasMinimum) {
       v["minimum"] = r.minimum;
     }
@@ -148,7 +254,10 @@ void append(JsonObject row, const Config& c) {
 void appendDecision(JsonObject row, const Decision& d, const Config& config, const char* block) {
   auto r = row["automation_status"].to<JsonObject>();
   r["reason"] = d.reason;
+  r["condition_requires_calendar"] = conditionRequiresCalendar(config.condition);
+  if (d.conditionEvaluated && !block) r["condition_result"] = conditionLabel(d.conditionResult);
   r["demand_percent"] = d.percent;
+  r["demand_policy"] = demandPolicyName(config.demandPolicy);
   r["winning_rule"] = d.winner;
   r["warning_mask"] = d.warnings;
   r["execution_block"] = block ? block : (!d.evaluated ? "WAIT_EVALUATION" : "NONE");
@@ -168,17 +277,14 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
       input.ageMs =
           uint64_t(input.ageMs) + elapsed >= UINT32_MAX ? UINT32_MAX - 1 : input.ageMs + elapsed;
     }
-    const bool valid =
-        input.valid && isfinite(input.value) && input.ageMs < founderAutomation::InputMaxAgeMs;
-    const char* inputState = valid                                             ? "OK"
-                             : input.ageMs == UINT32_MAX                       ? "MISSING"
-                             : input.ageMs >= founderAutomation::InputMaxAgeMs ? "STALE"
-                                                                               : "INVALID";
+    const auto quality = founderAutomation::quality(input);
+    const bool valid = quality == grovaSignal::Quality::Valid;
+    const char* inputState = grovaSignal::label(quality);
     auto item = rules.add<JsonObject>();
     item["priority"] = n + 1;
     item["source"] = rule.source;
-    item["signal"] = signalRegistry_name(static_cast<SignalId>(rule.signal));
-    item["unit"] = signalRegistry_unit(static_cast<SignalId>(rule.signal));
+    item["signal"] = quantityName(rule.signal);
+    item["unit"] = quantityUnit(rule.signal);
     item["input_state"] = inputState;
     item["valid"] = valid;
     if (input.ageMs == UINT32_MAX) {
@@ -224,12 +330,282 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
                        : sample.action >= 0 || !strcmp(d.reason, "BELOW_MINIMUM") ||
                                !strcmp(d.reason, "ABOVE_MAXIMUM")
                            ? "LOWER_PRIORITY"
+                       : sample.normalPercent && (d.conditionEvaluated && d.conditionResult != ConditionResult::True)
+                           ? d.reason
                        : sample.normalPercent && sample.normalPercent == d.percent ? "SAME_DEMAND"
+                       : sample.normalPercent && config.demandPolicy == DemandPolicy::Lowest ? "HIGHER_DEMAND"
+                       : sample.normalPercent && config.demandPolicy == DemandPolicy::Priority ? "NORMAL_PRIORITY"
                        : sample.normalPercent ? "LOWER_DEMAND"
                                               : "TARGET_REACHED";
   }
 }
+namespace {
+using Op = ConditionOp;
+using Result = ConditionResult;
+
+constexpr const char* conditionOps[] = {
+    "gt", "ge", "lt", "le", "eq", "ne", "within", "outside", "is_valid", "is_invalid",
+    "above_target", "below_target", "time_window", "date_range", "and", "or", "not"};
+static_assert(sizeof(conditionOps) / sizeof(conditionOps[0]) == unsigned(Op::Not) + 1,
+              "Condition operator names must cover every operator");
+
+unsigned packDate(unsigned date) {
+  const unsigned year = date / 10000, month = date / 100 % 100, day = date % 100;
+  if (year < 2000 || year > 9999 || !day || day > unsigned(rv3032::monthDays(year, month))) return 0;
+  // Store exact Gregorian components in the condition's float operand.
+  return year * 512 + month * 32 + day;
+}
+
+unsigned unpackDate(unsigned packed) {
+  return packed / 512 * 10000 + packed / 32 % 16 * 100 + packed % 32;
+}
+
+bool parseConditionNode(JsonObjectConst expression, const Config& config, Condition& condition,
+                        unsigned depth) {
+  if (depth > 4 || condition.count >= Condition::MaxNodes || !expression["op"].is<const char*>()) {
+    return false;
+  }
+  const char* name = expression["op"];
+  unsigned index = 0;
+  while (index < sizeof(conditionOps) / sizeof(conditionOps[0]) && strcmp(name, conditionOps[index])) ++index;
+  if (index == sizeof(conditionOps) / sizeof(conditionOps[0])) return false;
+  auto& node = condition.nodes[condition.count++];
+  node.op = Op(index);
+  if (node.op >= Op::And) {
+    const auto args = expression["args"].as<JsonArrayConst>();
+    if (expression.size() != 2 || (node.op == Op::Not ? args.size() != 1 : args.size() < 2)) return false;
+    for (const auto child : args) {
+      if (!parseConditionNode(child.as<JsonObjectConst>(), config, condition, depth + 1)) return false;
+    }
+  } else if (node.op == Op::TimeWindow) {
+    if (expression.size() == 4 && expression["weekdays"].is<unsigned>()) {
+      const unsigned days = expression["weekdays"];
+      if (!days || days > 127) return false;
+      node.weekdays = days;
+    } else if (expression.size() != 3) {
+      return false;
+    }
+    if (!expression["start_minute"].is<unsigned>() ||
+        !expression["end_minute"].is<unsigned>()) return false;
+    const unsigned start = expression["start_minute"], end = expression["end_minute"];
+    if (start >= 1440 || end > 1440 || start == end) return false;
+    node.value = start;
+    node.upper = end;
+  } else if (node.op == Op::DateRange) {
+    if (expression.size() != 3 || !expression["start_date"].is<unsigned>() ||
+        !expression["end_date"].is<unsigned>()) return false;
+    const unsigned start = packDate(expression["start_date"]), end = packDate(expression["end_date"]);
+    if (!start || !end || start > end) return false;
+    node.value = start;
+    node.upper = end;
+  } else {
+    if (!expression["rule"].is<unsigned>() || expression["rule"].as<unsigned>() >= config.count) return false;
+    node.rule = expression["rule"];
+    if (node.op <= Op::Ne) {
+      if (expression["right_rule"].is<unsigned>()) {
+        const unsigned right = expression["right_rule"];
+        if (right >= config.count || config.rules[right].signal != config.rules[node.rule].signal) return false;
+        node.rightRule = right;
+        if (expression.size() == 4 && number(expression["offset"])) {
+          node.value = expression["offset"];
+          if (fabsf(node.value) > 1e9f) return false;
+        } else if (expression.size() != 3) {
+          return false;
+        }
+      } else {
+        if (expression.size() != 3 || !number(expression["value"])) return false;
+        node.value = expression["value"];
+      }
+    } else if (node.op == Op::Within || node.op == Op::Outside) {
+      if (expression.size() != 4 || !number(expression["lower"]) || !number(expression["upper"])) return false;
+      node.value = expression["lower"];
+      node.upper = expression["upper"];
+      if (node.value > node.upper) return false;
+    } else if (expression.size() != 2) {
+      return false;
+    }
+  }
+  node.end = condition.count;
+  return true;
+}
+
+void appendConditionNode(JsonObject expression, const Condition& condition, unsigned index) {
+  const auto& node = condition.nodes[index];
+  expression["op"] = conditionOps[unsigned(node.op)];
+  if (node.op >= Op::And) {
+    auto children = expression["args"].to<JsonArray>();
+    for (unsigned i = index + 1; i < node.end; i = condition.nodes[i].end) {
+      appendConditionNode(children.add<JsonObject>(), condition, i);
+    }
+    return;
+  }
+  if (node.op == Op::TimeWindow) {
+    expression["start_minute"] = unsigned(node.value);
+    expression["end_minute"] = unsigned(node.upper);
+    if (node.weekdays != 127) expression["weekdays"] = node.weekdays;
+    return;
+  }
+  if (node.op == Op::DateRange) {
+    expression["start_date"] = unpackDate(unsigned(node.value));
+    expression["end_date"] = unpackDate(unsigned(node.upper));
+    return;
+  }
+  expression["rule"] = node.rule;
+  if (node.op <= Op::Ne) {
+    if (node.rightRule < MaxRules) {
+      expression["right_rule"] = node.rightRule;
+      if (node.value != 0) expression["offset"] = node.value;
+    } else {
+      expression["value"] = node.value;
+    }
+  } else if (node.op == Op::Within || node.op == Op::Outside) {
+    expression["lower"] = node.value;
+    expression["upper"] = node.upper;
+  }
+}
+
+Result truth(bool value) { return value ? Result::True : Result::False; }
+
+double comparisonTolerance(double left, double right) {
+  return 1e-6 * fmax(1.0, fmax(fabs(left), fabs(right)));
+}
+
+Result evaluateNode(const Condition& condition, unsigned index, const Config& config,
+                    const Decision& decision, ConditionTime local, ConditionTrace* trace);
+
+Result evaluateNodeValue(const Condition& condition, unsigned index, const Config& config,
+                         const Decision& decision, ConditionTime local, ConditionTrace* trace) {
+  const auto& node = condition.nodes[index];
+  if (node.op == Op::Not) {
+    const Result child = evaluateNode(condition, index + 1, config, decision, local, trace);
+    return child == Result::Unknown ? child : truth(child == Result::False);
+  }
+  if (node.op == Op::And || node.op == Op::Or) {
+    const bool all = node.op == Op::And;
+    bool unknown = false, decisive = false;
+    for (unsigned i = index + 1; i < node.end; i = condition.nodes[i].end) {
+      const Result child = evaluateNode(condition, i, config, decision, local, trace);
+      if (child == truth(!all)) {
+        if (!trace) return child;
+        decisive = true;
+      }
+      unknown |= child == Result::Unknown;
+    }
+    if (decisive) return truth(!all);
+    return unknown ? Result::Unknown : truth(all);
+  }
+
+  if (node.op == Op::TimeWindow) {
+    if (local.minute < 0 || local.minute >= 1440) return Result::Unknown;
+    const bool afterStart = local.minute >= node.value, beforeEnd = local.minute < node.upper;
+    const bool overnight = node.value > node.upper;
+    if (!(overnight ? afterStart || beforeEnd : afterStart && beforeEnd)) return Result::False;
+    if (node.weekdays == 127) return Result::True;
+    if (local.weekday < 0 || local.weekday > 6) return Result::Unknown;
+    const unsigned startDay = overnight && beforeEnd ? (local.weekday + 6) % 7 : local.weekday;
+    return truth(node.weekdays & (1U << startDay));
+  }
+  if (node.op == Op::DateRange) {
+    const unsigned date = packDate(local.date);
+    return date ? truth(date >= node.value && date <= node.upper) : Result::Unknown;
+  }
+  const auto input = decision.rules[node.rule].input;
+  const bool valid = quality(input) == grovaSignal::Quality::Valid;
+  if (node.op == Op::Valid || node.op == Op::Invalid) return truth(valid == (node.op == Op::Valid));
+  if (!valid) return Result::Unknown;
+  const double value = input.value;
+
+  if (node.op == Op::AboveTarget) return truth(value > config.rules[node.rule].target);
+  if (node.op == Op::BelowTarget) return truth(value < config.rules[node.rule].target);
+  if (node.op == Op::Within || node.op == Op::Outside) {
+    const bool inside = value >= node.value - comparisonTolerance(value, node.value) &&
+                        value <= node.upper + comparisonTolerance(value, node.upper);
+    return truth(inside == (node.op == Op::Within));
+  }
+
+  double right = node.value;
+  if (node.rightRule < MaxRules) {
+    const auto other = decision.rules[node.rightRule].input;
+    if (quality(other) != grovaSignal::Quality::Valid) return Result::Unknown;
+    const uint32_t skew = input.ageMs > other.ageMs ? input.ageMs - other.ageMs : other.ageMs - input.ageMs;
+    if (skew > founderVirtualClimate::MaxInputSkewMs) return Result::Unknown;
+    right += other.value;
+  }
+  const double delta = value - right, epsilon = comparisonTolerance(value, right);
+  switch (node.op) {
+    case Op::Gt: return truth(delta > epsilon);
+    case Op::Ge: return truth(delta >= -epsilon);
+    case Op::Lt: return truth(delta < -epsilon);
+    case Op::Le: return truth(delta <= epsilon);
+    case Op::Eq: return truth(fabs(delta) <= epsilon);
+    case Op::Ne: return truth(fabs(delta) > epsilon);
+    default: return Result::Unknown;
+  }
+}
+
+Result evaluateNode(const Condition& condition, unsigned index, const Config& config,
+                    const Decision& decision, ConditionTime local, ConditionTrace* trace) {
+  const auto result = evaluateNodeValue(condition, index, config, decision, local, trace);
+  if (trace) trace->results[index] = result;
+  return result;
+}
+}  // namespace
+
+bool parseCondition(JsonObjectConst expression, const Config& config, Condition& condition) {
+  condition = {};
+  if (parseConditionNode(expression, config, condition, 1)) return true;
+  condition = {};
+  return false;
+}
+
+void appendCondition(JsonObject expression, const Condition& condition) {
+  if (condition.count) appendConditionNode(expression, condition, 0);
+}
+
+ConditionResult evaluateCondition(const Condition& condition, const Config& config,
+                                  const Decision& decision, ConditionTime local, ConditionTrace* trace) {
+  return condition.count ? evaluateNode(condition, 0, config, decision, local, trace) : ConditionResult::Unknown;
+}
+
+ConditionTime conditionTimeAt(uint32_t epoch) {
+  const auto calendar = founderClock::calendarAt(epoch);
+  if (!calendar.epoch) return {};
+  return {int(calendar.minute), calendar.weekday, calendar.date};
+}
+
+const char* conditionLabel(ConditionResult result) {
+  switch (result) {
+    case ConditionResult::True: return "TRUE";
+    case ConditionResult::False: return "FALSE";
+    default: return "UNKNOWN";
+  }
+}
+
+void applyConfiguredCondition(const Config& config, Decision& decision, ConditionTime local, ConditionTrace* trace) {
+  if (!config.condition.count) return;
+  decision.conditionEvaluated = true;
+  decision.conditionResult = evaluateCondition(config.condition, config, decision, local, trace);
+  if (decision.conditionResult == ConditionResult::True || decision.missingMask ||
+      (decision.winner >= 0 && decision.rules[decision.winner].action >= 0)) return;
+  decision.percent = 0;
+  decision.winner = -1;
+  decision.reason = decision.conditionResult == ConditionResult::False ? "CONDITION_FALSE" : "CONDITION_UNKNOWN";
+}
+
+const char* previewCondition(JsonObjectConst expression, const Config& config, const Decision& decision) {
+  Condition condition;
+  return parseCondition(expression, config, condition)
+      ? conditionLabel(evaluateCondition(condition, config, decision)) : nullptr;
+}
+
 Reading read(unsigned id, const char* source) {
-  return founderDevices::readSignal(static_cast<SignalId>(id), source);
+  if (isVirtualQuantity(id) && founderVirtualSensors::isNamedSource(source)) {
+    return founderVirtualSensors::readSignal(source, virtualQuantity(id));
+  }
+  if (id == AirVpdSignal) {
+    const auto climate = founderDevices::readClimate(source);
+    return {climate.values.vpdKpa, climate.quality == grovaSignal::Quality::Valid, climate.ageMs};
+  }
+  return id < PhysicalSignalCount ? founderDevices::readSignal(static_cast<SignalId>(id), source) : Reading{};
 }
 }  // namespace founderAutomation
