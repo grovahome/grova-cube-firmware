@@ -90,9 +90,8 @@ static bool setupPortalActive = false;
 bool wifiOTA_setupActive() {
   return setup || setupPortalActive;
 }
-bool wifiOTA_otaReady() {
-  return true;
-}
+static bool otaAvailable = true;
+bool wifiOTA_otaReady() { return otaAvailable; }
 static const char* otaLastError = nullptr;
 const char* wifiOTA_lastError() {
   return otaLastError;
@@ -104,6 +103,7 @@ bool wifiOTA_isConnected() {
 }
 bool wifiOTA_directMode() { return directWifi; }
 const char* wifiOTA_setupIP() { return "192.168.4.1"; }
+const char* wifiOTA_setupSSID() { return "GROVA-CCDDEEFF1234"; }
 static int stationRssi = 0;
 int wifiOTA_signalStrengthDbm() {
   return stationRssi;
@@ -1648,7 +1648,8 @@ int main(int argc, char** argv) {
            localStatus["ip"] == wifiOTA_getIP());
     JsonDocument telemetry;
     assert(!deserializeJson(telemetry, founderApp::status(founderApp::StatusView::Mqtt)));
-    assert(telemetry["ip"].isUnbound() && telemetry["mqtt"]["host"].isUnbound());
+    assert(telemetry["ip"].isUnbound() && telemetry["ota_hostname"].isUnbound() &&
+           telemetry["mqtt"]["host"].isUnbound());
     assert(telemetry["cube_id"] == localStatus["cube_id"] &&
            telemetry["boot_session_id"] == beforeBoot &&
            telemetry["equipment_revision"] == localStatus["equipment_revision"] &&
@@ -5792,6 +5793,11 @@ int main(int argc, char** argv) {
       assert(statusJson()["minimum_free_loop_stack"] == 0);
       fakeStackHighWaterMark = 4096;
       assert(j["wifi_rssi_dbm"].isUnbound());
+      assert(j["ota_ready"] == true && j["ota_hostname"] == "GROVA-CCDDEEFF1234");
+      otaAvailable = false;
+      const auto withoutOta = statusJson();
+      assert(withoutOta["ota_ready"] == false && withoutOta["ota_hostname"].isUnbound());
+      otaAvailable = true;
       stationRssi = -62;
       assert(statusJson()["wifi_rssi_dbm"] == -62);
       stationConnected = false;

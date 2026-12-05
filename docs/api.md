@@ -1275,6 +1275,9 @@ are separate from the controller's response timings.
 the previous HTTP status send attempt and peaks through that attempt.
 The first reply after boot omits the object. Serial and MQTT status
 generation can read these counters without updating them.
+From Founder `.243`, local status includes `ota_hostname` while
+`ota_ready` is true. The field contains the configured mDNS label
+without the `.local` suffix. System shows the full hostname.
 From `.215`, the HTTP status headers and body share one 250 ms socket
 write budget. An incomplete write closes the connection. Clients can
 retry the read after a connection or body error. `last_send_us` measures

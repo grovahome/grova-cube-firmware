@@ -1332,6 +1332,18 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder OTA hostname in local status
+
+Founder `.243` exposes the configured OTA mDNS label in local status
+when the station-only listener is available. System shows the label
+with the `.local` suffix. The host suite covers readiness and MQTT
+privacy, and the browser checks visibility, invalid labels and the
+diagnostic download.
+
+The existing Board 1 name resolved to its recorded address in the
+5 December Windows check. The Board 2 name returned no address on the
+same host. [Bench record](board-bringup.md#paused-board-1-read-only-reference-on-5-december-2026)
+
 ## Founder boot session checks for event pages
 
 Founder `.241` includes the current boot session in paged event

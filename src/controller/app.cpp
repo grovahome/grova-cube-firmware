@@ -601,10 +601,12 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["wifi_direct"] = directWifi;
   const int wifiSignal = wifiConnected ? wifiOTA_signalStrengthDbm() : 0;
   if (wifiSignal < 0) j["wifi_rssi_dbm"] = wifiSignal;
-  j["ota_ready"] = wifiOTA_otaReady();
+  const bool otaReady = wifiOTA_otaReady();
+  j["ota_ready"] = otaReady;
   if (const char* error = wifiOTA_lastError()) j["ota_last_error"] = error;
   if (view == StatusView::Local) {
     j["ip"] = directWifi ? wifiOTA_setupIP() : wifiOTA_getIP();
+    if (otaReady) j["ota_hostname"] = wifiOTA_setupSSID();
   }
   j["mqtt_connected"] = founderNetwork::connected();
   j["time_synced"] = calendar.epoch != 0;

@@ -1464,6 +1464,9 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   if(Number.isFinite(d[key]))row(el('system'),label,measure(d[key]/1024,'KiB'));
  }
  if(Number.isFinite(d.wifi_rssi_dbm))row(el('system'),'WLAN-Signalstärke',measure(d.wifi_rssi_dbm,'dBm'));
+ if(d.ota_ready===true&&typeof d.ota_hostname==='string'&&/^GROVA-[0-9A-F]{12}$/.test(d.ota_hostname)){
+  row(el('system'),'OTA-Hostname',d.ota_hostname+'.local');
+ }
  el('devices').textContent=JSON.stringify(d.devices,null,2);gateControls();
  if(currentView==='overview'){
   if(!wasConnected||restarted){refreshHistory();refreshDailyHistory();}

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show the Founder OTA hostname in local status and System when station-only OTA is ready.
+
 - Group Founder event records by area and filter the dashboard by category and warning severity.
 
 - Bind paged Founder event requests to the current boot session when requested by the client.
