@@ -37,7 +37,36 @@ static void checkBucketClockCorrection(Recorder& live, BucketRecorder<BucketCoun
   assert(calendar.bucketsRetained == 1 && calendar.buckets == 0 && calendar.valid == 0);
 }
 
+static void checkBucketSeriesIdentity() {
+  Recorder live;
+  live.begin();
+  BucketRecorder<3, DailyIntervalMs> tier{};
+  const auto frame = [&](unsigned step, bool reversed) {
+    assert(live.start(step * IntervalMs, 0));
+    if (reversed) {
+      assert(live.put("other", 0, 50));
+      assert(live.put("probe", 1, 30));
+      assert(live.put("probe", 0, 10));
+    } else {
+      assert(live.put("probe", 0, 2));
+      assert(live.put("probe", 1, 4));
+      assert(live.put("other", 0, 6));
+    }
+    tier.capture(live);
+  };
+  frame(0, false);
+  live.begin();  // Reassign live slots while the aggregate tier retains its series.
+  frame(1, true);
+  frame(2, true);
+  assert(tier.series[0].buckets[0].mean == float(22.0 / 3));
+  assert(tier.series[1].buckets[0].mean == float(64.0 / 3));
+  assert(tier.series[2].buckets[0].mean == float(106.0 / 3));
+  for (unsigned i = 0; i < 3; ++i) assert(tier.series[i].buckets[0].valid == 3);
+  assert(!tier.series[3].used && tier.omitted == 0);
+}
+
 int main() {
+  checkBucketSeriesIdentity();
   Recorder h;
   h.begin();
   assert(h.start(100, 0));

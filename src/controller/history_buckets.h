@@ -153,36 +153,51 @@ class BucketRecorder {
     if (!stamp.time.epoch) {
       stamp.time.epoch = startEpoch;
     }
-    for (const auto& incoming : recent.series) {
-      if (!incoming.used || !isfinite(incoming.values[recent.current])) continue;
-      put(incoming, incoming.values[recent.current], slot);
+    for (unsigned i = 0; i < MaxSeries; ++i) {
+      const auto& incoming = recent.series[i];
+      if (!incoming.used) continue;
+      const float value = incoming.values[recent.current];
+      if (!isfinite(value)) continue;
+      // Live and aggregate retention can recycle slots at different times.
+      auto* saved = &series[savedSlot[i]];
+      if (!matches(*saved, incoming)) {
+        saved = findOrCreate(incoming);
+        if (!saved) continue;
+        savedSlot[i] = static_cast<uint8_t>(saved - series);
+      }
+      accumulate(*saved, value, slot);
     }
   }
 
  private:
-  void put(const Series& incoming, float value, unsigned slot) {
-    BucketSeries<BucketCount>* found = nullptr;
-    BucketSeries<BucketCount>* vacant = nullptr;
+  using SavedSeries = BucketSeries<BucketCount>;
+  static_assert(MaxSeries - 1 <= UINT8_MAX, "Aggregate series slot must fit in a byte");
+  uint8_t savedSlot[MaxSeries]{};
+
+  static bool matches(const SavedSeries& saved, const Series& incoming) {
+    return saved.used && saved.metric == incoming.metric && !strcmp(saved.source, incoming.source);
+  }
+
+  SavedSeries* findOrCreate(const Series& incoming) {
+    SavedSeries* vacant = nullptr;
     for (auto& entry : series) {
-      if (entry.used && incoming.metric == entry.metric && !strcmp(entry.source, incoming.source)) {
-        found = &entry;
-        break;
-      }
+      if (matches(entry, incoming)) return &entry;
       if (!entry.used && !vacant) vacant = &entry;
     }
-    if (!found) {
-      if (!vacant) {
-        ++omitted;
-        return;
-      }
-      found = vacant;
-      for (auto& bucket : found->buckets) bucket.valid = 0;
-      memcpy(found->source, incoming.source, sizeof(found->source));
-      found->metric = incoming.metric;
-      found->used = true;
+    if (!vacant) {
+      ++omitted;
+      return nullptr;
     }
-    found->lastTick = tick;
-    auto& bucket = found->buckets[slot];
+    for (auto& bucket : vacant->buckets) bucket.valid = 0;
+    memcpy(vacant->source, incoming.source, sizeof(vacant->source));
+    vacant->metric = incoming.metric;
+    vacant->used = true;
+    return vacant;
+  }
+
+  void accumulate(SavedSeries& saved, float value, unsigned slot) {
+    saved.lastTick = tick;
+    auto& bucket = saved.buckets[slot];
     if (!bucket.valid) {
       bucket = {value, value, value, 1};
     } else {

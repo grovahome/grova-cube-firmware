@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reuse verified series positions when capturing daily, weekly and monthly history on Founder .249.
+
 - Qualify continuing I²C root scans with stable topology and zero new scan failures in paused bench reports.
 
 - Record the digital timer expiry counter from zero and check for new expirations in paused bench reports.

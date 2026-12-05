@@ -591,6 +591,30 @@ declare sensor roles only. The temperature and humidity fan examples
 declare explicit operating assumptions and fallback. Installation
 qualification remains open. [Example guide](PROFILE_FORMAT.md#example-profiles)
 
+## Full-width aggregate history capture
+
+Founder .249 retains one byte per live series in each of the three PSRAM
+aggregate tiers (192 bytes in total). Before writing, it checks the cached
+slot against the current source and metric. A mismatch takes the existing
+lookup and allocation path. The host regression reorders live slots while
+aggregate series with similar identities still retain earlier measurements.
+
+The [host benchmark](../tests/controller/history_capture_bench.cpp) measures
+2,000 captures into all three production tiers with 64 valid series and
+30-second simulated spacing. It verifies the final mean for every series in
+every tier and zero omissions. The table shows median elapsed time over seven
+runs on the Windows host, compiled with Zig 0.15.2 C++17 at `-O2`.
+
+| Live series order | Before (.248) | After (.249) |
+| --- | ---: | ---: |
+| Stable | 128.277 ms | 3.298 ms |
+| Reversed after the tiers were populated | 144.754 ms | 4.269 ms |
+
+Compile with `zig c++ -std=c++17 -O2 -Isrc tests/controller/history_capture_bench.cpp -o history-bench.exe`.
+Run once without arguments and once with `--reverse`. These measurements cover
+aggregate capture only. The device's `history_capture_timing` includes sensor
+and output collection and is the appropriate evidence for an ESP32-S3 result.
+
 ## Founder history capture timing
 
 Founder `.197` measures the live capture and all available aggregate
