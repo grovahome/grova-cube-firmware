@@ -1373,6 +1373,11 @@ unhealthy statuses and uptime discontinuities. Legacy records can omit
 terminal totals. Simulated reports exercise the successful case and
 reject invalid duration types, nonfinite elapsed time and mismatched totals.
 
+A simulated operator interrupt during a status request writes an abort
+record and preserves the previous valid sample. The explicit final-report
+check accepts healthy finished recordings with all selected routes and
+fails open, interrupted or incomplete captures.
+
 ## MQTT transport counter checks in bench reports
 
 The offline recorder report can require zero increases in MQTT transport write

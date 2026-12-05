@@ -6,6 +6,7 @@ import math
 import re
 import time
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.client import HTTPException
 from pathlib import Path
@@ -340,6 +341,24 @@ def parse_timestamp(value):
 def wall_elapsed(row, started):
     timestamp = parse_timestamp(row.get("at"))
     return (timestamp - started).total_seconds() if timestamp is not None and started is not None else None
+
+
+@contextmanager
+def recording_output(path, started):
+    with path.open("x", encoding="utf-8", buffering=1) as output:
+        last_type = None
+
+        def record(**fields):
+            nonlocal last_type
+            output.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), **fields}) + "\n")
+            last_type = fields["type"]
+
+        try:
+            yield record
+        except KeyboardInterrupt:
+            if last_type not in (None, "finished", "aborted"):
+                record(type="aborted", elapsed_s=round(time.monotonic() - started, 2), reason="operator_interrupt")
+            raise
 
 
 def summarize(path, required_sensor_sources=(), expected_identity=None, *, interim=False):
@@ -929,6 +948,8 @@ def main():
     parser.add_argument("--report", type=Path, help="Summarize a JSON Lines file without contacting the board")
     parser.add_argument("--interim", action="store_true",
                         help="Check the recorded portion of an open log without qualifying its duration")
+    parser.add_argument("--require-completed-recording", action="store_true",
+                        help="Require a completed healthy recording with all configured workload routes read")
     parser.add_argument("--require-recorded-pause", action="store_true",
                         help="Require explicit Pause and seven zero output duties in each recorded status sample")
     parser.add_argument("--max-cutoff-lag-us", type=int, metavar="MICROSECONDS",
@@ -1067,6 +1088,8 @@ def main():
         parser.error("Recorded duration requires --report and a positive minimum in seconds")
     if args.interim and (not args.report or duration_floor is not None):
         parser.error("--interim requires --report and cannot qualify a completed duration")
+    if args.require_completed_recording and (not args.report or args.interim):
+        parser.error("--require-completed-recording requires a final --report")
     mqtt_limits = []
     for option, field, _, _ in MQTT_WORKER_LIMITS:
         limit = getattr(args, field)
@@ -1291,7 +1314,7 @@ def main():
         status_passed = report.get("interim_status_checks_passed", report["status_checks_passed"])
         checks_passed = all(required_checks) and status_passed and report["workload_checks_passed"]
         print(json.dumps(report, indent=2))
-        return int((args.interim or bool(required_checks)) and not checks_passed)
+        return int((args.interim or args.require_completed_recording or bool(required_checks)) and not checks_passed)
     if not args.origin or not args.version or not args.output:
         parser.error("Recording requires origin, --version and --output")
     origin = urlsplit(args.origin)
@@ -1333,10 +1356,7 @@ def main():
     failures = 0
     samples = 0
 
-    with args.output.open("x", encoding="utf-8", buffering=1) as output:
-        def record(**fields):
-            output.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), **fields}) + "\n")
-
+    with recording_output(args.output, started) as record:
         record(type="start", firmware=args.version, duration_s=args.duration, interval_s=args.interval,
                history_routes=history_routes, history_series=args.history_series, snapshot_routes=snapshot_routes,
                expected_cube_id=args.cube_id, min_configured_equipment=args.min_configured_equipment,
@@ -1531,4 +1551,7 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None

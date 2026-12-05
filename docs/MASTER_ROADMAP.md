@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 (P0)** The recorder writes an explicit operator abort on Ctrl+C. Automated final reports can fail on an incomplete capture without supplying a separate duration floor. [Validation](software-validation.md#soak-recorder-terminal-record-consistency)
+
 - **TEST-005 (P0)** Founder .233 passed all three PlatformIO builds, both host runners, ten browser suites and offline application and first-flash verification.
 
 - **PERF-003 (P0)** Reports can check the first send of an untouched history, snapshot or preview route with an explicit zero baseline and a subsequent measured send counter. [Validation](software-validation.md#founder-preview-response-checks-in-bench-reports)

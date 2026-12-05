@@ -50,6 +50,11 @@ terminal record is missing. A finished record must have a finite elapsed
 time, and any terminal sample, failure or discontinuity totals must
 match the records in the file. Omit `--interim` when applying
 `--min-recorded-duration-s` for acceptance.
+Use `--require-completed-recording` when an automated final report needs
+a failing exit status for an unfinished, unhealthy or incomplete workload.
+This checks the recorded requested duration. Use a separate duration
+floor to require an independently chosen time. Ctrl+C during a capture
+writes an `operator_interrupt` abort record and the recorder exits with 130.
 Use `--require-recorded-pause` on recordings that contain output
 evidence. This verifies a true Pause flag and numeric zero for each
 of the seven uniquely named outputs in every status sample.

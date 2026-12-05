@@ -485,6 +485,10 @@ For an interim check on the open file, replace
 `--min-recorded-duration-s 86400` with `--interim` in the command below.
 This recording started before per-sample output evidence was added.
 The original recorder enforced Pause and zero reported duty while collecting it.
+For a scheduled final check, use `--require-completed-recording` to
+make an abort or missing finish record fail the command. A graceful
+Ctrl+C writes an operator abort record. Power loss and forced process
+termination can still leave an open log.
 
 ```powershell
 python tools/record_soak.py --report .cache/soak/board2-founder-156-20261204T054554Z.jsonl `

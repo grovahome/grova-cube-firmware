@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Record operator interruptions during bench captures and let final reports require successful completion for automation.
+
 - Let offline reports qualify a route's first send when the recording proves a zero starting count.
 
 - Show incomplete history, preview and snapshot HTTP sends in Founder System and the diagnostics download.

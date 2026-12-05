@@ -523,6 +523,47 @@ class RecordSoakTest(unittest.TestCase):
                 record_soak.main()
             self.assertEqual(result.exception.code, 2)
 
+    def test_operator_interrupt_records_an_abort_and_fails_completed_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "operator-interrupted.jsonl"
+            with self.assertRaises(KeyboardInterrupt):
+                self.record_responses(path, [
+                    status_response({**PAUSED_STATUS, "uptime_s": 100}), KeyboardInterrupt(),
+                ], 10, 5)
+            report = record_soak.summarize(path)
+            self.assertEqual(report["samples"], 1)
+            self.assertEqual(report["terminal_record"], "aborted")
+            self.assertEqual(report["abort_reason"], "operator_interrupt")
+            self.assertEqual(report["recorded_duration_s"], 5)
+            args = ["record_soak.py", "--report", str(path)]
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()):
+                self.assertEqual(record_soak.main(), 0)
+            with patch.object(sys, "argv", [*args, "--require-completed-recording"]), redirect_stdout(io.StringIO()):
+                self.assertEqual(record_soak.main(), 1)
+
+    def test_completed_recording_option_fails_an_open_log_or_incomplete_workload(self):
+        start = {"type": "start", "firmware": "test-build", "duration_s": 5, "interval_s": 5}
+        sample = {"type": "sample", "healthy": True, "elapsed_s": 0}
+        finish = {"type": "finished", "elapsed_s": 5}
+        cases = (
+            (start, [], 1),
+            (start, [finish], 0),
+            ({**start, "snapshot_routes": ["events"]}, [finish], 1),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "completion-check.jsonl"
+            args = ["record_soak.py", "--report", str(path), "--require-completed-recording"]
+            for header, tail, expected in cases:
+                with self.subTest(header=header, tail=tail):
+                    path.write_text("".join(json.dumps(row) + "\n" for row in (header, sample, *tail)),
+                                    encoding="utf-8")
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()):
+                        self.assertEqual(record_soak.main(), expected)
+            with (patch.object(sys, "argv", [*args, "--interim"]),
+                  redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as result):
+                record_soak.main()
+            self.assertEqual(result.exception.code, 2)
+
     def test_report_checks_completed_duration_against_an_independent_floor(self):
         statuses = [{**PAUSED_STATUS, "uptime_s": uptime} for uptime in (100, 101)]
         with tempfile.TemporaryDirectory() as directory:
