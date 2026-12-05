@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder sampled calendar-day illuminance exposure
+
+Founder `.223` estimates illuminance exposure for yesterday and the
+preceding local day from retained and clock-consistent half-hour
+buckets. The host fixture checks the 75% threshold, the sampled
+interval and result with missing readings, and suppression at 50%.
+The browser checks the lux-hour result and the insufficient-data state.
+
 ## Founder idle OLED carousel
 
 Founder `.222` offers an optional carousel in the OLED idle settings.

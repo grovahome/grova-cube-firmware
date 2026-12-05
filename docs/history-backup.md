@@ -160,6 +160,10 @@ the rolling history can still be read.
 data coverage. The change in mean is shown only when both days meet the
 minimum coverage. For percentage series, the change is in percentage points.
 
+Select an illuminance series to see **Belichtung aus Messpunkten** in
+lux-hours for the two completed days. The estimate uses only valid
+30-second captures and requires 75% of the day's expected readings.
+
 In **Bis zu 30 Tage**, **Letzte Kalenderwoche** summarizes the previous
 completed local Monday-to-Monday week. Its coverage includes the full
 calendar week, including an hour gained or lost at a daylight-saving

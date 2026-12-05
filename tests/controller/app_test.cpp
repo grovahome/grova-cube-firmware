@@ -6133,6 +6133,25 @@ int main(int argc, char** argv) {
   assert(comparison["mean"] == 23 && comparison["previous_day"]["mean"] == 21);
   assert(comparison["previous_day"]["samples_expected"] == (yesterday - twoDaysAgo) / 30);
   assert(comparison["mean_delta"] == 2);
+  assert(comparison["light_sampled_lux_hours"].isUnbound());
+  founderHistory::begin();
+  for (uint32_t n = 0; n <= today - twoDaysAgo; n += 30) {
+    nowMs = clockTestStart + n * 1000;
+    testEpoch = twoDaysAgo + n;
+    const auto sample = n / 30;
+    const bool recentDay = testEpoch >= yesterday;
+    const bool valid = sample % 4 < (recentDay ? 3U : 2U);
+    signalRegistry_publish(SIGNAL_LIGHT_LUX, valid ? 120.f : NAN, "calendar-light");
+    founderHistory::loop();
+  }
+  assert(founderHistory::weeklyJson("calendar-light", "light.lux", clockBuckets) == 200);
+  assert(!deserializeJson(clockReport, clockBuckets));
+  const auto lightDay = clockReport["calendar_yesterday"];
+  const auto sampledSeconds = (today - yesterday) * 3 / 4;
+  assert(lightDay["light_sampled_s"] == sampledSeconds);
+  assert(std::abs(lightDay["light_sampled_lux_hours"].as<double>() - 120.0 * sampledSeconds / 3600) < 0.01);
+  assert(lightDay["previous_day"]["light_sampled_s"] == (yesterday - twoDaysAgo) / 2);
+  assert(lightDay["previous_day"]["light_sampled_lux_hours"].isNull());
   std::tm monday{};
   monday.tm_year = 2027 - 1900;
   monday.tm_mon = 0;

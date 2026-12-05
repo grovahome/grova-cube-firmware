@@ -3655,6 +3655,11 @@ function calendarPeriodText(label,period,unit,rangeValues=''){
  let text=label+' ('+dates+') · '+period.samples_valid+' von '+period.samples_expected+' gültigen Messpunkten';
  text+=Number.isFinite(period.mean)?' · Mittel '+measure(period.mean,unit)+' · Min '+measure(period.minimum,unit)
   +' · Max '+measure(period.maximum,unit):' · Zu wenig Daten für '+(rangeValues||'Tageswerte');
+ if(unit==='lx'&&Object.hasOwn(period,'light_sampled_lux_hours')){
+  text+=Number.isFinite(period.light_sampled_lux_hours)
+   ?' · Belichtung aus Messpunkten '+measure(period.light_sampled_lux_hours,'lx·h')
+   :' · Zu wenig Daten für die Belichtung';
+ }
  return text;
 }
 async function loadDailySeries(){

@@ -28,9 +28,17 @@ const {chromium}=require(args['--playwright']||'playwright');
    if(['/api/v1/history/daily','/api/v1/history/weekly','/api/v1/history/monthly'].includes(url.pathname)){
     const weekly=url.pathname.endsWith('/weekly');
     const monthly=url.pathname.endsWith('/monthly');
+    const light={source:'VEML7700@ch2/0x10',signal:'light.lux',unit:'lx',kind:'sensor'};
     const sensor={source:url.searchParams.get('source')||'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',kind:'sensor'};
     if(!url.search)return route.fulfill({json:{available:!monthly||monthlyAvailable,
-     series:[sensor,{...sensor,source:'SHT4x@ch1/0x44'}]}});
+     series:[sensor,{...sensor,source:'SHT4x@ch1/0x44'},...(weekly?[light]:[])]}});
+    if(weekly&&url.searchParams.get('signal')===light.signal){
+     return route.fulfill({json:{...light,buckets:[],calendar_yesterday:{
+      start_epoch_s:d.epoch_s-86400,end_epoch_s:d.epoch_s,samples_valid:2160,samples_expected:2880,
+      mean:120,minimum:120,maximum:120,light_sampled_s:64800,light_sampled_lux_hours:2160,
+      previous_day:{start_epoch_s:d.epoch_s-172800,samples_valid:1000,samples_expected:2880,
+       mean:null,light_sampled_s:30000,light_sampled_lux_hours:null}}}});
+    }
     const mean=sensor.source==='SHT4x@ch0/0x44'?22:30;
     const summary=monthly
       ?{window_hours:168,complete_window:true,valid:108,captures:120,samples_required:10080}
@@ -420,6 +428,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert((await page.locator('#bucketSummary').innerText()).includes('Mittel 22 °C'));
   assert.match(await page.locator('#calendarYesterday').innerText(),/Gestern.*1700 von 2880.*Mittel 23 °C/);
   assert.match(await page.locator('#calendarComparison').innerText(),/Vorgestern.*1500 von 3000.*Mittel 21 °C.*\+2 °C/);
+  await page.locator('#dailySeries').selectOption('VEML7700@ch2/0x10|light.lux');
+  await page.waitForFunction(()=>el('calendarYesterday').textContent.includes('Belichtung aus Messpunkten'));
+  assert.match(await page.locator('#calendarYesterday').innerText(),/2\.160 lx·h/);
+  assert.match(await page.locator('#calendarComparison').innerText(),/Zu wenig Daten für die Belichtung/);
+  await page.locator('#dailySeries').selectOption('SHT4x@ch0/0x44|climate.temperature_c');
+  await page.waitForFunction(()=>el('calendarYesterday').textContent.includes('Mittel 23 °C'));
   calendarSamples=500;
   await page.evaluate(()=>loadDailySeries());
   assert.match(await page.locator('#calendarYesterday').innerText(),/500 von 2880.*Zu wenig Daten/);

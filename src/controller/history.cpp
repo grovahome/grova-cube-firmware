@@ -254,6 +254,16 @@ static double appendCalendarPeriod(JsonObject report, const BucketRecorder<Count
   report["buckets_expected"] = (end - start) / (Interval / 1000);
   report["buckets_retained"] = stats.bucketsRetained;
   report["buckets_used"] = stats.buckets;
+  if (Interval == WeeklyIntervalMs && selected.metric == SIGNAL_LIGHT_LUX) {
+    const auto sampledSeconds = stats.valid * (IntervalMs / 1000);
+    report["light_sampled_s"] = sampledSeconds;
+    if (expected && stats.valid <= expected && stats.valid * 4 >= expected * 3 &&
+        stats.minimum >= 0 && isfinite(stats.mean)) {
+      report["light_sampled_lux_hours"] = stats.mean * sampledSeconds / 3600.0;
+    } else {
+      report["light_sampled_lux_hours"] = nullptr;
+    }
+  }
   if (stats.valid && stats.valid * 2 >= expected) {
     report["minimum"] = stats.minimum;
     report["maximum"] = stats.maximum;

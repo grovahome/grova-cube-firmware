@@ -674,6 +674,12 @@ including on the transition to or from daylight saving time.
 `calendar_yesterday.mean_delta` is yesterday's mean minus the previous
 day's mean in the series unit. It is null if either mean is unavailable.
 
+For `light.lux`, both days include `light_sampled_s` and
+`light_sampled_lux_hours`. Each valid capture represents one nominal
+30-second interval. The estimate uses the weighted mean times those
+sampled hours and is null below 75% coverage. The calculation uses
+only corroborated, completed buckets and does not fill gaps.
+
 The monthly per-series response includes `calendar_last_week` with the
 same coverage and statistics fields as a single calendar day. It spans
 the last completed Monday-to-Monday week in the controller's local time.
