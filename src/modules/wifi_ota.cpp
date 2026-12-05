@@ -43,6 +43,14 @@ static String setupIpText = "-";
 static const char* state = "starting";
 static const char* error = "";
 
+#if defined(GROVA_FOUNDER_APP)
+static void stopFounderOta() {
+  if (!otaReady) return;
+  ArduinoOTA.end();
+  otaReady = false;
+}
+#endif
+
 static void connectTo(const WifiCredentials& credentials) {
   WiFi.scanDelete();
 #if !defined(GROVA_FOUNDER_APP)
@@ -62,8 +70,15 @@ static bool openSetup() {
   if (apOpen) return true;
   if (apAttempted && millis() - apAttemptAt < 10000UL) return false;
   apAttempted = true; apAttemptAt = millis();
+#if defined(GROVA_FOUNDER_APP)
+  // ArduinoOTA listens on every enabled interface. Close it before enabling the setup AP.
+  stopFounderOta();
+#endif
   WiFi.mode(WIFI_AP_STA);
   if (!WiFi.softAP(setupName, setupKey, 1, 0, 2)) {
+#if defined(GROVA_FOUNDER_APP)
+    WiFi.mode(WIFI_STA);
+#endif
     error = "setup_ap_failed";
     return false;
   }
@@ -93,6 +108,9 @@ void wifiOTA_begin() {
     }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     eventsRegistered = true;
   }
+#endif
+#if defined(GROVA_FOUNDER_APP)
+  stopFounderOta();
 #endif
   disconnectReason.store(0, std::memory_order_relaxed);
   current = {}; candidate = {};
@@ -174,7 +192,29 @@ void wifiOTA_loop() {
   if (online && !trial && !directMode) {
     ipText = WiFi.localIP().toString();
     if (strcmp(state, "failed") && strcmp(state, "saved")) state = "connected";
-    if (!otaReady && !needsSetup) {
+    if (apOpen) {
+      if (!closeScheduled) { closeScheduled = true; closeAt = now; }
+      if (now - closeAt >= wifiOTA_setupCloseDelayMs()) {
+        dns.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA);
+#if defined(GROVA_FOUNDER_APP)
+        const bool closed = WiFi.getMode() == WIFI_STA;
+#else
+        constexpr bool closed = true;
+#endif
+        if (closed) {
+          apOpen = false; closeScheduled = false;
+        } else {
+          closeAt = now;
+        }
+      }
+    }
+#if defined(GROVA_FOUNDER_APP)
+    const bool otaAllowed = !apOpen && WiFi.getMode() == WIFI_STA;
+    if (!otaAllowed) stopFounderOta();
+#else
+    constexpr bool otaAllowed = true;
+#endif
+    if (otaAllowed && !otaReady && !needsSetup) {
 #if defined(GROVA_FOUNDER_APP)
       ArduinoOTA.setHostname(setupName);
       ArduinoOTA.onError([](ota_error_t reason) {
@@ -200,14 +240,10 @@ void wifiOTA_loop() {
       ArduinoOTA.begin(); otaReady = true;
     }
     if (otaReady) ArduinoOTA.handle();
-    if (apOpen) {
-      if (!closeScheduled) { closeScheduled = true; closeAt = now; }
-      if (now - closeAt >= wifiOTA_setupCloseDelayMs()) {
-        dns.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA);
-        apOpen = false; closeScheduled = false;
-      }
-    }
   } else {
+#if defined(GROVA_FOUNDER_APP)
+    stopFounderOta();
+#endif
     ipText = "-"; closeScheduled = false;
     if (wasConnected) offlineAt = now;
     if (!apOpen && (needsSetup || directMode || now - offlineAt >= 60000UL)) openSetup();
@@ -242,7 +278,12 @@ bool wifiOTA_useDirect() {
 }
 #endif
 bool wifiOTA_directMode() { return directMode; }
-bool wifiOTA_otaReady() { return otaReady && !needsSetup && !trial && wifiOTA_isConnected(); }
+bool wifiOTA_otaReady() {
+#if defined(GROVA_FOUNDER_APP)
+  if (apOpen || WiFi.getMode() != WIFI_STA) return false;
+#endif
+  return otaReady && !needsSetup && !trial && wifiOTA_isConnected();
+}
 bool wifiOTA_isConnected() {
   return !directMode && WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(WiFi.localIP()) != 0;
 }

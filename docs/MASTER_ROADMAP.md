@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **SEC-001 / OTA-001 (P0)** Founder .238 scopes the ArduinoOTA listener and mDNS advertisement to station-only Wi-Fi and reopens them after WLAN recovery. [Validation](software-validation.md#founder-ota-station-only-listener)
+
 - **PERF-003 / DIAG-001 (P0)** Founder .237 counts initialized MQTT sessions. The recorder can qualify one unchanged session across a steady-state workload, including reconnects between status samples. [Validation](software-validation.md#founder-mqtt-session-continuity-in-bench-reports)
 
 - **OTA-001 / OTA-002 / SEC-004** Founder .236 embeds its status version in the application. Offline tools can require the record and compare it with the catalog or running firmware. [Validation](software-validation.md#founder-embedded-ota-version)

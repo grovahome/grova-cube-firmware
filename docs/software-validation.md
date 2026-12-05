@@ -1332,6 +1332,21 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder OTA station-only listener
+
+Founder `.238` ends ArduinoOTA before opening the setup access point
+and after a WLAN disconnect. The listener starts again once the radio
+reports station-only mode with a valid address. A failed transition
+leaves OTA unavailable and the normal access-point close timer retries.
+
+The host adapters exercise the initial WLAN handover, a failed mode
+transition followed by retry, explicit setup reopening, and station
+disconnect and reconnection. They verify that OTA begins and handles
+requests again after station recovery. Over-the-air validation on the
+current hardware remains open.
+All three PlatformIO environments, both host runners and all ten browser
+suites passed with this change.
+
 ## Founder MQTT session continuity in bench reports
 
 Founder `.237` counts initialized sessions after the command subscription

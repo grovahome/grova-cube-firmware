@@ -606,6 +606,8 @@ python tools/check_ota.py http://BOARD --board-id BOARD_ID --revision REVISION
 The command performs a status GET and requires the exact board, Founder S3
 profile and build environment, OTA readiness, Pause and all seven outputs
 reporting zero. It returns a small JSON receipt or exits with an error.
+From Founder `.238`, wait for the setup access point to close before an
+OTA preflight. The status flag represents readiness on station-only Wi-Fi.
 Add `--equipment` before the update to include `equipment_sha256` in the
 receipt. The command reads the equipment export between two status checks.
 It checks the export's revision and build, verifies that the controller

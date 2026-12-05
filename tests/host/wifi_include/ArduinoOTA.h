@@ -2,7 +2,7 @@
 #include <functional>
 enum ota_error_t { OTA_AUTH_ERROR, OTA_BEGIN_ERROR, OTA_CONNECT_ERROR, OTA_RECEIVE_ERROR, OTA_END_ERROR };
 struct FakeOTA {
-  int begins = 0;
+  int begins = 0, ends = 0, handles = 0;
   std::string hostname;
   void setHostname(const char* name) { hostname=name; }
   std::function<void()> start;
@@ -10,6 +10,7 @@ struct FakeOTA {
   void onStart(std::function<void()> callback) { start = callback; }
   void onError(std::function<void(ota_error_t)> callback) { error = callback; }
   void begin() { ++begins; }
-  void handle() {}
+  void end() { ++ends; }
+  void handle() { ++handles; }
 };
 inline FakeOTA ArduinoOTA;

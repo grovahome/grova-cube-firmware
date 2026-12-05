@@ -9,11 +9,13 @@
 #define WIFI_AUTH_OPEN 0
 struct FakeWiFi {
   int link = 0, scan = -2, beginCalls = 0, stationRssi = -65;
+  int currentMode = WIFI_STA;
   std::function<void()> beginHook;
-  bool ap = false, apFailure = false, gotIp = true;
+  bool ap = false, apFailure = false, gotIp = true, stationModeFails = false;
   std::string target, targetPassword;
   void persistent(bool) {}
-  void mode(int) {}
+  void mode(int requested) { if (requested != WIFI_STA || !stationModeFails) currentMode = requested; }
+  int getMode() { return currentMode; }
   void setAutoReconnect(bool) {}
   bool softAP(const char*, const char*, int, int, int) { ap = !apFailure; return ap; }
   void softAPdisconnect(bool) { ap = false; }

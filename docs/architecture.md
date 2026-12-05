@@ -92,6 +92,12 @@ manual recovery still use the existing Founder flow.
 | USB development and recovery | Identify the physical board and use the matching PlatformIO environment. The USB path allows locally built images. Automatic USB boot entry and manual BOOT/RESET are separate recovery paths. The [bench record](board-bringup.md#1-power-and-boot) tracks manual recovery qualification. |
 | ArduinoOTA on the development LAN | Use a trusted development network. GROVA configures no OTA password. The framework checks the transfer against the sender's MD5, which provides a transfer integrity check. The application inhibits outputs when OTA starts. Verify the intended board and paused configuration before sending an application image. After reboot, check identity, the expected build and the same equipment revision. |
 
+From Founder `.238`, ArduinoOTA starts only after a valid WLAN connection
+in station-only mode. Opening the local setup access point or losing the
+station connection stops the listener and its mDNS advertisement. OTA
+becomes available after the access point closes and the radio confirms
+station-only mode again.
+
 Production release acceptance needs an independently trusted publisher key,
 signed metadata binding the image digest to board profile and release
 version, and an authorized recovery and key rotation path. Device-side

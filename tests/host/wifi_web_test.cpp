@@ -141,12 +141,12 @@ int main() {
   wifiOTA_loop();
   clockMs += 2000;
   wifiOTA_loop();
-  assert(!wifiOTA_directMode() && wifiOTA_isConnected() && wifiOTA_otaReady());
+  assert(!wifiOTA_directMode() && wifiOTA_isConnected() && !wifiOTA_otaReady());
   assert(wifiOTA_setupActive() && wifiWeb_setupRequest(server) && restMode_isEnabled());
   assert(testNvs::data.at("grova-wifi/credentials") != directRecord);
   clockMs += 5000;
   wifiOTA_loop();
-  assert(!wifiOTA_setupActive());
+  assert(!wifiOTA_setupActive() && wifiOTA_otaReady());
   WiFi = {};
   wifiOTA_begin();
   assert(!wifiOTA_directMode() && !wifiOTA_requiresSetup() && WiFi.beginCalls == 1);

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Keep Founder ArduinoOTA and its discovery service on station-only Wi-Fi.
+
 - Count initialized MQTT sessions so bench reports can detect reconnects between status samples.
 
 - Compare the version embedded in new Founder OTA images with the release catalog and running firmware.
