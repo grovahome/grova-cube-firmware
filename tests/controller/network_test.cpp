@@ -465,7 +465,8 @@ int main(int argc, char** argv) {
   config["port"] = 1883;
   config["user"] = "";
   config["password"] = "";
-  if (scenario == "snapshot-backpressure") {
+  if (scenario == "snapshot-backpressure" || scenario == "snapshot-wifi-loss" ||
+      scenario == "snapshot-broker-change") {
     assert(founderNetwork::configure(config.as<JsonObjectConst>()));
     founderNetwork::loop();
     founderNetwork::loop();
@@ -479,6 +480,29 @@ int main(int argc, char** argv) {
     uptime += 150;
     founderNetwork::loop();
     assert(founderNetwork::connected() && status()["telemetry_published_count"] == 1);
+    if (scenario != "snapshot-backpressure") {
+      if (scenario == "snapshot-wifi-loss") {
+        wifiConnected = false;
+        founderNetwork::loop();
+        wifiConnected = true;
+      } else {
+        config["port"] = 1884;
+        assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+      }
+      assert(!founderNetwork::connected());
+      assert(status()["telemetry_publish_failures"] == 1);
+      assert(status()["telemetry_published_count"] == 1);
+      assert(testSocket::sent == statusBody.substr(0, 5760));
+      testSocket::sent.clear();
+      testSocket::onSend = nullptr;
+      statusBody = R"({"status":"after-reconnect"})";
+      uptime += 31000;
+      founderNetwork::loop();
+      assert(founderNetwork::connected() && status()["session_count"] == 2);
+      assert(testSocket::sent == "online" + statusBody);
+      assert(status()["telemetry_published_count"] == 2);
+      return 0;
+    }
     testSocket::onSend = nullptr;
     founderNetwork::loop();
     assert(testSocket::sent == statusBody && status()["telemetry_published_count"] == 2);

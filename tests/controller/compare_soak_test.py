@@ -11,7 +11,7 @@ from record_soak import FOUNDER_OUTPUT_IDS, summarize_rows
 
 
 def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly", size=90, peak=12,
-            second_sensor="SHT4x@ch3/0x44"):
+            second_sensor="SHT4x@ch3/0x44", second_sample=None):
     start = {"type": "start", "firmware": build, "duration_s": 5, "interval_s": 5,
              "history_routes": [route], "history_series": ["SHT4x@ch3/0x44", "climate.temperature_c"]}
     sample = {"type": "sample", "healthy": True, "cube_id": "test-founder",
@@ -23,7 +23,8 @@ def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly
     return summarize_rows(start, [
         {**sample, "uptime_s": 100, "elapsed_s": 0},
         {"type": "history_request", "elapsed_s": 1, "route": route, "status": 200, "bytes": 25, "read_ms": peak},
-        {**sample, "uptime_s": 105, "elapsed_s": 5, "valid_sensor_sources": [second_sensor]},
+        {**sample, "uptime_s": 105, "elapsed_s": 5, "valid_sensor_sources": [second_sensor],
+         **(second_sample or {})},
         {"type": "finished", "elapsed_s": 5},
     ])
 
@@ -60,6 +61,13 @@ class CompareSoakTest(unittest.TestCase):
             compare_reports(before, capture(route="live"))
         with self.assertRaisesRegex(ValueError, "valid sensor sources throughout"):
             compare_reports(before, capture(second_sensor="SHT4x@ch4/0x44"))
+
+    def test_rejects_changes_within_a_single_capture(self):
+        for field, value in (("cube_id", "other"), ("firmware_elf_sha256", "c" * 64),
+                             ("running_slot", "ota_1"), ("equipment_revision", True),
+                             ("configured_equipment_count", 3), ("automatic_rule_count", 4)):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "changed during recording: " + field):
+                compare_reports(capture(), capture(second_sample={field: value}))
 
 
 if __name__ == "__main__":

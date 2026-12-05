@@ -10,6 +10,8 @@ from record_soak import INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, SHA256_HEX, 
 def require_comparable_run(report):
     samples = report["samples"]
     uptime = report["controller_uptime"]
+    if report["changed_fixture_fields"]:
+        raise ValueError("Fixture changed during recording: " + ", ".join(report["changed_fixture_fields"]))
     if not (report["status_checks_passed"] and report["workload_checks_passed"] and samples > 1):
         raise ValueError("Both captures must be healthy, completed and cover all selected routes")
     if report["paused_output_samples"] != samples:

@@ -47,6 +47,8 @@ two completed paused captures with the same controller, equipment
 revision, sampling interval, sensor inventory and workload routes.
 The comparison includes each duration and firmware fingerprint and
 reports differences in the sampled memory and client-response peaks.
+It rejects a capture if the controller ID, firmware fingerprint, slot,
+equipment revision or inventory counts change between its samples.
 Use `--report FILE --interim` to check an open log with the usual limits.
 The interim check measures coverage through the last complete JSON line
 and reports sample health separately as `interim_status_checks_passed`.

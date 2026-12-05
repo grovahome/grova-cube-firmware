@@ -408,6 +408,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     counts = Counter()
     last = start
     first_sample = last_sample = None
+    changed_fixture_fields = set()
     first_uptime = last_uptime = uptime_boot = None
     uptime_samples = 0
     same_uptime_session = True
@@ -509,6 +510,12 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
 
         if first_sample is None:
             first_sample = row
+        else:
+            for field in ("cube_id", "firmware_elf_sha256", "equipment_revision", "running_slot",
+                          *INVENTORY_MINIMUMS):
+                initial, current = first_sample.get(field), row.get(field)
+                if type(current) is not type(initial) or current != initial:
+                    changed_fixture_fields.add(field)
         last_sample = row
         uptime, boot = row.get("uptime_s"), row.get("boot_session_id")
         if type(uptime) is int and uptime >= 0 and isinstance(boot, str) and BOOT_SESSION_HEX.fullmatch(boot):
@@ -752,6 +759,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         **({"interim_status_checks_passed": healthy_samples} if interim else {}),
         "abort_reason": last.get("reason") if last["type"] == "aborted" else None,
         "samples": counts["sample"],
+        "changed_fixture_fields": sorted(changed_fixture_fields),
         "errors": errors,
         "unhealthy_samples": unhealthy_samples,
         "paused_output_samples": paused_output_samples,
