@@ -3324,6 +3324,14 @@ async function refreshHistorySummary(){
    if(Number.isFinite(exposure.threshold_lux)){
     thresholdResult.textContent='Ab '+measure(exposure.threshold_lux,'lx')+' '+historyDuration(exposure.at_or_above_s)
      +' · darunter '+historyDuration(exposure.below_s)+' · unbekannt '+historyDuration(exposure.unknown_s);
+    const transitions=exposure.transitions,latest=transitions?.latest;
+    if(latest&&['rising','falling'].includes(latest.direction)){
+     thresholdResult.textContent+=' · Zuletzt erkannter Lichtwechsel '+(latest.direction==='rising'?'nach oben':'nach unten')
+      +' · vor '+historyDuration(((data.latest_uptime_ms-latest.uptime_ms)>>>0)/1000)
+      +' · '+measure(latest.before_lux,'lx')+' → '+measure(latest.after_lux,'lx');
+    }else if(transitions?.checked>0){
+     thresholdResult.textContent+=' · Kein anhaltender Lichtwechsel erkannt';
+    }
    }
    coverage+=' · '+(Number.isFinite(exposure.lux_hours)?measure(exposure.lux_hours,'lx·h')
     :'Zu wenig Lichtmessungen für Luxstunden');

@@ -5,7 +5,7 @@
 ### Status summary on 5 December 2026
 
 **31 of 116 items (26.7%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **88 of 116 items (75.9%)** have at least a partial
+Each row counts once. **89 of 116 items (76.7%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
 
@@ -13,8 +13,8 @@ or bench acceptance still open.
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
 | Software tested | 29 | 25.0% |
-| Partially implemented | 57 | 49.1% |
-| Not started | 28 | 24.1% |
+| Partially implemented | 58 | 50.0% |
+| Not started | 27 | 23.3% |
 
 **13 of 116 items (11.2%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and eleven software-tested items with
@@ -25,6 +25,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 25 are partially implemented. The immediate bench gates are listed below.
 
 ### Current checkpoint and recent changes
+
+- **INS-006 (P2)** Founder .224 detects sustained illuminance changes around a selected threshold and shows the neighboring readings. [Validation](software-validation.md#founder-sustained-illuminance-changes)
 
 - **VS-005 (P2)** Founder .223 estimates sampled lux-hours for the last two completed local days with at least 75% coverage. Photon budgets remain open. [Validation](software-validation.md#founder-sampled-calendar-day-illuminance-exposure)
 
@@ -535,7 +537,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | INS-003 | P2 | Software tested | The [climate score](history-backup.md#climate-score) normalizes configurable weights over up to three exact climate series. It explains coverage and contributions and withholds the total when evidence is insufficient. | INS-002, PROF-001 | configurable normalized weighted indicators | Explain each contribution; suppress score when coverage is inadequate | Host weights, missing signals, boundary and normalization; browser configuration and display | — |
 | INS-004 | P2 | Software tested · H | The history summary checks isolated sensor spikes with a configurable minimum deviation and five contiguous captures. It reports the latest suspect value and its interpolated baseline. Findings are read-only window observations. | INS-001, HIST-006 | compare a candidate with its neighboring baseline and nearby variation | Isolated deviations traceable to valid captures, with drift and steps distinguished in the fixture | [Host and browser evidence](software-validation.md#isolated-history-spike-check) covers spikes, drift, steps, gaps and stale data | Real fault and normal variation comparisons |
 | INS-005 | P2 | Not started · N · A, S | No actuator-effect analysis. | VS-006, HIST-003, HIST-006 | compare pre/post windows and label concurrent actuations and uncertainty | No causal claim when multiple actuators or insufficient samples | controlled time series, overlap, confounding events | Controlled environmental bench runs |
-| INS-006 | P2 | Not started · G · A, S | Sensor lost/recovered and tach faults are direct observations. Inferred environmental events absent. | INS-004, VS-005, HIST-006 | annotated pattern matching with confidence and evidence | Separate observed and inferred events | known scenarios, false positives, missing input | Physical opening/light/watering examples |
+| INS-006 | P2 | Partially implemented · H | The history summary detects sustained changes around a user-selected illuminance threshold and returns timing, direction and neighboring measurements. Opening and watering patterns remain open. [Validation](software-validation.md#founder-sustained-illuminance-changes) | INS-004, VS-005, HIST-006 | annotated pattern matching with confidence and evidence | Separate observed and inferred events | known scenarios, false positives, missing input | Physical opening/light/watering examples |
 | INS-007 | P2 | Software tested · H | The five-minute air temperature view shows a five-minute linear estimate only when recent captures support a stable, bounded extrapolation. Gaps, stale data, excessive residuals or fast drift suppress it. | INS-001, INS-004 | reuse the recent history fit and bound residual and extrapolation | Forecast suppressed without stable evidence and labelled as estimate | [Host and browser checks](software-validation.md#short-horizon-air-temperature-estimate) cover steady and changing series, spikes, steps, gaps and stale data | Compare predictions against measured trajectory |
 | INS-008 | P2 | Not started · N · A, S | Setpoints/journal are available; no measured or estimated consumption outputs. | VS-006, HIST-003 | optional device ratings, curves and rates; integrate duration with explicit units | Measured and estimated energy/water separate; no PWM-to-power shortcut | unit conversions, missing curves, pulse integration | Compare to power/flow measurements |
 | INS-009 | P2 | Not started · N · A, S | Warnings explain thresholds; no recommendations layer. | INS-004, INS-005, INS-008 | rule-based evidence summaries and user acknowledgement | Traceable suggestions never write configuration implicitly | recommendation evidence, conflicting signals and timeout | Review with supported sample installations |

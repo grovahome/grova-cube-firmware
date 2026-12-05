@@ -6240,6 +6240,7 @@ int main(int argc, char** argv) {
   assert(lightReport["light_exposure"]["threshold_lux"] == 180);
   assert(lightReport["light_exposure"]["at_or_above_s"] == 15);
   assert(lightReport["light_exposure"]["below_s"] == 15);
+  assert(lightReport["light_exposure"]["transitions"]["count"] == 0);
   assert(lightReport["light_exposure"]["unknown_s"] == 30);
   assert(lightReport["target"]["inside_s"] == 20);
   assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure, "-1") == 400);
@@ -6250,6 +6251,19 @@ int main(int argc, char** argv) {
   assert(lightReport["current"] == false && lightReport["light_exposure"]["lux_hours"].isNull());
   assert(lightReport["light_exposure"]["observed_s"] == 0);
   assert(lightReport["light_exposure"]["unknown_s"] == 60);
+  founderHistory::begin();
+  for (const float lux : {120.f, 130.f, 230.f, 240.f}) {
+    nowMs += SampleMs;
+    signalRegistry_publish(SIGNAL_LIGHT_LUX, lux, "light-probe");
+    founderHistory::loop();
+  }
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "180") == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  const auto lightTransitions = lightReport["light_exposure"]["transitions"];
+  assert(lightTransitions["checked"] == 1 && lightTransitions["count"] == 1);
+  assert(lightTransitions["latest"]["direction"] == "rising");
+  assert(lightTransitions["latest"]["before_lux"] == 130 && lightTransitions["latest"]["after_lux"] == 230);
+  assert(lightTransitions["latest"]["uptime_ms"] == nowMs - SampleMs);
   founderHistory::begin();
   for (unsigned n = 0; n < 10; ++n) {
     nowMs += SampleMs;

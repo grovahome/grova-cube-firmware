@@ -596,6 +596,18 @@ int summaryJson(const String& source, const String& signal, const String& minute
       exposure["threshold_lux"] = threshold;
       exposure["at_or_above_s"] = above / 1000.0;
       exposure["below_s"] = (lightDwell.observedMs - above) / 1000.0;
+      const auto transitions = current ? history.lightTransitions(*selected, windowMs, threshold)
+                                       : LightTransitions{};
+      auto changes = exposure["transitions"].to<JsonObject>();
+      changes["checked"] = transitions.checked;
+      changes["count"] = transitions.count;
+      if (transitions.count) {
+        auto latest = changes["latest"].to<JsonObject>();
+        latest["uptime_ms"] = transitions.latestUptime;
+        latest["before_lux"] = transitions.latestBefore;
+        latest["after_lux"] = transitions.latestAfter;
+        latest["direction"] = transitions.latestAfter > transitions.latestBefore ? "rising" : "falling";
+      }
     }
     if (dwell.observedMs >= windowMs / 2) {
       exposure["lux_hours"] = dwell.valueMs / 3600000.0;

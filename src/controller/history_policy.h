@@ -38,6 +38,12 @@ struct SpikeSummary {
   double latestValue = 0, latestBaseline = 0;
 };
 
+struct LightTransitions {
+  unsigned checked = 0, count = 0;
+  uint32_t latestUptime = 0;
+  float latestBefore = 0, latestAfter = 0;
+};
+
 class Recorder {
  public:
   Stamp stamps[Capacity];
@@ -227,6 +233,42 @@ class Recorder {
         result.latestUptime = times[2];
         result.latestValue = values[2];
         result.latestBaseline = baseline;
+      }
+    }
+    return result;
+  }
+
+  LightTransitions lightTransitions(const Series& selected, uint32_t window, double threshold) const {
+    LightTransitions result;
+    if (count < 4 || !selected.used || !(threshold > 0)) return result;
+    const auto latest = stamps[position(count - 1)].uptime;
+    const double lower = threshold * 0.95, upper = threshold * 1.05;
+    for (unsigned n = 0; n + 3 < count; ++n) {
+      if (uint32_t(latest - stamps[position(n)].uptime) >= window) continue;
+      float values[4];
+      uint32_t times[4];
+      bool contiguous = true;
+      for (unsigned i = 0; i < 4; ++i) {
+        const auto index = position(n + i);
+        values[i] = selected.values[index];
+        times[i] = stamps[index].uptime;
+        const uint32_t gap = i ? times[i] - times[i - 1] : IntervalMs;
+        if (!isfinite(values[i]) || values[i] < 0 || !gap || gap > MaxCaptureGapMs) {
+          contiguous = false;
+          break;
+        }
+      }
+      if (!contiguous) continue;
+      ++result.checked;
+      const bool rising = values[0] <= lower && values[1] <= lower &&
+                          values[2] >= upper && values[3] >= upper;
+      const bool falling = values[0] >= upper && values[1] >= upper &&
+                           values[2] <= lower && values[3] <= lower;
+      if (rising || falling) {
+        ++result.count;
+        result.latestUptime = times[2];
+        result.latestBefore = values[1];
+        result.latestAfter = values[2];
       }
     }
     return result;

@@ -227,6 +227,25 @@ int main() {
   assert(spikes.checked == 1 && spikes.count == 1 && spikes.latestUptime == UINT32_MAX);
   h.stamps[h.position(0)].uptime -= IntervalMs;
   assert(h.spikes(h.series[0], fiveMinutes, 5).checked == 0);
+
+  const auto checkLightTransitions = [&](std::initializer_list<float> levels, unsigned gapAt) {
+    h.begin();
+    uint32_t now = UINT32_MAX - IntervalMs;
+    unsigned index = 0;
+    for (const auto level : levels) {
+      if (index++ == gapAt) now += IntervalMs;
+      assert(h.start(now, 0));
+      h.put("light", 0, level);
+      now += IntervalMs;
+    }
+    return h.lightTransitions(h.series[0], fiveMinutes, 100);
+  };
+  const auto light = checkLightTransitions({80, 90, 110, 120, 80, 90}, 99);
+  assert(light.checked == 3 && light.count == 2 && light.latestBefore == 120 && light.latestAfter == 80);
+  assert(checkLightTransitions({80, 90, 110, 90}, 99).count == 0);
+  assert(checkLightTransitions({98, 99, 101, 102}, 99).count == 0);
+  assert(checkLightTransitions({80, 90, 110, 120}, 2).checked == 0);
+  assert(checkLightTransitions({80, NAN, 110, 120}, 99).checked == 0);
   h.begin();
   static DailyRecorder daily{};
   const uint32_t dailyOrigin = UINT32_MAX - 60000;

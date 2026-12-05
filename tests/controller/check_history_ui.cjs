@@ -84,7 +84,9 @@ const {chromium}=require(args['--playwright']||'playwright');
       lux_hours:params.get('minutes')==='1'?1.5:null,observed_s:30,
       unknown_s:Number(params.get('minutes'))*60-30,
       ...(params.has('light_threshold_lux')?{threshold_lux:Number(params.get('light_threshold_lux')),
-       at_or_above_s:15,below_s:15}:{})}}:{}),
+       at_or_above_s:15,below_s:15,transitions:minutes===5?
+        {checked:3,count:1,latest:{uptime_ms:30000,direction:'rising',before_lux:120,after_lux:240}}:
+        {checked:0,count:0}}:{})}}:{}),
      ...(params.has('lower')?{target:{lower:Number(params.get('lower')),upper:Number(params.get('upper')),
       inside_s:120,outside_s:60,unknown_s:120}}:{})}});
    }
@@ -201,6 +203,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert((await page.locator('#trendWindowSummary').innerText()).includes('beobachtet 30 s · unbekannt 30 s'));
   await page.getByLabel('Auswertungszeitraum').selectOption('5');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Zu wenig Lichtmessungen'));
+  assert.match(await page.locator('#lightThresholdResult').innerText(),
+   /Lichtwechsel nach oben.*vor 30 s.*120 lx → 240 lx/);
   await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.temperature_c');
   await page.waitForFunction(()=>!el('trendWindowSummary').textContent.includes('Luxstunden'));
   assert(await page.locator('#lightThresholdForm').isHidden());

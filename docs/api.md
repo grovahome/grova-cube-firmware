@@ -742,6 +742,11 @@ With the optional `light_threshold_lux` parameter, the same object also
 reports `threshold_lux`, `at_or_above_s`, and `below_s`. Equality counts
 toward the upper category. The threshold must be finite and nonnegative and
 is only valid for `light.lux`. The two durations sum to observed time.
+With a positive threshold, `transitions` counts windows of four
+contiguous captures checked for sustained changes. It requires two
+readings on either side of the threshold and at least 5% away from it.
+When found, `latest` contains the first new-state capture's
+`uptime_ms`, `direction`, `before_lux` and `after_lux`.
 
 
 `GET /api/v1/history/summary?source=<source>&signal=<signal>&minutes=15`

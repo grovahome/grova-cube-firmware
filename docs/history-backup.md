@@ -164,6 +164,11 @@ Select an illuminance series to see **Belichtung aus Messpunkten** in
 lux-hours for the two completed days. The estimate uses only valid
 30-second captures and requires 75% of the day's expected readings.
 
+The short-window **Lichtschwelle** analysis can show the last sustained
+change in measured illuminance. It requires two consecutive readings
+on each side of the threshold, at least 5% away, without a capture gap.
+The display shows the direction and the readings around the change.
+
 In **Bis zu 30 Tage**, **Letzte Kalenderwoche** summarizes the previous
 completed local Monday-to-Monday week. Its coverage includes the full
 calendar week, including an hour gained or lost at a daylight-saving

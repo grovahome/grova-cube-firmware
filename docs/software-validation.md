@@ -1,5 +1,13 @@
 # Software validation
 
+## Founder sustained illuminance changes
+
+Founder `.224` reports sustained changes across a configured light
+threshold in the recent history window. The host tests cover upward
+and downward changes, capture gaps, isolated spikes, near-threshold
+noise, missing readings and monotonic time wrap. The browser shows
+the direction, age and readings before and after the latest change.
+
 ## Founder sampled calendar-day illuminance exposure
 
 Founder `.223` estimates illuminance exposure for yesterday and the

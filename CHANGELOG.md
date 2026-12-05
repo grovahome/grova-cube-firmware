@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Show sustained illuminance changes across an explicit light threshold, with the measured values around the latest change.
+
 - Estimate lux-hours from available samples for the two most recent completed local days.
 
 - Add an optional OLED idle carousel with a controller fault overlay and a return to the previous screen on encoder input.
