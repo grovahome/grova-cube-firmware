@@ -1,5 +1,12 @@
 # Software validation
 
+## Offline Founder OTA channel selection
+
+The host selector validates the manifest target, stable and beta
+version labels, local artifact paths and binary integrity. Tests
+exercise the stable default, explicit beta selection, an absent
+stable channel, channel switches, downgrades and damaged artifacts.
+
 ## Founder preview socket write budget
 
 Founder `.230` applies the same bounded socket send to read-only

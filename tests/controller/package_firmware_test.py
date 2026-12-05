@@ -14,6 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import package_firmware
+from select_ota_release import verify_release_manifest
 
 PARTS = {
     "bootloader.bin": "0x0",
@@ -494,6 +495,67 @@ class PackageFirmwareTest(unittest.TestCase):
                 result = self.verify()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("ota_0 overlaps another partition", result.stderr)
+
+
+class OtaReleaseManifestTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name)
+        self.manifest_path = directory / "releases.json"
+        image = application_image(9)
+        digest = hashlib.sha256(image).hexdigest()
+        channels = {}
+        for channel, version in (("stable", "v1.2.0"), ("beta", "founder-dev.20261205.230")):
+            filename = f"{channel}.bin"
+            (directory / filename).write_bytes(image)
+            channels[channel] = {"version": version, "file": filename, "sha256": digest}
+        self.manifest = {"format": "grova-founder-ota-catalog", "version": 1,
+                         "target": package_firmware.TARGET, "channels": channels}
+
+    def verify(self, *args, **kwargs):
+        self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
+        return verify_release_manifest(self.manifest_path, *args, **kwargs)
+
+    def test_stable_default_and_explicit_beta(self):
+        self.assertEqual(self.verify()["version"], "v1.2.0")
+        self.assertEqual(self.verify("beta")["version"], "founder-dev.20261205.230")
+        self.manifest["channels"].pop("stable")
+        with self.assertRaisesRegex(ValueError, "No stable release"):
+            self.verify()
+
+    def test_cross_channel_and_older_selection_policy(self):
+        self.assertEqual(self.verify(installed="v1.1.9")["transition"], "upgrade")
+        self.assertEqual(self.verify(installed="v1.2.0")["transition"], "current")
+        for installed in ("v1.2.1", "v1.10.0"):
+            with self.assertRaisesRegex(ValueError, "older"):
+                self.verify(installed=installed)
+        with self.assertRaisesRegex(ValueError, "allow-channel-switch"):
+            self.verify("beta", installed="v1.2.0")
+        self.assertEqual(self.verify("beta", installed="v1.2.0", allow_switch=True)["transition"], "channel_switch")
+        with self.assertRaisesRegex(ValueError, "older"):
+            self.verify("beta", installed="founder-dev.20261205.231")
+
+    def test_rejects_wrong_target_version_artifact_and_digest(self):
+        target = self.manifest["target"]
+        self.manifest["target"] = {**target, "chip": "esp32"}
+        with self.assertRaisesRegex(ValueError, "target"):
+            self.verify()
+        self.manifest["target"] = target
+        stable = self.manifest["channels"]["stable"]
+        for update, error in (
+            ({"version": "founder-dev.20261205.230"}, "stable channel"),
+            ({"file": "../stable.bin"}, "filename"),
+            ({"sha256": "0" * 64}, "does not match"),
+        ):
+            with self.subTest(update=update):
+                self.manifest["channels"]["stable"] = {**stable, **update}
+                with self.assertRaisesRegex(ValueError, error):
+                    self.verify()
+        self.manifest["channels"]["stable"] = stable
+        (self.manifest_path.parent / "stable.bin").unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.verify()
 
 
 if __name__ == "__main__":

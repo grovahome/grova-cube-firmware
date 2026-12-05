@@ -69,6 +69,20 @@ identity is tracked separately in the roadmap.
 
 ## Firmware release trust boundaries
 
+The offline Founder OTA selector accepts a trusted JSON manifest with
+`format: "grova-founder-ota-catalog"`, `version: 1`, the Founder target
+object and a `channels` object. Each `stable` or `beta` entry has a
+`version`, local application `file` and lower-case `sha256`.
+Stable versions use `vMAJOR.MINOR.PATCH`, and beta uses the existing
+`founder-dev.YYYYMMDD.REVISION` version. Keep the applications alongside
+the manifest. Inspect the selected artifact with
+`python tools/select_ota_release.py releases.json --installed-version v1.2.0`.
+Stable is the default. Specify `--channel beta` for beta and
+`--allow-channel-switch` when changing an installed channel.
+The selector verifies artifact bytes and refuses same-channel downgrades.
+Release labels and channels come from the trusted manifest. Installation
+and manual recovery still use the existing Founder flow.
+
 | Path | Development use and checks |
 | --- | --- |
 | Founder first-flash package | Assemble from a trusted checkout or obtain the package from a trusted source. The offline verifier checks target metadata, image headers, artifact SHA-256 values and agreement between the merged image and the standalone components. The manifest travels with the binaries and is unsigned, so the source of the package supplies publisher trust. Use the merged image only for first flash on a blank Founder S3. |

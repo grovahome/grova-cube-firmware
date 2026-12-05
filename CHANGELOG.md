@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Select and verify stable or beta Founder OTA images from a local release manifest.
+
 - Apply the socket write budget to read-only automation, climate-score and profile previews.
 
 - Bound Founder history and snapshot writes and let offline reports require zero new incomplete sends by route.
