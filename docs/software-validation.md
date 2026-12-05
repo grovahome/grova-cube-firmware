@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder preview socket write budget
+
+Founder `.230` applies the same bounded socket send to read-only
+automation, climate score and portable profile previews. The
+controller host test exercises an interrupted profile preview and
+the subsequent successful response while checking the independent
+route counters. The offline recorder also preserves preview send
+failures when their counters are present.
+
 ## Founder history and snapshot socket write budget
 
 Founder `.229` uses the existing 250 ms header-and-body budget for

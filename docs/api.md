@@ -1251,6 +1251,8 @@ From `.229`, the history and snapshot groups also report
 `send_failure_count` per observed route. Those reads use the same
 250 ms header-and-body send budget. The HTTP status and bytes in
 timing rows still describe the intended response.
+From `.230`, saved automation and read-only POST previews use the
+same send budget and report the same per-route failure counter.
 From `.217`, System shows the since-boot count and includes the same
 unsigned counter in the bounded diagnostics download.
 

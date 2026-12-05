@@ -565,7 +565,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                         windows[route].record(dict.fromkeys(HTTP_COUNT_FIELDS, 0))
             for route, timing in timings.items():
                 update_timing_peaks(route_peaks[group].setdefault(route, {}), timing)
-                if group != "preview" and "send_failure_count" in timing:
+                if "send_failure_count" in timing:
                     key = f"{group}/{route}"
                     if key not in route_send_failure_counts:
                         route_send_failure_counts[key] = CountWindow(ROUTE_SEND_FIELDS)

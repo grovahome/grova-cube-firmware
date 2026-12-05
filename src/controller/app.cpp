@@ -542,7 +542,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     statusHttpTiming.write(j["status_http_timing"].to<JsonObject>());
   }
   j["status_http_send_failures"] = statusHttpTiming.sendFailureCount;
-  appendRouteTimings(j, "preview_http_timing", PreviewRouteNames, previewHttpTiming);
+  appendRouteTimings(j, "preview_http_timing", PreviewRouteNames, previewHttpTiming, true);
   appendRouteTimings(j, "snapshot_http_timing", SnapshotRouteNames, snapshotHttpTiming, true);
   if (controlHttpTiming.last.status) {
     auto timing = j["control_http_timing"].to<JsonObject>();

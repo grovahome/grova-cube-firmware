@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Apply the socket write budget to read-only automation, climate-score and profile previews.
+
 - Bound Founder history and snapshot writes and let offline reports require zero new incomplete sends by route.
 
 - Download and preview a separate dashboard layout backup before restoring browser preferences.

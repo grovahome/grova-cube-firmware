@@ -1944,11 +1944,20 @@ int main(int argc, char** argv) {
       const char* path;
       const char* group;
       const char* route;
+      int method;
     } cases[] = {
-      {"/api/v1/history", "history_http_timing", "live"},
-      {"/api/v1/events", "snapshot_http_timing", "events"},
+      {"/api/v1/history", "history_http_timing", "live", HTTP_GET},
+      {"/api/v1/events", "snapshot_http_timing", "events", HTTP_GET},
+      {"/api/v1/profiles/bindings/preview", "preview_http_timing", "profile_bindings", HTTP_POST},
     };
     for (const auto& item : cases) {
+      if (item.method == HTTP_POST) {
+        std::ifstream profile("profiles/examples/storage-monitoring.json", std::ios::binary);
+        assert(profile);
+        const std::string bytes{std::istreambuf_iterator<char>(profile), std::istreambuf_iterator<char>()};
+        server.requestHeaders["Content-Type"] = "application/json";
+        server.setRequestBody(bytes.c_str());
+      }
       nowMs = UINT32_MAX - 100;
       const uint32_t started = nowMs;
       testSocket::attempts = 0;
@@ -1962,7 +1971,7 @@ int main(int argc, char** argv) {
         errno = EAGAIN;
         return -1;
       };
-      server.request(item.path, HTTP_GET);
+      server.request(item.path, item.method);
       assert(uint32_t(nowMs) - started == 250 && server.client().stopped);
       auto status = statusJson();
       assert(status[item.group][item.route]["send_failure_count"] == 1);
@@ -1970,7 +1979,7 @@ int main(int argc, char** argv) {
       assert(status["status_http_send_failures"] == 0);
       testSocket::onSend = nullptr;
       testSocket::sent.clear();
-      server.request(item.path, HTTP_GET);
+      server.request(item.path, item.method);
       const auto headerEnd = testSocket::sent.find("\r\n\r\n");
       assert(server.code == 200 && !server.client().stopped && headerEnd != std::string::npos);
       assert(testSocket::sent.substr(headerEnd + 4) == server.body.c_str());

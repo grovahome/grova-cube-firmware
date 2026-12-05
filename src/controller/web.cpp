@@ -247,7 +247,7 @@ static void sendPostPreview(PreviewRoute route, int (*build)(const String&, Stri
   founderApp::recordPreviewHttp(route, sendTimedJson([&](String& output) {
     const int code = build(body, output);
     return output.length() ? code : 503;
-  }, unavailableBody));
+  }, unavailableBody, true));
 }
 
 void begin() {
@@ -326,7 +326,7 @@ void begin() {
       const int code = founderEquipment::previewAutomation(unsigned(slot[0] - '0'), output);
       if (code == 503) output = static_cast<const char*>(nullptr);
       return output.length() ? code : 503;
-    }, AutomationUnavailable));
+    }, AutomationUnavailable, true));
   });
   server.on("/api/v1/automation/preview", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::AutomationDraft, founderEquipment::previewAutomationDraft,
