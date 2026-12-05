@@ -122,7 +122,7 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 </details>
 </section>
 <section class="card" aria-label="Nächste geplante Aktion"><h3>Nächste geplante Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
-<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
+<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled>Live-Verlauf als JSON</button></div><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
 <option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option><option value="15" selected>Letzte 15 Minuten</option>
 <option value="30">Letzte 30 Minuten</option><option value="60">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
 <form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
@@ -1301,6 +1301,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   rememberedPhysicalSensors.clear();
   ++historySession;
   historyData=null;historyFetchedAt=null;historyPointUptime=null;
+  el('trendLiveJson').disabled=true;
   clearClimateScore();syncClimateScore();
   trendAggregate=null;trendAggregateCatalog=null;++trendAggregateRequest;
   trendAggregateBusy=false;trendAggregateAt=-Infinity;
@@ -2563,9 +2564,10 @@ function renderWarnings(d){const entries=warningEntries(d);el('warningPanel').hi
 });list.append(box);}}
 function downloadJson(payload,name,maxBytes=Infinity,indent=2){
  const file=new Blob([JSON.stringify(payload,null,indent)],{type:'application/json'});
- if(file.size>maxBytes)return;
+ if(file.size>maxBytes)return false;
  const url=URL.createObjectURL(file),a=document.createElement('a');
  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ return true;
 }
 let virtualBackupDraft=null,virtualBackupRequest=0;
 function gateVirtualBackup(){
@@ -3214,6 +3216,7 @@ async function refreshHistory(){
   if(session!==historySession)return;
   if(!response.ok||!Array.isArray(h.samples)||!Array.isArray(h.series))throw Error('Verlauf momentan nicht verfügbar.');
   historyData=h;historyFetchedAt=performance.now();
+  el('trendLiveJson').disabled=!h.samples.length||!h.series.length;
   syncClimateScore();
   updateCardTrends();
   const keys=new Set(h.series.map(seriesKey));
@@ -3667,6 +3670,12 @@ function liveHistoryWindow(){
 }
 function trendWindowData(){
  return trendHistoryTier()?(trendAggregate||{samples:[],series:[]}):liveHistoryWindow();
+}
+function downloadLiveHistoryJson(){
+ if(!historyData?.samples.length||!historyData.series.length)return;
+ if(!downloadJson(historyData,'grova-verlauf-live.json',384*1024,0)){
+  el('trendStatus').textContent='Live-Verlauf ist für den JSON-Download zu groß.';
+ }
 }
 function downloadTrendHistoryCsv(){
  const {samples,series}=trendWindowData(),tier=trendHistoryTier();

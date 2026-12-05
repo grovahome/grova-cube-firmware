@@ -328,6 +328,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(fs.readFileSync(await zoomDownload.path(),'utf8'),
    'uptime_ms,epoch_s,value:SHT4x@ch0/0x44|climate.temperature_c [C],value:SHT4x@ch1/0x44|climate.temperature_c [C]\r\n'+
    '30000,,,31\r\n60000,'+d.epoch_s+',26,32\r\n');
+  const requestsBeforeJson=historyRequests;
+  const [rawDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#trendLiveJson').click()]);
+  assert.equal(rawDownload.suggestedFilename(),'grova-verlauf-live.json');
+  const rawBytes=fs.readFileSync(await rawDownload.path());
+  assert(rawBytes.length<=384*1024);
+  const savedHistory=JSON.parse(rawBytes);
+  assert.equal(savedHistory.samples.length,3);
+  assert.equal(savedHistory.samples[0].uptime_ms,0xffffffff);
+  assert.deepEqual(savedHistory.series[0].values,[24,null,26]);
+  assert.deepEqual(savedHistory.series.find(series=>series.kind==='output').values,[0,40,70]);
+  assert.equal(historyRequests,requestsBeforeJson);
   await page.evaluate(()=>{historyData.samples[0].uptime_ms=0;});
   await page.locator('#trendRange').selectOption('60');
   await page.locator('#trendPointDetails summary').click();
@@ -532,6 +543,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await page.locator('#trendCsv').isDisabled());
   await page.locator('#trendRange').selectOption('60');
   assert(await page.locator('#trendAnalysis').isVisible());
+  historyError=true;
+  d.uptime_s=0;
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>!historyBusy&&historyData===null);
+  assert(await page.locator('#trendLiveJson').isDisabled());
+  historyError=false;
+  await page.evaluate(()=>refreshHistory());
+  assert(await page.locator('#trendLiveJson').isEnabled());
   await page.evaluate(()=>showOffline());assert((await page.locator('#trendStatus').innerText()).includes('zuletzt geladen'));assert.equal(packets.length,0);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('History UI passed: overview read-only load, concrete sources, unit/range, null gaps, selected-source retention, stale failure, reboot reset, limits and mobile');

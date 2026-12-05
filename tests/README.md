@@ -155,8 +155,9 @@ the compact counter from Founder `.210` and valid total/compact counters
 throughout the recording. Use it with the MQTT send timing and failure
 checks when full status delivery is part of the workload.
 Run `python tests/controller/actuation_history_test.py` for the offline
-actuator history comparison. Save a live history response with
-`curl --fail --output .cache/live-history.json http://BOARD/api/v1/history`
+actuator history comparison. Download **Live-Verlauf als JSON** from
+Founder `.245` or save a live history response with
+`curl --fail --create-dirs --output .cache/live-history.json http://BOARD/api/v1/history`
 and analyze one output and one exact signal with
 `python tools/compare_actuation_history.py .cache/live-history.json --output OUT12_1 --sensor-source SHT4x@ch3/0x44 --quantity climate.temperature_c`.
 The result compares medians around the latest observed change. It needs

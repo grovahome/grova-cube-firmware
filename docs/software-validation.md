@@ -1332,6 +1332,18 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder live history JSON download
+
+Founder `.245` can download the full current RAM history snapshot from
+the dashboard as compact JSON. It uses the cached live history with its
+exact series IDs, uptime stamps and null gaps. The download is available
+after samples arrive and is cleared on a new boot.
+
+The browser test exports the full snapshot while the chart is zoomed,
+checks the size and retained values and verifies that the download
+triggers no network request. It also covers clearing a stale snapshot
+after a reboot.
+
 ## Offline comparison around an observed actuator change
 
 The offline tool accepts a bounded Founder live history snapshot. It
