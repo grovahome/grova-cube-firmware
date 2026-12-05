@@ -75,6 +75,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     api_command=[a.compiler]+(['c++'] if a.zig else [])
     subprocess.run([sys.executable, 'tools/embed_profile_catalog.py', temp], cwd=root, check=True)
     api_command += ['-I', temp]
+    api_command += ['src/controller/dashboard_layout.cpp']
     api_command+=['-std=c++17','-Wall','-Wextra','-DARDUINOJSON_ENABLE_ARDUINO_STRING=1','-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0','-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0','-DARDUINOJSON_ENABLE_PROGMEM=0','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','tests/controller/app_test.cpp','-Itests/host/wifi_include','src/controller/app.cpp','src/controller/virtual_sensors.cpp','src/controller/equipment.cpp','src/controller/automation.cpp','src/controller/event_log.cpp','src/controller/history.cpp','src/controller/web.cpp','src/controller/profile_bindings.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/rest_mode.cpp','src/modules/signal_registry.cpp','-o',str(api_binary)]
     subprocess.run(api_command,cwd=root,check=True)
     subprocess.run([str(api_binary), '--status-reservation'], cwd=root, check=True)
@@ -84,6 +85,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--http-origin'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--profile-catalog'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--event-pages'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--dashboard-layout'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--control-ack-memory'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-boot-session'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--mqtt-output-replay'], cwd=root, check=True)

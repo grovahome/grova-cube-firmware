@@ -1,4 +1,5 @@
 #include "controller/app.h"
+#include "controller/dashboard_layout.h"
 
 #include <Preferences.h>
 #include <esp_ota_ops.h>
@@ -797,6 +798,10 @@ static const char* reserveOutputCommand(const char* id, uint32_t expiry, uint32_
   return nullptr;
 }
 
+int dashboardLayout(String& output) {
+  return founderDashboard::snapshot(prefs, settingsReady, output);
+}
+
 bool command(const String& body, String& response, bool remote, CommandReceipt* receipt) {
   response = "";
   if (receipt) *receipt = {};
@@ -888,6 +893,9 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     if (!ok) {
       setRest(true);
     }
+  } else if (!strcmp(cmd, "set_dashboard_layout") && !remote) {
+    const char* error = founderDashboard::save(prefs, settingsReady, j["layout"], j["expected_layout_revision"]);
+    return result(response, !error, error ? error : "Dashboard layout saved");
   } else if (!strcmp(cmd, "restore_virtual_sensors") && !remote) {
     String message;
     if (!founderVirtualSensors::restoreBackup(j.as<JsonObjectConst>(), message, true)) {

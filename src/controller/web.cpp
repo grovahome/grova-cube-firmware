@@ -9,6 +9,7 @@
 
 #include "controller/app.h"
 #include "controller/automation.h"
+#include "controller/dashboard_layout.h"
 #include "controller/equipment.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
@@ -294,6 +295,13 @@ void begin() {
   server.on("/api/v1/configuration", HTTP_GET, []() {
     sendSnapshot(SnapshotRoute::EquipmentConfig, founderEquipment::backup,
                  R"({"ok":false,"message":"Configuration unavailable"})");
+  });
+  server.on("/api/v1/dashboard/layout", HTTP_GET, []() {
+    if (rejectSetupInterface()) return;
+    server.sendHeader("Cache-Control", "no-store");
+    String output;
+    const auto code = founderApp::dashboardLayout(output);
+    server.sendBoundedJson(code, output, code == 503 ? founderDashboard::Unavailable : nullptr);
   });
   server.on("/api/v1/virtual-sensors/configuration", HTTP_GET, []() {
     sendSnapshot(SnapshotRoute::VirtualSensorConfig, founderVirtualSensors::backup,

@@ -95,6 +95,11 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <p class="sub" id="dashboardCardSearchEmpty" role="status" hidden>Keine passenden Messwertkarten.</p>
 <div id="dashboardCardChoices"></div>
 <button type="button" id="resetDashboardCards" onclick="resetDashboardCards()" disabled>Standardansicht wiederherstellen</button>
+<div class="actions">
+<button type="button" id="loadSharedDashboard" onclick="syncDashboardLayout(false)" disabled>Layout vom Core laden</button>
+<button type="button" id="saveSharedDashboard" onclick="syncDashboardLayout(true)" disabled>Layout auf dem Core speichern</button>
+</div>
+<p class="sub" id="dashboardLayoutStatus" role="status"></p>
 </details>
 <div class="grid" id="signals"></div>
 <section class="card" id="virtualClimate" aria-labelledby="virtualClimateHeading" hidden>
@@ -449,12 +454,17 @@ let dashboardCardOrder=[];
 const dashboardCardSources=new Map(),visibleSourceCards=new Set();
 function dashboardCardsStorageKey(cubeId){return 'grova.dashboard.hidden-signals.v1:'+cubeId;}
 function loadDashboardCards(cubeId){
+ let saved;
+ try{
+  if(cubeId)saved=JSON.parse(localStorage.getItem(dashboardCardsStorageKey(cubeId))||'[]');
+ }catch(e){/* Show the default layout when browser storage is unavailable. */}
+ applyDashboardCards(saved);
+ el('dashboardLayoutStatus').textContent='';
+}
+function applyDashboardCards(saved){
  visibleSourceCards.clear();
  hiddenOverviewSignals.clear();wideOverviewSignals.clear();
  dashboardCardOrder=[];dashboardCardSources.clear();
- if(!cubeId)return;
- try{
-  const saved=JSON.parse(localStorage.getItem(dashboardCardsStorageKey(cubeId))||'[]');
   const hidden=Array.isArray(saved)?saved:saved?.hidden;
   if(Array.isArray(hidden))for(const id of hidden.slice(0,64)){
    if(typeof id==='string'&&id.length<=80)hiddenOverviewSignals.add(id);
@@ -472,17 +482,53 @@ function loadDashboardCards(cubeId){
    }
   }
   if(Array.isArray(saved?.order)){
-   dashboardCardOrder=[...new Set(saved.order.slice(0,512).filter(id=>typeof id==='string'&&id.length<=80))];
+   dashboardCardOrder=[...new Set(saved.order.slice(0,512).filter(id=>typeof id==='string'&&id.length<=100))];
   }
- }catch(e){/* Show the default layout when browser storage is unavailable. */}
+}
+function dashboardCardLayout(){
+ return {hidden:[...hiddenOverviewSignals],order:[...dashboardCardOrder],wide:[...wideOverviewSignals],
+  sources:[...dashboardCardSources],sourceCards:[...visibleSourceCards]};
 }
 function saveDashboardCards(){
  if(!state?.cube_id)return;
  try{
-  localStorage.setItem(dashboardCardsStorageKey(state.cube_id),JSON.stringify({
-   hidden:[...hiddenOverviewSignals],order:dashboardCardOrder,wide:[...wideOverviewSignals],sources:[...dashboardCardSources],sourceCards:[...visibleSourceCards]
-  }));
+  localStorage.setItem(dashboardCardsStorageKey(state.cube_id),JSON.stringify(dashboardCardLayout()));
  }catch(e){/* Keep the selection for this page when browser storage is unavailable. */}
+}
+let dashboardLayoutBusy=false;
+function gateDashboardLayout(){
+ el('loadSharedDashboard').disabled=el('saveSharedDashboard').disabled=!connected||busy||dashboardLayoutBusy;
+}
+async function syncDashboardLayout(save){
+ if(!connected||!state||busy||dashboardLayoutBusy)return;
+ const {cube_id,boot_session_id}=state,status=el('dashboardLayoutStatus');
+ const layout=save?dashboardCardLayout():null;
+ dashboardLayoutBusy=true;
+ gateDashboardLayout();
+ status.textContent=save?'Layout wird gespeichert …':'Layout wird geladen …';
+ try{
+  const {response,data}=await apiRequest('/api/v1/dashboard/layout',{cache:'no-store'});
+  if(!connected||state?.cube_id!==cube_id||state.boot_session_id!==boot_session_id){
+   throw Error('Core-Verbindung hat sich geändert.');
+  }
+  if(!response.ok||data.version!==1||!isUint32(data.revision))throw Error('Core-Layout nicht verfügbar.');
+  if(save){
+   const ok=await send({cmd:'set_dashboard_layout',layout,expected_layout_revision:data.revision,boot_session_id});
+   status.textContent=ok?'Layout auf dem Core gespeichert.':el('message').textContent;
+  }else if(data.layout===null){
+   status.textContent='Auf dem Core ist noch kein Layout gespeichert.';
+  }else{
+   if(!['hidden','order','wide','sources','sourceCards'].every(key=>Array.isArray(data.layout?.[key]))){
+    throw Error('Ungültiges Core-Layout.');
+   }
+   applyDashboardCards(data.layout);
+   saveDashboardCards();
+   renderSensors(state);
+   renderNamedClimate(state.virtual_sensors);
+   status.textContent='Layout vom Core übernommen.';
+  }
+ }catch(error){status.textContent=error.message;}
+ finally{dashboardLayoutBusy=false;gateDashboardLayout();}
 }
 function dashboardCardToggle(parent,key,title){
  const shown=visibleSourceCards.has(key);
@@ -1138,6 +1184,7 @@ function renderNamedClimate(registry){
 }
 function gateControls(){el('downloadDiagnostics').disabled=!connected||!state;gateClimateInputs();gateNamedClimate();gateVirtualBackup();const locked=!connected||!state||state.rest_mode.enabled;document.querySelectorAll('[data-energize="1"]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output),e=state?.equipment.find(e=>e.id===b.dataset.device);b.disabled=locked||!state?.outputs_ready||!!(b.dataset.fan&&(!state?.equipment_settings_ok||!state?.fan_ports?.[Number(b.dataset.fan)-1]?.enabled))||!!(b.dataset.output&&(!o?.ready||o.assigned))||!!(b.dataset.device&&(!state.equipment_settings_ok||e?.startup_remaining_ms>0));});document.querySelectorAll('[data-output]').forEach(b=>{const o=state?.outputs.find(o=>o.id===b.dataset.output);if(!connected||o?.assigned)b.disabled=true;else if(b.dataset.energize!=='1')b.disabled=false;});const conflict=!!state&&equipmentRevision!==state.equipment_revision;el('saveEquipment').disabled=!connected||!state?.settings_ok||busy||!!pendingEquipment||conflict;if(el('portEditorFields'))el('portEditorFields').disabled=!connected||busy||!!pendingEquipment;el('discardEquipment').disabled=busy||!!pendingEquipment||!connected;if(conflict&&equipmentDirty&&!pendingEquipment)el('assignmentHelp').textContent='Belegung wurde anderweitig geändert. Entwurf verwerfen / neu laden, bevor du speicherst.';el('rest').disabled=!connected||busy||equipmentSaving||!!pendingEquipment||(state?.rest_mode.enabled&&state.pause_save_failed!==true&&(!state.settings_ok||!state.outputs_ready));
  const resumeDialog=el('resumeDialog');
+ gateDashboardLayout();
  const resumeBootChanged=resumeDialog.open&&resumeDialog.dataset.bootSession!==(state?.boot_session_id||'');
  const resumeChanged=resumeDialog.open&&resumeDialog.dataset.revision!==String(state?.equipment_revision);
  const pauseSaveFailed=state?.pause_save_failed===true;

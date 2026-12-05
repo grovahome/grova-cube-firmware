@@ -4,7 +4,7 @@
 
 ### Status summary on 5 December 2026
 
-**32 of 116 items (27.6%) have reached software testing or hardware validation in the feature matrix.**
+**33 of 116 items (28.4%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. **90 of 116 items (77.6%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
@@ -12,19 +12,21 @@ or bench acceptance still open.
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
-| Software tested | 30 | 25.9% |
-| Partially implemented | 58 | 50.0% |
+| Software tested | 31 | 26.7% |
+| Partially implemented | 57 | 49.1% |
 | Not started | 26 | 22.4% |
 
 **14 of 116 items (12.1%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and twelve software-tested items with
-no separate bench check. The other 18 software-tested items carry the **H**
+no separate bench check. The other 19 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 3 have reached software-tested status and
 25 are partially implemented. The immediate bench gates are listed below.
 
 ### Current checkpoint and recent changes
+
+- **UI-002 (P2) · Software tested** Founder .227 saves and loads a shared card layout with revision checks. Local preferences remain available. Physical memory and latency measurements are open. [Validation](software-validation.md#founder-shared-dashboard-layout)
 
 - **PROF-007 (P2) · Software tested** The offline profile library clones and archives validated files and restores an explicitly selected revision for paused review. [Validation](software-validation.md#portable-profile-revision-comparison)
 
@@ -563,7 +565,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | UI-001 | P1 | Software tested · H | The dashboard displays reading age and exact source, keeps cards for previously seen invalid signals, labels cached readings on disconnect, and links to the matching recorded series. Cards show a five-minute change and chart when recent history is continuous. [Browser acceptance](software-validation.md#founder-dashboard-cards-and-chart-acceptance) covers phone, tablet and desktop widths. The series links passed a live ESP32 browser check. Shared layout storage is tracked under UI-002. | SENS-001, UI-012 | page.h responsive cards and shared trend metadata | Two cards per row when readable; status and age visible at phone width | phone/tablet/desktop, stale/offline | Real phone performance |
-| UI-002 | P2 | Partially implemented | Measurement cards can be shown, hidden and reordered with controller-specific browser preferences and mobile-friendly buttons. Cards can use the default width or span the full row and can follow the automatic source or a specific physical sensor. Named virtual quantities and exact physical sources can be added independently, including multiple sources of the same quantity. The Sensors view can toggle those cards directly and the card picker supports search. Controller-side layout persistence remains open. | UI-003, CFG-001 | bounded versioned layout store with accessible reorder controls | Persist layout; missing widget graceful; mobile reorder works without drag | reload, migration, mobile reorder | Controller memory/latency |
+| UI-002 | P2 | Software tested · H | Measurement cards can be shown, hidden and reordered with controller-specific browser preferences and mobile-friendly buttons. Cards can use the default width or span the full row and can follow the automatic source or a specific physical sensor. Named virtual quantities and exact physical sources can be added independently, including multiple sources of the same quantity. The Sensors view can toggle those cards directly and the card picker supports search. A versioned controller record supports explicit save and load across browsers, with revision checks and local preferences retained. [Validation](software-validation.md#founder-shared-dashboard-layout) | UI-003, CFG-001 | bounded versioned layout store with accessible reorder controls | Persist layout; missing widget graceful; mobile reorder works without drag | reload, migration, mobile reorder | Controller memory/latency |
 | UI-003 | P2 | Not started · G · A, S | Fixed cards, chart, device status/control, warnings and events exist. | SENS-001, VS-008 | common widget descriptors for metrics, trends, schedule, profiles, alerts, resources and zones | Validated widgets consume shared data; no duplicate computation | renderer, unknown widget, profile preset | Performance at maximum widget count |
 | UI-004 | P1 | Software tested · H | The sensor page shows exact locations, readings, age, quality and history links. It retains configured sources and their dependencies during a disconnect. The named sensor editor lists dependent sensors and exact affected rule quantities before removal. [Browser acceptance](software-validation.md#founder-sensor-dependency-acceptance) covers same-address ports, missing sensors and blocked deletion. Calibration is tracked under SENS-004. | SENS-001, SENS-004, VS-003 | sensor UI over instance resolver and reverse dependencies | Per-source age/status and affected rule references visible before deletion | same-address ports, missing sensor, impact preview | Real hot-plug/status check |
 | UI-005 | P1 | Partially implemented · H | Device wizard, port map, manual controls, modes, warnings and timetable previews exist. | CORE-002, AUTO-012, VS-006 | extend existing device cards with runtime, protection and active-state provenance | All staged/blocked requests explained; physical evidence separate from setpoints | owned port, pause, overlay, offline mutation | Switch and fan command/feedback |

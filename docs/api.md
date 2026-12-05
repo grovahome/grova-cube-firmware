@@ -17,6 +17,7 @@ the legacy V1 firmware.
 | `GET /api/v1/history/summary` | Statistics for a selected series and recent window. |
 | `POST /api/v1/history/climate-score` | Read-only weighted time-in-range score for selected climate series. |
 | `GET /api/v1/configuration` | Credential-free equipment backup. |
+| `GET /api/v1/dashboard/layout` | Read the optional shared dashboard layout. |
 | `GET /api/v1/virtual-sensors/configuration` | Separate virtual-sensor backup. |
 | `GET /api/v1/automation/preview` | Evaluate a saved automatic slot. |
 | `POST /api/v1/automation/preview` | Evaluate an unsaved configuration draft. |
@@ -430,6 +431,21 @@ history. Paged responses add `returned_count` and keep the original
 `count` as the number of retained events. Invalid pagination parameters
 return HTTP 400 with `EVENT_PAGE_QUERY`. Start a fresh request after
 a reboot because the event sequence is boot-local.
+
+### Shared dashboard layout
+
+From Founder `.227`, `GET /api/v1/dashboard/layout` returns the optional
+shared layout with `version`, `revision` and `layout`. An unset layout
+returns version 1, revision 0 and a null layout. The layout uses the
+dashboard's card identifiers in `hidden`, `order`, `wide` and
+`sourceCards`, and quantity/source pairs under `sources`.
+
+The local control command `set_dashboard_layout` accepts `layout` and
+`expected_layout_revision`. It validates the fields, checks the
+revision and saves one versioned record up to 8 KiB. A stale revision
+or write failure leaves the previous record available. The browser
+also includes the current `boot_session_id`. The command changes
+dashboard presentation without modifying equipment or operation state.
 
 ### Signal snapshot
 

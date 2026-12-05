@@ -2080,6 +2080,49 @@ int main(int argc, char** argv) {
     checkSnapshotHttpTiming(*testWeb::started);
     return 0;
   }
+  if (!strcmp(mode, "--dashboard-layout")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    auto snapshot = [&] {
+      server.request("/api/v1/dashboard/layout", HTTP_GET);
+      JsonDocument result;
+      assert(server.code == 200 && !deserializeJson(result, server.body));
+      return result;
+    };
+    const auto initial = snapshot();
+    assert(initial["revision"] == 0 && initial["layout"].isNull());
+    const auto priorRevision = founderEquipment::localRevision();
+    const auto priorWrites = outputDriverWrites;
+    const char* valid = R"({"hidden":["climate.co2_ppm"],"order":["climate.temperature_c","SHT4x@ch0/0x44|climate.humidity_pct"],"wide":[],"sources":[["climate.temperature_c","SHT4x@ch0/0x44"]],"sourceCards":["SHT4x@ch0/0x44|climate.humidity_pct"]})";
+    auto sendLayout = [&](unsigned revision, const char* layout) {
+      server.requestHeaders["Content-Type"] = "application/json";
+      std::string body = "{\"cmd\":\"set_dashboard_layout\",\"expected_layout_revision\":" +
+                         std::to_string(revision) + ",\"layout\":" + layout + "}";
+      server.setRequestBody(body.c_str());
+      server.request("/api/v1/control", HTTP_POST);
+      return server.code;
+    };
+    assert(sendLayout(0, valid) == 200);
+    const auto saved = snapshot();
+    assert(saved["version"] == 1 && saved["revision"] == 1);
+    assert(saved["layout"]["sources"][0][1] == "SHT4x@ch0/0x44");
+    const auto stored = testNvs::data.at("founder-app/dashboard");
+    assert(sendLayout(0, valid) == 400);
+    assert(sendLayout(1, R"({"hidden":[],"order":[],"wide":[],"sources":[],"sourceCards":["card<script>"]})") == 400);
+    testNvs::failKey = "founder-app/dashboard";
+    assert(sendLayout(1, valid) == 400);
+    testNvs::failKey.clear();
+    assert(snapshot()["revision"] == 1 && testNvs::data.at("founder-app/dashboard") == stored);
+    assert(restMode_isEnabled() && founderEquipment::localRevision() == priorRevision &&
+           outputDriverWrites == priorWrites);
+    founderApp::settingsBegin();
+    assert(snapshot()["revision"] == 1);
+    testNvs::data["founder-app/dashboard"] = {'{'};
+    server.request("/api/v1/dashboard/layout", HTTP_GET);
+    assert(server.code == 503);
+    assert(statusJson()["healthy"] == true);
+    return 0;
+  }
   if (!strcmp(mode, "--event-pages")) {
     founderWeb::begin();
     auto& server = *testWeb::started;

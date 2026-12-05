@@ -1,5 +1,12 @@
 # RAM measurement history and equipment backup
 
+## Shared dashboard layout
+
+Under **Messwertkarten auswählen**, use **Layout auf dem Core speichern**
+to share the current card selection, order, widths and sensor bindings
+with another browser. On that browser, select **Layout vom Core laden**.
+Local changes and the default-view reset stay local until you save again.
+
 ## Measurement history
 
 The overview offers a lazy-loaded canvas chart via GET /api/v1/history. The chart

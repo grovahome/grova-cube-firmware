@@ -7,6 +7,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
  const d=structuredClone(blank),packets=[],errors=[];let mode='',offline=false,historyGap=false,historyPoints=11;
  let statusRequests=0,historyRequests=0,releaseStatus,notifyHeldStatus;
+ let sharedLayout={version:1,revision:0,layout:null},conflictLayout=false;
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1180,height:1000}});page.on('pageerror',e=>errors.push(e.message));
@@ -21,6 +22,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();
+   if(req.url().endsWith('/api/v1/dashboard/layout'))return route.fulfill({json:sharedLayout});
    if(req.url().endsWith('/api/v1/status')){
     ++statusRequests;
     if(mode==='hold-status'){
@@ -33,6 +35,14 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
+    if(p.cmd==='set_dashboard_layout'){
+     assert.equal(p.boot_session_id,d.boot_session_id);
+     if(conflictLayout||p.expected_layout_revision!==sharedLayout.revision){
+      return route.fulfill({status:400,json:{ok:false,message:'Layout wurde geändert.'}});
+     }
+     sharedLayout={version:1,revision:sharedLayout.revision+1,layout:p.layout};
+     return route.fulfill({json:{ok:true,message:'Layout saved'}});
+    }
     if(mode==='reject-write')return route.fulfill({status:400,json:{ok:false,message:'Speichern fehlgeschlagen'}});
     if(p.cmd==='configure_equipment'){
      if(p.expected_revision!==d.equipment_revision)return route.fulfill({status:400,json:{ok:false,message:'Configuration changed'}});
@@ -442,6 +452,30 @@ const {chromium}=require(args['--playwright']||'playwright');
   await resetCards.click();
   assert.equal(await sourceSelect.inputValue(),'');
   assert.match(await pinnedCard.innerText(),/24,1 °C/);
+  const layoutStatus=page.locator('#dashboardLayoutStatus');
+  const saveShared=page.locator('#saveSharedDashboard'),loadShared=page.locator('#loadSharedDashboard');
+  const beforeLayout=packets.length;
+  await loadShared.click();
+  await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('noch kein Layout'));
+  assert.equal(packets.length,beforeLayout);
+  await sourceSelect.selectOption('SHT4x@ch3/0x44');
+  conflictLayout=true;
+  await saveShared.click();
+  await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('Layout wurde geändert.'));
+  assert.equal(sharedLayout.revision,0);
+  conflictLayout=false;
+  await saveShared.click();
+  await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('Core gespeichert.'));
+  assert.equal(sharedLayout.revision,1);
+  assert.deepEqual(sharedLayout.layout.sources,[['climate.temperature_c','SHT4x@ch3/0x44']]);
+  await resetCards.click();
+  assert.equal(await sourceSelect.inputValue(),'');
+  await loadShared.click();
+  await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('Core übernommen.'));
+  assert.equal(await sourceSelect.inputValue(),'SHT4x@ch3/0x44');
+  assert.match(await layoutStatus.innerText(),/Layout vom Core übernommen/);
+  assert.equal(packets.length,beforeLayout+2);
+  await resetCards.click();
   d.virtual_sensors.items=[
    {id:1,name:'Regal oben',source:'virtual/000000000000/1',signals:[{id:'climate.air_vpd_kpa',unit:'kPa',value:1.2,quality:'OK'}]},
    {id:2,name:'Regal unten',source:'virtual/000000000000/2',signals:[{id:'climate.air_vpd_kpa',unit:'kPa',value:0.8,quality:'OK'}]}

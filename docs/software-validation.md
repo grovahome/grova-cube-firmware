@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder shared dashboard layout
+
+Founder `.227` saves an optional versioned card layout in controller
+storage. The host test covers first use, restart, stale revisions,
+rejected data, write failure and an unreadable optional record.
+The browser exercises explicit local-to-controller save and reload,
+including a conflicting revision. Real controller memory and
+latency measurements remain open.
+
 ## Portable profile revision comparison
 
 The host validator compares two valid packages for the same profile.
