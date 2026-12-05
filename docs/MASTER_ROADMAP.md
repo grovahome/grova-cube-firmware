@@ -5,7 +5,7 @@
 ### Status summary on 5 December 2026
 
 **33 of 116 items (28.4%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **92 of 116 items (79.3%)** have at least a partial
+Each row counts once. **93 of 116 items (80.2%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
 
@@ -13,8 +13,8 @@ or bench acceptance still open.
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
 | Software tested | 31 | 26.7% |
-| Partially implemented | 59 | 50.9% |
-| Not started | 24 | 20.7% |
+| Partially implemented | 60 | 51.7% |
+| Not started | 23 | 19.8% |
 
 **14 of 116 items (12.1%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and twelve software-tested items with
@@ -25,6 +25,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 25 are partially implemented. The immediate bench gates are listed below.
 
 ### Current checkpoint and recent changes
+
+- **CFG-003 (P1)** Founder .232 supports an explicit, revision-protected reset of the shared dashboard layout. [Validation](software-validation.md#founder-shared-dashboard-layout-reset)
 
 - **SENS-005 (P2)** Founder .231 offers a trailing median overlay for live measurements, with explicit gap handling. [Validation](software-validation.md#founder-live-history-median-overlay)
 
@@ -621,7 +623,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | OTA-002 | P2 | Partially implemented · A | The offline host tool selects and verifies releases from a versioned manifest, defaults to stable and rejects same-channel downgrades. Publishing and firmware-side channel selection remain open. | OTA-001, SEC-004 | versioned source/channel manifest; opt-in policy and manual recovery | Stable never receives beta without consent | channel matrix, downgrade and offline | — |
 | CFG-001 | P0 | Partially implemented · H | Equipment schema/revision and NVS/journal checks exist. Equipment and virtual-sensor exports and equipment configuration writes verify complete bounded JSON. Complete system schema and coordinated recovery remain open. | CORE-006 | extend existing stores incrementally with migrations, checksums and staged commit | Round-trip and upgrade preserve mappings; invalid NVS never resumes by accident | legacy migration, fault injection, factory defaults | Interrupted persistence and upgrade |
 | CFG-002 | P1 | Partially implemented · A | Equipment and named virtual sensor backups support separate paused restoration. Dashboard layout backups have their own versioned file and explicit browser restore. A complete controller image and other scopes remain open. | CFG-001, SEC-003, PROF-001 | allowlisted formats per scope: full, profile, sensors, rules, layout and diagnostics | Scopes serialize only approved fields and import compatibly | schema round-trips, secret stripping and scope confusion | Backup/restore on two compatible boards |
-| CFG-003 | P1 | Not started · N · A, S | WLAN can be re-provisioned; no unified selective factory reset flow. | CFG-001, CORE-005 | explicit partitioned reset with confirmation and safe reinitialization | Each scope resets only requested data and leaves actuation safe | cancel, scope combinations, persistence fault | Real reset/re-provisioning |
+| CFG-003 | P1 | Partially implemented · A | WLAN can be re-provisioned. The shared dashboard layout has a confirmed reset that preserves other stored configuration. The remaining reset scopes are open. | CFG-001, CORE-005 | explicit partitioned reset with confirmation and safe reinitialization | Each scope resets only requested data and leaves actuation safe | cancel, scope combinations, persistence fault | Real reset/re-provisioning |
 
 #### OTA-001 normal paused update path
 

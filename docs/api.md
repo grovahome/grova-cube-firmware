@@ -446,6 +446,9 @@ revision and saves one versioned record up to 8 KiB. A stale revision
 or write failure leaves the previous record available. The browser
 also includes the current `boot_session_id`. The command changes
 dashboard presentation without modifying equipment or operation state.
+From `.232`, `reset_dashboard_layout` uses the same revision check
+and stores the default card layout. The browser asks for confirmation
+before issuing the command.
 
 ### Signal snapshot
 

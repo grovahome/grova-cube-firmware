@@ -898,6 +898,9 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
   } else if (!strcmp(cmd, "set_dashboard_layout") && !remote) {
     const char* error = founderDashboard::save(prefs, settingsReady, j["layout"], j["expected_layout_revision"]);
     return result(response, !error, error ? error : "Dashboard layout saved");
+  } else if (!strcmp(cmd, "reset_dashboard_layout") && !remote) {
+    const char* error = founderDashboard::reset(prefs, settingsReady, j["expected_layout_revision"]);
+    return result(response, !error, error ? error : "Shared dashboard layout reset");
   } else if (!strcmp(cmd, "restore_virtual_sensors") && !remote) {
     String message;
     if (!founderVirtualSensors::restoreBackup(j.as<JsonObjectConst>(), message, true)) {

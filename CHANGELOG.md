@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Reset the shared Founder dashboard layout with explicit confirmation and a revision check.
+
 - Overlay a three- or five-sample median on the live history chart.
 
 - Select and verify stable or beta Founder OTA images from a local release manifest.

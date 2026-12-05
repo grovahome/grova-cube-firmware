@@ -96,8 +96,9 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <div id="dashboardCardChoices"></div>
 <button type="button" id="resetDashboardCards" onclick="resetDashboardCards()" disabled>Standardansicht wiederherstellen</button>
 <div class="actions">
-<button type="button" id="loadSharedDashboard" onclick="syncDashboardLayout(false)" disabled>Layout vom Core laden</button>
-<button type="button" id="saveSharedDashboard" onclick="syncDashboardLayout(true)" disabled>Layout auf dem Core speichern</button>
+<button type="button" id="loadSharedDashboard" onclick="syncDashboardLayout('load')" disabled>Layout vom Core laden</button>
+<button type="button" id="saveSharedDashboard" onclick="syncDashboardLayout('save')" disabled>Layout auf dem Core speichern</button>
+<button type="button" id="resetSharedDashboard" onclick="syncDashboardLayout('reset')" disabled>Core-Layout zurücksetzen</button>
 </div>
 <p class="sub" id="dashboardLayoutStatus" role="status"></p>
 <details>
@@ -566,24 +567,28 @@ function saveDashboardCards(){
 }
 let dashboardLayoutBusy=false;
 function gateDashboardLayout(){
- el('loadSharedDashboard').disabled=el('saveSharedDashboard').disabled=!connected||busy||dashboardLayoutBusy;
+ const disabled=!connected||busy||dashboardLayoutBusy;
+ for(const id of ['loadSharedDashboard','saveSharedDashboard','resetSharedDashboard'])el(id).disabled=disabled;
 }
-async function syncDashboardLayout(save){
+async function syncDashboardLayout(action){
  if(!connected||!state||busy||dashboardLayoutBusy)return;
+ if(action==='reset'&&!confirm('Gespeichertes Layout auf dem Core auf die Standardansicht zurücksetzen?'))return;
  const {cube_id,boot_session_id}=state,status=el('dashboardLayoutStatus');
- const layout=save?dashboardCardLayout():null;
+ const layout=action==='save'?dashboardCardLayout():undefined;
  dashboardLayoutBusy=true;
  gateDashboardLayout();
- status.textContent=save?'Layout wird gespeichert …':'Layout wird geladen …';
+ status.textContent=action==='load'?'Layout wird geladen …':'Core-Layout wird aktualisiert …';
  try{
   const {response,data}=await apiRequest('/api/v1/dashboard/layout',{cache:'no-store'});
   if(!connected||state?.cube_id!==cube_id||state.boot_session_id!==boot_session_id){
    throw Error('Core-Verbindung hat sich geändert.');
   }
   if(!response.ok||data.version!==1||!isUint32(data.revision))throw Error('Core-Layout nicht verfügbar.');
-  if(save){
-   const ok=await send({cmd:'set_dashboard_layout',layout,expected_layout_revision:data.revision,boot_session_id});
-   status.textContent=ok?'Layout auf dem Core gespeichert.':el('message').textContent;
+  if(action!=='load'){
+   const cmd=action==='reset'?'reset_dashboard_layout':'set_dashboard_layout';
+   const ok=await send({cmd,layout,expected_layout_revision:data.revision,boot_session_id});
+   const done=action==='reset'?'Core-Layout zurückgesetzt.':'Layout auf dem Core gespeichert.';
+   status.textContent=ok?done:el('message').textContent;
   }else if(data.layout===null){
    status.textContent='Auf dem Core ist noch kein Layout gespeichert.';
   }else{

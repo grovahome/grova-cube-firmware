@@ -11,4 +11,5 @@ constexpr char Unavailable[] = R"({"error":"DASHBOARD_LAYOUT_UNAVAILABLE","messa
 int snapshot(Preferences& preferences, bool storageReady, String& output);
 const char* save(Preferences& preferences, bool storageReady, JsonVariantConst layout,
                  JsonVariantConst expectedRevision);
+const char* reset(Preferences& preferences, bool storageReady, JsonVariantConst expectedRevision);
 }

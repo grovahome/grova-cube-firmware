@@ -35,12 +35,14 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
-    if(p.cmd==='set_dashboard_layout'){
+    if(p.cmd==='set_dashboard_layout'||p.cmd==='reset_dashboard_layout'){
      assert.equal(p.boot_session_id,d.boot_session_id);
      if(conflictLayout||p.expected_layout_revision!==sharedLayout.revision){
       return route.fulfill({status:400,json:{ok:false,message:'Layout wurde geändert.'}});
      }
-     sharedLayout={version:1,revision:sharedLayout.revision+1,layout:p.layout};
+     const layout=p.cmd==='reset_dashboard_layout'
+      ?{hidden:[],order:[],wide:[],sourceCards:[],sources:[]}:p.layout;
+     sharedLayout={version:1,revision:sharedLayout.revision+1,layout};
      return route.fulfill({json:{ok:true,message:'Layout saved'}});
     }
     if(mode==='reject-write')return route.fulfill({status:400,json:{ok:false,message:'Speichern fehlgeschlagen'}});
@@ -497,6 +499,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await sourceSelect.inputValue(),'SHT4x@ch3/0x44');
   assert.equal(packets.length,beforeLayout+2);
   assert.equal(sharedLayout.revision,1);
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.locator('#resetSharedDashboard').click();
+  assert.equal(packets.length,beforeLayout+2);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#resetSharedDashboard').click();
+  await page.waitForFunction(()=>el('dashboardLayoutStatus').textContent.includes('zurückgesetzt.'));
+  assert.equal(sharedLayout.revision,2);
+  assert.deepEqual(sharedLayout.layout.sources,[]);
+  assert.equal(await sourceSelect.inputValue(),'SHT4x@ch3/0x44');
   await resetCards.click();
   d.virtual_sensors.items=[
    {id:1,name:'Regal oben',source:'virtual/000000000000/1',signals:[{id:'climate.air_vpd_kpa',unit:'kPa',value:1.2,quality:'OK'}]},

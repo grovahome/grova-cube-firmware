@@ -10,6 +10,9 @@ Use **Layout-Sicherung** to download the current browser layout as a
 separate JSON file. Select it in another browser, review the preview,
 then choose **Layout im Browser übernehmen**. To share the result on
 the controller, save it explicitly on the Core.
+**Core-Layout zurücksetzen** asks for confirmation and restores the
+shared defaults. Use **Layout vom Core laden** to apply those defaults
+in the current browser.
 
 ## Measurement history
 

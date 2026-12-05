@@ -1,6 +1,7 @@
 #include "controller/dashboard_layout.h"
 
 #include <Preferences.h>
+#include <initializer_list>
 #include <memory>
 #include <new>
 #include <utility>
@@ -77,9 +78,9 @@ int snapshot(Preferences& preferences, bool storageReady, String& output) {
   return 200;
 }
 
-const char* save(Preferences& preferences, bool storageReady, JsonVariantConst layout,
-                 JsonVariantConst expectedRevision) {
-  if (!expectedRevision.is<uint32_t>() || !validLayout(layout)) return "Invalid dashboard layout";
+static const char* persist(Preferences& preferences, bool storageReady, JsonVariantConst layout,
+                           JsonVariantConst expectedRevision, bool reset) {
+  if (!expectedRevision.is<uint32_t>() || (!reset && !validLayout(layout))) return "Invalid dashboard layout";
   uint32_t revision;
   String record;
   if (!storageReady || !read(preferences, record, revision)) return "Dashboard layout unavailable";
@@ -88,11 +89,27 @@ const char* save(Preferences& preferences, bool storageReady, JsonVariantConst l
   JsonDocument next;
   next["version"] = 1;
   next["revision"] = revision + 1;
-  next["layout"].set(layout);
+  if (reset) {
+    auto defaults = next["layout"].to<JsonObject>();
+    for (const auto* key : {"hidden", "order", "wide", "sources", "sourceCards"}) {
+      defaults[key].to<JsonArray>();
+    }
+  } else {
+    next["layout"].set(layout);
+  }
   if (!founderJson::writeBoundedObject(record, next, MaxLayoutBytes)) return "Dashboard layout exceeds storage limits";
   if (preferences.putBytes(StorageKey, record.c_str(), record.length()) != record.length()) {
     return "Dashboard layout could not be saved";
   }
   return nullptr;
+}
+
+const char* save(Preferences& preferences, bool storageReady, JsonVariantConst layout,
+                 JsonVariantConst expectedRevision) {
+  return persist(preferences, storageReady, layout, expectedRevision, false);
+}
+
+const char* reset(Preferences& preferences, bool storageReady, JsonVariantConst expectedRevision) {
+  return persist(preferences, storageReady, {}, expectedRevision, true);
 }
 }

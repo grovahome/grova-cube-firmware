@@ -2169,6 +2169,16 @@ int main(int argc, char** argv) {
            outputDriverWrites == priorWrites);
     founderApp::settingsBegin();
     assert(snapshot()["revision"] == 1);
+    const auto afterReboot = testNvs::data;
+    assert(!run(R"({"cmd":"reset_dashboard_layout","expected_layout_revision":0})"));
+    assert(testNvs::data == afterReboot);
+    assert(run(R"({"cmd":"reset_dashboard_layout","expected_layout_revision":1})"));
+    const auto cleared = snapshot();
+    assert(cleared["revision"] == 2 && cleared["layout"]["sources"].is<JsonArrayConst>() &&
+           cleared["layout"]["sources"].size() == 0);
+    auto isolated = testNvs::data;
+    isolated["founder-app/dashboard"] = stored;
+    assert(isolated == afterReboot && founderEquipment::localRevision() == priorRevision);
     testNvs::data["founder-app/dashboard"] = {'{'};
     server.request("/api/v1/dashboard/layout", HTTP_GET);
     assert(server.code == 503);

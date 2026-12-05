@@ -1,5 +1,12 @@
 # Software validation
 
+## Founder shared dashboard layout reset
+
+Founder `.232` restores the shared dashboard defaults through a
+separate local command. The browser checks cancellation and confirmed
+reset, and the host checks stale-revision rejection and isolation from
+the other persisted settings and equipment.
+
 ## Founder live-history median overlay
 
 Founder `.231` offers a three- or five-sample trailing median in the
