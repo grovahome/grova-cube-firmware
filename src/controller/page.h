@@ -265,6 +265,12 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <section class="card"><h3>Anwendungsprofil prüfen</h3>
 <p class="sub">Datei auswählen und Sensoren und Geräte den Profilrollen zuordnen.</p>
 <label>Profildatei<input id="applicationProfileFile" type="file" accept=".json,application/json" onchange="previewApplicationProfile(this.files[0])"></label>
+<details><summary>Profilbibliothek auf dem Core</summary>
+<button type="button" id="loadProfileCatalog" onclick="loadProfileCatalog()">Profilbibliothek laden</button>
+<div id="profileCatalogChoices" hidden>
+<label>Profil<select id="profileCatalogEntry"></select></label>
+<button type="button" onclick="previewCatalogEntry()">Ausgewähltes Profil prüfen</button>
+</div><p id="profileCatalogStatus" class="sub" role="status"></p></details>
 <p id="applicationProfileStatus" role="status">Noch kein Profil ausgewählt.</p>
 <div id="applicationProfileBindings" hidden></div></section>
 <section class="card"><h3>Geräte und Regeln sichern</h3><p class="sub">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()">Konfiguration herunterladen</button><label>Sicherung auswählen<input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary>Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled>Ausgewählte Sicherung wiederherstellen</button></section>
@@ -2650,6 +2656,62 @@ function downloadDiagnostics(){
 }
 async function downloadConfiguration(){if(!connected||busy)return;try{const {response:r,data:b}=await apiRequest('/api/v1/configuration',{cache:'no-store'});if(!r.ok||b.format!=='grova-core-equipment')throw Error(b.message||'Sicherung nicht verfügbar.');downloadJson(b,'grova-geraete-regeln.json');el('message').textContent='Konfiguration heruntergeladen. Auf dem Core wurde nichts gespeichert.';}catch(e){el('message').textContent=e.message;}}
 let profilePreviewGeneration=0,refreshProfileBindingStatus=null,pendingProfileSave=null;
+let catalogEntries=[];
+async function loadProfileCatalog(){
+ const button=el('loadProfileCatalog'),choices=el('profileCatalogChoices'),status=el('profileCatalogStatus');
+ if(button.disabled)return;
+ button.disabled=true;
+ choices.hidden=true;
+ catalogEntries=[];
+ status.textContent='Profilbibliothek wird geladen …';
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+ try{
+  const response=await fetch('/api/v1/profiles/catalog',{
+   cache:'no-store',redirect:'error',signal:controller.signal
+  });
+  if(!response.ok||!response.body)throw Error();
+  const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+  let raw='',size=0;
+  for(;;){
+   const {done,value}=await reader.read();
+   if(done)break;
+   size+=value.byteLength;
+   if(size>65536)throw Error();
+   raw+=decoder.decode(value,{stream:true});
+  }
+  const catalog=JSON.parse(raw+decoder.decode());
+  if(catalog?.format!=='grova-bundled-profile-catalog'||catalog.schema_version!==1||
+     !Array.isArray(catalog.profiles)||!catalog.profiles.length||catalog.profiles.length>24)throw Error();
+  const metadata=['id','version','name','category','author','license'],identities=new Set();
+  const select=el('profileCatalogEntry');
+  const options=catalog.profiles.map((entry,index)=>{
+   if(typeof entry?.profile!=='string'||metadata.some(key=>typeof entry[key]!=='string'||!entry[key].trim()))throw Error();
+   if(new TextEncoder().encode(entry.profile).byteLength>12288)throw Error();
+   const profile=JSON.parse(entry.profile);
+   const identity=JSON.stringify([entry.id,entry.version]);
+   if(profile?.format!=='grova-application-profile'||profile.schema_version!==1||
+      metadata.some(key=>profile[key]!==entry[key])||identities.has(identity))throw Error();
+   identities.add(identity);
+   return new Option(entry.name+' · '+entry.version+' · '+entry.license,String(index));
+  });
+  catalogEntries=catalog.profiles;
+  select.replaceChildren(...options);
+  choices.hidden=false;
+  status.textContent='';
+ }catch{
+  status.textContent='Profilbibliothek nicht verfügbar. Du kannst weiterhin eine Profildatei auswählen.';
+ }finally{
+  clearTimeout(timer);
+  controller.abort();
+  button.disabled=false;
+ }
+}
+function previewCatalogEntry(){
+ const entry=catalogEntries[el('profileCatalogEntry').value];
+ if(!entry)return;
+ el('applicationProfileFile').value='';
+ previewApplicationProfile(new Blob([entry.profile],{type:'application/json'}));
+}
 async function previewApplicationProfile(file){
  const generation=++profilePreviewGeneration,status=el('applicationProfileStatus'),bindings=el('applicationProfileBindings');
  refreshProfileBindingStatus=null;

@@ -20,6 +20,7 @@ the legacy V1 firmware.
 | `GET /api/v1/virtual-sensors/configuration` | Separate virtual-sensor backup. |
 | `GET /api/v1/automation/preview` | Evaluate a saved automatic slot. |
 | `POST /api/v1/automation/preview` | Evaluate an unsaved configuration draft. |
+| `GET /api/v1/profiles/catalog` | Read the examples bundled with this Founder build. |
 | `POST /api/v1/profiles/bindings/preview` | List options for binding portable roles. |
 | `POST /api/v1/profiles/import/preview` | Validate role selections and produce an equipment draft. |
 | `GET /api/v1/wifi`, `POST /api/v1/wifi`, `GET /api/v1/wifi/scan`, `POST /api/v1/wifi/scan` | Provisioning status, connection trial and scan. See the [setup contract](wifi-setup.md). |
@@ -320,6 +321,13 @@ are prefilled and can be removed explicitly. While a saved expression
 exists, the editor guards ordering and identity of referenced rules. The review also displays a plain-language expression as the condition is edited.
 
 ### Profile role candidates
+
+`GET /api/v1/profiles/catalog` returns a read-only, 64 KiB bounded
+`grova-bundled-profile-catalog` (schema 1). Each entry carries its
+display metadata and the exact portable profile as a JSON string. The
+build verifies the catalog index and package hashes before bundling the
+curated examples. Selecting a profile in Settings sends it through the
+same role checks and paused save workflow as a local file.
 
 `POST /api/v1/profiles/bindings/preview` accepts a portable
 `grova-application-profile` JSON document of up to 12 KiB and five nested

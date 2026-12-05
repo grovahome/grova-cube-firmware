@@ -7,6 +7,10 @@ const {chromium}=require(args['--playwright']||'playwright');
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
  let profileRequests=0,compatibleProfile=false,profileTarget=25,backupUnavailable=false,statusUnavailable=false;
+ const profilePath='profiles/examples/temperature-ventilation.json';
+ const rawProfile=fs.readFileSync(profilePath,'utf8'),profileFixture=JSON.parse(rawProfile);
+ const metadata=Object.fromEntries(['id','version','name','category','author','license'].map(key=>[key,profileFixture[key]]));
+ let catalogMode='unavailable',catalogPreview=false,catalogRequests=0;
  let writeMode='';const backup={format:'grova-core-equipment',version:1,hardware_profile:d.hardware_profile,firmware_version:'test',configuration:{schema:1,revision:17,equipment:[{id:'dev1',profile:'light_switch',name:'Regallicht',output:'OUT12_1',voltage:12,mode:'scheduled',plan:{enabled:true,slots:[{start_minute:480,end_minute:1200,percent:100}]}}],fan_ports:d.fan_ports}};
  d.virtual_sensors={settings_ok:true,backup_restore_available:true,revision:2,capacity:8,items:[]};
  const virtualBackup={format:'grova-virtual-climate',version:1,controller:d.cube_id.slice('grova-core-'.length),
@@ -23,10 +27,23 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();
+   if(req.url().endsWith('/api/v1/profiles/catalog')){
+    assert.equal(req.method(),'GET');
+    catalogRequests++;
+    if(catalogMode==='unavailable')return route.fulfill({status:503});
+    if(catalogMode==='oversized')return route.fulfill({body:' '.repeat(65537)});
+    const entry={...metadata,profile:rawProfile};
+    if(catalogMode==='mismatch')entry.id='wrong-package';
+    return route.fulfill({json:{format:'grova-bundled-profile-catalog',schema_version:1,profiles:[entry]}});
+   }
    if(req.url().endsWith('/api/v1/profiles/bindings/preview')){
     assert.equal(req.method(),'POST');
     assert.equal(req.postDataJSON().format,'grova-application-profile');
     profileRequests++;
+    if(catalogPreview){
+     assert.equal(req.postData(),rawProfile);
+     if(catalogMode==='incompatible')return route.fulfill({status:422,json:{message:'Firmware inkompatibel'}});
+    }
     return route.fulfill({json:{equipment_revision:d.equipment_revision,sensor_roles:{
      air_temperature:{required:true,candidates:[{source:'SHT4x@ch0/0x44',quality:'OK'}]}
     },device_roles:{exhaust_fan:{required:true,candidates:compatibleProfile?[{slot:5,name:'Abluft'}]:[]}}}});
@@ -84,8 +101,6 @@ const {chromium}=require(args['--playwright']||'playwright');
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   await page.locator('#nav-settings').click();const downloadPromise=page.waitForEvent('download');await page.locator('#exportConfiguration').click();const download=await downloadPromise,saved=JSON.parse(fs.readFileSync(await download.path(),'utf8'));assert.equal(saved.format,'grova-core-equipment');assert.equal(packets.length,0);
-  const profilePath='profiles/examples/temperature-ventilation.json';
-  const profileFixture=JSON.parse(fs.readFileSync(profilePath,'utf8'));
   const profileFile=page.locator('#applicationProfileFile');
   const profileInput=(name,buffer)=>({name,mimeType:'application/json',buffer});
   const unicodeName='Lüftung \uFFFD \u{1f331}';
@@ -107,14 +122,34 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await page.getByRole('heading',{name:unicodeName,exact:true}).isVisible());
   assert(await page.locator('#profile-role-exhaust_fan').isDisabled());
   assert.equal(packets.length,0);
+  assert.equal(catalogRequests,0);
+  await page.getByText('Profilbibliothek auf dem Core',{exact:true}).click();
+  const loadCatalog=page.getByRole('button',{name:'Profilbibliothek laden'});
+  const useCatalog=page.getByRole('button',{name:'Ausgewähltes Profil prüfen'});
+  for(const mode of ['unavailable','mismatch','oversized']){
+   catalogMode=mode;
+   await loadCatalog.click();
+   await page.waitForFunction(()=>el('profileCatalogStatus').textContent.includes('nicht verfügbar'));
+   assert.equal(await useCatalog.isVisible(),false);
+   assert(await page.getByRole('heading',{name:unicodeName,exact:true}).isVisible());
+  }
+  assert.equal(profileRequests,1);
+  catalogMode='incompatible';
+  catalogPreview=true;
+  await loadCatalog.click();
+  await useCatalog.click();
+  await page.waitForFunction(()=>el('applicationProfileStatus').textContent.includes('Firmware inkompatibel'));
+  assert.equal(await page.locator('#applicationProfileBindings').isVisible(),false);
+  assert.equal(packets.length,0);
+  catalogMode='ok';
   compatibleProfile=true;
-  await page.locator('#applicationProfileFile').setInputFiles([]);
-  await page.locator('#applicationProfileFile').setInputFiles(profilePath);
+  await useCatalog.click();
   await page.waitForFunction(()=>el('applicationProfileStatus').textContent.includes('2 Pflichtrollen warten'));
   await page.locator('#profile-role-air_temperature').selectOption('SHT4x@ch0/0x44');
   await page.locator('#profile-role-exhaust_fan').selectOption('5');
   assert.match(await page.locator('#applicationProfileStatus').innerText(),/Alle Pflichtrollen zugeordnet/);
-  assert.equal(profileRequests,2);
+  assert.equal(profileRequests,3);
+  catalogPreview=false;
   await page.locator('#applicationProfileValidate').click();
   await page.getByText('Geplante Änderungen',{exact:true}).waitFor();
   assert.match(await page.locator('#applicationProfileBindings').innerText(),/Abluft.*Temperatur.*Sollwert 25/s);

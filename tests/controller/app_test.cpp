@@ -2077,6 +2077,39 @@ int main(int argc, char** argv) {
     checkSnapshotHttpTiming(*testWeb::started);
     return 0;
   }
+  if (!strcmp(mode, "--profile-catalog")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    const auto stored = testNvs::data;
+    server.request("/api/v1/profiles/catalog", HTTP_GET);
+    assert(server.code == 200 && server.body.length() <= 65536);
+    JsonDocument catalog;
+    assert(!deserializeJson(catalog, server.body));
+    assert(catalog["format"] == "grova-bundled-profile-catalog" && catalog["schema_version"] == 1);
+    const auto entries = catalog["profiles"].as<JsonArrayConst>();
+    assert(entries.size() > 0 && entries.size() <= 24);
+    server.requestHeaders["Content-Type"] = "application/json";
+    for (auto entry : entries) {
+      const char* raw = entry["profile"];
+      assert(raw && strlen(raw) <= 12288);
+      JsonDocument profile;
+      assert(!deserializeJson(profile, raw));
+      assert(profile["format"] == "grova-application-profile" && profile["schema_version"] == 1);
+      for (const auto* field : {"id", "version", "name", "category", "author", "license"}) {
+        const char* value = entry[field];
+        assert(value && profile[field] == value);
+      }
+      server.setRequestBody(raw);
+      server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
+      if (server.code != 200) std::cerr << server.code << ' ' << server.body.c_str() << '\n';
+      assert(server.code == 200);
+    }
+    webSetupNetwork = true;
+    server.request("/api/v1/profiles/catalog", HTTP_GET);
+    assert(server.code == 403);
+    assert(restMode_isEnabled() && testNvs::data == stored);
+    return 0;
+  }
   if (!strcmp(mode, "--http-origin")) {
     founderWeb::begin();
     auto& server = *testWeb::started;

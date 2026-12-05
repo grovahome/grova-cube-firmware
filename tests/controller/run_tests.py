@@ -1,6 +1,6 @@
 """Exercise production Founder drivers with a deterministic bus and GPIO adapter."""
 from pathlib import Path
-import argparse,subprocess,tempfile
+import argparse,subprocess,sys,tempfile
 from profile_contract_cases import profile_cases
 p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_argument('--zig',action='store_true');p.add_argument('--status-output',type=Path);p.add_argument('--blank-output',type=Path);p.add_argument('--boot-frames',type=Path);a=p.parse_args()
 root=Path(__file__).resolve().parents[2]
@@ -73,6 +73,8 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
 
     api_binary=Path(temp)/'founder_app_tests.exe'
     api_command=[a.compiler]+(['c++'] if a.zig else [])
+    subprocess.run([sys.executable, 'tools/embed_profile_catalog.py', temp], cwd=root, check=True)
+    api_command += ['-I', temp]
     api_command+=['-std=c++17','-Wall','-Wextra','-DARDUINOJSON_ENABLE_ARDUINO_STRING=1','-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0','-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0','-DARDUINOJSON_ENABLE_PROGMEM=0','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','tests/controller/app_test.cpp','-Itests/host/wifi_include','src/controller/app.cpp','src/controller/virtual_sensors.cpp','src/controller/equipment.cpp','src/controller/automation.cpp','src/controller/event_log.cpp','src/controller/history.cpp','src/controller/web.cpp','src/controller/profile_bindings.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/rest_mode.cpp','src/modules/signal_registry.cpp','-o',str(api_binary)]
     subprocess.run(api_command,cwd=root,check=True)
     subprocess.run([str(api_binary), '--status-reservation'], cwd=root, check=True)
@@ -80,6 +82,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--snapshot-http-timing'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--direct-http'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--http-origin'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--profile-catalog'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--control-ack-memory'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-boot-session'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--mqtt-output-replay'], cwd=root, check=True)

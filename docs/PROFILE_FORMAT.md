@@ -60,6 +60,12 @@ and Founder binding preview fixture in CI.
 
 ## Profile catalog
 
+Founder `.219` includes the curated examples under **System → Anwendungsprofil
+→ Profilbibliothek auf dem Core**. Open the library, load its list and
+select an example to start the existing role review. The library is
+served by the controller and works without an Internet connection.
+The file picker continues to accept other compatible profiles.
+
 The repository's [catalog](../profiles/catalog.json) indexes the curated
 examples and reviewed library submissions. Catalog schema 1 lists the
 profile ID, profile version, name, category, author, license, path and

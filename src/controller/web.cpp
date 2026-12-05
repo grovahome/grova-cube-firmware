@@ -18,30 +18,36 @@
 #include "modules/wifi_ota.h"
 #include "modules/wifi_web.h"
 namespace founderWeb {
+namespace {
+const char BundledProfileCatalog[] PROGMEM =
+#include "grova_profile_catalog.inc"
+;
+}
+
 class FounderWebServer final : public WebServer {
  public:
   using WebServer::WebServer;
 
-  bool sendStatus(int status, const String& body, const char* fallback) {
-    statusSendActive = true;
-    statusSendFailed = false;
-    statusSendStarted = millis();
-    if (fallback) send_P(status, "application/json", fallback);
+  bool sendBoundedJson(int status, const String& body, const char* programBody = nullptr) {
+    boundedSendActive = true;
+    boundedSendFailed = false;
+    boundedSendStarted = millis();
+    if (programBody) send_P(status, "application/json", programBody);
     else send(status, "application/json", body);
-    statusSendActive = false;
-    return !statusSendFailed;
+    boundedSendActive = false;
+    return !boundedSendFailed;
   }
 
  protected:
   size_t _currentClientWrite(const char* bytes, size_t length) override {
-    if (!statusSendActive) return WebServer::_currentClientWrite(bytes, length);
-    if (statusSendFailed) return 0;
+    if (!boundedSendActive) return WebServer::_currentClientWrite(bytes, length);
+    if (boundedSendFailed) return 0;
     const int socket = _currentClient.fd();
     size_t written = 0;
     // Header and body share one budget. WebServer otherwise retries each
     // write independently, and ignores a short write when sending the body.
     while (socket >= 0 && written < length &&
-           uint32_t(millis()) - statusSendStarted < StatusSendBudgetMs) {
+           uint32_t(millis()) - boundedSendStarted < SendBudgetMs) {
       const auto sent = lwip_send(socket, bytes + written, length - written, MSG_DONTWAIT);
       if (sent > 0) {
         written += size_t(sent);
@@ -52,7 +58,7 @@ class FounderWebServer final : public WebServer {
       }
     }
     if (written != length) {
-      statusSendFailed = true;
+      boundedSendFailed = true;
       _currentClient.stop();
     }
     return written;
@@ -60,15 +66,15 @@ class FounderWebServer final : public WebServer {
 
   size_t _currentClientWrite_P(const char* bytes, size_t length) override {
     // On the ESP32 the program-memory response is memory-mapped.
-    if (statusSendActive) return _currentClientWrite(bytes, length);
+    if (boundedSendActive) return _currentClientWrite(bytes, length);
     return WebServer::_currentClientWrite_P(bytes, length);
   }
 
  private:
-  static constexpr uint32_t StatusSendBudgetMs = 250;
-  uint32_t statusSendStarted = 0;
-  bool statusSendActive = false;
-  bool statusSendFailed = false;
+  static constexpr uint32_t SendBudgetMs = 250;
+  uint32_t boundedSendStarted = 0;
+  bool boundedSendActive = false;
+  bool boundedSendFailed = false;
 };
 
 static FounderWebServer server(80);
@@ -155,7 +161,7 @@ static founderApp::HttpResponseSample sendTimedJson(Build build, const char* una
   const uint32_t sendStart = esp_timer_get_time();
   bool sendFailed = false;
   if (boundedStatusSend) {
-    sendFailed = !server.sendStatus(status, output, sendUnavailableBody ? unavailableBody : nullptr);
+    sendFailed = !server.sendBoundedJson(status, output, sendUnavailableBody ? unavailableBody : nullptr);
   } else if (sendUnavailableBody) server.send_P(status, "application/json", unavailableBody);
   else server.send(status, "application/json", output);
   const uint32_t sendUs = uint32_t(esp_timer_get_time()) - sendStart;
@@ -280,6 +286,11 @@ void begin() {
     sendPostPreview(PreviewRoute::AutomationDraft, founderEquipment::previewAutomationDraft,
                     founderAutomation::ConfigMaxBytes, R"({"message":"Draft exceeds size limit"})",
                     AutomationUnavailable);
+  });
+  server.on("/api/v1/profiles/catalog", HTTP_GET, []() {
+    if (rejectSetupInterface()) return;
+    server.sendHeader("Cache-Control", "no-store");
+    server.sendBoundedJson(200, {}, BundledProfileCatalog);
   });
   server.on("/api/v1/profiles/bindings/preview", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::ProfileBindings, founderProfile::previewBindings,

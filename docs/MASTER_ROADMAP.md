@@ -4,20 +4,20 @@
 
 ### Status summary on 5 December 2026
 
-**29 of 116 items (25.0%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **86 of 116 items (74.1%)** have at least a partial
+**30 of 116 items (25.9%) have reached software testing or hardware validation in the feature matrix.**
+Each row counts once. **87 of 116 items (75.0%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
 
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
-| Software tested | 27 | 23.3% |
+| Software tested | 28 | 24.1% |
 | Partially implemented | 57 | 49.1% |
-| Not started | 30 | 25.9% |
+| Not started | 29 | 25.0% |
 
-**12 of 116 items (10.3%) have reached their final listed validation milestone.**
-These are the two hardware-validated items and ten software-tested items with
+**13 of 116 items (11.2%) have reached their final listed validation milestone.**
+These are the two hardware-validated items and eleven software-tested items with
 no separate bench check. The other 17 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
@@ -25,6 +25,9 @@ Of the 28 P0 items, 3 have reached software-tested status and
 25 are partially implemented. The immediate bench gates are listed below.
 
 ### Current checkpoint and recent changes
+
+- **HUB-003 (P3) · Software tested** Founder .219 loads checksum-verified curated examples from the controller. It checks package metadata and sends a selected example through the existing role review and paused import. [Validation](software-validation.md#founder-bundled-profile-catalog)
+- **TEST-005 (P0)** Founder .219 passed all three PlatformIO builds, the controller host suite, all ten browser suites, route and JavaScript checks, and 131 Python tests.
 
 - **UI-012 (P1)** Founder .218 adds a keyboard skip link to the current content and a visible textarea focus outline. The Founder build, embedded JavaScript and all ten browser suites passed. The physical phone and screen-reader audit remains open. [Validation](software-validation.md#founder-keyboard-skip-link)
 
@@ -614,7 +617,7 @@ fallback build, configuration readable by both builds and disconnected loads.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | HUB-001 | P2 | Software tested | [Schema 1](../profiles/schema.json) and shared conformance cases cover the host validator and both Founder preview routes. The browser passes UTF-8 profiles to the controller for validation. Version checks reject unsupported formats before a draft. Future schema revisions require explicit migration coverage. | PROF-001, CORE-006 | versioned schema, semantic validation and explicit version handling | Schema-1 format and bounds covered across browser, CI and firmware | Valid/invalid packages, exact firmware matching and unsupported format versions passed | — |
 | HUB-002 | P2 | Software tested | [Catalog schema 1](../profiles/catalog.json) indexes the four curated packages with version, category, license and SHA-256. CI verifies index completeness and package contents. The [submission workflow](PROFILE_FORMAT.md#profile-catalog) defines review and versioning for library additions. | HUB-001, PROF-004, HUB-004 | GitHub versioned index, checksums and reviewed submissions | CI rejects invalid packages; stable categories/metadata | Schema, invalid digest, missing license, duplicate version and completeness passed | — |
-| HUB-003 | P3 | Not started · N · A, S | No optional profile catalog client. | HUB-002, PROF-003, SEC-004 | validate download/metadata, then reuse offline import wizard | Offline installed profiles still work; failure cannot alter equipment | offline, incompatible/download integrity, cancel | — |
+| HUB-003 | P3 | Software tested | Founder bundles the curated examples and loads them on request in System. The build verifies the checked-in hashes. The browser checks response size, schema and metadata and reuses the role preview and paused import. The file picker remains available. | HUB-002, PROF-003, SEC-004 | serve verified examples from the controller and reuse the local import wizard | Works offline and entering the preview does not change equipment | [Host and browser validation](software-validation.md#founder-bundled-profile-catalog) covers setup exclusion, unavailable or invalid catalog, incompatible profile and reviewed save | — |
 | HUB-004 | P0 | Partially implemented · A, S, H | The paused import workflow has browser coverage. Settings rejects invalid UTF-8 and a leading BOM before requesting role candidates. Both previews validate portable rule ranges, references, fallback and pulse limits for bound and unbound roles. The import preview also checks bound rules against the local equipment configuration. Both previews validate the profile ID, version, required text metadata, exact firmware compatibility, safety notes, allowed top-level fields and role declarations. Host tests cover rejection without a draft and valid skipped entries. The import preview reuses parsed profile and candidate documents. Both requests enforce byte and nesting limits, require standard JSON numbers, double-quoted keys and valid string escapes, and reject duplicate keys and extra data after the request object. Both previews and the package validator reject malformed raw UTF-8 and unpaired Unicode surrogates. The portable integer fields accept values expressed with a decimal point or exponent when the value is integral and within range. The import canonicalizes those fields for local equipment validation. Remaining package validation and bench acceptance remain open. | CORE-006, PROF-001, SEC-003 | untrusted declarative import, hard resource/graph/compatibility gates | No activation or limit override without reviewed explicit consent | portable automation, metadata and safety note checks host-tested; byte and depth limits host-tested; paused save and rollback host-tested; parser fuzz, cycles and secrets remain | Bench proof import leaves outputs unenergized |
 | HUB-005 | P3 | Not started · N · A, S | No optional community web platform in firmware repository. | HUB-002, HUB-003, HUB-004 | optional service for discovery/review/versioning; keep controller independent | Controller remains local-first and offline-importable | search/version compatibility, publication consent | — |
 | HUB-006 | P3 | Not started · N · A, S | No journal workflow; existing events cover brief device activity only. | PROF-005, HIST-005, SEC-003 | cycle metadata and optional external attachments with explicit publication | Private by default; cycle summaries reproducible | export, privacy, incomplete cycles | Pilot user workflow |

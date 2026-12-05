@@ -8,8 +8,6 @@ import re
 import sys
 from pathlib import Path
 
-from jsonschema import Draft202012Validator, ValidationError
-
 ROOT = Path(__file__).resolve().parents[1]
 MAX_PROFILE_BYTES = 12 * 1024
 CATALOG_METADATA = ("id", "version", "name", "category", "author", "license")
@@ -82,12 +80,14 @@ def validate_profile(profile, validator, firmware_version=None):
 
 
 def profile_validator():
+    from jsonschema import Draft202012Validator
+
     schema = json.loads((ROOT / "profiles" / "schema.json").read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
 
 
-def validate_catalog(path, validator):
+def read_verified_catalog(path, validator=None):
     catalog = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
     if (not isinstance(catalog, dict) or catalog.keys() != {"format", "schema_version", "profiles"} or
             catalog["format"] != "grova-profile-catalog" or type(catalog["schema_version"]) is not int or
@@ -99,6 +99,7 @@ def validate_catalog(path, validator):
     expected = {file.relative_to(directory).as_posix() for folder in CATALOG_FOLDERS
                 for file in (directory / folder).glob("*.json")}
     paths, versions = set(), set()
+    packages = []
     for entry in catalog["profiles"]:
         if (not isinstance(entry, dict) or entry.keys() != {*CATALOG_METADATA, "path", "sha256"} or
                 any(not isinstance(value, str) for value in entry.values())):
@@ -117,8 +118,9 @@ def validate_catalog(path, validator):
         if not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]) or hashlib.sha256(raw).hexdigest() != entry["sha256"]:
             raise ValueError(f"SHA-256 mismatch for {relative_path}")
         profile = decode_profile(raw)
-        validate_profile(profile, validator)
-        if any(entry[field] != profile[field] for field in CATALOG_METADATA):
+        if validator is not None:
+            validate_profile(profile, validator)
+        if not isinstance(profile, dict) or any(entry[field] != profile.get(field) for field in CATALOG_METADATA):
             raise ValueError(f"Catalog metadata mismatch for {relative_path}")
         if not profile["license"].strip() or not profile["category"].strip():
             raise ValueError(f"Catalog profile needs a license and category: {relative_path}")
@@ -127,13 +129,20 @@ def validate_catalog(path, validator):
             raise ValueError(f"Catalog profile path must match its identity: {relative_path}")
         paths.add(relative_path)
         versions.add((profile_id, version))
+        packages.append((entry, profile, raw))
     missing = expected - paths
     if missing:
         raise ValueError(f"Unindexed profiles: {', '.join(sorted(missing))}")
-    return len(paths)
+    return packages
+
+
+def validate_catalog(path, validator):
+    return len(read_verified_catalog(path, validator))
 
 
 def main():
+    from jsonschema import ValidationError
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", type=Path, help="Profile files; defaults to profiles/examples/*.json")
     parser.add_argument("--catalog", action="store_true", help="Verify the checked-in profile catalog")

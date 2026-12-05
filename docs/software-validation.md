@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder bundled profile catalog
+
+Founder `.219` generates the local catalog from checksum-verified
+curated example files. The host test checks the production response,
+metadata agreement and role preview for each included profile, and
+verifies the setup-network restriction and unchanged storage in Pause.
+The browser tests optional loading, oversized or mismatched bundles,
+an unavailable library, incompatible firmware and the existing review
+and explicit paused save with a selected example.
+
 ## Founder keyboard skip link
 
 The first Tab stop on the Founder dashboard reveals a link to the
