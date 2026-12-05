@@ -67,6 +67,33 @@ source ID and requires explicit remapping. A same-model replacement at the
 same address and port inherits the position-based ID. Serial-backed module
 identity is tracked separately in the roadmap.
 
+## Founder cooperative loop
+
+The [Founder entry point](../src/controller/main.cpp) runs the following
+stages in order on each pass. A synchronous handler that takes longer delays
+every later stage on that pass. For example, a slow HTTP response postpones
+the next equipment and fan update. The armed digital pulse timer can cut its
+GPIO independently. Its deadline counter and lag have separate telemetry.
+
+| Status timing field | Work included, in execution order |
+| --- | --- |
+| `wifi_ota` | Service WLAN and OTA. |
+| `sensors` | Evaluate the setup/trial and output gates, apply the output interlock, then service physical devices. |
+| `clock` | Service time synchronization. |
+| `display_input` | Poll the encoder, handle setup requests, navigate, then service the display and its supervised output test. |
+| `web` | Service local HTTP, including synchronous response writes. |
+| `serial` | Service USB commands with a budget of 80 input bytes per pass. |
+| `mqtt` | Service the broker state machine. Connection work delegated to the MQTT worker has separate TCP, handshake and worker stack telemetry. |
+| `control` | Check saved resume intent, evaluate named virtual sensors, service equipment and record its events, then sample history, service the fans and update the LED. |
+
+The [application](../src/controller/app.cpp) publishes active-pass duration as
+`loop_timing.last_us` and its since-boot maximum as `max_us`. Both exclude the
+five-millisecond delay after timing ends. `max_loop_stage` and
+`max_loop_stage_us` identify the longest stage **in the pass with the highest
+total**. Each entry in `max_stage_us` is the independent peak for that stage
+across all passes. These peaks can occur on different passes. A status response
+can only include timings already recorded when the response was built.
+
 ## Firmware release trust boundaries
 
 The offline Founder OTA selector accepts a trusted JSON manifest with

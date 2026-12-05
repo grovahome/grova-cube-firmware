@@ -58,6 +58,11 @@ samples cannot distinguish missing telemetry from a disconnected broker.
 For runs with at least ten samples in one boot, `memory_change_bytes` compares
 the median of the first five samples with the median of the last five for each
 fully observed free-memory or largest-block metric. The signed change is in bytes.
+To apply a preselected limit, add `--max-memory-drop-bytes free_heap BYTES`.
+Repeat the option for `largest_free_heap_block`, `free_psram` or
+`largest_free_psram_block`. The report fails if a requested median drop exceeds
+the limit or the metric lacks evidence. A limit of zero allows stable or rising
+medians. Use the separate minimum-memory limits for short-lived dips.
 Use `--report FILE --interim` to check an open log with the usual limits.
 The interim check measures coverage through the last complete JSON line
 and reports sample health separately as `interim_status_checks_passed`.

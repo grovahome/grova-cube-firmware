@@ -109,6 +109,7 @@ MEMORY_SAMPLE_MINIMUMS = {
     "minimum_free_psram": "psram_low_water_min_bytes",
     "largest_free_psram_block": "largest_free_psram_block_min_bytes",
 }
+MEMORY_CHANGE_FIELDS = ("free_heap", "largest_free_heap_block", "free_psram", "largest_free_psram_block")
 INVENTORY_MINIMUMS = {
     "valid_sensor_count": "valid_sensors_min",
     "configured_equipment_count": "configured_equipment_min",
@@ -434,8 +435,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     started_at = parse_timestamp(start.get("at"))
     first_levels, last_levels, minima = {}, {}, {}
     window_size = 5
-    memory_windows = {key: ([], deque(maxlen=window_size)) for key in
-                      ("free_heap", "largest_free_heap_block", "free_psram", "largest_free_psram_block")}
+    memory_windows = {key: ([], deque(maxlen=window_size)) for key in MEMORY_CHANGE_FIELDS}
     observations = Counter()
     source_observations = dict.fromkeys(required_sensor_sources, 0)
     first_sensor_sources = None
@@ -1118,6 +1118,9 @@ def main():
                         metavar=("ROUTE", "METRIC", "LIMIT"),
                         help="Limit a firmware build_us, send_us or bytes peak since boot, or a client "
                              "read_ms peak during recording, on status, history/ROUTE or snapshot/ROUTE")
+    parser.add_argument("--max-memory-drop-bytes", nargs=2, action="append", default=[],
+                        metavar=("FIELD", "BYTES"),
+                        help="Limit the decrease between the first and last five-sample memory medians")
     parser.add_argument("--max-loop-us", type=int, metavar="MICROSECONDS",
                         help="Require the controller's since-boot loop peak to stay within this limit")
     parser.add_argument("--max-loop-stage-us", nargs=2, action="append", default=[],
@@ -1225,6 +1228,17 @@ def main():
     loop_limit = args.max_loop_us
     if loop_limit is not None and (not args.report or not 0 <= loop_limit < UINT32_MAX):
         parser.error("Loop latency requires --report and an unsigned microsecond limit below saturation")
+    drop_limits = {}
+    for field, raw_limit in args.max_memory_drop_bytes:
+        if field not in MEMORY_CHANGE_FIELDS or field in drop_limits:
+            parser.error(f"--max-memory-drop-bytes requires a distinct field from {', '.join(MEMORY_CHANGE_FIELDS)}")
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            parser.error("--max-memory-drop-bytes requires an integer byte limit")
+        if not args.report or not 0 <= limit <= UINT32_MAX:
+            parser.error("--max-memory-drop-bytes requires --report and an unsigned 32-bit byte limit")
+        drop_limits[field] = limit
     stage_limits = {}
     for stage, raw_limit in args.max_loop_stage_us:
         if stage not in LOOP_STAGES or stage in stage_limits:
@@ -1331,6 +1345,14 @@ def main():
             report["memory_floor_checks"] = checks
             report["memory_floors_passed"] = all(check["passed"] for check in checks.values())
             required_checks.append(report["memory_floors_passed"])
+        if drop_limits:
+            checks = {}
+            for field, limit in drop_limits.items():
+                change = report["memory_change_bytes"].get(field, {}).get("change")
+                checks[field] = {"median_change_bytes": change, "max_drop_bytes": limit,
+                                 "passed": change is not None and change >= -limit}
+            report["memory_drop_checks"] = checks
+            required_checks.extend(check["passed"] for check in checks.values())
         if cutoff_limit is not None:
             measured = report["timed_digital_cutoff_peak_since_boot_us"]
             report["cutoff_lag_check"] = {

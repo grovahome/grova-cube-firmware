@@ -1301,6 +1301,22 @@ class RecordSoakTest(unittest.TestCase):
         samples[-1]["boot_session_id"] = "0000000000000001"
         self.assertEqual(changes(samples), {})
 
+    def test_memory_drop_limit_requires_evidence_and_accepts_exact_limit(self):
+        statuses = [{**PAUSED_STATUS, "boot_session_id": "0123456789abcdef", "uptime_s": i,
+                     "free_heap": 100 if i < 5 else 60} for i in range(10)]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "drop.jsonl"
+            self.assertEqual(self.record_statuses(path, statuses)[0], 0)
+            for field, limit, change, expected in (("free_heap", 40, -40, 0), ("free_heap", 39, -40, 1),
+                                                   ("free_psram", 0, None, 1)):
+                with self.subTest(field=field, limit=limit):
+                    args = ["record_soak.py", "--report", str(path), "--max-memory-drop-bytes", field, str(limit)]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), expected)
+                    check = json.loads(stdout.getvalue())["memory_drop_checks"][field]
+                    self.assertEqual(check, {"median_change_bytes": change, "max_drop_bytes": limit,
+                                             "passed": expected == 0})
+
     def test_report_checks_configured_memory_floors(self):
         first = {**PAUSED_STATUS, "uptime_s": 100, "minimum_free_heap": 700,
                  "minimum_free_loop_stack": 0, "largest_free_heap_block": 1000,
