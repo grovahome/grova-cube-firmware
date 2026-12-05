@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Compare the controller's shared dashboard layout before and after OTA with a read-only receipt.
+
 - Keep keyboard focus on the same port or device when the Founder lists refresh.
 
 - Record operator interruptions during bench captures and let final reports require successful completion for automation.

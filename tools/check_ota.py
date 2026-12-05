@@ -15,7 +15,9 @@ from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BOD
 
 EQUIPMENT_PATH = "/api/v1/configuration"
 VIRTUAL_SENSORS_PATH = "/api/v1/virtual-sensors/configuration"
+DASHBOARD_LAYOUT_PATH = "/api/v1/dashboard/layout"
 BACKUP_MAX_BYTES = 16 * 1024
+DASHBOARD_LAYOUT_MAX_BYTES = 8 * 1024
 FOUNDER_PROFILE = "grova_founder_s3"
 
 
@@ -29,7 +31,7 @@ def request_json(origin, path, max_bytes=STATUS_MAX_BODY):
     connection_type = HTTPSConnection if url.scheme == "https" else HTTPConnection
     connection = connection_type(url.hostname, url.port, timeout=5)
     source = {STATUS_PATH: "Status", EQUIPMENT_PATH: "Equipment export",
-              VIRTUAL_SENSORS_PATH: "Virtual sensor export"}[path]
+              VIRTUAL_SENSORS_PATH: "Virtual sensor export", DASHBOARD_LAYOUT_PATH: "Dashboard layout"}[path]
     started = time.monotonic()
     try:
         connection.request("GET", path)
@@ -81,6 +83,27 @@ def virtual_sensor_digest(backup, board_id):
             not isinstance(backup.get("items"), list)):
         raise ValueError("Expected the virtual sensor export for this Founder controller")
     return json_digest(backup)
+
+
+def dashboard_layout_digest(record):
+    if (not isinstance(record, dict) or set(record) != {"version", "revision", "layout"} or
+            type(record["version"]) is not int or record["version"] != 1 or
+            type(record["revision"]) is not int or not 0 <= record["revision"] < 2**32):
+        raise ValueError("Expected a versioned Founder dashboard layout")
+    layout = record["layout"]
+    if record["revision"] == 0:
+        if layout is not None:
+            raise ValueError("An unset dashboard layout must have a null layout")
+    else:
+        cards = ("hidden", "order", "wide", "sourceCards")
+        if (not isinstance(layout, dict) or set(layout) != {*cards, "sources"} or
+                any(not isinstance(layout[key], list) or any(not isinstance(card, str) for card in layout[key])
+                    for key in cards) or
+                not isinstance(layout["sources"], list) or
+                any(not isinstance(pair, list) or len(pair) != 2 or
+                    any(not isinstance(value, str) for value in pair) for pair in layout["sources"])):
+            raise ValueError("Invalid saved Founder dashboard layout")
+    return json_digest(record)
 
 
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
@@ -185,6 +208,9 @@ def main():
     virtual = parser.add_mutually_exclusive_group()
     virtual.add_argument("--virtual-sensors", action="store_true", help="Read and hash the named virtual sensor export")
     virtual.add_argument("--expect-virtual-sensors-sha256", help="Compare the virtual sensor export to a prior check")
+    dashboard = parser.add_mutually_exclusive_group()
+    dashboard.add_argument("--dashboard-layout", action="store_true", help="Read and hash the shared dashboard layout")
+    dashboard.add_argument("--expect-dashboard-layout-sha256", help="Compare the shared dashboard layout to a prior check")
     args = parser.parse_args()
     if not args.board_id.strip():
         parser.error("--board-id must be nonempty")
@@ -209,6 +235,11 @@ def main():
         if not SHA256_HEX.fullmatch(expected_virtual):
             parser.error("--expect-virtual-sensors-sha256 must be 64 hexadecimal digits")
         expected_virtual = expected_virtual.lower()
+    expected_dashboard = args.expect_dashboard_layout_sha256
+    if expected_dashboard is not None:
+        if not SHA256_HEX.fullmatch(expected_dashboard):
+            parser.error("--expect-dashboard-layout-sha256 must be 64 hexadecimal digits")
+        expected_dashboard = expected_dashboard.lower()
     read_virtual = args.virtual_sensors or expected_virtual is not None
     try:
         application = verify_ota_image(args.application) if args.application else None
@@ -235,6 +266,12 @@ def main():
             if expected_virtual and digest != expected_virtual:
                 raise ValueError("Virtual sensor configuration SHA-256 does not match")
             digests["virtual_sensors_sha256"] = digest
+        if args.dashboard_layout or expected_dashboard:
+            layout = request_json(args.origin, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES)
+            digest = dashboard_layout_digest(layout)
+            if expected_dashboard and digest != expected_dashboard:
+                raise ValueError("Dashboard layout SHA-256 does not match")
+            digests.update(dashboard_layout_revision=layout["revision"], dashboard_layout_sha256=digest)
         if digests and checkpoint() != report:
             raise ValueError("Controller identity, configuration or boot session changed while reading the exports")
         report.update(digests)

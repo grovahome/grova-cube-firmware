@@ -611,6 +611,9 @@ remains paused with the same identity and hashes only the configuration
 payload. Add `--virtual-sensors` to hash the named virtual-sensor settings
 alongside or separately from equipment. The checker also pins their status
 revision across the read. The receipt contains the revision and digest.
+For builds starting at `.227`, add `--dashboard-layout` to include the
+shared layout revision and digest. An unset layout is recorded as
+revision zero. The same identity and Pause checks surround this read.
 A reported `boot_session_id` and running OTA slot must match
 across both status reads. Add `--expect-boot-session BOOT_ID` to compare
 with a known ID within the same boot. Save the preflight's boot ID for the
@@ -636,7 +639,9 @@ Use `--expect-elf-sha256 ELF_SHA256` if you already have the expected
 fingerprint. Add `--expect-equipment-sha256` with the prior receipt's digest
 to verify the equipment payload after restart. Use
 `--expect-virtual-sensors-sha256` with the preflight digest to verify the
-named virtual-sensor configuration. For the first boot after
+named virtual-sensor configuration. Use `--expect-dashboard-layout-sha256`
+with the preflight digest to require the same shared layout and revision.
+For the first boot after
 the update, add `--expect-slot ota_0` or `--expect-slot ota_1` with the
 intended slot, and add `--require-accepted` to require both application
 acceptance and SDK state `valid`. The receipt includes the verified OTA

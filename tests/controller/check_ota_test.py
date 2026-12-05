@@ -59,7 +59,7 @@ class CheckOtaTest(unittest.TestCase):
         self.image = Path(directory.name) / "firmware.bin"
 
     def run_check(self, status, *options, http_status=200, expect_request=True, equipment=None,
-                  virtual=None, after_status=None, expect_followup=True):
+                  virtual=None, dashboard=None, after_status=None, expect_followup=True):
         argv = ["check_ota.py", "http://controller.test:8080", "--board-id", BOARD,
                 "--revision", "0", *options]
         with (patch.object(sys, "argv", argv),
@@ -72,7 +72,8 @@ class CheckOtaTest(unittest.TestCase):
             client = connection.return_value
             paths = ["/api/v1/status"]
             responses = [response]
-            for path, backup in ((check_ota.EQUIPMENT_PATH, equipment), (check_ota.VIRTUAL_SENSORS_PATH, virtual)):
+            for path, backup in ((check_ota.EQUIPMENT_PATH, equipment), (check_ota.VIRTUAL_SENSORS_PATH, virtual),
+                                 (check_ota.DASHBOARD_LAYOUT_PATH, dashboard)):
                 if backup is None:
                     continue
                 backup_response = io.BytesIO(json.dumps(backup).encode("utf-8"))
@@ -100,6 +101,44 @@ class CheckOtaTest(unittest.TestCase):
             else:
                 connection.assert_not_called()
             return result, stdout.getvalue(), stderr.getvalue()
+
+    def test_dashboard_layout_receipt_and_postflight_comparison(self):
+        layout = {"version": 1, "revision": 3, "layout": {
+            "hidden": ["climate.temperature_c"], "wide": [], "order": ["light.lux"], "sourceCards": [],
+            "sources": [["climate.temperature_c", "SHT4x@ch3/0x44"]],
+        }}
+        result, output, error = self.run_check(STATUS, "--dashboard-layout", dashboard=layout)
+        self.assertEqual((result, error), (0, ""))
+        receipt = json.loads(output)
+        self.assertEqual(receipt["dashboard_layout_revision"], 3)
+        digest = receipt["dashboard_layout_sha256"]
+        self.assertNotIn("SHT4x", output)
+        result, _, error = self.run_check(
+            STATUS, "--expect-dashboard-layout-sha256", digest.upper(), dashboard=layout)
+        self.assertEqual((result, error), (0, ""))
+        for changed in ({**layout, "revision": 4}, {**layout, "layout": {**layout["layout"], "hidden": []}}):
+            result, output, error = self.run_check(
+                STATUS, "--expect-dashboard-layout-sha256", digest, dashboard=changed, expect_followup=False)
+            self.assertEqual((result, output), (2, ""))
+            self.assertIn("Dashboard layout SHA-256 does not match", error)
+        result, output, error = self.run_check(
+            STATUS, "--dashboard-layout", dashboard=layout,
+            after_status={**STATUS, "boot_session_id": "0123456789abcdef"})
+        self.assertEqual((result, output), (2, ""))
+        self.assertIn("changed while reading the exports", error)
+
+    def test_dashboard_layout_accepts_unset_and_rejects_invalid_records(self):
+        unset = {"version": 1, "revision": 0, "layout": None}
+        result, output, error = self.run_check(STATUS, "--dashboard-layout", dashboard=unset)
+        self.assertEqual((result, error), (0, ""))
+        self.assertEqual(json.loads(output)["dashboard_layout_revision"], 0)
+        for record in ({**unset, "version": True}, {**unset, "revision": 2}, {**unset, "layout": {}},
+                       {**unset, "other_scope": "configuration"}):
+            with self.subTest(record=record):
+                result, output, error = self.run_check(
+                    STATUS, "--dashboard-layout", dashboard=record, expect_followup=False)
+                self.assertEqual((result, output), (2, ""))
+                self.assertIn("dashboard layout", error)
 
     def test_rejects_oversized_truncated_and_delayed_status_bodies(self):
         for headers, now, error in (

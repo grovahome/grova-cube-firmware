@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **OTA-001 (P0)** Read-only preflight receipts can pin the versioned shared dashboard layout for post-OTA comparison. [Validation](software-validation.md#shared-dashboard-layout-in-founder-ota-receipts)
+
 - **UI-012 (P1)** Founder .234 keeps keyboard focus on a port or device button across status-driven updates. When the focused device disappears, the port editor remains reachable from the next focused control. [Validation](software-validation.md#founder-keyboard-focus-during-port-and-device-updates)
 
 - **PERF-003 (P0)** The recorder writes an explicit operator abort on Ctrl+C. Automated final reports can fail on an incomplete capture without supplying a separate duration floor. [Validation](software-validation.md#soak-recorder-terminal-record-consistency)

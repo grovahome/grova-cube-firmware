@@ -1332,6 +1332,18 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Shared dashboard layout in Founder OTA receipts
+
+The read-only OTA checker can collect the shared dashboard layout from
+Founder `.227` or later between status checks. It includes the revision
+and SHA-256 of the canonical versioned record, which covers both saved
+settings and the unset state. The follow-up command can compare that
+digest with the preflight receipt.
+
+Simulated HTTP tests cover unset and saved records, malformed schemas,
+changes to the layout or revision, and a changed boot session across the
+read. A before/after comparison on a physical board remains open.
+
 ## Founder keyboard focus during port and device updates
 
 Founder `.234` preserves focus on a port or device button when the
