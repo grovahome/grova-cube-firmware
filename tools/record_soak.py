@@ -945,6 +945,8 @@ def main():
                         help="Require status publishes during the report window without a compact status publish")
     parser.add_argument("--require-no-mqtt-publish-failures", action="store_true",
                         help="Require complete MQTT snapshot counters with zero new build, size or send failures")
+    parser.add_argument("--require-no-mqtt-transport-failures", action="store_true",
+                        help="Require zero new MQTT transport write failures or receive-limit disconnects")
     for option, field, units, help_text in MQTT_WORKER_LIMITS:
         parser.add_argument(option, dest=field, type=int, metavar=units,
                             help=f"{help_text} in an offline report")
@@ -1066,6 +1068,8 @@ def main():
         parser.error("--require-full-mqtt-status requires --report")
     if args.require_no_mqtt_publish_failures and not args.report:
         parser.error("--require-no-mqtt-publish-failures requires --report")
+    if args.require_no_mqtt_transport_failures and not args.report:
+        parser.error("--require-no-mqtt-transport-failures requires --report")
     if args.report:
         if args.origin or args.version or args.output or args.history_series:
             parser.error("--report does not take recording options")
@@ -1233,6 +1237,19 @@ def main():
                 mqtt_checks[f"{kind}_publish_failures"] = {
                     "observed_deltas": delta, "samples_with_counters": observed,
                     "passed": observed == report["samples"] and delta is not None and not any(delta.values()),
+                }
+        if args.require_no_mqtt_transport_failures:
+            for group, field in (
+                ("mqtt_transport_counts", "transport_write_failures"),
+                ("mqtt_service_counts", "receive_budget_disconnects"),
+                ("mqtt_receive_frame_counts", "receive_frame_disconnects"),
+            ):
+                counts = report[group] or {}
+                observed = counts.get("samples", 0)
+                delta = (counts.get("delta") or {}).get(field)
+                mqtt_checks[field] = {
+                    "new_failures": delta, "samples_with_counter": observed,
+                    "passed": observed == report["samples"] and delta == 0,
                 }
         if args.require_mqtt_connected:
             observed = report["mqtt_connected_samples"]

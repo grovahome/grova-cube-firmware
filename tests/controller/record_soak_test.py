@@ -1463,6 +1463,33 @@ class RecordSoakTest(unittest.TestCase):
                     checks = json.loads(stdout.getvalue())["mqtt_checks"]
                     self.assertEqual({key for key, check in checks.items() if not check["passed"]}, failures)
 
+    def test_report_requires_complete_and_unchanged_mqtt_transport_counters(self):
+        baseline = {"transport_write_failures": 3, "receive_budget_disconnects": 2,
+                    "receive_frame_disconnects": 1}
+        cases = (
+            ({}, set()),
+            ({"transport_write_failures": 4}, {"transport_write_failures"}),
+            ({"receive_budget_disconnects": 1}, {"receive_budget_disconnects"}),
+            ({"receive_frame_disconnects": None}, {"receive_frame_disconnects"}),
+            ({"transport_write_failures": record_soak.UINT32_MAX}, {"transport_write_failures"}),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (changes, expected_failures) in enumerate(cases):
+                with self.subTest(changes=changes):
+                    path = Path(directory) / f"mqtt-transport-{index}.jsonl"
+                    result, _, _ = self.record_statuses(path, [
+                        {**PAUSED_STATUS, "uptime_s": 100, "mqtt": baseline},
+                        {**PAUSED_STATUS, "uptime_s": 101, "mqtt": {**baseline, **changes}},
+                    ])
+                    self.assertEqual(result, 0)
+                    args = ["record_soak.py", "--report", str(path), "--require-no-mqtt-transport-failures"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(bool(expected_failures)))
+                    checks = json.loads(stdout.getvalue())["mqtt_checks"]
+                    self.assertEqual(checks.keys(), baseline.keys())
+                    self.assertEqual({key for key, check in checks.items() if not check["passed"]},
+                                     expected_failures)
+
     def test_report_requires_independent_mqtt_publish_progress_and_send_peaks(self):
         status_timing = {"last_build_us": 12, "max_build_us": 12, "last_bytes": 120,
                          "max_bytes": 120, "max_send_us": 50}

@@ -1332,6 +1332,18 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## MQTT transport counter checks in bench reports
+
+The offline recorder report can require zero increases in MQTT transport write
+failures, receive-budget disconnects and receive-frame disconnects. The simulated
+recorder tests cover unchanged nonzero baselines, an increase, a decrease, a
+missing field and a saturated counter. Pair the check with the connected-session
+and publication requirements when qualifying a broker workload.
+
+All three counters were present in every sample of the paused Board 1 reference
+on 5 December and had zero deltas. The broker was disabled during that reference.
+[Bench record](board-bringup.md#paused-board-1-read-only-reference-on-5-december-2026)
+
 ## Founder MQTT transport diagnostics in System
 
 `founder-dev.20261203.161` shows active broker lookup, lookup

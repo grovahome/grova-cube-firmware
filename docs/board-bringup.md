@@ -108,6 +108,26 @@ sensors. See the [recorder checks](software-validation.md#founder-populated-benc
 For a 24-hour soak, apply `--min-recorded-duration-s 86400` to the offline
 report in addition to the selected memory, cadence and response checks.
 
+### Paused Board 1 read-only reference on 5 December 2026
+
+At 18:17 CET Board 1 on Founder `.190` completed a 50.09-second recording
+with a terminal record, 11 healthy paused samples and zero reported duty
+on all seven outputs. The run pinned the controller ID, full ELF fingerprint,
+`ota_1`, boot session `9d259a86c4178fab` and equipment revision 16. There
+were three valid sensors, zero configured equipment slots and zero rules.
+The report passed coverage for all nine read-only history and snapshot
+routes, with no new HTTP 503s. The maximum status gaps were 5.02 seconds
+on the elapsed clock and 5.03 seconds on the wall clock. The local record
+is `.cache/soak/board1-founder-190-roadmap-reference-20261205-181714.jsonl`.
+
+The populated memory and current-build broker measurements are blocked by
+the missing representative equipment and rules, the disabled broker on
+Board 1 and the unconfirmed supply and physical load isolation. The earlier
+broker reference remains the active-session evidence. Board 2 answered
+read-only on `.156`, boot `9eee1c5b831ae75f`, with 201,254 seconds of
+uptime. A host demonstrated to survive the full recording window is still
+needed for a new workload soak. The prior 24-hour uptime acceptance stands.
+
 ### Bench availability on 4 December 2026
 
 The 5 December read-only recheck showed Board 1 still on `.190`,

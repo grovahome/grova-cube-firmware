@@ -110,6 +110,11 @@ Use `--require-no-mqtt-publish-failures` to require complete counters
 and zero new snapshot build failures, oversize skips or send failures
 for either stream. Combine it with the send limits to qualify a run
 with observed publications.
+Use `--require-no-mqtt-transport-failures` to require zero new transport
+write failures, receive-budget disconnects and receive-frame disconnects.
+Each counter must be valid in every status sample, with at least two
+samples and no counter decrease or saturation. Pair the option with
+`--require-mqtt-connected-throughout` for the steady-state broker workload.
 For a populated broker bench, add `--require-full-mqtt-status` to require
 observed status publishes with zero new compact publishes. It requires
 the compact counter from Founder `.210` and valid total/compact counters
