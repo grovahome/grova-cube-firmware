@@ -1332,6 +1332,15 @@ Board 1 subsequently accepted `.162` and completed the 50.14-second
 routine smoke check. Board 2 continued the sensor soak on `.156`.
 [Board 1 verification](board-bringup.md#board-1-routine-hardware-checks)
 
+## Founder OTA catalog creation
+
+The catalog builder checks each local application, derives its version
+and digest and writes a new catalog beside the images. It checks that
+the version belongs to the requested stable or beta channel. The
+fixture suite round-trips both channels through the selector and covers
+a legacy image, a channel mismatch, a path outside the catalog directory
+and an existing destination.
+
 ## Offline Founder first-flash manifest signature verification
 
 The first-flash verifier accepts a detached Ed25519 signature and an

@@ -75,7 +75,11 @@ object and a `channels` object. Each `stable` or `beta` entry has a
 `version`, local application `file` and lower-case `sha256`.
 Stable versions use `vMAJOR.MINOR.PATCH`, and beta uses the existing
 `founder-dev.YYYYMMDD.REVISION` version. Keep the applications alongside
-the manifest. Inspect the selected artifact with
+the manifest. Create a catalog from verified images with
+`python tools/create_ota_catalog.py releases.json --stable stable.bin --beta beta.bin`.
+Include only the channels being published. The builder derives each entry
+from the artifact's embedded version and SHA-256 and creates a new file.
+Inspect the selected artifact with
 `python tools/select_ota_release.py releases.json --installed-version v1.2.0`.
 Stable is the default. Specify `--channel beta` for beta and
 `--allow-channel-switch` when changing an installed channel.

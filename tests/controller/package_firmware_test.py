@@ -15,6 +15,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import package_firmware
+from create_ota_catalog import create_catalog
 from firmware_image import verify_ota_image_data
 from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, OTA_SIGNATURE_NAMESPACE
 from select_ota_release import verify_release_manifest
@@ -597,6 +598,32 @@ class OtaReleaseManifestTest(unittest.TestCase):
         entry["version"] = "v1.2.1"
         with self.assertRaisesRegex(ValueError, "version in the release image does not match"):
             self.verify()
+
+    def test_builds_and_reopens_catalog_from_images_of_both_channels(self):
+        folder = self.manifest_path.parent
+        stable, beta = folder / "stable.bin", folder / "beta.bin"
+        stable.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.0\x00"))
+        beta.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:founder-dev.20261205.239\x00"))
+        images = {"stable": stable, "beta": beta}
+        create_catalog(self.manifest_path, images)
+        self.assertEqual(verify_release_manifest(self.manifest_path)["version"], "v1.2.0")
+        self.assertEqual(verify_release_manifest(self.manifest_path, "beta")["version"], "founder-dev.20261205.239")
+        existing = self.manifest_path.read_bytes()
+        with self.assertRaises(FileExistsError):
+            create_catalog(self.manifest_path, images)
+        self.assertEqual(self.manifest_path.read_bytes(), existing)
+
+    def test_catalog_writer_rejects_unknown_versions_and_artifacts_outside_catalog_directory(self):
+        folder = self.manifest_path.parent
+        stable = folder / "stable.bin"
+        with self.assertRaisesRegex(ValueError, "no embedded Founder"):
+            create_catalog(self.manifest_path, {"stable": stable})
+        stable.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:founder-dev.20261205.239\x00"))
+        with self.assertRaisesRegex(ValueError, "does not belong to the stable channel"):
+            create_catalog(self.manifest_path, {"stable": stable})
+        with self.assertRaisesRegex(ValueError, "alongside the output"):
+            create_catalog(self.manifest_path, {"beta": folder / "other" / "beta.bin"})
+        self.assertFalse(self.manifest_path.exists())
 
     def test_rejects_invalid_or_repeated_embedded_versions(self):
         prefix = b"\x1eGROVA-FOUNDER-S3:"

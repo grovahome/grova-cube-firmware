@@ -11,6 +11,7 @@ from manifest_signature import OTA_SIGNATURE_NAMESPACE, verify_manifest_signatur
 from package_firmware import TARGET, parse_manifest, read_manifest_bytes
 
 CHANNELS = ("stable", "beta")
+RELEASE_FILENAME = re.compile(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,91}\.bin")
 
 
 def release_version(version):
@@ -44,7 +45,7 @@ def verify_release_manifest(path, channel="stable", installed=None, allow_switch
         if version_channel != name:
             raise ValueError(f"Release version does not belong to the {name} channel")
         filename, digest = entry["file"], entry["sha256"]
-        if (not isinstance(filename, str) or not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,91}\.bin", filename) or
+        if (not isinstance(filename, str) or not RELEASE_FILENAME.fullmatch(filename) or
                 not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
             raise ValueError(f"Invalid {name} artifact filename or SHA-256")
         versions[name] = version_key

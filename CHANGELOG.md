@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Build a local Founder OTA catalog from application images and their embedded versions.
+
 - Require first-flash components and their manifest to be regular files within the package.
 
 - Verify signed Founder first-flash manifests under a separate signature namespace.

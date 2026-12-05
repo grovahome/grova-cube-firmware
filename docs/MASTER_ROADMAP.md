@@ -26,6 +26,8 @@ Of the 28 P0 items, 3 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **OTA-002 (P2)** The offline builder creates a new stable or beta catalog from verified images and their embedded versions. [Validation](software-validation.md#founder-ota-catalog-creation)
+
 - **SEC-004 (P0)** First-flash verification requires ordinary files for the manifest and every image, keeping the package self-contained. [Validation](software-validation.md#offline-founder-first-flash-manifest-signature-verification)
 
 - **SEC-004 (P0)** The first-flash verifier can check a detached package-manifest signature. First-flash and OTA signatures use distinct namespaces. [Validation](software-validation.md#offline-founder-first-flash-manifest-signature-verification)
