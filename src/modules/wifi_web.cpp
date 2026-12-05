@@ -189,7 +189,8 @@ static bool onDirectAddress(WebServer& server) {
 static bool rejectDirectAddress(WebServer& server) {
   if (!wifiOTA_directMode() || onDirectAddress(server)) return false;
   server.sendHeader("Cache-Control", "no-store");
-  server.send(403, "application/json", R"({"message":"Use the controller's direct IP address"})");
+  server.send_P(403, "application/json",
+                R"({"message":"Use the controller's direct IP address","error":"WIFI_DIRECT_ADDRESS"})");
   return true;
 }
 
@@ -219,17 +220,24 @@ static bool authorize(WebServer& server) {
   // reject browser cross-origin form requests; do not allow CORS preflights.
   if (apAuthorization(server)) {
     if (server.header("X-GROVA-Setup-Request") == "1") return true;
-    server.send(403, "application/json", "{\"message\":\"Bitte die GROVA-Einrichtungsseite neu laden.\"}");
+    server.send_P(403, "application/json",
+                  R"({"message":"Bitte die GROVA-Einrichtungsseite neu laden.","error":"WIFI_SETUP_REQUEST"})");
     return false;
   }
   static unsigned failures = 0;
   static uint32_t failedAt = 0;
   if (millis() - failedAt >= 30000UL) failures = 0;
-  if (failures >= 5) { server.send(429, "application/json", "{\"message\":\"Zu viele Versuche. Bitte 30 Sekunden warten.\"}"); return false; }
+  if (failures >= 5) {
+    server.send_P(429, "application/json",
+                  R"({"message":"Zu viele Versuche. Bitte 30 Sekunden warten.","error":"WIFI_SETUP_THROTTLED"})");
+    return false;
+  }
   // Custom header is never permitted by CORS and secrets are not placed in URLs.
   if (server.header("X-GROVA-Setup-Key") != wifiOTA_setupPassword()) {
     ++failures; failedAt = millis();
-    server.send(403, "application/json", "{\"message\":\"Setup-Passwort vom OLED eingeben (System-Seite).\"}"); return false;
+    server.send_P(403, "application/json",
+                  R"({"message":"Setup-Passwort vom OLED eingeben (System-Seite).","error":"WIFI_SETUP_KEY"})");
+    return false;
   }
   failures = 0; return true;
 }
@@ -270,7 +278,9 @@ void wifiWeb_register(WebServer& server) {
     String ssid = server.arg("ssid"), password = server.arg("password");
     if (ssid.length() != strlen(ssid.c_str()) || password.length() != strlen(password.c_str()) ||
         !wifiOTA_submit(ssid.c_str(), password.c_str())) {
-      server.send(400, "application/json", "{\"message\":\"Ungueltige WLAN-Daten, Speicher nicht bereit oder Scan/Verbindungstest laeuft bereits.\"}"); return;
+      server.send_P(400, "application/json",
+                    R"({"message":"Ungueltige WLAN-Daten, Speicher nicht bereit oder Scan/Verbindungstest laeuft bereits.","error":"WIFI_SETUP_REJECTED"})");
+      return;
     }
     server.send(202, "application/json", "{\"ok\":true}");
   });
@@ -278,12 +288,14 @@ void wifiWeb_register(WebServer& server) {
   server.on("/api/v1/wifi/direct", HTTP_POST, [&server]() {
     server.sendHeader("Cache-Control", "no-store");
     if (!apAuthorization(server)) {
-      server.send(403, "application/json", R"({"message":"Mit dem GROVA-WLAN verbinden."})");
+      server.send_P(403, "application/json",
+                    R"({"message":"Mit dem GROVA-WLAN verbinden.","error":"WIFI_DIRECT_INTERFACE"})");
       return;
     }
     if (!authorize(server)) return;
     if (!wifiOTA_useDirect()) {
-      server.send(409, "application/json", R"({"message":"Direktmodus derzeit nicht verfügbar."})");
+      server.send_P(409, "application/json",
+                    R"({"message":"Direktmodus derzeit nicht verfügbar.","error":"WIFI_DIRECT_UNAVAILABLE"})");
       return;
     }
     server.send(200, "application/json", R"({"ok":true})");
@@ -291,7 +303,11 @@ void wifiWeb_register(WebServer& server) {
 #endif
   server.on("/api/v1/wifi/scan", HTTP_POST, [&server]() {
     if (!authorize(server)) return;
-    if (!wifiOTA_startScan()) { server.send(409, "application/json", "{\"message\":\"Scan/Verbindung laeuft oder Scan zu schnell wiederholt. Bitte warten.\"}"); return; }
+    if (!wifiOTA_startScan()) {
+      server.send_P(409, "application/json",
+                    R"({"message":"Scan/Verbindung laeuft oder Scan zu schnell wiederholt. Bitte warten.","error":"WIFI_SCAN_UNAVAILABLE"})");
+      return;
+    }
     server.send(202, "application/json", "{\"ok\":true}");
   });
   server.on("/api/v1/wifi/scan", HTTP_GET, [&server]() {

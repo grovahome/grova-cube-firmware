@@ -1,5 +1,13 @@
 # Software validation
 
+## Wi-Fi setup HTTP request errors
+
+The shared Wi-Fi routes return stable identifiers for rejected
+authorization, throttling, setup trials, scans and direct access.
+The Founder and legacy host runners exercise the HTTP responses.
+The browser wizard still completes scan, retry, connection and
+paused direct setup using the existing response messages.
+
 ## Founder sustained illuminance changes
 
 Founder `.224` reports sustained changes across a configured light

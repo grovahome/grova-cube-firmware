@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Add stable error identifiers to rejected Wi-Fi setup requests.
+
 - Show sustained illuminance changes across an explicit light threshold, with the measured values around the latest change.
 
 - Estimate lux-hours from available samples for the two most recent completed local days.

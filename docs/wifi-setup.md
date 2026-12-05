@@ -95,6 +95,23 @@ LAN webapp/OTA access controls are unchanged. Record checksums detect corruption
 they do not provide encryption. A complete NVS erase regenerates the setup key
 and invalidates any previously printed leaflet.
 
+## HTTP request errors
+
+Rejected Wi-Fi requests include an `error` identifier and the existing
+human-readable `message`. Provisioning status remains available from
+`GET /api/v1/wifi`.
+
+| Identifier | HTTP status | Condition |
+| --- | ---: | --- |
+| `WIFI_SETUP_REQUEST` | 403 | The setup access-point request is missing its local header. |
+| `WIFI_SETUP_KEY` | 403 | The setup key is missing or incorrect. |
+| `WIFI_SETUP_THROTTLED` | 429 | The setup key retry window is active. |
+| `WIFI_SETUP_REJECTED` | 400 | Submitted credentials are invalid or the setup service cannot start the trial. |
+| `WIFI_SCAN_UNAVAILABLE` | 409 | A scan cannot start in the current setup state. |
+| `WIFI_DIRECT_ADDRESS` | 403 | The request did not reach the direct controller address via its access point. |
+| `WIFI_DIRECT_INTERFACE` | 403 | The direct-mode setup action requires the setup access point. |
+| `WIFI_DIRECT_UNAVAILABLE` | 409 | Direct-mode setup cannot be saved or started. |
+
 ## Validation
 
 - `python tests/host/run_tests.py`: 25 lifecycle scenarios, 16 Wi-Fi scenarios
