@@ -62,9 +62,9 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 #signals .metric{line-height:1.2;overflow-wrap:anywhere}
 .metric-age{display:block;margin-top:5px}
 .metric-trend canvas{display:block;width:100%;max-width:144px;height:22px;margin-top:3px}
-@media(min-width:360px) and (max-width:520px){
+@media(max-width:520px){
  #signals{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
- #signals h3{font-size:15px;overflow-wrap:anywhere}
+ #signals h3{font-size:15px}
  #signals .metric{font-size:clamp(22px,6vw,28px);margin-top:6px}
 }
 header>div{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center}
@@ -76,7 +76,7 @@ nav button{display:flex;align-items:center;gap:9px}nav svg{width:19px;height:19p
 #signals{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 #signals:not(.expanded) article:nth-child(n+5){display:none}
 .metric{font-weight:700;letter-spacing:-.04em}.metric small{font-size:.52em;letter-spacing:0;color:var(--text)}
-#signals .card{position:relative}#signals a[data-series]:not([hidden]){position:absolute;inset:0;border-radius:inherit;font-size:0}
+#signals h3{overflow-wrap:anywhere;hyphens:auto}#signals .card{position:relative}#signals a[data-series]:not([hidden]){position:absolute;inset:0;border-radius:inherit;font-size:0}
 .metric-trend canvas{max-width:none}.metric-trend span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 #portMap>summary,#dashboardSettings>summary{min-height:44px;align-content:center}
 #bulkPanel,#portMap{margin-top:14px}body[data-wizard-step] #portMap{display:none}
