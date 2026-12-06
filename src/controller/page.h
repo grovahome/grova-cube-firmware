@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 static const char FOUNDER_PAGE[] PROGMEM = R"HTML(
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GROVA Core</title><style>
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>GROVA Core</title><style>
 :root{color-scheme:dark;--bg:#101915;--panel:#19261f;--line:#33473a;--text:#eef4ee;--muted:#acbcb0;--accent:#c3eea8}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif;line-height:1.5}main{max-width:1080px;margin:auto;padding:32px 24px 64px}header,.heading,.actions,.safety{display:flex;justify-content:space-between;align-items:center;gap:16px}brand{display:block;font-size:13px;letter-spacing:.2em;color:var(--accent)}h1{font-size:30px;letter-spacing:-.04em;margin:4px 0}h2{font-size:21px;margin:0}h3{font-size:17px;margin:0}p{margin:8px 0 16px}.sub,small{color:var(--muted);font-size:14px}.sub:empty{display:none}.pill{border:1px solid var(--line);border-radius:30px;padding:7px 12px;font-size:13px;color:var(--accent)}nav{display:flex;gap:6px;border-bottom:1px solid var(--line);margin:24px 0}button,input,select,textarea{font:inherit;border:1px solid #53664f;border-radius:9px;background:var(--bg);color:inherit;padding:10px 14px}button{cursor:pointer}button.primary{background:var(--accent);border-color:var(--accent);color:#192617}button:disabled{opacity:.4;cursor:default}button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:4px}nav button{border:0;border-radius:0;background:none;color:var(--muted);padding:14px 12px;border-bottom:2px solid transparent}nav button[aria-current="page"]{color:var(--text);border-bottom-color:var(--accent)}a{color:var(--accent)}input,textarea,select{max-width:100%;width:100%}.port{border-top:1px solid var(--line);padding:16px 0}.port-toggle{display:flex;align-items:center;gap:12px;font-weight:600;font-size:17px}.port-toggle input{width:22px;height:22px;accent-color:var(--accent);flex-shrink:0}#portEditorFields{border:0;margin:0;padding:0}#portEditorFields:disabled{opacity:.6}label{display:block;margin:14px 0 5px;font-size:14px}fieldset{min-width:0;border:1px solid var(--line);border-radius:12px;padding:18px;margin:14px 0}legend{color:var(--accent);padding:0 6px}.safety{padding:18px 20px;border:1px solid var(--line);border-radius:12px;margin-bottom:30px}.safety p{margin:3px 0 0}.actions{justify-content:flex-start;flex-wrap:wrap;gap:8px}.heading{margin:28px 0 16px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px}.card{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}.device-status{font-size:24px;margin:12px 0 0}.card details{border-top:1px solid var(--line);padding-top:14px;margin-top:18px}.card button{margin-top:12px}.card .actions button{margin-top:0}.row{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.metric{font-size:28px;margin:10px 0 0}.metric small{margin-left:5px}.stack{display:grid;gap:16px}.empty{color:var(--muted);padding:20px 0}.settings{max-width:720px}details{margin-top:16px}summary{cursor:pointer;font-weight:500}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}#message{position:static;background:var(--bg);white-space:pre-wrap;padding:10px 0}#message:empty{display:none}#fans{display:contents}.sensor-source{margin-bottom:0}.notice{border-left:3px solid #c5ad78;padding-left:12px;color:var(--muted);font-size:14px}@media(max-width:600px){main{padding:20px 16px 40px}header{align-items:flex-start}h1{font-size:26px}.safety{align-items:flex-start;flex-direction:column}nav{gap:0}nav button{font-size:14px;padding:12px 9px}.heading{align-items:flex-start;flex-wrap:wrap}.card{padding:18px}}
 .controller-card{margin-bottom:20px}.controller-card>.heading{margin:0 0 12px}.controller-layout{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:24px;align-items:center}#controllerMap{display:block;width:100%;max-width:650px;margin:auto}.connector{cursor:pointer;outline:none}.connector .hit{fill:#1f2c24;stroke:#52614f;stroke-width:3}.connector text{font:14px system-ui,sans-serif;fill:#dce8d4;pointer-events:none}.connector .screen-label{font-size:32px;fill:#c3eea8;letter-spacing:6px}.connector .screen-small{font-size:14px;fill:#c3eea8;letter-spacing:5px}.connector .occupied{fill:#c3eea8;stroke:#263927;stroke-width:2;visibility:hidden}.connector.is-occupied .occupied{visibility:visible}.connector.is-occupied .hit{stroke:#729d57}.connector.future .hit{stroke-dasharray:6 4}.connector:hover .hit,.connector:focus-visible .hit,.connector.is-selected .hit{stroke:#b4da82;stroke-width:6}.connector[data-connector=encoder] .hit{fill:#27352c}.connector[data-connector=encoder] text{fill:#263927}.connector .sensor-label{font-size:16px;fill:#dce8d4}#controllerMap>text{font:14px system-ui,sans-serif;fill:#59654f}#controllerMap .case-wordmark{font-size:28px;letter-spacing:6px}.map-legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px;margin:24px 0}.port.is-selected{border-left:3px solid var(--accent);padding-left:16px}#connectorHeading{margin:8px 0}#connectorLive:empty{display:none}@media(max-width:760px){.controller-layout{grid-template-columns:1fr}.controller-layout aside{border-top:1px solid var(--line);padding-top:16px}#controllerMap{max-width:500px}}#backupPreview,#trendSummary{overflow-wrap:anywhere}
 :root{color-scheme:light dark;--bg:light-dark(#f4f6f2,#141b17);--panel:light-dark(#fff,#1c2620);--line:light-dark(#d5e0d5,#38473c);--text:light-dark(#17251c,#eaf1e9);--muted:light-dark(#526357,#acbdb0);--accent:light-dark(#245e47,#a8dcb8);--accent-text:light-dark(#fff,#142c1d);--selected:light-dark(#e0efe5,#293f30);--pause:light-dark(#f9efdc,#342c1c);--pause-text:light-dark(#6b471c,#f2cf9a)}
@@ -67,10 +67,42 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
  #signals h3{font-size:15px;overflow-wrap:anywhere}
  #signals .metric{font-size:clamp(22px,6vw,28px);margin-top:6px}
 }
+header>div{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center}
+.monogram{grid-row:span 2;background:var(--accent);color:var(--accent-text);border-radius:12px;width:42px;text-align:center;font-size:28px;font-weight:750}
+header .pill{background:var(--selected);text-align:center}
+nav button{display:flex;align-items:center;gap:9px}nav svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+#operationState{flex-direction:row;align-items:center;gap:8px}#operationState button{font-size:14px;padding:6px 10px}
+#lockHelp:empty{display:none}
+#signals{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#signals:not(.expanded) article:nth-child(n+5){display:none}
+.metric{font-weight:700;letter-spacing:-.04em}.metric small{font-size:.52em;letter-spacing:0;color:var(--text)}
+#signals .card{position:relative}#signals a[data-series]:not([hidden]){position:absolute;inset:0;border-radius:inherit;font-size:0}
+.metric-trend canvas{max-width:none}.metric-trend span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#portMap>summary,#dashboardSettings>summary{min-height:44px;align-content:center}
+#bulkPanel,#portMap{margin-top:14px}body[data-wizard-step] #portMap{display:none}
+.device-links button{display:grid;grid-template-columns:1fr auto;align-items:center;background:var(--panel);border-radius:15px;padding:13px 15px}
+.device-links small{grid-column:1}.device-links b{grid-area:1/2/3/3;border-radius:22px;padding:3px 10px;background:var(--selected);font-size:14px}
+.device-note{grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px;margin-top:8px;font-size:14px;color:var(--muted)}.device-note:empty{display:none}
+@media(max-width:740px){
+ main{padding-bottom:calc(94px + env(safe-area-inset-bottom))}html{scroll-padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+ nav{position:fixed;z-index:4;inset:auto 0 0;margin:0;padding:5px 4px calc(5px + env(safe-area-inset-bottom));grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;background:var(--panel);border-top:1px solid var(--line)}
+ nav button{flex-direction:column;justify-content:center;gap:2px;font-size:12px;padding:5px 0}
+ #signals{grid-template-columns:repeat(2,minmax(0,1fr))}#signals .metric{font-size:28px}
+ .overview-stack{grid-template-columns:minmax(0,1fr)}header{align-items:center}
+}
+#controllerName{grid-column:2;font-size:12px;overflow-wrap:anywhere}
+header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3}
+@media(min-width:741px) and (max-width:990px){#signals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#editLayout{background:var(--selected);color:var(--accent);font-weight:600;border:0}
+#equipment article{position:relative}#equipment h3{padding-right:74px;overflow-wrap:anywhere}
+#equipment .device-status{position:absolute;right:12px;top:12px;margin:0;border-radius:20px;padding:3px 10px;background:var(--selected);font-size:14px;font-weight:650}
+#equipment .sub:empty{display:none}#equipment .card details{margin-top:10px}
+.metric-trend{color:var(--accent)}.metric-age{font-size:13px}
+@media(min-width:741px){nav{position:sticky;top:12px}}
 </style></head><body><a class="skip-link" href="#appContent">Zum Inhalt springen</a><main>
-<header><div><h1>GROVA <span>Core</span></h1><span id="connection" class="sub">Verbindung wird hergestellt …</span></div><span class="pill" id="boardHealth">Verbinden …</span></header>
+<header><div><span class="monogram" aria-hidden="true">G</span><h1>GROVA <span>Core</span></h1><small id="controllerName"></small><span id="connection" class="sub">Verbindung wird hergestellt …</span></div><span class="pill" id="boardHealth">Verbinden …</span></header>
 <div class="app-layout">
-<nav aria-label="Hauptnavigation"><button id="nav-overview" aria-current="page" onclick="showView('overview')">Übersicht</button><button id="nav-manage" onclick="showView('manage')">Geräte</button><button id="nav-sensors" onclick="showView('sensors')">Sensoren</button><button id="nav-settings" onclick="showView('settings')">System</button></nav>
+<nav aria-label="Hauptnavigation"><button id="nav-overview" aria-current="page" onclick="showView('overview')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>Übersicht</button><button id="nav-manage" onclick="showView('manage')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 10h5m2 4h4"/></svg>Geräte</button><button id="nav-sensors" onclick="showView('sensors')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2s-7 8-7 13a7 7 0 0 0 14 0c0-5-7-13-7-13z"/></svg>Sensoren</button><button id="nav-history" onclick="showView('history')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v17h18M6 15l4-6 4 3 6-8"/></svg>Verlauf</button><button id="nav-settings" onclick="showView('settings')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h7m5 0h6M3 17h12m5 0h1 M10 4h5v6h-5z M15 14h5v6h-5z"/></svg>System</button></nav>
 <div class="app-content" id="appContent" tabindex="-1" role="region" aria-label="Inhalt">
 <div id="message" role="status" aria-live="polite"></div>
 <section class="safety" id="operationState" aria-label="Ausgangssicherheit"><div><strong id="lockState">Ausgangszustand wird geladen</strong><p id="lockHelp" class="sub"></p></div><div class="actions"><button id="rest" onclick="toggleRest()" disabled>Ausgänge freigeben</button></div></section>
@@ -86,9 +118,12 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <button type="button" onclick="closeOnboarding()">Zur Übersicht</button>
 </div></section>
 <section id="view-overview" aria-label="Übersicht">
-<div class="heading"><div><h2>Übersicht</h2><p class="sub">Messwerte und Gerätezustände auf einen Blick.</p></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
+<div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="el('dashboardSettings').open=true;el('dashboardCardSearch').focus()">Anpassen</button></div>
 <div class="overview-stack">
 <p class="sub" id="signalConnectionNotice" role="status" hidden>Verbindung unterbrochen. Die Karten zeigen den zuletzt empfangenen Stand.</p>
+<div class="grid" id="signals"></div>
+<button id="moreSignals" hidden aria-expanded="false" onclick="toggleMoreSignals()">Weitere Messwerte anzeigen</button>
+<section aria-label="Gerätezustände"><div class="heading"><h3>Geräte</h3><button onclick="showView('manage')">Alle ansehen ›</button></div><p class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="grid"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
 <details id="dashboardSettings" class="card" hidden>
 <summary>Messwertkarten auswählen</summary>
 <label>Messwertkarten suchen<input type="search" id="dashboardCardSearch" oninput="filterDashboardChoices()"></label>
@@ -109,7 +144,6 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled>Layout im Browser übernehmen</button>
 </details>
 </details>
-<div class="grid" id="signals"></div>
 <section class="card" id="virtualClimate" aria-labelledby="virtualClimateHeading" hidden>
 <h3 id="virtualClimateHeading">Berechnetes Raumklima</h3>
 <p class="sub" id="virtualClimateSource"></p><div id="virtualClimateValues"></div>
@@ -122,7 +156,11 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 </details>
 </section>
 <section class="card" aria-label="Nächste geplante Aktion"><h3>Nächste geplante Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
-<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled>Live-Verlauf als JSON</button></div><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
+<details id="eventHistory" class="card"><summary>Letzte Ereignisse</summary><p class="sub">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
+<label>Bereich<select id="eventCategory" aria-controls="eventList" onchange="if(state)renderEvents(state)"><option value="all">Alle Bereiche</option><option value="system">System</option><option value="configuration">Konfiguration</option><option value="operation">Betrieb</option><option value="automation">Automatik</option></select></label>
+<label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> Nur Warnungen</label><div id="eventList"></div></details>
+</div></section>
+<section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2>Verlauf</h2></div><details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled>Live-Verlauf als JSON</button></div><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
 <option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option><option value="15" selected>Letzte 15 Minuten</option>
 <option value="30">Letzte 30 Minuten</option><option value="60">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
 <form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
@@ -171,7 +209,12 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <div style="max-height:24rem;overflow:auto"><table id="dailyHistoryTable" hidden>
 <caption id="dailyHistoryCaption"></caption><thead><tr><th>Zeit</th><th>Mittel</th><th>Min</th><th>Max</th><th>Gültig</th></tr></thead>
 <tbody id="dailyBuckets"></tbody></table></div></details>
-<section class="card controller-card" aria-label="Controller-Anschlussplan"><div class="heading"><div><h3>Anschlussplan</h3><p class="sub">GROVA DC022B · Gehäuse-Draufsicht</p></div></div><div class="controller-layout"><svg id="controllerMap" viewBox="0 0 1000 1000" aria-labelledby="controllerTitle controllerDesc"><title id="controllerTitle">GROVA DC022B · vereinfachte Draufsicht</title><desc id="controllerDesc">Ausgänge oben von links nach rechts: 12 Volt 1, 12 Volt 2, 5 Volt, 0 bis 10 Volt 1 und 2. Sensoren unten links, Lüfter rechts neben der Anschlusswanne.</desc>
+</section>
+<section id="view-manage" aria-label="Geräte" hidden>
+<div id="manageActions" class="heading"><div><h2>Geräte</h2></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
+<div id="deviceLinks" class="device-links"></div>
+<div id="bulkPanel" class="actions"><button id="bulkEquipment" onclick="openBulk()">Alle Anschlüsse bearbeiten</button></div>
+<details id="portMap"><summary>Anschlussplan anzeigen</summary><section class="card controller-card" aria-label="Controller-Anschlussplan"><div class="heading"><div><h3>Anschlussplan</h3><p class="sub">GROVA DC022B · Gehäuse-Draufsicht</p></div></div><div class="controller-layout"><svg id="controllerMap" viewBox="0 0 1000 1000" aria-labelledby="controllerTitle controllerDesc"><title id="controllerTitle">GROVA DC022B · vereinfachte Draufsicht</title><desc id="controllerDesc">Ausgänge oben von links nach rechts: 12 Volt 1, 12 Volt 2, 5 Volt, 0 bis 10 Volt 1 und 2. Sensoren unten links, Lüfter rechts neben der Anschlusswanne.</desc>
 <rect x="50" y="50" width="900" height="900" rx="48" fill="#718367"/><rect x="63" y="63" width="874" height="874" rx="36" fill="#d9ccb0"/>
 <path d="M88 405 Q80 405 80 415 V515 Q80 540 100 540 V845 Q100 860 125 870 V905 Q125 915 140 915 H420 Q430 915 430 900 V595 Q430 580 465 580 V445 Q465 430 450 430 H160 Q155 430 155 415 V405Z" fill="#17231e"/>
 
@@ -205,15 +248,7 @@ body[data-show-onboarding] #view-overview .heading [data-add-device]{display:non
 <circle cx="106" cy="895" r="17" fill="#718367"/><circle cx="501" cy="895" r="17" fill="#718367"/>
 <text x="744" y="822" class="case-wordmark" text-anchor="middle">GROVA</text><text x="744" y="850" text-anchor="middle">CORE · DC022B</text></svg>
 <div><div id="mapPorts" class="map-ports" role="group" aria-label="Anschlüsse und Belegung"></div><p id="mapInfo" class="sub map-note" role="status"></p></div></div></section>
-<section aria-label="Gerätezustände"><div class="heading"><h3>Gerätezustand</h3></div><p class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="grid"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
-<details id="eventHistory" class="card"><summary>Letzte Ereignisse</summary><p class="sub">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
-<label>Bereich<select id="eventCategory" aria-controls="eventList" onchange="if(state)renderEvents(state)"><option value="all">Alle Bereiche</option><option value="system">System</option><option value="configuration">Konfiguration</option><option value="operation">Betrieb</option><option value="automation">Automatik</option></select></label>
-<label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> Nur Warnungen</label><div id="eventList"></div></details>
-</div></section>
-<section id="view-manage" aria-label="Geräte" hidden>
-<div id="manageActions" class="heading"><div><h2>Geräte</h2><p class="sub">Eingerichtete Geräte und ihre Steuerung.</p></div><button class="primary" data-add-device onclick="startWizard()" disabled>Gerät hinzufügen</button></div>
-<div id="deviceLinks" class="device-links"></div>
-<div id="bulkPanel" class="actions"><button id="bulkEquipment" onclick="openBulk()">Alle Anschlüsse bearbeiten</button></div>
+</details>
 <section class="card" id="assignmentCard" hidden>
 <div id="wizardHeader" class="heading" hidden><div><h2 id="wizardTitle">Gerät hinzufügen</h2><p id="wizardCaption" class="sub"></p></div></div>
 <div id="wizardProgress" class="wizard-bar" aria-hidden="true" hidden></div>
@@ -324,12 +359,14 @@ const reasons={REST:'Ausgänge gesperrt',OTA:'Firmware-Update',STORAGE:'Speicher
 function showView(view){
  if(view!==currentView&&(pendingEquipment||equipmentSaving)&&wizard)return;
  if(view!==currentView&&wizard){if(equipmentDirty&&!confirm('Ungespeicherten Entwurf verwerfen?'))return;cancelWizard(false);}
+ if(view!==currentView)window.scrollTo(0,0);
  currentView=view;
- for(const name of ['overview','manage','sensors','settings']){
+ for(const name of ['overview','manage','sensors','history','settings']){
   el('view-'+name).hidden=name!==view;
   el('nav-'+name).setAttribute('aria-current',name===view?'page':'false');
  }
- if(view==='overview'&&connected)refreshHistory();
+ if(['overview','history'].includes(view)&&connected)refreshHistory();
+ if(view==='history'){drawHistory();refreshDailyHistory();}
 }
 const row=(parent,name,value)=>{const d=document.createElement('div');d.className='row';const a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=value;d.append(a,b);parent.append(d);return d;};
 function button(parent,text,handler,energize=false){const b=document.createElement('button');b.textContent=text;b.onclick=handler;if(energize)b.dataset.energize='1';parent.append(b);return b;}
@@ -339,10 +376,13 @@ async function apiRequest(url,options={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  try{const response=await fetch(url,{...options,signal:controller.signal});const data=await response.json();return {response,data};}finally{clearTimeout(timer);}
 }
-function showOffline(){const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
+function showOffline(){
+ for(const badge of document.querySelectorAll('#deviceLinks b,.device-status'))badge.textContent='Unbekannt';
+ for(const note of document.querySelectorAll('#deviceLinks .device-note,.device-status + .sub'))note.textContent='Verbindung unterbrochen';
+const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  trendAggregateAt=-Infinity;
  if(wasConnected&&el('climateScore').open){clearClimateScore('Board nicht erreichbar.');syncClimateScore();}
- if(wasConnected&&currentView==='overview'&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
+ if(wasConnected&&['overview','history'].includes(currentView)&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
  const sensorNotice=el('sensorConnectionNotice');
  sensorNotice.textContent=el('sensorList').childElementCount?
   'Verbindung unterbrochen. Messwerte, Alter und Zuordnungen zeigen den zuletzt empfangenen Stand.':
@@ -646,7 +686,7 @@ function renderDashboardChoices(signals,devices){
  const ids=available.map(signal=>signal.id);
  const labels=available.map(signal=>signal.label||signalNames[signal.id]||signal.id);
  const visible=id=>id.includes('|')?visibleSourceCards.has(id):!hiddenOverviewSignals.has(id);
- el('dashboardSettings').hidden=!ids.length;
+ el('editLayout').hidden=el('dashboardSettings').hidden=!ids.length;
  el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length||dashboardCardSources.size||visibleSourceCards.size);
  const sourceOptions=ids.map(id=>{
   const options=devices.filter(device=>device.source&&device.signals?.some(signal=>signal.id===id))
@@ -734,6 +774,11 @@ function physicalCardLabel(quantity,source){
  const location=match?match[1]+' · '+connection+' · 0x'+match[3]:source;
  return (signalNames[quantity]||quantity)+' · '+location;
 }
+function toggleMoreSignals(){
+ const expanded=el('signals').classList.toggle('expanded');
+ el('moreSignals').setAttribute('aria-expanded',String(expanded));
+ el('moreSignals').textContent=expanded?'Weniger Messwerte anzeigen':'Weitere Messwerte anzeigen';
+}
 function renderSensors(d){
  const cards=el('signals');
  const focusedSeries=cards.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
@@ -762,12 +807,13 @@ function renderSensors(d){
   const device=pinned&&d.devices.find(candidate=>candidate.source===pinned);
   const sample=device?.signals?.find(reading=>reading.id===alias.id);
   const signal=pinned?{...alias,...sample,source:pinned,valid:sample?.valid===true}:alias;
-  const valid=signal.valid&&Number.isFinite(signal.value);
-  if(valid||pinned||alias.exact)seenOverviewSignals.add(signal.id);
+  const valid=signal.quality!=='STALE'&&signal.valid&&Number.isFinite(signal.value);
+  if(valid||signal.quality==='STALE'||pinned||alias.exact)seenOverviewSignals.add(signal.id);
   if(!seenOverviewSignals.has(signal.id)||hiddenOverviewSignals.has(signal.id))continue;
   const box=document.createElement('article'),title=document.createElement('h3'),value=document.createElement('p');
   box.className=wideOverviewSignals.has(signal.id)?'card card-wide':'card';title.textContent=signal.label||signalNames[signal.id]||'Messwert';value.className='metric';
-  value.textContent=valid?signal.value.toLocaleString('de-DE',{maximumFractionDigits:1})+' '+unitLabel(signal.unit):'—';
+  value.textContent=valid?signal.value.toLocaleString('de-DE',{maximumFractionDigits:1}):'—';
+  if(valid){const unit=document.createElement('small');unit.textContent=' '+unitLabel(signal.unit);value.append(unit);}
   box.append(title,value);
   const sensor=d.devices.find(device=>device.source===signal.source);
   if((valid&&sensor)||pinned){
@@ -778,7 +824,7 @@ function renderSensors(d){
   }
   if(!valid||Number.isFinite(signal.age_ms)&&signal.age_ms>=0){
    const note=document.createElement('small');note.className='metric-age';
-   note.textContent=valid?'Vor '+measure(signal.age_ms/1000,'s'):'Kein aktueller Messwert';
+   note.textContent=valid?'Vor '+measure(signal.age_ms/1000,'s'):signal.quality==='STALE'?'Messwert veraltet':'Kein aktueller Messwert';
    box.append(note);
   }
   if(signal.source){
@@ -809,11 +855,12 @@ function renderSensors(d){
   cards.append(box);
  }
  updateCardTrends();
+ el('moreSignals').hidden=cards.childElementCount<=4;
  updateCardTargets();
  focusTarget?.focus({preventScroll:true});
  renderDashboardChoices(signals,d.devices);
  if(!cards.childElementCount)cards.textContent=(seenOverviewSignals.size||physicalSignals.length||virtualSignals.length)?
-  'Keine Messwertkarte sichtbar. Wähle oben die gewünschten Karten.':
+  'Keine Messwertkarte sichtbar. Wähle unter „Messwertkarten auswählen“ die gewünschten Karten.':
   'Noch keine aktuellen Messwerte. Sensoren anschließen und Erkennung prüfen.';
  const directRules=new Map(),virtualInputs=new Map();
  const addUse=(map,source,signal,name)=>{
@@ -1322,10 +1369,18 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   pendingProfileSave=null;
   profileSave(d);
  }
- el('connection').textContent=d.wifi_direct?'Direkt verbunden · '+d.ip:d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Board bereit':'Board prüfen';el('rest').textContent=d.pause_save_failed===true?'Pause erneut speichern':d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';el('lockState').textContent=d.rest_mode.enabled?'Ausgänge pausiert':'Ausgänge freigegeben';el('operationState').dataset.paused=String(d.rest_mode.enabled);el('lockHelp').textContent=d.pause_save_failed===true?'Die Ausgänge sind pausiert. Die Pause konnte nicht vollständig gespeichert werden.':d.rest_mode.enabled?'Betrieb pausiert. Einstellungen bleiben gespeichert; zum Fortsetzen freigeben.':d.equipment.some(e=>e.plan?.enabled||e.mode==='automatic')?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':d.fan_ports?.some(f=>f.enabled&&(f.plan?.enabled||f.mode==='automatic'))?'Automatisierung aktiv. Zeit- und Sensorregeln laufen selbstständig weiter.':'Manuelle Bedienung freigegeben.';
+ el('controllerName').textContent=d.cube_id;
+ el('connection').textContent=d.wifi_direct?'Direkt verbunden · '+d.ip:d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Online':'Online · Board prüfen';el('rest').textContent=d.pause_save_failed===true?'Pause erneut speichern':d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';
+ const automatic=[...d.equipment,...(d.fan_ports||[]).filter(f=>f.enabled)].some(e=>e.mode==='automatic'||e.plan?.enabled);
+ el('lockState').textContent=d.rest_mode.enabled?'Ausgänge pausiert':
+  !d.outputs_ready?'Ausgangstreiber nicht bereit':!d.settings_ok||!d.equipment_settings_ok?'Einstellungen prüfen':
+  automatic?'Automatik freigegeben':'Manuelle Bedienung freigegeben';
+ el('operationState').dataset.paused=String(d.rest_mode.enabled);
+ el('lockHelp').textContent=d.pause_save_failed===true?'Die Pause konnte nicht vollständig gespeichert werden.':'';
+
  renderNextAction(d);renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
- renderFans(d);renderWarnings(d);
+ renderFans(d);updateDeviceSummaries(d);renderWarnings(d);
  const historyEventsChanged=renderEvents(d);
  el('wifiStatus').textContent=d.wifi_direct?'GROVA-Direktmodus · '+d.ip:d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
  if(d.time_source==='manual')row(el('clock'),'Zeitquelle','Manuell bis zum nächsten NTP-Abgleich oder Neustart');
@@ -1469,7 +1524,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   row(el('system'),'OTA-Hostname',d.ota_hostname+'.local');
  }
  el('devices').textContent=JSON.stringify(d.devices,null,2);gateControls();
- if(currentView==='overview'){
+ if(['overview','history'].includes(currentView)){
   if(!wasConnected||restarted){refreshHistory();refreshDailyHistory();}
   else if(el('trendHistory').open){
    if(historyConfigChanged||(historyEventsChanged&&el('trendEvents').open))drawHistory();
@@ -1535,6 +1590,28 @@ function addPortLink(parent,id,name,description,occupied,action){
  control.append(title,status);control.dataset.occupied=String(occupied);control.dataset.connector=id;control.onclick=action;
  parent.append(control);
 }
+function equipmentReason(d,device){
+ const block=device.automation_status?.execution_block;
+ if(device.reason==='OTA')return reasons.OTA;
+ if(d.rest_mode.enabled)return 'Controller pausiert';
+ if(block&&block!=='NONE')return diagnosticLabels[block]||block;
+ if(['STORAGE','OUTPUT_INIT','WAIT_TIME'].includes(device.reason))return reasons[device.reason];
+ if(device.startup_remaining_ms>0)return 'Startsperre · noch '+Math.ceil(device.startup_remaining_ms/1000)+' s';
+ if(device.remaining_ms>0)return 'Noch '+(device.remaining_ms/1000).toLocaleString('de-DE')+' s';
+ if(device.mode==='automatic'&&device.automation_status?.reason)return automationText(device);
+ return device.reason==='OFF'?'':reasons[device.reason]||'';
+}
+function updateDeviceSummaries(d){
+ for(const card of el('deviceLinks').querySelectorAll('button')){
+  const port=card.dataset.connector,device=portDevice(port),fan=/^FAN[12]$/.test(port);
+  const percent=fan?d['fan'+port.slice(-1)]?.current_pct:device.applied_percent;
+  const live=Number.isFinite(percent)?(percent===0?'Aus':fan||d.device_catalog.find(p=>p.id===device.profile)?.connection==='0_10v'?percent+' %':'Ein'):'Unbekannt';
+  const reason=fan?el('fanReason'+port.slice(-1))?.textContent:equipmentReason(d,device);
+  let badge=card.querySelector('b'),note=card.querySelector('.device-note');
+  if(!badge){badge=document.createElement('b');note=document.createElement('span');note.className='device-note';card.append(badge,note);}
+  badge.textContent=live;note.textContent=reason||'';
+ }
+}
 function updateControllerMap(){
  if(!state)return;
  const ids=outputIds(),available=new Set(availablePorts());
@@ -1554,7 +1631,7 @@ function updateControllerMap(){
   addPortLink(mapPorts,id,mapPortName(id),description,occupied,()=>mapAction(id));
   if(device&&(!device.output||device.output===id)){
    const mode=device.mode==='automatic'?'Sensorgesteuert':device.plan?.enabled?'Zeitgesteuert':'Manuell';
-   addPortLink(deviceLinks,id,device.name,mapPortName(id)+' · '+mode,true,()=>mapAction(id));
+   addPortLink(deviceLinks,id,device.name,mode,true,()=>mapAction(id));
   }
  }
  const sensorText=state.devices.length?state.devices.map(d=>d.type+' · '+(d.channel<0?'Systembus':'Kanal '+d.channel)).join(', '):'Keine Sensoren erkannt';
@@ -3127,7 +3204,7 @@ function openHistorySeries(key){
  if(trendHistoryTier()&&trendAggregateCatalog?.some(series=>seriesKey(series)===key)){
   el('trendHistory').open=true;
   el('trendSeries').value=key;
-  if(currentView!=='overview')showView('overview');
+  if(currentView!=='history')showView('history');
   changeTrendSeries();
   el('trendSeries').focus();
   return;
@@ -3137,7 +3214,7 @@ function openHistorySeries(key){
  select.value=key;
  refreshHistoryComparison();
  el('trendHistory').open=true;
- if(currentView!=='overview')showView('overview');
+ if(currentView!=='history')showView('history');
  drawHistory();
  refreshHistorySummary();
  select.focus();
@@ -3205,7 +3282,7 @@ function showLiveHistory(){
  refreshHistorySummary();
 }
 async function refreshHistory(){
- if(document.hidden||currentView!=='overview'||!el('trendHistory').open)return;
+ if(document.hidden||!['overview','history'].includes(currentView)||!el('trendHistory').open)return;
  if(!connected){el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';return;}
  if(trendHistoryTier()&&!trendAggregateBusy&&performance.now()-trendAggregateAt>=60000)loadTrendAggregate();
  if(historyBusy)return;
@@ -3451,7 +3528,7 @@ async function refreshHistorySummary(){
   ?'Die Automatikregeln verwenden unterschiedliche Warngrenzen. Gib einen eigenen Bereich ein.'
   :range?'Warngrenzen aus der Automatik: '+measure(range.lower,series.unit)+' bis '+measure(range.upper,series.unit)+'.':'';
  source.hidden=!source.textContent;
- if(!series||!connected||currentView!=='overview'||!el('trendHistory').open){
+ if(!series||!connected||!['overview','history'].includes(currentView)||!el('trendHistory').open){
   summary.textContent=targetSummary.textContent='';
   return;
  }
@@ -3834,7 +3911,7 @@ function bucketSummaryText(summary,unit){
   +' · Max '+measure(summary.maximum,unit)+' · '+coverage;
 }
 async function refreshDailyHistory(){
- if(document.hidden||!connected||currentView!=='overview'||!el('dailyHistory').open)return;
+ if(document.hidden||!connected||!['overview','history'].includes(currentView)||!el('dailyHistory').open)return;
  const serial=++dailyRequest,status=el('dailyHistoryStatus');
  el('bucketSummary').textContent='';
  el('calendarYesterday').textContent='';
@@ -3989,7 +4066,7 @@ function renderEvents(d){
  return true;
 }
 function downloadEventLog(){if(!state?.event_log)return;const snapshot={cube_id:state.cube_id,firmware_version:state.firmware_version,downloaded_at:new Date().toISOString(),connection_live:connected,...state.event_log};const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='grova-ereignisse.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function automationText(e){const a=e.automation_status||{},rules=e.automation?.rules||[],rule=rules[a.winning_rule];const name=rule?(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source):'';const labels={NOT_CONFIGURED:'Keine Sensorregel eingerichtet',SENSOR_MISSING:'Messwert fehlt / veraltet · Ersatzverhalten',TARGET_REACHED:'Zielbereich erreicht',TARGET_CONTROL:'Zielregelung',CONDITION_FALSE:'Gespeicherte Bedingung nicht erfüllt',CONDITION_UNKNOWN:'Gespeicherte Bedingung unbekannt',BELOW_MINIMUM:'Warnung: unter Minimum',ABOVE_MAXIMUM:'Warnung: über Maximum'};return (a.cooldown_remaining_s&&a.demand_percent&&!e.remaining_ms?'Mindestpause · noch '+a.cooldown_remaining_s+' s · ':'')+(labels[a.reason]||'Sensorregelung bereit')+(name?' · '+name:'')+(a.warning_mask&& !['BELOW_MINIMUM','ABOVE_MAXIMUM'].includes(a.reason)?' · Grenzwertwarnung':'');}
+function automationText(e){const a=e.automation_status||{},rules=e.automation?.rules||[],rule=rules[a.winning_rule];const name=rule?(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source):'';const labels={NOT_CONFIGURED:'Keine Sensorregel eingerichtet',SENSOR_MISSING:'Messwert fehlt / veraltet · Ersatzverhalten',TARGET_REACHED:'Zielbereich erreicht',TARGET_CONTROL:'Zielregelung',CONDITION_FALSE:'Gespeicherte Bedingung nicht erfüllt',CONDITION_UNKNOWN:'Gespeicherte Bedingung unbekannt',BELOW_MINIMUM:'Warnung: unter Minimum',ABOVE_MAXIMUM:'Warnung: über Maximum'};return (a.cooldown_remaining_s&&a.demand_percent&&!e.remaining_ms?'Mindestpause · noch '+a.cooldown_remaining_s+' s · ':'')+(labels[a.reason]||a.reason||'')+(name?' · '+name:'')+(a.warning_mask&& !['BELOW_MINIMUM','ABOVE_MAXIMUM'].includes(a.reason)?' · Grenzwertwarnung':'');}
 function automationInfo(e){if(!e.automation?.rules?.length)return 'Noch keine Sensorregel eingerichtet. Gerät bleibt aus.';return e.automation.rules.map((r,i)=>(i+1)+'. '+(signalNames[r.signal]||r.signal)+' → Ziel '+r.target+(r.minimum!==undefined?' · Min '+r.minimum:'')+(r.maximum!==undefined?' · Max '+r.maximum:'')).join(' / ');}
 function planText(e,p){if(e.plan?.interval){const i=e.plan.interval;return 'Alle '+i.every_minutes+' min ab '+timeText(i.anchor_minute)+' · '+(p.timed?i.runtime_ms/1000+' s':i.duration_minutes+' min'+(['0_10v','pwm'].includes(p.connection)?' · '+i.percent+' %':''));}return 'Täglich · '+(e.plan?.slots||[]).map(s=>timeText(s.start_minute)+(p.timed?' für '+s.runtime_ms/1000+' s':'–'+timeText(s.end_minute)+(['0_10v','pwm'].includes(p.connection)?' · '+s.percent+' %':''))).join(' / ');}
 function percentSlider(parent,id,initial=0){const input=numberField(parent,id,'Leistung / %',initial,0,100),value=document.createElement('output');input.type='range';input.step='1';value.textContent=initial+' %';input.oninput=()=>value.textContent=input.value+' %';input.parentElement.append(value);return input;}
@@ -4004,7 +4081,7 @@ function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentR
  else if(p.connection==='0_10v'){const input=p.id==='fan_0_10v'?percentSlider(panel,e.id+'_percent',e.requested_percent||0):numberField(panel,e.id+'_percent',p.id==='light_0_10v'?'Helligkeit / %':'Leistung / %',0,0,100);start=button(actions,'Übernehmen',()=>send({cmd:'set_device',id:e.id,percent:Number(input.value)}),true);}
  else start=button(actions,'Einschalten',()=>send({cmd:'set_device',id:e.id,state:true}),true);
  start.dataset.device=e.id;button(actions,'Stopp',()=>send({cmd:'stop_device',id:e.id}));panel.append(actions);const info=document.createElement('p');info.className='sub';info.textContent=e.output+(p.timed?' · maximal '+e.max_runtime_ms/1000+' s':'');panel.append(info);el('equipment').append(box);}}
- for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile);const override=el(e.id+'_override');override.hidden=!e.override_remaining_s;override.textContent=e.override_remaining_s?overrideText(e.override_remaining_s):'';if(e.mode==='automatic')renderDiagnostics(e,e.id,p,e.applied_percent);if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const r=e.last_run,labels={RESERVED:'Start gespeichert, Ausführung noch nicht bestätigt',STARTED:'Ausgang angesteuert',COMPLETED:'Ansteuerung regulär beendet',INTERRUPTED:'Ansteuerung unterbrochen',INTERRUPTED_UNKNOWN:'Neustart: Abschluss unklar; wird nicht wiederholt',START_FAILED:'Start abgelehnt',SKIPPED:'Nicht gestartet: Termin außerhalb der Nachholfrist',LEGACY_UNKNOWN:'Alter Lauf: Ausführung nicht nachgewiesen'};let text='Noch kein automatischer Lauf erfasst.';if(r&&r.state!=='NONE'){const year=Math.floor(r.scheduled_date_key/1000),day=r.scheduled_date_key%1000,date=new Date(Date.UTC(year,0,day+1)).toLocaleDateString('de-DE',{timeZone:'UTC'});text='Letzter automatischer Impuls · '+date+' '+timeText(r.scheduled_minute)+' · '+(r.durable===false?'Speicherfehler: Abschluss unklar':labels[r.state]||'Status unklar')+'.';}el(e.id+'_history').textContent=text+' Wasserfluss wird nicht gemessen.';}if(e.plan?.enabled)el(e.id+'_next').textContent=nextPlanAction(d,e,p);el(e.id+'_live').textContent=e.applied_percent>0?(p.connection==='0_10v'?e.applied_percent+' %':'Ein'):'Aus';el(e.id+'_reason').textContent=d.rest_mode.enabled?'Betrieb pausiert':!d.equipment_settings_ok||!d.outputs_ready?'Betrieb blockiert – Einstellungen prüfen':(e.plan?.enabled||e.mode==='automatic')&&!d.time_synced?'Warte auf gültige Uhrzeit':e.startup_remaining_ms?'Startsperre · noch '+Math.ceil(e.startup_remaining_ms/1000)+' s':e.remaining_ms?'Noch '+(e.remaining_ms/1000).toLocaleString('de-DE')+' s':e.mode==='automatic'?automationText(e):reasons[e.reason]||'Status prüfen';}}
+ for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile);const override=el(e.id+'_override');override.hidden=!e.override_remaining_s;override.textContent=e.override_remaining_s?overrideText(e.override_remaining_s):'';if(e.mode==='automatic')renderDiagnostics(e,e.id,p,e.applied_percent);if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const r=e.last_run,labels={RESERVED:'Start gespeichert, Ausführung noch nicht bestätigt',STARTED:'Ausgang angesteuert',COMPLETED:'Ansteuerung regulär beendet',INTERRUPTED:'Ansteuerung unterbrochen',INTERRUPTED_UNKNOWN:'Neustart: Abschluss unklar; wird nicht wiederholt',START_FAILED:'Start abgelehnt',SKIPPED:'Nicht gestartet: Termin außerhalb der Nachholfrist',LEGACY_UNKNOWN:'Alter Lauf: Ausführung nicht nachgewiesen'};let text='Noch kein automatischer Lauf erfasst.';if(r&&r.state!=='NONE'){const year=Math.floor(r.scheduled_date_key/1000),day=r.scheduled_date_key%1000,date=new Date(Date.UTC(year,0,day+1)).toLocaleDateString('de-DE',{timeZone:'UTC'});text='Letzter automatischer Impuls · '+date+' '+timeText(r.scheduled_minute)+' · '+(r.durable===false?'Speicherfehler: Abschluss unklar':labels[r.state]||'Status unklar')+'.';}el(e.id+'_history').textContent=text+' Wasserfluss wird nicht gemessen.';}if(e.plan?.enabled)el(e.id+'_next').textContent=nextPlanAction(d,e,p);el(e.id+'_live').textContent=!Number.isFinite(e.applied_percent)?'Unbekannt':e.applied_percent>0?(p.connection==='0_10v'?e.applied_percent+' %':'Ein'):'Aus';el(e.id+'_reason').textContent=equipmentReason(d,e);}}
 pollStatus();setInterval(pollStatus,3000);
 </script></div></div></main></body></html>
 )HTML";

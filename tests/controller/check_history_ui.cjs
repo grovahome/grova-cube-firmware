@@ -123,6 +123,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>!!historyData&&!historyBusy);assert.equal(historyRequests,1);assert.equal(await page.locator('#trendHistory').evaluate(node=>node.open),true);
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('fehlen noch Messpunkte'));
   assert.match(await page.locator('#trendWindowSummary').innerText(),/Trend nicht verfügbar/);
+  await page.click('#nav-history');
   const climateScore=page.locator('#climateScore'),scoreButton=climateScore.getByRole('button',{name:'Klimabewertung berechnen'});
   await climateScore.locator('summary').click();
   const scoreFields=climateScore.locator('fieldset');
