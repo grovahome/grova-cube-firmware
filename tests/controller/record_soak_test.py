@@ -1171,6 +1171,31 @@ class RecordSoakTest(unittest.TestCase):
                         "captures_observed": captured, "passed": expected == 0,
                     })
 
+    def test_history_sample_age_allocation_requires_progress_and_complete_same_boot_evidence(self):
+        timing = {"capture_count": 3, "last_capture_us": 10, "max_capture_us": 12, "sample_ages_retained": True}
+        first = {**PAUSED_STATUS, "uptime_s": 100, "boot_session_id": "ab" * 8, "history_capture_timing": timing}
+        with tempfile.TemporaryDirectory() as directory:
+            for name, flag, count, boot, passed in [
+                ("healthy", True, 4, "ab" * 8, True), ("unavailable", False, 4, "ab" * 8, False),
+                ("missing", None, 4, "ab" * 8, False), ("numeric", 1, 4, "ab" * 8, False),
+                ("idle", True, 3, "ab" * 8, False), ("reboot", True, 4, "cd" * 8, False),
+            ]:
+                with self.subTest(name=name):
+                    second_timing = {**timing, "capture_count": count, "sample_ages_retained": flag}
+                    if flag is None:
+                        del second_timing["sample_ages_retained"]
+                    path = Path(directory) / (name + ".jsonl")
+                    self.record_statuses(path, [first, {**first, "uptime_s": 130, "boot_session_id": boot,
+                                                       "history_capture_timing": second_timing}])
+                    args = ["record_soak.py", "--report", str(path), "--require-history-sample-ages"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stream:
+                        self.assertEqual(record_soak.main(), 0 if passed else 1)
+                    report = json.loads(stream.getvalue())["history_sample_age_check"]
+                    self.assertEqual(report["passed"], passed)
+                    if passed:
+                        self.assertEqual(report["allocated_samples"], 2)
+                        self.assertEqual(report["captures_observed"], 1)
+
     def test_idle_output_window_requires_all_seven_counters_from_one_boot(self):
         first = {**PAUSED_STATUS, "boot_session_id": "1234567890abcdef", "uptime_s": 100}
         baseline = {"on_ms": record_soak.UINT32_MAX, "starts": 6}

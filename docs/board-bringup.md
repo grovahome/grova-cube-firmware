@@ -1562,6 +1562,17 @@ diagnostic browser suites passed. S3 build passed; actual LAN UI passed read-onl
 with all non-GET requests blocked, no JS errors and no event-list buttons.
 Physical threshold, unplug and load/pump acceptance remain open.
 
+### Qualifying retained sensor timing
+
+On Founder .304 or later the status field
+`history_capture_timing.sample_ages_retained` reports whether the 15,360-byte
+age buffer was allocated. Replay a recorded workload with
+`--require-history-sample-ages` alongside the chosen memory floors. The
+check needs positive capture progress, monotonic uptime in the same identified
+boot and an affirmative allocation in every status sample. The 9,750 s
+Board 2 .279 snapshot had 325 observed capture increments and zero samples
+reporting this newer field. It cannot qualify the new allocation.
+
 ### Byte-addressable memory workload
 
 On Founder .295 append `--snapshot-route memory_blocks` to a separate memory

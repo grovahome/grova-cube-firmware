@@ -403,6 +403,8 @@ def history_capture_timing(row):
         omissions = uint32_fields(row, ("last_omitted_samples", "omitted_samples_total"))
         if len(omissions) == 2 and omissions["last_omitted_samples"] <= omissions["omitted_samples_total"]:
             timing.update(omissions)
+        if type(row.get("sample_ages_retained")) is bool:
+            timing["sample_ages_retained"] = row["sample_ages_retained"]
         timing.update(uint32_fields(row, (HISTORY_OMISSION_FIELDS[tier] for tier in ("daily", "weekly", "monthly"))))
         return timing
     return None
@@ -698,6 +700,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_connect_pending_samples = Counter()
     loop_timing_samples = 0
     capture_peak_us = previous_capture = observed_capture_peak_us = None
+    age_storage_reports = age_storage_allocations = 0
     capture_sequence_complete = True
     capture_counts = CountWindow(("capture_count",))
     omission_counts = {tier: CountWindow(("capture_count", field)) for tier, field in HISTORY_OMISSION_FIELDS.items()}
@@ -999,6 +1002,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     stage_samples[stage] += 1
         capture = history_capture_timing(row.get("history_capture_timing"))
         if capture is not None:
+            if "sample_ages_retained" in capture:
+                age_storage_reports += 1
+                age_storage_allocations += int(capture["sample_ages_retained"])
             for window in omission_counts.values():
                 window.record(capture)
             capture_peak_us = max(capture_peak_us or 0, capture["max_capture_us"])
@@ -1210,6 +1216,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             and previous_capture and previous_capture["capture_count"] < UINT32_MAX else None
         ),
         "history_capture_counts": capture_counts.summarize(),
+        "history_sample_age_storage": {"reported_samples": age_storage_reports, "allocated_samples": age_storage_allocations},
         "history_omission_counts": {tier: window.summarize() for tier, window in omission_counts.items()},
         "max_stage_us": stage_peaks,
         "loop_stage_samples": dict(stage_samples),
@@ -1556,6 +1563,8 @@ def main():
                         help="Limit a selected since-boot stage peak with recorded values in every sample")
     parser.add_argument("--require-no-history-omissions", action="append", choices=HISTORY_OMISSION_FIELDS, default=[],
                         help="Require captures and zero additional omitted samples in the selected tier (repeatable)")
+    parser.add_argument("--require-history-sample-ages", action="store_true",
+                        help="Require measured-age storage in every sample and advancing history in one boot")
     parser.add_argument("--max-history-capture-us", type=int, metavar="MICROSECONDS",
                         help="Limit the since-boot history capture peak and require a capture during the recording")
     parser.add_argument("--max-window-history-capture-us", type=int, metavar="MICROSECONDS",
@@ -1643,6 +1652,8 @@ def main():
         parser.error("HTTP counter checks require --report")
     if args.require_no_output_activity and not args.report:
         parser.error("--require-no-output-activity needs --report")
+    if args.require_history_sample_ages and not args.report:
+        parser.error("--require-history-sample-ages requires --report")
     if args.require_no_history_omissions and not args.report:
         parser.error("--require-no-history-omissions needs --report")
     if args.require_no_status_send_failures and not args.report:
@@ -1976,6 +1987,15 @@ def main():
                 measured is not None and measured <= capture_limit,
             }
             required_checks.append(report["history_capture_check"]["passed"])
+        if args.require_history_sample_ages:
+            storage = report["history_sample_age_storage"]
+            timing = report["history_capture_counts"] or {}
+            captured = (timing.get("delta") or {}).get("capture_count", 0)
+            uptime = report["controller_uptime"]
+            passed = (report["samples"] >= 2 and storage["allocated_samples"] == report["samples"] and
+                      uptime["samples_with_evidence"] == report["samples"] and (uptime["advance_s"] or 0) > 0 and captured > 0)
+            report["history_sample_age_check"] = {**storage, "captures_observed": captured, "passed": passed}
+            required_checks.append(passed)
         if args.require_no_history_omissions:
             checks = {}
             for tier in args.require_no_history_omissions:
