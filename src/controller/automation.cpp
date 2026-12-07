@@ -582,6 +582,55 @@ const char* conditionLabel(ConditionResult result) {
   }
 }
 
+void appendCalendarPreview(JsonObject parent, const Condition& condition, const Config& config,
+                           const Decision& decision, uint32_t epoch, ConditionResult current) {
+  if (!epoch || epoch > UINT32_MAX - 86400 || condition.count > Condition::MaxNodes ||
+      !conditionRequiresCalendar(condition)) return;
+  const uint32_t base = epoch - epoch % 60;
+  const auto local = conditionTimeAt(epoch);
+  if (local.minute < 0) return;
+  const auto jump = founderClock::nextOffsetTransition(epoch, founderClock::calendarAt);
+  unsigned next = 1441;
+  ConditionResult nextResult = current;
+  auto consider = [&](unsigned delta) {
+    if (!delta || delta >= next) return;
+    const auto value = evaluateCondition(condition, config, decision, conditionTimeAt(base + delta * 60));
+    if (value != current) {
+      next = delta;
+      nextResult = value;
+    }
+  };
+  auto boundary = [&](int minute) {
+    // Each constant-offset segment contains at most one occurrence of this local minute.
+    unsigned delta = (minute - local.minute + 1440) % 1440;
+    if (!delta) delta = 1440;
+    if (delta < jump.delta) consider(delta);
+    if (jump.delta <= 1440) {
+      delta = (minute - local.minute - jump.shift + 2880) % 1440;
+      if (delta < jump.delta) delta += 1440;
+      if (delta <= 1440) consider(delta);
+    }
+  };
+  if (jump.delta <= 1440) consider(jump.delta);
+  boundary(0);
+  for (unsigned i = 0; i < condition.count; ++i) {
+    const auto& node = condition.nodes[i];
+    if (node.op == ConditionOp::TimeWindow) {
+      boundary(int(node.value));
+      boundary(int(node.upper));
+    }
+  }
+  auto preview = parent["calendar_preview"].to<JsonObject>();
+  preview["inputs"] = "fixed";
+  preview["until_epoch_s"] = epoch + 86400;
+  if (next <= 1440) {
+    preview["next_epoch_s"] = base + next * 60;
+    preview["result"] = conditionLabel(nextResult);
+  } else {
+    preview["next_epoch_s"] = nullptr;
+  }
+}
+
 void applyConfiguredCondition(const Config& config, Decision& decision, ConditionTime local, ConditionTrace* trace) {
   if (!config.condition.count) return;
   decision.conditionEvaluated = true;

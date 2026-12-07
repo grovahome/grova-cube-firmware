@@ -21,7 +21,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     previews.push(draft);
     if(draft.condition&&!draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      automation_status:{reason:'TARGET_CONTROL',demand_percent:42,winning_rule:0},
-     condition:{result:'FALSE',gated_demand_percent:0,nodes:['FALSE','TRUE','UNKNOWN','UNKNOWN']}}});
+     condition:{result:'FALSE',gated_demand_percent:0,calendar_preview:{inputs:'fixed',until_epoch_s:1800000300,next_epoch_s:1800000000,result:'TRUE'},nodes:['FALSE','TRUE','UNKNOWN','UNKNOWN']}}});
     if(draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      history_replay:{minutes:draft.replay_minutes,interval_s:30,frames:[
       {uptime_ms:10000,epoch_s:null,demand_percent:35,winning_rule:1,missing_mask:1,condition_result:"UNKNOWN",gated_demand_percent:null},
@@ -239,6 +239,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#wizardReview').getByRole('button',{name:'Entwurf simulieren'}).click();
   await page.waitForFunction(()=>document.querySelector('#wizardReview [role=status]')?.textContent.includes('Bedingung: nicht erfüllt'));
   assert.match(await previewResult.innerText(),/Anforderung mit Bedingung: 0 %/);
+  assert.match(await previewResult.innerText(),/Bei unveränderten Eingangswerten wechselt die Bedingung .* auf erfüllt/);
   assert.deepEqual(await conditions.locator('.condition-verdict').allTextContents(),['Nicht erfüllt','Erfüllt','Unbekannt','Unbekannt']);
   assert.deepEqual(previews.at(-1).condition,{op:'and',args:[{op:'above_target',rule:0},{op:'not',args:[{op:'is_valid',rule:0}]}]});
   await operators.nth(1).selectOption('time_window');

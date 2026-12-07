@@ -998,7 +998,8 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
     return founderAutomation::read(signal, source);
   };
   auto decision = founderAutomation::evaluate(config, simulationState, millis(), analog, read);
-  const auto localTime = founderAutomation::conditionTimeAt(getEpochSeconds());
+  const auto epoch = getEpochSeconds();
+  const auto localTime = founderAutomation::conditionTimeAt(epoch);
   founderAutomation::ConditionTrace configuredTrace;
   founderAutomation::applyConfiguredCondition(config, decision, localTime, &configuredTrace);
   JsonDocument document;
@@ -1012,6 +1013,7 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
     if (!value.isNull()) document["has_test_readings"] = true;
   }
   if (config.condition.count) {
+    founderAutomation::appendCalendarPreview(row, config.condition, config, decision, epoch, decision.conditionResult);
     auto results = row["configured_condition_nodes"].to<JsonArray>();
     for (unsigned n = 0; n < config.condition.count; ++n) {
       results.add(founderAutomation::conditionLabel(configuredTrace.results[n]));
@@ -1029,6 +1031,7 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
     auto results = condition["nodes"].to<JsonArray>();
     for (unsigned n = 0; n < compiled.count; ++n) results.add(founderAutomation::conditionLabel(trace.results[n]));
     condition["result"] = founderAutomation::conditionLabel(truth);
+    founderAutomation::appendCalendarPreview(condition, compiled, config, decision, epoch, truth);
     founderAutomation::appendCondition(condition["expression"].to<JsonObject>(), compiled);
     if (truth == founderAutomation::ConditionResult::Unknown) condition["gated_demand_percent"] = nullptr;
     else condition["gated_demand_percent"] = truth == founderAutomation::ConditionResult::True ? decision.percent : 0;

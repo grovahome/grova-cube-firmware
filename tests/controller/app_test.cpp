@@ -5052,6 +5052,40 @@ int main(int argc, char** argv) {
     assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, {0, 5})==ConditionResult::True);
     assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, {360, 5})==ConditionResult::False);
     assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie)==ConditionResult::Unknown);
+    // Friday, 13 November 2026, in the same local timezone as the production evaluator.
+    tm friday{};
+    friday.tm_year = 126;
+    friday.tm_mon = 10;
+    friday.tm_mday = 13;
+    friday.tm_isdst = -1;
+    const uint32_t midnight = mktime(&friday);
+    auto checkCalendarPreview = [&](const char* expression, uint32_t now, uint32_t expected, const char* result) {
+      JsonDocument expr, response;
+      founderAutomation::Condition evaluated;
+      assert(!deserializeJson(expr, expression));
+      assert(founderAutomation::parseCondition(expr.as<JsonObjectConst>(), tieConfig, evaluated));
+      const auto current = founderAutomation::evaluateCondition(evaluated, tieConfig, tie,
+                                                                 founderAutomation::conditionTimeAt(now));
+      founderAutomation::appendCalendarPreview(response.to<JsonObject>(), evaluated, tieConfig, tie, now, current);
+      const auto timing = response["calendar_preview"];
+      if (!now || !founderAutomation::conditionRequiresCalendar(evaluated)) {
+        assert(timing.isUnbound());
+      } else {
+        assert(timing["inputs"] == "fixed" && timing["until_epoch_s"] == now + 86400);
+        if (expected) assert(timing["next_epoch_s"] == expected && timing["result"] == result);
+        else assert(!timing["next_epoch_s"].isUnbound() && timing["next_epoch_s"].isNull());
+      }
+    };
+    const char* fridayNight = R"({"op":"time_window","start_minute":1320,"end_minute":360,"weekdays":16})";
+    checkCalendarPreview(fridayNight, midnight + 21 * 3600 + 3599, midnight + 22 * 3600, "TRUE");
+    checkCalendarPreview(fridayNight, midnight + 23 * 3600, midnight + 30 * 3600, "FALSE");
+    checkCalendarPreview(fridayNight, midnight + 32 * 3600, 0, nullptr);
+    checkCalendarPreview(fridayNight, 0, 0, nullptr);
+    checkCalendarPreview(R"({"op":"date_range","start_date":20261114,"end_date":20261114})",
+                         midnight + 86399, midnight + 86400, "TRUE");
+    checkCalendarPreview(R"({"op":"is_valid","rule":0})", midnight, 0, nullptr);
+    checkCalendarPreview(R"({"op":"or","args":[{"op":"is_valid","rule":0},{"op":"time_window","start_minute":0,"end_minute":360}]})",
+                         midnight, 0, nullptr);
     roundtrip.clear();
     founderAutomation::appendCondition(roundtrip.to<JsonObject>(),compiled);
     assert(roundtrip["start_minute"].as<unsigned>()==1320 && roundtrip["end_minute"].as<unsigned>()==360);
@@ -5208,6 +5242,23 @@ int main(int argc, char** argv) {
     assert(canonical["op"].as<std::string>() == "and");
     assert(canonical["args"][1]["args"][0]["op"].as<std::string>() == "below_target");
     draft["condition"].set(canonical);
+    JsonDocument clockDraft = draft;
+    const auto minuteNow = founderAutomation::conditionTimeAt(getEpochSeconds()).minute;
+    assert(minuteNow >= 0);
+    auto window = clockDraft["condition"].to<JsonObject>();
+    window["op"] = "time_window";
+    window["start_minute"] = (minuteNow + 1) % 1440;
+    window["end_minute"] = (minuteNow + 2) % 1440;
+    clockDraft["configuration"]["fan_ports"][0]["automation"]["condition"].set(window);
+    draftBody = "";
+    serializeJson(clockDraft, draftBody);
+    checkDraftPreview(200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    for (const auto timing : {simulated["calendar_preview"].as<JsonObjectConst>(),
+                              simulated["condition"]["calendar_preview"].as<JsonObjectConst>()}) {
+      assert(timing["next_epoch_s"] == getEpochSeconds() - getEpochSeconds() % 60 + 60);
+      assert(timing["result"] == "TRUE" && timing["inputs"] == "fixed");
+    }
     readings[0] = 20;
     draftBody = "";
     serializeJson(draft, draftBody);

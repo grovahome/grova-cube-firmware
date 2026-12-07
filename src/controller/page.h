@@ -2552,6 +2552,17 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
     (data.has_test_readings?'. Vorschau mit Testmesswerten.':'. Vorschau anhand aktueller Messwerte.')+
     ' Ausgänge bleiben unverändert.';
    const labels={TRUE:'erfüllt',FALSE:'nicht erfüllt',UNKNOWN:'unbekannt'};
+   const timing=draft.condition?data.condition?.calendar_preview:data.calendar_preview;
+   if(timing?.inputs==='fixed'&&isUint32(timing.until_epoch_s)){
+    if(timing.next_epoch_s===null)result.textContent+=' Bei unveränderten Eingangswerten bleibt die Bedingung in den nächsten 24 Stunden gleich.';
+    else if(isUint32(timing.next_epoch_s)&&timing.next_epoch_s<=timing.until_epoch_s&&labels[timing.result]){
+     const date=new Date(timing.next_epoch_s*1000);
+     const zone=state?.schedule_timezone||'UTC';
+     result.textContent+=' Bei unveränderten Eingangswerten wechselt die Bedingung am '+
+      date.toLocaleString('de-DE',{timeZone:zone,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+
+      ' ('+zone+') auf '+labels[timing.result]+'.';
+    }
+   }
    const nodeResults=draft.condition?data.condition?.nodes:data.configured_condition_nodes;
    if(Array.isArray(nodeResults))condition?.showVerdicts(nodeResults);
    if(labels[status.condition_result])result.textContent+=' Bedingung '+(configuration?'im Entwurf':'der Automatik')+': '+labels[status.condition_result]+'.';

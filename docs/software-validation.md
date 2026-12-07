@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder .289 calendar-dependent automation preview
+
+The Friday overnight fixture changes at 22:00, ends on Saturday at 06:00,
+and has no further change in the following 24 hours. The suite covers a
+midnight date-range entry, missing clock, a sensor-only predicate and a time
+predicate masked by a true sensor branch. Both the configured and trial
+conditions in the draft endpoint changed at the next minute boundary. The
+host checked driver writes, settings and live state around the request.
+The browser labels the fixed-input assumption and resulting condition.
+
 ## Founder .288 regular preview across local time changes
 
 The schedule suite verifies skip and catch-up at the spring boundary, both

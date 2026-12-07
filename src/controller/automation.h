@@ -31,6 +31,8 @@ struct ConditionTrace {
 ConditionResult evaluateCondition(const Condition& condition, const Config& config,
                                   const Decision& decision, ConditionTime local = {}, ConditionTrace* trace = nullptr);
 ConditionTime conditionTimeAt(uint32_t epoch);
+void appendCalendarPreview(JsonObject parent, const Condition& condition, const Config& config,
+                           const Decision& decision, uint32_t epoch, ConditionResult current);
 const char* conditionLabel(ConditionResult result);
 void applyConfiguredCondition(const Config& config, Decision& decision, ConditionTime local = {}, ConditionTrace* trace = nullptr);
 const char* previewCondition(JsonObjectConst expression, const Config& config, const Decision& decision);

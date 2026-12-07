@@ -263,6 +263,19 @@ automatic equipment return 404. The response is not cached.
 Both preview routes limit the JSON response to 32 KiB and return HTTP 503
 if a complete response cannot be constructed.
 
+#### Calendar-dependent preview
+
+From Founder .289, a preview with a valid clock and a configured calendar
+condition includes `calendar_preview`. A separately supplied condition has
+its own `condition.calendar_preview`. Both contain `inputs: "fixed"`,
+`until_epoch_s` and `next_epoch_s`. When the complete condition changes
+within 24 elapsed hours, `next_epoch_s` identifies the first change and
+`result` gives its three-valued outcome. A null next timestamp means the
+condition stays the same with the observed sensor values and quality.
+Missing time and sensor-only conditions omit the preview. Weekdays, date
+ranges and DST use the controller timezone. This read-only simulation makes
+no prediction about future sensor values or physical output operation.
+
 `POST /api/v1/automation/preview` accepts JSON with `slot` and
 `configuration` (the proposed equipment configuration, including
 `expected_revision`). It validates the full draft through the normal
