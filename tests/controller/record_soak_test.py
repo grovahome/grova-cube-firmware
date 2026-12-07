@@ -1289,6 +1289,22 @@ class RecordSoakTest(unittest.TestCase):
                                  "bracketed_short_reads": 3, "send_failures_in_windows": 2,
                                  "unbracketed_short_reads": 10, "last_write_reasons": {"deadline": 1}})
 
+    def test_rssi_coverage_and_short_read_window(self):
+        start = {"firmware": "test", "duration_s": 12, "interval_s": 1}
+        baseline = {"type": "sample", "cube_id": "board2", "boot_session_id": "a" * 16,
+                    "status_http_send_failures": 1, "healthy": True}
+        error = {"type": "error", "reason": "body_length"}
+        rows = [dict(baseline, wifi_rssi_dbm=-70), error, dict(baseline, wifi_rssi_dbm=-61),
+                dict(baseline, wifi_rssi_dbm=-81), error, dict(baseline, wifi_rssi_dbm=True),
+                dict(baseline, wifi_rssi_dbm=0), error, dict(baseline, wifi_rssi_dbm=-128)]
+        report = record_soak.summarize_rows(start, [dict(row, elapsed_s=i) for i, row in enumerate(rows)],
+                                            interim=True)["wifi_signal"]
+        self.assertEqual(report, {"samples_with_rssi": 3, "weakest_dbm": -81, "strongest_dbm": -61,
+                         "short_read_windows_with_rssi": 1, "latest_short_read_window_with_rssi": {
+                             "before_dbm": -70, "after_dbm": -61, "short_reads": 1, "send_failure_delta": 0}})
+        self.assertIsNone(record_soak.wifi_rssi("-55"))
+        self.assertEqual(record_soak.wifi_rssi(-127), -127)
+
     def test_status_capture_keeps_valid_last_write_failure_detail(self):
         failure = {"reason": "deadline", "requested_bytes": 15000, "accepted_bytes": 5760}
         with tempfile.TemporaryDirectory() as directory:

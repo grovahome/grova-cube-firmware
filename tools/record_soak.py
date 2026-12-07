@@ -233,6 +233,10 @@ def status_write_failure(row):
     return failure
 
 
+def wifi_rssi(value):
+    return value if type(value) is int and -127 <= value < 0 else None
+
+
 def status_failure_delta(before, after):
     if before is None:
         return None
@@ -512,6 +516,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
 
     body_length_failures = {}
     pending_short_reads = 0
+    rssi_samples = 0
+    weakest_rssi = strongest_rssi = None
+    bracketed_rssi_windows = 0
+    last_rssi_pair = None
     short_read_windows = {"equal_count_windows": 0, "different_count_windows": 0,
                           "bracketed_short_reads": 0, "send_failures_in_windows": 0,
                           "unbracketed_short_reads": 0, "last_write_reasons": {}}
@@ -642,11 +650,21 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 initial, current = first_sample.get(field), row.get(field)
                 if type(current) is not type(initial) or current != initial:
                     changed_fixture_fields.add(field)
+        rssi = wifi_rssi(row.get("wifi_rssi_dbm"))
+        if rssi is not None:
+            rssi_samples += 1
+            weakest_rssi = rssi if weakest_rssi is None else min(weakest_rssi, rssi)
+            strongest_rssi = rssi if strongest_rssi is None else max(strongest_rssi, rssi)
         if pending_short_reads:
             delta = status_failure_delta(last_sample, row)
             if delta is None:
                 short_read_windows["unbracketed_short_reads"] += pending_short_reads
             else:
+                before_rssi = wifi_rssi(last_sample.get("wifi_rssi_dbm"))
+                if before_rssi is not None and rssi is not None:
+                    bracketed_rssi_windows += 1
+                    last_rssi_pair = {"before_dbm": before_rssi, "after_dbm": rssi,
+                                      "short_reads": pending_short_reads, "send_failure_delta": delta}
                 key = "equal_count_windows" if delta == pending_short_reads else "different_count_windows"
                 short_read_windows[key] += 1
                 short_read_windows["bracketed_short_reads"] += pending_short_reads
@@ -941,6 +959,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "status_read_peak_ms": status_read_peak,
         "route_http_send_failure_counts": {key: window.summarize()
                                            for key, window in route_send_failure_counts.items()},
+        "wifi_signal": {"samples_with_rssi": rssi_samples, "weakest_dbm": weakest_rssi,
+                        "strongest_dbm": strongest_rssi, "short_read_windows_with_rssi": bracketed_rssi_windows,
+                        "latest_short_read_window_with_rssi": last_rssi_pair},
         "http_body_length_failures": body_length_failures,
         "status_short_read_windows": {
             **short_read_windows, "unbracketed_short_reads": short_read_windows["unbracketed_short_reads"] + pending_short_reads
@@ -1971,7 +1992,7 @@ def main():
                     if type(mqtt_status.get(flag)) is bool:
                         tcp_connect[flag] = mqtt_status[flag]
                 status_send_failures = uint32_fields(status, (STATUS_SEND_FAILURE_FIELD,))
-                record(type="sample", elapsed_s=round(elapsed, 2), uptime_s=uptime, read_ms=status_read_ms,
+                record(type="sample", wifi_rssi_dbm=wifi_rssi(status.get("wifi_rssi_dbm")), elapsed_s=round(elapsed, 2), uptime_s=uptime, read_ms=status_read_ms,
                        bytes=status_bytes,
                        cube_id=identity,
                        equipment_revision=equipment_revision,

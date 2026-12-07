@@ -10,7 +10,7 @@ A CLI fixture with 1,800 s of commanded on-time, a 4 W rating and flow of 0.5 mL
 
 ## Status short-read correlation
 
-All 97 recorder tests passed, including equal and unequal counts, repeated reads in a window, missing endpoints, saturation, stale reasons and changes of controller or boot. The reporter keeps aggregate counts in bounded memory and retains the original pass criteria.
+The recorder suite passed 98 tests after adding coverage for RSSI around missing status samples. Existing logs have zero RSSI observations. Tests include equal and unequal counts, repeated reads in a window, missing endpoints, saturation, stale reasons and changes of controller or boot. The reporter keeps aggregate counts in bounded memory and retains the original pass criteria.
 
 ## Founder .286 diagnostic port counters
 
