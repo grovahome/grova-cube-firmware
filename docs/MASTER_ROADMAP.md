@@ -26,6 +26,8 @@ Of the 28 P0 items, 16 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **TEST-004 · Board 1 under load, 7 December 22:43–22:45 CET.** Both configured 12 V light channels passed separate off/on/off checks with the VEML7700. FAN1 produced a tachometer response and returned to standstill. The owner also confirmed the 5 V output by manual measurement. Board 1 finished in Pause at equipment revision 29. [Measured results](board-bringup.md#board-1-light-and-fan-load-test)
+
 - **Current handoff · 7 December, Founder .310 offline / Board 2 .279.** Board 2 accepted .279 in `ota_0` before the new workload. Equipment, sensor and dashboard digests matched before and after OTA. The detached 24-hour run started at 05:14:47 UTC. At 1,290 s a status body was 8,432 bytes short. At 10,800 s all 360 valid samples remained paused with zero commanded analog setpoints. This was still the only status error. The zero-failure criterion is already missed. The detached run continues for full-duration evidence. [Board 2 measurements and server path](board-bringup.md#board-2-sensor-soak)
 - **PERF-002 / DIAG-001 · Founder .280.** Status retains the cause and accepted/requested write sizes of its latest incomplete HTTP status send. The recorder preserves that optional evidence. [Validation](software-validation.md#founder-280-incomplete-status-writes)
 - **TEST-005 · Browser downloads.** The Linux diagnostics test timed out on its eleventh programmatic download. Four field-level checks now inspect the serialized payload without issuing a download. The final manual-clock test clicks the real download button. The local pinned Chromium suite passed.

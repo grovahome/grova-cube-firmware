@@ -683,6 +683,25 @@ downloads. Three sensors remained valid. No read errors or uptime
 discontinuities were observed. Board 2 stayed on its existing
 image and continued the sensor soak.
 
+### Board 1 light and fan load test
+
+On 7 December 2026 at 22:43–22:45 CET, Board 1
+(`grova-core-7C4FADB7F060`, Founder .252, equipment revision 29) started
+in Pause. Both light switches and FAN1 were in manual mode with schedules
+disabled. Only one load was commanded at a time. The VEML7700 at
+`VEML7700@ch1/0x10` provided fresh samples for each light state.
+
+| Load | Off before | On | Off after |
+| --- | ---: | ---: | ---: |
+| Licht 1 · OUT12_1 | 3.23 lx | 1,651.51 lx | 3.23 lx |
+| Licht 2 · OUT12_2 | 3.23 lx | 1,182.41–1,183.80 lx | 3.23 lx |
+| Lüfter 1 · FAN1 | 0 RPM | 50% target, 49% reported drive, up to 1,095 RPM | 0 RPM after coast-down |
+
+The controller reported no tachometer fault. After the test, Pause was
+active, output duties and fan demand were zero, and revision 29 was intact.
+The owner separately confirmed a manual 5 V output test and measurement.
+No numerical voltage reading was supplied.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed
