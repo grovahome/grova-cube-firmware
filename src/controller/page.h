@@ -270,11 +270,14 @@ header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3
 </section></section>
 <section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
 <details class="card" id="sensorReference" ontoggle="toggleSensorReference()"><summary>Sensor mit Referenzmessung vergleichen</summary>
-<form id="sensorReferenceForm" onsubmit="event.preventDefault();compareSelectedSensorReference()" oninput="el('sensorReferenceResult').textContent=''">
+<form id="sensorReferenceForm" onsubmit="event.preventDefault();compareSelectedSensorReference()" oninput="invalidateSensorComparison()">
 <label>Sensor und Messgröße<select id="sensorReferenceChannel"></select></label>
 <label>Gleichzeitiger Referenzwert in der gewählten Einheit<input id="sensorReferenceValue" type="number" step="any" required></label>
 <button type="submit" id="compareSensorReference" disabled>Abweichung prüfen</button>
 <button type="button" onclick="loadSensorReferences()">Sensorliste aktualisieren</button>
+<button type="button" id="rememberSensorReference" onclick="storeSensorReference()" disabled>Referenz in diesem Browser merken</button>
+<button type="button" id="readCorrectedSensor" onclick="previewCorrectedSensor()" disabled>Wert mit gemerktem Offset prüfen</button>
+<button type="button" id="forgetSensorReference" onclick="removeSensorReference()" disabled>Gemerkte Referenz entfernen</button>
 <p id="sensorReferenceResult" role="status"></p></form></details>
 <section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
 <div class="heading"><h3 id="namedClimateHeading">Virtuelle Klimasensoren</h3>
@@ -829,12 +832,59 @@ function toggleMoreSignals(){
  el('moreSignals').setAttribute('aria-expanded',String(expanded));
  el('moreSignals').textContent=expanded?'Weniger Messwerte anzeigen':'Weitere Messwerte anzeigen';
 }
-let referenceRequest=0,referenceSnapshot=null;
+let referenceRequest=0,referenceSnapshot=null,referenceCandidate=null;
+function selectedReferenceKey(){
+ const selection=el('sensorReferenceChannel').value;
+ if(!selection||!referenceSnapshot||referenceSnapshot.cube_id!==state?.cube_id)return '';
+ return 'grova.sensor-reference.v1:'+JSON.stringify([referenceSnapshot.cube_id,...JSON.parse(selection)]);
+}
+function referenceRange(unit){return unit==='°C'?[-40,85]:[0,100];}
+function recordedReference(){
+ const key=selectedReferenceKey();
+ if(!key)return null;
+ try{
+  const saved=JSON.parse(localStorage.getItem(key));
+  const unit=referenceUnit(JSON.parse(el('sensorReferenceChannel').value)[2]),[low,high]=referenceRange(unit);
+  return saved?.version===1&&[saved.raw,saved.reference].every(v=>Number.isFinite(v)&&v>=low&&v<=high)&&
+   isUint32(saved.sampled_at_ms)&&typeof saved.boot==='string'?saved:null;
+ }catch(e){return null;}
+}
+function gateSensorReferences(){
+ const saved=!!recordedReference(),key=selectedReferenceKey();
+ el('compareSensorReference').disabled=!connected||!key;
+ el('rememberSensorReference').disabled=!connected||!key||referenceCandidate?.key!==key;
+ el('readCorrectedSensor').disabled=!connected||!saved;
+ el('forgetSensorReference').disabled=!saved;
+}
+function invalidateSensorComparison(){
+ if(referenceSnapshot)++referenceRequest;
+ referenceCandidate=null;
+ el('sensorReferenceResult').textContent='';
+ gateSensorReferences();
+}
+function storeSensorReference(){
+ const candidate=referenceCandidate,key=selectedReferenceKey();
+ if(!connected||!key||candidate?.key!==key)return;
+ try{
+  localStorage.setItem(key,JSON.stringify(candidate.pair));
+  referenceCandidate=null;
+  el('sensorReferenceResult').textContent='Referenz für diesen Sensor im Browser gespeichert.';
+ }catch(e){el('sensorReferenceResult').textContent='Referenz konnte im Browser nicht gespeichert werden.';}
+ gateSensorReferences();
+}
+function removeSensorReference(){
+ const key=selectedReferenceKey();
+ if(!key)return;
+ invalidateSensorComparison();
+ try{localStorage.removeItem(key);el('sensorReferenceResult').textContent='Referenz entfernt.';}
+ catch(e){el('sensorReferenceResult').textContent='Referenz konnte nicht entfernt werden.';}
+ gateSensorReferences();
+}
 function clearSensorReferences(){
- ++referenceRequest;referenceSnapshot=null;
+ ++referenceRequest;referenceSnapshot=null;referenceCandidate=null;
  el('sensorReferenceChannel').replaceChildren();
  el('sensorReferenceResult').textContent='';
- el('compareSensorReference').disabled=true;
+ gateSensorReferences();
 }
 function toggleSensorReference(){
  if(el('sensorReference').open)loadSensorReferences();else clearSensorReferences();
@@ -869,17 +919,22 @@ async function loadSensorReferences(){
     select.add(option);
    }
   }
-  el('compareSensorReference').disabled=!select.length;
+  gateSensorReferences();
   el('sensorReferenceResult').textContent=select.length?'':'Kein unterstützter SHT4x erkannt.';
  }catch(error){if(request===referenceRequest)el('sensorReferenceResult').textContent=error.message;}
 }
-async function compareSelectedSensorReference(){
+async function compareSelectedSensorReference(){await assessSensorReference(false);}
+async function previewCorrectedSensor(){await assessSensorReference(true);}
+async function assessSensorReference(useSaved){
  const select=el('sensorReferenceChannel'),original=select.value,input=el('sensorReferenceValue');
  if(!original||!referenceSnapshot)return;
  const [source,serial,signal]=JSON.parse(original),unit=referenceUnit(signal);
- const entered=input.value,reference=Number(entered),limits=unit==='°C'?[-40,85]:[0,100];
+ const entered=input.value,reference=Number(entered),limits=referenceRange(unit);
+ const saved=useSaved?recordedReference():null;
+ if(useSaved&&!saved)return;
+ invalidateSensorComparison();
  const result=el('sensorReferenceResult');
- if(!entered||!Number.isFinite(reference)||reference<limits[0]||reference>limits[1]){
+ if(!useSaved&&(!entered||!Number.isFinite(reference)||reference<limits[0]||reference>limits[1])){
   result.textContent='Referenzwert außerhalb des Sensorbereichs.';return;
  }
  const request=++referenceRequest,prior=referenceSnapshot;
@@ -892,6 +947,16 @@ async function compareSelectedSensorReference(){
    throw Error('Sensor oder Core hat gewechselt. Sensorliste aktualisieren.');
   if(r?.quality!=='OK'||!Number.isFinite(r.raw_value)||!isUint32(r.sampled_at_ms)||!isUint32(r.age_ms)||
      r.age_ms+snapshot.elapsed>=data.max_sample_age_ms)throw Error('Kein frischer Rohwert für den Vergleich.');
+  if(useSaved){
+   const offset=saved.reference-saved.raw,corrected=r.raw_value+offset;
+   result.textContent='Rohwert '+measure(r.raw_value,unit)+' · '+(corrected<limits[0]||corrected>limits[1]
+    ?'Vorschau außerhalb des Sensorbereichs.':'korrigierte Vorschau '+measure(corrected,unit))+
+    ' · gemerkter Offset '+measure(offset,unit==='%'?'Prozentpunkte':unit);
+   return;
+  }
+  referenceCandidate={key:selectedReferenceKey(),pair:{version:1,raw:r.raw_value,reference,
+   boot:data.boot_session_id,sampled_at_ms:r.sampled_at_ms}};
+  gateSensorReferences();
   result.textContent='Rohwert '+measure(r.raw_value,unit)+' · Referenz '+measure(reference,unit)+
    ' · vorgeschlagener Offset '+measure(reference-r.raw_value,unit==='%'?'Prozentpunkte':unit)+
    ' · Messzeit '+r.sampled_at_ms+' ms seit Start';
@@ -1430,7 +1495,7 @@ async function repairPumpBudget(){
  await send({cmd:'repair_pump_budget',expected_revision:revision});
 }
 function gateControls(){
- el('compareSensorReference').disabled=!connected||!el('sensorReferenceChannel').length;
+ gateSensorReferences();
  const repair=state?.pump_budget_repair_needed===true;
  el('pumpBudgetRepairPanel').hidden=!repair;
  el('pumpBudgetRepair').disabled=!repair||!connected||busy||state.rest_mode?.enabled!==true||
