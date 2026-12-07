@@ -15,6 +15,7 @@
 #include "controller/equipment.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
+#include "controller/json_response.h"
 #include "controller/page.h"
 #include "controller/profile_bindings.h"
 #include "controller/virtual_sensors.h"
@@ -387,6 +388,24 @@ void begin() {
   server.on("/api/v1/configuration", HTTP_GET, []() {
     sendSnapshot(SnapshotRoute::EquipmentConfig, founderEquipment::backup,
                  R"({"ok":false,"message":"Configuration unavailable","error":"CONFIGURATION_UNAVAILABLE"})");
+  });
+  server.on("/api/v1/diagnostics/memory", HTTP_GET, []() {
+    sendSnapshot(SnapshotRoute::MemoryBlocks, [](String& output) {
+      multi_heap_info_t internal{}, external{};
+      heap_caps_get_info(&internal, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      heap_caps_get_info(&external, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      JsonDocument report;
+      report["version"] = 1;
+      const auto appendRegion = [&](const char* key, const multi_heap_info_t& info) {
+        auto region = report[key].to<JsonObject>();
+        region["free_bytes"] = info.total_free_bytes;
+        region["largest_block_bytes"] = info.largest_free_block;
+        region["free_blocks"] = info.free_blocks;
+      };
+      appendRegion("internal_8bit", internal);
+      appendRegion("psram_8bit", external);
+      return founderJson::writeBoundedObject(output, report, 512);
+    }, R"({"error":"MEMORY_SNAPSHOT_UNAVAILABLE","message":"Memory snapshot unavailable"})");
   });
   server.on("/api/v1/dashboard/layout", HTTP_GET, []() {
     if (rejectSetupInterface()) return;

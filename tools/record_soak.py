@@ -38,6 +38,7 @@ SNAPSHOT_PATHS = {
     "equipment_configuration": "/api/v1/configuration",
     "virtual_sensor_configuration": "/api/v1/virtual-sensors/configuration",
     "dashboard_layout": "/api/v1/dashboard/layout",
+    "memory_blocks": "/api/v1/diagnostics/memory",
 }
 SNAPSHOT_ROUTES = tuple(SNAPSHOT_PATHS)
 HTTP_WORKLOAD_ROUTES = ("status", *(f"history/{route}" for route in HISTORY_ROUTES),
@@ -252,7 +253,25 @@ def json_digest(document):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def probe_workload(get, url, *, equipment_fixture=None):
+MEMORY_REGIONS = ("internal_8bit", "psram_8bit")
+
+
+def memory_regions(document):
+    if not isinstance(document, dict) or type(document.get("version")) is not int or document["version"] != 1:
+        raise ValueError("Expected memory snapshot v1")
+    regions = {}
+    for name in MEMORY_REGIONS:
+        region = document.get(name)
+        if not isinstance(region, dict):
+            raise ValueError("Missing memory region")
+        values = uint32_fields(region, ("free_bytes", "largest_block_bytes", "free_blocks"))
+        if len(values) != 3 or values["largest_block_bytes"] > values["free_bytes"]:
+            raise ValueError("Invalid memory block measurements")
+        regions[name] = values
+    return regions
+
+
+def probe_workload(get, url, *, equipment_fixture=None, measure_memory=False):
     status = None
     started = time.monotonic()
     try:
@@ -260,6 +279,13 @@ def probe_workload(get, url, *, equipment_fixture=None):
             status = response.status
             if status != 200:
                 return {"status": status, "error": "http_status"}
+            if measure_memory:
+                raw = b"".join(bounded_chunks(response, 512, started))
+                try:
+                    regions = memory_regions(parse_controller_json(raw.decode("utf-8")))
+                except ValueError:
+                    return {"status": status, "error": "invalid_memory_snapshot"}
+                return {"status": status, "bytes": len(raw), "memory_regions": regions}
             if equipment_fixture is not None:
                 revision, version, expected = equipment_fixture
                 raw = b"".join(bounded_chunks(response, EQUIPMENT_EXPORT_MAX, started))
@@ -641,6 +667,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     workload_gaps = {kind: {} for kind in workload_routes}
     status_read_peak = status_size_peak = None
     transfer_samples = Counter()
+    block_reads = block_snapshots = 0
+    block_extrema = {}
     encoding_attempts = Counter()
     encode_us_peak = None
     wire_total = decoded_total = 0
@@ -720,6 +748,22 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             route = row.get("route")
             size = row.get("bytes")
             successful = "error" not in row and row.get("status") == 200 and type(size) is int and size > 0
+            if kind == "snapshot_request" and route == "memory_blocks":
+                block_reads += 1
+            if kind == "snapshot_request" and route == "memory_blocks" and successful:
+                try:
+                    regions = memory_regions({"version": 1, **(row.get("memory_regions") or {})})
+                except (TypeError, ValueError):
+                    regions = {}
+                if regions:
+                    block_snapshots += 1
+                for name, region in regions.items():
+                    current = block_extrema.setdefault(name, {})
+                    free, largest = region["free_bytes"], region["largest_block_bytes"]
+                    for field, value, select in (("min_free_bytes", free, min), ("min_largest_block_bytes", largest, min),
+                                                 ("max_free_blocks", region["free_blocks"], max),
+                                                 ("max_bytes_outside_largest_block", free - largest, max)):
+                        current[field] = select(current.get(field, value), value)
             if kind == "snapshot_request" and route == "equipment_configuration":
                 equipment_digest_reads += 1
                 digest = row.get("equipment_sha256")
@@ -1085,6 +1129,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "max_sample_gap_s": status_gaps.maximum(coverage_end, minimum_samples=2),
         "max_wall_clock_gap_s": max_wall_gap,
         "status_read_peak_ms": status_read_peak,
+        "byte_addressable_memory": {"reads": block_reads, "snapshots": block_snapshots, "regions": block_extrema},
         "status_encoder": {"attempts_by_outcome": dict(encoding_attempts), "peak_us": encode_us_peak},
         "status_transfer": {"samples_by_encoding": dict(transfer_samples), "wire_bytes": wire_total,
                             "decoded_bytes": decoded_total},
@@ -1466,6 +1511,8 @@ def main():
                         metavar=("ROUTE", "METRIC", "LIMIT"),
                         help="Limit a firmware build_us, send_us or bytes peak since boot, or a client "
                              "read_ms peak during recording, on status, history/ROUTE or snapshot/ROUTE")
+    parser.add_argument("--min-region-block", nargs=2, action="append", default=[], metavar=("REGION", "BYTES"),
+                        help="Require a largest byte-addressable block floor on every memory snapshot (report)")
     parser.add_argument("--max-memory-drop-bytes", nargs=2, action="append", default=[],
                         metavar=("FIELD", "BYTES"),
                         help="Limit the decrease between the first and last five-sample memory medians")
@@ -1592,6 +1639,17 @@ def main():
     loop_limit = args.max_loop_us
     if loop_limit is not None and (not args.report or not 0 <= loop_limit < UINT32_MAX):
         parser.error("Loop latency requires --report and an unsigned microsecond limit below saturation")
+    region_floors = {}
+    for region, raw_limit in args.min_region_block:
+        if not args.report or region not in MEMORY_REGIONS or region in region_floors:
+            parser.error("--min-region-block requires a report and a distinct internal_8bit or psram_8bit region")
+        try:
+            floor = int(raw_limit)
+        except ValueError:
+            parser.error("--min-region-block requires a byte count")
+        if not 0 <= floor <= UINT32_MAX:
+            parser.error("--min-region-block requires an unsigned 32-bit byte count")
+        region_floors[region] = floor
     drop_limits = {}
     for field, raw_limit in args.max_memory_drop_bytes:
         if field not in MEMORY_CHANGE_FIELDS or field in drop_limits:
@@ -1700,6 +1758,16 @@ def main():
                 "passed": age is not None and 0 <= age <= interim_age_limit,
             }
             required_checks.append(report["interim_age_check"]["passed"])
+        if region_floors:
+            memory = report["byte_addressable_memory"]
+            checks = {}
+            for region, floor in region_floors.items():
+                observed = memory["regions"].get(region, {}).get("min_largest_block_bytes")
+                passed = (memory["snapshots"] > 0 and memory["reads"] == memory["snapshots"] and
+                          observed is not None and observed >= floor)
+                checks[region] = {"required_bytes": floor, "minimum_bytes": observed, "passed": passed}
+                required_checks.append(passed)
+            report["memory_region_checks"] = checks
         if args.require_no_output_activity:
             samples = report["samples"]
             uptime = report["controller_uptime"]
@@ -2222,7 +2290,8 @@ def main():
                     fixture = None
                     if args.expect_equipment_sha256 and kind == "snapshot_request" and route == "equipment_configuration":
                         fixture = (equipment_revision, args.version, args.expect_equipment_sha256)
-                    outcome = probe_workload(get, base_url + path, equipment_fixture=fixture)
+                    outcome = probe_workload(get, base_url + path, equipment_fixture=fixture,
+                                             measure_memory=kind == "snapshot_request" and route == "memory_blocks")
                     if fixture and "error" not in outcome:
                         equipment_digest_observed = True
                     read_ms = round((time.monotonic() - workload_started) * 1000)

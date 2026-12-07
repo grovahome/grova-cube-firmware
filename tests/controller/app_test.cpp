@@ -1314,7 +1314,7 @@ static void checkSnapshotHttpTiming(WebServer& server) {
   assert(beforeSetup["http_route_counts_omit_zero"] == true);
   assert(beforeSetup["snapshot_http_timing"].isUnbound());
   webSetupNetwork = true;
-  for (const char* path : {"/api/v1/status", "/api/status", "/api/v1/history", "/api/v1/history/daily",
+  for (const char* path : {"/api/v1/diagnostics/memory", "/api/v1/status", "/api/status", "/api/v1/history", "/api/v1/history/daily",
                            "/api/v1/history/weekly", "/api/v1/history/monthly", "/api/v1/history/summary",
                            "/api/v1/configuration", "/api/v1/virtual-sensors/configuration",
                            "/api/v1/events", "/api/v1/signals", "/api/v1/automation/preview",
@@ -2707,7 +2707,16 @@ int main(int argc, char** argv) {
   if (!strcmp(mode, "--snapshot-http-timing")) {
     founderWeb::begin();
     assert(testWeb::started);
-    checkSnapshotHttpTiming(*testWeb::started);
+    auto& server = *testWeb::started;
+    checkSnapshotHttpTiming(server);
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    server.request("/api/v1/diagnostics/memory", HTTP_GET);
+    JsonDocument report;
+    assert(server.code == 200 && !deserializeJson(report, server.body) && report["version"] == 1);
+    assert(report["internal_8bit"]["largest_block_bytes"] == 12000 && report["internal_8bit"]["free_bytes"] == 16000);
+    assert(report["psram_8bit"]["largest_block_bytes"] == 50000 && report["psram_8bit"]["free_blocks"] == 4);
+    assert(stored == testNvs::data && outputDriverWrites == writes);
     return 0;
   }
   if (!strcmp(mode, "--dashboard-layout")) {

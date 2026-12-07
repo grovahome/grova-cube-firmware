@@ -1561,3 +1561,21 @@ boundary, removal and separate same-address sources. JavaScript syntax, event an
 diagnostic browser suites passed. S3 build passed; actual LAN UI passed read-only
 with all non-GET requests blocked, no JS errors and no event-list buttons.
 Physical threshold, unplug and load/pump acceptance remain open.
+
+### Byte-addressable memory workload
+
+On Founder .295 append `--snapshot-route memory_blocks` to a separate memory
+workload. Each read obtains one ESP-IDF heap report per capability set before
+serializing. The internal region requires INTERNAL and 8BIT, the external
+region SPIRAM and 8BIT. The offline report gives minimum free bytes, minimum
+largest block, maximum free block count, and the largest observed difference
+between free bytes and the largest block in the same region sample. Several
+physical heap regions can contribute to one capability set. These metrics
+describe allocation headroom and do not uniquely identify fragmentation.
+
+For a ROM status encoder workspace check use
+`--min-region-block psram_8bit 167744` in report mode. The pinned S3 compiler
+measured 167,744 bytes for `sizeof(tdefl_compressor)`. The encoder separately
+allocates up to 8,192 wire bytes. The floor qualifies observed block sizes
+during the workload. Actual encoder allocation outcomes come from .294 response
+headers. The existing .279 capture does not contain this route.

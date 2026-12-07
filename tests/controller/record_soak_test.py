@@ -396,6 +396,33 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual([(row["route"], row["elapsed_s"]) for row in rows if "route" in row],
                          [("live", 0.2), ("events", 5), ("live", 10)])
 
+    def test_memory_snapshot_validates_both_regions_and_requires_full_floor_coverage(self):
+        region = {"free_bytes": 100, "largest_block_bytes": 70, "free_blocks": 4}
+        document = {"version": 1, "internal_8bit": region, "psram_8bit": region, "private": "ignored"}
+        for changed, expected in (({}, None), ({"version": True}, "invalid_memory_snapshot"),
+                                  ({"internal_8bit": {**region, "largest_block_bytes": 101}}, "invalid_memory_snapshot")):
+            outcome = record_soak.probe_workload(lambda *a, **k: status_response({**document, **changed}),
+                                                  "unused", measure_memory=True)
+            self.assertEqual(outcome.get("error"), expected)
+            self.assertNotIn("private", json.dumps(outcome))
+        with tempfile.TemporaryDirectory() as directory:
+            for fail in (False, True):
+                path = Path(directory) / str(fail)
+                responses = [status_response({**PAUSED_STATUS, "uptime_s": 100}), status_response(document),
+                             status_response({**PAUSED_STATUS, "uptime_s": 105}),
+                             status_response({} if fail else document),
+                             status_response({**PAUSED_STATUS, "uptime_s": 110})]
+                self.record_responses(path, responses, 10, 5, ["--snapshot-route", "memory_blocks"])
+                for floor in (70, 71):
+                    argv = ["record_soak.py", "--report", str(path), "--min-region-block", "internal_8bit", str(floor)]
+                    with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(record_soak.main(), int(fail or floor == 71))
+                    report = json.loads(output.getvalue())
+                    evidence = report["byte_addressable_memory"]
+                    self.assertEqual((evidence["reads"], evidence["snapshots"]), (2, 1 if fail else 2))
+                    self.assertEqual(evidence["regions"]["internal_8bit"]["max_bytes_outside_largest_block"], 30)
+                    self.assertEqual(report["memory_region_checks"]["internal_8bit"]["passed"], not fail and floor == 70)
+
     def test_snapshot_workload_shares_cadence_and_records_only_size_and_status(self):
         paths = ["/api/v1/history", "/api/v1/events", "/api/v1/signals", "/api/v1/configuration",
                  "/api/v1/virtual-sensors/configuration", "/api/v1/dashboard/layout"]
@@ -427,8 +454,8 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual([row["status"] for row in snapshots], [200, 200, 503, 200, 200])
         self.assertEqual([row.get("bytes") for row in snapshots], [21, 21, None, 21, 21])
         self.assertEqual(report["snapshot_workload"], {
-            "routes": list(record_soak.SNAPSHOT_ROUTES), "requests": 5, "errors": 1,
-            "read_peaks_ms": dict.fromkeys(record_soak.SNAPSHOT_ROUTES, 0),
+            "routes": ["events", "signals", "equipment_configuration", "virtual_sensor_configuration", "dashboard_layout"], "requests": 5, "errors": 1,
+            "read_peaks_ms": dict.fromkeys(("events", "signals", "equipment_configuration", "virtual_sensor_configuration", "dashboard_layout"), 0),
             "response_peaks_bytes": {"events": 21, "signals": 21, "virtual_sensor_configuration": 21,
                                      "dashboard_layout": 21},
             "routes_without_success": ["equipment_configuration"],
