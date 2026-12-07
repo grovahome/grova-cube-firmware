@@ -61,8 +61,8 @@ def bootloader_image(flash_settings, payload=b"boot", with_digest=True):
     return image(9, flash_settings, payload, with_digest)
 
 
-def data_partition(offset, size, subtype=2):
-    return struct.pack("<HBBII16sI", 0x50aa, 1, subtype, offset, size, b"data", 0)
+def data_partition(offset, size, subtype=2, label=b"data"):
+    return struct.pack("<HBBII16sI", 0x50aa, 1, subtype, offset, size, label, 0)
 
 
 def app_partition(offset, size, subtype):
@@ -70,13 +70,14 @@ def app_partition(offset, size, subtype):
 
 
 OTA_DATA = (data_partition(0xe000, 0x2000, subtype=0),)
+NVS = (data_partition(0x9000, 0x5000, label=b"nvs"),)
 OTA1 = (app_partition(0x650000, 0x640000, subtype=0x11),)
 
 
 def partition_table(offset=0x10000, size=0x640000, subtype=0x10, valid_checksum=True,
-                    before=(), after=(), ota_data=OTA_DATA, ota1=OTA1):
+                    before=(), after=(), ota_data=OTA_DATA, ota1=OTA1, nvs=NVS):
     entry = app_partition(offset, size, subtype)
-    entries = b"".join((*ota_data, *before, entry, *ota1, *after))
+    entries = b"".join((*ota_data, *before, entry, *ota1, *after, *nvs))
     checksum = hashlib.md5(entries, usedforsecurity=False).digest() if valid_checksum else bytes(16)
     return (entries + b"\xeb\xeb" + b"\xff" * 14 + checksum).ljust(0xc00, b"\xff")
 
@@ -483,6 +484,21 @@ class PackageFirmwareTest(unittest.TestCase):
                 result = self.verify()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("OTA data partition", result.stderr)
+
+    def test_requires_the_named_founder_settings_partition(self):
+        for nvs in (
+            (),
+            (data_partition(0x9000, 0x5000, label=b"other"),),
+            (data_partition(0x9000, 0x5000, subtype=1, label=b"nvs"),),
+            (data_partition(0xa000, 0x4000, label=b"nvs"),),
+            (data_partition(0x9000, 0x4000, label=b"nvs"),),
+            (*NVS, data_partition(0xc90000, 0x5000, label=b"nvs")),
+        ):
+            with self.subTest(nvs=nvs):
+                self.replace_partition_table(partition_table(nvs=nvs))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Founder nvs settings partition", result.stderr)
 
     def test_rejects_truncated_ota_data_component(self):
         boot_file = self.package / "boot_app0.bin"

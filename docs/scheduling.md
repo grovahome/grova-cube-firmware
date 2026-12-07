@@ -1,5 +1,26 @@
 # Founder daily device plans — 2026-11-12
 
+### Daily pump runtime limit
+
+In the pump assignment, **Tageslimit / Sekunden (UTC, optional)** accepts
+0.001 to 86,400 seconds. Leave it empty to retain the existing per-pulse
+cutoff. The field applies to manual, scheduled and sensor-triggered runs.
+The controller charges the full requested duration before switching on.
+An early stop, failed start or restart keeps that reservation.
+
+The allowance is per physical switch output and UTC calendar day. The
+equipment backup carries the limit in schema 7. Consumption stays on the
+originating controller through ordinary saves, renames and restores. A new
+UTC day supplies a new allowance. Missing time, a date older than the last
+reservation, and unreadable budget storage block budgeted pulses. Fitting
+a pump to a different port changes which port's allowance applies.
+
+In status, `max_daily_runtime_ms` is the configured cap. For a readable
+ledger, `runtime_budget_reserved_ms` belongs to `runtime_budget_utc_day`
+(days since the Unix epoch). `runtime_budget_remaining_ms` is present
+when the current day can be evaluated. These values measure authorized
+switch time. Flow, dose volume and electrical cutoff require bench checks.
+
 Status: installed and live-start verified on 2026-11-12 from source commit
 `6dde7cb` on Founder MAC `7c:4f:ad:b7:f0:60`, IP `192.168.1.115`. Electrical output acceptance is still open (WAGO connectors not yet
 soldered). Installed hardware observations remain in board-bringup.md.
@@ -21,11 +42,21 @@ Each generic assigned device has up to eight daily entries:
 - The two native PWM/tacho fan ports retain their separate existing policy UI;
   this daily editor does not yet replace their control policy.
 
-Times use the Core's configured central-European local timezone, including DST,
-not the browser's timezone. Windows may cross midnight; end 00:00 means midnight
+Schedules follow the controller's local timezone. Europe/Berlin is the default.
+In Pause, Settings can select UTC, Europe/London, America/New_York or Asia/Tokyo
+as well. A change reinterprets the saved local clock times. Review the resulting
+schedule before releasing operation. Pump daily runtime budgets continue to use
+UTC. Windows may cross midnight; end 00:00 means midnight
 and a 00:00–00:00 entry is serialized as 0–1440 for all day. Overlapping windows,
 duplicate pulse times, invalid types, empty enabled plans and invalid durations
 are rejected. The editor preserves unsaved drafts across status polling.
+
+A due automatic pump pulse that exceeds the remaining UTC-day budget reports
+`PUMP_DAILY_LIMIT` in equipment status. A lost budget store or an earlier UTC
+day reports `PUMP_BUDGET_STORAGE` or `PUMP_BUDGET_CLOCK`. The sensor-rule
+diagnosis uses the same code for an otherwise eligible pulse. The reason clears
+when the next control pass has no blocked pulse. The dashboard displays the
+commanded output and its blocking reason separately from the run journal.
 
 ## Save and restart behavior
 

@@ -5,6 +5,13 @@
 This section covers `grova_founder_s3`. The later operation examples describe
 the legacy V1 firmware.
 
+The two status routes return the same v1 contract. From Founder .266,
+`api_version` is the integer 1. Older Founder builds omit it. The public
+status fields include `cube_id`, `boot_session_id`, `firmware_version`,
+`hardware_profile`, `uptime_s`, `equipment_revision`, `rest_mode.enabled`,
+`time_synced` and the arrays `devices`, `equipment`, `outputs`, `fan_ports`
+and `event_log.events`. Timing counters may advance between reads.
+
 | Method and route | Purpose |
 | --- | --- |
 | `GET /` | Founder dashboard on the station or direct interface and Wi-Fi setup on the provisioning interface. |
@@ -58,6 +65,13 @@ Unicode. MQTT acknowledgments only include a command ID from JSON that
 passes these checks.
 The decoded command name and any command ID must be strings without
 embedded zero bytes. An ID may use up to 47 bytes.
+Founder .265 reports the active IANA identifier in `schedule_timezone` and the
+supported values in `schedule_timezones`. A local HTTP control request with
+`cmd: "set_schedule_timezone"` and a supported `timezone` requires Pause.
+The controller persists Pause before writing the zone. Existing installations
+default to Europe/Berlin. A damaged zone record blocks release until repaired
+and reports a null active zone. The RTC and epoch timestamps stay in UTC.
+
 On Founder `.180` and later, `set_manual_time` accepts an integer
 `epoch_s` from 1 January 2024 through 31 December 2099 UTC. The HTTP
 command requires Pause. Status reports `manual_time_available` for
@@ -118,7 +132,7 @@ HTTP status and `ok` value using a fixed JSON acknowledgment.
 After the first dispatched command, `control_http_timing` reports
 processing and send duration in microseconds, response bytes and HTTP
 status. It also reports peaks, the response count and
-`fallback_count` since boot. Processing includes command validation,
+`fallback_count` since boot. On `.273`, the header and body of a control acknowledgment share a 250 ms socket write budget. `send_failure_count` counts incomplete acknowledgments. A command may already have taken effect when a client loses its connection. Processing includes command validation,
 operation and acknowledgment construction after the body checks.
 Control and the three POST previews require an `application/json` media
 type and a request body matching a positive `Content-Length`.
@@ -167,6 +181,24 @@ string alongside the existing `message` and any `ok` field.
 | `REQUEST_BODY_TOO_LARGE` | 400 or 413 | The declared body exceeds the control or automation/profile preview limit. |
 | `EQUIPMENT_SLOT` | 400 | The saved automation preview has an invalid slot. |
 
+From .266, each failed control command provides a string `error` alongside
+`ok: false` and the existing human-readable message. An MQTT acknowledgement
+uses the same identifier. A rejected command with no more specific diagnostic
+uses `COMMAND_REJECTED`, including when the detailed response could not be built.
+The HTTP control handler retains its existing 400 for domain rejections.
+
+| Error family | Codes |
+| --- | --- |
+| Shape, parameters and identity | `COMMAND_JSON`, `COMMAND_VALIDATION`, `COMMAND_ID` |
+| Expiry and replay | `COMMAND_DEADLINE`, `COMMAND_EXPIRED`, `COMMAND_DUPLICATE`, `COMMAND_RESERVATION` |
+| Boot or equipment revision | `BOOT_SESSION_REQUIRED`, `BOOT_SESSION_INVALID`, `BOOT_SESSION_CHANGED`, `EQUIPMENT_REVISION` |
+| Operation and resources | `CONTROL_INTERLOCK`, `PAUSE_REQUIRED`, `SETTINGS_STORAGE`, `CLOCK_UNAVAILABLE`, `SIGNAL_UNAVAILABLE`, `MQTT_CONFIGURATION` |
+| Local time settings | `TIMEZONE_INVALID`, `TIMEZONE_STORAGE` |
+| Automation previews | `AUTOMATION_VALIDATION`, `AUTOMATION_NOT_FOUND`, `AUTOMATION_UNAVAILABLE` |
+| Snapshot unavailable | `CONFIGURATION_UNAVAILABLE`, `SIGNALS_UNAVAILABLE`, `EVENTS_UNAVAILABLE` |
+
+An unknown operational `/api/v1/` route returns HTTP 404 with `API_NOT_FOUND`.
+
 The climate score retains its route-specific `CLIMATE_SCORE_SIZE` code
 with HTTP 413.
 
@@ -197,6 +229,13 @@ body and reports `equipment_revision` and `missing_required_candidates`.
 No configuration is saved by these requests.
 
 ### WLAN diagnostics
+
+A commissioned Founder opens its protected setup AP once after 60 seconds
+without a station IP. Station retries continue throughout the outage. The
+passive AP closes after ten minutes. A credential trial already in progress
+may finish first. A new connection with an IP rearms recovery for the next
+outage. Passive recovery preserves the operating mode and saved credentials.
+Local setup, initial commissioning and saved direct mode have separate lifetimes.
 
 Founder status includes `wifi_rssi_dbm` when the WLAN station has an IP
 address and the radio reports a negative signal-strength reading. System
@@ -401,13 +440,18 @@ The compact JSON representation of the nested profile is limited to
 
 The current preview can add sensor rules to assigned manual devices
 with no existing rules. It returns changes and a proposed configuration
-with `start_plans: false`. The preview does not save settings. Use the
-host validator for full package metadata and schema checks.
+with `start_plans: false`. Both previews validate the portable profile
+before returning candidates or a configuration draft. The offline
+validator checks the same versioned contract, and can also verify the
+package catalog.
 
 The Settings workflow rechecks the preview and downloads the matching
 equipment backup before sending the configuration to `POST /api/v1/control`
 with `cmd: "configure_equipment"`, `expected_revision` and
-`pause_before_save: true`. The expected revision must be a current
+`pause_before_save: true`. Founder .260 rejects explicit JSON null for
+`start_plans`, `pause_before_save` and `expected_revision` on equipment
+saves. Omitted optional fields retain their defaults. For a paused save
+requested through `pause_before_save`, the expected revision must be a current
 unsigned 32-bit equipment revision. A missing, invalid or stale revision
 is rejected before changing Pause or equipment. The controller validates,
 persists Pause and then saves the configuration. Combining this option with
@@ -488,7 +532,18 @@ controller state or detailed virtual sensor settings.
 
 A successful snapshot returns HTTP 200. If either the device section or
 the compact virtual snapshot cannot be written completely, the endpoint
-returns HTTP 503 with `{"message":"Signal snapshot unavailable"}`.
+returns HTTP 503 with error `SIGNALS_UNAVAILABLE`.
+
+From Founder .270, add exactly one `source` and one `signal` query parameter
+to read one measurement. For example, `source=SHT4x%40ch0%2F0x44` and
+`signal=climate.temperature_c` select the temperature on mux channel 0.
+The result contains `source`, `signal`, `unit`, `value`, `quality`,
+`sampled_at_ms` and `age_ms`. Both times use controller uptime. Missing
+samples have null times. Missing, stale and invalid results have null values.
+Named virtual sources use the same fields and quantity IDs as automation.
+An unavailable source for a supported quantity returns 200 with missing
+quality. Invalid or incomplete pairs return 400 (`SIGNAL_QUERY`).
+An unsupported quantity returns 404 (`SIGNAL_NOT_FOUND`).
 
 
 ### Physical signal references
@@ -595,6 +650,12 @@ reference them.
 `expected_revision`, and the exported file as `backup`. Validation precedes
 durable Pause. A definition referenced by a rule must retain its source and
 physical inputs. See [backup and recovery](history-backup.md#virtual-climate-sensor-backup).
+
+Founder .277 accepts the local command `reset_virtual_sensors` with the current
+`expected_revision` while operation is paused. All equipment and fan rule
+bindings to named sensors must be removed first. The reset preserves other
+settings and the next sensor ID. An empty registry accepts its current revision
+without writing storage. After a lost reply, read the current registry and revision.
 
 An optional `margin` object on `save_virtual_sensor` adds the first typed
 dependency. Use a physical temperature measurement and the dew point from
@@ -971,6 +1032,29 @@ Missing or malformed scalar values are omitted. It excludes controller
 identity, network details, credentials, configuration, sensor values and
 event payloads.
 
+#### Export scope
+
+| Destination | Data included |
+| --- | --- |
+| Local equipment and virtual sensor backups | Configured names, bindings and limits needed for restoration. The virtual sensor file includes the originating controller suffix and stable virtual source identifiers. |
+| Local history, signals, dashboard and events | Selected measurements, layout, configured names or event source identifiers as applicable. These files can identify an installation. |
+| Shareable System diagnostics | Versioned, bounded health fields and counters as described above. |
+| MQTT status and virtual signals | Operational telemetry and identifiers needed to address the controller and its sources. Local broker settings and the controller IP are omitted. |
+| MQTT command acknowledgment | Founder .259 constructs the reply from the actual outcome, a text message, an optional text error code and the validated command ID. Additional local response fields stay local. |
+
+WLAN and MQTT passwords and the setup key belong to their configuration
+stores. Each export serializes its own data model. A name or note entered
+by the operator remains visible wherever that field is part of the format.
+
+From Founder .256, local status and MQTT status carry `active_faults`.
+This array contains up to six codes, in priority order: `OTA_BOOT`,
+`PAUSE_SAVE_FAILED`, `RESUME_FAILED`, `SETTINGS`, `OUTPUT_INIT` and
+`FAN_FAULT`. The first active code is the existing `warning` value.
+A healthy controller reports an empty array and `warning:"OK"`. Optional
+device presence and optional settings have their own status fields.
+`task_count` reports the current number of FreeRTOS tasks. No task names
+or stack contents are included.
+
 `GET /api/v1/status` also reports `settings_checks` booleans for application,
 equipment, pause, clock, fan and Wi-Fi configuration. These are the existing
 checks used by `settings_ok`. Clock and Wi-Fi storage readiness are independent
@@ -1001,7 +1085,7 @@ and writeback is skipped.
 The System view distinguishes this failure from configured but disconnected
 MQTT and from MQTT with no broker configured.
 When `schedule_resume_pending` is true, `schedule_resume_blocker`
-can report the first unmet prerequisite as `NO_AUTOMATION`,
+can report the first unmet prerequisite as `OUTPUT_TEST`, `NO_AUTOMATION`,
 `WAIT_TIME`, `STORAGE`, `OUTPUT_INIT`, `OTA` or `SETUP`.
 System and the diagnostics download display this field only for a
 pending automatic restart with a recognized blocker.
@@ -1079,6 +1163,29 @@ command ID. A short transport write closes the session.
 `mqtt.command_frame_drops` counts Founder command frames dropped
 before payload validation when a PUBLISH is marked retained or its
 header cannot be verified. Such frames generate no acknowledgment.
+Founder .255 also counts and drops a PUBLISH sent to any topic other
+than this controller's exact command topic.
+
+For a Mosquitto deployment, generate a candidate ACL with
+`python tools/founder_mqtt_acl.py grova-core-001122334455`, substituting
+the commissioned controller IDs. The command prints the ACL to stdout.
+Use it with authenticated broker users, `allow_anonymous false`,
+`password_file` and `acl_file`. Provision separate credentials for each
+role and board. The controller's MQTT username is its exact `cube_id`.
+
+| Authenticated user | Read | Write |
+| --- | --- | --- |
+| `<cube_id>` | command | availability, telemetry, virtual-signals, ack |
+| `operator-<cube_id>` | availability, telemetry, virtual-signals, ack | command |
+| `observer-<cube_id>` | availability, telemetry, virtual-signals, ack | — |
+
+All grants are scoped to `grova/v1/cubes/<cube_id>/`. Publish commands with
+RETAIN off. A broker can forward a retained publication to an existing
+subscription as a live message, then mark it retained on a later subscription.
+The controller checks boot binding, deadlines and duplicate IDs for live
+output requests and drops retained deliveries before dispatch. The ACL
+governs topic access. Transport privacy requires a separately qualified
+network boundary. [Mosquitto configuration reference](https://mosquitto.org/man/mosquitto-conf-5.html)
 
 From Founder `.202`, `telemetry` preserves operational status, including
 controller and boot identity, health, measurements and equipment revision.
@@ -1180,6 +1287,14 @@ and tries to revoke the separate operation record. If neither write succeeds,
 Pause is enforced for the current boot. A successful explicit release is
 required to restore an automatically resumable schedule after a persisted
 fault pause.
+
+From Founder .254, `rapid_restart_pause` reports whether a sequence of
+short boots selected this same Pause policy at startup. A cold start counts
+as one. Each following software reset increments the count up to three.
+Two completed application control passes at least 60 seconds apart clear
+the retained count. A software boot reaching three revokes the saved
+release before schedule recovery. The flag records the boot decision and
+remains visible after an operator explicitly releases Pause.
 
 `loop_timing.last_us` reports the most recently completed main-loop body in
 microseconds. `loop_timing.max_us` reports its maximum since boot. Both exclude

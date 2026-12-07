@@ -91,8 +91,8 @@ void begin() {
   for (int i = 0; i < 2; ++i) {
     pwmReady[i] = ledcSetup(i + 2, 5000, 12) > 0;
     if (pwmReady[i]) {
-      ledcAttachPin(pins[i + 3], i + 2);
       ledcWrite(i + 2, 0);
+      ledcAttachPin(pins[i + 3], i + 2);
     }
   }
   policy.ready = founderDigital::begin() && pwmReady[0] && pwmReady[1];

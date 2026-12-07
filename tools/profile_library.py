@@ -11,13 +11,17 @@ from jsonschema import ValidationError
 
 from validate_profiles import (
     MAX_PROFILE_BYTES, decode_profile, profile_validator, read_profile_bytes, validate_profile,
+    validation_failure,
 )
 
 
 def read_validated(path, validator):
-    raw = read_profile_bytes(path)
-    profile = decode_profile(raw)
-    validate_profile(profile, validator)
+    try:
+        raw = read_profile_bytes(path)
+        profile = decode_profile(raw)
+        validate_profile(profile, validator)
+    except (ValidationError, ValueError, RecursionError) as error:
+        raise ValueError(validation_failure(error)) from error
     return profile, raw
 
 
@@ -84,10 +88,15 @@ def main():
                 destination = version_file(args.library, profile["id"], profile["version"], validator)
         write_new(destination, raw)
     except ValidationError as error:
-        location = ".".join(str(part) for part in error.absolute_path) or "$"
-        print(f"Invalid profile field: {location}", file=sys.stderr)
+        print(validation_failure(error), file=sys.stderr)
         return 1
-    except (OSError, ValueError, RuntimeError) as error:
+    except FileExistsError:
+        print("Destination already exists", file=sys.stderr)
+        return 1
+    except (OSError, RuntimeError):
+        print("Could not access profile storage", file=sys.stderr)
+        return 1
+    except ValueError as error:
         print(error, file=sys.stderr)
         return 1
     print(destination)

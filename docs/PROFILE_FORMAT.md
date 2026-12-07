@@ -199,6 +199,9 @@ python tests/controller/profile_format_test.py
 The validator checks JSON Schema and role references, the fallback and pulse
 rules for each device capability, and the 12 KiB file limit. It rejects
 duplicate JSON keys, non-finite numbers and unpaired Unicode surrogates.
+For rejected files the validator identifies the input by argument position.
+Schema errors report the failed rule. The validator and library commands
+keep profile values and private role names out of validation diagnostics.
 With `--firmware-version`, it checks the optional firmware requirement
 using the same exact-version rule as Founder. Without that option it
 validates the portable file independently of its deployment target.

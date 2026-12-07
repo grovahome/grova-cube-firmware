@@ -35,6 +35,7 @@ struct StatusBudget {
 };
 String status(StatusView view = StatusView::Local, StatusBudget* budget = nullptr);
 bool signalsStatus(String& output);
+int exactSignal(const String& source, const String& quantity, String& output);
 int dashboardLayout(String& output);
 constexpr size_t CommandIdMaxBytes = 47;
 struct CommandReceipt {

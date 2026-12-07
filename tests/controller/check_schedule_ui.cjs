@@ -5,6 +5,7 @@ const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[];
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
+ let dropSaveReply=false;
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
@@ -19,6 +20,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      d.equipment=p.equipment.map(e=>({...e,max_runtime_ms:e.max_runtime_ms||0,startup_remaining_ms:0,remaining_ms:0,requested_percent:0,applied_percent:0,reason:e.plan.enabled?'SCHEDULE':'REST'}));
      d.fan_ports=p.fan_ports;d.equipment_revision++;if(p.start_plans)d.rest_mode.enabled=false;
      for(const o of d.outputs)o.assigned=d.equipment.some(e=>e.output===o.id||e.power_output===o.id);
+     if(dropSaveReply){dropSaveReply=false;return route.abort();}
     }
     return route.fulfill({json:{ok:true,message:'Saved'}});
    }
@@ -53,14 +55,41 @@ const {chromium}=require(args['--playwright']||'playwright');
   // Pump UI has pulse duration, no continuous ON window.
   await page.locator('#connectorSelect').selectOption('OUT5_1');await page.locator('#port_OUT5_1_active').check();await page.locator('#port_OUT5_1_profile').selectOption('pump');await page.locator('#port_OUT5_1_mode').selectOption('scheduled');
   assert.equal(await page.locator('#port_OUT5_1_plan_slots .plan-end').count(),0);assert.equal(await page.locator('#port_OUT5_1_plan_slots .plan-duration').count(),1);
+  const beforeBudgetSave=packets.length;
+  const limit=page.locator('#port_OUT5_1_daily_runtime');
+  for(const invalid of ['0','0.0001','86400.001']){
+   await limit.fill(invalid);
+   await page.locator('#saveEquipment').click();
+   assert.match(await page.locator('#message').innerText(),/Tageslimit/);
+   assert.equal(packets.length,beforeBudgetSave);
+  }
+  await limit.fill('12.345');
+  dropSaveReply=true;
   await page.locator('#port_OUT5_1_catchup').selectOption('30');await page.locator('#saveEquipment').click();await idle();
+  assert.equal(d.equipment.find(e=>e.profile==='pump').max_daily_runtime_ms,12345);
   assert.equal(d.equipment.find(e=>e.profile==='pump').plan.catch_up_minutes,30);
   await page.reload();await page.waitForSelector('#port_OUT5_1_active',{state:'attached'});await idle();
   assert.equal(await page.locator('#port_OUT5_1_catchup').inputValue(),'30');
+  assert.equal(await limit.inputValue(),'12.345');
+  assert.deepEqual(packets.slice(beforeBudgetSave).map(p=>[p.cmd,p.start_plans]),[['configure_equipment',false]]);
+  assert.equal(d.rest_mode.enabled,true);
   const pump=d.equipment.find(e=>e.profile==='pump');pump.last_run={state:'INTERRUPTED_UNKNOWN',scheduled_date_key:2026001,scheduled_minute:480,durable:true};
+  pump.runtime_budget_ready=true;pump.runtime_budget_remaining_ms=10000;
   await page.evaluate(()=>refresh());await page.locator('#nav-overview').click();
   assert((await page.locator('#'+pump.id+'_history').innerText()).includes('Abschluss unklar'));
+  assert.equal(await page.locator('#'+pump.id+'_budget').innerText(),'Heute verfügbar (UTC): 10 s von 12,345 s');
   assert(!(await page.locator('#'+pump.id+'_history').innerText()).includes('regulär beendet'));
+  const refreshFixture=require('./refresh_fixture.cjs').bind(null,page);
+  const beforeBlocked=packets.length;
+  d.rest_mode.enabled=false;
+  pump.reason='PUMP_DAILY_LIMIT';pump.runtime_budget_remaining_ms=200;
+  await refreshFixture();
+  assert.equal(await page.locator('#'+pump.id+'_live').innerText(),'Aus');
+  assert.match(await page.locator('#'+pump.id+'_reason').innerText(),/Tageslimit.*Pumpenimpuls/);
+  assert.match(await page.locator('#'+pump.id+'_live').locator('..').innerText(),/Ausgangsbefehl/);
+  assert.equal(packets.length,beforeBlocked);
+  d.rest_mode.enabled=true;await refreshFixture();
+  assert.equal(await page.locator('#'+pump.id+'_reason').innerText(),'Controller pausiert');
   // Manual devices have neither plan summaries nor planned watering history.
   await bulk('OUT5_1');await page.selectOption('#port_OUT5_1_mode','manual');await page.click('#saveEquipment');await idle();
   await page.click('#nav-overview');assert.equal(await page.locator('#'+pump.id+'_history').count(),0);assert.equal(await page.locator('#'+pump.id+'_next').count(),0);assert.equal(await page.locator('#'+pump.id+'_duration').count(),1);

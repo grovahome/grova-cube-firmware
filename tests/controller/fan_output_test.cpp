@@ -6,6 +6,7 @@
 #include <iostream>
 
 #include "config.h"
+#include "boards/grova_core_s3.h"
 #include "controller/equipment.h"
 #include "controller/output_test.h"
 #include "controller/outputs.h"
@@ -23,14 +24,27 @@ static bool setupActive = false;
 static int allowedPwmChannel = -1;
 static std::array<int, 4> pwm{};
 static std::array<int, 4> pwmPins{};
+static std::array<int, 49> gpioLatch{};
+static std::array<bool, 49> gpioOutput{};
 static std::array<void (*)(), 49> tachoInterrupts{};
 
 unsigned long millis() { return nowMs; }
-void digitalWrite(int, int value) { assert(value == LOW); }
-void pinMode(int, int) {}
+void digitalWrite(int pin, int value) {
+  assert(value == LOW);
+  gpioLatch.at(pin) = value;
+}
+void pinMode(int pin, int mode) {
+  if (mode == OUTPUT) {
+    assert(gpioLatch.at(pin) == LOW);
+    gpioOutput.at(pin) = true;
+  }
+}
 void neopixelWrite(int, int, int, int) {}
 double ledcSetup(int, double frequency, int) { return frequency; }
-void ledcAttachPin(int pin, int channel) { pwmPins.at(channel) = pin; }
+void ledcAttachPin(int pin, int channel) {
+  assert(pwm.at(channel) == 0);
+  pwmPins.at(channel) = pin;
+}
 void ledcWrite(int channel, int value) {
   assert(value == 0 || channel == allowedPwmChannel);
   pwm.at(channel) = value;
@@ -173,6 +187,12 @@ static void checkPausedAnalogTest(unsigned port, int channel) {
 }
 
 int main() {
+  gpioLatch.fill(HIGH);
+  pwm.fill(127);
+  founderOutputs::preinit();
+  fan_preinit();
+  for (const auto& output : founder::OUTPUTS) assert(gpioOutput.at(output.pin));
+  assert(gpioOutput.at(FAN_PWM) && gpioOutput.at(FAN2_PWM));
   restMode_begin();
   assert(restMode_setEnabled(true, false));
   fan_begin();

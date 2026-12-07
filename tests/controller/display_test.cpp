@@ -7,6 +7,7 @@
 #include <esp_timer.h>
 
 #include <cassert>
+#include <Preferences.h>
 #include <iostream>
 
 #include "controller/boot_animation.h"
@@ -382,7 +383,7 @@ int main() {
   };
   check(0, true, "Turn/Press  Hold:Home");
   check(3, true, "Network");
-  check(-1, true, "192.168.4.1");
+  check(3, true, "192.168.4.1");
   assert(testGraphics::lines.find("GROVA-test") != std::string::npos);
   assert(testGraphics::lines.find("test-only") != std::string::npos);
   assert(testGraphics::lines.find("Direct AP") != std::string::npos);
@@ -641,5 +642,35 @@ int main() {
   founderDisplay::begin();
   founderDisplay::loop(true);
   assert(Wire.oledContrast == 0x13);  // Saved preset survives restart.
-  std::cout << "OLED daily operation, configuration review, brightness and diagnostics passed\n";
+  // Exercise the local settings menu, then restart in the selected idle page.
+  now += 10000;
+  check(0, true, "Climate");
+  check(3, true, "Settings");
+  check(4, true, "Idle Pages");
+  testNvs::failKey = "founder-oled/pages";
+  check(1, true, "Save error");
+  assert(testNvs::data.count("founder-oled/pages") == 0);
+  testNvs::failKey = "";
+  check(0, true, "- Home");
+  check(1, true, "- Climate");
+  check(1, true, "- Outputs");
+  check(1, true, "Keep 1 page");
+  check(1, true, "+ Air values");
+  check(-1, true, "- Fans");
+  assert(testNvs::data.at("founder-oled/pages")[0] == 16);
+  testNvs::data["founder-oled/idle"] = {3};
+  founderDisplay::begin();
+  founderDisplay::loop(true);
+  now += 60000;
+  check(0, false, "Calculated");
+  preview = {};
+  now += 10000;
+  check(0, false, "Air VPD");
+  assert(testGraphics::lines.find("-- kPa") != std::string::npos);
+  testNvs::data["founder-oled/pages"] = {255};
+  founderDisplay::begin();
+  founderDisplay::loop(true);
+  now += 65000;
+  check(0, false, "Climate");
+  std::cout << "OLED daily operation, stored carousel pages, brightness and diagnostics passed\n";
 }

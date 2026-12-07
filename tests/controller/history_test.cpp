@@ -89,7 +89,46 @@ static void checkNewSeriesClearsRetainedBuckets() {
   }
 }
 
+static void checkSummaryReferenceVectors() {
+  Recorder live;
+  constexpr unsigned Samples = 5;
+  constexpr uint32_t Window = Samples * IntervalMs;
+  constexpr uint32_t First = UINT32_MAX - IntervalMs;
+  // Removing one member of [-2,-1,0,1,2] still meets the 80% coverage rule.
+  constexpr double medianWithout[Samples] = {0.5, 0.5, 0, -0.5, -0.5};
+  for (float scale : {1.0f, std::ldexp(1.0f, 126)}) {
+    for (unsigned missing = 0; missing < Samples; ++missing) {
+      live.begin();
+      for (unsigned i = 0; i < Samples; ++i) {
+        assert(live.start(First + i * IntervalMs, 0));
+        assert(live.put("probe", 0, i == missing ? INFINITY : (int(i) - 2) * scale));
+      }
+      const auto stats = live.summarize(live.series[0], Window);
+      const double excluded = int(missing) - 2;
+      const double mean = -excluded / 4;
+      const double variance = (10 - excluded * excluded) / 4 - mean * mean;
+      assert(stats.completeWindow && stats.expected == Samples && stats.valid == 4);
+      assert(std::abs(stats.mean / scale - mean) < 1e-12);
+      assert(stats.median / scale == medianWithout[missing]);
+      assert(std::abs(stats.standardDeviation / scale - std::sqrt(variance)) < 1e-12);
+      if (missing == 0 || missing == Samples - 1) {
+        assert(std::isnan(stats.change) && std::isnan(stats.trendPerMinute));
+      } else {
+        assert(stats.change / scale == 4 && stats.changeSpanMs == 4 * IntervalMs);
+        assert(std::abs(stats.trendPerMinute / scale - 60000.0 / IntervalMs) < 1e-12);
+      }
+    }
+  }
+  // A second consecutive gap replaces the oldest valid point in the window.
+  assert(live.start(First + Samples * IntervalMs, 0));
+  assert(live.put("probe", 0, NAN));
+  const auto sparse = live.summarize(live.series[0], Window);
+  assert(sparse.completeWindow && sparse.valid == 3 && std::isnan(sparse.mean));
+  assert(std::isnan(sparse.median) && std::isnan(sparse.standardDeviation));
+}
+
 int main() {
+  checkSummaryReferenceVectors();
   checkNewSeriesClearsRetainedBuckets();
   checkBucketSeriesIdentity();
   Recorder h;

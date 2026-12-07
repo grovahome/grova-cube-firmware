@@ -10,12 +10,14 @@
 
 #include <esp_sntp.h>
 #include <esp_timer.h>
+#include <Preferences.h>
 
 static constexpr uint32_t RtcTime = 1796284800;
 static constexpr uint32_t NtpTime = RtcTime + 90;
 static unsigned long uptimeMs = 0;
 static time_t wallClock = 0;
-static unsigned rtcReads = 0, rtcWrites = 0;
+static unsigned rtcBegins = 0, rtcReads = 0, rtcWrites = 0;
+static bool backupReady = true;
 static uint32_t lastRtcWrite = 0;
 static bool rtcReadable = false;
 static bool rtcPresent = true, rtcWritable = true;
@@ -27,16 +29,17 @@ int testClockSetTime(const timeval* value, const void*) {
   wallClock = value->tv_sec;
   return 0;
 }
-int testClockSetEnv(const char*, const char*, int) { return 0; }
+static std::string activeTimezone;
+int testClockSetEnv(const char*, const char* value, int) { activeTimezone = value; return 0; }
 void testClockApplyTimezone() {}
 tm* testClockLocaltime(const time_t*, tm* output) { return output; }
-void configTzTime(const char*, const char*) {}
+void configTzTime(const char* zone, const char*) { assert(activeTimezone == zone); }
 void sntp_set_time_sync_notification_cb(void (*callback)(timeval*)) { onSync = callback; }
 
 namespace founderRtc {
-bool begin() { return true; }
+bool begin() { ++rtcBegins; return backupReady; }
 bool present() { return rtcPresent; }
-bool backupConfigured() { return true; }
+bool backupConfigured() { return backupReady; }
 bool read(uint32_t& stamp) {
   ++rtcReads;
   if (!rtcReadable) return false;
@@ -58,6 +61,55 @@ static void notifySync(uint32_t stamp) {
 }
 
 int main(int argc, char** argv) {
+  if (argc > 1 && !strcmp(argv[1], "--timezone")) {
+    time_begin();
+    assert(time_settingsReady() && !strcmp(founderClock::timezoneName(), "Europe/Berlin"));
+    for (unsigned i = 1; i < founderClock::TimezoneCount; ++i) {
+      assert(founderClock::setTimezone(i));
+      time_begin();
+      assert(activeTimezone == founderClock::Timezones[i].posix);
+      assert(!strcmp(founderClock::timezoneName(), founderClock::Timezones[i].name));
+    }
+    testNvs::failWrites = true;
+    assert(!founderClock::setTimezone(0) && !strcmp(founderClock::timezoneName(), "Asia/Tokyo"));
+    testNvs::failWrites = false;
+    testNvs::data.at("founder-time/timezone")[1] ^= 1;
+    time_begin();
+    assert(!time_settingsReady() && !founderClock::timezoneName());
+    assert(founderClock::setTimezone(0) && time_settingsReady());
+    time_begin();
+    assert(!strcmp(founderClock::timezoneName(), "Europe/Berlin"));
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--disabled-rtc")) {
+    Preferences stored;
+    assert(stored.begin("founder-time", false) && stored.putBool("rtc", false) == 1);
+    backupReady = false;
+    rtcReadable = true;
+    time_begin();
+    uptimeMs = 30000;
+    time_loop();
+    assert(!rtc_isEnabled() && !isTimeSynced());
+    assert(rtcBegins == 2 && rtcReads == 0 && rtcWrites == 0);
+    testNvs::failWrites = true;
+    assert(!rtc_setEnabled(true) && !rtc_isEnabled());
+    assert(rtcBegins == 2 && rtcReads == 0 && rtcWrites == 0);
+    testNvs::failWrites = false;
+    wallClock = NtpTime;
+    notifySync(NtpTime);
+    time_loop();
+    assert(founderClock::epoch() == NtpTime && rtcWrites == 0);
+    assert(rtc_setEnabled(true));
+    assert(rtcBegins == 3 && rtcReads == 1 && rtc_hasValidTime() && founderClock::epoch() == NtpTime);
+    time_loop();
+    assert(rtcBegins == 3 && rtcReads == 1 && rtcWrites == 1 && lastRtcWrite == NtpTime);
+    assert(rtc_setEnabled(false));
+    uptimeMs += 21600000UL;
+    time_loop();
+    assert(rtcBegins == 4 && rtcReads == 1 && rtcWrites == 1);
+    std::cout << "Disabled Founder RTC retains backup setup, gates calendar access and preserves NTP on enable\n";
+    return 0;
+  }
   time_begin();
   assert(rtcReads == 1 && !isTimeSynced());
   if (argc > 1 && !strcmp(argv[1], "--manual-rtc")) {

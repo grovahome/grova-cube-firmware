@@ -532,14 +532,17 @@ bool visitSourceQuality(const char* quantity, uint32_t now, founderDevices::Sour
   return true;
 }
 
-founderAutomation::Reading readSignal(const char* source, Quantity quantity) {
-  const uint32_t now = millis();
+founderDevices::SignalSample readSample(const char* source, Quantity quantity, uint32_t now) {
   loop(now);
   const unsigned slot = findSource(source);
   founderDevices::SignalSample sample;
   if (slot < Capacity) {
     namedSample(slot, quantity, now, sample);
   }
+  return sample;
+}
+founderAutomation::Reading readSignal(const char* source, Quantity quantity) {
+  const auto sample = readSample(source, quantity, millis());
   return {sample.value, sample.quality == grovaSignal::Quality::Valid, sample.ageMs};
 }
 
@@ -652,11 +655,7 @@ void loop(uint32_t now) {
   for (unsigned n = 0; n < graph.count; ++n) {
     const unsigned i = graph.order[n];
     const auto& entry = settings.definitions[i];
-    readings[i] = !strcmp(entry.temperature, entry.humidity)
-                      ? founderDevices::readClimate(entry.temperature, now)
-                      : founderVirtualClimate::evaluate(
-                            read(entry.temperature, SIGNAL_CLIMATE_TEMPERATURE_C),
-                            read(entry.humidity, SIGNAL_CLIMATE_HUMIDITY_PCT));
+    readings[i] = founderDevices::readClimatePair(entry.temperature, entry.humidity, now);
     const unsigned referenceSlot = graph.reference[i];
     if (referenceSlot < Capacity) {
       const auto& reference = settings.definitions[referenceSlot];
@@ -893,8 +892,9 @@ static void fillSnapshotRow(JsonObject row, unsigned i, uint32_t now, bool detai
   row["name"] = entry.name;
   if (detailed) {
     row["id"] = entry.id;
-    row["in_use"] = founderEquipment::usesVirtualSource(keys[i]) || isReferenced(i);
-    if (founderEquipment::usesVirtualSource(keys[i])) {
+    const bool bound = founderEquipment::usesVirtualSource(keys[i]);
+    row["in_use"] = bound || isReferenced(i);
+    if (bound) {
       auto locks = row["rule_input_locks"].to<JsonObject>();
       locks["margin"] = founderEquipment::usesVirtualSource(keys[i], founderAutomation::DewPointMarginSignal);
       locks["leaf_vpd"] = leafRuleBound(keys[i]);
@@ -955,6 +955,7 @@ static bool appendSnapshot(String& output, bool detailed, uint32_t now) {
   row["revision"] = settings.revision;
   if (detailed) {
     row["backup_restore_available"] = storage != nullptr;
+    row["reset_available"] = settingsValid && founderEquipment::settingsReady();
     row["capacity"] = Capacity;
     if (!output.concat("\"virtual_sensors\":")) return false;
   }
@@ -988,6 +989,29 @@ bool telemetry(String& output) {
   String snapshot;
   if (!appendTelemetry(snapshot)) return false;
   output = std::move(snapshot);
+  return true;
+}
+
+bool reset(JsonVariantConst expectedRevision, String& message) {
+  if (!settingsValid || !founderEquipment::settingsReady() || !expectedRevision.is<uint32_t>() ||
+      expectedRevision.as<uint32_t>() != settings.revision || settings.revision == UINT32_MAX) {
+    message = "Virtual sensor or equipment settings unavailable or changed";
+    return false;
+  }
+  for (unsigned i = 0; i < Capacity; ++i) {
+    if (settings.definitions[i].id && founderEquipment::usesVirtualSource(keys[i])) {
+      message = "Remove equipment or fan rule bindings before resetting virtual sensors";
+      return false;
+    }
+  }
+  if (namedCount()) {
+    StoredSettings next{};
+    next.definitions.version = CurrentStorageVersion;
+    next.definitions.revision = settings.revision + 1;
+    next.definitions.nextId = settings.nextId;
+    if (!commit(next, message)) return false;
+  }
+  message = "Virtual sensors reset; operation remains paused";
   return true;
 }
 

@@ -6,6 +6,56 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .278 omits already consumed pump slots from the next-action preview after a backward clock adjustment. The console shows its 24-hour preview horizon and checks whether the controller supports resetting named sensors.
+
+- Founder .277 adds a confirmed local reset for named climate sensors in Pause. Existing automation bindings block the reset, and new definitions receive fresh identities.
+
+- Founder .276 uses the 64-bit boot clock for pump startup protection. The ten-minute lock no longer repeats after about 49.7 days of uptime.
+
+- Founder .275 binds a schedule release to the selected timezone. A valid clock configuration from another zone requires a fresh release after boot. Older release records migrate on a successful release.
+
+- Founder .274 applies the 250 ms socket write deadline to operational API rejection replies, including setup isolation, request validation and unknown routes.
+
+- Founder .273 bounds the socket write for a dispatched control acknowledgment to 250 ms and reports incomplete replies independently of the command outcome.
+
+- Founder .272 identifies temporary local control in rule diagnostics and records its start and end, including a local zero-output request.
+
+- Founder .271 improves accessible names, focus handling and contrast across the local console.
+
+- Founder .270 adds exact source and quantity selection to the signals endpoint. Sensor rules and HTTP reads share the same measurement, freshness and units for physical and named derived quantities.
+
+- Founder .269 binds automatic resume to the saved equipment contents as well as their revision. A different plan with the same revision requires a new release.
+
+- Founder .268 lets the OLED carousel show a saved selection of home, climate, output, fan and calculated air-value pages. Fault warnings retain priority over every selection.
+
+- Founder .267 reports why a due pump pulse was held by its UTC-day budget. The device card distinguishes the commanded output from the reason, including when the remaining balance is too small for one pulse.
+
+- Founder .266 identifies the v1 status contract and returns machine-readable errors for rejected commands, snapshot failures and unknown operational API routes.
+
+- Founder .265 supports a persistent schedule timezone. The local Settings page offers five zones during Pause. Invalid zone storage blocks automatic release.
+
+- Founder .264 checks the equipment revision before automatically resuming operation after restart. An explicit release migrates an existing legacy record, as does a successful legacy schedule resume.
+
+- Founder .263 supports an optional UTC-day runtime limit for a timed pump. Manual, scheduled and sensor-triggered pulses reserve their duration on the assigned switch port before energizing.
+
+- Founder .262 clears the fan GPIO output latches before enabling the pins. Both fan PWM channels and both analog setpoint channels receive zero duty before their pins are attached.
+
+- Founder .261 keeps operation paused during an active OLED output test. A global Pause or Stop ends the test before returning, including when requested through MQTT.
+
+- Founder .260 rejects explicit JSON null for equipment save flags and the optional revision before changing assignments or writing settings.
+
+- Founder .259 limits MQTT command acknowledgments to the outcome, message, optional error code and validated command ID.
+
+- Founder .258 resolves the dashboard climate preview and named climate inputs through the same physical source pair, preserving the original sample time and stale-input handling.
+
+- Founder .257 opens one ten-minute recovery AP window during a continuous home-WLAN outage. Station retries continue, and local recovery can reopen the window.
+- Founder .256 reports all concurrent controller health faults in priority order and includes the current FreeRTOS task count in HTTP and MQTT status.
+- Founder .255 accepts commands only on its own MQTT command topic. The offline ACL generator assigns distinct board, operator and observer permissions per controller.
+- Founder .254 revokes saved schedule release on the third short boot in a sequence of software restarts. The startup counter uses retained RAM and clears after a minute of control service.
+- Founder .253 checks the RV-3032 calendar immediately when re-enabled, including with active NTP. Disabling calendar use preserves the driver's backup and charger configuration.
+- First-flash verification checks the Founder settings partition. OTA receipts and soak samples reject duplicate JSON fields and non-finite controller readings. Offline soak reports identify ambiguous records by line number.
+- Profile validation and library command errors keep rejected profile content private. Climate reference tests now cover both leaf-temperature limits and the station-pressure boundary for drying potential.
+
 - Clear only retained aggregate history slots when admitting a series on Founder .251.
 
 - Reduce repeated live-history lookups during ordered sensor and output collection on Founder .250.

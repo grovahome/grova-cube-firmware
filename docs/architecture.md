@@ -67,6 +67,49 @@ source ID and requires explicit remapping. A same-model replacement at the
 same address and port inherits the position-based ID. Serial-backed module
 identity is tracked separately in the roadmap.
 
+### Founder signal ownership
+
+| Resource | Writer | Readers and dependency direction |
+| --- | --- | --- |
+| Physical samples and same-device air values | `founderDevices` updates the device cache after sampling through a scoped bus transaction. | `readInstance` resolves an exact source and quantity. `readClimate` returns the cached air values for one device. Both report age from the original sample. |
+| Six selected signal aliases | Founder startup initializes the registry. Only the device service publishes a selected value or invalidates it. | OLED and status read the registry. Automatic climate preview accepts the selected temperature and humidity only when both belong to the same source. |
+| Explicit temperature and humidity pair | `founderDevices::readClimatePair` resolves both sources at the caller's timestamp. | The preview and named climate nodes use the same resolver. A single-device pair reads its cached result. A mixed pair uses the older input time and checks quality and sample skew. |
+| Named virtual values | `founderVirtualSensors` refreshes its bounded cache in validated dependency order. | Rule evaluation reads a named source by ID and quantity. History enumerates physical and named series. Profile candidates read source quality from each owner. |
+| Equipment rule input | `founderAutomation::read` dispatches the stored binding to a named virtual value, per-device air VPD or exact physical measurement. | Equipment evaluates the returned reading and owns normal actuator demand. A change of selected alias leaves the rule bound to its original physical source. |
+
+The V1 source filter selects its own sensor producer in `modules/sensors.cpp`.
+The Founder application selects `controller/devices.cpp` and the shared
+registry. Bring-up compiles only the diagnostic entry point. The
+[cooperative loop](#founder-cooperative-loop) identifies when these resources
+are serviced and the [PWM authority map](#founder-pwm-fan-output-authority)
+traces normal, test and stop demands through the physical output driver.
+
+```mermaid
+flowchart LR
+    samples[Physical and named readings] --> rules[Equipment plans and sensor rules]
+    manual[Reviewed manual demand] --> equipment[Equipment assignment and mode]
+    rules --> equipment
+    equipment --> aux[Auxiliary output policy]
+    equipment --> fans[Fan demand and device service]
+    oled[Paused OLED test] --> test[Single active output test]
+    test --> aux
+    test --> fans
+    aux --> digital[Three digital outputs and pulse cutoff]
+    aux --> analog[Two analog setpoints on LEDC 2 and 3]
+    fans --> pwm[Fan driver on LEDC 0 and 1]
+```
+
+The diagram shows assigned equipment. Direct auxiliary commands also enter
+the auxiliary output policy, which checks channel ownership. Startup drives
+the three switch pins, two analog setpoint pins and two fan PWM pins low
+before enabling them as GPIO outputs. Since Founder .262 each of the four
+LEDC channels also receives zero duty before attachment to its pin. The
+pin state between electrical reset and firmware execution remains a bench
+measurement. A timed digital
+output uses its armed cutoff independently of later equipment passes. The
+OLED test service selects one port and has its own Pause and stop gates.
+The normal fan path and its stall response are detailed in the PWM map below.
+
 ## Founder cooperative loop
 
 The [Founder entry point](../src/controller/main.cpp) runs the following
@@ -144,6 +187,9 @@ The signature covers the exact `manifest.json` bytes under the
 `founder-first-flash@grovahome` namespace. The verifier checks it before
 reading the image files. The manifest and each image must be regular
 files in the package directory.
+The first-flash verifier checks that the Founder partition table contains
+one `nvs` settings partition with data type 1, subtype 2, offset 0x9000
+and size 0x5000, matching the layout used by Preferences.
 
 Production release acceptance needs an independently provisioned publisher key,
 signed metadata binding the image digest to board profile and release
@@ -241,15 +287,32 @@ Founder application and equipment service.
 | Test completion and cancellation | The OLED stops the test on operator stop or exit and when it detects a display failure. The test service checks its ten-second deadline, continued availability and driver state in the main loop. The fan loop drops the test when Rest is released. When a stall latches, the fan device writes zero in that update. The test service then clears the active port, and the fan service rejects a new test on the faulted channel while its latch is set. The deadline for a PWM test is cooperative and depends on the loop continuing to run. |
 | Forced stop | Boot initializes both channels at zero. Failed OTA boot acceptance, explicit Pause or Stop all, and the ArduinoOTA start callback call `fan_forceOff`, which cancels a fan test and writes zero immediately to both channels. WLAN setup requirement or a connection trial forces Rest in the main loop. The test service also cancels during an active setup AP. Equipment's ordinary zero request applies to the normal path. For example, saving an assignment without toggling operation clears normal demand while a separate PWM Output Test can still run to its stop condition. |
 
-An encoder-requested Resume is blocked during a running test. A successful
-release through the application ends the special test path when the fan loop
-observes Rest released. Zero PWM describes the controller command. Verify
+Since Founder .261, a running service test blocks release from the encoder,
+HTTP and MQTT. A global Pause or Stop ends the test synchronously and clears
+its port reservation. Zero PWM describes the controller command. Verify
 actual fan stop, tachometer faults and stop latency with representative fans.
 See the [deadline](software-validation.md#founder-pwm-port-test-regression) and
 [stall](software-validation.md#founder-pwm-port-test-stall-regression) host coverage
 and [hardware checks](board-bringup.md#4-peripheral-checks).
 
 ## Initial setup and controls
+
+### Founder operating transitions
+
+| Starting condition | Request or event | Result |
+| --- | --- | --- |
+| Released, including a local override | Accepted global Pause or Stop from OLED, HTTP or MQTT | Parks equipment, clears volatile overrides and forces fan demand to zero. The controller attempts to persist Pause. A failed write still parks the running controller and reports a fault. |
+| Paused, ready and outside provisioning | Operator starts an OLED Output Test | One selected port may run under its service-test gates for up to ten seconds. Other assignments remain paused. This is the maintenance operation supported by this firmware. |
+| Paused with an active test | A release is dispatched before the operator ends the test | Release fails. The test retains its existing deadline. A saved schedule awaiting automatic recovery reports `OUTPUT_TEST` while blocked by that test. |
+| Paused with an active test | Global Pause or Stop | Stops the test and clears its reservation before returning. A fresh eligible release can subsequently succeed. A previously dispatched MQTT release remains subject to replay checks. |
+| Released or testing | Mandatory WLAN setup, credential trial or OTA inhibit | The control loop parks normal equipment. The test service cancels when its availability or driver gate closes. OTA start also forces the fans off. |
+| Fault-reset recovery | Saved operation had been released | Boot recovery revokes automatic release for a qualifying fault reset. A fresh release requires ready settings, outputs and boot acceptance. See [reset classifications](api.md#schedule-recovery-after-a-fault-reset). |
+| Running schedule or sensor rule | Calendar becomes invalid | Calendar schedules stop. Eligible continuous sensor rules follow their [configured clock-loss policy](#continuous-sensor-demand-during-clock-loss). Monotonic test and override deadlines continue to age. |
+
+Stop is a software command handled after command validation. An expired,
+replayed or undelivered MQTT Stop cannot park a controller. A dispatched
+Stop orders zero demand and permits a later deliberate release. Physical
+emergency isolation requires an independent means of disconnecting the load.
 
 Without saved valid credentials, the existing protected setup AP opens. OLED
 shows SSID, generated setup password and AP IP. Connect the phone, open that IP
@@ -371,6 +434,11 @@ mux error, a successful root deselect restores downstream access.
 This does not certify live electrical hot-plugging or bus-short recovery.
 
 ## RV-3032 time
+
+The disabled RTC setting suppresses calendar reads and writes. Backup
+configuration runs at boot and retries independently, including while
+calendar use is disabled. From Founder .253, switching the RTC on checks
+the calendar immediately, including when NTP already supplies system time.
 
 Dedicated driver uses UTC calendar registers, validates BCD/calendar/leap dates,
 and refuses PORF, VLF and STOP states. RTC time seeds the system when valid.
@@ -583,6 +651,12 @@ small code-defined bitmap/font and the existing SSD1317 canvas; no image files,
 NVS completion flag, animation delay loop or output commands are added. The bar
 is decorative and does not certify hardware readiness. It fills shortly before
 the welcome finishes, then normal status or Wi-Fi setup credentials take over.
+The OLED Settings menu offers **Idle Pages** for carousel mode. Home, climate,
+outputs and fans are enabled by default. The calculated air-values page can be
+added. Each toggle persists immediately. At least one page stays enabled. An
+unreadable or invalid page mask restores the four defaults. Warnings interrupt
+the carousel regardless of the selection.
+
 The display is primed before networking starts; subsequent frames are scheduled
 from the regular loop at a nominal 100 ms interval. Actual I2C timing remains a
 hardware check. Both logical 128x64 and 64x128 orientations are supported.

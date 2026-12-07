@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, ResponseBodyError, bounded_chunks, exact_zero_readings,
-                         reported_analog_setpoints, reports_all_outputs_off)
+                         parse_controller_json, reported_analog_setpoints, reports_all_outputs_off)
 
 
 EQUIPMENT_PATH = "/api/v1/configuration"
@@ -46,7 +46,7 @@ def request_json(origin, path, max_bytes=STATUS_MAX_BODY):
                 if str(error) == "body_limit":
                     raise ValueError(f"{source} exceeds {max_bytes // 1024} KiB") from error
                 raise ValueError(f"{source} response failed: {error}") from error
-            return json.loads(body)
+            return parse_controller_json(body.decode("utf-8"))
     finally:
         connection.close()
 

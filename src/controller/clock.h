@@ -31,6 +31,22 @@ inline CalendarTime calendarAt(uint32_t epoch) {
   return result;
 }
 
+// Persisted zone IDs are array positions. Append new entries to preserve saved settings.
+struct Timezone {
+  const char* name;
+  const char* posix;
+};
+constexpr Timezone Timezones[] = {
+  {"Europe/Berlin", "CET-1CEST,M3.5.0/2,M10.5.0/3"},
+  {"UTC", "UTC0"},
+  {"Europe/London", "GMT0BST,M3.5.0/1,M10.5.0/2"},
+  {"America/New_York", "EST5EDT,M3.2.0/2,M11.1.0/2"},
+  {"Asia/Tokyo", "JST-9"},
+};
+constexpr unsigned TimezoneCount = sizeof(Timezones) / sizeof(Timezones[0]);
+unsigned timezoneIndex();
+const char* timezoneName();
+bool setTimezone(unsigned index);
 CalendarTime calendar();
 uint32_t epoch();
 bool manualTimeAvailable();

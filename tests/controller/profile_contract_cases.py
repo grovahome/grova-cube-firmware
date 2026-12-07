@@ -2,6 +2,7 @@
 
 import copy
 import json
+import random
 from pathlib import Path
 
 
@@ -58,3 +59,64 @@ def profile_cases():
     rule["sensor_role"] = "air_temperature"
     rule["hysteresis"] = rule["band"] + 0.001
     yield "hysteresis-exceeds-band", encode(portable), 400, 400
+
+    # Portable v1 rules read sensor roles. Devices cannot supply rule inputs.
+    for name, sources in (("self-reference", ["exhaust_fan"]),
+                          ("mutual-reference", ["second_fan", "exhaust_fan"])):
+        profile = copy.deepcopy(seed)
+        for device, source in zip(("exhaust_fan", "second_fan"), sources):
+            profile["device_roles"][device] = dict(seed["device_roles"]["exhaust_fan"])
+            settings = copy.deepcopy(seed["automation"]["exhaust_fan"])
+            settings["rules"][0]["sensor_role"] = source
+            profile["automation"][device] = settings
+        yield name, encode(profile), 400, 400
+
+    # Exercise the field allowlist at every declaration level.
+    for section, path in (
+        ("profile", ()), ("sensor", ("sensor_roles", "air_temperature")),
+        ("device", ("device_roles", "exhaust_fan")),
+        ("automation", ("automation", "exhaust_fan")),
+        ("rule", ("automation", "exhaust_fan", "rules", 0)),
+    ):
+        profile = copy.deepcopy(seed)
+        obj = profile
+        for key in path:
+            obj = obj[key]
+        obj["wifi_password"] = "synthetic-profile-secret"
+        yield f"credential-field-{section}", encode(profile), 400, 400
+
+    unbound = copy.deepcopy(seed)
+    unbound["sensor_roles"]["extra_input"] = {
+        **reference, "required": False, "mqtt_password": "synthetic-profile-secret",
+    }
+    yield "credential-field-unbound", encode(unbound), 400, 400
+
+    # Exercise each required field independently, including nested shape checks.
+    for section, path in (
+        ("sensor", ("sensor_roles", "air_temperature")),
+        ("device", ("device_roles", "exhaust_fan")),
+        ("rule", ("automation", "exhaust_fan", "rules", 0)),
+    ):
+        original = seed
+        for key in path:
+            original = original[key]
+        for field in original:
+            profile = copy.deepcopy(seed)
+            obj = profile
+            for key in path:
+                obj = obj[key]
+            del obj[field]
+            yield f"missing-{section}-{field}", encode(profile), 400, 400
+
+    # Fixed seed keeps serialization variants reproducible in both test runners.
+    rng = random.Random(41004)
+    for index in range(16):
+        fields = list(seed.items())
+        rng.shuffle(fields)
+        profile = dict(fields)
+        profile["description"] = rng.choice(['Quote: "', "Backslash: \\", "Grün", "Luft 🌱"])
+        profile["safety_notes"] = ["First line\nSecond line", "Check before release."]
+        data = json.dumps(profile, ensure_ascii=bool(index % 2),
+                          indent=rng.choice([None, 1, 2])).encode("utf-8")
+        yield f"serialization-{index}", data, 200, 200
+        yield f"incomplete-{index}", data[:rng.randrange(1, len(data))], 400, 400

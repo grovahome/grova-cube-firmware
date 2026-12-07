@@ -2,10 +2,13 @@
 #include <ArduinoJson.h>
 
 #include "controller/automation_policy.h"
+#include "controller/devices.h"
 namespace founderAutomation {
 constexpr unsigned ConfigMaxBytes = 12288;
 bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsigned maxRuntime,
            String& error, bool allowClimateSignals = false);
+bool quantityId(const char* name, unsigned& id);
+founderDevices::SignalSample readSample(unsigned signal, const char* source, uint32_t now);
 const char* quantityName(unsigned signal);
 const char* quantityUnit(unsigned signal);
 bool knowsNamedSignal(unsigned signal, const char* source);

@@ -164,6 +164,19 @@ def compare_profiles(base, candidate, validator, firmware_version=None):
     }
 
 
+def validation_failure(error):
+    from jsonschema import ValidationError
+
+    # Exception messages and instance paths can both contain supplied profile data.
+    if isinstance(error, ValidationError):
+        return f"Schema check failed ({error.validator})"
+    if isinstance(error, json.JSONDecodeError):
+        return f"Invalid JSON at line {error.lineno}, column {error.colno}"
+    if isinstance(error, OSError):
+        return "Could not read input"
+    return "Invalid profile or catalog data"
+
+
 def main():
     from jsonschema import ValidationError
 
@@ -183,7 +196,7 @@ def main():
         try:
             count = validate_catalog(index, validator)
         except (ValidationError, ValueError, OSError, RuntimeError) as error:
-            print(f"{index}: {error}", file=sys.stderr)
+            print(f"Catalog: {validation_failure(error)}", file=sys.stderr)
             return 1
         print(f"{index}: {count} profiles verified")
         return 0
@@ -193,26 +206,18 @@ def main():
         try:
             base, candidate = (load_profile(path) for path in args.compare)
             report = compare_profiles(base, candidate, validator, args.firmware_version)
-        except ValidationError as error:
-            location = ".".join(str(part) for part in error.absolute_path) or "$"
-            print(f"Invalid profile field: {location}", file=sys.stderr)
-            return 1
-        except (ValueError, OSError, RecursionError) as error:
-            print(f"Profile comparison failed: {error}", file=sys.stderr)
+        except (ValidationError, ValueError, OSError, RecursionError) as error:
+            print(f"Profile comparison: {validation_failure(error)}", file=sys.stderr)
             return 1
         print(json.dumps(report, indent=2))
         return 0
     files = args.files or sorted((ROOT / "profiles" / "examples").glob("*.json"))
     failed = False
-    for path in files:
+    for position, path in enumerate(files, start=1):
         try:
             validate_profile(load_profile(path), validator, args.firmware_version)
-        except ValidationError as error:
-            location = ".".join(str(part) for part in error.absolute_path) or "$"
-            print(f"{path}: {location}: {error.message}", file=sys.stderr)
-            failed = True
-        except (ValueError, OSError, RecursionError) as error:
-            print(f"{path}: {error}", file=sys.stderr)
+        except (ValidationError, ValueError, OSError, RecursionError) as error:
+            print(f"Input {position}: {validation_failure(error)}", file=sys.stderr)
             failed = True
         else:
             print(f"{path}: valid")

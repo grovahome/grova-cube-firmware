@@ -12,6 +12,8 @@
 #include "controller/rtc_codec.h"
 #include "modules/time_sync.h"
 static Preferences settings;
+static uint8_t zoneIndex = 0;
+static bool zoneValid = true;
 static bool enabled = true, settingsOk = false, valid = false, readOk = false, writeOk = false,
             bootRtc = false;
 static std::atomic<uint32_t> ntpReceived{0};
@@ -43,14 +45,25 @@ void time_begin() {
   if (settingsOk) {
     enabled = settings.getBool("rtc", true);
   }
+  zoneIndex = 0;
+  zoneValid = true;
+  if (settingsOk && settings.isKey("timezone")) {
+    uint8_t record[2] = {};
+    zoneValid = settings.getBytesLength("timezone") == sizeof(record) &&
+                settings.getBytes("timezone", record, sizeof(record)) == sizeof(record) &&
+                record[0] < founderClock::TimezoneCount && record[1] == uint8_t(~record[0]);
+    if (zoneValid) zoneIndex = record[0];
+  }
+  // The backup/charger configuration applies even when calendar use is disabled.
   founderRtc::begin();
-  setenv("TZ", TIMEZONE_TZ, 1);
+  const char* zone = founderClock::Timezones[zoneIndex].posix;
+  if (setenv("TZ", zone, 1) != 0) zoneValid = false;
   tzset();
   if (enabled) {
     readRtc();
   }
   sntp_set_time_sync_notification_cb(synced);
-  configTzTime(TIMEZONE_TZ, "pool.ntp.org");
+  configTzTime(zone, "pool.ntp.org");
 }
 void time_loop() {
   const uint32_t now = millis();
@@ -66,7 +79,7 @@ void time_loop() {
     if (!founderRtc::backupConfigured()) {
       founderRtc::begin();
     }
-    readRtc();
+    if (enabled) readRtc();
   }
   if (enabled && ntpKnown &&
       (networkSync || now - lastWrite >= WriteIntervalMs ||
@@ -140,8 +153,26 @@ unsigned long getEpochSeconds() {
 unsigned long long getEpochMillis() {
   return uint64_t(getEpochSeconds()) * 1000;
 }
+unsigned founderClock::timezoneIndex() {
+  return zoneValid ? zoneIndex : TimezoneCount;
+}
+const char* founderClock::timezoneName() {
+  return zoneValid ? Timezones[zoneIndex].name : nullptr;
+}
+bool founderClock::setTimezone(unsigned index) {
+  if (!settingsOk || index >= TimezoneCount) return false;
+  if (zoneValid && index == zoneIndex) return true;
+  const uint8_t record[] = {uint8_t(index), uint8_t(~index)};
+  if (settings.putBytes("timezone", record, sizeof(record)) != sizeof(record)) return false;
+  zoneValid = setenv("TZ", Timezones[index].posix, 1) == 0;
+  if (zoneValid) {
+    tzset();
+    zoneIndex = index;
+  }
+  return zoneValid;
+}
 bool time_settingsReady() {
-  return settingsOk;
+  return settingsOk && zoneValid;
 }
 bool rtc_isEnabled() {
   return enabled;
@@ -168,8 +199,13 @@ bool rtc_setEnabled(bool value) {
   if (!settingsOk || settings.putBool("rtc", value) != 1) {
     return false;
   }
+  const bool wasEnabled = enabled;
   enabled = value;
-  if (enabled && !ntpKnown && !bootRtc) {
+  if (enabled && !wasEnabled) {
+    lastProbe = millis();
+    if (!founderRtc::backupConfigured()) founderRtc::begin();
+    readRtc();
+  } else if (enabled && !ntpKnown && !bootRtc) {
     readRtc();
   }
   if (!enabled) {

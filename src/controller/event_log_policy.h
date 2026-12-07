@@ -18,6 +18,8 @@ enum class Type : uint8_t {
   FallbackRequired,
   FallbackActive,
   FallbackEnded,
+  OverrideActive,
+  OverrideEnded,
   Count
 };
 struct Event {
@@ -45,6 +47,7 @@ class Recorder {
   unsigned count = 0, next = 0;
   uint64_t total = 0;
   DeviceTrack tracks[Devices];
+  uint8_t observedOverrides[Devices] = {};  // Zero means inactive, otherwise percent + 1.
   bool restKnown = false, rest = true;
   void add(Type type, uint32_t now, uint32_t epoch, int device = -1, const char* name = "",
            int rule = -1, const founderAutomation::Rule* config = nullptr,
@@ -88,16 +91,25 @@ class Recorder {
     count = next = 0;
     total = 0;
     restKnown = false;
+    memset(observedOverrides, 0, sizeof(observedOverrides));
     for (auto& t : tracks) {
       t = DeviceTrack{};
     }
     add(Type::Boot, now, epoch);
   }
   void configuration(uint32_t revision, uint32_t now, uint32_t epoch) {
+    memset(observedOverrides, 0, sizeof(observedOverrides));
     for (auto& t : tracks) {
       t = DeviceTrack{};
     }
     add(Type::ConfigurationSaved, now, epoch, -1, "", -1, nullptr, nullptr, 0, 0, revision);
+  }
+  void overrideState(unsigned slot, const char* name, bool active, unsigned percent, uint32_t now, uint32_t epoch) {
+    const unsigned state = active ? percent + 1 : 0;
+    if (slot >= Devices || percent > 100 || observedOverrides[slot] == state) return;
+    observedOverrides[slot] = state;
+    add(active ? Type::OverrideActive : Type::OverrideEnded, now, epoch, slot, name,
+        -1, nullptr, nullptr, percent);
   }
   void operation(bool paused, uint32_t now, uint32_t epoch) {
     if (!restKnown || rest != paused) {

@@ -12,7 +12,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  const metadata=Object.fromEntries(['id','version','name','category','author','license'].map(key=>[key,profileFixture[key]]));
  let catalogMode='unavailable',catalogPreview=false,catalogRequests=0;
  let writeMode='';const backup={format:'grova-core-equipment',version:1,hardware_profile:d.hardware_profile,firmware_version:'test',configuration:{schema:1,revision:17,equipment:[{id:'dev1',profile:'light_switch',name:'Regallicht',output:'OUT12_1',voltage:12,mode:'scheduled',plan:{enabled:true,slots:[{start_minute:480,end_minute:1200,percent:100}]}}],fan_ports:d.fan_ports}};
- d.virtual_sensors={settings_ok:true,backup_restore_available:true,revision:2,capacity:8,items:[]};
+ d.virtual_sensors={settings_ok:true,backup_restore_available:true,reset_available:true,revision:2,capacity:8,items:[]};
  const virtualBackup={format:'grova-virtual-climate',version:1,controller:d.cube_id.slice('grova-core-'.length),
   next_id:2,items:[{id:1,name:'Nord',temperature_source:'SHT4x@ch0/0x44',humidity_source:'SHT4x@ch1/0x44'}]};
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
@@ -74,6 +74,13 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);if(p.cmd==='restore_equipment'){assert.equal(p.expected_revision,d.equipment_revision);d.rest_mode.enabled=true;if(writeMode==='reject')return route.fulfill({json:{ok:false,message:'Speichern fehlgeschlagen'}});d.equipment=p.backup.configuration.equipment.map(e=>({...e,applied_percent:0,requested_percent:0,startup_remaining_ms:0,remaining_ms:0,max_runtime_ms:0,reason:'REST'}));d.fan_ports=p.backup.configuration.fan_ports;d.equipment_revision++;if(writeMode==='drop-ack')return route.abort();return route.fulfill({json:{ok:true,message:'Restored and paused'}});}
+    if(p.cmd==='reset_virtual_sensors'){
+     assert.equal(d.rest_mode.enabled,true);
+     assert.equal(p.expected_revision,d.virtual_sensors.revision);
+     d.virtual_sensors.items=[];
+     d.virtual_sensors.revision++;
+     return route.fulfill({json:{ok:true,message:'Reset complete'}});
+    }
     if(p.cmd==='restore_virtual_sensors'){
      assert.equal(p.expected_revision,d.virtual_sensors.revision);
      d.virtual_sensors.items=p.backup.items;
@@ -338,6 +345,60 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert.equal(await applyProfile.count(),0);
    assert.equal(packets.length,previousWrites+1);
   }
+  await page.setViewportSize({width:390,height:900});
+  const beforeOnboarding=packets.length, onboardingRevision=d.equipment_revision;
+  await page.goto('http://grova.test/#onboarding');
+  await page.locator('#onboardingProfile').click();
+  await profileFile.setInputFiles(profilePath);
+  await page.waitForFunction(()=>el('applicationProfileStatus').textContent.includes('2 Pflichtrollen warten'));
+  assert.equal(await applyProfile.count(),0);
+  assert.equal(packets.length,beforeOnboarding);
+  await page.locator('#profile-role-air_temperature').selectOption('SHT4x@ch0/0x44');
+  await page.locator('#profile-role-exhaust_fan').selectOption('5');
+  await reviewProfile();
+  const [onboardingBackup]=await Promise.all([page.waitForEvent('download'),applyProfile.click()]);
+  const previous=JSON.parse(fs.readFileSync(await onboardingBackup.path(),'utf8'));
+  assert.equal(previous.configuration.revision,onboardingRevision);
+  await page.waitForFunction(()=>el('applicationProfileStatus').textContent.startsWith('Profil übernommen.'));
+  await idle();
+  assert.deepEqual(packets.slice(beforeOnboarding).map(packet=>packet.cmd),['configure_equipment']);
+  assert.equal(packets.at(-1).start_plans,false);
+  assert.equal(d.rest_mode.enabled,true);
+  await page.evaluate(()=>showView('overview'));
+  await page.locator('#onboardingReview').click();
+  await page.locator('#resumeDialog button[value="cancel"]').click();
+  assert.equal(packets.length,beforeOnboarding+1);
+  await page.locator('#onboardingReview').click();
+  await page.locator('#confirmResume').click();
+  await page.waitForFunction(()=>state?.rest_mode?.enabled===false);
+  assert.equal(packets.length,beforeOnboarding+2);
+  assert.equal(packets.at(-1).cmd,'set_rest_mode');
+  assert.equal(packets.at(-1).enabled,false);
+  await page.evaluate(()=>showView('settings'));
+  const resetVirtual=page.locator('#resetVirtualSensors');
+  assert(await resetVirtual.isDisabled());
+  d.rest_mode.enabled=true;
+  await page.evaluate(()=>refresh());
+  await resetVirtual.waitFor();
+  d.virtual_sensors.reset_available=false;
+  await page.evaluate(()=>refresh());
+  assert(await resetVirtual.isDisabled());
+  d.virtual_sensors.reset_available=true;
+  d.virtual_sensors.items[0].rule_input_locks={margin:false};
+  await page.evaluate(()=>refresh());
+  assert(await resetVirtual.isDisabled());
+  delete d.virtual_sensors.items[0].rule_input_locks;
+  await page.evaluate(()=>refresh());
+  const beforeReset=packets.length, resetRevision=d.virtual_sensors.revision;
+  page.once('dialog',dialog=>dialog.dismiss());
+  await resetVirtual.click();
+  assert.equal(packets.length,beforeReset);
+  page.once('dialog',dialog=>dialog.accept());
+  await resetVirtual.click();
+  await page.waitForFunction(()=>el('virtualBackupStatus').textContent.includes('zurückgesetzt'));
+  await idle();
+  assert.deepEqual(packets.slice(beforeReset),[{cmd:'reset_virtual_sensors',expected_revision:resetRevision}]);
+  assert(await resetVirtual.isDisabled());
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('Backup UI passed: secret-free JSON download, validated preview, canceled and backed-up paused profile import, explicit paused restore, live revision guard, failed write, lost ACK without replay and mobile');
  }finally{await browser.close();}

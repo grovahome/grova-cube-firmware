@@ -16,7 +16,8 @@ const {chromium}=require(args['--playwright']||'playwright');
  }]};
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
  let historyRequests=0,historyError=false,windowReady=false,windowCurrent=true;let history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples:[{uptime_ms:0,epoch_s:null},{uptime_ms:30000,epoch_s:null},{uptime_ms:60000,epoch_s:d.epoch_s}],series:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[24,null,26]},{source:'SHT4x@ch1/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[30,31,32]},{source:'SHT4x@ch0/0x44',signal:'climate.air_vpd_kpa',kind:'sensor',unit:'kPa',values:[1.15,null,1.25]},{source:'FAN1',signal:'actuation.percent',kind:'output',unit:'%',values:[0,40,70]}]};
- history.series.push({source:namedSource,signal:'climate.dew_point_c',kind:'sensor',unit:'C',values:[9,null,9.2]},
+ history.series.push({source:namedSource,signal:'climate.air_vpd_kpa',kind:'sensor',unit:'kPa',values:[1.25,null,1.3]},
+  {source:namedSource,signal:'climate.dew_point_c',kind:'sensor',unit:'C',values:[9,null,9.2]},
   {source:namedSource,signal:'climate.wet_bulb_estimated_c',kind:'sensor',unit:'C',values:[13.7,null,14.5]});
  history.series.push({source:'VEML7700@ch2/0x10',signal:'light.lux',kind:'sensor',unit:'lx',values:[120,240,null]});
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
@@ -310,7 +311,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.equipment=[];
   await saveStatus();
 
-  assert.equal(await page.locator('#trendSeries option').count(),7);assert((await page.locator('#trendSummary').innerText()).includes('26 °C'));
+  assert.equal(await page.locator('#trendSeries option').count(),8);assert((await page.locator('#trendSummary').innerText()).includes('26 °C'));
   const lines=await page.evaluate(()=>{const c=el('trendCanvas').getContext('2d'),original=c.lineTo.bind(c);let calls=0;c.lineTo=(...p)=>{calls++;return original(...p);};drawHistory();c.lineTo=original;return calls;});assert.equal(lines,5,'Only grid lines: null gap must not be bridged');
   const compare=page.locator('#trendCompare');
   const secondTemperature='SHT4x@ch1/0x44|climate.temperature_c';
@@ -395,14 +396,18 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>refreshHistory());
   assert.equal(await compare.inputValue(),secondTemperature);
   await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.air_vpd_kpa');
-  assert(await compare.isDisabled());
+  assert(await compare.isEnabled());
   assert.equal(await compare.inputValue(),'');
   assert(await page.locator('#trendBand').isHidden());
   assert.equal(await page.getByLabel('Untergrenze').inputValue(),'');
   assert.equal(await page.locator('#trendTargetSummary').innerText(),'');
   assert((await page.locator('#trendSeries option:checked').innerText()).includes('Luft-VPD'));
   assert((await page.locator('#trendSummary').innerText()).includes('1,25 kPa'));
+  await page.locator('#trendSeries').selectOption(namedSource+'|climate.air_vpd_kpa');
+  assert.match(await page.locator('#trendSeries option:checked').innerText(),/Luft-VPD · Nordfenster/);
+  assert.match(await page.locator('#trendSummary').innerText(),/1,3(?:0)? kPa/);
   await page.locator('#trendSeries').selectOption(namedSource+'|climate.wet_bulb_estimated_c');
+  assert(await compare.isDisabled());
   assert((await page.locator('#trendSeries option:checked').innerText()).includes('Feuchtkugeltemperatur (geschätzt)'));
   assert((await page.locator('#trendSummary').innerText()).includes('14,5 °C'));
   await page.locator('#trendSeries').selectOption(namedSource+'|climate.dew_point_c');

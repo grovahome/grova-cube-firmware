@@ -1,5 +1,24 @@
 # Software validation
 
+## Founder .278 offline qualification on 6 December 2026
+
+The complete Founder host runner and all twelve Chromium suites passed. The
+legacy suite passed 25 lifecycle and 17 Wi-Fi scenarios. PlatformIO built
+`grova_core_v1`, `grova_founder_s3_bringup` and `grova_founder_s3`.
+The standalone Founder image contained `founder-dev.20261206.278` and
+measured 1,503,232 bytes. Its SHA-256 was
+`46e625149b8745ce31f9cbb4189dc87a9cafecb0aa9465d993bf13dddd3ce285`.
+The offline first-flash package verified at 1,568,768 bytes with SHA-256
+`8cb17c456a13ab2c9def571648a987c0ed520d741f92bb6340d983169382eda7`.
+
+Offline tool tests passed for the route inventory (5), profile format (19),
+actuation history (6), OTA image checks (26), recorder (91) and comparison
+reports (7). The package suite passed 44 cases and skipped its real symlink
+case because this Windows account could not create the link. No physical
+device, broker on the board network or 24-hour recording was accessed.
+The [master roadmap](MASTER_ROADMAP.md) lists software milestones and the
+remaining hardware checks.
+
 ## Founder shared dashboard layout reset
 
 Founder `.232` restores the shared dashboard defaults through a

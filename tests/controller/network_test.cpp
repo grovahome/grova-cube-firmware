@@ -45,7 +45,9 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     strcpy(receipt->id, commandReceiptId);
     receipt->hasId = true;
   }
-  if (commandDetailReady) response = R"({"ok":false,"message":"Test command"})";
+  if (commandDetailReady) {
+    response = R"({"ok":false,"message":"Test command","error":"FIXTURE","cmd_id":"local-only","network":{"user":"synthetic-local-detail"}})";
+  }
   return commandAccepted;
 }
 }
@@ -667,7 +669,8 @@ int main(int argc, char** argv) {
          packets.size() == beforeSetupFailures + 3);
 
   const auto deliver = [](const std::string& payload, int header = 0x30,
-                          const char* receiptId = "fixture") {
+                          const char* receiptId = "fixture",
+                          const char* destination = "grova/v1/cubes/grova-core-test/command") {
     assert(testMqtt::onMessage);
     commandReceiptId = receiptId;
     if (header < 0) {
@@ -678,7 +681,7 @@ int main(int argc, char** argv) {
       founderNetwork::loop();
       testMqtt::onService = nullptr;
     } else {
-      const auto frame = publishFrame(payload, byte(header));
+      const auto frame = publishFrame(payload, byte(header), destination);
       testMqtt::inbound.insert(testMqtt::inbound.end(), frame.begin(), frame.end());
       for (size_t i = 0; i < 10 && !testMqtt::inbound.empty(); ++i) founderNetwork::loop();
       assert(testMqtt::inbound.empty());
@@ -691,6 +694,9 @@ int main(int argc, char** argv) {
   deliver(command, -1);
   assert(receivedCommands.empty() && packets.size() == beforeCommands);
   assert(status()["command_frame_drops"] == 2);
+  deliver(command, 0x30, "fixture", "grova/v1/cubes/grova-core-other/command");
+  deliver(command, 0x30, "fixture", "grova/v1/cubes/grova-core-test/ack");
+  assert(receivedCommands.empty() && packets.size() == beforeCommands);
   testString::appendLimit = command.size() - 1;
   deliver(command);
   testString::appendLimit = testString::NoLimit;
@@ -701,12 +707,14 @@ int main(int argc, char** argv) {
   assert(receivedCommands.empty() && packets.size() == beforeCommands);
   deliver(limit);
   assert(receivedCommands.size() == 1 && receivedCommands[0] == limit);
-  assert(status()["command_frame_drops"] == 2);
+  assert(status()["command_frame_drops"] == 4);
   assert(packets.size() == beforeCommands + 1 && !packets.back().retained);
   assert(packets.back().topic == "grova/v1/cubes/grova-core-test/ack");
   JsonDocument ack;
   assert(!deserializeJson(ack, packets.back().payload.c_str()) && ack["cmd_id"] == "fixture");
   assert(ack["ok"] == false && status()["command_ack_failures"] == 0);
+  assert(ack.size() == 4 && ack["message"] == "Test command" && ack["error"] == "FIXTURE");
+  assert(packets.back().payload.find("synthetic-local-detail") == std::string::npos);
   deliver(R"({"cmd":"unknown"})", 0x30, nullptr);
   assert(!deserializeJson(ack, packets.back().payload.c_str()) && ack["cmd_id"].isUnbound());
   deliver(R"({"cmd":"unknown","cmd_id":""})", 0x30, "");
@@ -721,6 +729,7 @@ int main(int argc, char** argv) {
   deliver(command);
   assert(!deserializeJson(ack, packets.back().payload.c_str()));
   assert(ack["cmd_id"] == "fixture" && ack["ok"] == false && ack["message"] == "Command rejected");
+  assert(ack["error"] == "COMMAND_REJECTED");
   const auto beforeAckFailures = packets.size();
   testString::rejectConcat = [](const char* data, size_t length) {
     constexpr char prefix[] = "{\"ok\":";

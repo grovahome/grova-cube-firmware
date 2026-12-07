@@ -70,13 +70,18 @@ bool present() {
 }
 enum class Screen {
   Home, Menu, Detail, Operation, ConfirmOperation, Devices, Device, Settings,
-  IdleSettings, Brightness, Service, TestPorts, TestLevel
+  IdleSettings, CarouselSettings, Brightness, Service, TestPorts, TestLevel
 };
 enum class Detail { Climate, Outputs, Fans, Network };
 static constexpr const char* menuItems[] = {"Back to Home", "Climate", "Operation", "Devices", "Settings", "Service"};
-static constexpr const char* settingsItems[] = {"Back", "Idle Mode", "Brightness", "Network"};
+static constexpr const char* settingsItems[] = {"Back", "Idle Mode", "Brightness", "Network", "Idle Pages"};
 static constexpr const char* serviceItems[] = {"Back", "Output Test", "Outputs", "Fans"};
 static constexpr const char* brightnessItems[] = {"Back", "Low", "Medium", "High"};
+enum class IdlePage : uint8_t { Home, Climate, Outputs, Fans, AirValues, Count };
+static constexpr unsigned IdlePageCount = static_cast<unsigned>(IdlePage::Count);
+static constexpr uint8_t DefaultPageMask = 0x0f;
+static uint8_t pageMask = DefaultPageMask;
+static bool lastPageRequired = false;
 static constexpr int MenuCount = sizeof(menuItems) / sizeof(menuItems[0]);
 static constexpr int LeftInset = 2;
 static Screen screen = Screen::Home;
@@ -181,6 +186,11 @@ void begin() {
       idle <= static_cast<uint8_t>(IdleMode::Carousel)) {
     idleMode = static_cast<IdleMode>(idle);
   }
+  uint8_t savedMask = 0;
+  pageMask = DefaultPageMask;
+  if (storageReady && displaySettings.getBytesLength("pages") == sizeof(savedMask) &&
+      displaySettings.getBytes("pages", &savedMask, sizeof(savedMask)) == sizeof(savedMask) &&
+      savedMask > 0 && savedMask < (1U << IdlePageCount)) pageMask = savedMask;
   brightness = 2;
   uint8_t storedBrightness = 2;
   if (storageReady && displaySettings.getBytesLength("brightness") == sizeof(storedBrightness) &&
@@ -394,7 +404,7 @@ void navigate(int turn, bool pressed, bool held) {
       navigateDevice(turn, pressed);
       break;
     case Screen::Settings:
-      subSelection = cycle(subSelection, turn, 4);
+      subSelection = cycle(subSelection, turn, 5);
       if (pressed) {
         switch (subSelection) {
           case 0: screen = Screen::Menu; break;
@@ -409,6 +419,25 @@ void navigate(int turn, bool pressed, bool held) {
             screen = Screen::Brightness;
             break;
           case 3: showDetail(Detail::Network, Screen::Settings); break;
+          case 4:
+            idleSelection = 0;
+            idleSaveFailed = lastPageRequired = false;
+            screen = Screen::CarouselSettings;
+            break;
+        }
+      }
+      break;
+    case Screen::CarouselSettings:
+      idleSelection = cycle(idleSelection, turn, IdlePageCount + 1);
+      if (turn) idleSaveFailed = lastPageRequired = false;
+      if (pressed && idleSelection == 0) screen = Screen::Settings;
+      else if (pressed) {
+        const uint8_t next = pageMask ^ (1U << (idleSelection - 1));
+        lastPageRequired = next == 0;
+        if (!lastPageRequired) {
+          idleSaveFailed = !storageReady ||
+              displaySettings.putBytes("pages", &next, sizeof(next)) != sizeof(next);
+          if (!idleSaveFailed) pageMask = next;
         }
       }
       break;
@@ -712,6 +741,18 @@ static void brightnessScreen() {
   footer(idleSaveFailed ? "Save error" : "Press Save");
 }
 
+static void carouselSettings() {
+  static constexpr const char* names[] = {"Home", "Climate", "Outputs", "Fans", "Air values"};
+  static_assert(sizeof(names) / sizeof(names[0]) == IdlePageCount, "Every idle page needs a label");
+  char rows[IdlePageCount][16];
+  const char* entries[IdlePageCount + 1] = {"Back"};
+  for (unsigned i = 0; i < IdlePageCount; ++i) {
+    snprintf(rows[i], sizeof(rows[i]), "%c %s", pageMask & (1U << i) ? '+' : '-', names[i]);
+    entries[i + 1] = rows[i];
+  }
+  list("Idle Pages", entries, IdlePageCount + 1, idleSelection);
+  footer(idleSaveFailed ? "Save error" : lastPageRequired ? "Keep 1 page" : "Press Toggle");
+}
 static void idleSettings() {
   const bool wide = oled.width() >= 128;
   static constexpr const char* narrow[] = {"Back", "Screen Off", "GROVA", "Always On", "Carousel"};
@@ -756,10 +797,10 @@ static void testLevel() {
   }
 }
 
-static void calculatedClimate(bool wide) {
+static void calculatedClimate(bool wide, int page, bool idle = false) {
   grovaClimate::AirValues values;
   founderVirtualSensors::LeafAndCondensation measurements;
-  const int namedPage = climatePage - BuiltinClimatePages;
+  const int namedPage = page - BuiltinClimatePages;
   const auto namedCount = static_cast<int>(founderVirtualSensors::namedCount());
   const bool extraPage = namedPage >= namedCount && namedCount > 0;
   const char* name = namedPage >= 0
@@ -814,7 +855,7 @@ static void calculatedClimate(bool wide) {
     text(wide ? 65 : 0, wide ? y : y + 9, value);
   }
   if (!wide) text(0, 103, "*Estimate");
-  footer(wide ? "Turn: Page Press:Back" : "Turn/Back");
+  footer(idle ? "Turn/Press" : wide ? "Turn: Page Press:Back" : "Turn/Back");
 }
 
 static void accessPointDetails(bool commissioning) {
@@ -839,7 +880,7 @@ static void detail(Detail page, bool carousel = false) {
   if (page == Detail::Climate && !carousel) {
     if (climatePage >= climatePageCount()) climatePage = 0;
     if (climatePage > 0) {
-      calculatedClimate(wide);
+      calculatedClimate(wide, climatePage);
       return;
     }
   }
@@ -962,12 +1003,19 @@ static void carousel(uint32_t idleMs) {
     footer("Turn/Press");
     return;
   }
-  static constexpr Detail pages[] = {Detail::Climate, Detail::Outputs, Detail::Fans};
-  static constexpr uint32_t PageTimeMs = 5000;
-  static constexpr unsigned PageCount = sizeof(pages) / sizeof(pages[0]) + 1;
-  const unsigned page = (idleMs / PageTimeMs) % PageCount;
-  if (page == 0) home(true);
-  else detail(pages[page - 1], true);
+  IdlePage selected[IdlePageCount];
+  unsigned count = 0;
+  for (unsigned page = 0; page < IdlePageCount; ++page) {
+    if (pageMask & (1U << page)) selected[count++] = static_cast<IdlePage>(page);
+  }
+  switch (selected[(idleMs / 5000U) % count]) {
+    case IdlePage::Home: home(true); break;
+    case IdlePage::Climate: detail(Detail::Climate, true); break;
+    case IdlePage::Outputs: detail(Detail::Outputs, true); break;
+    case IdlePage::Fans: detail(Detail::Fans, true); break;
+    case IdlePage::AirValues: calculatedClimate(oled.width() >= 128, 1, true); break;
+    case IdlePage::Count: break;
+  }
 }
 
 void loop(bool synchronousBoot) {
@@ -1073,10 +1121,11 @@ void loop(bool synchronousBoot) {
         case Screen::Devices: deviceList(); break;
         case Screen::Device: deviceScreen(); break;
         case Screen::Settings:
-          list("Settings", settingsItems, 4, subSelection);
+          list("Settings", settingsItems, 5, subSelection);
           footer("Turn/Press");
           break;
         case Screen::Brightness: brightnessScreen(); break;
+        case Screen::CarouselSettings: carouselSettings(); break;
         case Screen::Service: {
           static constexpr const char* narrow[] = {"Back", "Out Test", "Outputs", "Fans"};
           list("Service", oled.width() >= 128 ? serviceItems : narrow, 4, subSelection);

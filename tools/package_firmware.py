@@ -22,7 +22,7 @@ FOUNDER_BOOTLOADER_FLASH_PARAMS = b"\x02\x4f"  # DIO, 16 MiB, 80 MHz
 FOUNDER_FLASH_BYTES = 16 * 1024 * 1024
 OTA_DATA_BYTES = 0x2000
 PARTITION_TABLE_SECTOR_END = COMPONENT_OFFSETS["partitions.bin"] + 0x1000
-PARTITION_ENTRY = struct.Struct("<HBBII20x")
+PARTITION_ENTRY = struct.Struct("<HBBII16s4x")
 PARTITION_CHECKSUM_MARKER = b"\xeb\xeb" + b"\xff" * 14
 MAX_MANIFEST_BYTES = 16 * 1024
 
@@ -61,6 +61,7 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
     ota0 = None
     ota1 = []
     ota_data_ranges = []
+    nvs_partitions = []
     other_ranges = []
     checksum_seen = False
     for index in range(0, len(table), PARTITION_ENTRY.size):
@@ -76,7 +77,7 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
                 raise ValueError("Invalid partition table checksum")
             checksum_seen = True
             continue
-        magic, kind, subtype, offset, size = PARTITION_ENTRY.unpack(record)
+        magic, kind, subtype, offset, size, label = PARTITION_ENTRY.unpack(record)
         if magic != 0x50aa:
             raise ValueError("Invalid partition table entry")
         end = offset + size
@@ -85,6 +86,8 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
                 f"Invalid partition range at {offset:#x} with size {size:#x} for 16 MiB flash")
         if offset < PARTITION_TABLE_SECTOR_END:
             raise ValueError(f"Partition at {offset:#x} overlaps the bootloader or partition table area")
+        if label.partition(b"\x00")[0] == b"nvs":
+            nvs_partitions.append((kind, subtype, offset, size))
         if (kind, subtype) == (0x00, 0x10):
             if ota0 is not None:
                 raise ValueError("Duplicate ota_0 partition")
@@ -106,12 +109,15 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
     application_end = application_offset + ota0[1]
     if any(start < application_end and application_offset < end for start, end in other_ranges):
         raise ValueError("ota_0 overlaps another partition")
+    if ota_data_ranges != [(ota_data_offset, OTA_DATA_BYTES)]:
+        raise ValueError("Expected one two-sector OTA data partition at the boot_app0.bin offset")
     other_ranges.sort()
     for (_, previous_end), (start, _) in zip(other_ranges, other_ranges[1:]):
         if start < previous_end:
             raise ValueError("Partitions overlap outside ota_0")
-    if ota_data_ranges != [(ota_data_offset, OTA_DATA_BYTES)]:
-        raise ValueError("Expected one two-sector OTA data partition at the boot_app0.bin offset")
+    # Preferences uses the default nvs partition in the pinned default_16MB.csv.
+    if nvs_partitions != [(0x01, 0x02, 0x9000, 0x5000)]:
+        raise ValueError("Expected the Founder nvs settings partition at 0x9000 with size 0x5000")
     if len(ota1) != 1:
         raise ValueError("Expected one secondary ota_1 application partition")
     ota1_offset, ota1_size = ota1[0]

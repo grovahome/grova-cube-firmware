@@ -140,6 +140,14 @@ inline founderDevices::SignalSample leafVpd(const Reading& air,
 
 namespace founderDevices {
 founderVirtualClimate::Reading readClimate(const char* source, uint32_t now = millis());
+inline founderVirtualClimate::Reading readClimatePair(const char* temperatureSource,
+                                                     const char* humiditySource, uint32_t now) {
+  if (!temperatureSource || !humiditySource) return {};
+  if (!strcmp(temperatureSource, humiditySource)) return readClimate(temperatureSource, now);
+  return founderVirtualClimate::evaluate(
+      readInstance({temperatureSource, SIGNAL_CLIMATE_TEMPERATURE_C}, now),
+      readInstance({humiditySource, SIGNAL_CLIMATE_HUMIDITY_PCT}, now));
+}
 using AirVpdVisitor = void (*)(const char* source, float value);
 void forEachAirVpd(uint32_t now, AirVpdVisitor visitor);
 }  // namespace founderDevices

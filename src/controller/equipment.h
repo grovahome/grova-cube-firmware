@@ -34,6 +34,7 @@ bool fanControlled(unsigned fan);
 constexpr unsigned BackupMaxBytes = 16384;
 // Fills an empty object. The caller checks overflow in the owning document.
 bool buildBackupConfiguration(JsonObject config);
+bool releaseFingerprint(uint32_t& value);
 bool backup(String& output);
 int previewAutomation(unsigned slot, String& output);
 int previewAutomationDraft(const String& body, String& output);

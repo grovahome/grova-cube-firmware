@@ -26,12 +26,16 @@ static WifiCredentials current = {}, candidate = {};
 static bool storageReady = false, haveCurrent = false, needsSetup = true;
 static bool directMode = false;
 static bool apOpen = false, otaReady = false, trial = false, trialQueued = false;
-static bool stable = false, closeScheduled = false;
+enum class ApClosePolicy { None, Online, OfflineRecovery };
+static ApClosePolicy closePolicy = ApClosePolicy::None;
+static bool stable = false, closeRetry = false;
 static uint32_t attemptAt = 0, offlineAt = 0, stableAt = 0, closeAt = 0, scanAt = 0;
 static bool wasConnected = false, scanned = false, apAttempted = false;
 static uint32_t apAttemptAt = 0;
 #if defined(GROVA_FOUNDER_APP)
 static constexpr unsigned SetupKeyLength = 8;
+static constexpr uint32_t RecoveryWindowMs = 10 * 60 * 1000;
+static bool automaticRecoveryUsed = false;
 static constexpr uint32_t DirectRecordVersion = 2;
 static const char* lastOtaError = nullptr;
 static uint32_t otaFailureCount = 0;
@@ -86,8 +90,31 @@ static bool openSetup() {
   apOpen = true;
   setupIpText = WiFi.softAPIP().toString();
   if (!directMode) dns.start(53, "*", WiFi.softAPIP());
-  closeScheduled = false;
+  closePolicy = ApClosePolicy::None;
   return true;
+}
+
+static void closeSetupAfter(ApClosePolicy policy, uint32_t now, uint32_t delayMs) {
+  if (closePolicy != policy) {
+    closePolicy = policy;
+    closeAt = now;
+    closeRetry = false;
+  }
+  if (closeRetry && policy == ApClosePolicy::OfflineRecovery) delayMs = 10000;
+  if (trial && policy == ApClosePolicy::OfflineRecovery) return;
+  if (now - closeAt < delayMs) return;
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+#if defined(GROVA_FOUNDER_APP)
+  if (WiFi.getMode() != WIFI_STA) {
+    closeAt = now;
+    closeRetry = true;
+    return;
+  }
+#endif
+  dns.stop();
+  apOpen = false;
+  closePolicy = ApClosePolicy::None;
 }
 
 static void failTrial(const char* reason) {
@@ -115,7 +142,11 @@ void wifiOTA_begin() {
 #endif
   disconnectReason.store(0, std::memory_order_relaxed);
   current = {}; candidate = {};
-  haveCurrent = apOpen = otaReady = trial = trialQueued = stable = closeScheduled = false;
+  haveCurrent = apOpen = otaReady = trial = trialQueued = stable = false;
+  closePolicy = ApClosePolicy::None;
+#if defined(GROVA_FOUNDER_APP)
+  automaticRecoveryUsed = false;
+#endif
   directMode = false;
   wasConnected = scanned = apAttempted = false;
   error = ""; state = "starting"; ipText = setupIpText = "-";
@@ -192,24 +223,12 @@ void wifiOTA_loop() {
   }
   const bool online = WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(WiFi.localIP()) != 0;
   if (online && !trial && !directMode) {
+#if defined(GROVA_FOUNDER_APP)
+    automaticRecoveryUsed = false;
+#endif
     ipText = WiFi.localIP().toString();
     if (strcmp(state, "failed") && strcmp(state, "saved")) state = "connected";
-    if (apOpen) {
-      if (!closeScheduled) { closeScheduled = true; closeAt = now; }
-      if (now - closeAt >= wifiOTA_setupCloseDelayMs()) {
-        dns.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_STA);
-#if defined(GROVA_FOUNDER_APP)
-        const bool closed = WiFi.getMode() == WIFI_STA;
-#else
-        constexpr bool closed = true;
-#endif
-        if (closed) {
-          apOpen = false; closeScheduled = false;
-        } else {
-          closeAt = now;
-        }
-      }
-    }
+    if (apOpen) closeSetupAfter(ApClosePolicy::Online, now, wifiOTA_setupCloseDelayMs());
 #if defined(GROVA_FOUNDER_APP)
     const bool otaAllowed = !apOpen && WiFi.getMode() == WIFI_STA;
     if (!otaAllowed) stopFounderOta();
@@ -247,9 +266,23 @@ void wifiOTA_loop() {
 #if defined(GROVA_FOUNDER_APP)
     stopFounderOta();
 #endif
-    ipText = "-"; closeScheduled = false;
+    ipText = "-";
     if (wasConnected) offlineAt = now;
-    if (!apOpen && (needsSetup || directMode || now - offlineAt >= 60000UL)) openSetup();
+    bool allowRecovery = now - offlineAt >= 60000UL;
+#if defined(GROVA_FOUNDER_APP)
+    allowRecovery = allowRecovery && !automaticRecoveryUsed;
+#endif
+    if (!apOpen && (needsSetup || directMode || allowRecovery)) openSetup();
+#if defined(GROVA_FOUNDER_APP)
+    if (apOpen && haveCurrent && !directMode) {
+      automaticRecoveryUsed = true;
+      closeSetupAfter(ApClosePolicy::OfflineRecovery, now, RecoveryWindowMs);
+    } else {
+      closePolicy = ApClosePolicy::None;
+    }
+#else
+    closePolicy = ApClosePolicy::None;
+#endif
     if (!trial && haveCurrent && WiFi.scanComplete() != WIFI_SCAN_RUNNING && millis() - attemptAt >= 30000UL) connectTo(current);
   }
   wasConnected = online;
@@ -324,7 +357,8 @@ bool wifiOTA_submit(const char* ssid, const char* password) {
   strcpy(candidate.ssid, ssid); strcpy(candidate.password, password);
   candidate.checksum = wifiCredentialsChecksum(candidate);
   if (!openSetup()) { memset(&candidate, 0, sizeof(candidate)); return false; }
-  trial = trialQueued = true; closeScheduled = false;
+  trial = trialQueued = true;
+  if (closePolicy == ApClosePolicy::Online) closePolicy = ApClosePolicy::None;
   state = "testing"; error = "";
   return true;
 }
@@ -340,6 +374,7 @@ bool wifiOTA_startScan() {
 bool wifiOTA_requestSetup() {
   const bool reopening = !apOpen;
   const bool opened = openSetup();
+  if (opened) closePolicy = ApClosePolicy::None;
   if (opened && reopening && !trial && wifiOTA_isConnected()) state = "connected";
   return opened;
 }

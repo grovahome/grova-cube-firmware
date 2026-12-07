@@ -19,6 +19,8 @@ struct FakeWire {
   bool muxProbeTimeout = false;
   unsigned muxWrites = 0, rootProbes = 0;
   int rootTimeoutAddress = -1;
+  uint8_t timedOutMask = 0;
+  unsigned downstreamTimeouts = 0;
   bool veml = false, scd = false;
   bool aht = false, ahtCalibrated = false, ahtStuckBusy = false, ahtShortRead = false;
   unsigned ahtResets = 0, ahtMeasurements = 0, ahtReads = 0;
@@ -51,6 +53,10 @@ struct FakeWire {
     tx.push_back(b);
   }
   int endTransmission(bool = true) {
+    if (address != 0x70 && (mask & timedOutMask)) {
+      ++downstreamTimeouts;
+      return 5;
+    }
     if (!mask && tx.empty() && address != 0x70) {
       ++rootProbes;
       if (address == rootTimeoutAddress) return 5;
@@ -161,6 +167,12 @@ struct FakeWire {
     return 0;
   }
   int requestFrom(uint8_t a, uint8_t count) {
+    if (a != 0x70 && (mask & timedOutMask)) {
+      ++downstreamTimeouts;
+      cursor = 0;
+      rx.clear();
+      return 0;
+    }
     if (a == 0x76) {
       if (!bme || mask != 32 || tx.size() != 1) return 0;
       cursor = 0;

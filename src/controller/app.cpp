@@ -5,6 +5,9 @@
 #include <esp_ota_ops.h>
 #include <esp_system.h>
 #include <esp_timer.h>
+#ifdef ARDUINO_ARCH_ESP32
+#include <esp_attr.h>
+#endif
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <algorithm>
@@ -24,6 +27,7 @@
 #include "controller/strict_json.h"
 #include "controller/i2c_bus.h"
 #include "controller/network.h"
+#include "controller/output_test.h"
 #include "controller/outputs.h"
 #include "controller/rtc.h"
 #include "controller/timed_digital.h"
@@ -197,6 +201,42 @@ static bool resumePlans = false, resumeFailed = false, intentActive = false, boo
 static bool operationIntentValid = true;
 static bool pauseSaveFailed = false;
 
+// One retained word avoids flash writes on every start. The tag also
+// distinguishes an uninitialized RTC region after a firmware change.
+#ifdef ARDUINO_ARCH_ESP32
+RTC_NOINIT_ATTR
+#endif
+static volatile uint32_t retainedBootMarker;
+static constexpr uint32_t BootMarkerBase = 0x47524200;
+static constexpr uint32_t BootLimit = 3;
+static constexpr uint32_t BootStableMs = 60000;
+static bool rapidRestartPause = false;
+static bool awaitingStableControl = false, controlStarted = false;
+static uint32_t firstControlMs = 0;
+
+static void startBootWindow(const char* resetReason) {
+  const uint32_t prior = retainedBootMarker - BootMarkerBase;
+  const bool softwareRestart = resetReason && !strcmp(resetReason, "SOFTWARE");
+  const uint32_t starts = softwareRestart && prior <= BootLimit
+                              ? std::min(prior + 1, BootLimit) : 1;
+  retainedBootMarker = BootMarkerBase + starts;
+  rapidRestartPause = starts == BootLimit;
+  awaitingStableControl = true;
+  controlStarted = false;
+}
+
+static void noteControlPass() {
+  if (!awaitingStableControl) return;
+  const uint32_t now = millis();
+  if (!controlStarted) {
+    firstControlMs = now;
+    controlStarted = true;
+  } else if (now - firstControlMs >= BootStableMs) {
+    retainedBootMarker = BootMarkerBase;
+    awaitingStableControl = false;
+  }
+}
+
 static bool pauseNeedsSave() {
   return pauseSaveFailed || !operationIntentValid;
 }
@@ -247,18 +287,37 @@ static const char* bootAcceptanceStatus() {
   }
 }
 static constexpr uint32_t IntentRun = 0x47525631, IntentPause = 0x50415553;
+static constexpr uint32_t IntentRunFingerprint = 0x47525632;
+static constexpr uint32_t IntentRunTimezone = 0x47525633;
+static uint32_t releasedZone = founderClock::TimezoneCount;
+static bool releaseFingerprintPinned = false;
+static uint32_t savedFingerprint = 0;
+static bool releaseRevisionPinned = false;
+static uint32_t releaseRevision = 0;
 static bool saveOperationIntent(bool paused) {
-  const uint32_t marker = paused ? IntentPause : IntentRun;
-  const uint32_t record[2] = {marker, ~marker};
-  if (!settingsReady || prefs.putBytes("operation", record, sizeof(record)) != sizeof(record)) {
+  uint32_t fingerprint = 0;
+  if (!paused && !founderEquipment::releaseFingerprint(fingerprint)) return false;
+  const uint32_t zone = founderClock::timezoneIndex();
+  if (!paused && zone >= founderClock::TimezoneCount) return false;
+  const uint32_t marker = paused ? IntentPause : IntentRunTimezone;
+  const uint32_t revision = founderEquipment::localRevision();
+  const uint32_t record[] = {marker, ~marker, revision, ~revision, fingerprint, ~fingerprint, zone, ~zone};
+  const size_t bytes = paused ? 2 * sizeof(uint32_t) : sizeof(record);
+  if (!settingsReady || prefs.putBytes("operation", record, bytes) != bytes) {
     return false;
   }
+  releasedZone = paused ? founderClock::TimezoneCount : zone;
+  releaseFingerprintPinned = !paused;
+  savedFingerprint = fingerprint;
+  releaseRevisionPinned = !paused;
+  releaseRevision = revision;
   operationIntentValid = true;
   return true;
 }
 void bootSafetyBegin(const char* resetReason) {
   founderOutputs::preinit();
   fan_preinit();
+  startBootWindow(resetReason);
   uint8_t sessionBytes[8];
   esp_fill_random(sessionBytes, sizeof(sessionBytes));
   constexpr char Hex[] = "0123456789abcdef";
@@ -276,7 +335,7 @@ void bootSafetyBegin(const char* resetReason) {
   const bool previouslyReleased =
       bootState.begin("vgrow-rest", true) && !bootState.getBool("enabled", true);
   bootAcceptance = inspectBootAcceptance();
-  const bool requirePause = bootAcceptanceBlocksOperation() ||
+  const bool requirePause = rapidRestartPause || bootAcceptanceBlocksOperation() ||
                             !founderEvents::resetAllowsScheduleResume(resetReason);
   bootReleased = previouslyReleased && !requirePause;
   resumePlans = intentActive = false;
@@ -316,6 +375,9 @@ void settingsBegin() {
   settingsReady = prefs.begin("founder-app", false);
   founderVirtualSensors::begin(prefs, settingsReady, suffix);
   intentActive = resumePlans = false;
+  releasedZone = founderClock::TimezoneCount;
+  releaseFingerprintPinned = false;
+  releaseRevisionPinned = false;
   operationIntentValid = true;
   climateInputs = ClimateInputs{};
   climateInputsOk = true;
@@ -327,14 +389,27 @@ void settingsBegin() {
     if (climateInputsOk) climateInputs = stored;
   }
   if (settingsReady && prefs.isKey("operation")) {
-    uint32_t record[2] = {};
-    if (prefs.getBytesLength("operation") != sizeof(record) ||
-        prefs.getBytes("operation", record, sizeof(record)) != sizeof(record) ||
-        (record[0] != IntentRun && record[0] != IntentPause) || record[1] != ~record[0]) {
+    uint32_t record[8] = {};
+    const size_t bytes = prefs.getBytesLength("operation");
+    const bool zonePinned = bytes == sizeof(record);
+    const bool fingerprint = zonePinned || bytes == 6 * sizeof(uint32_t);
+    const bool pinned = fingerprint || bytes == 4 * sizeof(uint32_t);
+    const uint32_t runMarker = zonePinned ? IntentRunTimezone : (fingerprint ? IntentRunFingerprint : IntentRun);
+    if ((!pinned && bytes != 2 * sizeof(uint32_t)) ||
+        prefs.getBytes("operation", record, bytes) != bytes ||
+        (record[0] != runMarker && record[0] != IntentPause) || record[1] != ~record[0] ||
+        (pinned && (record[0] != runMarker || record[3] != ~record[2])) ||
+        (fingerprint && record[5] != ~record[4]) ||
+        (zonePinned && (record[6] >= founderClock::TimezoneCount || record[7] != ~record[6]))) {
       operationIntentValid = false;
     } else {
-      intentActive = resumePlans = bootReleased && record[0] == IntentRun;
-      if (resumeFailed && record[0] == IntentRun) {
+      if (zonePinned) releasedZone = record[6];
+      releaseFingerprintPinned = fingerprint;
+      savedFingerprint = record[4];
+      releaseRevisionPinned = pinned;
+      releaseRevision = record[2];
+      intentActive = resumePlans = bootReleased && record[0] == runMarker;
+      if (resumeFailed && record[0] == runMarker) {
         // Rest storage failed. Revoke the other half of the persisted release.
         saveOperationIntent(true);
       }
@@ -358,7 +433,7 @@ const char* bootSession() {
 }
 bool setRest(bool enabled) {
   resumePlans = false;
-  if (!enabled && (bootAcceptanceBlocksOperation() || wifiOTA_requiresSetup() ||
+  if (!enabled && (founderOutputTest::running() || bootAcceptanceBlocksOperation() || wifiOTA_requiresSetup() ||
                    wifiOTA_isTesting() || founderOutputs::inhibited() ||
                    !allSettingsReady() || !founderOutputs::ready())) {
     return false;
@@ -368,6 +443,7 @@ bool setRest(bool enabled) {
   if (enabled) {
     intentActive = false;
     restMode_setEnabled(true, false);
+    founderOutputTest::stop();
     founderOutputs::interlock(true, wifiOTA_requiresSetup());
     founderOutputs::stopAll();
     founderEquipment::stopAll();
@@ -401,6 +477,7 @@ bool setRest(bool enabled) {
   return success;
 }
 static const char* scheduleResumeBlocker(const founderClock::CalendarTime& calendar) {
+  if (founderOutputTest::running()) return "OUTPUT_TEST";
   if (!founderEquipment::hasPlans()) return "NO_AUTOMATION";
   if (!calendar.epoch) return "WAIT_TIME";
   if (!allSettingsReady()) return "STORAGE";
@@ -415,17 +492,42 @@ void loop() {
   if (intentActive && restMode_isEnabled() && !resumeFailed) {
     resumePlans = true;
   }
-  if (resumePlans && !scheduleResumeBlocker(calendar)) {
+  uint32_t fingerprint = 0;
+  if (resumePlans && releaseRevisionPinned && founderEquipment::settingsReady() &&
+      ((releasedZone != founderClock::TimezoneCount && releasedZone != founderClock::timezoneIndex()) ||
+       releaseRevision != founderEquipment::localRevision() ||
+       (releaseFingerprintPinned && (!founderEquipment::releaseFingerprint(fingerprint) ||
+                                     savedFingerprint != fingerprint)))) {
+    // Revoke both release records before a clock or network recovery can resume a different plan.
+    setRest(true);
+    resumeFailed = true;
+  } else if (resumePlans && !scheduleResumeBlocker(calendar)) {
     resumeFailed = !setRest(false);
   }
   founderVirtualSensors::loop();
   founderEquipment::loop(calendar);
   founderEquipment::recordEvents(calendar);
   founderHistory::loop();
+  noteControlPass();
 }
+enum HealthFault : uint8_t {
+  OtaBootFault = 1, PauseSaveFault = 2, ResumeFault = 4, SettingsFault = 8,
+  OutputInitFault = 16, FanFault = 32,
+};
+
+static uint8_t activeHealthFaults(bool settingsOk, bool outputsReady) {
+  uint8_t faults = 0;
+  if (bootAcceptanceBlocksOperation()) faults |= OtaBootFault;
+  if (pauseNeedsSave()) faults |= PauseSaveFault;
+  if (resumeFailed) faults |= ResumeFault;
+  if (!settingsOk) faults |= SettingsFault;
+  if (!outputsReady) faults |= OutputInitFault;
+  if (fan_hasTachoFault()) faults |= FanFault;
+  return faults;
+}
+
 bool hasFault() {
-  return bootAcceptanceBlocksOperation() || resumeFailed || pauseSaveFailed || !allSettingsReady() ||
-         !founderOutputs::ready() || fan_hasTachoFault();
+  return activeHealthFaults(allSettingsReady(), founderOutputs::ready()) != 0;
 }
 struct ClimatePreview {
   const char* temperatureSource = nullptr;
@@ -450,12 +552,8 @@ static ClimatePreview climatePreview(uint32_t now = millis()) {
   }
   if (!strcmp(preview.temperatureSource, preview.humiditySource)) {
     preview.commonSource = preview.temperatureSource;
-    preview.reading = founderDevices::readClimate(preview.commonSource, now);
-  } else {
-    preview.reading = founderVirtualClimate::evaluate(
-        founderDevices::readInstance({preview.temperatureSource, SIGNAL_CLIMATE_TEMPERATURE_C}, now),
-        founderDevices::readInstance({preview.humiditySource, SIGNAL_CLIMATE_HUMIDITY_PCT}, now));
   }
+  preview.reading = founderDevices::readClimatePair(preview.temperatureSource, preview.humiditySource, now);
   return preview;
 }
 
@@ -481,6 +579,7 @@ static const char* otaPartitionState(const esp_partition_t* partition) {
 
 static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime& calendar,
                                StatusView view, uint32_t now) {
+  j["api_version"] = 1;
   j["cube_id"] = identity;
   j["firmware_name"] = "GROVA";
   // Keep the version used by status inside the image identity record.
@@ -517,6 +616,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["free_heap"] = ESP.getFreeHeap();
   // HTTP status, serial status and MQTT telemetry run on the Founder loop task.
   j["minimum_free_loop_stack"] = uxTaskGetStackHighWaterMark(nullptr);
+  j["task_count"] = uxTaskGetNumberOfTasks();
   j["loop_timing"]["last_us"] = lastLoopUs;
   j["loop_timing"]["max_us"] = maxLoopUs;
   j["loop_timing"]["max_loop_stage"] =
@@ -552,6 +652,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     auto timing = j["control_http_timing"].to<JsonObject>();
     controlHttpTiming.write(timing);
     timing["fallback_count"] = controlHttpFallbacks;
+    timing["send_failure_count"] = controlHttpTiming.sendFailureCount;
   }
   j["reset_reason"] = founderEvents::resetReasonName();
 #ifdef ARDUINO_ARCH_ESP32
@@ -566,14 +667,23 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     j["minimum_free_psram"] = ESP.getMinFreePsram();
     j["largest_free_psram_block"] = ESP.getMaxAllocPsram();
   }
-  bool settingsOk = allSettingsReady();
-  j["warning"] = bootAcceptanceBlocksOperation() ? "OTA_BOOT"
-                 : pauseNeedsSave()              ? "PAUSE_SAVE_FAILED"
-                 : resumeFailed                  ? "RESUME_FAILED"
-                 : !settingsOk                   ? "SETTINGS"
-                 : !founderOutputs::ready()      ? "OUTPUT_INIT"
-                 : fan_hasTachoFault()           ? "FAN_FAULT"
-                                                 : "OK";
+  const bool settingsOk = allSettingsReady(), outputsReady = founderOutputs::ready();
+  const uint8_t faults = activeHealthFaults(settingsOk, outputsReady);
+  static constexpr struct { HealthFault flag; const char* code; } faultCodes[] = {
+      {OtaBootFault, "OTA_BOOT"}, {PauseSaveFault, "PAUSE_SAVE_FAILED"},
+      {ResumeFault, "RESUME_FAILED"}, {SettingsFault, "SETTINGS"},
+      {OutputInitFault, "OUTPUT_INIT"}, {FanFault, "FAN_FAULT"},
+  };
+  auto active = j["active_faults"].to<JsonArray>();
+  const char* warning = nullptr;
+  for (const auto& fault : faultCodes) {
+    if (faults & fault.flag) {
+      if (!warning) warning = fault.code;
+      active.add(fault.code);
+    }
+  }
+  j["warning"] = warning ? warning : "OK";
+  j["healthy"] = faults == 0;
   j["settings_ok"] = settingsOk;
   auto checks = j["settings_checks"].to<JsonObject>();
   checks["application"] = applicationSettingsReady();
@@ -587,12 +697,11 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     optionalChecks["climate_inputs"] = climateInputsOk;
     optionalChecks["targets"] = targetsOk;
   }
-  j["outputs_ready"] = founderOutputs::ready();
+  j["outputs_ready"] = outputsReady;
   j["oled_present"] = founderDisplay::present();
   j["display"]["controller"] = founderDisplay::controller();
   j["display"]["rotation"] = founderDisplay::rotation();
   j["display"]["offset"] = founderDisplay::offset();
-  j["healthy"] = !hasFault();
   const bool wifiConnected = wifiOTA_isConnected();
   j["wifi_connected"] = wifiConnected;
   const bool directWifi = wifiOTA_directMode();
@@ -616,8 +725,11 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["rest_mode"]["enabled"] = restMode_isEnabled();
   j["pause_save_failed"] = pauseNeedsSave();
   j["automation_supported"] = true;
-  j["schedule_timezone"] = "Europe/Berlin";
+  j["schedule_timezone"] = founderClock::timezoneName();
+  JsonArray zones = j["schedule_timezones"].to<JsonArray>();
+  for (const auto& zone : founderClock::Timezones) zones.add(zone.name);
   j["schedule_resume_pending"] = resumePlans;
+  j["rapid_restart_pause"] = rapidRestartPause;
   if (resumePlans) {
     if (const char* blocker = scheduleResumeBlocker(calendar)) j["schedule_resume_blocker"] = blocker;
   }
@@ -768,6 +880,34 @@ String status(StatusView view, StatusBudget* budget) {
   reserveHint = ((used + ReservationStep - 1) / ReservationStep) * ReservationStep;
   return out;
 }
+int exactSignal(const String& source, const String& quantity, String& output) {
+  if (!founderDevices::validSourceId(source.c_str(), source.length()) || !quantity.length() ||
+      quantity.length() > 64 || strlen(quantity.c_str()) != quantity.length()) {
+    output = R"({"error":"SIGNAL_QUERY","message":"Provide one exact source and signal"})";
+    return 400;
+  }
+  unsigned id;
+  if (!founderAutomation::quantityId(quantity.c_str(), id)) {
+    output = R"({"error":"SIGNAL_NOT_FOUND","message":"Unknown signal quantity"})";
+    return 404;
+  }
+  const auto sample = founderAutomation::readSample(id, source.c_str(), millis());
+  JsonDocument row;
+  row["source"] = source;
+  row["signal"] = quantity;
+  row["unit"] = founderAutomation::quantityUnit(id);
+  row["quality"] = grovaSignal::label(sample.quality);
+  if (sample.quality == grovaSignal::Quality::Valid) row["value"] = sample.value;
+  else row["value"] = nullptr;
+  if (sample.ageMs == UINT32_MAX) {
+    row["sampled_at_ms"] = nullptr;
+    row["age_ms"] = nullptr;
+  } else {
+    row["sampled_at_ms"] = sample.sampledAtMs;
+    row["age_ms"] = sample.ageMs;
+  }
+  return founderJson::writeBoundedObject(output, row, 1024) ? 200 : 503;
+}
 bool signalsStatus(String& output) {
   const uint32_t now = millis();
   String snapshot;
@@ -782,7 +922,7 @@ static bool result(String& r, bool ok, const char* message, const char* error = 
   JsonDocument j;
   j["ok"] = ok;
   j["message"] = message;
-  if (error) j["error"] = error;
+  if (!ok) j["error"] = error ? error : "COMMAND_REJECTED";
   founderJson::writeBoundedObject(r, j, 1024);
   return ok;
 }
@@ -817,7 +957,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
   if (receipt) *receipt = {};
   JsonDocument j;
   if (body.length() > founderEquipment::BackupMaxBytes || !founderJson::readStrictObject(body, j)) {
-    return result(response, false, "Invalid command JSON");
+    return result(response, false, "Invalid command JSON", "COMMAND_JSON");
   }
   const JsonVariantConst idField = j["cmd_id"];
   const auto commandId = idField.as<JsonString>();
@@ -831,7 +971,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
   const auto commandName = j["cmd"].as<JsonString>();
   const char* cmd = commandName.c_str();
   if (!cmd || strlen(cmd) != commandName.size()) {
-    return result(response, false, "Invalid command JSON");
+    return result(response, false, "Invalid command JSON", "COMMAND_JSON");
   }
   const bool restCommand = !strcmp(cmd, "set_rest_mode") && j["enabled"].is<bool>();
   const bool releaseRequested = restCommand && !j["enabled"].as<bool>();
@@ -846,47 +986,47 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
        (!strcmp(cmd, "set_fan_manual") && j["percent"].as<int>() > 0) ||
        !strcmp(cmd, "set_rtc_config"));
   if (bootField.isUnbound() && requiresBoot) {
-    return result(response, false, "Command requires current boot_session_id; refresh status");
+    return result(response, false, "Command requires current boot_session_id; refresh status", "BOOT_SESSION_REQUIRED");
   }
   if (!bootField.isUnbound()) {
     const auto requestedBoot = bootField.as<JsonString>();
     if (requestedBoot.size() != sizeof(bootSessionId) - 1) {
-      return result(response, false, "Invalid command boot session");
+      return result(response, false, "Invalid command boot session", "BOOT_SESSION_INVALID");
     }
     if (!*bootSessionId || memcmp(requestedBoot.c_str(), bootSessionId, requestedBoot.size()) != 0) {
-      return result(response, false, "Controller boot session changed; refresh status");
+      return result(response, false, "Controller boot session changed; refresh status", "BOOT_SESSION_CHANGED");
     }
   }
   const JsonVariantConst expectedRevision = j["expected_revision"];
   if (releaseRequested && !expectedRevision.isUnbound() &&
       (!expectedRevision.is<uint32_t>() || expectedRevision.as<uint32_t>() != founderEquipment::localRevision())) {
-    return result(response, false, "Equipment configuration changed; review operation release again");
+    return result(response, false, "Equipment configuration changed; review operation release again", "EQUIPMENT_REVISION");
   }
   if (j["expires_at_s"].isNull() == false && !j["expires_at_s"].is<uint32_t>()) {
-    return result(response, false, "Invalid deadline");
+    return result(response, false, "Invalid deadline", "COMMAND_DEADLINE");
   }
   const uint32_t expiry = j["expires_at_s"] | 0UL;
   if (!validId) {
-    return result(response, false, "Invalid command identity");
+    return result(response, false, "Invalid command identity", "COMMAND_ID");
   }
   const uint32_t commandEpoch = expiry ? founderClock::epoch() : 0;
   if ((remote && (!*request || !expiry)) ||
       !commandDeadlineAllows(expiry, commandEpoch != 0, commandEpoch)) {
-    return result(response, false, "Missing or expired command deadline / identity");
+    return result(response, false, "Missing or expired command deadline / identity", "COMMAND_EXPIRED");
   }
   if (recent.contains(request)) {
-    return result(response, false, "Duplicate command");
+    return result(response, false, "Duplicate command", "COMMAND_DUPLICATE");
   }
   if (requiresBoot) {
     if (const char* error = reserveOutputCommand(request, expiry, commandEpoch)) {
-      return result(response, false, error);
+      return result(response, false, error, "COMMAND_RESERVATION");
     }
   }
   recent.remember(request);
   // A global stop can revoke saved run intent while a temporary interlock parks the outputs.
   if (!pauseRequested &&
       (wifiOTA_requiresSetup() || wifiOTA_isTesting() || founderOutputs::inhibited())) {
-    return result(response, false, "Setup or OTA interlock active");
+    return result(response, false, "Setup or OTA interlock active", "CONTROL_INTERLOCK");
   }
   bool ok = false;
   if (restCommand) {
@@ -913,13 +1053,20 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
       return result(response, false, error->message, error->code);
     }
     return result(response, true, "Shared dashboard layout reset");
+  } else if (!strcmp(cmd, "reset_virtual_sensors") && !remote) {
+    if (!restMode_isEnabled() || intentActive || resumePlans || pauseSaveFailed) {
+      return result(response, false, "Pause operation before resetting virtual sensors", "PAUSE_REQUIRED");
+    }
+    String message;
+    const bool cleared = founderVirtualSensors::reset(j["expected_revision"], message);
+    return result(response, cleared, message.c_str());
   } else if (!strcmp(cmd, "restore_virtual_sensors") && !remote) {
     String message;
     if (!founderVirtualSensors::restoreBackup(j.as<JsonObjectConst>(), message, true)) {
       return result(response, false, message.c_str());
     }
     if (!setRest(true)) {
-      return result(response, false, "Could not persist Pause; virtual sensors unchanged");
+      return result(response, false, "Could not persist Pause; virtual sensors unchanged", "SETTINGS_STORAGE");
     }
     const bool restored = founderVirtualSensors::restoreBackup(j.as<JsonObjectConst>(), message, false);
     return result(response, restored,
@@ -930,31 +1077,31 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
       return result(response, false, message.c_str());
     }
     if (!setRest(true)) {
-      return result(response, false, "Could not persist Pause; configuration unchanged");
+      return result(response, false, "Could not persist Pause; configuration unchanged", "SETTINGS_STORAGE");
     }
     const bool restored = founderEquipment::restoreBackup(j.as<JsonObjectConst>(), message, false);
     return result(response, restored,
                   restored ? "Backup restored; operation remains paused" : message.c_str());
   } else if (!strcmp(cmd, "configure_equipment") && !remote) {
     String message;
-    if (!j["start_plans"].isNull() && !j["start_plans"].is<bool>()) {
-      return result(response, false, "Invalid plan start flag");
+    if (!j["start_plans"].isUnbound() && !j["start_plans"].is<bool>()) {
+      return result(response, false, "Invalid plan start flag", "COMMAND_VALIDATION");
     }
-    if (!j["pause_before_save"].isNull() && !j["pause_before_save"].is<bool>()) {
-      return result(response, false, "Invalid pause flag");
+    if (!j["pause_before_save"].isUnbound() && !j["pause_before_save"].is<bool>()) {
+      return result(response, false, "Invalid pause flag", "COMMAND_VALIDATION");
     }
     if (j["pause_before_save"] | false) {
       if (j["start_plans"] | false) {
-        return result(response, false, "A paused save cannot start plans");
+        return result(response, false, "A paused save cannot start plans", "COMMAND_VALIDATION");
       }
       if (!j["expected_revision"].is<uint32_t>()) {
-        return result(response, false, "A paused save requires the current equipment revision");
+        return result(response, false, "A paused save requires the current equipment revision", "EQUIPMENT_REVISION");
       }
       if (!founderEquipment::configure(j.as<JsonObjectConst>(), message, true)) {
         return result(response, false, message.c_str());
       }
       if (!setRest(true)) {
-        return result(response, false, "Could not persist Pause; configuration unchanged");
+        return result(response, false, "Could not persist Pause; configuration unchanged", "SETTINGS_STORAGE");
       }
     }
     ok = founderEquipment::configure(j.as<JsonObjectConst>(), message);
@@ -1011,18 +1158,18 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
       const auto humidity = j["humidity_source"].as<JsonString>();
       if (!temperature || !humidity || !founderDevices::validSourceId(temperature.c_str(), temperature.size()) ||
           !founderDevices::validSourceId(humidity.c_str(), humidity.size())) {
-        return result(response, false, "Select a temperature and a humidity source");
+        return result(response, false, "Select a temperature and a humidity source", "COMMAND_VALIDATION");
       }
       if ((strcmp(climateInputs.temperature, temperature.c_str()) &&
            !founderDevices::knowsInstance({temperature.c_str(), SIGNAL_CLIMATE_TEMPERATURE_C})) ||
           (strcmp(climateInputs.humidity, humidity.c_str()) &&
            !founderDevices::knowsInstance({humidity.c_str(), SIGNAL_CLIMATE_HUMIDITY_PCT}))) {
-        return result(response, false, "Unknown climate source or incompatible measurement");
+        return result(response, false, "Unknown climate source or incompatible measurement", "SIGNAL_UNAVAILABLE");
       }
       strcpy(next.temperature, temperature.c_str());
       strcpy(next.humidity, humidity.c_str());
     } else if (!(j["mode"] == "auto")) {
-      return result(response, false, "Invalid climate input mode");
+      return result(response, false, "Invalid climate input mode", "COMMAND_VALIDATION");
     }
     if (climateInputsOk && !strcmp(next.temperature, climateInputs.temperature) &&
         !strcmp(next.humidity, climateInputs.humidity)) {
@@ -1030,7 +1177,7 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     }
     if (!applicationSettingsReady() ||
         prefs.putBytes("climate-inputs", &next, sizeof(next)) != sizeof(next)) {
-      return result(response, false, "Could not save climate inputs");
+      return result(response, false, "Could not save climate inputs", "SETTINGS_STORAGE");
     }
     climateInputs = next;
     climateInputsOk = true;
@@ -1040,11 +1187,14 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     Targets next;
     next.temperature = j["temperature_c"];
     next.humidity = j["humidity_pct"];
-    ok = validTargets(next) && applicationSettingsReady() &&
+    if (!validTargets(next)) return result(response, false, "Rejected: check Rest, range or storage", "COMMAND_VALIDATION");
+    ok = applicationSettingsReady() &&
          prefs.putBytes("targets", &next, sizeof(next)) == sizeof(next);
     if (ok) {
       targets = next;
       targetsOk = true;
+    } else {
+      return result(response, false, "Rejected: check Rest, range or storage", "SETTINGS_STORAGE");
     }
   } else if (!strcmp(cmd, "set_display_config") && j["rotation"].is<unsigned>() &&
              j["offset"].is<unsigned>()) {
@@ -1054,16 +1204,31 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     } else if (!remote && profile.is<const char*>()) {
       ok = founderDisplay::configure(j["rotation"], j["offset"], profile.as<const char*>());
     }
+  } else if (!strcmp(cmd, "set_schedule_timezone") && !remote) {
+    const auto name = j["timezone"].as<JsonString>();
+    unsigned index = 0;
+    while (index < founderClock::TimezoneCount) {
+      const char* option = founderClock::Timezones[index].name;
+      if (name && name.size() == strlen(option) && !memcmp(name.c_str(), option, name.size())) break;
+      ++index;
+    }
+    if (index == founderClock::TimezoneCount)
+      return result(response, false, "Unsupported schedule timezone", "TIMEZONE_INVALID");
+    if (!restMode_isEnabled())
+      return result(response, false, "Pause before changing the schedule timezone", "PAUSE_REQUIRED");
+    if (!setRest(true) || !founderClock::setTimezone(index))
+      return result(response, false, "Could not persist Pause or timezone", "TIMEZONE_STORAGE");
+    return result(response, true, "Schedule timezone saved; review schedules before release");
   } else if (!strcmp(cmd, "set_manual_time") && !remote) {
-    if (!restMode_isEnabled()) return result(response, false, "Pause operation before setting the clock");
+    if (!restMode_isEnabled()) return result(response, false, "Pause operation before setting the clock", "PAUSE_REQUIRED");
     const JsonVariantConst rtcField = j["write_rtc"];
     if (!rtcField.isUnbound() && !rtcField.is<bool>()) {
-      return result(response, false, "Invalid hardware clock option");
+      return result(response, false, "Invalid hardware clock option", "COMMAND_VALIDATION");
     }
     const bool writeRtc = rtcField.as<bool>();
     if (!j["epoch_s"].is<uint32_t>() || !founderClock::setManualEpoch(j["epoch_s"].as<uint32_t>(), writeRtc)) {
-      if (writeRtc) return result(response, false, "Hardware clock write unavailable or failed");
-      return result(response, false, "Manual time unavailable or outside the supported range");
+      if (writeRtc) return result(response, false, "Hardware clock write unavailable or failed", "CLOCK_UNAVAILABLE");
+      return result(response, false, "Manual time unavailable or outside the supported range", "CLOCK_UNAVAILABLE");
     }
     if (writeRtc) return result(response, true, "Hardware clock verified; operation remains paused");
     return result(response, true, "Manual time set; operation remains paused");
@@ -1071,8 +1236,9 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     ok = rtc_setEnabled(j["enabled"]);
   } else if (!strcmp(cmd, "set_mqtt_config") && !remote) {
     ok = founderNetwork::configure(j.as<JsonObjectConst>());
+    if (!ok) return result(response, false, "Rejected: check Rest, range or storage", "MQTT_CONFIGURATION");
   } else {
-    return result(response, false, "Unsupported command or invalid parameters");
+    return result(response, false, "Unsupported command or invalid parameters", "COMMAND_VALIDATION");
   }
   return result(response, ok, ok ? "Applied" : "Rejected: check Rest, range or storage");
 }

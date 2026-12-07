@@ -17,7 +17,7 @@ interval (1..1440 minutes) anchored to a local start time. Continuous interval
 runtime is 1..period minutes; pulse duration is 1..device-limit milliseconds.
 Intervals recur from the anchor through the local calendar day, reset daily,
 and may carry the last continuous window over midnight. They are not a monotonic
-24/7 stopwatch when the period does not divide a day. Europe/Berlin time and
+24/7 stopwatch when the period does not divide a day. The controller's selected local timezone (Europe/Berlin by default) and
 existing durable pulse high-water marks handle clock reversal/repeated DST hours;
 only the latest eligible missed pulse can be caught up, never a queue.
 

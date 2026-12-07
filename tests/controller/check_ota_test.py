@@ -66,7 +66,7 @@ class CheckOtaTest(unittest.TestCase):
               patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
               patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
               patch.object(check_ota, "HTTPConnection") as connection):
-            response = io.BytesIO(json.dumps(status).encode("utf-8"))
+            response = io.BytesIO(status if isinstance(status, bytes) else json.dumps(status).encode("utf-8"))
             response.status = http_status
             response.headers = {"Content-Length": str(response.getbuffer().nbytes)}
             client = connection.return_value
@@ -76,7 +76,7 @@ class CheckOtaTest(unittest.TestCase):
                                  (check_ota.DASHBOARD_LAYOUT_PATH, dashboard)):
                 if backup is None:
                     continue
-                backup_response = io.BytesIO(json.dumps(backup).encode("utf-8"))
+                backup_response = io.BytesIO(backup if isinstance(backup, bytes) else json.dumps(backup).encode("utf-8"))
                 backup_response.status = 200
                 backup_response.headers = {"Content-Length": str(backup_response.getbuffer().nbytes)}
                 responses.append(backup_response)
@@ -191,6 +191,19 @@ class CheckOtaTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     check_ota.get_status("http://controller.test")
                 connection.return_value.close.assert_called_once()
+
+    def test_conflicting_status_and_export_fields_cannot_issue_a_receipt(self):
+        status = b'{"ota_ready":false,' + json.dumps(STATUS).encode("utf-8")[1:]
+        for args, options in (
+            ((status,), {}),
+            ((STATUS, "--equipment"), {"equipment": b'{"configuration":{"revision":1,"revision":0}}',
+                                       "expect_followup": False}),
+        ):
+            with self.subTest(options=options):
+                result, output, error = self.run_check(*args, **options)
+                self.assertNotEqual(result, 0)
+                self.assertEqual(output, "")
+                self.assertIn("Duplicate field", error)
 
     def test_accepts_ready_paused_board_and_prints_allowed_fields(self):
         result, stdout, stderr = self.run_check(STATUS)

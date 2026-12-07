@@ -57,6 +57,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#eventList').innerText(),/Task-Watchdog/);
   await category.selectOption('all');
   await warningsOnly.check();
+  d.event_log.events.unshift(...['OVERRIDE_ENDED','OVERRIDE_ACTIVE'].map((type,index)=>({
+    sequence:72-index,type,category:'operation',severity:'info',uptime_ms:9000-index,device:'dev1'
+  })));
+  await category.selectOption('operation');
+  await warningsOnly.uncheck();
+  await page.evaluate(()=>refresh());
+  const overrides=await page.locator('#eventList').innerText();
+  assert.match(overrides,/Lokaler Handbetrieb übernommen/);
+  assert.match(overrides,/Lokaler Handbetrieb beendet/);
+  await category.selectOption('all');
+  await warningsOnly.check();
   // New RAM session replaces old entries, no local resurrection after a reboot.
   d.event_log={volatile:true,capacity:64,count:1,total:1,overwritten:0,events:[{sequence:1,type:'BOOT',category:'system',severity:'info',reset_reason:'POWER_ON',epoch_s:d.epoch_s+10,uptime_ms:0,value:null}]};
   await page.evaluate(()=>refresh());

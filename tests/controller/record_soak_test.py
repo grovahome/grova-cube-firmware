@@ -669,6 +669,17 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(report["completion_failure"], failure)
                     self.assertEqual(report["recorded_duration_check"]["passed"], failure is None)
 
+    def test_report_rejects_ambiguous_and_non_object_complete_records(self):
+        start = '{"type":"start","duration_s":5,"interval_s":5}\n'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "samples.jsonl"
+            for line in ('{"type":"aborted","type":"finished"}', '[]', 'null'):
+                path.write_text(start + line + "\n", encoding="utf-8")
+                for interim in (True, False):
+                    with self.subTest(line=line, interim=interim):
+                        with self.assertRaisesRegex(ValueError, "Recording line 2"):
+                            record_soak.summarize(path, interim=interim)
+
     def test_report_checks_wall_clock_gaps_independently_of_elapsed_time(self):
         origin = datetime(2026, 12, 4, tzinfo=timezone.utc)
 
@@ -1265,6 +1276,22 @@ class RecordSoakTest(unittest.TestCase):
         with patch.object(record_soak.time, "monotonic", side_effect=[0, 10]):
             with self.assertRaisesRegex(record_soak.ResponseBodyError, "body_deadline"):
                 record_soak.read_status(lambda *args, **kwargs: response, "unused")
+
+    def test_status_read_rejects_conflicting_and_nonfinite_measurements(self):
+        for fields, reason in (
+            (b'"fan1":{"current_pct":100,"current_pct":0}', "Duplicate field"),
+            (b'"value":NaN', "Non-finite number"),
+            (b'"value":1e500', "Non-finite number"),
+        ):
+            with self.subTest(reason=reason):
+                response = mock_response(b'{"healthy":true,"warning":"",' + fields + b'}')
+                with self.assertRaisesRegex(ValueError, reason):
+                    record_soak.read_status(lambda *args, **kwargs: response, "unused")
+
+    def test_status_read_reports_parser_recursion_failure_as_invalid_data(self):
+        with patch.object(record_soak.json, "loads", side_effect=RecursionError):
+            with self.assertRaisesRegex(ValueError, "nesting limit"):
+                record_soak.read_status(lambda *args, **kwargs: mock_response(b'{}'), "unused")
 
     def test_history_workload_rejects_invalid_options_before_opening_file(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2007,6 +2034,34 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(summary["status_http_peaks_since_boot"],
                          {"max_build_us": 110, "max_send_us": 30, "max_bytes": 500})
         self.assertIsNone(summary["status_http_counts"])
+
+    def test_control_acknowledgment_report_requires_complete_counters_and_a_dispatch(self):
+        timing = {"last_status": 200, **dict.fromkeys(record_soak.HTTP_TIMING_FIELDS, 10),
+                  "fallback_count": 0}
+        for replies, failures, passed in [
+            ((4, 5), (1, 1), True), ((4, 5), (1, 2), False),
+            ((4, 4), (1, 1), False), ((4, 5), (1, None), False),
+            ((4, 5), (1, True), False), ((4, 5), (1, 6), False),
+            ((4, 3), (1, 1), False), ((4, 5), (1, 0), False),
+        ]:
+            with self.subTest(replies=replies, failures=failures), tempfile.TemporaryDirectory() as directory:
+                statuses = []
+                for index, (response_count, failure_count) in enumerate(zip(replies, failures)):
+                    row = {**timing, "response_count": response_count}
+                    if failure_count is not None:
+                        row["send_failure_count"] = failure_count
+                    statuses.append({**PAUSED_STATUS, "uptime_s": 100 + index, "control_http_timing": row})
+                path = Path(directory) / "control.jsonl"
+                result, _, _ = self.record_statuses(path, statuses)
+                self.assertEqual(result, 0)
+                options = ["record_soak.py", "--report", str(path), "--require-no-control-send-failures"]
+                with patch.object(sys, "argv", options), redirect_stdout(io.StringIO()) as stdout:
+                    self.assertEqual(record_soak.main(), int(not passed))
+                check = json.loads(stdout.getvalue())["control_http_send_check"]
+                self.assertEqual(check["passed"], passed)
+                if passed:
+                    self.assertEqual(check["responses_observed"], 1)
+                    self.assertEqual(check["new_failures"], 0)
 
     def test_records_control_timing_and_fixed_acknowledgment_deltas(self):
         first = {"last_status": 200, "last_build_us": 80, "last_send_us": 30, "last_bytes": 41,

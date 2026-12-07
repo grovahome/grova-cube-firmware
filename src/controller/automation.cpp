@@ -42,6 +42,13 @@ const char* quantityUnit(unsigned signal) {
              ? founderVirtualSensors::quantityInfo(virtualQuantity(signal)).unit
              : signalRegistry_unit(static_cast<SignalId>(signal));
 }
+bool quantityId(const char* name, unsigned& id) {
+  if (!name) return false;
+  for (id = 0; id < PhysicalSignalCount || isVirtualQuantity(id); ++id) {
+    if (!strcmp(name, quantityName(id))) return true;
+  }
+  return false;
+}
 bool knowsNamedSignal(unsigned signal, const char* source) {
   return isVirtualQuantity(signal) && founderVirtualSensors::knowsSignal(source, virtualQuantity(signal));
 }
@@ -110,20 +117,12 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
     const char* source = sourceText.c_str();
     const size_t len = sourceText.size();
     const bool named = founderVirtualSensors::isNamedSource(source);
-    SignalId physical;
-    if (signalRegistry_idFromName(quantity, physical)) {
-      if (named) return fail();
-      r.signal = physical;
-    } else {
-      unsigned signal = AirVpdSignal;
-      while (isVirtualQuantity(signal) && strcmp(quantity, quantityName(signal))) {
-        ++signal;
-      }
-      if (!allowClimateSignals || !isVirtualQuantity(signal) || (!named && signal != AirVpdSignal)) {
-        return fail();
-      }
-      r.signal = signal;
-    }
+    unsigned signal;
+    if (!quantityId(quantity, signal)) return fail();
+    if (isVirtualQuantity(signal)) {
+      if (!allowClimateSignals || (!named && signal != AirVpdSignal)) return fail();
+    } else if (named) return fail();
+    r.signal = signal;
     if (!len || len >= sizeof(r.source) || strlen(source) != len) {
       return fail();
     }
@@ -263,8 +262,10 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
   r["execution_block"] = block ? block : (!d.evaluated ? "WAIT_EVALUATION" : "NONE");
   const uint32_t elapsed = uint32_t(millis() - d.evaluatedAt);
   if (d.evaluated) {
+    r["evaluated_at_ms"] = d.evaluatedAt;
     r["evaluated_age_ms"] = elapsed;
   } else {
+    r["evaluated_at_ms"] = nullptr;
     r["evaluated_age_ms"] = nullptr;
   }
   auto rules = r["rules"].to<JsonArray>();
@@ -598,14 +599,25 @@ const char* previewCondition(JsonObjectConst expression, const Config& config, c
       ? conditionLabel(evaluateCondition(condition, config, decision)) : nullptr;
 }
 
-Reading read(unsigned id, const char* source) {
-  if (isVirtualQuantity(id) && founderVirtualSensors::isNamedSource(source)) {
-    return founderVirtualSensors::readSignal(source, virtualQuantity(id));
+founderDevices::SignalSample readSample(unsigned id, const char* source, uint32_t now) {
+  if (founderVirtualSensors::isNamedSource(source)) {
+    return isVirtualQuantity(id) ? founderVirtualSensors::readSample(source, virtualQuantity(id), now)
+                                 : founderDevices::SignalSample{};
   }
   if (id == AirVpdSignal) {
-    const auto climate = founderDevices::readClimate(source);
-    return {climate.values.vpdKpa, climate.quality == grovaSignal::Quality::Valid, climate.ageMs};
+    const auto climate = founderDevices::readClimate(source, now);
+    founderDevices::SignalSample sample;
+    sample.value = climate.values.vpdKpa;
+    sample.sampledAtMs = climate.sampledAtMs;
+    sample.ageMs = climate.ageMs;
+    sample.quality = climate.quality;
+    return sample;
   }
-  return id < PhysicalSignalCount ? founderDevices::readSignal(static_cast<SignalId>(id), source) : Reading{};
+  return id < PhysicalSignalCount ? founderDevices::readInstance({source, static_cast<SignalId>(id)}, now)
+                                  : founderDevices::SignalSample{};
+}
+Reading read(unsigned id, const char* source) {
+  const auto sample = readSample(id, source, millis());
+  return {sample.value, sample.quality == grovaSignal::Quality::Valid, sample.ageMs};
 }
 }  // namespace founderAutomation

@@ -45,6 +45,13 @@ jobs:
       - name: Verify same-fixture bench comparison
         run: python tests/controller/compare_soak_test.py
 
+      - name: Verify Founder MQTT permissions on an isolated loopback broker
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mosquitto
+          python -m pip install paho-mqtt==2.1.0
+          python tests/controller/mqtt_acl_test.py
+
       - name: Test offline actuator history comparison
         run: python tests/controller/actuation_history_test.py
 

@@ -2,6 +2,8 @@
 #include "FreeRTOS.h"
 
 inline unsigned fakeStackHighWaterMark = 4096;
+inline unsigned fakeTaskCount = 12;
+inline unsigned uxTaskGetNumberOfTasks() { return fakeTaskCount; }
 
 inline unsigned uxTaskGetStackHighWaterMark(decltype(nullptr)) {
   return fakeStackHighWaterMark;

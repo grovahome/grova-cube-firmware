@@ -236,6 +236,8 @@ static constexpr uint32_t RetryIntervalMs = 30000;
 static constexpr uint32_t TelemetryIntervalMs = 10000;
 static constexpr uint16_t SocketTimeoutSeconds = 1;
 static String base;
+static constexpr char TopicPrefix[] = "grova/v1/cubes/";
+static char commandTopic[64];
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
 static bool virtualTelemetryPending = false;
 static struct {
@@ -523,12 +525,16 @@ void begin() {
         text(saved.host, 128) && text(saved.user, 64);
     if (configurationOk) config = saved;
   }
-  base = "grova/v1/cubes/";
+  base = TopicPrefix;
   base += founderApp::deviceId();
+  const int topicSize = snprintf(commandTopic, sizeof(commandTopic), "%s%s/command",
+                                 TopicPrefix, founderApp::deviceId());
+  if (topicSize <= 0 || size_t(topicSize) >= sizeof(commandTopic)) commandTopic[0] = 0;
   mqtt.setSocketTimeout(SocketTimeoutSeconds);
   transport.setTimeout(SocketTimeoutSeconds);
-  mqtt.setCallback([](char*, byte* bytes, unsigned length) {
-    if (!transport.takeLivePublishHeader()) {
+  mqtt.setCallback([](char* receivedTopic, byte* bytes, unsigned length) {
+    if (!transport.takeLivePublishHeader() || !receivedTopic || !*commandTopic ||
+        strcmp(receivedTopic, commandTopic)) {
       incrementCounter(commandFrameDrops);
       return;
     }
@@ -538,11 +544,19 @@ void begin() {
     String response;
     founderApp::CommandReceipt receipt;
     const bool accepted = founderApp::command(body, response, true, &receipt);
+    JsonDocument detail;
+    const bool hasDetail = !deserializeJson(detail, response);
     JsonDocument answer;
-    if (deserializeJson(answer, response)) {
-      answer.clear();
-      answer["ok"] = accepted;
+    answer["ok"] = accepted;
+    if (hasDetail && detail["message"].is<const char*>()) {
+      answer["message"] = detail["message"].as<JsonString>();
+    } else {
       answer["message"] = accepted ? "Command accepted" : "Command rejected";
+    }
+    if (hasDetail && detail["error"].is<const char*>()) {
+      answer["error"] = detail["error"].as<JsonString>();
+    } else if (!accepted) {
+      answer["error"] = "COMMAND_REJECTED";
     }
     if (receipt.hasId) {
       answer["cmd_id"] = JsonString(receipt.id, true);
@@ -619,7 +633,7 @@ void loop() {
   if (!connected()) {
     virtualTelemetryPending = false;
     if (!prepareBrokerSession()) return;
-    if (!mqtt.subscribe((base + "/command").c_str(), 0) ||
+    if (!*commandTopic || !mqtt.subscribe(commandTopic, 0) ||
         !mqtt.publish((base + "/availability").c_str(), "online", true)) {
       incrementCounter(sessionSetupFailures);
       transport.stop();  // Leave the broker's offline Will armed.

@@ -65,6 +65,10 @@ dew point. Measured mode uses the selected leaf sensor and does not fall back
 to an estimate if that sensor becomes unavailable. Measured inputs follow the
 same freshness and maximum sample separation as the other climate readings.
 The model assumes saturated vapor pressure at the leaf temperature.
+Both modes require a leaf temperature from −40 to 60 °C. Estimated mode
+accepts an offset from −100 to +100 K and applies the temperature range to
+the sum of air temperature and offset. At 20 °C and 50% RH, a measured
+leaf temperature of 18 °C or an estimated offset of −2 K gives 0.89301 kPa.
 [Greenhouse leaf-to-air vapor pressure study](https://doi.org/10.3390/agronomy10121985)
 
 PWM fan rules can select either measured or estimated leaf VPD by its
@@ -215,6 +219,11 @@ in grams of water per kilogram of dry air. Positive means the outdoor air
 contains less water per kilogram of dry air. For example, indoor 20 °C at
 55% RH and outdoor 10 °C at 80% RH yield approximately +1.90 g/kg under
 standard pressure. Small differences can be within sensor uncertainty.
+The calculation requires finite, positive station pressure strictly above
+the water vapor partial pressure at each location. At 0 °C and 100% RH the
+vapor pressure is 6.1094 hPa. At or below that pressure the mixing ratio is
+unavailable. At 20 °C and 50% RH, the mixing ratio is 7.24518 g/kg at
+1013.25 hPa and 8.16884 g/kg at 900 hPa.
 This comparison describes the moisture content of incoming air. Actual
 drying speed also depends on airflow, moisture sources and condensation.
 [National Weather Service mixing ratio](https://www.weather.gov/media/epz/wxcalc/mixingRatio.pdf)

@@ -1,11 +1,13 @@
 import copy
 import hashlib
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from jsonschema import ValidationError
 
@@ -13,7 +15,7 @@ from profile_contract_cases import HOST_FIRMWARE_VERSION, profile_cases
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from validate_profiles import (CATALOG_METADATA, MAX_PROFILE_BYTES, ROOT, compare_profiles, load_profile,
-                               profile_validator, validate_catalog, validate_profile)
+                               main, profile_validator, validate_catalog, validate_profile)
 
 
 class ProfileFormatTest(unittest.TestCase):
@@ -26,6 +28,33 @@ class ProfileFormatTest(unittest.TestCase):
 
     def test_provided_example(self):
         self.validate()
+
+    def test_validator_errors_keep_private_input_out_of_console_output(self):
+        marker = "private_network"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profiles = root / "profiles"
+            profiles.mkdir()
+            (profiles / "schema.json").write_bytes((ROOT / "profiles/schema.json").read_bytes())
+            (profiles / "catalog.json").write_text('{"%s":0,"%s":1}' % (marker, marker))
+            candidate = root / f"{marker}.json"
+            base = ROOT / "profiles/examples/temperature-ventilation.json"
+            invalid = copy.deepcopy(self.profile)
+            invalid["automation"]["exhaust_fan"]["rules"][0]["sensor_role"] = marker
+            cases = [
+                ([str(candidate)], {**self.profile, "schema_version": marker}, "Schema check failed"),
+                (["--compare", str(base), str(candidate)], invalid, "Invalid profile"),
+                (["--catalog"], {}, "Invalid profile or catalog"),
+            ]
+            for args, payload, expected in cases:
+                with self.subTest(args=args):
+                    candidate.write_text(json.dumps(payload), encoding="utf-8")
+                    with (patch("validate_profiles.ROOT", root), patch.object(sys, "argv", ["validate", *args]),
+                          patch("sys.stdout", new_callable=io.StringIO) as stdout,
+                          patch("sys.stderr", new_callable=io.StringIO) as stderr):
+                        self.assertEqual(main(), 1)
+                        self.assertIn(expected, stderr.getvalue())
+                        self.assertNotIn(marker, stdout.getvalue() + stderr.getvalue())
 
     def test_compare_revisions_reports_semantic_changes_without_profile_values(self):
         changed = copy.deepcopy(self.profile)
@@ -250,6 +279,27 @@ class ProfileLibraryTest(unittest.TestCase):
         self.call("restore", "../outside", self.base_profile["version"], destination,
                   "--library", self.library, success=False)
         self.assertFalse(destination.exists())
+
+    def test_library_rejections_hide_profile_content_and_storage_paths(self):
+        marker = "private_network"
+        source = self.directory / f"{marker}.json"
+        destination = self.directory / "clone.json"
+        invalid = copy.deepcopy(self.base_profile)
+        invalid["automation"]["exhaust_fan"]["rules"][0]["sensor_role"] = marker
+        source.write_text(json.dumps(invalid), encoding="utf-8")
+        commands = [
+            ("clone", source, destination, "--id", "new-profile", "--version", "1.0.0"),
+            ("archive", source, "--library", self.library),
+            ("restore", marker.replace("_", "-"), "1.0.0", destination, "--library", self.directory / marker),
+        ]
+        for args in commands:
+            with self.subTest(command=args[0]):
+                result = self.call(*args, success=False)
+                self.assertEqual(result.stdout, "")
+                self.assertTrue(result.stderr.strip())
+                self.assertNotIn(marker, result.stderr)
+                self.assertFalse(destination.exists())
+                self.assertFalse(self.library.exists())
 
 
 class ProfileContractTest(unittest.TestCase):

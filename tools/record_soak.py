@@ -152,13 +152,36 @@ def bounded_chunks(response, max_bytes, started):
         raise ResponseBodyError("body_length")
 
 
+def unique_bench_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("Duplicate field in bench JSON")
+        fields[key] = value
+    return fields
+
+
+def parse_controller_json(text):
+    def finite_number(text):
+        value = float(text)
+        if not math.isfinite(value):
+            raise ValueError("Non-finite number in bench JSON")
+        return value
+
+    try:
+        return json.loads(text, object_pairs_hook=unique_bench_fields,
+                          parse_float=finite_number, parse_constant=finite_number)
+    except RecursionError as error:
+        raise ValueError("Bench data exceeds JSON nesting limit") from error
+
+
 def read_status(get, url):
     started = time.monotonic()
     with get(url, timeout=5) as response:
         if response.status != 200:
             raise HTTPError(url, response.status, "Unexpected status", response.headers, None)
         body = b"".join(bounded_chunks(response, STATUS_MAX_BODY, started))
-        status = json.loads(body)
+        status = parse_controller_json(body.decode("utf-8"))
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if type(status.get("healthy")) is not bool or not isinstance(status.get("warning"), str):
@@ -207,6 +230,15 @@ def http_timing(row, count_fields=HTTP_COUNT_FIELDS):
             counters.update(counts)
         return {"last_status": status, **counters}
     return None
+
+
+def control_http_timing(row):
+    timing = http_timing(row, CONTROL_COUNT_FIELDS)
+    if timing is not None and "response_count" in timing:
+        failures = uint32_fields(row, ("send_failure_count",)).get("send_failure_count")
+        if failures is not None and failures <= timing["response_count"]:
+            timing["send_failure_count"] = failures
+    return timing
 
 
 def history_capture_timing(row):
@@ -390,11 +422,17 @@ def summarize(path, required_sensor_sources=(), expected_identity=None, *, inter
 
         def records():
             nonlocal partial_tail
-            for line in source:
+            for number, line in enumerate(source, start=1):
                 if not line.endswith("\n"):
                     partial_tail = True
                     return
-                yield json.loads(line)
+                try:
+                    record = json.loads(line, object_pairs_hook=unique_bench_fields)
+                    if not isinstance(record, dict):
+                        raise ValueError("Expected a record object")
+                except (ValueError, RecursionError) as error:
+                    raise ValueError(f"Recording line {number}: {error}") from error
+                yield record
 
         rows = records()
         start = next(rows, None)
@@ -471,6 +509,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     status_counts = CountWindow()
     status_send_failure_counts = CountWindow((STATUS_SEND_FAILURE_FIELD,))
     control_counts = CountWindow(CONTROL_COUNT_FIELDS)
+    control_send_counts = CountWindow(("response_count", "send_failure_count"))
     mqtt_publish_peaks = {}
     mqtt_publish_counts = CountWindow(MQTT_TELEMETRY_COUNT_FIELDS)
     mqtt_virtual_peaks = {}
@@ -689,10 +728,11 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         elif isinstance(untouched, dict) and untouched.get("status") is True:
             status_counts.record(dict.fromkeys(HTTP_COUNT_FIELDS, 0))
         status_send_failure_counts.record(uint32_fields(row, (STATUS_SEND_FAILURE_FIELD,)))
-        control_timing = http_timing(row.get("control_http_timing"), CONTROL_COUNT_FIELDS)
+        control_timing = control_http_timing(row.get("control_http_timing"))
         if control_timing is not None:
             update_timing_peaks(control_peaks, control_timing)
             control_counts.record(control_timing)
+            control_send_counts.record(control_timing)
         for group, routes in route_groups.items():
             raw_timings = row.get(f"{group}_http_timing", {})
             timings = route_timings(raw_timings, routes)
@@ -893,6 +933,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "status_http_counts": status_counts.summarize(),
         "status_http_send_failure_counts": status_send_failure_counts.summarize(),
         "control_http_counts": control_counts.summarize(),
+        "control_http_send_counts": control_send_counts.summarize(),
         "history_http_counts": {route: window.summarize() for route, window in route_counts["history"].items()},
         "preview_http_counts": {route: window.summarize() for route, window in route_counts["preview"].items()},
         "snapshot_http_counts": {route: window.summarize() for route, window in route_counts["snapshot"].items()},
@@ -1146,6 +1187,8 @@ def main():
                         help="Limit the largest gap in coverage of each workload route in an offline report")
     parser.add_argument("--require-no-http-unavailable", action="store_true",
                         help="Require observed HTTP counters with zero new 503s on every selected route")
+    parser.add_argument("--require-no-control-send-failures", action="store_true",
+                        help="Require observed control responses and zero new incomplete acknowledgments in every sample")
     parser.add_argument("--require-no-status-send-failures", action="store_true",
                         help="Require complete evidence of zero new controller-side HTTP status send failures")
     parser.add_argument("--require-no-route-send-failures", metavar="ROUTE", action="append", default=[],
@@ -1243,6 +1286,8 @@ def main():
         parser.error("HTTP counter checks require --report")
     if args.require_no_status_send_failures and not args.report:
         parser.error("--require-no-status-send-failures requires --report")
+    if args.require_no_control_send_failures and not args.report:
+        parser.error("--require-no-control-send-failures requires --report")
     http_limits = {}
     for route in args.require_no_route_send_failures:
         if not args.report or route == "status" or route not in HTTP_REPORT_ROUTES:
@@ -1440,6 +1485,17 @@ def main():
             report["http_unavailable_checks"] = checks
             report["http_unavailable_checks_passed"] = all(check["passed"] for check in checks.values())
             required_checks.append(report["http_unavailable_checks_passed"])
+        if args.require_no_control_send_failures:
+            window = report["control_http_send_counts"] or {}
+            delta = window.get("delta") or {}
+            responses, failures = delta.get("response_count"), delta.get("send_failure_count")
+            samples = window.get("samples", 0)
+            passed = samples == report["samples"] and bool(responses) and failures == 0
+            report["control_http_send_check"] = {
+                "responses_observed": responses, "new_failures": failures,
+                "samples_with_counters": samples, "passed": passed,
+            }
+            required_checks.append(passed)
         if args.require_no_status_send_failures:
             window = report["status_http_send_failure_counts"] or {}
             failed_sends = (window.get("delta") or {}).get(STATUS_SEND_FAILURE_FIELD)
@@ -1809,7 +1865,7 @@ def main():
                        mqtt_virtual_telemetry=mqtt_virtual_telemetry(mqtt_status),
                        status_http_timing=http_timing(status.get("status_http_timing")),
                        status_http_send_failures=status_send_failures.get(STATUS_SEND_FAILURE_FIELD),
-                       control_http_timing=http_timing(status.get("control_http_timing"), CONTROL_COUNT_FIELDS),
+                       control_http_timing=control_http_timing(status.get("control_http_timing")),
                        untouched_http_routes=untouched_http_routes(status, history_routes, snapshot_routes),
                        history_http_timing=route_timings(status.get("history_http_timing"), HISTORY_ROUTES),
                        preview_http_timing=route_timings(status.get("preview_http_timing"), PREVIEW_ROUTES),

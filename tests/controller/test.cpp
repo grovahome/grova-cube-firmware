@@ -308,10 +308,23 @@ int main(int argc, char**) {
   founderOutputs::interlock(false, false);
   assert(pins[4] == 0 && pwm[2] == 0);
   assert(founderOutputs::set("0_10V_OUT_2", 100) && pwm[3] == 4095);
+  const int8_t concurrentOwners[5] = {0, -1, -1, 1, -1};
+  const bool timedChannels[5] = {true, false, false, false, false};
+  founderOutputs::assignOwners(concurrentOwners, timedChannels);
+  assert(founderOutputs::pulseDevice(0, 0, 500));
+  assert(founderOutputs::setDevice(1, 3, 50));
+  assert(founderOutputs::set("0_10V_OUT_2", 100));
+  assert(!founderOutputs::set("OUT12_1", 100) && !founderOutputs::pulseDevice(1, 0, 1000));
+  assert(founderOutputs::remainingMs(0) == 500 && pins[4] == 1 && pwm[2] == 2048);
   founderOutputs::inhibit();
-  assert(pwm[3] == 0);
+  assert(founderOutputs::remainingMs(0) == 0 && pins[4] == 0 && pwm[2] == 0 && pwm[3] == 0);
   founderOutputs::interlock(false, false);
   assert(!founderOutputs::set("OUT12_2", 100));
+  assert(!founderOutputs::pulseDevice(0, 0, 500) && !founderOutputs::setDevice(1, 3, 50));
+  assert(!founderOutputs::startTest(4, 50, 10000));
+  nowMs += 500;
+  testTimer::fire();
+  assert(pins[4] == 0 && pwm[2] == 0 && pwm[3] == 0);
   failPwm = true;
   founderOutputs::preinit();
   founderOutputs::begin();
@@ -320,6 +333,7 @@ int main(int argc, char**) {
   assert(!founderOutputs::set("OUT12_1", 100));
   failPwm = false;
   // Sample timestamps must survive publishing; non-finite data invalidates signals.
+  nowMs = 500;
   signalRegistry_begin();
   signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 23, "sensor", 100);
   assert(signalRegistry_ageMs(SIGNAL_CLIMATE_TEMPERATURE_C) == 400);

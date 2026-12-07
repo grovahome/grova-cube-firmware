@@ -50,6 +50,9 @@ void configuration(uint32_t revision) {
 void operation(bool paused) {
   recorder.operation(paused, millis(), epoch());
 }
+void overrideState(unsigned slot, const char* name, bool active, unsigned percent, uint32_t now, uint32_t epoch) {
+  recorder.overrideState(slot, name, active, percent, now, epoch);
+}
 void observe(unsigned device, const char* name, const founderAutomation::Config& config,
              bool enabled, bool canRun) {
   recorder.observe(device, name, config, enabled, canRun, millis(), epoch(),
@@ -74,6 +77,8 @@ static void fillEvent(JsonObject row, const Event& e) {
       {"FALLBACK_REQUIRED", "automation", true},
       {"FALLBACK_ACTIVE", "automation", true},
       {"FALLBACK_ENDED", "automation", false},
+      {"OVERRIDE_ACTIVE", "operation", false},
+      {"OVERRIDE_ENDED", "operation", false},
   };
   static_assert(sizeof(kinds) / sizeof(*kinds) == unsigned(Type::Count),
                 "Every event type needs a category");
@@ -112,7 +117,7 @@ static void fillEvent(JsonObject row, const Event& e) {
   if (e.type == Type::InputLost) {
     row["input_state"] = e.inputState == 1 ? "MISSING" : e.inputState == 2 ? "STALE" : "INVALID";
   }
-  if (e.type == Type::FallbackRequired || e.type == Type::FallbackActive) {
+  if (e.type == Type::FallbackRequired || e.type == Type::FallbackActive || e.type == Type::OverrideActive) {
     row["percent"] = e.percent;
   }
   if (e.type == Type::ConfigurationSaved) {

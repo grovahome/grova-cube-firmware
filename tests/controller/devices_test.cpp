@@ -140,6 +140,14 @@ int main() {
   assert(firstClimate.quality == Quality::Valid && secondClimate.quality == Quality::Valid);
   assert(firstClimate.values.vpdKpa < secondClimate.values.vpdKpa);
   assert(firstClimate.sampledAtMs == left.sampledAtMs);
+  const auto same = founderDevices::readClimatePair(firstTemp.source, firstTemp.source, nowMs);
+  assert(same.quality == Quality::Valid && same.sampledAtMs == left.sampledAtMs &&
+         same.values.vpdKpa == firstClimate.values.vpdKpa);
+  const auto mixed = founderDevices::readClimatePair(firstTemp.source, secondTemp.source, nowMs);
+  const auto humidity = readInstance({secondTemp.source, SIGNAL_CLIMATE_HUMIDITY_PCT});
+  const auto expected = founderVirtualClimate::evaluate(left, humidity);
+  assert(mixed.quality == Quality::Valid && mixed.values.vpdKpa == expected.values.vpdKpa &&
+         mixed.sampledAtMs == expected.sampledAtMs);
   using Choices = std::vector<std::pair<std::string, std::string>>;
   const auto collect = [](void* context, const char* source, const char* quality) {
     static_cast<Choices*>(context)->emplace_back(source, quality);
@@ -238,6 +246,7 @@ int main() {
   assert(readInstance(firstTemp).quality == Quality::Stale);
   assert(founderDevices::readClimate(firstTemp.source).quality == Quality::Stale);
   assert(founderDevices::readClimate(secondTemp.source).quality == Quality::Valid);
+  assert(founderDevices::readClimatePair(firstTemp.source, secondTemp.source, nowMs).quality == Quality::Stale);
   Wire.badCrc = true;
   advance(14000);
   assert(!signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).valid);
@@ -255,6 +264,20 @@ int main() {
   assert(readInstance(secondTemp).value == left.value);
   const auto selected = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
   assert(selected.valid && !strcmp(selected.source, firstTemp.source) && selected.value == right.value);
+  const auto healthyBefore = readInstance(secondTemp);
+  Wire.timedOutMask = 1;  // All sensor transfers on mux channel zero fail.
+  advance(15000);
+  const auto failed = readInstance(firstTemp);
+  const auto isolated = readInstance(secondTemp);
+  assert(Wire.downstreamTimeouts > 0 && Wire.mask == 0);
+  assert(failed.quality == Quality::Stale && failed.sampledAtMs == selected.updatedAtMs);
+  assert(isolated.quality == Quality::Valid && isolated.sampledAtMs > healthyBefore.sampledAtMs);
+  assert(!strcmp(signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).source, secondTemp.source));
+  Wire.timedOutMask = 0;
+  advance(15000);
+  const auto repaired = readInstance(firstTemp);
+  assert(repaired.quality == Quality::Valid && repaired.sampledAtMs > isolated.sampledAtMs);
+  assert(!strcmp(signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).source, firstTemp.source));
   std::swap(Wire.shtTemperatureOffset[0], Wire.shtTemperatureOffset[1]);
   assert(Wire.mask == 0);
   const auto beforeScopeFailure = founderDevices::rootScanStatus();

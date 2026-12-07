@@ -91,6 +91,11 @@ int main() {
   assert(margin.quality == Quality::Invalid && isnan(margin.value));
   near(grovaClimate::leafVpd(18, airValues(20, 50).vaporKpa), 0.8930088f);
   near(grovaClimate::leafVpd(10, airValues(20, 100).vaporKpa), -1.1074200f);
+  for (float leafC : {-40.0f, 60.0f}) {
+    near(grovaClimate::leafVpd(leafC, airValues(leafC, 100).vaporKpa), 0);
+  }
+  assert(isnan(grovaClimate::leafVpd(-40.01f, 1)));
+  assert(isnan(grovaClimate::leafVpd(20, -0.01f)));
   assert(isnan(grovaClimate::leafVpd(61, 1)) && isnan(grovaClimate::leafVpd(20, NAN)));
   t.value = 20;
   h.value = 50;
@@ -107,6 +112,11 @@ int main() {
   near(grovaClimate::mixingRatioGKg(20, 50, 1013.25f), 7.245183f);
   near(grovaClimate::mixingRatioGKg(20, 50, 900), 8.168842f);
   assert(grovaClimate::mixingRatioGKg(20, 0, 1013.25f) == 0);
+  // At 0 C and saturation, the Magnus exponent is zero and vapor pressure is 6.1094 hPa.
+  const float saturatedHpa = 10 * grovaClimate::MagnusP0Kpa;
+  assert(isnan(grovaClimate::mixingRatioGKg(0, 100, saturatedHpa)));
+  assert(isnan(grovaClimate::mixingRatioGKg(0, 100, nextafterf(saturatedHpa, 0))));
+  assert(isfinite(grovaClimate::mixingRatioGKg(0, 100, nextafterf(saturatedHpa, INFINITY))));
   for (float pressure : {1.0f, 0.0f, -1.0f, NAN, INFINITY}) {
     assert(isnan(grovaClimate::mixingRatioGKg(20, 50, pressure)));
   }

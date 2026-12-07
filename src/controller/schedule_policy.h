@@ -134,6 +134,18 @@ inline unsigned previousDate(unsigned date) {
   const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
   return year * 1000 + (leap ? 365 : 364);
 }
+// Elapsed wall-clock minutes within the next 24-hour schedule preview that
+// are already covered by a durable pulse token. Date keys skip unused days
+// at year boundaries, so compare calendar days before subtracting minutes.
+inline unsigned consumedWaitMinutes(uint32_t consumed, unsigned date, unsigned minute) {
+  const unsigned consumedDate = consumed / 1440;
+  const unsigned consumedMinute = consumed % 1440;
+  if (consumedDate < date) return 0;
+  if (consumedDate == date) return consumedMinute > minute ? consumedMinute - minute : 0;
+  if (previousDate(consumedDate) == date) return 1440 - minute + consumedMinute;
+  return 2880;
+}
+
 struct Occurrence {
   uint32_t token = 0;
   unsigned slot = 0, ageMinutes = 0;

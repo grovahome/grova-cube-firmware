@@ -37,7 +37,11 @@ public:
   void begin() { testWeb::started = this; }
   void handleClient() {}
   int method() const { return requestMethod; }
-  String arg(const char* name) { return arguments[name]; }
+  const String& uri() const { return requestUri; }
+  String arg(const char* name) const {
+    const auto found = arguments.find(name);
+    return found == arguments.end() ? String{} : found->second;
+  }
   void setRequestBody(const String& value) {
     requestBody = value;
     declaredBodyLength = value.length();
@@ -77,6 +81,7 @@ public:
     _currentClient = {localAddress};
     responseHeaders.clear();
     requestMethod = method;
+    requestUri = path;
     const auto route = routes.find({path, method});
     if (route != routes.end()) route->second();
     else if (notFound) notFound();
@@ -96,6 +101,7 @@ private:
     else if (text.length()) _currentClientWrite(text.c_str(), text.length());
     if (testWeb::afterSend) testWeb::afterSend();
   }
+  String requestUri;
   int requestMethod = HTTP_GET;
   String requestBody;
   std::function<void()> notFound;
