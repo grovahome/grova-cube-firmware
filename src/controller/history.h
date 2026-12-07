@@ -9,6 +9,7 @@ void begin();
 void loop();
 void appendCaptureTiming(JsonDocument& status);
 int liveJson(String& output, const char* cubeId = nullptr, const char* bootSession = nullptr);
+bool pastValue(const char* source, const char* signal, uint32_t targetUptime, float& value);
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
                             bool analog, unsigned minutes, const founderAutomation::Condition& condition);
 int dailyJson(const String& source, const String& signal, String& output);

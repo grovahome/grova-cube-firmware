@@ -1983,6 +1983,44 @@ int main(int argc, char** argv) {
       assert(frames[i]["missing_mask"] == 0);
       assert(frames[i]["configured_condition_result"] == expected && frames[i]["condition_result"] == expected);
     }
+    expression["lookback_minutes"] = 1;
+    assert(founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    JsonDocument canonical;
+    founderAutomation::appendCondition(canonical.to<JsonObject>(), config.condition);
+    assert(canonical.as<JsonObjectConst>() == expression.as<JsonObjectConst>());
+    report.clear();
+    founderHistory::appendAutomationReplay(report.to<JsonObject>(), config, true, 5, config.condition);
+    frames = report["frames"].as<JsonArrayConst>();
+    for (unsigned i = 0; i < 3; ++i) {
+      const char* expected = i == 2 ? "TRUE" : "UNKNOWN";
+      assert(frames[i]["configured_condition_result"] == expected && frames[i]["condition_result"] == expected);
+    }
+    founderAutomation::Decision live{};
+    live.evaluatedAt = uint32_t(UINT32_MAX - 15000 + 60000);
+    live.rules[0].input = {19, true, 0};
+    live.percent = 90;
+    founderAutomation::applyConfiguredCondition(config, live, {});
+    assert(live.conditionResult == founderAutomation::ConditionResult::False && live.percent == 0);
+    live.rules[0].input = {24, true, 0};
+    live.percent = 90;
+    founderAutomation::applyConfiguredCondition(config, live, {});
+    assert(live.conditionResult == founderAutomation::ConditionResult::True && live.percent == 90);
+    live.rules[0].input.sampleTimeKnown = false;
+    founderAutomation::applyConfiguredCondition(config, live, {});
+    assert(live.conditionResult == founderAutomation::ConditionResult::Unknown && live.percent == 0);
+    float value = 0;
+    const uint32_t first = UINT32_MAX - 15000;
+    assert(!founderHistory::pastValue("SHT4x@ch0/0x44", "climate.temperature_c", first - 1, value));
+    assert(founderHistory::pastValue("SHT4x@ch1/0x44", "climate.temperature_c", first + 28000, value) && value == 20);
+    assert(!founderHistory::pastValue("SHT4x@ch1/0x44", "climate.temperature_c", first + 28001, value));
+    assert(!founderHistory::pastValue("SHT4x@ch2/0x44", "climate.temperature_c", first, value));
+    assert(!founderHistory::pastValue("SHT4x@ch1/0x44", "climate.humidity_pct", first, value));
+    for (int invalid : {0, 60, -1}) {
+      expression["lookback_minutes"] = invalid;
+      assert(!founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    }
+    expression.remove("lookback_minutes");
+    assert(founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
     founderAutomation::Decision unknownTime{};
     unknownTime.rules[0].input = {24, true, 0, false};
     unknownTime.rules[1].input = {20, true, 0};
@@ -6343,6 +6381,22 @@ int main(int argc, char** argv) {
     String error;
     assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
     assert(reloaded.condition.count == 4);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    advanced["start_plans"] = false;
+    JsonDocument historicalGate;
+    assert(!deserializeJson(historicalGate, R"({"op":"ge","rule":0,"right_rule":0,"lookback_minutes":1})"));
+    fan["condition"].set(historicalGate.as<JsonObjectConst>());
+    request = "";
+    serializeJson(advanced, request);
+    String laggedReply;
+    const bool savedLookback = founderApp::command(request.c_str(), laggedReply, false);
+    if (!savedLookback) std::cerr << laggedReply.c_str() << "\n";
+    assert(savedLookback);
+    const auto& laggedBytes = testNvs::data.at("founder-devices/configuration");
+    assert(!deserializeJson(stored, laggedBytes.data(), laggedBytes.size()));
+    assert(stored["fan_ports"][0]["automation"]["condition"] == historicalGate.as<JsonObjectConst>());
+    assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
+    fan["condition"].set(gate.as<JsonObjectConst>());
     const auto revisionBeforeInvalidTree = founderEquipment::localRevision();
     const auto savedBeforeInvalidTree = testNvs::data;
     fan["condition"]["args"][1]["args"][0]["rule"] = 6;

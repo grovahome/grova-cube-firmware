@@ -340,6 +340,20 @@ a retained value still supports a single-input condition but a two-reading
 comparison yields unknown. `history_capture_timing.sample_ages_retained`
 reports allocation after the first capture.
 
+With .305 a numeric comparison may add an integer `lookback_minutes` from
+1 to 59 to its `right_rule`. The right rule may be the left rule itself.
+For example, `{"op":"gt","rule":0,"right_rule":0,"lookback_minutes":5,"offset":2}`
+tests whether the latest reading exceeds its earlier value by more than two
+native units (subject to the comparator tolerance). The time anchor is the
+left measurement's uptime. The controller chooses the newest capture at or
+before the requested point. The actual right measurement must be no more
+than 30 seconds older than that point. A missing sample in the selected
+capture, unknown timing, insufficient retention or a reboot yields unknown.
+The existing missing-input fallback and limit actions retain priority.
+The editor calls this operand **Früherer Messwert**. Saved rules, draft
+simulation and historical replay use the same lookup. A supplied synthetic
+left input in a draft is dated at the preview time.
+
 The response reports `condition.result` and `gated_demand_percent` (zero
 when false and null when unknown). It also returns the validated tree as `condition.expression` in the same input format. The preview expression is ephemeral. The response supplies individual
 verdicts in `condition.nodes` (or `configured_condition_nodes` for

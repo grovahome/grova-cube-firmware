@@ -185,6 +185,35 @@ static const char* metricName(unsigned metric) {
   return metric < SIGNAL_COUNT ? founderAutomation::quantityName(metric) : "actuation.percent";
 }
 
+static const Series* sensorSeries(const char* source, const char* signal) {
+  for (const auto& series : history.series) {
+    if (series.used && (series.metric < SIGNAL_COUNT || series.metric >= FirstVirtualMetric) &&
+        !strcmp(series.source, source) && !strcmp(metricName(series.metric), signal)) return &series;
+  }
+  return nullptr;
+}
+
+bool pastValue(const char* source, const char* signal, uint32_t targetUptime, float& value) {
+  const Series* series = sensorSeries(source, signal);
+  if (!series) return false;
+  // Find the newest capture at or before the requested point in this boot's ring.
+  unsigned low = 0, high = history.count;
+  while (low < high) {
+    const unsigned middle = low + (high - low) / 2;
+    const auto stamp = history.stamps[history.position(middle)].uptime;
+    if (int32_t(targetUptime - stamp) >= 0) low = middle + 1;
+    else high = middle;
+  }
+  if (!low) return false;
+  const unsigned index = history.position(low - 1);
+  const uint32_t lag = targetUptime - history.stamps[index].uptime;
+  const uint32_t age = history.age(*series, index);
+  // The older actual measurement must fit within one capture interval of the target.
+  if (lag > IntervalMs || age > IntervalMs - lag) return false;
+  value = series->values[index];
+  return true;
+}
+
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
                             bool analog, unsigned minutes, const founderAutomation::Condition& condition) {
   output["minutes"] = minutes;
@@ -195,14 +224,7 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
   const Series* sources[founderAutomation::MaxRules] = {};
   for (unsigned i = 0; i < config.count; ++i) {
     const auto& rule = config.rules[i];
-    for (const auto& candidate : history.series) {
-      if (candidate.used && (candidate.metric < SIGNAL_COUNT || candidate.metric >= FirstVirtualMetric) &&
-          !strcmp(candidate.source, rule.source) &&
-          !strcmp(metricName(candidate.metric), founderAutomation::quantityName(rule.signal))) {
-        sources[i] = &candidate;
-        break;
-      }
-    }
+    sources[i] = sensorSeries(rule.source, founderAutomation::quantityName(rule.signal));
   }
   founderAutomation::State simulation{};
   const uint32_t latest = history.stamps[history.position(history.count - 1)].uptime;

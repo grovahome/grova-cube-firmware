@@ -1,4 +1,5 @@
 #include "controller/automation.h"
+#include "controller/history.h"
 
 #include "controller/clock.h"
 #include "controller/devices.h"
@@ -407,12 +408,20 @@ bool parseConditionNode(JsonObjectConst expression, const Config& config, Condit
         const unsigned right = expression["right_rule"];
         if (right >= config.count || config.rules[right].signal != config.rules[node.rule].signal) return false;
         node.rightRule = right;
-        if (expression.size() == 4 && number(expression["offset"])) {
+        unsigned fields = 3;
+        if (!expression["lookback_minutes"].isUnbound()) {
+          if (!expression["lookback_minutes"].is<unsigned>()) return false;
+          const unsigned minutes = expression["lookback_minutes"];
+          if (!minutes || minutes > 59) return false;
+          node.upper = minutes;
+          ++fields;
+        }
+        if (number(expression["offset"])) {
+          ++fields;
           node.value = expression["offset"];
           if (fabsf(node.value) > 1e9f) return false;
-        } else if (expression.size() != 3) {
-          return false;
         }
+        if (expression.size() != fields) return false;
       } else {
         if (expression.size() != 3 || !number(expression["value"])) return false;
         node.value = expression["value"];
@@ -455,6 +464,7 @@ void appendConditionNode(JsonObject expression, const Condition& condition, unsi
   if (node.op <= Op::Ne) {
     if (node.rightRule < MaxRules) {
       expression["right_rule"] = node.rightRule;
+      if (node.upper) expression["lookback_minutes"] = unsigned(node.upper);
       if (node.value != 0) expression["offset"] = node.value;
     } else {
       expression["value"] = node.value;
@@ -525,7 +535,14 @@ Result evaluateNodeValue(const Condition& condition, unsigned index, const Confi
   }
 
   double right = node.value;
-  if (node.rightRule < MaxRules) {
+  if (node.rightRule < MaxRules && node.upper > 0) {
+    const auto& rule = config.rules[node.rightRule];
+    const uint32_t target = decision.evaluatedAt - input.ageMs - uint32_t(node.upper) * 60000U;
+    float historical = 0;
+    if (!input.sampleTimeKnown || !founderHistory::pastValue(rule.source, quantityName(rule.signal), target, historical))
+      return Result::Unknown;
+    right += historical;
+  } else if (node.rightRule < MaxRules) {
     const auto other = decision.rules[node.rightRule].input;
     if (!input.sampleTimeKnown || !other.sampleTimeKnown || quality(other) != grovaSignal::Quality::Valid) return Result::Unknown;
     const uint32_t skew = input.ageMs > other.ageMs ? input.ageMs - other.ageMs : other.ageMs - input.ageMs;

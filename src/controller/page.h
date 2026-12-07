@@ -2651,7 +2651,8 @@ function simulationConditionEditor(parent,rules,clear,initial){
      return {...operand(),lower:low,upper:high};
     };
    }else if(comparisons.some(([value])=>value===op)){
-    const mode=selectField(args,'','Vergleichen mit',[['constant','Zahl'],['signal','Anderer Messwert']],original.right_rule===undefined?'constant':'signal');
+    const mode=selectField(args,'','Vergleichen mit',[['constant','Zahl'],['signal','Anderer Messwert'],['history','Früherer Messwert']],
+     original.lookback_minutes?'history':original.right_rule===undefined?'constant':'signal');
     const right=document.createElement('div');
     args.append(right);
     function updateRight(operandValue={}){
@@ -2660,13 +2661,16 @@ function simulationConditionEditor(parent,rules,clear,initial){
       const value=numeric(right,'Vergleichswert',operandValue.value??'');
       read=()=>({...operand(),value:valueOf(value)});
      }else{
-      const candidates=options.filter(([i])=>(i!==input.value||i===String(operandValue.right_rule))&&rules[i].signal===rules[input.value].signal);
+      const candidates=options.filter(([i])=>(mode.value==='history'||i!==input.value||i===String(operandValue.right_rule))&&rules[i].signal===rules[input.value].signal);
       const other=selectField(right,'','Zweiter Messwert',candidates,operandValue.right_rule===undefined?candidates[0]?.[0]:String(operandValue.right_rule));
       other.onchange=changed;
+      const lag=mode.value==='history'?numberField(right,'','Minuten zurück',operandValue.lookback_minutes??1,1,59,1):null;
       const offset=numeric(right,'Offset zum zweiten Messwert',operandValue.offset??'0');
       read=()=>{
        if(!other.value)throw Error('Wähle eine weitere Regel mit derselben Messgröße.');
-       return {...operand(),right_rule:Number(other.value),offset:valueOf(offset)};
+       const result={...operand(),right_rule:Number(other.value),offset:valueOf(offset)};
+       if(lag)result.lookback_minutes=valueOf(lag);
+       return result;
       };
      }
     }
@@ -2712,6 +2716,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
   const label=ruleLabel(node.rule)+' '+operatorLabels.get(node.op).toLocaleLowerCase('de-DE');
   if(node.op==='within'||node.op==='outside')return label+' von '+measure(node.lower)+' bis '+measure(node.upper);
   if(node.right_rule!==undefined)return label+' '+ruleLabel(node.right_rule)+
+   (node.lookback_minutes?' vor '+node.lookback_minutes+' min':'')+
    (node.offset?' '+(node.offset>0?'+':'−')+' '+measure(Math.abs(node.offset)):'');
   return node.value===undefined?label:label+' '+measure(node.value);
  }
