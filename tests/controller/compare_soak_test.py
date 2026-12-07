@@ -31,6 +31,18 @@ def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly
 
 
 class CompareSoakTest(unittest.TestCase):
+    def test_pinned_equipment_requires_matching_observed_content_in_both_runs(self):
+        digest = "12" * 32
+        def pinned(report, pin, stable=True):
+            return {**report, "expected_equipment_sha256": pin,
+                    "equipment_digest_evidence": {"reads": 1, "observed": 1, "first": pin, "stable": stable}}
+        before = pinned(capture(), digest)
+        after = capture("after", "ota_1", "abcdef0123456789")
+        compare_reports(before, pinned(after, digest))
+        for other in (after, pinned(after, "34" * 32), pinned(after, digest, stable=False)):
+            with self.assertRaisesRegex(ValueError, "same verified equipment digest"):
+                compare_reports(before, other)
+
     def test_compares_builds_and_slots_on_one_fixture(self):
         result = compare_reports(capture(), capture("after", "ota_1", "abcdef0123456789", size=86, peak=16))
         self.assertEqual(result["fixture"]["cube_id"], "test-founder")

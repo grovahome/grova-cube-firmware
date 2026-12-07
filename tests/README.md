@@ -304,3 +304,16 @@ pump, changing flow or power, and standby consumption are outside these
 estimates. A local diagnostic download omits the board identity and cannot
 serve as either input. Run `python tests/controller/digital_usage_test.py`
 for the offline regression suite.
+
+### Pin the equipment configuration for a bench run
+
+Use the revision-inclusive `equipment_sha256` from the OTA checker with
+`record_soak.py --snapshot-route equipment_configuration --expect-equipment-sha256 HASH`
+alongside the regular capture arguments. The recorder hashes the configuration
+in each selected equipment export, including its revision, with the same
+canonical JSON rules as the OTA checker. The 16 KiB export limit applies.
+The JSONL contains only the hash, response status, size and timing.
+Offline replay automatically applies the recorded pin. A report-only pin on
+an older capture without digest evidence fails. If either capture in a
+comparison was pinned, both need the same verified pin. Existing unpinned
+runs retain their original workload and comparison criteria.

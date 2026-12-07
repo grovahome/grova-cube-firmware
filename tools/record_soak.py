@@ -1,6 +1,7 @@
 """Record a paused GROVA bench controller without changing its configuration."""
 
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -84,6 +85,8 @@ UINT32_MAX = (1 << 32) - 1
 WORKLOAD_MIN_INTERVAL_S = 5
 SUMMARY_WINDOW_MINUTES = 15
 WORKLOAD_MAX_BODY = 1024 * 1024
+FOUNDER_PROFILE = "grova_founder_s3"
+EQUIPMENT_EXPORT_MAX = 16 * 1024
 STATUS_MAX_BODY = 1024 * 1024
 HTTP_BODY_DEADLINE_S = 10
 FOUNDER_ANALOG_OUTPUT_IDS = frozenset(("0_10V_OUT_1", "0_10V_OUT_2"))
@@ -191,7 +194,29 @@ def read_status(get, url):
     return status, len(body)
 
 
-def probe_workload(get, url):
+def equipment_digest(backup, revision, firmware_version):
+    if (not isinstance(backup, dict) or backup.get("format") != "grova-core-equipment" or
+            type(backup.get("version")) is not int or backup["version"] != 1 or
+            backup.get("hardware_profile") != FOUNDER_PROFILE or
+            backup.get("firmware_version") != firmware_version):
+        raise ValueError("Expected the equipment export for the reported Founder build")
+    configuration = backup.get("configuration")
+    if (not isinstance(configuration, dict) or
+            not isinstance(configuration.get("equipment"), list) or
+            not isinstance(configuration.get("fan_ports"), list)):
+        raise ValueError("Equipment export has no valid configuration payload")
+    reported_revision = configuration.get("revision")
+    if type(reported_revision) is not int or reported_revision != revision:
+        raise ValueError("Equipment export revision does not match status")
+    return json_digest(configuration)
+
+
+def json_digest(document):
+    canonical = json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def probe_workload(get, url, *, equipment_fixture=None):
     status = None
     started = time.monotonic()
     try:
@@ -199,6 +224,17 @@ def probe_workload(get, url):
             status = response.status
             if status != 200:
                 return {"status": status, "error": "http_status"}
+            if equipment_fixture is not None:
+                revision, version, expected = equipment_fixture
+                raw = b"".join(bounded_chunks(response, EQUIPMENT_EXPORT_MAX, started))
+                try:
+                    digest = equipment_digest(parse_controller_json(raw.decode("utf-8")), revision, version)
+                except ValueError:
+                    return {"status": status, "error": "invalid_equipment_export"}
+                result = {"status": status, "bytes": len(raw), "equipment_sha256": digest}
+                if digest != expected:
+                    result["error"] = "equipment_digest_mismatch"
+                return result
             size = sum(len(chunk) for chunk in bounded_chunks(response, WORKLOAD_MAX_BODY, started))
             if size == 0:
                 return {"status": status, "error": "empty_body"}
@@ -507,6 +543,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     paused_output_samples = 0
     zero_analog_samples = 0
     workload_errors = Counter()
+    equipment_digest_reads = equipment_digest_observations = 0
+    first_equipment_digest = None
+    same_equipment_digest = True
     workload_routes = {"history_request": HISTORY_ROUTES, "snapshot_request": SNAPSHOT_ROUTES}
     workload_read_peaks = {kind: {} for kind in workload_routes}
     workload_size_peaks = {kind: {} for kind in workload_routes}
@@ -614,6 +653,15 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             route = row.get("route")
             size = row.get("bytes")
             successful = "error" not in row and row.get("status") == 200 and type(size) is int and size > 0
+            if kind == "snapshot_request" and route == "equipment_configuration":
+                equipment_digest_reads += 1
+                digest = row.get("equipment_sha256")
+                if successful and isinstance(digest, str) and SHA256_HEX.fullmatch(digest):
+                    equipment_digest_observations += 1
+                    digest = digest.lower()
+                    if first_equipment_digest is None:
+                        first_equipment_digest = digest
+                    same_equipment_digest &= first_equipment_digest == digest
             workload_errors[kind] += not successful
             if route in workload_routes[kind]:
                 key = f"{kind.removesuffix('_request')}/{route}"
@@ -899,6 +947,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     missing_snapshots = [route for route in snapshot_routes if route not in workload_size_peaks["snapshot_request"]]
     return {
         "firmware": start["firmware"],
+        "expected_equipment_sha256": start.get("expected_equipment_sha256"),
+        "equipment_digest_evidence": {"reads": equipment_digest_reads, "observed": equipment_digest_observations,
+                                      "first": first_equipment_digest, "stable": same_equipment_digest and
+                                      equipment_digest_observations > 0 and equipment_digest_reads == equipment_digest_observations},
         "cube_id": first_sample.get("cube_id"),
         "firmware_elf_sha256": first_sample.get("firmware_elf_sha256"),
         "running_slot": first_sample.get("running_slot"),
@@ -1274,6 +1326,7 @@ def main():
     parser.add_argument("--expect-boot-session", help="Require this boot session ID per sample (recording or report)")
     parser.add_argument("--expect-slot", choices=OTA_SLOTS,
                         help="Require this running OTA slot per sample (recording or report)")
+    parser.add_argument("--expect-equipment-sha256", help="Pin the revision-inclusive equipment export SHA-256 on each equipment snapshot read")
     parser.add_argument("--expect-equipment-revision", type=int,
                         help="Require this equipment revision per sample (recording or report)")
     parser.add_argument("--min-configured-equipment", type=int,
@@ -1384,6 +1437,12 @@ def main():
             parser.error("--expect-boot-session must be 16 hexadecimal digits")
     if args.expect_equipment_revision is not None and not 0 <= args.expect_equipment_revision <= UINT32_MAX:
         parser.error("--expect-equipment-revision must be an unsigned 32-bit integer")
+    if args.expect_equipment_sha256 is not None:
+        if not SHA256_HEX.fullmatch(args.expect_equipment_sha256):
+            parser.error("--expect-equipment-sha256 requires 64 hexadecimal digits")
+        args.expect_equipment_sha256 = args.expect_equipment_sha256.lower()
+        if not args.report and "equipment_configuration" not in (args.snapshot_route or ()):
+            parser.error("--expect-equipment-sha256 needs --snapshot-route equipment_configuration")
     required_sources = list(dict.fromkeys(args.require_sensor_source or ()))
     if any(not source or source != source.strip() for source in required_sources):
         parser.error("--require-sensor-source requires a non-empty exact physical source ID")
@@ -1538,6 +1597,14 @@ def main():
             parser.error(str(error))
         required_checks = [check["passed"] for group in ("required_sensor_source_checks", "controller_identity_checks")
                            for check in report[group].values()]
+        recorded_digest = report["expected_equipment_sha256"]
+        expected_digest = args.expect_equipment_sha256 or recorded_digest
+        if expected_digest is not None:
+            evidence = report["equipment_digest_evidence"]
+            passed = (evidence["stable"] and evidence["first"] == expected_digest and
+                      (recorded_digest is None or recorded_digest == expected_digest))
+            report["equipment_digest_check"] = {"expected": expected_digest, "passed": passed}
+            required_checks.append(passed)
         if interim_age_limit is not None and report["terminal_record"] is None:
             last_record = parse_timestamp(report["last_record_at_utc"])
             age = (datetime.now(timezone.utc) - last_record).total_seconds() if last_record is not None else None
@@ -1857,6 +1924,7 @@ def main():
     workload.extend(("snapshot_request", route, SNAPSHOT_PATHS[route]) for route in snapshot_routes)
     get = build_opener(NoRedirect()).open
     workload_index = 0
+    equipment_digest_observed = False
     started = time.monotonic()
     expected_identity = args.cube_id
     expected_equipment_revision = None
@@ -1877,7 +1945,8 @@ def main():
                require_zero_analog_setpoints=args.require_zero_analog_setpoints,
                expected_elf_sha256=args.expect_elf_sha256,
                expected_boot_session_id=args.expect_boot_session,
-               expected_slot=args.expect_slot, expected_equipment_revision=args.expect_equipment_revision)
+               expected_slot=args.expect_slot, expected_equipment_revision=args.expect_equipment_revision,
+               expected_equipment_sha256=args.expect_equipment_sha256)
         while True:
             status_started = time.monotonic()
             elapsed = status_started - started
@@ -2063,7 +2132,12 @@ def main():
                         workload_elapsed < args.duration):
                     kind, route, path = workload[workload_index % len(workload)]
                     workload_index += 1
-                    outcome = probe_workload(get, base_url + path)
+                    fixture = None
+                    if args.expect_equipment_sha256 and kind == "snapshot_request" and route == "equipment_configuration":
+                        fixture = (equipment_revision, args.version, args.expect_equipment_sha256)
+                    outcome = probe_workload(get, base_url + path, equipment_fixture=fixture)
+                    if fixture and "error" not in outcome:
+                        equipment_digest_observed = True
                     read_ms = round((time.monotonic() - workload_started) * 1000)
                     failures += int("error" in outcome)
                     record(type=kind, elapsed_s=round(workload_elapsed, 2), route=route, read_ms=read_ms, **outcome)
@@ -2074,6 +2148,9 @@ def main():
             next_tick = min(args.duration, (math.floor(elapsed_now / args.interval) + 1) * args.interval)
             time.sleep(max(0, started + next_tick - time.monotonic()))
 
+        if args.expect_equipment_sha256 and not equipment_digest_observed and not failures:
+            record(type="aborted", elapsed_s=round(time.monotonic() - started, 2), reason="equipment_digest_unobserved")
+            return 2
         record(type="finished", elapsed_s=round(time.monotonic() - started, 2), samples=samples,
                failures=failures, uptime_discontinuities=restarts_or_stalls)
     return int(bool(failures or restarts_or_stalls))

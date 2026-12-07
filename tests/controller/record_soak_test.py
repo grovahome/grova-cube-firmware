@@ -1289,6 +1289,41 @@ class RecordSoakTest(unittest.TestCase):
                                  "bracketed_short_reads": 3, "send_failures_in_windows": 2,
                                  "unbracketed_short_reads": 10, "last_write_reasons": {"deadline": 1}})
 
+    def test_equipment_digest_pins_the_export_without_logging_the_configuration(self):
+        configuration = {"revision": 0, "equipment": [{"name": "private fixture"}], "fan_ports": []}
+        backup = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                  "firmware_version": "test-build", "configuration": configuration}
+        digest = record_soak.json_digest(configuration)
+        options = ("--snapshot-route", "equipment_configuration", "--expect-equipment-sha256", digest.upper())
+        with tempfile.TemporaryDirectory() as directory:
+            for name, document, expected_error in (
+                    ("match", backup, None), ("revision", {**backup, "configuration": {**configuration, "revision": 1}},
+                                             "invalid_equipment_export"),
+                    ("changed", {**backup, "configuration": {**configuration, "equipment": []}}, "equipment_digest_mismatch"),
+                    ("build", {**backup, "firmware_version": "other"}, "invalid_equipment_export")):
+                with self.subTest(name=name):
+                    path = Path(directory) / (name + ".jsonl")
+                    result, _, rows = self.record_responses(path, [
+                        status_response({**PAUSED_STATUS, "uptime_s": 50}), status_response(document),
+                        status_response({**PAUSED_STATUS, "uptime_s": 55})], 5, 5, options)
+                    self.assertEqual(result, int(expected_error is not None))
+                    self.assertEqual(rows[0]["expected_equipment_sha256"], digest)
+                    self.assertNotIn("private fixture", path.read_text())
+                    probe = next(row for row in rows if row["type"] == "snapshot_request")
+                    self.assertEqual(probe.get("error"), expected_error)
+                    with patch.object(sys, "argv", ["record_soak.py", "--report", str(path)]), redirect_stdout(io.StringIO()) as out:
+                        report_result = record_soak.main()
+                    report = json.loads(out.getvalue())
+                    self.assertEqual(report["equipment_digest_check"]["passed"], expected_error is None)
+                    self.assertEqual(report_result, int(expected_error is not None))
+                    if expected_error is None:
+                        self.assertEqual(report["equipment_digest_evidence"], {"reads": 1, "observed": 1,
+                                                                              "first": digest, "stable": True})
+                        # Old logs may report a successful read but retain no configuration digest.
+                        probe.pop("equipment_sha256")
+                        replay = record_soak.summarize_rows(rows[0], rows[1:])["equipment_digest_evidence"]
+                        self.assertFalse(replay["stable"])
+
     def test_rssi_coverage_and_short_read_window(self):
         start = {"firmware": "test", "duration_s": 12, "interval_s": 1}
         baseline = {"type": "sample", "cube_id": "board2", "boot_session_id": "a" * 16,

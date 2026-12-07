@@ -57,6 +57,12 @@ def compare_reports(before, after, mqtt_state=None):
             raise ValueError(f"Both captures need MQTT {mqtt_state} in every recorded sample")
     fixture_fields = ("cube_id", "equipment_revision", "interval_s", *INVENTORY_MINIMUMS.values())
     differences = [field for field in fixture_fields if before[field] != after[field]]
+    pins = [report.get("expected_equipment_sha256") for report in (before, after)]
+    if any(pin is not None for pin in pins):
+        for report, pin in zip((before, after), pins):
+            evidence = report["equipment_digest_evidence"]
+            if not evidence["stable"] or evidence["first"] != pin or pin != pins[0]:
+                raise ValueError("Both captures need the same verified equipment digest")
     sensors = before["valid_sensor_inventory"]["first_sources"]
     if sensors != after["valid_sensor_inventory"]["first_sources"]:
         differences.append("valid_sensor_sources")

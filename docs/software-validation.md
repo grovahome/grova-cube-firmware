@@ -1,5 +1,9 @@
 # Software validation
 
+## Equipment digest coverage in the rotating workload
+
+The 99 recorder, 8 comparison and 27 OTA checker tests passed. The capture fixture covered the matching export, a same-revision content change, a different reported revision and a different firmware version. Replays rejected missing evidence. Old unpinned captures remain readable.
+
 ## Founder complex configuration capacity
 
 A paused host configured all five auxiliary ports and both fans with six rules

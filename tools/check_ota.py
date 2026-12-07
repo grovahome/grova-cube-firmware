@@ -1,7 +1,6 @@
 """Check a paused Founder bench controller around an OTA update."""
 
 import argparse
-import hashlib
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 from pathlib import Path
@@ -11,7 +10,8 @@ from urllib.parse import urlsplit
 
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
-                         FOUNDER_ANALOG_OUTPUT_IDS, ResponseBodyError, bounded_chunks, exact_zero_readings,
+                         FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
+                         equipment_digest, exact_zero_readings, json_digest,
                          parse_controller_json, reported_analog_setpoints, reports_all_outputs_off)
 
 
@@ -20,7 +20,6 @@ VIRTUAL_SENSORS_PATH = "/api/v1/virtual-sensors/configuration"
 DASHBOARD_LAYOUT_PATH = "/api/v1/dashboard/layout"
 BACKUP_MAX_BYTES = 16 * 1024
 DASHBOARD_LAYOUT_MAX_BYTES = 8 * 1024
-FOUNDER_PROFILE = "grova_founder_s3"
 OTA_ERRORS = ("AUTH", "BEGIN", "CONNECT", "RECEIVE", "END", "UNKNOWN")
 
 
@@ -54,28 +53,6 @@ def request_json(origin, path, max_bytes=STATUS_MAX_BODY):
 
 def get_status(origin):
     return request_json(origin, STATUS_PATH)
-
-
-def equipment_digest(backup, revision, firmware_version):
-    if (not isinstance(backup, dict) or backup.get("format") != "grova-core-equipment" or
-            type(backup.get("version")) is not int or backup["version"] != 1 or
-            backup.get("hardware_profile") != FOUNDER_PROFILE or
-            backup.get("firmware_version") != firmware_version):
-        raise ValueError("Expected the equipment export for the reported Founder build")
-    configuration = backup.get("configuration")
-    if (not isinstance(configuration, dict) or
-            not isinstance(configuration.get("equipment"), list) or
-            not isinstance(configuration.get("fan_ports"), list)):
-        raise ValueError("Equipment export has no valid configuration payload")
-    reported_revision = configuration.get("revision")
-    if type(reported_revision) is not int or reported_revision != revision:
-        raise ValueError("Equipment export revision does not match status")
-    return json_digest(configuration)
-
-
-def json_digest(document):
-    canonical = json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def virtual_sensor_digest(backup, board_id):
