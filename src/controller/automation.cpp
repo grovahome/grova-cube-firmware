@@ -404,13 +404,15 @@ bool parseConditionNode(JsonObjectConst expression, const Config& config, Condit
     if (!expression["rule"].is<unsigned>() || expression["rule"].as<unsigned>() >= config.count) return false;
     node.rule = expression["rule"];
     if (node.op <= Op::Ne) {
-      if (expression["right_rule"].is<unsigned>()) {
-        const unsigned right = expression["right_rule"];
+      node.rightTarget = expression["right_target_rule"].is<unsigned>();
+      if (node.rightTarget || expression["right_rule"].is<unsigned>()) {
+        if (node.rightTarget && !expression["right_rule"].isUnbound()) return false;
+        const unsigned right = expression[node.rightTarget ? "right_target_rule" : "right_rule"];
         if (right >= config.count || config.rules[right].signal != config.rules[node.rule].signal) return false;
         node.rightRule = right;
         unsigned fields = 3;
         if (!expression["lookback_minutes"].isUnbound()) {
-          if (!expression["lookback_minutes"].is<unsigned>()) return false;
+          if (node.rightTarget || !expression["lookback_minutes"].is<unsigned>()) return false;
           const unsigned minutes = expression["lookback_minutes"];
           if (!minutes || minutes > 59) return false;
           node.upper = minutes;
@@ -470,7 +472,7 @@ void appendConditionNode(JsonObject expression, const Condition& condition, unsi
   expression["rule"] = node.rule;
   if (node.op <= Op::Ne) {
     if (node.rightRule < MaxRules) {
-      expression["right_rule"] = node.rightRule;
+      expression[node.rightTarget ? "right_target_rule" : "right_rule"] = node.rightRule;
       if (node.upper) expression["lookback_minutes"] = unsigned(node.upper);
       if (node.value != 0) expression["offset"] = node.value;
     } else {
@@ -597,7 +599,21 @@ Result evaluateNodeValue(const Condition& condition, unsigned index, const Confi
     return truth(inside == (node.op == Op::Within));
   }
 
-  if (!historical && node.rightRule < MaxRules) {
+  if (node.rightTarget) {
+    const auto& rule = config.rules[node.rightRule];
+    right += rule.target;
+    if (trace && !trace->evidenceOwner.isNull()) {
+      auto items = trace->evidenceOwner["target_operands"].as<JsonArray>();
+      if (items.isNull()) items = trace->evidenceOwner["target_operands"].to<JsonArray>();
+      auto item = items.add<JsonObject>();
+      item["node"] = index;
+      item["right_target_rule"] = node.rightRule;
+      item["signal"] = quantityName(rule.signal);
+      item["target"] = rule.target;
+      item["offset"] = node.value;
+      item["comparison_value"] = right;
+    }
+  } else if (!historical && node.rightRule < MaxRules) {
     const auto other = decision.rules[node.rightRule].input;
     if (!input.sampleTimeKnown || !other.sampleTimeKnown || quality(other) != grovaSignal::Quality::Valid) return Result::Unknown;
     const uint32_t skew = input.ageMs > other.ageMs ? input.ageMs - other.ageMs : other.ageMs - input.ageMs;

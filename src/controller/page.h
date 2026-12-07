@@ -2655,8 +2655,8 @@ function simulationConditionEditor(parent,rules,clear,initial){
      return {...operand(),lower:low,upper:high};
     };
    }else if(comparisons.some(([value])=>value===op)){
-    const mode=selectField(args,'','Vergleichen mit',[['constant','Zahl'],['signal','Anderer Messwert'],['history','Früherer Messwert']],
-     original.lookback_minutes?'history':original.right_rule===undefined?'constant':'signal');
+    const mode=selectField(args,'','Vergleichen mit',[['constant','Zahl'],['signal','Anderer Messwert'],['history','Früherer Messwert'],['target','Sollwert einer Regel']],
+     original.right_target_rule!==undefined?'target':original.lookback_minutes?'history':original.right_rule===undefined?'constant':'signal');
     const right=document.createElement('div');
     args.append(right);
     function updateRight(operandValue={}){
@@ -2665,14 +2665,16 @@ function simulationConditionEditor(parent,rules,clear,initial){
       const value=numeric(right,'Vergleichswert',operandValue.value??'');
       read=()=>({...operand(),value:valueOf(value)});
      }else{
-      const candidates=options.filter(([i])=>(mode.value==='history'||i!==input.value||i===String(operandValue.right_rule))&&rules[i].signal===rules[input.value].signal);
-      const other=selectField(right,'','Zweiter Messwert',candidates,operandValue.right_rule===undefined?candidates[0]?.[0]:String(operandValue.right_rule));
+      const field=mode.value==='target'?'right_target_rule':'right_rule',initial=operandValue[field];
+      const candidates=options.filter(([i])=>(mode.value!=='signal'||i!==input.value||i===String(initial))&&rules[i].signal===rules[input.value].signal);
+      const other=selectField(right,'',mode.value==='target'?'Regel mit Sollwert':'Zweiter Messwert',candidates,
+       initial===undefined?candidates[0]?.[0]:String(initial));
       other.onchange=changed;
       const lag=mode.value==='history'?numberField(right,'','Minuten zurück',operandValue.lookback_minutes??1,1,59,1):null;
-      const offset=numeric(right,'Offset zum zweiten Messwert',operandValue.offset??'0');
+      const offset=numeric(right,mode.value==='target'?'Offset zum Sollwert':'Offset zum zweiten Messwert',operandValue.offset??'0');
       read=()=>{
        if(!other.value)throw Error('Wähle eine weitere Regel mit derselben Messgröße.');
-       const result={...operand(),right_rule:Number(other.value),offset:valueOf(offset)};
+       const result={...operand(),[field]:Number(other.value),offset:valueOf(offset)};
        if(lag)result.lookback_minutes=valueOf(lag);
        return result;
       };
@@ -2720,7 +2722,8 @@ function simulationConditionEditor(parent,rules,clear,initial){
   const label=ruleLabel(node.rule)+' '+operatorLabels.get(node.op).toLocaleLowerCase('de-DE');
   if(node.op==='trend_above'||node.op==='trend_below')return label+' '+measure(node.per_minute)+' pro Minute über '+node.minutes+' min';
   if(node.op==='within'||node.op==='outside')return label+' von '+measure(node.lower)+' bis '+measure(node.upper);
-  if(node.right_rule!==undefined)return label+' '+ruleLabel(node.right_rule)+
+  if(node.right_rule!==undefined||node.right_target_rule!==undefined)return label+' '+
+   (node.right_target_rule===undefined?ruleLabel(node.right_rule):'Sollwert von '+ruleLabel(node.right_target_rule))+
    (node.lookback_minutes?' vor '+node.lookback_minutes+' min':'')+
    (node.offset?' '+(node.offset>0?'+':'−')+' '+measure(Math.abs(node.offset)):'');
   return node.value===undefined?label:label+' '+measure(node.value);
@@ -2877,6 +2880,12 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
      reading='Messwert '+measure(entry.value)+' · '+measure(earlier/1000,'s')+' vor dem Vergleichszeitpunkt';
     }
     if(reading)result.textContent+=' Verlauf für Bedingung '+(entry.node+1)+' · '+entry.source+' · '+reading+'.';
+   }
+   const targetInputs=(draft.condition?data.condition:data)?.target_operands;
+   for(const entry of Array.isArray(targetInputs)?targetInputs:[]){
+    if(Number.isInteger(entry?.right_target_rule)&&Number.isFinite(entry.target)&&Number.isFinite(entry.comparison_value))
+     result.textContent+=' Sollwert von Regel '+(entry.right_target_rule+1)+' · '+measure(entry.target)+
+      ' · Vergleichswert mit Offset '+measure(entry.comparison_value)+'.';
    }
    const trends=(draft.condition?data.condition:data)?.trends;
    for(const entry of Array.isArray(trends)?trends:[]){

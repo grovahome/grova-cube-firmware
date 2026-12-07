@@ -5496,7 +5496,16 @@ int main(int argc, char** argv) {
     assert(truth(R"({"op":"is_valid","rule":0})") == "TRUE");
     assert(truth(R"({"op":"is_invalid","rule":1})") == "TRUE");
     assert(truth(R"({"op":"gt","rule":0,"right_rule":1})") == "UNKNOWN");
+    const auto previousTarget = tieConfig.rules[1].target;
+    tieConfig.rules[1].target = 25;
+    assert(truth(R"({"op":"eq","rule":0,"right_target_rule":1,"offset":1})") == "TRUE");
+    assert(truth(R"({"op":"gt","rule":0,"right_target_rule":1,"right_rule":1})").empty());
+    assert(truth(R"({"op":"gt","rule":0,"right_target_rule":1,"lookback_minutes":5})").empty());
+    tieConfig.rules[1].target = 27;
+    assert(truth(R"({"op":"gt","rule":0,"right_target_rule":1})") == "FALSE");
+    tieConfig.rules[1].target = previousTarget;
     tieConfig.rules[1].signal = 1;
+    assert(truth(R"({"op":"gt","rule":0,"right_target_rule":1})").empty());
     assert(truth(R"({"op":"gt","rule":0,"right_rule":1})").empty());
     tieConfig.rules[1].signal = tieConfig.rules[0].signal;
     tie.rules[1].input = {25, true, 0};
@@ -6423,6 +6432,27 @@ int main(int argc, char** argv) {
     founderApp::loop();
     assert(restMode_isEnabled() && manualFans[0] == 0);
     assert(statusJson()["fan_ports"][0]["mode"] == "automatic");
+    {
+      String installed;
+      assert(founderEquipment::backup(installed));
+      JsonDocument backup, targetExpression, evidence;
+      assert(!deserializeJson(backup, installed));
+      auto deployed = backup["configuration"]["fan_ports"][0]["automation"];
+      founderAutomation::Config installedRules;
+      String error;
+      assert(founderAutomation::parse(deployed, installedRules, true, false, 0, error, true));
+      assert(installedRules.count && installedRules.rules[0].target == 25);
+      assert(!deserializeJson(targetExpression, R"({"op":"eq","rule":0,"right_target_rule":0,"offset":2})"));
+      assert(founderAutomation::parseCondition(targetExpression.as<JsonObjectConst>(), installedRules, installedRules.condition));
+      founderAutomation::Decision decision{};
+      decision.rules[0].input = {27, true, 0};
+      founderAutomation::ConditionTrace trace;
+      trace.evidenceOwner = evidence.to<JsonObject>();
+      founderAutomation::applyConfiguredCondition(installedRules, decision, {}, &trace);
+      assert(decision.conditionResult == founderAutomation::ConditionResult::True);
+      auto row = evidence["target_operands"][0].as<JsonObjectConst>();
+      assert(row["target"] == 25 && row["offset"] == 2 && row["comparison_value"] == 27);
+    }
     assert(!submitPausedSave());  // The successful save consumed the reviewed revision.
     assert(founderEquipment::localRevision() == importRevision + 1);
 
@@ -6506,7 +6536,7 @@ int main(int argc, char** argv) {
            simulated["historical_operands"][0]["target_uptime_ms"].isUnbound());
     assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
     JsonDocument savedTrend;
-    assert(!deserializeJson(savedTrend, R"({"op":"trend_below","rule":0,"minutes":15,"per_minute":-0.5})"));
+    assert(!deserializeJson(savedTrend, R"({"op":"and","args":[{"op":"trend_below","rule":0,"minutes":15,"per_minute":-0.5},{"op":"gt","rule":0,"right_target_rule":0,"offset":2}]})"));
     fan["condition"].set(savedTrend.as<JsonObjectConst>());
     request = "";
     serializeJson(advanced, request);

@@ -378,6 +378,15 @@ available by its frame time. Current simulations include per-node `trends`
 with source, quantity, sample count, measured span and rate or reason.
 Synthetic draft values never contribute points to a measured trend.
 
+From .308, a numeric comparator can select `right_target_rule` instead of
+`right_rule` or a constant. The selected rule must have the same quantity.
+Its configured target and optional signed offset supply the comparison
+value. This also reads the target installed by an imported portable profile.
+A draft reads its own proposed configuration. This operand has no sample
+timestamp or lookback. The ordinary equipment fallback for unavailable
+required sensor inputs still applies. In current simulations, `target_operands`
+shows the resolved target, offset and comparison value.
+
 The response reports `condition.result` and `gated_demand_percent` (zero
 when false and null when unknown). It also returns the validated tree as `condition.expression` in the same input format. The preview expression is ephemeral. The response supplies individual
 verdicts in `condition.nodes` (or `configured_condition_nodes` for

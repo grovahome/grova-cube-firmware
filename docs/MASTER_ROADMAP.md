@@ -4,7 +4,7 @@
 
 ### Status summary on 7 December 2026
 
-**63 of 116 items (54.3%) have reached software testing or hardware validation in the feature matrix.**
+**64 of 116 items (55.2%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. **98 of 116 items (84.5%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
@@ -12,13 +12,13 @@ or bench acceptance still open.
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
-| Software tested | 61 | 52.6% |
-| Partially implemented | 35 | 30.2% |
+| Software tested | 62 | 53.4% |
+| Partially implemented | 34 | 29.3% |
 | Not started | 18 | 15.5% |
 
 **18 of 116 items (15.5%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and sixteen software-tested items with
-no separate bench check. The other 45 software-tested items carry the **H**
+no separate bench check. The other 46 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 16 have reached software-tested status and
@@ -26,7 +26,7 @@ Of the 28 P0 items, 16 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
-- **Current handoff · 7 December, Founder .307 offline / Board 2 .279.** Board 2 accepted .279 in `ota_0` before the new workload. Equipment, sensor and dashboard digests matched before and after OTA. The detached 24-hour run started at 05:14:47 UTC. At 1,290 s a status body was 8,432 bytes short. At 9,750 s all 325 valid samples remained paused with zero commanded analog setpoints. This was still the only status error. The zero-failure criterion is already missed. The detached run continues for full-duration evidence. [Board 2 measurements and server path](board-bringup.md#board-2-sensor-soak)
+- **Current handoff · 7 December, Founder .308 offline / Board 2 .279.** Board 2 accepted .279 in `ota_0` before the new workload. Equipment, sensor and dashboard digests matched before and after OTA. The detached 24-hour run started at 05:14:47 UTC. At 1,290 s a status body was 8,432 bytes short. At 9,750 s all 325 valid samples remained paused with zero commanded analog setpoints. This was still the only status error. The zero-failure criterion is already missed. The detached run continues for full-duration evidence. [Board 2 measurements and server path](board-bringup.md#board-2-sensor-soak)
 - **PERF-002 / DIAG-001 · Founder .280.** Status retains the cause and accepted/requested write sizes of its latest incomplete HTTP status send. The recorder preserves that optional evidence. [Validation](software-validation.md#founder-280-incomplete-status-writes)
 - **TEST-005 · Browser downloads.** The Linux diagnostics test timed out on its eleventh programmatic download. Four field-level checks now inspect the serialized payload without issuing a download. The final manual-clock test clicks the real download button. The local pinned Chromium suite passed.
 - **TEST-005.** Both the [push CI](https://github.com/grovahome/grova-cube-firmware/actions/runs/47754609231) and [PR CI](https://github.com/grovahome/grova-cube-firmware/actions/runs/47754615627) passed on `9c0958a`, including the isolated MQTT permissions test.
@@ -73,7 +73,8 @@ Of the 28 P0 items, 16 have reached software-tested status and
 - **AUTO-004 · Founder .305.** An explicit right-hand historical rule operand reads a same-quantity source 1–59 minutes before the left sample. Live and replay evaluation share the lookup and the ordinary condition gates. The equipment editor can save the lookback. Cold start, missing source and incomplete timing yield unknown. [Operand contract](api.md#automation-demand-preview)
 - **AUTO-004 / AUTO-011 · Founder .306.** Saved and draft simulations can trace the selected historical capture, measured sample time, value and lookup failures per historical leaf. The browser reports the evidence for the selected expression. [Trace fields](api.md#automation-demand-preview)
 - **AUTO-003 · Software tested on .307.** Stored and draft conditions support rising and falling trend thresholds over 1, 5 or 15 minutes. Host tests cover measured timestamps, slope equality, near-zero rates, fresh starts and missing or uneven samples. Saved equipment reloads the predicate. The browser can edit and inspect it. [Trend semantics](api.md#automation-demand-preview)
-- **Next · AUTO-004.** Add a typed right-hand operand for the configured target of a rule, including targets installed by a portable profile. Verify unit mismatches, offset handling and the target actually used by saved and draft evaluation.
+- **AUTO-004 · Software tested on .308.** Comparators resolve a typed configured target, including the target in equipment installed from a portable profile. Stored expressions, the browser editor and simulations preserve the target selection and signed offset. A physical cross-port skew test still requires a separate bench. [Operand contracts](api.md#automation-demand-preview)
+- **Next · SENS-001 / HIST-001.** Expose capture-relative sample ages for one exact physical or virtual sensor series. Preserve the established bulk history payload and mark missing values and unknown ages explicitly.
 - **PERF-003 follow-up.** The .279 final result is due on 8 December after 05:14:47 UTC. Check the final log, report and result together. Keep the running measurement pinned to this image and boot session.
 - **AUTO-012 · Founder .278, partially implemented.** After a simulated rollback from 08:00 to 07:58, the preview skipped the consumed 08:00 pump pulse and reported 08:01. The read left the output and ledger unchanged. A separate check crossed the end of leap year 2028 and retained the first eligible January slot. The local console labels the 24-hour horizon. Future advanced-condition timing and instrumented output correlation remain open.
 
@@ -752,7 +753,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | AUTO-001 | P1 | Software tested · H | Existing simple rules and optional versioned advanced conditions share the equipment output and safety path. The browser can add or remove the condition independently. | CORE-002, VS-003 | automation/equipment; extend versioned semantics and keep current simple configuration intact | Old configuration behaves identically; both modes use same output ownership and safety path | golden decisions and migration, UI mode switching | Representative actuator regressions |
 | AUTO-002 | P2 | Software tested | Acceptance complete for bounded nested AND/OR/NOT groups in preview, replay and stored equipment rules. The parser compiles up to four levels and 15 nodes. Host tests cover three-valued truth tables, trace parity, malformed trees, both limit boundaries, storage round-trip and safety precedence. The wizard can save, reopen, edit and remove stored groups within the paused save workflow. A paused board checkpoint confirmed nested save and reopen. [Validation](software-validation.md#acceptance-of-bounded-automation-conditions) | AUTO-001, CORE-006 | bounded condition AST, typed predicates, explicit unknown policy | Nested groups deterministic and bounded including unknown operands | truth tables, malformed AST, depth limits | — |
 | AUTO-003 | P2 | Software tested | Saved, draft and replay conditions share numeric tolerance, inclusive range, availability, target and measured trend predicates. History-backed rates require observed coverage of the selected window. | AUTO-002, SENS-001 | typed comparators with unit-aware epsilon and availability/trend operators | Finite comparisons and uncertain data behave explicitly | threshold equality, near zero, invalid input, trend coverage | — |
-| AUTO-004 | P2 | Partially implemented · A | Saved and draft conditions compare two same-quantity readings with optional offset. Live and replay evaluation reject excessive skew. A saved numeric comparison can use an exact-source historical operand with bounded age. Profile targets and a physical cross-port check remain open. | AUTO-003, VS-003, PROF-001 | typed left/right source resolver with units and offsets | Source-to-source and historical comparisons reject mismatched or stale inputs | units, skew, unavailable operands | Cross-port readings under skew |
+| AUTO-004 | P2 | Software tested · H | Saved and draft conditions compare two same-quantity readings with optional offset. Live and replay evaluation reject excessive skew. A saved numeric comparison can use an exact-source historical operand with bounded age. Configured target operands resolve the target installed by a profile, with matching quantity and optional offset. The physical cross-port check remains open. | AUTO-003, VS-003, PROF-001 | typed left/right source resolver with units and offsets | Source-to-source and historical comparisons reject mismatched or stale inputs | units, skew, unavailable operands | Cross-port readings under skew |
 | AUTO-005 | P1 | Software tested · H, A | Daily windows and intervals, time sync, selectable schedule timezone and monotonic safety cutoffs already exist. Advanced groups accept daily local time windows through the API and wizard, including selected weekdays, overnight and unknown clock states, plus inclusive Gregorian date ranges. | NET-003, CORE-003 | schedule_policy/clock; add calendar/event/phase conditions before optional solar events | DST, RTC/NTP jumps and missing time do not repeat timed activation | midnight, forward/back clock, power loss, DST | RTC retention and synchronization correction |
 | AUTO-006 | P2 | Partially implemented · A | One device demand or timed pulse per evaluation, warnings and events exist. | CORE-002, AUTO-002, API-004 | typed action intents routed through existing coordinator, journal and protocol boundaries | Invalid targets or unauthorized actions rejected; compound actions deterministic | action/permission matrix, mixed targets, replay | Representative timed and PWM controls |
 | AUTO-007 | P2 | Partially implemented · H, A | Hysteresis, proportional demand, pulses, ramp/startup handling and schedules exist. Custom linear curve demand is available through the configuration API. PID remains open. | CORE-002, CORE-003, AUTO-008 | controller policies; introduce curves first, PID only for qualified actuators | Controller honors bounds, anti-windup, valid input and bumpless mode changes | step response, saturation, rate, invalid measurement | Plant identification and real actuator/load qualification |
