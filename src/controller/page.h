@@ -2538,7 +2538,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
  const comparisons=[['gt','Größer als'],['ge','Größer oder gleich'],['lt','Kleiner als'],
   ['le','Kleiner oder gleich'],['eq','Gleich'],['ne','Ungleich']];
  const leaves=[['above_target','Über dem Sollwert'],['below_target','Unter dem Sollwert'],['time_window','Tägliches Zeitfenster'],['date_range','Datumsbereich'],
-  ['is_valid','Messwert gültig'],['is_invalid','Messwert ungültig'],...comparisons,
+  ['is_valid','Messwert gültig'],['is_invalid','Messwert ungültig'],['trend_above','Trend größer als'],['trend_below','Trend kleiner als'],...comparisons,
   ['within','Innerhalb eines Bereichs'],['outside','Außerhalb eines Bereichs']];
  function buildNode(parent,depth,caption,saved={}){
   const box=document.createElement('fieldset'),legend=document.createElement('legend'),args=document.createElement('div');
@@ -2643,7 +2643,11 @@ function simulationConditionEditor(parent,rules,clear,initial){
     if(!field.value||!field.validity.valid)throw Error('Gib einen gültigen Zahlenwert für die Bedingung ein.');
     return field.valueAsNumber;
    };
-   if(op==='within'||op==='outside'){
+   if(op==='trend_above'||op==='trend_below'){
+    const window=selectField(args,'','Trendfenster',[[1,'1 Minute'],[5,'5 Minuten'],[15,'15 Minuten']],String(original.minutes??5));
+    const rate=numeric(args,'Grenze in Messeinheiten pro Minute',original.per_minute??0);
+    read=()=>({...operand(),minutes:Number(window.value),per_minute:valueOf(rate)});
+   }else if(op==='within'||op==='outside'){
     const lower=numeric(args,'Untergrenze',original.lower??''),upper=numeric(args,'Obergrenze',original.upper??'');
     read=()=>{
      const low=valueOf(lower),high=valueOf(upper);
@@ -2714,6 +2718,7 @@ function simulationConditionEditor(parent,rules,clear,initial){
    return 'Vom '+dateText(node.start_date)+' bis '+dateText(node.end_date);
   }
   const label=ruleLabel(node.rule)+' '+operatorLabels.get(node.op).toLocaleLowerCase('de-DE');
+  if(node.op==='trend_above'||node.op==='trend_below')return label+' '+measure(node.per_minute)+' pro Minute über '+node.minutes+' min';
   if(node.op==='within'||node.op==='outside')return label+' von '+measure(node.lower)+' bis '+measure(node.upper);
   if(node.right_rule!==undefined)return label+' '+ruleLabel(node.right_rule)+
    (node.lookback_minutes?' vor '+node.lookback_minutes+' min':'')+
@@ -2872,6 +2877,14 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
      reading='Messwert '+measure(entry.value)+' · '+measure(earlier/1000,'s')+' vor dem Vergleichszeitpunkt';
     }
     if(reading)result.textContent+=' Verlauf für Bedingung '+(entry.node+1)+' · '+entry.source+' · '+reading+'.';
+   }
+   const trends=(draft.condition?data.condition:data)?.trends;
+   for(const entry of Array.isArray(trends)?trends:[]){
+    const labels={window_incomplete:'Zeitfenster noch unvollständig',sample_gap:'Messlücke im Zeitfenster',...historyReasons};
+    const reading=entry?.reason==='available'&&Number.isFinite(entry.per_minute)
+     ?measure(entry.per_minute)+' pro Minute':labels[entry?.reason];
+    if(reading&&Number.isInteger(entry?.samples))result.textContent+=' Trend · '+entry.source+' · '+reading+
+     ' ('+entry.samples+' Messwerte).';
    }
    const nodeResults=draft.condition?data.condition?.nodes:data.configured_condition_nodes;
    if(Array.isArray(nodeResults))condition?.showVerdicts(nodeResults);

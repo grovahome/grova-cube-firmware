@@ -21,7 +21,8 @@ const {chromium}=require(args['--playwright']||'playwright');
     previews.push(draft);
     if(draft.condition&&!draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      automation_status:{reason:'TARGET_CONTROL',demand_percent:42,winning_rule:0},
-     condition:{result:'FALSE',gated_demand_percent:0,historical_operands:draft.condition?.lookback_minutes?[{
+     condition:{result:'FALSE',gated_demand_percent:0,trends:draft.condition?.op==='trend_below'?[{
+      node:0,source:'SHT4x@ch0/0x44',reason:'available',samples:11,per_minute:-1.5}]:undefined,historical_operands:draft.condition?.lookback_minutes?[{
       node:0,source:'SHT4x@ch0/0x44',reason:'available',value:16,target_uptime_ms:1000,sampled_at_ms:4294966296}]:undefined,calendar_preview:{inputs:'fixed',until_epoch_s:1800000300,next_epoch_s:1800000000,result:'TRUE'},nodes:['FALSE','TRUE','UNKNOWN','UNKNOWN']}}});
     if(draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      history_replay:{minutes:draft.replay_minutes,interval_s:30,frames:[
@@ -224,6 +225,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   await conditions.locator('summary').click();
   await page.locator('#draftConditionEnabled').selectOption('preview');
   const operators=conditions.locator('.simulation-condition-op');
+  await operators.first().selectOption('trend_below');
+  await conditions.getByLabel('Trendfenster').selectOption('5');
+  await conditions.getByLabel('Grenze in Messeinheiten pro Minute').fill('-1');
+  await page.locator('#wizardReview').getByRole('button',{name:'Entwurf simulieren'}).click();
+  await page.waitForFunction(()=>document.querySelector('#wizardReview [role=status]')?.textContent.includes('11 Messwerte'));
+  assert.deepEqual(previews.at(-1).condition,{op:'trend_below',rule:0,minutes:5,per_minute:-1});
   await operators.first().selectOption('gt');
   await conditions.getByLabel('Vergleichen mit').selectOption('history');
   await conditions.getByLabel('Minuten zurück').fill('3');

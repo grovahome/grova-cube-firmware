@@ -364,6 +364,20 @@ over-age reading are distinguished. Capture and sample timestamps use the
 board's 32-bit uptime. The browser reports the distance from the requested
 point using wrap-safe subtraction.
 
+The .307 operators `trend_above` and `trend_below` accept a rule, a window
+of 1, 5 or 15 minutes, and a finite `per_minute` threshold in the signal's
+native unit per minute. The controller fits a line to the exact source's
+measured values and sample uptimes, ending at the newest retained capture
+at or before evaluation. It includes samples back to the first one covering
+the full window. At least three samples, known ages, a fresh current input,
+and strictly ordered measurements are required. A gap over 45 seconds in
+captures or measured samples, an over-age endpoint or a missing reading
+yields unknown. Strict comparisons apply the existing numeric tolerance.
+Cached fits expire at the next capture. Replay fits only observations
+available by its frame time. Current simulations include per-node `trends`
+with source, quantity, sample count, measured span and rate or reason.
+Synthetic draft values never contribute points to a measured trend.
+
 The response reports `condition.result` and `gated_demand_percent` (zero
 when false and null when unknown). It also returns the validated tree as `condition.expression` in the same input format. The preview expression is ephemeral. The response supplies individual
 verdicts in `condition.nodes` (or `configured_condition_nodes` for

@@ -49,7 +49,7 @@ struct Rule {
   CurvePoint curve[MaxCurvePoints];
 };
 enum class ConditionOp : uint8_t {
-  Gt, Ge, Lt, Le, Eq, Ne, Within, Outside, Valid, Invalid, AboveTarget, BelowTarget, TimeWindow, DateRange, And, Or, Not
+  Gt, Ge, Lt, Le, Eq, Ne, Within, Outside, Valid, Invalid, AboveTarget, BelowTarget, TimeWindow, DateRange, TrendAbove, TrendBelow, And, Or, Not
 };
 enum class ConditionResult : uint8_t { False, True, Unknown };
 struct ConditionNode {

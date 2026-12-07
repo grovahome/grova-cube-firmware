@@ -26,6 +26,13 @@
 namespace founderHistory {
 static Recorder history;
 static CaptureAges* captureAges = nullptr;
+struct TrendCacheEntry {
+  const Series* series = nullptr;
+  unsigned end = 0, minutes = 0;
+  MeasuredTrend result;
+};
+static TrendCacheEntry trendCache[16];
+static unsigned cachedTrends = 0, nextTrend = 0;
 static uint32_t omittedSamplesTotal = 0;
 static uint32_t captureCount = 0, lastCaptureUs = 0, maxCaptureUs = 0;
 static DailyRecorder* daily = nullptr;
@@ -132,6 +139,7 @@ void begin() {
   initTier(monthly);
   if (!captureAges) captureAges = allocateHistoryStorage<CaptureAges>();
   history.begin(captureAges);
+  cachedTrends = nextTrend = 0;
 }
 static void collect(const char* source, SignalId signal, const founderDevices::SignalSample& sample) {
   history.put(source, unsigned(signal), sample.quality == grovaSignal::Quality::Valid ? sample.value : NAN, sample.ageMs);
@@ -140,6 +148,7 @@ void loop() {
   const auto now = uint32_t(millis());
   if (!history.due(now)) return;
   const auto started = esp_timer_get_time();
+  cachedTrends = nextTrend = 0;
   history.start(now, isTimeSynced() ? getEpochSeconds() : 0);
   for (unsigned n = 0; n < 5; ++n) {
     history.put(founderEquipment::channels()[n].id, SIGNAL_COUNT + n,
@@ -193,8 +202,7 @@ static const Series* sensorSeries(const char* source, const char* signal) {
   return nullptr;
 }
 
-HistoricalReading pastReading(const char* source, const char* signal, uint32_t targetUptime) {
-  HistoricalReading result;
+static unsigned captureCountAt(uint32_t targetUptime) {
   // Find the newest capture at or before the requested point in this boot's ring.
   unsigned low = 0, high = history.count;
   while (low < high) {
@@ -203,8 +211,14 @@ HistoricalReading pastReading(const char* source, const char* signal, uint32_t t
     if (int32_t(targetUptime - stamp) >= 0) low = middle + 1;
     else high = middle;
   }
-  if (!low) return result;
-  const unsigned index = history.position(low - 1);
+  return low;
+}
+
+HistoricalReading pastReading(const char* source, const char* signal, uint32_t targetUptime) {
+  HistoricalReading result;
+  const unsigned count = captureCountAt(targetUptime);
+  if (!count) return result;
+  const unsigned index = history.position(count - 1);
   result.hasCapture = true;
   result.captureUptime = history.stamps[index].uptime;
   const uint32_t lag = targetUptime - result.captureUptime;
@@ -222,6 +236,76 @@ HistoricalReading pastReading(const char* source, const char* signal, uint32_t t
     }
   }
   return result;
+}
+
+static MeasuredTrend fitTrend(const Series& series, unsigned end, unsigned minutes) {
+  MeasuredTrend result;
+  double sumX = 0, sumY = 0, sumXX = 0, sumXY = 0, lastValue = 0;
+  for (unsigned n = end; n > 0; --n) {
+    const unsigned index = history.position(n - 1);
+    const float value = series.values[index];
+    const uint32_t age = history.age(series, index);
+    if (!isfinite(value) || age == UINT32_MAX) {
+      result.reason = isfinite(value) ? "time_unknown" : "sample_missing";
+      return result;
+    }
+    const uint32_t stamp = history.stamps[index].uptime - age;
+    if (!result.samples) {
+      result.lastSample = stamp;
+      lastValue = value;
+    } else {
+      const auto gap = uint32_t(result.firstSample - stamp);
+      const auto captureGap = history.stamps[history.position(n)].uptime - history.stamps[index].uptime;
+      if (!gap || gap > MaxCaptureGapMs || captureGap > MaxCaptureGapMs) {
+        result.reason = "sample_gap";
+        return result;
+      }
+    }
+    result.firstSample = stamp;
+    ++result.samples;
+    const uint32_t span = result.lastSample - stamp;
+    const double x = -double(span) / 60000.0, y = double(value) - lastValue;
+    sumX += x;
+    sumY += y;
+    sumXX += x * x;
+    sumXY += x * y;
+    if (span >= minutes * 60000U) {
+      if (result.samples >= 3) {
+        const double count = result.samples;
+        result.perMinute = (sumXY - sumX * sumY / count) / (sumXX - sumX * sumX / count);
+        result.reason = "available";
+      }
+      return result;
+    }
+  }
+  return result;
+}
+
+MeasuredTrend measuredTrend(const char* source, const char* signal, uint32_t at, unsigned minutes) {
+  MeasuredTrend missing;
+  if (minutes != 1 && minutes != 5 && minutes != 15) return missing;
+  const unsigned end = captureCountAt(at);
+  if (!end) return missing;
+  const auto* series = sensorSeries(source, signal);
+  if (!series) { missing.reason = "source_missing"; return missing; }
+  const auto index = history.position(end - 1);
+  const uint32_t lag = at - history.stamps[index].uptime;
+  if (lag > MaxCaptureGapMs) { missing.reason = "too_old"; return missing; }
+  const auto age = history.age(*series, index);
+  if (age != UINT32_MAX && age > MaxCaptureGapMs - lag) { missing.reason = "too_old"; return missing; }
+  for (unsigned i = 0; i < cachedTrends; ++i) {
+    const auto& entry = trendCache[i];
+    if (entry.series == series && entry.end == end && entry.minutes == minutes) return entry.result;
+  }
+  auto& entry = trendCache[nextTrend];
+  entry.series = series;
+  entry.end = end;
+  entry.minutes = minutes;
+  entry.result = fitTrend(*series, end, minutes);
+  constexpr unsigned size = sizeof(trendCache) / sizeof(trendCache[0]);
+  nextTrend = (nextTrend + 1) % size;
+  if (cachedTrends < size) ++cachedTrends;
+  return entry.result;
 }
 
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,

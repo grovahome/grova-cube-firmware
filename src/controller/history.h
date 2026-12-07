@@ -15,6 +15,13 @@ struct HistoricalReading {
   uint32_t captureUptime = 0, sampleAge = UINT32_MAX;
   float value = 0;
 };
+struct MeasuredTrend {
+  const char* reason = "window_incomplete";
+  unsigned samples = 0;
+  uint32_t firstSample = 0, lastSample = 0;
+  double perMinute = NAN;
+};
+MeasuredTrend measuredTrend(const char* source, const char* signal, uint32_t at, unsigned minutes);
 HistoricalReading pastReading(const char* source, const char* signal, uint32_t targetUptime);
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
                             bool analog, unsigned minutes, const founderAutomation::Condition& condition);

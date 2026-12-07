@@ -212,6 +212,7 @@ namespace founderDevices {
 bool descriptorJson(String& output, const char*, const char*) { output = R"({"version":1,"items":[]})"; return true; }
 static bool historyCapacityFixture = false;
 static int replaySensorSkew = -1;
+static float replayTemperature = 24;
 static unsigned historyCaptureCostUs = 0;
 static RootScanStatus scanStatus;
 RootScanStatus rootScanStatus() {
@@ -221,7 +222,7 @@ void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
   simulatedTimerOffsetUs += historyCaptureCostUs;
   if (replaySensorSkew >= 0) {
     const auto age = uint32_t(replaySensorSkew);
-    visitor("SHT4x@ch0/0x44", SIGNAL_CLIMATE_TEMPERATURE_C, {24, now, 0, grovaSignal::Quality::Valid});
+    visitor("SHT4x@ch0/0x44", SIGNAL_CLIMATE_TEMPERATURE_C, {replayTemperature, now, 0, grovaSignal::Quality::Valid});
     visitor("SHT4x@ch1/0x44", SIGNAL_CLIMATE_TEMPERATURE_C, {20, now - age, age, grovaSignal::Quality::Valid});
     return;
   }
@@ -1956,6 +1957,92 @@ int main(int argc, char** argv) {
     assert(status["signals"][2]["quality"] == "MISSING" && status["signals"][2]["age_ms"].isNull());
     assert(signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).valid);
     std::cout << "Founder status aliases and climate preview share the physical freshness boundary\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-trend-condition")) {
+    founderHistory::begin();
+    founderAutomation::Config config{};
+    config.count = 1;
+    config.rules[0].signal = SIGNAL_CLIMATE_TEMPERATURE_C;
+    strcpy(config.rules[0].source, "SHT4x@ch0/0x44");
+    JsonDocument expression;
+    assert(!deserializeJson(expression, R"({"op":"trend_above","rule":0,"minutes":1,"per_minute":1})"));
+    founderAutomation::Decision live{};
+    live.rules[0].input = {24, true, 0};
+    auto verdict = [&]() {
+      assert(founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+      live.evaluatedAt = uint32_t(nowMs);
+      JsonDocument report;
+      founderAutomation::ConditionTrace trace;
+      trace.evidenceOwner = report.to<JsonObject>();
+      founderAutomation::applyConfiguredCondition(config, live, {}, &trace);
+      return report;
+    };
+    nowMs = UINT32_MAX - 45000;
+    assert(verdict()["trends"][0]["reason"] == "window_incomplete");
+    founderDevices::replaySensorSkew = 0;
+    for (float value : {18.f, 19.f, 20.f}) {
+      founderDevices::replayTemperature = value;
+      founderHistory::loop();
+      if (value < 20) nowMs = uint32_t(nowMs + 30000);
+    }
+    auto report = verdict();
+    assert(live.conditionResult == founderAutomation::ConditionResult::True);
+    assert(report["trends"][0]["samples"] == 3 && report["trends"][0]["per_minute"] == 2);
+    assert(report["trends"][0]["first_sample_ms"] == UINT32_MAX - 45000);
+    expression["per_minute"] = 2.0000001;
+    verdict();
+    assert(live.conditionResult == founderAutomation::ConditionResult::False);
+    expression["op"] = "trend_below";
+    expression["per_minute"] = 3;
+    verdict();
+    assert(live.conditionResult == founderAutomation::ConditionResult::True);
+    JsonDocument canonical;
+    founderAutomation::appendCondition(canonical.to<JsonObject>(), config.condition);
+    assert(canonical.as<JsonObjectConst>() == expression.as<JsonObjectConst>());
+    founderHistory::appendAutomationReplay(report["replay"].to<JsonObject>(), config, true, 5, config.condition);
+    const auto frames = report["replay"]["frames"].as<JsonArrayConst>();
+    assert(frames.size() == 3 && frames[0]["condition_result"] == "UNKNOWN" && frames[2]["condition_result"] == "TRUE");
+    nowMs = uint32_t(nowMs + 45001);
+    assert(verdict()["trends"][0]["reason"] == "too_old");
+    founderHistory::loop();
+    assert(verdict()["trends"][0]["reason"] == "sample_gap");
+    nowMs = uint32_t(nowMs + 30000);
+    founderDevices::replaySensorSkew = -1;
+    founderHistory::loop();
+    assert(verdict()["trends"][0]["reason"] == "sample_missing");
+    live.rules[0].input.valid = false;
+    assert(verdict()["trends"][0]["reason"] == "left_unavailable");
+    founderHistory::begin();
+    live.rules[0].input.valid = true;
+    founderDevices::replaySensorSkew = 0;
+    expression["op"] = "trend_below";
+    expression["minutes"] = 15;
+    expression["per_minute"] = 0;
+    for (unsigned i = 0; i <= 30; ++i) {
+      nowMs = uint32_t(nowMs + 30000);
+      founderDevices::replayTemperature = 25.f - float(i) / 2;
+      founderHistory::loop();
+    }
+    auto falling = verdict();
+    assert(falling["trends"][0]["per_minute"] == -1 && falling["trends"][0]["samples"] == 31);
+    assert(live.conditionResult == founderAutomation::ConditionResult::True);
+    expression["minutes"] = 5;
+    auto shorter = verdict();
+    assert(shorter["trends"][0]["per_minute"] == -1 && shorter["trends"][0]["samples"] == 11);
+    for (unsigned i = 0; i < 11; ++i) {
+      nowMs = uint32_t(nowMs + 30000);
+      founderDevices::replayTemperature = 0;
+      founderHistory::loop();
+    }
+    expression["per_minute"] = -1e-8;
+    assert(verdict()["trends"][0]["per_minute"] == 0);
+    assert(live.conditionResult == founderAutomation::ConditionResult::False);
+    founderHistory::begin();
+    assert(verdict()["trends"][0]["reason"] == "window_incomplete");
+    expression["minutes"] = 2;
+    assert(!founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    std::cout << "Saved trend predicates: measured rate, replay, thresholds, gaps and wrap passed\n";
     return 0;
   }
   if (!strcmp(mode, "--history-replay-skew")) {
@@ -6418,6 +6505,19 @@ int main(int argc, char** argv) {
            simulated["historical_operands"][0]["reason"] == "left_unavailable" &&
            simulated["historical_operands"][0]["target_uptime_ms"].isUnbound());
     assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
+    JsonDocument savedTrend;
+    assert(!deserializeJson(savedTrend, R"({"op":"trend_below","rule":0,"minutes":15,"per_minute":-0.5})"));
+    fan["condition"].set(savedTrend.as<JsonObjectConst>());
+    request = "";
+    serializeJson(advanced, request);
+    assert(run(request.c_str()));
+    const auto& trendBytes = testNvs::data.at("founder-devices/configuration");
+    assert(!deserializeJson(stored, trendBytes.data(), trendBytes.size()));
+    assert(stored["fan_ports"][0]["automation"]["condition"] == savedTrend.as<JsonObjectConst>());
+    assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
+    checkSavedPreview(5, 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["trends"].size() == 1 && simulated["trends"][0]["reason"] == "left_unavailable");
     fan["condition"].set(gate.as<JsonObjectConst>());
     const auto revisionBeforeInvalidTree = founderEquipment::localRevision();
     const auto savedBeforeInvalidTree = testNvs::data;
