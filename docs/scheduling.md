@@ -88,6 +88,13 @@ fingerprint of the stored named-sensor registry. A different registry (even
 at the same revision) revokes the release before automatic operation. A
 pre-.279 release with a named automation source requires a fresh release.
 Older releases without named bindings migrate when normal resume succeeds.
+If either Pause write fails while revoking a mixed registry, the other
+durable Pause record keeps the next boot paused even after restoration of the
+original registry. A fresh release is required.
+The 24-hour preview lists upcoming regular slot boundaries. Startup and
+override delays use the current second of the minute. A boundary exactly
+at lock expiry is eligible. Deferred execution within a slot and catch-up
+remain subject to the live control loop.
 No valid time means planned outputs stay OFF. A router outage alone
 does not prevent plans when saved WLAN credentials and valid RTC time exist.
 

@@ -1398,9 +1398,13 @@ static void checkBackupHttpWriteFailures(WebServer& server) {
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
   const bool sensorSave = !strcmp(mode, "--bound-sensor-save");
-  const bool sensorChanged = !strcmp(mode, "--bound-sensor-changed");
+  const bool failRevocationIntent = !strcmp(mode, "--bound-sensor-fail-intent");
+  const bool failRevocationRest = !strcmp(mode, "--bound-sensor-fail-rest");
+  const bool revocationFault = failRevocationIntent || failRevocationRest;
+  const bool revokedBoot = !strcmp(mode, "--bound-sensor-revoked");
+  const bool sensorChanged = revocationFault || !strcmp(mode, "--bound-sensor-changed");
   const bool sensorLegacy = !strcmp(mode, "--bound-sensor-legacy");
-  const bool sensorLoad = sensorChanged || sensorLegacy || !strcmp(mode, "--bound-sensor-load");
+  const bool sensorLoad = revokedBoot || sensorChanged || sensorLegacy || !strcmp(mode, "--bound-sensor-load");
   const bool changedZone = !strcmp(mode, "--plan-changed-zone-load");
   const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
@@ -1419,8 +1423,10 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
   }
+  std::vector<uint8_t> originalRegistry;
   if (sensorChanged) {
     auto& blob = testNvs::data.at("founder-app/virtual-sensors");
+    if (revocationFault) originalRegistry = blob;
     const std::string before = "SHT4x@ch0/0x44";
     const auto field = std::search(blob.begin(), blob.end(), before.begin(), before.end());
     assert(field != blob.end());
@@ -1534,7 +1540,25 @@ int main(int argc, char** argv) {
     assert(registry["settings_ok"] == true && registry["revision"] == 1);
     assert(registry["items"][0]["temperature_source"] ==
            (sensorChanged ? "SHT4x@ch1/0x44" : "SHT4x@ch0/0x44"));
+    if (revocationFault) testNvs::failKey = failRevocationIntent ? "founder-app/operation" : "vgrow-rest/enabled";
     founderApp::loop();
+    if (revocationFault) {
+      assert(argc == 4 && restMode_isEnabled() && manualFans[0] == 0);
+      Preferences rest;
+      assert(rest.begin("vgrow-rest", true) && rest.getBool("enabled", false) == failRevocationIntent);
+      const auto& intent = testNvs::data.at("founder-app/operation");
+      assert(intent.size() == (failRevocationIntent ? 10 : 2) * sizeof(uint32_t));
+      // Remove the initial mismatch. Only the surviving Pause write can now block resume.
+      testNvs::data["founder-app/virtual-sensors"] = originalRegistry;
+      saveNvs(argv[3]);
+      return 0;
+    }
+    if (revokedBoot) {
+      assert(restMode_isEnabled() && manualFans[0] == 0);
+      assert(!statusJson()["schedule_resume_pending"].as<bool>());
+      assert(founderApp::setRest(false));
+      founderApp::loop();
+    }
     if (sensorChanged || sensorLegacy) {
       assert(restMode_isEnabled() && manualFans[0] == 0);
       assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
@@ -6097,6 +6121,28 @@ int main(int argc, char** argv) {
         assert(gpio[pumpPin] == HIGH && statusJson()["equipment"][1]["last_run"]["scheduled_minute"] == 481);
         std::cout << "Fresh-process new-year clock rollback and recovery consumed each scheduled slot once\n";
       }
+      return 0;
+    }
+    if (!strcmp(mode, "--plan-next-startup-boundary")) {
+      JsonDocument schedule;
+      assert(!deserializeJson(schedule, config));
+      schedule["equipment"].as<JsonArray>().remove(0);
+      String body;
+      serializeJson(schedule, body);
+      minuteOfDay = 479;
+      testEpoch = testEpoch - testEpoch % 60 + 30;
+      nowMs = 569999;
+      assert(run(body.c_str()));
+      const auto before = testNvs::data;
+      assert(statusJson()["next_action"]["minute"] == 481);
+      nowMs = 570000;
+      assert(statusJson()["next_action"]["minute"] == 480);
+      assert(testNvs::data == before && founderOutputs::applied(1) == 0);
+      minuteOfDay = 480;
+      testEpoch += 30;
+      nowMs += 30000;
+      founderApp::loop();
+      assert(founderOutputs::applied(1) == 100);
       return 0;
     }
     if (!strcmp(mode, "--plan-next-unconsumed")) {

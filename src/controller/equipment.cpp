@@ -1500,6 +1500,12 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
   NextAction result;
   if (!manualAllowed() || !calendar.epoch) return result;
   const unsigned minute = calendar.minute;
+  // nextChange skips deltas through this many minute boundaries. A lock
+  // expiring exactly on a boundary permits the action at that boundary.
+  const auto blockedMinutes = [&](uint32_t remainingMs) -> unsigned {
+    if (!remainingMs) return 0;
+    return (uint64_t(calendar.epoch % 60) * 1000 + remainingMs - 1) / 60000;
+  };
   auto consider = [&](const founderSchedule::Plan& plan, const char* name, bool timed, bool variable,
                       unsigned wait) {
     auto change = founderSchedule::nextChange(plan, minute, timed, wait);
@@ -1517,8 +1523,7 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
     const auto& device = devices[i];
     if (!device.profile || device.automatic) continue;
     const auto startup = startupRemaining(device.profile->startupLockMs);
-    unsigned wait = device.profile->timed && startup
-        ? (startup + 59999) / 60000 : (overrideRemaining(i) + 59999) / 60000;
+    unsigned wait = blockedMinutes(std::max(device.profile->timed ? startup : 0U, overrideRemaining(i)));
     if (device.profile->timed && calendar.dayKey >= 0) {
       wait = std::max(wait, founderSchedule::consumedWaitMinutes(planLedger.token[i], calendar.dayKey, minute));
       if (device.plan.sinceToken != UINT32_MAX) {
@@ -1531,7 +1536,7 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
   for (unsigned n = 0; n < 2; ++n) {
     const auto& fan = fanPorts[n];
     if (fanEnabled(n + 1) && !fan.automatic && !fan_getTachoFault(n + 1)) {
-      consider(fan.plan, fan.name, false, true, (overrideRemaining(Count + n) + 59999) / 60000);
+      consider(fan.plan, fan.name, false, true, blockedMinutes(overrideRemaining(Count + n)));
     }
   }
   return result;

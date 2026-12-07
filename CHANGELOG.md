@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .281 includes a scheduled slot in the next-action preview when the startup or override lock expires at its boundary.
+
 - Founder .280 records the reason and byte counts of the last incomplete HTTP status write. The OTA receipt also validates dashboard identifiers and list sizes against the firmware layout limits.
 
 - Founder .279 binds automatic resume to the stored named-sensor definitions. An older release with a named automation source requires a fresh release. The bench recorder now records announced and received sizes when an HTTP response ends at the wrong length.

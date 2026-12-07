@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder .281 revocation and startup boundaries
+
+A mixed named-sensor registry triggered a simulated failure of the Rest
+Pause write in one run and the intent Pause write in another. The host
+verified each stored record, restored the original registry and restarted
+in a fresh process. The fan remained off until explicit release in both
+cases. In the pump preview, a 07:59:30 read with 30,001 ms of startup lock
+remaining skipped the 08:00 boundary. At 30,000 ms remaining the read
+showed 08:00, leaving storage and output unchanged. The simulated pump
+started at 08:00 upon lock expiry. All Founder host cases and three builds
+passed. The standalone application SHA-256 was
+`7aa3be6bc61cba73ab55b2d33f40ab06aa24216b0ecc098dc67d33d866cb3074`;
+the first-flash package passed offline verification.
+
 ## Founder .280 incomplete status writes
 
 The status-send host case accepted eight body bytes before the 250 ms
