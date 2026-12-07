@@ -1452,6 +1452,13 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(isUint32(d.status_http_send_failures)){
   row(el('system'),'Unvollständige HTTP-Statussendungen seit Start',d.status_http_send_failures);
  }
+ const writeFailure=statusWriteFailure(d.last_status_write_failure);
+ if(writeFailure){
+  const phase={header:'HTTP-Kopf',body:'Antwortinhalt'}[writeFailure.phase];
+  row(el('system'),'Letzter unvollständiger HTTP-Statusversand',
+   statusWriteReasons[writeFailure.reason]+(phase?' · '+phase:'')+' · '+writeFailure.accepted_bytes+
+   ' von '+writeFailure.requested_bytes+' Byte an den Socket übergeben');
+ }
  const routeSendFailures=httpRouteSendDiagnostics(d);
  if(routeSendFailures){
   row(el('system'),'Unvollständige HTTP-Sendungen seit Start (Verlauf / Vorschau / Export)',
@@ -2781,6 +2788,14 @@ const httpDiagnosticRoutes={
  preview:['automation_saved','automation_draft','profile_bindings','profile_import','climate_score'],
  snapshot:['events','signals','equipment_configuration','virtual_sensor_configuration','dashboard_layout']
 };
+const statusWriteReasons={no_socket:'Kein Socket',deadline:'Zeitlimit erreicht',zero_write:'Socket nahm keine Daten an',socket_error:'Socketfehler'};
+function statusWriteFailure(value){
+ if(typeof value?.reason!=='string'||!Object.hasOwn(statusWriteReasons,value.reason)||
+    !isUint32(value.requested_bytes)||!isUint32(value.accepted_bytes)||value.accepted_bytes>=value.requested_bytes)return null;
+ const result={reason:value.reason,requested_bytes:value.requested_bytes,accepted_bytes:value.accepted_bytes};
+ if(['header','body'].includes(value.phase))result.phase=value.phase;
+ return result;
+}
 function httpRouteSendDiagnostics(status){
  const totals={};
  for(const [group,routes] of Object.entries(httpDiagnosticRoutes)){
@@ -2884,6 +2899,8 @@ function downloadDiagnostics(){
   'missing_virtual_rule_references','unsupported_physical_rule_references'];
  for(const key of counters)if(counter(state[key]))snapshot[key]=state[key];
  if(isUint32(state.status_http_send_failures))snapshot.status_http_send_failures=state.status_http_send_failures;
+ const writeFailure=statusWriteFailure(state.last_status_write_failure);
+ if(writeFailure)snapshot.last_status_write_failure=writeFailure;
  const routeSendFailures=httpRouteSendDiagnostics(state);
  if(routeSendFailures)snapshot.http_route_send_failures=routeSendFailures;
  const flags=['healthy','settings_ok','outputs_ready','equipment_settings_ok','oled_present','mux_present',

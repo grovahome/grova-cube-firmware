@@ -2263,7 +2263,7 @@ int main(int argc, char** argv) {
     assert(testSocket::sent.size() - testSocket::sent.find("\r\n\r\n") - 4 == 8);
     auto status = statusJson();
     const auto failedBody = status["last_status_write_failure"];
-    assert(failedBody["reason"] == "deadline" && failedBody["accepted_bytes"] == 8 &&
+    assert(failedBody["phase"] == "body" && failedBody["reason"] == "deadline" && failedBody["accepted_bytes"] == 8 &&
            failedBody["requested_bytes"] == server.body.length());
     assert(status["status_http_timing"]["last_send_us"] == 250000 &&
            status["status_http_send_failures"] == 1 &&
@@ -2279,6 +2279,7 @@ int main(int argc, char** argv) {
     assert(server.client().stopped && testSocket::attempts == 1 && testSocket::sent.empty());
     const auto failedStatus = statusJson();
     assert(failedStatus["status_http_send_failures"] == 2 &&
+           failedStatus["last_status_write_failure"]["phase"] == "header" &&
            failedStatus["last_status_write_failure"]["reason"] == "socket_error" &&
            failedStatus["last_status_write_failure"]["accepted_bytes"] == 0 &&
            failedStatus["last_status_write_failure"]["requested_bytes"].as<unsigned>() > 0);

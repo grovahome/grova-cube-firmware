@@ -1296,11 +1296,12 @@ class RecordSoakTest(unittest.TestCase):
             states = [status_response({**PAUSED_STATUS, "uptime_s": 50 + index,
                                        "last_status_write_failure": detail}) for index, detail in enumerate(
                 (None, failure, {**failure, "requested_bytes": 20}, {**failure, "accepted_bytes": False},
-                 {**failure, "reason": "unknown"}))]
-            result, _, rows = self.record_responses(path, states, 4, 1)
+                 {**failure, "reason": "unknown"}, {**failure, "phase": "body"},
+                 {**failure, "phase": "private"}))]
+            result, _, rows = self.record_responses(path, states, 6, 1)
             self.assertEqual(result, 0)
             self.assertEqual([row["last_status_write_failure"] for row in rows if row["type"] == "sample"],
-                             [None, failure, None, None, None])
+                             [None, failure, None, None, None, {**failure, "phase": "body"}, failure])
 
     def test_client_503s_are_attributed_to_the_failed_route(self):
         with tempfile.TemporaryDirectory() as directory:

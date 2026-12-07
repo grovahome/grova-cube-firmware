@@ -26,6 +26,7 @@ void recordSnapshotHttp(SnapshotRoute route, const HttpResponseSample& response)
 struct HttpWriteFailure {
   const char* reason;
   uint32_t requested, accepted;
+  const char* phase;
 };
 void recordStatusHttp(const HttpResponseSample& response, const HttpWriteFailure& failure);
 void recordControlHttp(const HttpResponseSample& response, bool usedFallback);

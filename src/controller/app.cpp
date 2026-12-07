@@ -669,6 +669,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   if (lastStatusWriteFailure.reason) {
     auto failed = j["last_status_write_failure"].to<JsonObject>();
     failed["reason"] = lastStatusWriteFailure.reason;
+    failed["phase"] = lastStatusWriteFailure.phase;
     failed["requested_bytes"] = lastStatusWriteFailure.requested;
     failed["accepted_bytes"] = lastStatusWriteFailure.accepted;
   }

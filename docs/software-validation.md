@@ -1,5 +1,9 @@
 # Software validation
 
+## Founder .287 status write diagnostics
+
+The host forced a deadline after eight body bytes and a socket error before the first header byte. The browser displayed and downloaded a body deadline, accepted an older record without a phase and filtered unknown reasons or impossible byte counts. All 97 recorder tests passed. The offline UI regression holds the status route unavailable through both warning assertions, then verifies recovery.
+
 ## Fixed-rate digital consumption estimates
 
 A CLI fixture with 1,800 s of commanded on-time, a 4 W rating and flow of 0.5 mL/s yielded 2 Wh and 900 mL. The four test groups cover unit conversion, subsecond and zero usage, missing rates, oversized inputs, changed assignments and boot identity, invalid counters and unsupported ports. No load was energized.

@@ -32,6 +32,7 @@ class FounderWebServer final : public WebServer {
   bool sendBoundedJson(int status, const String& body, const char* programBody = nullptr) {
     boundedSendActive = true;
     failure = {};
+    headerSent = false;
     boundedSendStarted = millis();
     if (programBody) send_P(status, "application/json", programBody);
     else send(status, "application/json", body);
@@ -63,8 +64,10 @@ class FounderWebServer final : public WebServer {
       }
     }
     if (written != length) {
-      failure = {reason, uint32_t(length), uint32_t(written)};
+      failure = {reason, uint32_t(length), uint32_t(written), headerSent ? "body" : "header"};
       _currentClient.stop();
+    } else {
+      headerSent = true;
     }
     return written;
   }
@@ -79,6 +82,7 @@ class FounderWebServer final : public WebServer {
   static constexpr uint32_t SendBudgetMs = 250;
   uint32_t boundedSendStarted = 0;
   bool boundedSendActive = false;
+  bool headerSent = false;
   founderApp::HttpWriteFailure failure{};
 };
 

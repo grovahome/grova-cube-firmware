@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .287 identifies the header or body in a failed status write and displays its reason and socket byte counts in System diagnostics.
+
 - Founder .286 includes physical output command counts and times in the local diagnostic download.
 
 - Founder .285 extends commanded runtime and start counts to switches and 0–10 V ports. The optional soak check verifies all seven output counters across a paused observation window.

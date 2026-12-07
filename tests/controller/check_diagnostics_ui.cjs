@@ -10,9 +10,9 @@ const {chromium}=require(args['--playwright']||'playwright');
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
-  let previewRevision=null;
+  let previewRevision=null,statusOffline=false;
   await page.route('http://grova.test/**',async route=>{
-   const req=route.request();if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
+   const req=route.request();if(req.url().endsWith('/api/v1/status'))return statusOffline?route.abort('connectionfailed'):route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/automation/preview?slot=5')){
     assert.equal(req.method(),'GET');
     return route.fulfill({json:{simulation:true,slot:5,equipment_revision:previewRevision??d.equipment_revision,
@@ -264,6 +264,17 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert(exported);
    assert.equal(exported.status_http_send_failures,expected);
   }
+  d.last_status_write_failure={reason:'deadline',phase:'body',accepted_bytes:8632,requested_bytes:17064,extra:'private'};
+  await refreshFixture();
+  assert.match(await system.textContent(),/Zeitlimit erreicht · Antwortinhalt · 8632 von 17064 Byte/);
+  const [failureDownload]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())]);
+  const failureExport=JSON.parse(fs.readFileSync(await failureDownload.path(),'utf8'));
+  assert.deepEqual(failureExport.last_status_write_failure,{reason:'deadline',phase:'body',accepted_bytes:8632,requested_bytes:17064});
+  assert.deepEqual(await page.evaluate(()=>statusWriteFailure({reason:'no_socket',accepted_bytes:0,requested_bytes:17})),
+   {reason:'no_socket',accepted_bytes:0,requested_bytes:17});
+  assert.equal(await page.evaluate(()=>statusWriteFailure({reason:'toString',accepted_bytes:0,requested_bytes:17})),null);
+  assert.equal(await page.evaluate(()=>statusWriteFailure({reason:'deadline',accepted_bytes:17,requested_bytes:17})),null);
+  delete d.last_status_write_failure;
   delete d.status_http_send_failures;
   d.history_http_timing={live:{response_count:5,send_failure_count:2},
    summary:{response_count:4,send_failure_count:1},daily:{response_count:1,send_failure_count:0}};
@@ -526,10 +537,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.locator('#warningPanel').isVisible(),false);
   d.virtual_sensors=virtualSensors;
   // Offline data is labelled unknown; this page must not issue any control POST.
-  await page.evaluate(()=>showOffline());assert((await page.locator('#warningStatus').innerText()).includes('unbekannt'));assert((await page.locator('#warningCount').innerText()).includes('unbekannt'));assert.equal(packets.length,0);
+  statusOffline=true;
+  await refreshFixture();
+  assert((await page.locator('#warningStatus').innerText()).includes('unbekannt'));assert((await page.locator('#warningCount').innerText()).includes('unbekannt'));assert.equal(packets.length,0);
   await page.evaluate(()=>showView('sensors'));
   assert.match(await page.locator('#sensorConnectionNotice').innerText(),/zuletzt empfangenen Stand/);
   assert.equal(await sensors.count(),2);
+  statusOffline=false;
   await refreshFixture();
   assert(await page.locator('#sensorConnectionNotice').isHidden());
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}

@@ -227,7 +227,10 @@ def status_write_failure(row):
     reason = row.get("reason")
     if reason not in ("no_socket", "deadline", "zero_write", "socket_error"):
         return None
-    return {"reason": reason, **fields}
+    failure = {"reason": reason, **fields}
+    if row.get("phase") in ("header", "body"):
+        failure["phase"] = row["phase"]
+    return failure
 
 
 def status_failure_delta(before, after):
