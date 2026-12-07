@@ -868,7 +868,7 @@ async function previewRedundancy(){
   if(!current())return;
   const labels={primary:'Hauptquelle',fallback:'Ersatzquelle',below_quorum:'Zu wenige gültige Quellen',
    disagreement:'Abweichung zu groß',sample_skew:'Messzeiten liegen zu weit auseinander'};
-  if(!response.ok||data.boot_session_id!==boot||data.signal!==policy.signal||!Object.hasOwn(labels,data.state))
+  if(!response.ok||data?.cube_id!==board||data.boot_session_id!==boot||data.signal!==policy.signal||!Object.hasOwn(labels,data.state))
    throw Error('Quellen und Messgröße konnten nicht geprüft werden.');
   result.textContent=labels[data.state]+(data.selected_source?' · '+data.selected_source+' · Wert '+measure(data.value):'')+
    ' · gültig '+data.valid_sources+' von '+sources.length+

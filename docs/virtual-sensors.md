@@ -276,3 +276,26 @@ If they do, the first valid source supplies the reported value. The response
 includes each source's quality, the valid count, and the selected source or
 the reason selection failed. Re-evaluating the policy can return a recovered
 primary. This read-only preview operates independently of stored automations.
+
+### Recording physical failover
+
+Founder .302 also returns the controller ID in each preview. On a separate
+bench fixture, record the initial working primary, disconnect the primary,
+allow its sample to expire, and reconnect it. Replace the example origin,
+board ID, ordered source IDs and acceptable spread with those of the fixture.
+
+```sh
+python tools/record_redundancy.py record http://cube.local --board-id grova-core-001122AABBCC --signal climate.temperature_c --source SHT4x@ch0/0x44 --source SHT4x@ch1/0x44 --quorum 1 --max-spread 2 --interval 5 --samples 36 --output failover.jsonl
+python tools/record_redundancy.py report failover.jsonl --require-recovery
+```
+
+Each request goes to the read-only preview route. The new local file stores
+the policy, request times and observed values and qualities. Identity is by
+board and physical address/lane. A replaced unit at the same address requires
+a separate serial check. A request error records an unavailable observation.
+A returned policy decision with too few valid sources records a quorum loss.
+Replay starts a new baseline after an unavailable observation, a boot
+change, or a sampling gap exceeding twice the requested interval.
+`--require-recovery` requires the full requested sample count and at least
+one contiguous primary/fallback/primary cycle. Additional errors and quorum
+losses remain visible in the report.

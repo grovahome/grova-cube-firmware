@@ -31,7 +31,7 @@ const {chromium}=require(args['--playwright']||'playwright');
    if(req.url().endsWith('/api/v1/sensors/redundancy/preview')){
     const policy=req.postDataJSON();
     assert.deepEqual(policy,{signal:'climate.temperature_c',sources:['SHT4x@ch0/0x44','SHT4x@ch1/0x44'],quorum:1,max_spread:2});
-    return route.fulfill({json:{boot_session_id:d.boot_session_id,signal:policy.signal,state:'fallback',
+    return route.fulfill({json:{cube_id:d.cube_id,boot_session_id:d.boot_session_id,signal:policy.signal,state:'fallback',
      selected_source:policy.sources[1],value:20,valid_sources:1,spread:0}});
    }
    if(req.url().endsWith('/api/v1/sensors/descriptors')){

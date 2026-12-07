@@ -42,6 +42,9 @@ jobs:
       - name: Test bench recorder with simulated status
         run: python tests/controller/record_soak_test.py
 
+      - name: Test pinned sensor redundancy recording and replay
+        run: python tests/controller/record_redundancy_test.py
+
       - name: Verify same-fixture bench comparison
         run: python tests/controller/compare_soak_test.py
 

@@ -67,6 +67,7 @@ void evaluate(const Policy& policy, JsonDocument& reply) {
     youngest = std::min(youngest, sample.ageMs);
     oldest = std::max(oldest, sample.ageMs);
   }
+  reply["cube_id"] = deviceId();
   reply["signal"] = signalRegistry_name(policy.signal);
   reply["quorum"] = policy.quorum;
   reply["valid_sources"] = valid;

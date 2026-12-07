@@ -1,0 +1,118 @@
+"""Exercise pinned physical redundancy captures against a loopback controller."""
+
+import argparse
+import copy
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import record_redundancy as recorder
+
+
+SOURCES = ["SHT4x@ch0/0x44", "SHT4x@ch1/0x44"]
+BOOT = "01" * 8
+FIXTURE = {"format": "grova-redundancy-v1", "cube_id": "grova-core-test", "interval_s": 5, "planned_samples": 8,
+           "policy": {"signal": "climate.temperature_c", "sources": SOURCES, "quorum": 1, "max_spread": 2}}
+
+
+def preview(state, boot=BOOT):
+    valid = 0 if state == "below_quorum" else 1 if state == "fallback" else 2
+    rows = [{"source": s, "quality": "OK", "age_ms": 50, "value": 20} for s in SOURCES]
+    for index in range(2 - valid):
+        rows[index] = {"source": SOURCES[index], "quality": "MISSING"}
+    body = {"cube_id": FIXTURE["cube_id"], "boot_session_id": boot, "signal": FIXTURE["policy"]["signal"],
+            "quorum": 1, "valid_sources": valid, "observations": rows, "state": state}
+    if valid:
+        body.update(selected_source=SOURCES[0 if valid == 2 else 1], value=20, spread=0, sample_skew_ms=0)
+    return body
+
+
+def replay(*replies, gap_at=None):
+    rows = [FIXTURE]
+    for seq, reply in enumerate(replies, 1):
+        elapsed = seq * 5 + (15 if gap_at and seq >= gap_at else 0)
+        row = {"sequence": seq, "elapsed_s": elapsed}
+        if reply is None:
+            row["error"] = "timeout"
+        else:
+            row["preview"] = reply
+        rows.append(row)
+    return recorder.replay(iter(map(json.dumps, rows)))
+
+
+class BenchTest(unittest.TestCase):
+    def test_count_only_uninterrupted_cycles(self):
+        p, f, q = map(preview, ("primary", "fallback", "below_quorum"))
+        report = replay(p, f, f, p, q, None, f, p)
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["states"], {"primary": 3, "fallback": 3, "below_quorum": 1})
+        self.assertEqual(report["unavailable"], 1)
+        self.assertEqual(report["failover_recoveries"], [
+            {"boot_session_id": BOOT, "fallback_sequence": 2, "recovery_sequence": 4}])
+        self.assertEqual([e["kind"] for e in report["events"]],
+                         ["baseline", "transition", "transition", "transition", "unavailable", "baseline", "transition"])
+        for report in [replay(p, f, p, gap_at=3), replay(p, f, None, p),
+                       replay(p, f, q, p), replay(p, f, preview("primary", "12" * 8))]:
+            self.assertFalse(report["complete"])
+            self.assertFalse(report["failover_recoveries"])
+        self.assertEqual(replay(p, preview("fallback", "12" * 8))["events"][1]["kind"], "boot_changed")
+
+    def test_fixture_validation(self):
+        for key, value in [("cube_id", "wrong"), ("quorum", True), ("signal", "unknown"),
+                           ("boot_session_id", ""), ("valid_sources", 0), ("selected_source", SOURCES[1]),
+                           ("observations", list(reversed(preview("primary")["observations"])))]:
+            bad = preview("primary")
+            bad[key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                replay(bad)
+        with self.assertRaises(ValueError):
+            replay(*[preview("primary")] * 9)
+
+    def test_capture_transport_and_exclusive_file(self):
+        calls = []
+
+        class Controller(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                calls.append((self.path, self.headers["Origin"], json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                body = preview("primary" if len(calls) in (1, 3) else "fallback")
+                if len(calls) == 4:
+                    body["cube_id"] = "wrong"
+                wire = json.dumps(body).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(wire)))
+                self.end_headers()
+                self.wfile.write(wire)
+
+        with HTTPServer(("127.0.0.1", 0), Controller) as server, tempfile.TemporaryDirectory() as root:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                origin = f"http://127.0.0.1:{server.server_port}"
+                args = argparse.Namespace(origin=origin, output=Path(root) / "bench.jsonl", interval=0.001, samples=4)
+                fixture = copy.deepcopy(FIXTURE)
+                fixture.update(planned_samples=4, interval_s=0.1)
+                recorder.record(args, fixture)
+                with args.output.open() as stream:
+                    report = recorder.replay(iter(stream))
+                self.assertTrue(report["complete"])
+                self.assertEqual(len(report["failover_recoveries"]), 1)
+                self.assertEqual(report["unavailable"], 1)
+                self.assertEqual(calls, [(recorder.REDUNDANCY_PREVIEW_PATH, origin, fixture["policy"])] * 4)
+                with self.assertRaises(FileExistsError):
+                    recorder.record(args, fixture)
+            finally:
+                server.shutdown()
+                worker.join()
+
+
+if __name__ == "__main__":
+    unittest.main()
+

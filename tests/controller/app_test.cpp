@@ -3008,6 +3008,7 @@ int main(int argc, char** argv) {
       JsonDocument reply;
       assert(!deserializeJson(reply, server.body) && server.code == (state ? 200 : 400));
       if (state) {
+        assert(reply["cube_id"] == founderApp::deviceId());
         assert(reply["state"] == state && reply["boot_session_id"] == founderApp::bootSession());
         if (selected) assert(reply["selected_source"] == selected);
         else assert(reply["selected_source"].isUnbound() && reply["value"].isUnbound());
