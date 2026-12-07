@@ -523,6 +523,32 @@ Result evaluateNodeValue(const Condition& condition, unsigned index, const Confi
   const auto input = decision.rules[node.rule].input;
   const bool valid = quality(input) == grovaSignal::Quality::Valid;
   if (node.op == Op::Valid || node.op == Op::Invalid) return truth(valid == (node.op == Op::Valid));
+  double right = node.value;
+  const bool historical = node.op <= Op::Ne && node.rightRule < MaxRules && node.upper > 0;
+  if (historical) {
+    const auto& rule = config.rules[node.rightRule];
+    const bool anchored = valid && input.sampleTimeKnown;
+    const uint32_t target = decision.evaluatedAt - input.ageMs - uint32_t(node.upper) * 60000U;
+    founderHistory::HistoricalReading reading;
+    if (anchored) reading = founderHistory::pastReading(rule.source, quantityName(rule.signal), target);
+    else reading.reason = "left_unavailable";
+    if (trace && !trace->evidenceOwner.isNull()) {
+      auto items = trace->evidenceOwner["historical_operands"].as<JsonArray>();
+      if (items.isNull()) items = trace->evidenceOwner["historical_operands"].to<JsonArray>();
+      auto item = items.add<JsonObject>();
+      item["node"] = index;
+      item["source"] = rule.source;
+      item["signal"] = quantityName(rule.signal);
+      item["lookback_minutes"] = unsigned(node.upper);
+      item["reason"] = reading.reason;
+      if (anchored) item["target_uptime_ms"] = target;
+      if (reading.hasCapture) item["capture_uptime_ms"] = reading.captureUptime;
+      if (reading.sampleAge != UINT32_MAX) item["sampled_at_ms"] = reading.captureUptime - reading.sampleAge;
+      if (reading.available) item["value"] = reading.value;
+    }
+    if (!reading.available) return Result::Unknown;
+    right += reading.value;
+  }
   if (!valid) return Result::Unknown;
   const double value = input.value;
 
@@ -534,15 +560,7 @@ Result evaluateNodeValue(const Condition& condition, unsigned index, const Confi
     return truth(inside == (node.op == Op::Within));
   }
 
-  double right = node.value;
-  if (node.rightRule < MaxRules && node.upper > 0) {
-    const auto& rule = config.rules[node.rightRule];
-    const uint32_t target = decision.evaluatedAt - input.ageMs - uint32_t(node.upper) * 60000U;
-    float historical = 0;
-    if (!input.sampleTimeKnown || !founderHistory::pastValue(rule.source, quantityName(rule.signal), target, historical))
-      return Result::Unknown;
-    right += historical;
-  } else if (node.rightRule < MaxRules) {
+  if (!historical && node.rightRule < MaxRules) {
     const auto other = decision.rules[node.rightRule].input;
     if (!input.sampleTimeKnown || !other.sampleTimeKnown || quality(other) != grovaSignal::Quality::Valid) return Result::Unknown;
     const uint32_t skew = input.ageMs > other.ageMs ? input.ageMs - other.ageMs : other.ageMs - input.ageMs;

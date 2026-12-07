@@ -2008,13 +2008,30 @@ int main(int argc, char** argv) {
     live.rules[0].input.sampleTimeKnown = false;
     founderAutomation::applyConfiguredCondition(config, live, {});
     assert(live.conditionResult == founderAutomation::ConditionResult::Unknown && live.percent == 0);
-    float value = 0;
     const uint32_t first = UINT32_MAX - 15000;
-    assert(!founderHistory::pastValue("SHT4x@ch0/0x44", "climate.temperature_c", first - 1, value));
-    assert(founderHistory::pastValue("SHT4x@ch1/0x44", "climate.temperature_c", first + 28000, value) && value == 20);
-    assert(!founderHistory::pastValue("SHT4x@ch1/0x44", "climate.temperature_c", first + 28001, value));
-    assert(!founderHistory::pastValue("SHT4x@ch2/0x44", "climate.temperature_c", first, value));
-    assert(!founderHistory::pastValue("SHT4x@ch1/0x44", "climate.humidity_pct", first, value));
+    assert(!founderHistory::pastReading("SHT4x@ch0/0x44", "climate.temperature_c", first - 1).available);
+    auto older = founderHistory::pastReading("SHT4x@ch1/0x44", "climate.temperature_c", first + 28000);
+    assert(older.available && older.value == 20 && older.captureUptime == first && older.sampleAge == 2000);
+    assert(!founderHistory::pastReading("SHT4x@ch1/0x44", "climate.temperature_c", first + 28001).available);
+    assert(!founderHistory::pastReading("SHT4x@ch2/0x44", "climate.temperature_c", first).available);
+    assert(!founderHistory::pastReading("SHT4x@ch1/0x44", "climate.humidity_pct", first).available);
+    auto evidence = [&](uint32_t now, bool known) {
+      live.evaluatedAt = now;
+      live.rules[0].input.sampleTimeKnown = known;
+      JsonDocument out;
+      founderAutomation::ConditionTrace trace;
+      trace.evidenceOwner = out.to<JsonObject>();
+      founderAutomation::applyConfiguredCondition(config, live, {}, &trace);
+      return out;
+    };
+    auto traced = evidence(first + 60000, true);
+    assert(traced["historical_operands"].size() == 1);
+    auto item = traced["historical_operands"][0].as<JsonObjectConst>();
+    assert(item["reason"] == "available" && item["value"] == 20 && item["target_uptime_ms"] == first &&
+           item["capture_uptime_ms"] == first && item["sampled_at_ms"] == first - 2000);
+    assert(evidence(first + 88001, true)["historical_operands"][0]["reason"] == "too_old");
+    assert(evidence(first, true)["historical_operands"][0]["reason"] == "no_capture");
+    assert(evidence(first, false)["historical_operands"][0]["reason"] == "left_unavailable");
     for (int invalid : {0, 60, -1}) {
       expression["lookback_minutes"] = invalid;
       assert(!founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
@@ -6395,6 +6412,11 @@ int main(int argc, char** argv) {
     const auto& laggedBytes = testNvs::data.at("founder-devices/configuration");
     assert(!deserializeJson(stored, laggedBytes.data(), laggedBytes.size()));
     assert(stored["fan_ports"][0]["automation"]["condition"] == historicalGate.as<JsonObjectConst>());
+    checkSavedPreview(5, 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["historical_operands"].size() == 1 &&
+           simulated["historical_operands"][0]["reason"] == "left_unavailable" &&
+           simulated["historical_operands"][0]["target_uptime_ms"].isUnbound());
     assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
     fan["condition"].set(gate.as<JsonObjectConst>());
     const auto revisionBeforeInvalidTree = founderEquipment::localRevision();

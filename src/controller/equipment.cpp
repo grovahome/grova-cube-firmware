@@ -1045,10 +1045,11 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
   auto decision = founderAutomation::evaluate(config, simulationState, millis(), analog, read);
   const auto epoch = getEpochSeconds();
   const auto localTime = founderAutomation::conditionTimeAt(epoch);
-  founderAutomation::ConditionTrace configuredTrace;
-  founderAutomation::applyConfiguredCondition(config, decision, localTime, &configuredTrace);
   JsonDocument document;
   auto row = document.to<JsonObject>();
+  founderAutomation::ConditionTrace configuredTrace;
+  configuredTrace.evidenceOwner = row;
+  founderAutomation::applyConfiguredCondition(config, decision, localTime, &configuredTrace);
   document["slot"] = slot;
   document["simulation"] = true;
   document["equipment_revision"] = revision;
@@ -1072,6 +1073,7 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
     }
     auto condition = row["condition"].to<JsonObject>();
     founderAutomation::ConditionTrace trace;
+    trace.evidenceOwner = condition;
     const auto truth = founderAutomation::evaluateCondition(compiled, config, decision, localTime, &trace);
     auto results = condition["nodes"].to<JsonArray>();
     for (unsigned n = 0; n < compiled.count; ++n) results.add(founderAutomation::conditionLabel(trace.results[n]));

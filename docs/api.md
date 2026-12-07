@@ -354,6 +354,16 @@ The editor calls this operand **Früherer Messwert**. Saved rules, draft
 simulation and historical replay use the same lookup. A supplied synthetic
 left input in a draft is dated at the preview time.
 
+From .306, a current saved-rule simulation reports `historical_operands`
+for its configured condition. A separate draft expression returns its
+evidence under `condition.historical_operands`. Each historical leaf has
+its zero-based node, source, quantity, lookback and reason. An available
+reading includes its value, requested uptime, capture uptime and measured
+sample uptime. Missing left input, capture, source, sample, timing and an
+over-age reading are distinguished. Capture and sample timestamps use the
+board's 32-bit uptime. The browser reports the distance from the requested
+point using wrap-safe subtraction.
+
 The response reports `condition.result` and `gated_demand_percent` (zero
 when false and null when unknown). It also returns the validated tree as `condition.expression` in the same input format. The preview expression is ephemeral. The response supplies individual
 verdicts in `condition.nodes` (or `configured_condition_nodes` for

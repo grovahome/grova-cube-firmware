@@ -21,7 +21,8 @@ const {chromium}=require(args['--playwright']||'playwright');
     previews.push(draft);
     if(draft.condition&&!draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      automation_status:{reason:'TARGET_CONTROL',demand_percent:42,winning_rule:0},
-     condition:{result:'FALSE',gated_demand_percent:0,calendar_preview:{inputs:'fixed',until_epoch_s:1800000300,next_epoch_s:1800000000,result:'TRUE'},nodes:['FALSE','TRUE','UNKNOWN','UNKNOWN']}}});
+     condition:{result:'FALSE',gated_demand_percent:0,historical_operands:draft.condition?.lookback_minutes?[{
+      node:0,source:'SHT4x@ch0/0x44',reason:'available',value:16,target_uptime_ms:1000,sampled_at_ms:4294966296}]:undefined,calendar_preview:{inputs:'fixed',until_epoch_s:1800000300,next_epoch_s:1800000000,result:'TRUE'},nodes:['FALSE','TRUE','UNKNOWN','UNKNOWN']}}});
     if(draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      history_replay:{minutes:draft.replay_minutes,interval_s:30,frames:[
       {uptime_ms:10000,epoch_s:null,demand_percent:35,winning_rule:1,missing_mask:1,condition_result:"UNKNOWN",gated_demand_percent:null},
@@ -231,6 +232,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>document.querySelector('#wizardReview [role=status]')?.textContent.includes('Bedingung:'));
   assert.deepEqual(previews.at(-1).condition,{op:'gt',rule:0,right_rule:0,offset:1.5,lookback_minutes:3});
   assert.match(await conditions.locator('#draftConditionText').innerText(),/vor 3 min/);
+  assert.match(await previewResult.innerText(),/Verlauf für Bedingung 1 · SHT4x@ch0.0x44 · Messwert 16 · 2 s/);
   await operators.nth(0).selectOption('and');
   await operators.nth(2).selectOption('not');
   await operators.nth(3).selectOption('is_valid');

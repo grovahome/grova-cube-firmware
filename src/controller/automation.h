@@ -27,6 +27,7 @@ struct ConditionTime {
 };
 struct ConditionTrace {
   ConditionResult results[Condition::MaxNodes];
+  JsonObject evidenceOwner;
 };
 ConditionResult evaluateCondition(const Condition& condition, const Config& config,
                                   const Decision& decision, ConditionTime local = {}, ConditionTrace* trace = nullptr);

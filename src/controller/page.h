@@ -2860,6 +2860,19 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
       ' ('+zone+') auf '+labels[timing.result]+'.';
     }
    }
+   const pastInputs=(draft.condition?data.condition:data)?.historical_operands;
+   const historyReasons={no_capture:'Kein früherer Erfassungspunkt',source_missing:'Quelle fehlt im Verlauf',
+    sample_missing:'Messwert fehlt im Erfassungspunkt',time_unknown:'Messzeit unbekannt',
+    too_old:'Messwert zu alt',left_unavailable:'Aktueller Messwert oder Messzeit fehlt'};
+   for(const entry of Array.isArray(pastInputs)?pastInputs:[]){
+    if(!Number.isInteger(entry?.node)||typeof entry.source!=='string')continue;
+    let reading=historyReasons[entry.reason];
+    if(entry.reason==='available'&&Number.isFinite(entry.value)&&isUint32(entry.target_uptime_ms)&&isUint32(entry.sampled_at_ms)){
+     const earlier=(entry.target_uptime_ms-entry.sampled_at_ms)>>>0;
+     reading='Messwert '+measure(entry.value)+' · '+measure(earlier/1000,'s')+' vor dem Vergleichszeitpunkt';
+    }
+    if(reading)result.textContent+=' Verlauf für Bedingung '+(entry.node+1)+' · '+entry.source+' · '+reading+'.';
+   }
    const nodeResults=draft.condition?data.condition?.nodes:data.configured_condition_nodes;
    if(Array.isArray(nodeResults))condition?.showVerdicts(nodeResults);
    if(labels[status.condition_result])result.textContent+=' Bedingung '+(configuration?'im Entwurf':'der Automatik')+': '+labels[status.condition_result]+'.';

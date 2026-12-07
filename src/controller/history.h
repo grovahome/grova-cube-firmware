@@ -9,7 +9,13 @@ void begin();
 void loop();
 void appendCaptureTiming(JsonDocument& status);
 int liveJson(String& output, const char* cubeId = nullptr, const char* bootSession = nullptr);
-bool pastValue(const char* source, const char* signal, uint32_t targetUptime, float& value);
+struct HistoricalReading {
+  const char* reason = "no_capture";
+  bool hasCapture = false, available = false;
+  uint32_t captureUptime = 0, sampleAge = UINT32_MAX;
+  float value = 0;
+};
+HistoricalReading pastReading(const char* source, const char* signal, uint32_t targetUptime);
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
                             bool analog, unsigned minutes, const founderAutomation::Condition& condition);
 int dailyJson(const String& source, const String& signal, String& output);

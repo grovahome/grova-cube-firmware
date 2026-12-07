@@ -193,9 +193,8 @@ static const Series* sensorSeries(const char* source, const char* signal) {
   return nullptr;
 }
 
-bool pastValue(const char* source, const char* signal, uint32_t targetUptime, float& value) {
-  const Series* series = sensorSeries(source, signal);
-  if (!series) return false;
+HistoricalReading pastReading(const char* source, const char* signal, uint32_t targetUptime) {
+  HistoricalReading result;
   // Find the newest capture at or before the requested point in this boot's ring.
   unsigned low = 0, high = history.count;
   while (low < high) {
@@ -204,14 +203,25 @@ bool pastValue(const char* source, const char* signal, uint32_t targetUptime, fl
     if (int32_t(targetUptime - stamp) >= 0) low = middle + 1;
     else high = middle;
   }
-  if (!low) return false;
+  if (!low) return result;
   const unsigned index = history.position(low - 1);
-  const uint32_t lag = targetUptime - history.stamps[index].uptime;
-  const uint32_t age = history.age(*series, index);
-  // The older actual measurement must fit within one capture interval of the target.
-  if (lag > IntervalMs || age > IntervalMs - lag) return false;
-  value = series->values[index];
-  return true;
+  result.hasCapture = true;
+  result.captureUptime = history.stamps[index].uptime;
+  const uint32_t lag = targetUptime - result.captureUptime;
+  const Series* series = sensorSeries(source, signal);
+  if (!series) result.reason = "source_missing";
+  else if (!isfinite(series->values[index])) result.reason = "sample_missing";
+  else {
+    result.sampleAge = history.age(*series, index);
+    if (result.sampleAge == UINT32_MAX) result.reason = "time_unknown";
+    else if (lag > IntervalMs || result.sampleAge > IntervalMs - lag) result.reason = "too_old";
+    else {
+      result.available = true;
+      result.reason = "available";
+      result.value = series->values[index];
+    }
+  }
+  return result;
 }
 
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
