@@ -703,7 +703,7 @@ mismatch. Artifacts are under
 `/home/kai/.local/state/grova-bench/board2-perf003-20261207-279/`.
 At 330.13 s the interim report had 12 healthy paused samples, a 30.00 s
 maximum sample gap, both sensors, zero analog setpoints, nine covered
-routes and no new status send failures. Final qualification is pending.
+routes and no new status send failures. At 1,110.11 s, 38 samples and all nine routes still passed the interim checks. Final qualification is pending.
 
 On 5 December 2026 at 21:10 CET, the GROVA server started the 24-hour
 PERF-003 workload on Board 2, Founder .248, boot `3bba189bdbdf0e80`,

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .283 and the shared V1 fan driver reach intermediate PWM ramp targets exactly. Timestamp zero is valid for boost expiry and the first stall-supervision sample.
+
 - Founder .282 exposes live and aggregate history omissions in capture diagnostics. Reports can check whether any selected tier dropped samples during the measured window.
 
 - Founder .281 includes a scheduled slot in the next-action preview when the startup or override lock expires at its boundary.

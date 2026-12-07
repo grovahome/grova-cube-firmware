@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder .283 fan ramp and tacho clock
+
+The real fan driver under the host GPIO adapter reached 12 PWM counts in
+steps of 10 then two, held 12, and descended directly to seven for the next
+target. A startup boost ending exactly at 32-bit timestamp zero reached full
+PWM and then returned to the requested duty. A silent tachometer supervised
+from uptime zero remained clear at 19 ms and cut PWM at the 20 ms fixture
+deadline. The Founder suite, 25 legacy lifecycle and 17 WLAN scenarios,
+all three builds and offline image and first-flash verification passed.
+Electrical duty and physical tacho acceptance remain open. The Windows
+legacy runner now retries Python's wrapped file-lock cleanup error after
+the test process exits.
+
 ## Founder .282 history capacity counters
 
 The Founder host suite filled 64 live series and submitted a 65th. The

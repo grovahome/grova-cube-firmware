@@ -12,6 +12,7 @@
 #include "controller/outputs.h"
 #include "modules/climate.h"
 #include "modules/fan.h"
+#include "modules/fan_device.h"
 #include "modules/fan_control.h"
 #include "modules/fan_policy.h"
 #include "modules/rest_mode.h"
@@ -186,6 +187,56 @@ static void checkPausedAnalogTest(unsigned port, int channel) {
   allowedPwmChannel = -1;
 }
 
+static void checkRampAndClockBoundaries() {
+  FanDeviceConfig config = {};
+  config.maximumPercent = 100;
+  config.rampUpPwmStep = 10;
+  config.rampDownPwmStep = 7;
+  config.rampIntervalMs = 1;
+  config.stall = {101, 1, 20};
+  FanDevice fan(1, config);
+  allowedPwmChannel = 0;
+  nowMs = UINT32_MAX - 2;
+  fan.begin();
+  fan.requestPercent(5);  // 12 PWM counts
+  for (const int expected : {10, 12, 12}) {
+    nowMs = uint32_t(nowMs + 1);
+    fan.update();
+    assert(pwm[0] == expected);
+  }
+  fan.requestPercent(3);  // 7 PWM counts
+  for (const int expected : {7, 7}) {
+    ++nowMs;
+    fan.update();
+    assert(pwm[0] == expected);
+  }
+  fan.forceOff();
+  assert(pwm[0] == 0);
+
+  config.startupBoostPercent = 100;
+  config.startupBoostMs = 4;
+  config.rampUpPwmStep = config.rampDownPwmStep = 255;
+  nowMs = UINT32_MAX - 3;
+  fan.begin();
+  fan.requestPercent(5);
+  ++nowMs;
+  fan.update();
+  assert(fan.getStatus().starting && pwm[0] == 255);
+  nowMs = 0;
+  fan.update();
+  assert(!fan.getStatus().starting && pwm[0] == 12);
+
+  config.stall = {5, 1, 20};
+  fan.update();  // Spin supervision starts at timestamp zero.
+  nowMs = 19;
+  fan.update();
+  assert(!fan.getStatus().faultLatched && pwm[0] == 12);
+  nowMs = 20;
+  fan.update();
+  assert(fan.getStatus().faultLatched && pwm[0] == 0);
+  allowedPwmChannel = -1;
+}
+
 int main() {
   gpioLatch.fill(HIGH);
   pwm.fill(127);
@@ -222,6 +273,7 @@ int main() {
   }
   std::cout << "Fan status writer: both fans, nested sections and every short append limit passed\n";
 
+  checkRampAndClockBoundaries();
   checkPausedFanTest(5, 0, FAN_TACHO);
   checkPausedFanTest(6, 1, FAN2_TACHO);
   checkPausedFanStall(5, 0, 1);

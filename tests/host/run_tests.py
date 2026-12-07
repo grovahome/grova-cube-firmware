@@ -29,8 +29,10 @@ def cleanup_test_directory(directory):
         try:
             directory.cleanup()
             return
-        except PermissionError as error:
-            if getattr(error, "winerror", None) not in (5, 32, 33):
+        except OSError as error:
+            # Python 3.11 may retry a locked executable as a directory.
+            lock = error.__context__ if isinstance(error, NotADirectoryError) else error
+            if not isinstance(lock, PermissionError) or getattr(lock, "winerror", None) not in (5, 32, 33):
                 raise
             time.sleep(delay)
     directory.cleanup()
