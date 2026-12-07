@@ -129,7 +129,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class ResponseBodyError(ValueError):
-    pass
+    def __init__(self, reason, **measurements):
+        super().__init__(reason)
+        self.measurements = measurements
 
 
 def bounded_chunks(response, max_bytes, started):
@@ -149,7 +151,7 @@ def bounded_chunks(response, max_bytes, started):
             break
         yield chunk
     if advertised_size is not None and size != advertised_size:
-        raise ResponseBodyError("body_length")
+        raise ResponseBodyError("body_length", advertised_bytes=advertised_size, received_bytes=size)
 
 
 def unique_bench_fields(pairs):
@@ -205,7 +207,7 @@ def probe_workload(get, url):
         error.close()
         return {"status": error.code, "error": "http_status"}
     except ResponseBodyError as error:
-        return {"status": status, "error": str(error)}
+        return {"status": status, "error": str(error), **error.measurements}
     except (OSError, HTTPException, ValueError) as error:
         return {"status": status, "error": type(error).__name__}
 
@@ -1879,7 +1881,11 @@ def main():
                 if isinstance(error, HTTPError):
                     http_status["status"] = error.code
                     error.close()
-                reason = str(error) if isinstance(error, ResponseBodyError) else type(error).__name__
+                if isinstance(error, ResponseBodyError):
+                    http_status.update(error.measurements)
+                    reason = str(error)
+                else:
+                    reason = type(error).__name__
                 record(type="error", elapsed_s=round(elapsed, 2), reason=reason, **http_status)
                 if samples == 0:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="initial_status_unavailable")

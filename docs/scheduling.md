@@ -83,6 +83,11 @@ clears the saved manual fan requests, writes Run intent and commits the Rest
 release. Power loss before either Pause record commits can leave the previous
 release in storage. A malformed operation intent keeps the controller in
 Pause. Saving Pause explicitly repairs that record when storage is writable.
+Founder .279 records the equipment revision and fingerprint, timezone and a
+fingerprint of the stored named-sensor registry. A different registry (even
+at the same revision) revokes the release before automatic operation. A
+pre-.279 release with a named automation source requires a fresh release.
+Older releases without named bindings migrate when normal resume succeeds.
 No valid time means planned outputs stay OFF. A router outage alone
 does not prevent plans when saved WLAN credentials and valid RTC time exist.
 

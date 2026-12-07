@@ -289,6 +289,9 @@ static const char* bootAcceptanceStatus() {
 static constexpr uint32_t IntentRun = 0x47525631, IntentPause = 0x50415553;
 static constexpr uint32_t IntentRunFingerprint = 0x47525632;
 static constexpr uint32_t IntentRunTimezone = 0x47525633;
+static constexpr uint32_t IntentRunRegistry = 0x47525634;
+static bool registryPinned = false;
+static uint32_t releasedRegistry = 0;
 static uint32_t releasedZone = founderClock::TimezoneCount;
 static bool releaseFingerprintPinned = false;
 static uint32_t savedFingerprint = 0;
@@ -297,15 +300,19 @@ static uint32_t releaseRevision = 0;
 static bool saveOperationIntent(bool paused) {
   uint32_t fingerprint = 0;
   if (!paused && !founderEquipment::releaseFingerprint(fingerprint)) return false;
+  uint32_t registry = 0;
+  if (!paused && !founderVirtualSensors::releaseFingerprint(registry)) return false;
   const uint32_t zone = founderClock::timezoneIndex();
   if (!paused && zone >= founderClock::TimezoneCount) return false;
-  const uint32_t marker = paused ? IntentPause : IntentRunTimezone;
+  const uint32_t marker = paused ? IntentPause : IntentRunRegistry;
   const uint32_t revision = founderEquipment::localRevision();
-  const uint32_t record[] = {marker, ~marker, revision, ~revision, fingerprint, ~fingerprint, zone, ~zone};
+  const uint32_t record[] = {marker, ~marker, revision, ~revision, fingerprint, ~fingerprint, zone, ~zone, registry, ~registry};
   const size_t bytes = paused ? 2 * sizeof(uint32_t) : sizeof(record);
   if (!settingsReady || prefs.putBytes("operation", record, bytes) != bytes) {
     return false;
   }
+  registryPinned = !paused;
+  releasedRegistry = registry;
   releasedZone = paused ? founderClock::TimezoneCount : zone;
   releaseFingerprintPinned = !paused;
   savedFingerprint = fingerprint;
@@ -376,6 +383,7 @@ void settingsBegin() {
   founderVirtualSensors::begin(prefs, settingsReady, suffix);
   intentActive = resumePlans = false;
   releasedZone = founderClock::TimezoneCount;
+  registryPinned = false;
   releaseFingerprintPinned = false;
   releaseRevisionPinned = false;
   operationIntentValid = true;
@@ -389,20 +397,25 @@ void settingsBegin() {
     if (climateInputsOk) climateInputs = stored;
   }
   if (settingsReady && prefs.isKey("operation")) {
-    uint32_t record[8] = {};
+    uint32_t record[10] = {};
     const size_t bytes = prefs.getBytesLength("operation");
-    const bool zonePinned = bytes == sizeof(record);
+    const bool hasRegistry = bytes == sizeof(record);
+    const bool zonePinned = hasRegistry || bytes == 8 * sizeof(uint32_t);
     const bool fingerprint = zonePinned || bytes == 6 * sizeof(uint32_t);
     const bool pinned = fingerprint || bytes == 4 * sizeof(uint32_t);
-    const uint32_t runMarker = zonePinned ? IntentRunTimezone : (fingerprint ? IntentRunFingerprint : IntentRun);
+    const uint32_t runMarker = hasRegistry ? IntentRunRegistry :
+        (zonePinned ? IntentRunTimezone : (fingerprint ? IntentRunFingerprint : IntentRun));
     if ((!pinned && bytes != 2 * sizeof(uint32_t)) ||
         prefs.getBytes("operation", record, bytes) != bytes ||
         (record[0] != runMarker && record[0] != IntentPause) || record[1] != ~record[0] ||
         (pinned && (record[0] != runMarker || record[3] != ~record[2])) ||
         (fingerprint && record[5] != ~record[4]) ||
+        (hasRegistry && record[9] != ~record[8]) ||
         (zonePinned && (record[6] >= founderClock::TimezoneCount || record[7] != ~record[6]))) {
       operationIntentValid = false;
     } else {
+      registryPinned = hasRegistry;
+      releasedRegistry = record[8];
       if (zonePinned) releasedZone = record[6];
       releaseFingerprintPinned = fingerprint;
       savedFingerprint = record[4];
@@ -493,9 +506,12 @@ void loop() {
     resumePlans = true;
   }
   uint32_t fingerprint = 0;
-  if (resumePlans && releaseRevisionPinned && founderEquipment::settingsReady() &&
+  uint32_t registry = 0;
+  if (resumePlans && founderEquipment::settingsReady() &&
       ((releasedZone != founderClock::TimezoneCount && releasedZone != founderClock::timezoneIndex()) ||
-       releaseRevision != founderEquipment::localRevision() ||
+       (releaseRevisionPinned && releaseRevision != founderEquipment::localRevision()) ||
+       !founderVirtualSensors::releaseFingerprint(registry) ||
+       (registryPinned ? releasedRegistry != registry : founderEquipment::usesVirtualSource(nullptr)) ||
        (releaseFingerprintPinned && (!founderEquipment::releaseFingerprint(fingerprint) ||
                                      savedFingerprint != fingerprint)))) {
     // Revoke both release records before a clock or network recovery can resume a different plan.

@@ -1203,8 +1203,10 @@ class RecordSoakTest(unittest.TestCase):
                 response = io.BytesIO(body)
                 response.status = 200
                 response.headers = headers
-                self.assertEqual(record_soak.probe_workload(lambda *args, **kwargs: response, "unused"),
-                                 {"status": 200, "error": error})
+                expected = {"status": 200, "error": error}
+                if error == "body_length":
+                    expected.update(advertised_bytes=3, received_bytes=2)
+                self.assertEqual(record_soak.probe_workload(lambda *args, **kwargs: response, "unused"), expected)
 
     def test_report_counts_legacy_empty_read_after_success_as_workload_failure(self):
         start = {"firmware": "test-build", "duration_s": 10, "interval_s": 5, "history_routes": ["live"]}
@@ -1269,6 +1271,9 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(result, 2)
                     self.assertEqual(len(requests), 1)
                     self.assertEqual(rows[1]["reason"], error)
+                    if error == "body_length":
+                        self.assertEqual(rows[1]["advertised_bytes"], 3)
+                        self.assertEqual(rows[1]["received_bytes"], 2)
                     self.assertEqual(rows[-1]["reason"], "initial_status_unavailable")
 
     def test_status_read_rejects_a_body_received_after_the_deadline(self):

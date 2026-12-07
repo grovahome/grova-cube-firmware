@@ -139,7 +139,7 @@ static FanPort fanPorts[2];
 static bool usesVirtualSource(const founderAutomation::Config& config, const char* source, int signal) {
   for (unsigned n = 0; n < config.count; ++n) {
     const auto& rule = config.rules[n];
-    if (founderAutomation::isVirtualQuantity(rule.signal) && !strcmp(rule.source, source) &&
+    if (founderAutomation::isVirtualQuantity(rule.signal) && (source ? !strcmp(rule.source, source) : founderVirtualSensors::isNamedSource(rule.source)) &&
         (signal < 0 || rule.signal == signal)) return true;
   }
   return false;

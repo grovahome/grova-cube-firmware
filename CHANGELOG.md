@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .279 binds automatic resume to the stored named-sensor definitions. An older release with a named automation source requires a fresh release. The bench recorder now records announced and received sizes when an HTTP response ends at the wrong length.
+
 - Founder .278 omits already consumed pump slots from the next-action preview after a backward clock adjustment. The console shows its 24-hour preview horizon and checks whether the controller supports resetting named sensors.
 
 - Founder .277 adds a confirmed local reset for named climate sensors in Pause. Existing automation bindings block the reset, and new definitions receive fresh identities.

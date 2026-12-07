@@ -31,6 +31,7 @@ using SignalVisitor = void (*)(const char*, Quantity, const founderDevices::Sign
 void forEachSignal(uint32_t now, SignalVisitor visitor);
 bool visitSourceQuality(const char* quantity, uint32_t now, founderDevices::SourceQualityVisitor visitor, void* context);
 unsigned namedCount();
+bool releaseFingerprint(uint32_t& value);
 struct LeafAndCondensation {
   float leafVpd = NAN;
   float dewPointMargin = NAN;

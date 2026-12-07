@@ -1,5 +1,9 @@
 # Software validation
 
+## Founder .279 release and restart
+
+The Founder host suite saved a released named VPD fan rule and started a fresh process with each storage variant. An unchanged registry resumed. Changing only the temperature channel at the same sensor identity and revision left the fan off and wrote Pause. A 32-byte legacy release with the named rule also required a new release. The plan-only migration fixtures covered 8, 16, 24 and 32 bytes. All three PlatformIO targets and twelve Chromium suites passed. The standalone image (1,503,584 bytes, SHA-256 `4f23fa43f953153bc34bfffaeddbea8633e639c8fa576f1388bdcef095edbbef`) and first-flash package passed offline verification. Physical output timing under interrupted writes remains open.
+
 ## Founder .278 offline qualification on 6 December 2026
 
 The complete Founder host runner and all twelve Chromium suites passed. The

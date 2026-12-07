@@ -16,8 +16,8 @@ equipment configuration digests.
 
 Board 1 (.115) is for routine hardware checks. Board 2 (.118) is for
 long sensor runs and now has a fixed installation and two detected
-sensors. The populated memory run and completed soak evidence are
-pending. [Active soak](#board-2-sensor-soak)
+sensors. For the completed performance measurements see the
+[Board 2 sensor soak](#board-2-sensor-soak)
 
 At the 25 November 2026 checkpoint, the GROVA Core ran `founder-dev.20261125.1`, verified after OTA. The GME64128-02
 OLED and rotary encoder are connected. The Core reports an active OLED I²C
@@ -695,7 +695,25 @@ The final report uses the 24-hour duration, cadence, memory and HTTP
 limits below. Capture and offline reporting both run on the server.
 The raw log `perf-003.jsonl` and eventual `report.json` and `result.json`
 reside under `/home/kai/.local/state/grova-bench/board2-perf003-20261205-211030/`.
-The result is pending until the recorder and report finish.
+The server finished on 6 December at 20:10 UTC with recorder and report exit
+codes 1 and result FAIL. A local replay of the raw log using the same pins,
+route selection and thresholds reproduced the failure. The terminal record
+covers 86,400.07 s with 2,850 healthy paused samples, both sensor sources,
+zero output duties and analog setpoints, and zero observed uptime discontinuities.
+Internal heap low water was 171,424 bytes, largest heap block 172,020 bytes
+and loop stack low water 3,360 bytes. All five memory floors passed.
+
+There were 30 status body-length mismatches and one status URL error. One
+live-history response had a length mismatch and one signals snapshot had a
+URL error. The status handler counted 30 new send failures and zero new
+503s. The longest sample gap was 180.00 s elapsed and 179.92 s wall time
+(limit 45 s). All nine routes exceeded their 300 s coverage limit, with
+a maximum of 540.06 s on live history. The old recorder did not retain the
+byte offset of a length mismatch. The cause of the interrupted transfers
+remains open. The earlier uptime acceptance stands independently.
+
+Raw log SHA-256: `bc17ff1fbc18b36cc019d2a516ab787ae1b70924e943c31acb4e416b3ec0d7d2`.
+The original report and result remain alongside it on the bench server.
 
 The owner fitted sensors and set up board 2 at a fixed location on
 3 December 2026. Use board 1 (`192.168.1.115`) for routine hardware

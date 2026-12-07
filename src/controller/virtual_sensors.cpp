@@ -148,6 +148,15 @@ unsigned findSource(const char* source) {
 }
 Preferences* storage = nullptr;
 bool settingsValid = false;
+constexpr uint32_t EmptyFingerprint = 2166136261U;
+uint32_t registryFingerprint = EmptyFingerprint;
+
+uint32_t fingerprintBytes(const StoredSettings& settingsBlob, size_t length) {
+  const auto* bytes = reinterpret_cast<const unsigned char*>(&settingsBlob);
+  uint32_t hash = EmptyFingerprint;
+  for (size_t i = 0; i < length; ++i) hash = (hash ^ bytes[i]) * 16777619U;
+  return hash;
+}
 uint32_t readAt = 0;
 bool hasRead = false;
 
@@ -409,6 +418,7 @@ bool commit(const StoredSettings& next, String& message, bool validateOnly = fal
     message = "Could not save virtual sensor settings";
     return false;
   }
+  registryFingerprint = fingerprintBytes(next, sizeof(next));
   stored = next;
   graph = plan;
   settingsValid = true;
@@ -618,6 +628,7 @@ void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix) 
   updateKeys();
   storage = storageReady ? &prefs : nullptr;
   settingsValid = storageReady;
+  registryFingerprint = EmptyFingerprint;
   hasRead = false;
   if (!storage || !storage->isKey(StorageKey)) {
     return;
@@ -632,6 +643,7 @@ void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix) 
       break;
     }
   }
+  if (found) registryFingerprint = fingerprintBytes(saved, length);
   saved.definitions.version = CurrentStorageVersion;
   Graph plan;
   if (!found || !validSettings(saved.definitions) || !compileGraph(saved, plan)) {
@@ -641,6 +653,11 @@ void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix) 
   stored = saved;
   graph = plan;
   updateKeys();
+}
+
+bool releaseFingerprint(uint32_t& value) {
+  value = registryFingerprint;
+  return settingsValid;
 }
 
 void loop(uint32_t now) {

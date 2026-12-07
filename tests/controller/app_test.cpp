@@ -1397,7 +1397,12 @@ static void checkBackupHttpWriteFailures(WebServer& server) {
 
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
+  const bool sensorSave = !strcmp(mode, "--bound-sensor-save");
+  const bool sensorChanged = !strcmp(mode, "--bound-sensor-changed");
+  const bool sensorLegacy = !strcmp(mode, "--bound-sensor-legacy");
+  const bool sensorLoad = sensorChanged || sensorLegacy || !strcmp(mode, "--bound-sensor-load");
   const bool changedZone = !strcmp(mode, "--plan-changed-zone-load");
+  const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
   const bool changedPlan = !strcmp(mode, "--plan-changed-content-load");
   const bool truncatedIntent = !strcmp(mode, "--plan-truncated-intent-load");
@@ -1407,12 +1412,25 @@ int main(int argc, char** argv) {
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
-       changedPlan || changedZone || legacyFingerprint || truncatedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
+       sensorLoad || changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
        !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
+  }
+  if (sensorChanged) {
+    auto& blob = testNvs::data.at("founder-app/virtual-sensors");
+    const std::string before = "SHT4x@ch0/0x44";
+    const auto field = std::search(blob.begin(), blob.end(), before.begin(), before.end());
+    assert(field != blob.end());
+    field[8] = '1';  // Change only the temperature input, retaining source identity and revision.
+  }
+  if (sensorLegacy) {
+    auto& intent = testNvs::data.at("founder-app/operation");
+    const uint32_t marker[] = {0x47525633U, ~0x47525633U};
+    intent.resize(8 * sizeof(uint32_t));
+    memcpy(intent.data(), marker, sizeof(marker));
   }
   if (changedZone) testTimezoneIndex = 1;
   if (changedPlan) {
@@ -1427,10 +1445,14 @@ int main(int argc, char** argv) {
     bytes.assign(replaced.begin(), replaced.end());
   }
   if (!strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
-      truncatedIntent || legacyRevision || legacyFingerprint || !strcmp(mode, "--plan-legacy-intent-load")) {
+      truncatedIntent || legacyRevision || legacyTimezone || legacyFingerprint || !strcmp(mode, "--plan-legacy-intent-load")) {
     auto& intent = testNvs::data.at("founder-app/operation");
-    assert(intent.size() == 8 * sizeof(uint32_t));
-    if (legacyFingerprint) {
+    assert(intent.size() == 10 * sizeof(uint32_t));
+    if (legacyTimezone) {
+      const uint32_t marker[] = {0x47525633U, ~0x47525633U};
+      memcpy(intent.data(), marker, sizeof(marker));
+      intent.resize(8 * sizeof(uint32_t));
+    } else if (legacyFingerprint) {
       const uint32_t oldMarker[] = {0x47525632U, ~0x47525632U};
       memcpy(intent.data(), oldMarker, sizeof(oldMarker));
       intent.resize(6 * sizeof(uint32_t));
@@ -1503,6 +1525,27 @@ int main(int argc, char** argv) {
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (sensorLoad) {
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, sensorChanged ? "SHT4x@ch1/0x44" : "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    assert(restMode_isEnabled() && manualFans[0] == 0);
+    const auto snapshot = statusJson();
+    const auto registry = snapshot["virtual_sensors"];
+    assert(registry["settings_ok"] == true && registry["revision"] == 1);
+    assert(registry["items"][0]["temperature_source"] ==
+           (sensorChanged ? "SHT4x@ch1/0x44" : "SHT4x@ch0/0x44"));
+    founderApp::loop();
+    if (sensorChanged || sensorLegacy) {
+      assert(restMode_isEnabled() && manualFans[0] == 0);
+      assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
+      founderApp::loop();
+      assert(restMode_isEnabled() && manualFans[0] == 0);
+      assert(founderApp::setRest(false));
+      founderApp::loop();
+    }
+    assert(!restMode_isEnabled() && manualFans[0] > 60);
+    return 0;
+  }
   if (!strcmp(mode, "--pump-budget")) {
     JsonDocument config;
     assert(!deserializeJson(config, rebootConfig));
@@ -3637,7 +3680,7 @@ int main(int argc, char** argv) {
     std::cout << "Virtual dew point graph: cycles, depth, skew, 249 burst updates over wrap, fallback and recovery passed\n";
     return 0;
   }
-  if (!strcmp(mode, "--virtual-recovery") || !strcmp(mode, "--virtual-scope-reset")) {
+  if (sensorSave || !strcmp(mode, "--virtual-recovery") || !strcmp(mode, "--virtual-scope-reset")) {
     const char* physical = "SHT4x@ch0/0x44";
     signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, physical);
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, physical);
@@ -3720,6 +3763,10 @@ int main(int argc, char** argv) {
     assert(submit(fans));
     founderApp::loop();
     assert(manualFans[0] > 60);
+    if (sensorSave) {
+      saveNvs(argv[2]);
+      return 0;
+    }
     JsonDocument restore;
     restore["cmd"] = "restore_virtual_sensors";
     restore["expected_revision"] = 1;
@@ -6510,7 +6557,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (!strcmp(argv[1], "--plan-load") || !strcmp(argv[1], "--plan-paused-load") ||
-        legacyRevision || legacyFingerprint || !strcmp(mode, "--plan-legacy-intent-load")) {
+        legacyRevision || legacyTimezone || legacyFingerprint || !strcmp(mode, "--plan-legacy-intent-load")) {
       assert(restMode_isEnabled() && founderOutputs::applied(0) == 0 &&
              founderOutputs::applied(1) == 0);
       const bool stayPaused = !strcmp(argv[1], "--plan-paused-load");
@@ -6546,7 +6593,7 @@ int main(int argc, char** argv) {
         return 0;
       }
       assert(statusJson()["schedule_resume_pending"] == false);
-      assert(testNvs::data.at("founder-app/operation").size() == 8 * sizeof(uint32_t));
+      assert(testNvs::data.at("founder-app/operation").size() == 10 * sizeof(uint32_t));
       assert(statusJson()["time_source"] == "ntp");
       assert(statusJson()["equipment"][1]["last_run"]["state"].as<std::string>() ==
              "INTERRUPTED_UNKNOWN");
