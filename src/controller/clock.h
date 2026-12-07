@@ -31,6 +31,35 @@ inline CalendarTime calendarAt(uint32_t epoch) {
   return result;
 }
 
+// The supported TZ rules have at most one offset transition in a 24-hour window.
+struct OffsetTransition {
+  unsigned delta = 1441;
+  int shift = 0;
+  unsigned dateKey = 0;
+};
+template<class ReadCalendar>
+OffsetTransition nextOffsetTransition(uint32_t epoch, ReadCalendar read) {
+  OffsetTransition result;
+  const uint32_t base = epoch - epoch % 60;
+  if (!base || base > UINT32_MAX - 86400) return result;
+  const auto start = read(base), end = read(base + 86400);
+  if (!start.epoch || !end.epoch || start.minute == end.minute) return result;
+  int shift = int(end.minute) - int(start.minute);
+  if (shift > 720) shift -= 1440;
+  if (shift < -720) shift += 1440;
+  unsigned lo = 1, hi = 1440;
+  while (lo < hi) {
+    const unsigned mid = (lo + hi) / 2;
+    const auto local = read(base + mid * 60);
+    if (local.minute == (start.minute + mid) % 1440) lo = mid + 1;
+    else hi = mid;
+  }
+  result.delta = lo;
+  result.shift = shift;
+  result.dateKey = read(base + lo * 60).dayKey;
+  return result;
+}
+
 // Persisted zone IDs are array positions. Append new entries to preserve saved settings.
 struct Timezone {
   const char* name;

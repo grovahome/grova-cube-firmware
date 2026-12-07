@@ -1506,14 +1506,25 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
     if (!remainingMs) return 0;
     return (uint64_t(calendar.epoch % 60) * 1000 + remainingMs - 1) / 60000;
   };
+  founderClock::OffsetTransition transition;
+  bool checkedTransition = false;
   auto consider = [&](const founderSchedule::Plan& plan, const char* name, bool timed, bool variable,
-                      unsigned wait) {
-    auto change = founderSchedule::nextChange(plan, minute, timed, wait);
+                      unsigned wait, uint32_t consumed) {
+    if (!plan.enabled) return;
+    if (!checkedTransition) {
+      transition = founderClock::nextOffsetTransition(calendar.epoch, founderClock::calendarAt);
+      checkedTransition = true;
+    }
+    const founderSchedule::PreviewClock clock{minute, unsigned(calendar.dayKey), transition.delta,
+                                             transition.shift, transition.dateKey};
+    auto change = founderSchedule::nextCalendarChange(plan, clock, timed, wait, consumed, plan.sinceToken);
     if (change.delta < result.minutesUntil) {
       result.name = name;
       result.minute = change.minute;
       result.minutesUntil = change.delta;
-      result.tomorrow = minute + change.delta >= 1440;
+      const int shift = change.delta >= transition.delta ? transition.shift : 0;
+      result.daysAhead = (int(minute + change.delta) + shift) / 1440;
+      result.tomorrow = result.daysAhead == 1;
       result.percent = change.percent;
       result.pulse = timed;
       result.variable = variable;
@@ -1524,19 +1535,12 @@ NextAction nextAction(const founderClock::CalendarTime& calendar) {
     if (!device.profile || device.automatic) continue;
     const auto startup = startupRemaining(device.profile->startupLockMs);
     unsigned wait = blockedMinutes(std::max(device.profile->timed ? startup : 0U, overrideRemaining(i)));
-    if (device.profile->timed && calendar.dayKey >= 0) {
-      wait = std::max(wait, founderSchedule::consumedWaitMinutes(planLedger.token[i], calendar.dayKey, minute));
-      if (device.plan.sinceToken != UINT32_MAX) {
-        const auto baseline = founderSchedule::consumedWaitMinutes(device.plan.sinceToken, calendar.dayKey, minute);
-        if (baseline) wait = std::max(wait, baseline - 1);  // The release minute itself is eligible.
-      }
-    }
-    consider(device.plan, device.name, device.profile->timed, device.profile->analog, wait);
+    consider(device.plan, device.name, device.profile->timed, device.profile->analog, wait, planLedger.token[i]);
   }
   for (unsigned n = 0; n < 2; ++n) {
     const auto& fan = fanPorts[n];
     if (fanEnabled(n + 1) && !fan.automatic && !fan_getTachoFault(n + 1)) {
-      consider(fan.plan, fan.name, false, true, blockedMinutes(overrideRemaining(Count + n)));
+      consider(fan.plan, fan.name, false, true, blockedMinutes(overrideRemaining(Count + n)), 0);
     }
   }
   return result;

@@ -768,6 +768,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     action["name"] = next.name;
     action["minute"] = next.minute;
     action["tomorrow"] = next.tomorrow;
+    action["days_ahead"] = next.daysAhead;
     action["percent"] = next.percent;
     action["pulse"] = next.pulse;
     action["variable"] = next.variable;

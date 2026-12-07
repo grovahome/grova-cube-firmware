@@ -505,7 +505,7 @@ function buildControls(d){
 function renderNextAction(d){
  const next=d.next_action;
  el('nextAction').textContent=d.rest_mode.enabled?'Zeitpläne pausiert.':!d.time_synced?'Warte auf gültige Uhrzeit.':!next?'Keine geplante Aktion in den nächsten 24 Stunden.':
-   (next.tomorrow?'Morgen ':'Heute ')+timeText(next.minute)+' · '+next.name+' · '+(next.pulse?'Impuls':next.percent===0?'Aus':next.variable?next.percent+' %':'Ein');
+   (next.days_ahead===2?'Übermorgen ':next.tomorrow?'Morgen ':'Heute ')+timeText(next.minute)+' · '+next.name+' · '+(next.pulse?'Impuls':next.percent===0?'Aus':next.variable?next.percent+' %':'Ein');
 }
 function overrideText(seconds){return 'Manuell übersteuert · noch '+Math.ceil(seconds/60)+' min';}
 const seenOverviewSignals=new Set(),hiddenOverviewSignals=new Set(),wideOverviewSignals=new Set();

@@ -1,5 +1,16 @@
 # Founder daily device plans — 2026-11-12
 
+### Next regular action
+
+The dashboard searches the next 24 elapsed hours. Founder .288 accounts for
+skipped and repeated local minutes in the configured timezone. A skipped pump
+slot can appear at the first minute following the gap if its catch-up limit
+permits it. A consumed repeated slot remains suppressed by the durable ledger.
+For level schedules the preview compares the demands on both sides of the
+clock change. The status field `next_action.days_ahead` gives the local date
+offset (0, 1 or 2); a late-evening preview can reach the day after tomorrow
+during the spring transition. Execution still checks the live interlocks.
+
 ### Daily pump runtime limit
 
 In the pump assignment, **Tageslimit / Sekunden (UTC, optional)** accepts

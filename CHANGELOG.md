@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .288 accounts for the skipped or repeated local hour when displaying the next planned action.
+
 - Founder .287 identifies the header or body in a failed status write and displays its reason and socket byte counts in System diagnostics.
 
 - Founder .286 includes physical output command counts and times in the local diagnostic download.

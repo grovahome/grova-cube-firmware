@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder .288 regular preview across local time changes
+
+The schedule suite verifies skip and catch-up at the spring boundary, both
+sides of the repeated autumn hour, a consumed token, a startup lock, continuous
+level changes and a two-date horizon. A synthetic timezone supplies the
+same transitions on both host platforms. POSIX hosts additionally check the
+production Berlin timezone rules for 29 March and 25 October 2026. The lookup
+uses two local-time conversions on a stable day and at most fifteen on a
+transition day, shared across scheduled ports within each preview.
+
 ## Founder .287 status write diagnostics
 
 The host forced a deadline after eight body bytes and a socket error before the first header byte. The browser displayed and downloaded a body deadline, accepted an older record without a phase and filtered unknown reasons or impossible byte counts. All 97 recorder tests passed. The offline UI regression holds the status route unavailable through both warning assertions, then verifies recovery.

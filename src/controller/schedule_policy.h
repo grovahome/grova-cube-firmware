@@ -169,4 +169,49 @@ inline Occurrence latest(const Plan& plan, unsigned date, unsigned minute) {
   }
   return result;
 }
+
+struct PreviewClock {
+  unsigned minute, date, transitionDelta;
+  int shift;
+  unsigned transitionDate;
+};
+inline Change nextCalendarChange(const Plan& plan, PreviewClock clock, bool pulse,
+                                 unsigned lockWait, uint32_t consumed, uint32_t released) {
+  auto waitAt = [&](unsigned date, unsigned minute, unsigned wait) {
+    if (!pulse) return wait;
+    const unsigned ledger = consumedWaitMinutes(consumed, date, minute);
+    const unsigned release = released == UINT32_MAX ? 0 : consumedWaitMinutes(released, date, minute);
+    if (ledger > wait) wait = ledger;
+    if (release && release - 1 > wait) wait = release - 1;
+    return wait;
+  };
+  auto change = nextChange(plan, clock.minute, pulse, waitAt(clock.date, clock.minute, lockWait));
+  if (!plan.enabled || clock.transitionDelta > 1440 || change.delta < clock.transitionDelta) return change;
+  const unsigned jump = clock.transitionDelta;
+  const unsigned before = (clock.minute + jump - 1) % 1440;
+  const unsigned after = (int(clock.minute + jump) + clock.shift + 1440) % 1440;
+  if (jump > lockWait) {
+    bool due = false;
+    if (pulse) {
+      const auto last = latest(plan, clock.transitionDate, after);
+      due = last.token > consumed && (released == UINT32_MAX || last.token >= released) &&
+            (last.ageMinutes == 0 || (clock.shift > 0 && last.ageMinutes <= unsigned(clock.shift) &&
+                                      last.ageMinutes <= plan.catchUpMinutes));
+    } else {
+      due = percent(plan, before) != percent(plan, after);
+    }
+    if (due) {
+      change.minute = after;
+      change.delta = jump;
+      change.percent = pulse ? 100 : percent(plan, after);
+      return change;
+    }
+  }
+  const unsigned remaining = lockWait > jump ? lockWait - jump : 0;
+  change = nextChange(plan, after, pulse, waitAt(clock.transitionDate, after, remaining));
+  if (change.delta > 1440 - jump) return {};
+  change.delta += jump;
+  return change;
+}
+
 }  // namespace founderSchedule

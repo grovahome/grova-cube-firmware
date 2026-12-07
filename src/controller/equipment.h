@@ -15,7 +15,7 @@ struct LocalDevice {
 };
 struct NextAction {
   const char* name = nullptr;
-  unsigned minute = 0, minutesUntil = 1441, percent = 0;
+  unsigned minute = 0, minutesUntil = 1441, percent = 0, daysAhead = 0;
   bool pulse = false, variable = false, tomorrow = false;
 };
 uint32_t localRevision();
