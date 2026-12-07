@@ -24,7 +24,10 @@ DASHBOARD_LAYOUT_MAX_BYTES = 8 * 1024
 OTA_ERRORS = ("AUTH", "BEGIN", "CONNECT", "RECEIVE", "END", "UNKNOWN")
 
 
-def request_json(origin, path, max_bytes=STATUS_MAX_BODY):
+RESTORE_PREVIEW_PATH = "/api/v1/configuration/restore/preview"
+
+
+def request_json(origin, path, max_bytes=STATUS_MAX_BODY, *, preview=None):
     url = urlsplit(origin)
     if (url.scheme not in ("http", "https") or not url.hostname or
             url.username is not None or url.password is not None or
@@ -34,10 +37,20 @@ def request_json(origin, path, max_bytes=STATUS_MAX_BODY):
     connection_type = HTTPSConnection if url.scheme == "https" else HTTPConnection
     connection = connection_type(url.hostname, url.port, timeout=5)
     source = {STATUS_PATH: "Status", EQUIPMENT_PATH: "Equipment export",
-              VIRTUAL_SENSORS_PATH: "Virtual sensor export", DASHBOARD_LAYOUT_PATH: "Dashboard layout"}[path]
+              VIRTUAL_SENSORS_PATH: "Virtual sensor export", DASHBOARD_LAYOUT_PATH: "Dashboard layout",
+              RESTORE_PREVIEW_PATH: "Restore preview"}[path]
     started = time.monotonic()
     try:
-        connection.request("GET", path)
+        if preview is None:
+            connection.request("GET", path)
+        else:
+            if path != RESTORE_PREVIEW_PATH:
+                raise ValueError("Expected the read-only restore preview route")
+            body = json.dumps(preview, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+            if len(body) > BACKUP_MAX_BYTES:
+                raise ValueError("Restore preview request exceeds 16 KiB")
+            connection.request("POST", path, body, {"Content-Type": "application/json",
+                                                    "Origin": origin.rstrip("/")})
         with connection.getresponse() as response:
             if response.status != 200:
                 raise ValueError(f"{source} returned HTTP {response.status}")

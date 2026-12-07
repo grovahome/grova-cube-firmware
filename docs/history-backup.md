@@ -326,3 +326,16 @@ The separate restore action performs the same validation again before saving.
 `expected_revision` and the native `backup` object. HTTP 200 includes
 `valid: true`, `scope`, `expected_revision` and `boot_session_id`. Invalid
 backups and stale revisions return HTTP 400. The request limit is 16 KiB.
+
+To check the two controller-managed imports directly from a saved ZIP:
+
+```text
+python tools/preview_configuration.py founder-configuration.zip http://CONTROLLER
+```
+
+The tool verifies the whole archive locally, checks the target board ID, previews
+the sensor and equipment files using their **current** revisions, then rechecks
+both revisions and the boot session. This also works while the controller is
+operating. Each preview sees the currently installed configuration. A successful
+report includes the two checked revisions and whether the archive contains a
+locally verified dashboard. Applying the files remains a separate action.

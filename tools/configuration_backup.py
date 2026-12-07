@@ -70,7 +70,7 @@ def read_document(archive, name, limit):
     return parse_controller_json(raw.decode("utf-8"))
 
 
-def verify(path):
+def read_verified_backup(path):
     if path.stat().st_size > 64 * 1024:
         raise ValueError("Configuration archive exceeds 64 KiB")
     with ZipFile(path) as archive:
@@ -116,7 +116,12 @@ def verify(path):
                    dashboard_layout_digest({"version": 1, "revision": revision, "layout": layout}))
         if any(digest != manifest[key] for key, digest in zip(DIGEST_FIELDS, digests)):
             raise ValueError("Configuration backup digest mismatch")
-        return manifest
+        return manifest, equipment, virtual, layout
+
+
+def verify(path):
+    manifest, _, _, _ = read_verified_backup(path)
+    return manifest
 
 
 def write_backup(path, receipt, equipment, virtual, dashboard):

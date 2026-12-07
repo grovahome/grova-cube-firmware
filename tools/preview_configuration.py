@@ -1,0 +1,61 @@
+"""Check a saved configuration archive against its original Founder's current firmware."""
+
+import argparse
+from http.client import HTTPException
+import json
+from pathlib import Path
+from zipfile import BadZipFile
+
+from check_ota import RESTORE_PREVIEW_PATH, get_status, request_json
+from configuration_backup import read_verified_backup
+from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX
+
+
+def checkpoint(status, board_id):
+    if (not isinstance(status, dict) or status.get("cube_id") != board_id or
+            status.get("hardware_profile") != FOUNDER_PROFILE):
+        raise ValueError("Backup and target must identify the same Founder controller")
+    boot = status.get("boot_session_id")
+    virtual = status.get("virtual_sensors")
+    equipment = status.get("equipment_revision")
+    sensors = virtual.get("revision") if isinstance(virtual, dict) else None
+    if (not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot) or
+            any(type(value) is not int or not 0 <= value <= UINT32_MAX for value in (equipment, sensors))):
+        raise ValueError("Controller must report its boot session and both current revisions")
+    return boot, equipment, sensors
+
+
+def preview_configuration(archive, origin):
+    manifest, equipment, sensors, layout = read_verified_backup(archive)
+    board_id = manifest["cube_id"]
+    initial = checkpoint(get_status(origin), board_id)
+    boot, equipment_revision, sensor_revision = initial
+    result = {}
+    for scope, revision, backup in (("virtual_sensors", sensor_revision, sensors),
+                                    ("equipment", equipment_revision, equipment)):
+        reply = request_json(origin, RESTORE_PREVIEW_PATH, 1024,
+                             preview={"expected_revision": revision, "backup": backup})
+        if (not isinstance(reply, dict) or reply.get("valid") is not True or reply.get("scope") != scope or
+                type(reply.get("expected_revision")) is not int or reply["expected_revision"] != revision or
+                reply.get("boot_session_id") != boot):
+            raise ValueError(f"Unexpected controller preview evidence for {scope}")
+        result[scope] = {"validated_revision": revision}
+    if checkpoint(get_status(origin), board_id) != initial:
+        raise ValueError("Controller boot or configuration changed during preview")
+    return {"cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
+            "archive_dashboard": "verified_locally" if layout is not None else "unset"}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("origin", help="HTTP origin of the controller identified by the archive")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(preview_configuration(args.archive, args.origin), indent=2))
+    except (BadZipFile, HTTPException, OSError, ValueError, RuntimeError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

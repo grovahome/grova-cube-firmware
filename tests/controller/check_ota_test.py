@@ -13,6 +13,7 @@ from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import check_ota
+import preview_configuration as preflight
 import configuration_backup as bundles
 from firmware_image import verify_ota_image
 
@@ -465,6 +466,56 @@ class CheckOtaTest(unittest.TestCase):
                     equipment=backup, after_status={**status, **changes})
                 self.assertEqual((result, stdout), (2, ""))
                 self.assertIn(message, stderr)
+
+    def test_bundle_preflight_checks_current_revisions_and_pins_boot(self):
+        status = {**STATUS, "boot_session_id": "1234567890abcdef", "equipment_revision": 9,
+                  "virtual_sensors": {"revision": 4}}
+        manifest = {"cube_id": BOARD}
+        equipment, registry = {"private": "device"}, {"private": "sensor"}
+        source = (manifest, equipment, registry, None)
+        origin = "http://controller.test"
+        def preview(scope, revision):
+            return {"valid": True, "expected_revision": revision, "scope": scope,
+                    "boot_session_id": status["boot_session_id"]}
+        def response(doc):
+            stream = io.BytesIO(json.dumps(doc).encode())
+            stream.status, stream.headers = 200, {}
+            return stream
+        cases = ((status, {}, {}, None),
+                 ({**status, "equipment_revision": 10}, {}, {}, "changed"),
+                 ({**status, "boot_session_id": "fedcba9876543210"}, {}, {}, "changed"),
+                 (status, {"scope": "equipment"}, {}, "virtual_sensors"),
+                 (status, {}, {"expected_revision": True}, "equipment"),
+                 (status, {}, {"boot_session_id": "fedcba9876543210"}, "equipment"))
+        for last, sensor_change, device_change, error in cases:
+            with (self.subTest(error=error), patch.object(preflight, "read_verified_backup", return_value=source),
+                  patch.object(check_ota, "HTTPConnection") as connection):
+                client = connection.return_value
+                client.getresponse.side_effect = [response(doc) for doc in
+                    (status, {**preview("virtual_sensors", 4), **sensor_change},
+                     {**preview("equipment", 9), **device_change}, last)]
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        preflight.preview_configuration(None, origin)
+                else:
+                    report = preflight.preview_configuration(None, origin)
+                    self.assertEqual(report["archive_dashboard"], "unset")
+                    self.assertNotIn("private", json.dumps(report))
+                    headers = {"Content-Type": "application/json", "Origin": origin}
+                    posts = [call("POST", check_ota.RESTORE_PREVIEW_PATH,
+                                  json.dumps({"expected_revision": rev, "backup": backup},
+                                             separators=(",", ":")).encode(), headers)
+                             for rev, backup in ((4, registry), (9, equipment))]
+                    self.assertEqual(client.request.call_args_list,
+                                     [call("GET", check_ota.STATUS_PATH), *posts, call("GET", check_ota.STATUS_PATH)])
+        with (patch.object(preflight, "read_verified_backup", return_value=source),
+              patch.object(preflight, "get_status", return_value={**status, "cube_id": "another-board"}),
+              patch.object(preflight, "request_json") as post, self.assertRaisesRegex(ValueError, "same Founder")):
+            preflight.preview_configuration(None, origin)
+        post.assert_not_called()
+        with patch.object(check_ota, "HTTPConnection") as connection, self.assertRaisesRegex(ValueError, "16 KiB"):
+            check_ota.request_json(origin, check_ota.RESTORE_PREVIEW_PATH, preview={"x": "x" * 16384})
+        connection.return_value.request.assert_not_called()
 
     def test_configuration_archive_publishes_only_complete_scopes(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "virtual_sensors": {"settings_ok": True, "revision": 4}}
