@@ -775,6 +775,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   }
   j["output_roles_assigned"] = founderEquipment::hasAssignments();
   j["equipment_revision"] = founderEquipment::localRevision();
+  if (founderEquipment::pumpBudgetRepairNeeded()) j["pump_budget_repair_needed"] = true;
   j["mux_present"] = founderBus::hasMux();
   const auto scan = founderDevices::rootScanStatus();
   auto rootScan = j["i2c_root_scan"].to<JsonObject>();
@@ -1085,6 +1086,13 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
       return result(response, false, error->message, error->code);
     }
     return result(response, true, "Shared dashboard layout reset");
+  } else if (!strcmp(cmd, "repair_pump_budget") && !remote) {
+    if (!restMode_isEnabled() || intentActive || resumePlans || pauseSaveFailed) {
+      return result(response, false, "Pause operation before repairing pump reservations", "PAUSE_REQUIRED");
+    }
+    String message;
+    const bool repaired = founderEquipment::repairPumpBudget(j["expected_revision"], founderClock::epoch(), message);
+    return result(response, repaired, message.c_str());
   } else if (!strcmp(cmd, "reset_virtual_sensors") && !remote) {
     if (!restMode_isEnabled() || intentActive || resumePlans || pauseSaveFailed) {
       return result(response, false, "Pause operation before resetting virtual sensors", "PAUSE_REQUIRED");

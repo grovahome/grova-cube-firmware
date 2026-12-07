@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder .290 pump budget recovery
+
+The host recovered a valid reservation after an injected write fault without
+changing NVS. A subsequent read failure, remote request, stale revision,
+active operation, missing time and failed replacement write could not repair
+the budget. The missing-record repair changed only the pump budget key and
+reserved all three switch ports for the full UTC day. The reservation survived
+reinitialization; the next UTC day admitted the test pulse. Larger and
+newer-version records stayed intact. The Chromium fixture checked loss of time,
+Pause, cancellation, one confirmed command and the recovered view.
+
 ## Equipment digest coverage in the rotating workload
 
 The 99 recorder, 8 comparison and 27 OTA checker tests passed. The capture fixture covered the matching export, a same-revision content change, a different reported revision and a different firmware version. Replays rejected missing evidence. Old unpinned captures remain readable.

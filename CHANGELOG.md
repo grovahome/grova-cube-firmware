@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .290 adds a paused recovery action for an unreadable pump runtime budget. Replacing lost reservations consumes the full allowance for the current UTC day.
+
 - Founder .289 shows when a calendar-dependent automation condition next changes under fixed sensor readings.
 
 - Founder .288 accounts for the skipped or repeated local hour when displaying the next planned action.

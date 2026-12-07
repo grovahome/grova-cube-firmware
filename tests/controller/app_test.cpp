@@ -1680,6 +1680,23 @@ int main(int argc, char** argv) {
     testNvs::failKey = "founder-devices/pump-budget";
     assert(!pulse("write-failure", 1000) && founderOutputs::applied(1) == 0);
     testNvs::failKey = "";
+    const auto repair = [&](bool remote = false, int revisionOffset = 0) {
+      JsonDocument request;
+      request["cmd"] = "repair_pump_budget";
+      request["expected_revision"] = unsigned(founderEquipment::localRevision() + revisionOffset);
+      String text;
+      serializeJson(request, text);
+      return run(text.c_str(), remote);
+    };
+    assert(statusJson()["pump_budget_repair_needed"] == true && !repair());
+    assert(founderApp::setRest(true));
+    const auto readable = testNvs::data;
+    testNvs::failReadKey = "founder-devices/pump-budget";
+    assert(!repair() && testNvs::data == readable);
+    testNvs::failReadKey = "";
+    assert(repair() && testNvs::data == readable);
+    assert(statusJson()["pump_budget_repair_needed"].isUnbound());
+    assert(founderApp::setRest(false));
     founderEquipment::begin();
     assert(!pulse("write-failure", 1000));  // The manual event is already consumed.
     assert(pulse("new-day", 1000));
@@ -1690,6 +1707,49 @@ int main(int argc, char** argv) {
     testNvs::data.erase("founder-devices/pump-budget");
     founderEquipment::begin();
     assert(!pulse("missing", 1) && founderOutputs::applied(1) == 0);
+    assert(founderApp::setRest(true));
+    const auto missing = testNvs::data;
+    for (const auto size : {32U, 48U}) {
+      auto& newer = testNvs::data["founder-devices/pump-budget"];
+      newer.assign(size, 0);
+      newer[0] = 2;
+      const auto future = testNvs::data;
+      founderEquipment::begin();
+      assert(!repair() && testNvs::data == future);
+    }
+    testNvs::data = missing;
+    founderEquipment::begin();
+    const auto beforeRepair = testNvs::data;
+    assert(!repair(true) && !repair(false, 1));
+    const auto savedEpoch = testEpoch;
+    testEpoch = 0;
+    assert(!repair());
+    testEpoch = savedEpoch;
+    testNvs::failKey = "founder-devices/pump-budget";
+    assert(!repair() && testNvs::data == beforeRepair);
+    testNvs::failKey = "";
+    assert(repair() && restMode_isEnabled() && founderOutputs::applied(1) == 0);
+    auto repairedState = testNvs::data;
+    const auto repairedRecord = repairedState.at("founder-devices/pump-budget");
+    repairedState.erase("founder-devices/pump-budget");
+    assert(repairedState == beforeRepair && repairedRecord.size() == 8 * sizeof(uint32_t));
+    uint32_t words[8];
+    memcpy(words, repairedRecord.data(), sizeof(words));
+    for (unsigned n = 0; n < 3; ++n) {
+      assert(words[1 + n * 2] == testEpoch / 86400 && words[2 + n * 2] == 86400000);
+    }
+    founderEquipment::begin();
+    assert(repair() && testNvs::data.at("founder-devices/pump-budget") == repairedRecord);
+    testNvs::data["founder-devices/pump-budget"].back() ^= 1;
+    founderEquipment::begin();
+    assert(founderEquipment::pumpBudgetRepairNeeded() && repair());
+    assert(testNvs::data.at("founder-devices/pump-budget") == repairedRecord);
+    assert(statusJson()["equipment"][0]["runtime_budget_remaining_ms"] == 0);
+    assert(founderApp::setRest(false));
+    assert(!pulse("repaired-today", 1));
+    testEpoch += 86400;
+    assert(pulse("repaired-tomorrow", 1));
+    stop();
     std::cout << "Daily pump reservations survive stop and reload, clock rollback and storage failures\n";
     return 0;
   }

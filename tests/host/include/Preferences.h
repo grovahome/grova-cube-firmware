@@ -9,6 +9,7 @@ inline bool failWrites = false;
 inline std::function<void(const std::string&)> afterWrite;
 inline std::string failBegin;
 inline std::string failKey;
+inline std::string failReadKey;
 }
 class Preferences {
   std::string name;
@@ -23,7 +24,7 @@ public:
   bool isKey(const char* k) { return testNvs::data.count(key(k)) != 0; }
   size_t getBytesLength(const char* k) { return isKey(k) ? testNvs::data[key(k)].size() : 0; }
   size_t getBytes(const char* k, void* output, size_t size) {
-    if (!isKey(k) || getBytesLength(k) > size) return 0;
+    if (testNvs::failReadKey == key(k) || !isKey(k) || getBytesLength(k) > size) return 0;
     const auto& bytes = testNvs::data[key(k)];
     memcpy(output, bytes.data(), bytes.size()); return bytes.size();
   }

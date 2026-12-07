@@ -296,18 +296,63 @@ static bool saveBudget(PumpBudget next) {
   budgetPresent = true;
   return true;
 }
-static void loadBudget() {
+static bool loadBudget() {
   pumpBudget = {};
   budgetPresent = storage && settings.isKey("pump-budget");
   if (!budgetPresent) {
     budgetReady = storage && !usesBudget(devices);
-    return;
+    return storage;
   }
-  budgetReady = settings.getBytesLength("pump-budget") == sizeof(pumpBudget) &&
-      settings.getBytes("pump-budget", &pumpBudget, sizeof(pumpBudget)) == sizeof(pumpBudget) &&
-      pumpBudget.version == 1 &&
+  const auto length = settings.getBytesLength("pump-budget");
+  if (length > sizeof(pumpBudget) ||
+      (length == sizeof(pumpBudget) && (settings.getBytes("pump-budget", &pumpBudget, length) != length ||
+                                       pumpBudget.version > 1))) {
+    budgetReady = false;
+    return false;
+  }
+  budgetReady = length == sizeof(pumpBudget) && pumpBudget.version == 1 &&
       pumpBudget.checksum == bytesChecksum(&pumpBudget, offsetof(PumpBudget, checksum));
+  return true;
 }
+bool pumpBudgetRepairNeeded() {
+  return storage && configOk && !budgetReady;
+}
+
+bool repairPumpBudget(JsonVariantConst expectedRevision, uint32_t epoch, String& message) {
+  if (!storage || !configOk || !expectedRevision.is<uint32_t>() || expectedRevision.as<uint32_t>() != revision) {
+    message = "Reload the equipment configuration before repairing the pump budget";
+    return false;
+  }
+  if (!epoch) {
+    message = "Pump budget repair requires valid time";
+    return false;
+  }
+  if (budgetReady) {
+    message = "Pump budget ready";
+    return true;
+  }
+  if (!loadBudget()) {
+    message = "Pump budget unreadable or uses an unsupported format";
+    return false;
+  }
+  if (budgetReady && budgetPresent) {
+    message = "Stored pump reservations recovered";
+    return true;
+  }
+  PumpBudget replacement;
+  for (auto& port : replacement.ports) {
+    port.day = epoch / 86400;
+    port.reservedMs = DayMs;
+  }
+  if (!saveBudget(replacement)) {
+    message = "Pump budget repair was not saved";
+    return false;
+  }
+  budgetReady = true;
+  message = "Pump budget repaired; all switch ports reserved through the current UTC day";
+  return true;
+}
+
 struct BudgetBlock {
   const char* code;
   const char* message;

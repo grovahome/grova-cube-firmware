@@ -19,6 +19,8 @@ struct NextAction {
   bool pulse = false, variable = false, tomorrow = false;
 };
 uint32_t localRevision();
+bool pumpBudgetRepairNeeded();
+bool repairPumpBudget(JsonVariantConst expectedRevision, uint32_t epoch, String& message);
 bool localDevice(unsigned index, LocalDevice& device);
 bool setLocalLevel(unsigned index, unsigned percent);
 bool cancelLocalOverride(unsigned index);

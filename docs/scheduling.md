@@ -1,5 +1,18 @@
 # Founder daily device plans — 2026-11-12
 
+### Repairing pump reservations
+
+When the pump budget cannot be read, the device overview offers
+**Laufzeitkonto reparieren**. Pause operation and check controller time first.
+The local `repair_pump_budget` command requires the current equipment revision.
+If the existing ledger can be read again, the controller keeps its original
+reservations. For a missing or corrupt ledger, the controller reserves the
+full 86,400,000 ms on each physical switch port for the current UTC day.
+Pumps with a daily limit can run again on the following UTC day after the
+normal operating interlocks permit it. A read or write failure keeps the
+budget unavailable; a larger record or a full-size record with a newer
+version is preserved. No equipment configuration or plan ledger is rewritten.
+
 ### Next regular action
 
 The dashboard searches the next 24 elapsed hours. Founder .288 accounts for
