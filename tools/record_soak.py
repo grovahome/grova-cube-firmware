@@ -667,6 +667,11 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     workload_gaps = {kind: {} for kind in workload_routes}
     status_read_peak = status_size_peak = None
     transfer_samples = Counter()
+    alternating = start.get("status_encoding") == "alternating"
+    transport_order_ok, transport_attempts = True, 0
+    transport_results = {name: {"attempts": 0, "samples": 0, "failures": 0, "short_bodies": 0,
+                                "wire_bytes": 0, "decoded_bytes": 0, "read_ms_sum": 0, "read_ms_max": None}
+                         for name in ("identity", "deflate")}
     block_reads = block_snapshots = 0
     block_extrema = {}
     encoding_attempts = Counter()
@@ -734,6 +739,29 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             latest_observation_s = max(latest_observation_s, elapsed)
         read_ms = row.get("read_ms")
         has_read_time = type(read_ms) is int and read_ms >= 0
+        if alternating and kind in ("sample", "error"):
+            mode = row.get("content_encoding" if kind == "sample" else "requested_encoding")
+            expected = ("identity", "deflate")[transport_attempts % 2]
+            transport_attempts += 1
+            if mode != expected or not has_read_time:
+                transport_order_ok = False
+            if mode in ("identity", "deflate"):
+                side = transport_results[mode]
+                side["attempts"] += 1
+                side["read_ms_sum"] += read_ms if has_read_time else 0
+                if has_read_time:
+                    side["read_ms_max"] = max(side["read_ms_max"] or 0, read_ms)
+                if kind == "sample":
+                    side["samples"] += 1
+                    for target, field in (("wire_bytes", "bytes"), ("decoded_bytes", "decoded_bytes")):
+                        value = row.get(field)
+                        if type(value) is int and value > 0:
+                            side[target] += value
+                        else:
+                            transport_order_ok = False
+                else:
+                    side["failures"] += 1
+                    side["short_bodies"] += row.get("reason") == "body_length"
         outcome, duration = row.get("encode_outcome"), row.get("encode_us")
         if kind in ("sample", "error") and outcome in ENCODING_OUTCOMES and type(duration) is int and 0 <= duration <= UINT32_MAX:
             encoding_attempts[outcome] += 1
@@ -1067,6 +1095,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     return {
         "firmware": start["firmware"],
         "requested_status_encoding": start.get("status_encoding"),
+        "alternating_status": {"order_and_measurements_complete": transport_order_ok, "modes": transport_results}
+                              if alternating else None,
         "expected_equipment_sha256": start.get("expected_equipment_sha256"),
         "equipment_digest_evidence": {"reads": equipment_digest_reads, "observed": equipment_digest_observations,
                                       "first": first_equipment_digest, "stable": same_equipment_digest and
@@ -1467,7 +1497,10 @@ def main():
     parser.add_argument("--output", type=Path, help="New JSON Lines file")
     parser.add_argument("--duration", type=int, default=86400, help="Seconds to observe")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between reads")
-    parser.add_argument("--status-deflate", action="store_true", help="Request and require zlib-wrapped DEFLATE for status samples")
+    encoding_options = parser.add_mutually_exclusive_group()
+    encoding_options.add_argument("--alternate-status-encoding", action="store_true",
+                                  help="Alternate identity and deflate on successive status polls; require both in report mode")
+    encoding_options.add_argument("--status-deflate", action="store_true", help="Request and require zlib-wrapped DEFLATE for status samples")
     parser.add_argument("--history-route", action="append", choices=HISTORY_ROUTES,
                         help="Rotate a history route during recording or require its coverage in a gap report")
     parser.add_argument("--history-series", nargs=2, metavar=("SOURCE", "SIGNAL"),
@@ -1736,6 +1769,17 @@ def main():
             parser.error(str(error))
         required_checks = [check["passed"] for group in ("required_sensor_source_checks", "controller_identity_checks")
                            for check in report[group].values()]
+        if args.alternate_status_encoding or report["requested_status_encoding"] == "alternating":
+            evidence = report["alternating_status"]
+            passed = bool(evidence and evidence["order_and_measurements_complete"] and
+                          all(side["samples"] > 0 for side in evidence["modes"].values()) and
+                          isinstance(report["boot_session_id"], str) and BOOT_SESSION_HEX.fullmatch(report["boot_session_id"]) and
+                          isinstance(report["firmware_elf_sha256"], str) and SHA256_HEX.fullmatch(report["firmware_elf_sha256"]) and
+                          report["controller_uptime"]["samples_with_evidence"] == report["samples"] and
+                          (report["controller_uptime"]["advance_s"] or 0) > 0 and
+                          not report["changed_fixture_fields"] and not report["uptime_discontinuities"])
+            report["alternating_status_check"] = {"passed": passed}
+            required_checks.append(passed)
         if args.status_deflate or report["requested_status_encoding"] == "deflate":
             samples = report["samples"]
             passed = samples > 0 and report["status_transfer"]["samples_by_encoding"] == {"deflate": samples}
@@ -2090,9 +2134,10 @@ def main():
     failures = 0
     samples = 0
 
-    status_encoding = "deflate" if args.status_deflate else "identity"
+    requested_encoding = "alternating" if args.alternate_status_encoding else ("deflate" if args.status_deflate else "identity")
+    status_attempt = 0
     with recording_output(args.output, started) as record:
-        record(type="start", status_encoding=status_encoding, firmware=args.version, duration_s=args.duration, interval_s=args.interval,
+        record(type="start", status_encoding=requested_encoding, firmware=args.version, duration_s=args.duration, interval_s=args.interval,
                history_routes=history_routes, history_series=args.history_series, snapshot_routes=snapshot_routes,
                expected_cube_id=args.cube_id, min_configured_equipment=args.min_configured_equipment,
                min_valid_sensors=args.min_valid_sensors, min_automatic_rules=args.min_automatic_rules,
@@ -2103,10 +2148,13 @@ def main():
                expected_slot=args.expect_slot, expected_equipment_revision=args.expect_equipment_revision,
                expected_equipment_sha256=args.expect_equipment_sha256)
         while True:
+            deflate = args.status_deflate or (args.alternate_status_encoding and status_attempt % 2 == 1)
+            status_encoding = "deflate" if deflate else "identity"
+            status_attempt += 1
             status_started = time.monotonic()
             elapsed = status_started - started
             try:
-                status, status_bytes, decoded_bytes, encode_evidence = read_status(get, url, args.status_deflate)
+                status, status_bytes, decoded_bytes, encode_evidence = read_status(get, url, deflate)
                 status_read_ms = round((time.monotonic() - status_started) * 1000)
                 identity = status.get("cube_id")
                 if not isinstance(identity, str) or not identity or identity != identity.strip():
@@ -2276,7 +2324,8 @@ def main():
                     reason = str(error)
                 else:
                     reason = type(error).__name__
-                record(type="error", elapsed_s=round(elapsed, 2), reason=reason, **http_status)
+                record(type="error", elapsed_s=round(elapsed, 2), reason=reason, requested_encoding=status_encoding,
+                       read_ms=round((time.monotonic() - status_started) * 1000), **http_status)
                 if samples == 0:
                     record(type="aborted", elapsed_s=round(elapsed, 2), reason="initial_status_unavailable")
                     return 2

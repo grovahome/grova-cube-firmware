@@ -89,6 +89,34 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual([(row["bytes"], row["decoded_bytes"]) for row in rows if row["type"] == "sample"],
                          [(len(wire), len(body))] * 2)
 
+    def test_alternating_encoding_keeps_attempt_order_through_failed_status(self):
+        status = {**PAUSED_STATUS, "boot_session_id": "1234567890abcdef", "firmware_elf_sha256": ELF_SHA256}
+        responses = []
+        for i in range(4):
+            raw = json.dumps({**status, "uptime_s": 100 + i}).encode()
+            if i == 2:
+                responses.append(mock_response(raw[:-5], {"Content-Length": str(len(raw))}))
+            elif i % 2:
+                responses.append(mock_response(record_soak.zlib.compress(raw), {"Content-Encoding": "deflate"}))
+            else:
+                responses.append(mock_response(raw))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "record.jsonl"
+            result, requests, rows = self.record_responses(path, responses, 3, 1, ["--alternate-status-encoding"])
+            self.assertEqual(result, 1)
+            self.assertEqual([isinstance(call.args[0], record_soak.Request) for call in requests], [False, True] * 2)
+            modes = record_soak.summarize_rows(rows[0], rows[1:])["alternating_status"]
+            self.assertTrue(modes["order_and_measurements_complete"])
+            self.assertEqual(modes["modes"]["identity"]["short_bodies"], 1)
+            self.assertEqual(modes["modes"]["identity"]["attempts"], 2)
+            self.assertEqual(modes["modes"]["deflate"]["samples"], 2)
+            self.assertLess(modes["modes"]["deflate"]["wire_bytes"], modes["modes"]["deflate"]["decoded_bytes"])
+            with patch.object(sys, "argv", ["record_soak.py", "--report", str(path)]), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(record_soak.main(), 1)
+            self.assertTrue(json.loads(out.getvalue())["alternating_status_check"]["passed"])
+            next(row for row in rows if row["type"] == "error")["requested_encoding"] = "deflate"
+            self.assertFalse(record_soak.summarize_rows(rows[0], rows[1:])["alternating_status"]["order_and_measurements_complete"])
+
     def test_identity_fallback_drains_body_and_preserves_measured_result(self):
         headers = {"X-GROVA-Status-Encoding": "deadline", "X-GROVA-Encode-Us": "25342",
                    "Content-Length": "7"}

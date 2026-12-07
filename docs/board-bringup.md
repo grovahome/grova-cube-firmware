@@ -1579,3 +1579,15 @@ measured 167,744 bytes for `sizeof(tdefl_compressor)`. The encoder separately
 allocates up to 8,192 wire bytes. The floor qualifies observed block sizes
 during the workload. Actual encoder allocation outcomes come from .294 response
 headers. The existing .279 capture does not contain this route.
+
+### Comparing both status transports on one firmware
+
+After the active baseline has finished and Board 2 has been updated, add
+`--alternate-status-encoding` to the otherwise identical recorder command.
+The recorder sends one status request per interval. The first requests identity
+and the next deflate. Alternation continues across failed reads. The report
+tracks attempts, samples, failures, short bodies, successful wire/decoded byte
+totals and elapsed read time (sum and maximum, including failed reads) for each
+side. Check the verified boot and ELF, elapsed coverage and route cadence when
+interpreting the result. A failed poll still fails ordinary workload acceptance.
+Use a distinct run directory for the subsequent full qualification.
