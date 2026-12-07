@@ -5,11 +5,12 @@ from datetime import datetime, timezone
 from http.client import HTTPException
 import json
 import math
+import re
 from pathlib import Path
 import sys
 import time
 
-from check_ota import REDUNDANCY_PREVIEW_PATH, request_json
+from check_ota import REDUNDANCY_PREVIEW_PATH, SENSOR_DESCRIPTORS_PATH, request_json
 from record_soak import BOOT_SESSION_HEX, parse_controller_json
 
 
@@ -22,6 +23,8 @@ def validate_fixture(fixture):
         raise ValueError("Expected a redundancy fixture header")
     if not isinstance(fixture.get("cube_id"), str) or not fixture["cube_id"].strip():
         raise ValueError("Board ID required")
+    if "record_serials" in fixture and type(fixture["record_serials"]) is not bool:
+        raise ValueError("Invalid serial recording flag")
     policy = fixture.get("policy")
     if not isinstance(policy, dict) or set(policy) != {"signal", "sources", "quorum", "max_spread"}:
         raise ValueError("Expected a complete policy")
@@ -37,6 +40,47 @@ def validate_fixture(fixture):
         raise ValueError("Invalid quantity, quorum or spread")
     if not finite(fixture.get("interval_s")) or fixture["interval_s"] <= 0:
         raise ValueError("Expected a positive interval")
+
+
+def descriptor_identity(snapshot, fixture):
+    if isinstance(snapshot, dict) and isinstance(snapshot.get("error"), str):
+        raise ValueError("Descriptor capture failed: " + snapshot["error"])
+    if (not isinstance(snapshot, dict) or snapshot.get("cube_id") != fixture["cube_id"] or
+            type(snapshot.get("version")) is not int or snapshot["version"] != 1 or
+            not isinstance(snapshot.get("boot_session_id"), str) or not BOOT_SESSION_HEX.fullmatch(snapshot["boot_session_id"]) or
+            not isinstance(snapshot.get("items"), list)):
+        raise ValueError("Sensor descriptor identity unavailable")
+    identities = {}
+    sources = fixture["policy"]["sources"]
+    for item in snapshot["items"]:
+        if not isinstance(item, dict) or not isinstance(item.get("source"), str):
+            raise ValueError("Malformed sensor descriptor")
+        source = item["source"]
+        if source not in sources:
+            continue
+        digits = {"SHT4x": 8, "SCD41": 12}.get(source.partition("@")[0])
+        serial, replacements = item.get("serial_hex"), item.get("replacements_since_boot")
+        if (source in identities or not digits or not isinstance(serial, str) or
+                not re.fullmatch(r"[0-9A-Fa-f]{%d}" % digits, serial) or type(replacements) is not int or
+                not 0 <= replacements < 0xffffffff):
+            raise ValueError(f"Invalid or ambiguous sensor identity for {source}")
+        identities[source] = (serial.upper(), replacements)
+    if any(source not in identities for source in sources):
+        raise ValueError("A selected sensor has no detected serial")
+    if len({(source.partition("@")[0], value[0]) for source, value in identities.items()}) != len(identities):
+        raise ValueError("The same sensor serial appears at multiple selected sources")
+    return snapshot["boot_session_id"], identities
+
+
+def read_descriptors(origin, fixture):
+    try:
+        payload = request_json(origin, SENSOR_DESCRIPTORS_PATH, 24 * 1024)
+        boot, identities = descriptor_identity(payload, fixture)
+        return {"version": 1, "cube_id": fixture["cube_id"], "boot_session_id": boot,
+                "items": [{"source": source, "serial_hex": serial, "replacements_since_boot": count}
+                          for source, (serial, count) in identities.items()]}
+    except (ValueError, OSError, HTTPException) as error:
+        return {"error": str(error) or type(error).__name__}
 
 
 def decision(reply, fixture):
@@ -89,11 +133,17 @@ def replay(lines):
     cycle_start = None
     report["failover_recoveries"] = []
     previous = last_boot = None
+    endpoints = {}
+    observed_boots = set()
     previous_time = -1
     for line in lines:
         row = parse_controller_json(line)
         if not isinstance(row, dict) or type(row.get("sequence")) is not int or row["sequence"] != report["observations"] + 1:
             raise ValueError("Observation sequence discontinuity")
+        if fixture.get("record_serials") is True:
+            for field, sequence in (("before", 1), ("after", fixture["planned_samples"])):
+                if row["sequence"] == sequence:
+                    endpoints[field] = row.get("descriptors_" + field)
         elapsed = row.get("elapsed_s")
         if not finite(elapsed) or elapsed < 0 or elapsed < previous_time:
             raise ValueError("Invalid observation time")
@@ -112,6 +162,7 @@ def replay(lines):
             previous = cycle_start = None
             continue
         boot, state, source = decision(row.get("preview"), fixture)
+        observed_boots.add(boot)
         event.update(boot_session_id=boot, state=state, selected_source=source)
         if last_boot is not None and boot != last_boot:
             report["events"].append(dict(event, kind="boot_changed", previous_boot=last_boot))
@@ -134,6 +185,18 @@ def replay(lines):
     if report["observations"] > fixture["planned_samples"]:
         raise ValueError("Observation count exceeds fixture plan")
     report["complete"] = report["observations"] == fixture["planned_samples"]
+    if fixture.get("record_serials") is True:
+        try:
+            before_boot, before = descriptor_identity(endpoints.get("before"), fixture)
+            after_boot, after = descriptor_identity(endpoints.get("after"), fixture)
+            if {before_boot, after_boot} != observed_boots or len(observed_boots) != 1:
+                raise ValueError("Different or unobserved boot across sensor inventories")
+            sources = [{"source": source, "before_serial": before[source][0], "after_serial": after[source][0],
+                        "before_replacements": before[source][1], "after_replacements": after[source][1]}
+                       for source in fixture["policy"]["sources"]]
+            report["serial_check"] = {"stable": before == after, "boot_session_id": before_boot, "sources": sources}
+        except ValueError as error:
+            report["serial_check"] = {"stable": False, "reason": str(error)}
     return report
 
 
@@ -146,6 +209,7 @@ def record(args, fixture):
         emit(fixture)
         started = time.monotonic()
         for index in range(fixture["planned_samples"]):
+            first_inventory = read_descriptors(args.origin, fixture) if index == 0 and fixture.get("record_serials") else None
             sampled = time.monotonic()
             row = {"sequence": index + 1, "elapsed_s": round(sampled - started, 6)}
             try:
@@ -154,6 +218,10 @@ def record(args, fixture):
                 row["preview"] = preview
             except (ValueError, OSError, HTTPException) as error:
                 row["error"] = str(error) or type(error).__name__
+            if first_inventory is not None:
+                row["descriptors_before"] = first_inventory
+            if index + 1 == fixture["planned_samples"] and fixture.get("record_serials"):
+                row["descriptors_after"] = read_descriptors(args.origin, fixture)
             emit(row)
             if index + 1 < fixture["planned_samples"]:
                 time.sleep(max(0, sampled + fixture["interval_s"] - time.monotonic()))
@@ -170,10 +238,14 @@ def main():
     capture.add_argument("--quorum", type=int, required=True)
     capture.add_argument("--max-spread", type=float, required=True)
     capture.add_argument("--interval", type=float, default=5, metavar="SECONDS")
+    capture.add_argument("--record-serials", action="store_true",
+                         help="Read sensor descriptors before the first preview and after the last preview")
     capture.add_argument("--samples", type=int, required=True)
     capture.add_argument("--output", type=Path, required=True)
     offline = modes.add_parser("report")
     offline.add_argument("path", type=Path)
+    offline.add_argument("--require-stable-serials", action="store_true",
+                         help="Require matching endpoint serials and replacement counters in the observed boot")
     offline.add_argument("--require-recovery", action="store_true",
                          help="Require a completed capture with an observed primary/fallback/primary cycle")
     args = parser.parse_args()
@@ -182,11 +254,15 @@ def main():
                    "planned_samples": args.samples, "started_utc": datetime.now(timezone.utc).isoformat(),
                    "policy": {"signal": args.signal, "sources": args.source, "quorum": args.quorum,
                               "max_spread": args.max_spread}}
+        if args.record_serials:
+            fixture["record_serials"] = True
         record(args, fixture)
     else:
         with args.path.open(encoding="utf-8") as stream:
             report = replay(iter(stream))
         print(json.dumps(report, indent=2))
+        if args.require_stable_serials and not report.get("serial_check", {}).get("stable"):
+            sys.exit("Stable endpoint sensor identities required")
         if args.require_recovery and not (report["complete"] and report["failover_recoveries"]):
             sys.exit("Complete capture with contiguous failover and recovery required")
 

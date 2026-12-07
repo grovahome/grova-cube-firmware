@@ -296,7 +296,7 @@ python tools/record_redundancy.py record http://cube.local --board-id grova-core
 python tools/record_redundancy.py report failover.jsonl --require-recovery
 ```
 
-Each request goes to the read-only preview route. The new local file stores
+Each policy check goes to the read-only preview route. The new local file stores
 the policy, request times and observed values and qualities. Identity is by
 board and physical address/lane. A replaced unit at the same address requires
 a separate serial check. A request error records an unavailable observation.
@@ -306,3 +306,15 @@ change, or a sampling gap exceeding twice the requested interval.
 `--require-recovery` requires the full requested sample count and at least
 one contiguous primary/fallback/primary cycle. Additional errors and quorum
 losses remain visible in the report.
+
+For SHT4x or SCD41 fixtures, add `--record-serials` to the record command.
+The recorder reads the descriptor endpoint before the first preview and after
+the final preview. It retains only the selected sources' serials and per-boot
+replacement counts. To qualify both the observed policy cycle and the sensor
+identities, pass `--require-recovery --require-stable-serials` to the report.
+Both selected units must be identifiable at the endpoints. They may disconnect
+during the intervening previews. A changed serial, an increased or saturated
+replacement count, an ambiguous duplicate serial, a missing endpoint, or a boot
+change prevents identity acceptance. This matches the controller's observed
+inventory and replacement counters. It cannot detect a replacement that the
+sensor driver never observed.

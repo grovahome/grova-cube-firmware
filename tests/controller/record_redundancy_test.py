@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import record_redundancy as recorder
@@ -72,6 +73,36 @@ class BenchTest(unittest.TestCase):
                 replay(bad)
         with self.assertRaises(ValueError):
             replay(*[preview("primary")] * 9)
+
+    def test_serial_boundaries_survive_disconnect_but_detect_replacement(self):
+        fixture = {**FIXTURE, "record_serials": True, "planned_samples": 3, "interval_s": 0.1}
+        def inventory():
+            return {"version": 1, "cube_id": FIXTURE["cube_id"], "boot_session_id": BOOT,
+                    "items": [{"source": source, "serial_hex": f"{i + 1:08X}", "replacements_since_boot": 0,
+                               "reference_readings": ["unrelated"]} for i, source in enumerate(SOURCES)]}
+        with tempfile.TemporaryDirectory() as root:
+            args = argparse.Namespace(origin="http://unused", output=Path(root) / "trace.jsonl")
+            sequence = [inventory(), preview("primary"), preview("fallback"), preview("primary"), inventory()]
+            with patch.object(recorder, "request_json", side_effect=sequence) as fetch:
+                recorder.record(args, fixture)
+            self.assertEqual([call.args[1] for call in fetch.call_args_list],
+                             [recorder.SENSOR_DESCRIPTORS_PATH] + [recorder.REDUNDANCY_PREVIEW_PATH] * 3 + [recorder.SENSOR_DESCRIPTORS_PATH])
+            rows = [json.loads(line) for line in args.output.read_text().splitlines()]
+        def check():
+            return recorder.replay(iter(map(json.dumps, rows)))["serial_check"]
+        self.assertTrue(check()["stable"])
+        self.assertNotIn("reference_readings", rows[1]["descriptors_before"]["items"][0])
+        for key, value in [("serial_hex", "AABBCCDD"), ("replacements_since_boot", 2),
+                           ("replacements_since_boot", 0xffffffff), ("serial_hex", "00000002")]:
+            rows[-1]["descriptors_after"] = inventory()
+            rows[-1]["descriptors_after"]["items"][0][key] = value
+            self.assertFalse(check()["stable"])
+        rows[-1]["descriptors_after"] = inventory()
+        rows[-1]["descriptors_after"]["boot_session_id"] = "cd" * 8
+        self.assertFalse(check()["stable"])
+        del rows[-1]["descriptors_after"]
+        self.assertFalse(check()["stable"])
+        self.assertFalse(recorder.replay(iter(map(json.dumps, rows[:-1])))["serial_check"]["stable"])
 
     def test_capture_transport_and_exclusive_file(self):
         calls = []

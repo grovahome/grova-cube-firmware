@@ -6256,7 +6256,7 @@ writes; real board restoration is not part of read-only acceptance.
 The 7 December offline checkpoint built Core V1, Founder S3 bring-up and the
 Founder S3 application. The full Founder controller host suite, 25 lifecycle
 and 17 Wi-Fi scenarios, all twelve Chromium suites, the portable profile catalog
-and the embedded JavaScript check passed. Python discovery ran 240 tests with
+and the embedded JavaScript check passed. Python discovery ran 241 tests on the final tooling checkpoint with
 one Windows symlink skip. The loopback MQTT ACL test used an isolated broker.
 Board 2 continued its separate .279 workload.
 
