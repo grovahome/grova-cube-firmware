@@ -230,6 +230,21 @@ def status_write_failure(row):
     return {"reason": reason, **fields}
 
 
+def status_failure_delta(before, after):
+    if before is None:
+        return None
+    boot = after.get("boot_session_id")
+    if not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot) or before.get("boot_session_id") != boot:
+        return None
+    cube = after.get("cube_id")
+    if not isinstance(cube, str) or not cube or before.get("cube_id") != cube:
+        return None
+    first, last = before.get(STATUS_SEND_FAILURE_FIELD), after.get(STATUS_SEND_FAILURE_FIELD)
+    if type(first) is int and type(last) is int and 0 <= first <= last < UINT32_MAX:
+        return last - first
+    return None
+
+
 def http_timing(row, count_fields=HTTP_COUNT_FIELDS):
     if not isinstance(row, dict):
         return None
@@ -493,6 +508,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     client_uncoded_failures = Counter()
 
     body_length_failures = {}
+    pending_short_reads = 0
+    short_read_windows = {"equal_count_windows": 0, "different_count_windows": 0,
+                          "bracketed_short_reads": 0, "send_failures_in_windows": 0,
+                          "unbracketed_short_reads": 0, "last_write_reasons": {}}
 
     def count_client_failure(route, row, reason):
         status = row.get("status")
@@ -578,6 +597,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         has_read_time = type(read_ms) is int and read_ms >= 0
         if kind == "error":
             count_client_failure("status", row, row.get("reason"))
+            if row.get("reason") == "body_length":
+                pending_short_reads += 1
         if kind in workload_routes:
             route = row.get("route")
             size = row.get("bytes")
@@ -618,6 +639,20 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 initial, current = first_sample.get(field), row.get(field)
                 if type(current) is not type(initial) or current != initial:
                     changed_fixture_fields.add(field)
+        if pending_short_reads:
+            delta = status_failure_delta(last_sample, row)
+            if delta is None:
+                short_read_windows["unbracketed_short_reads"] += pending_short_reads
+            else:
+                key = "equal_count_windows" if delta == pending_short_reads else "different_count_windows"
+                short_read_windows[key] += 1
+                short_read_windows["bracketed_short_reads"] += pending_short_reads
+                short_read_windows["send_failures_in_windows"] += delta
+                detail = status_write_failure(row.get("last_status_write_failure"))
+                if delta and detail:
+                    reasons = short_read_windows["last_write_reasons"]
+                    reasons[detail["reason"]] = reasons.get(detail["reason"], 0) + 1
+            pending_short_reads = 0
         last_sample = row
         usage = row.get("output_command_usage")
         if isinstance(usage, dict):
@@ -904,6 +939,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "route_http_send_failure_counts": {key: window.summarize()
                                            for key, window in route_send_failure_counts.items()},
         "http_body_length_failures": body_length_failures,
+        "status_short_read_windows": {
+            **short_read_windows, "unbracketed_short_reads": short_read_windows["unbracketed_short_reads"] + pending_short_reads
+        },
         "http_client_failures": {
             route: {"failed_reads": client_failed_reads[route], "http_503": client_503s[route],
                     "failures_without_status": client_uncoded_failures[route]}

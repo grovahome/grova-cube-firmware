@@ -1271,6 +1271,24 @@ class RecordSoakTest(unittest.TestCase):
         self.assertFalse(report["status_checks_passed"])
         self.assertFalse(report["workload_checks_passed"])
 
+    def test_status_short_read_windows_require_matching_board_boot_and_usable_counters(self):
+        start = {"firmware": "test", "duration_s": 60, "interval_s": 5}
+        error = {"type": "error", "reason": "body_length"}
+        def sample(count, **extra):
+            return {"type": "sample", "healthy": True, "cube_id": "board2",
+                    "boot_session_id": "1234567890abcdef", "status_http_send_failures": count, **extra}
+        detail = {"reason": "deadline", "requested_bytes": 200, "accepted_bytes": 80}
+        rows = [error, sample(2), error, error, sample(4, last_status_write_failure=detail),
+                error, sample(4, last_status_write_failure=detail), error, sample(5, cube_id="board1"),
+                error, sample(6), error, sample(7, boot_session_id="fedcba0987654321"),
+                error, sample(8), error, sample(1), error, sample(True), error,
+                sample(record_soak.UINT32_MAX), error, sample(record_soak.UINT32_MAX), error]
+        rows = [dict(row, elapsed_s=index) for index, row in enumerate(rows)]
+        result = record_soak.summarize_rows(start, rows, interim=True)["status_short_read_windows"]
+        self.assertEqual(result, {"equal_count_windows": 1, "different_count_windows": 1,
+                                 "bracketed_short_reads": 3, "send_failures_in_windows": 2,
+                                 "unbracketed_short_reads": 10, "last_write_reasons": {"deadline": 1}})
+
     def test_status_capture_keeps_valid_last_write_failure_detail(self):
         failure = {"reason": "deadline", "requested_bytes": 15000, "accepted_bytes": 5760}
         with tempfile.TemporaryDirectory() as directory:

@@ -1,5 +1,9 @@
 # Software validation
 
+## Status short-read correlation
+
+All 97 recorder tests passed, including equal and unequal counts, repeated reads in a window, missing endpoints, saturation, stale reasons and changes of controller or boot. The reporter keeps aggregate counts in bounded memory and retains the original pass criteria.
+
 ## Founder .286 diagnostic port counters
 
 The diagnostics browser test downloads all seven counters with runtimes above 32-bit milliseconds. It checks older status data, duplicate and unknown IDs, invalid counters, private fields and the 4,096-byte export limit.
