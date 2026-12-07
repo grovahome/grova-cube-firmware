@@ -1324,6 +1324,21 @@ class RecordSoakTest(unittest.TestCase):
                         replay = record_soak.summarize_rows(rows[0], rows[1:])["equipment_digest_evidence"]
                         self.assertFalse(replay["stable"])
 
+    def test_last_short_write_timing_excludes_ambiguous_response_counts_or_lengths(self):
+        start = {"firmware": "test", "duration_s": 20, "interval_s": 1}
+        def sample(count, failures, elapsed):
+            return {"type": "sample", "cube_id": "board2", "boot_session_id": "a" * 16, "healthy": True,
+                    "status_http_send_failures": failures, "status_http_timing": {"response_count": count,
+                         "last_status": 200, "last_bytes": 17064, "last_send_us": elapsed}}
+        short = {"type": "error", "reason": "body_length"}
+        rows = [sample(0, 0, 200), dict(short, advertised_bytes=17064), sample(2, 1, 250553),
+                short, short, sample(5, 3, 1000), short, sample(8, 4, 999999),
+                dict(short, advertised_bytes=12), sample(10, 5, 999999), short,
+                {"type": "error", "reason": "URLError"}, sample(12, 6, 999999)]
+        report = record_soak.summarize_rows(start, [dict(row, elapsed_s=i) for i, row in enumerate(rows)], interim=True)
+        self.assertEqual(report["status_short_read_timing"], {"matched_windows": 2, "confirmed_lengths": 1,
+                         "at_least_250_ms": 1, "min_last_send_us": 1000, "max_last_send_us": 250553})
+
     def test_rssi_coverage_and_short_read_window(self):
         start = {"firmware": "test", "duration_s": 12, "interval_s": 1}
         baseline = {"type": "sample", "cube_id": "board2", "boot_session_id": "a" * 16,

@@ -273,6 +273,24 @@ def wifi_rssi(value):
     return value if type(value) is int and -127 <= value < 0 else None
 
 
+def compare_last_write(summary, before, after, short_reads, advertised):
+    # A status document describes writes completed before its own response.
+    old = uint32_fields(before.get("status_http_timing"), ("response_count",))
+    last = uint32_fields(after.get("status_http_timing"), ("response_count", "last_status", "last_bytes", "last_send_us"))
+    if (not old or len(last) != 4 or last["response_count"] == UINT32_MAX or last["last_status"] != 200 or
+            last["response_count"] - old["response_count"] != short_reads + 1 or not last["last_bytes"]):
+        return
+    if advertised is not None:
+        if type(advertised) is not int or last["last_bytes"] != advertised:
+            return
+        summary["confirmed_lengths"] += 1
+    elapsed = last["last_send_us"]
+    summary["matched_windows"] += 1
+    summary["at_least_250_ms"] += elapsed >= 250_000
+    for key, combine in (("min_last_send_us", min), ("max_last_send_us", max)):
+        summary[key] = elapsed if summary[key] is None else combine(summary[key], elapsed)
+
+
 def status_failure_delta(before, after):
     if before is None:
         return None
@@ -554,7 +572,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     client_uncoded_failures = Counter()
 
     body_length_failures = {}
-    pending_short_reads = 0
+    pending_short_reads = pending_status_errors = 0
+    advertised_last = None
+    write_timings = {"matched_windows": 0, "confirmed_lengths": 0, "at_least_250_ms": 0,
+                     "min_last_send_us": None, "max_last_send_us": None}
     rssi_samples = 0
     weakest_rssi = strongest_rssi = None
     bracketed_rssi_windows = 0
@@ -647,8 +668,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         has_read_time = type(read_ms) is int and read_ms >= 0
         if kind == "error":
             count_client_failure("status", row, row.get("reason"))
+            pending_status_errors += 1
             if row.get("reason") == "body_length":
                 pending_short_reads += 1
+                advertised_last = row.get("advertised_bytes")
         if kind in workload_routes:
             route = row.get("route")
             size = row.get("bytes")
@@ -708,6 +731,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             if delta is None:
                 short_read_windows["unbracketed_short_reads"] += pending_short_reads
             else:
+                if pending_status_errors == pending_short_reads == delta:
+                    compare_last_write(write_timings, last_sample, row, delta, advertised_last)
                 before_rssi = wifi_rssi(last_sample.get("wifi_rssi_dbm"))
                 if before_rssi is not None and rssi is not None:
                     bracketed_rssi_windows += 1
@@ -721,7 +746,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 if delta and detail:
                     reasons = short_read_windows["last_write_reasons"]
                     reasons[detail["reason"]] = reasons.get(detail["reason"], 0) + 1
-            pending_short_reads = 0
+        pending_short_reads = pending_status_errors = 0
+        advertised_last = None
         last_sample = row
         usage = row.get("output_command_usage")
         if isinstance(usage, dict):
@@ -1015,6 +1041,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                         "strongest_dbm": strongest_rssi, "short_read_windows_with_rssi": bracketed_rssi_windows,
                         "latest_short_read_window_with_rssi": last_rssi_pair},
         "http_body_length_failures": body_length_failures,
+        "status_short_read_timing": write_timings,
         "status_short_read_windows": {
             **short_read_windows, "unbracketed_short_reads": short_read_windows["unbracketed_short_reads"] + pending_short_reads
         },
