@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from statistics import median
 
-from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX
+from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX, parse_controller_json
 
 
 MAX_HISTORY_BYTES = 384 * 1024
@@ -22,7 +22,7 @@ def read_history(path):
         raw = source.read(MAX_HISTORY_BYTES + 1)
     if len(raw) > MAX_HISTORY_BYTES:
         raise ValueError("Live history exceeds the 384 KiB limit")
-    return json.loads(raw)
+    return parse_controller_json(raw.decode("utf-8"))
 
 
 def parse_history(history):

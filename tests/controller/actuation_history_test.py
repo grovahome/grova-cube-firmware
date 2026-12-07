@@ -11,6 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from compare_actuation_history import compare_history
+from export_history_influx import export_history
 from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX
 
 
@@ -34,6 +35,39 @@ def snapshot(first_tick=0):
 
 
 class ActuationHistoryTest(unittest.TestCase):
+    def test_selected_influx_series_preserves_zeros_gaps_and_clock_wrap(self):
+        history = snapshot(UINT32_MAX - 15000)
+        for i, sample in enumerate(history["samples"][1:]):
+            sample["epoch_s"] = 1700000000 + i * 30
+        row = history["series"][0]
+        row["values"][1:4] = [0, None, -1.25]
+        row["source"] = "selected =,"
+        with tempfile.TemporaryDirectory() as directory:
+            src, out = Path(directory) / "history.json", Path(directory) / "points.lp"
+            src.write_text(json.dumps(history), encoding="utf-8")
+            result = export_history(src, out, "board1", [(row["source"], QUANTITY)])
+            self.assertEqual(result, {"series": 1, "written_points": 9, "undated_samples": 1,
+                                      "missing_values_at_dated_samples": 1})
+            lines = out.read_text().splitlines()
+            self.assertEqual(lines[0], r"grova_history,controller=board1,signal=climate.temperature_c,"
+                             r"source=selected\ \=\,,unit=C value=0,uptime_ms=14999i 1700000000000000000")
+            self.assertIn("value=-1.25", lines[1])
+            self.assertNotIn(OUTPUT, out.read_text())
+
+    def test_invalid_history_export_preserves_existing_file(self):
+        history = snapshot()
+        with tempfile.TemporaryDirectory() as directory:
+            src, out = Path(directory) / "history.json", Path(directory) / "points.lp"
+            out.write_bytes(b"prior")
+            for epochs in ((None, None), (1700000000, 1700000000), (True, 1700000030)):
+                for sample, epoch in zip(history["samples"], epochs):
+                    sample["epoch_s"] = epoch
+                src.write_text(json.dumps(history), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    export_history(src, out, "board1", [(SENSOR, QUANTITY)])
+                self.assertEqual(out.read_bytes(), b"prior")
+            self.assertEqual(set(Path(directory).iterdir()), {src, out})
+
     def compare(self, history):
         return compare_history(history, OUTPUT, SENSOR, QUANTITY, window_minutes=2)
 

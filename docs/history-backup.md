@@ -344,3 +344,20 @@ checked using its current controller revision. A second layout read detects
 changes during the checks. An archive marked unset requests no layout change. This also works while the controller is
 operating. Each preview sees the currently installed configuration. A successful
 report lists the revisions of the scopes checked on the controller. Applying the files remains a separate action.
+
+### Export selected live series for InfluxDB
+
+Save **Live-Verlauf als JSON** and choose the source and signal to export.
+The controller tag identifies this snapshot in a multi-board database.
+Repeat `--series` for additional channels.
+
+```text
+python tools/export_history_influx.py grova-verlauf-live.json founder.lp --controller board1 --series OUT12_1 actuation.percent
+```
+
+The local file uses nanosecond timestamps derived from the observed UTC
+seconds. Each numeric point includes the original uptime in milliseconds.
+The converter counts samples without wall time and missing values at dated
+samples. It refuses timestamp collisions and preserves the previous output
+file on failure. Room names, display labels and unselected series are omitted.
+[InfluxDB line protocol](https://docs.influxdata.com/influxdb/v2/reference/syntax/line-protocol/)
