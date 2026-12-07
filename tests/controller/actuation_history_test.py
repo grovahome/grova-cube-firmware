@@ -1,10 +1,12 @@
 """Exercise the read-only actuator transition analysis with synthetic live history."""
 
+import io
 import json
 from pathlib import Path
 import subprocess
 import sqlite3
 from contextlib import closing
+from unittest.mock import patch
 import sys
 import tempfile
 import unittest
@@ -14,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from compare_actuation_history import compare_history
 from export_history_influx import export_history
-from archive_history import configure, ingest, prune
+from archive_history import configure, export_window, ingest, prune
 from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX
 
 
@@ -94,10 +96,75 @@ class ActuationHistoryTest(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT count(*) FROM points").fetchone(), (10,))
                 self.assertEqual(db.execute("SELECT value FROM points ORDER BY epoch LIMIT 2").fetchall(),
                                  [(None,), (0.0,)])
+            exported = io.StringIO()
+            export_window(archive, [(SENSOR, QUANTITY)], now - 86400, now - 86400 + 31, now, exported)
+            rows = [json.loads(line) for line in exported.getvalue().splitlines()]
+            self.assertEqual([row["value"] for row in rows], [None, 0.0])
+            self.assertEqual(rows[0]["source"], SENSOR)
+            expired = io.StringIO()
+            export_window(archive, [(SENSOR, QUANTITY)], None, now - 86400 + 30, now + 30, expired)
+            self.assertEqual(expired.getvalue(), "")
             self.assertEqual(prune(archive, now + 30)["expired_points"], 1)
             with self.assertRaisesRegex(ValueError, "label"):
                 configure(archive, "another-board", 30, now)
             self.assertEqual(prune(archive, now + 86401)["expired_points"], 9)
+
+    def test_archive_interrupted_import_rolls_back_after_reopen(self):
+        now = 1700001000
+        history = snapshot()
+        for i, sample in enumerate(history["samples"]):
+            sample["epoch_s"] = now - 300 + i * 30
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            src, archive = directory / "sample.json", directory / "archive.sqlite"
+            src.write_text(json.dumps(history), encoding="utf-8")
+            configure(archive, "board", 2, now)
+            # Terminate inside SQLite's third INSERT before the transaction commits.
+            child = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import archive_history as archive
+original = archive.open_existing
+def interrupted(path):
+    db = original(path)
+    inserts = 0
+    def trace(statement):
+        nonlocal inserts
+        if statement.startswith("INSERT INTO points"):
+            inserts += 1
+            if inserts == 3: os._exit(17)
+    db.set_trace_callback(trace)
+    return db
+archive.open_existing = interrupted
+archive.ingest(Path(sys.argv[2]), Path(sys.argv[3]), "board", [(sys.argv[4], sys.argv[5])], int(sys.argv[6]))
+"""
+            result = subprocess.run([sys.executable, "-c", child, str(ROOT / "tools"), str(archive),
+                                     str(src), SENSOR, QUANTITY, str(now)], capture_output=True)
+            self.assertEqual(result.returncode, 17, result.stderr)
+            self.assertEqual(ingest(archive, src, "board", [(SENSOR, QUANTITY)], now)["inserted"], 11)
+            with closing(sqlite3.connect(archive)) as db:
+                self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+
+    def test_archive_full_rolls_back_whole_import(self):
+        now = 1700001000
+        history = snapshot()
+        for i, sample in enumerate(history["samples"]):
+            sample["epoch_s"] = now - 300 + i * 30
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            src, archive = directory / "sample.json", directory / "archive.sqlite"
+            configure(archive, "board", 2, now)
+            src.write_text(json.dumps(history), encoding="utf-8")
+            def capped(path):
+                db = sqlite3.connect(path)
+                pages = db.execute("PRAGMA page_count").fetchone()[0]
+                db.execute(f"PRAGMA max_page_count={pages}")
+                return db
+            selection = [(row["source"], row["signal"]) for row in history["series"]]
+            with patch("archive_history.open_existing", capped), self.assertRaisesRegex(sqlite3.OperationalError, "full"):
+                ingest(archive, src, "board", selection, now)
+            self.assertEqual(ingest(archive, src, "board", selection, now)["existing"], 0)
 
     def test_archive_keeps_foreign_database_intact(self):
         with tempfile.TemporaryDirectory() as directory:

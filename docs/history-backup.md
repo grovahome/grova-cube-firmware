@@ -379,3 +379,13 @@ snapshots is idempotent. Conflicts roll back the entire import and its expiry.
 A smaller configured window takes effect immediately. Expired rows free pages
 for reuse inside the SQLite file. A standalone prune applies expiry during
 periods without imports. Recording and retention use host storage.
+
+Read retained points as JSON Lines using a read-only SQLite connection:
+
+```text
+python tools/archive_history.py export board1.sqlite --series OUT12_1 actuation.percent --from-epoch 1796491274 --until-epoch 1796491304
+```
+
+The start is inclusive and the end exclusive. Export enforces the saved
+retention window at read time even if no prune has run. An interrupted import
+or full database rolls back the complete transaction, including its expiry.

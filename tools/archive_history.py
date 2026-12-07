@@ -5,6 +5,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
+import sys
 import time
 
 from compare_actuation_history import read_history, selected_dated_series
@@ -98,6 +99,24 @@ def ingest(path, snapshot, controller, selection, now):
     return counts
 
 
+def export_window(path, selection, start, end, now, stream):
+    keys = list(dict.fromkeys(tuple(pair) for pair in selection))
+    if not keys or start is not None and end is not None and start >= end:
+        raise ValueError("Select a series and a nonempty half-open time interval")
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("BEGIN")
+        controller, days = archive_settings(db)
+        first = max(start if start is not None else 0, now - days * 86400)
+        stop = min(end if end is not None else now + 1, now + 1)
+        for source, signal in keys:
+            points = db.execute("SELECT epoch,uptime,kind,unit,value FROM points WHERE source=? AND signal=? "
+                                "AND epoch>=? AND epoch<? ORDER BY epoch", (source, signal, first, stop))
+            for epoch, uptime, kind, unit, value in points:
+                record = {"controller": controller, "source": source, "signal": signal, "kind": kind,
+                          "unit": unit, "epoch_s": epoch, "uptime_ms": uptime, "value": value}
+                stream.write(json.dumps(record, allow_nan=False, separators=(",", ":")) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -111,9 +130,17 @@ def main():
     add.add_argument("--controller", required=True)
     add.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     commands.add_parser("prune", help="Apply the saved retention period").add_argument("archive", type=Path)
+    export = commands.add_parser("export", help="Write retained points in a half-open UTC window as JSON Lines")
+    export.add_argument("archive", type=Path)
+    export.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
+    export.add_argument("--from-epoch", type=int, help="Inclusive UTC epoch in seconds")
+    export.add_argument("--until-epoch", type=int, help="Exclusive UTC epoch in seconds")
     args = parser.parse_args()
     now = int(time.time())
     try:
+        if args.command == "export":
+            export_window(args.archive, args.series, args.from_epoch, args.until_epoch, now, sys.stdout)
+            return
         if args.command == "configure":
             report = configure(args.archive, args.controller, args.days, now)
         elif args.command == "ingest":
