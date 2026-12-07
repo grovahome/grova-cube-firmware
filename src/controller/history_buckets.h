@@ -185,7 +185,7 @@ class BucketRecorder {
       if (!entry.used && !vacant) vacant = &entry;
     }
     if (!vacant) {
-      ++omitted;
+      if (omitted != UINT32_MAX) ++omitted;
       return nullptr;
     }
     // Until the ring fills, retained slots are 0..count-1. Each later slot is

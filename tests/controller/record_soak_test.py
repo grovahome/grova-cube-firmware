@@ -1072,6 +1072,52 @@ class RecordSoakTest(unittest.TestCase):
                         "captures_observed": captured, "passed": expected == 0,
                     })
 
+    def test_history_omission_check_needs_an_active_fully_measured_window(self):
+        timing = {"capture_count": 8, "last_capture_us": 40, "max_capture_us": 70,
+                  "last_omitted_samples": 0, "omitted_samples_total": 3}
+        first = {**PAUSED_STATUS, "uptime_s": 60, "history_capture_timing": timing}
+        with tempfile.TemporaryDirectory() as directory:
+            for name, end, expected in [
+                ("two_captures", {"capture_count": 10}, 0),
+                ("missed_overflow", {"capture_count": 10, "omitted_samples_total": 4}, 1),
+                ("no_captures", {}, 1),
+                ("counter_reset", {"capture_count": 9, "omitted_samples_total": 2}, 1),
+                ("older_firmware", {"capture_count": 9, "omitted_samples_total": None}, 1),
+                ("bad_counts", {"capture_count": 9, "last_omitted_samples": 4}, 1),
+                ("saturated", {"capture_count": 9, "omitted_samples_total": record_soak.UINT32_MAX}, 1),
+            ]:
+                with self.subTest(name=name):
+                    path = Path(directory) / f"{name}.jsonl"
+                    self.record_statuses(path, [first, {**first, "uptime_s": 120,
+                                                        "history_capture_timing": {**timing, **end}}])
+                    args = ["record_soak.py", "--report", str(path), "--require-no-history-omissions", "live"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), expected)
+                    check = json.loads(stdout.getvalue())["history_omission_checks"]["live"]
+                    self.assertEqual(check["passed"], expected == 0)
+                    if name == "missed_overflow":
+                        self.assertEqual(check["omitted_samples_observed"], 1)
+
+    def test_aggregate_omissions_are_independent_and_missing_tiers_remain_unknown(self):
+        timing = {"capture_count": 6, "last_capture_us": 40, "max_capture_us": 50,
+                  "daily_omitted_samples_total": 1, "weekly_omitted_samples_total": 0}
+        first = {**PAUSED_STATUS, "uptime_s": 60, "history_capture_timing": timing}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "aggregate-omissions.jsonl"
+            self.record_statuses(path, [first, {**first, "uptime_s": 120, "history_capture_timing":
+                                                {**timing, "capture_count": 8, "weekly_omitted_samples_total": 2}}])
+            args = ["record_soak.py", "--report", str(path)]
+            for tier in ("daily", "weekly", "monthly"):
+                args.extend(["--require-no-history-omissions", tier])
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(record_soak.main(), 1)
+            checks = json.loads(stdout.getvalue())["history_omission_checks"]
+            self.assertTrue(checks["daily"]["passed"])
+            self.assertEqual(checks["weekly"]["omitted_samples_observed"], 2)
+            self.assertFalse(checks["weekly"]["passed"])
+            self.assertIsNone(checks["monthly"]["omitted_samples_observed"])
+            self.assertFalse(checks["monthly"]["passed"])
+
     def test_capture_window_peak_qualifies_only_new_contiguous_captures_in_one_boot(self):
         baseline = {"capture_count": 5, "last_capture_us": 90, "max_capture_us": 100}
         next_capture = {**baseline, "capture_count": 6, "last_capture_us": 50}

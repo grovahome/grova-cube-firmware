@@ -1792,11 +1792,15 @@ int main(int argc, char** argv) {
     founderHistory::begin();
     assert(statusJson()["history_capture_timing"].isUnbound());
     simulatedTimerOffsetUs = int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+    founderDevices::historyCapacityFixture = true;
     founderDevices::historyCaptureCostUs = 240;
     founderHistory::loop();
     auto status = statusJson();
     assert(status["history_capture_timing"]["capture_count"] == 1);
     assert(status["history_capture_timing"]["last_capture_us"] == 240);
+    assert(status["history_capture_timing"]["last_omitted_samples"] == 1 &&
+           status["history_capture_timing"]["omitted_samples_total"] == 1);
+    founderDevices::historyCapacityFixture = false;
     assert(status["history_capture_timing"]["max_capture_us"] == 240);
     ++nowMs;
     founderDevices::historyCaptureCostUs = 120;
@@ -1807,6 +1811,8 @@ int main(int argc, char** argv) {
     status = statusJson();
     assert(status["history_capture_timing"]["capture_count"] == 2);
     assert(status["history_capture_timing"]["last_capture_us"] == 120);
+    assert(status["history_capture_timing"]["last_omitted_samples"] == 0 &&
+           status["history_capture_timing"]["omitted_samples_total"] == 1);
     assert(status["history_capture_timing"]["max_capture_us"] == 240);
     founderHistory::begin();
     assert(statusJson()["history_capture_timing"].isUnbound());

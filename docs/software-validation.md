@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder .282 history capacity counters
+
+The Founder host suite filled 64 live series and submitted a 65th. The
+next capture reported zero omissions while the boot total retained one.
+An independent aggregate fixture retained its old series after live slot
+reassignment, counted the unrecordable replacement, and saturated at the
+32-bit limit. All 95 recorder tests passed. Offline report fixtures covered
+missed overloaded captures, independent tier outcomes, missing, decreasing
+and saturated counters, idle windows and older firmware. The Founder build,
+standalone application and first-flash verification passed. The application
+SHA-256 was `5c43b919755d56491043a6b2b11bf7982a0ec452f4372366b7ec7ccf8c832188`.
+
 ## Founder .281 revocation and startup boundaries
 
 A mixed named-sensor registry triggered a simulated failure of the Rest

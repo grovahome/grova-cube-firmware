@@ -11,6 +11,14 @@ they are not duplicate folders and are required by the continuous integration wo
 
 ## Hardware-free checks
 
+From Founder .282, a soak report can qualify history capacity separately
+for `live`, `daily`, `weekly` and `monthly` with
+`--require-no-history-omissions TIER` (repeatable). It requires at least
+one new capture and no increase in the selected omission counter across
+the window. Missing tier storage, older firmware or saturated counters
+leave the check unqualified. The live-history response still reports
+omissions for the latest capture.
+
 From the repository root, after building the S3 target to install ArduinoJson:
 
 ```sh

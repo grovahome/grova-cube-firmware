@@ -37,6 +37,30 @@ static void checkBucketClockCorrection(Recorder& live, BucketRecorder<BucketCoun
   assert(calendar.bucketsRetained == 1 && calendar.buckets == 0 && calendar.valid == 0);
 }
 
+static void checkBucketCapacityCounters() {
+  Recorder live;
+  live.begin();
+  BucketRecorder<3, DailyIntervalMs> tier{};
+  tier.reset();
+  assert(live.start(0, 0));
+  for (unsigned n = 0; n < MaxSeries; ++n) assert(live.put("original", n, float(n)));
+  tier.capture(live);
+  assert(tier.omitted == 0);
+
+  live.begin();
+  assert(live.start(IntervalMs, 0) && live.put("replacement", 0, 10));
+  tier.capture(live);
+  assert(live.omitted == 0 && tier.omitted == 1);
+  tier.omitted = UINT32_MAX - 1;
+  for (unsigned n = 2; n <= 3; ++n) {
+    assert(live.start(n * IntervalMs, 0) && live.put("replacement", 0, 10));
+    tier.capture(live);
+    assert(tier.omitted == UINT32_MAX);
+  }
+  tier.reset();
+  assert(tier.omitted == 0);
+}
+
 static void checkBucketSeriesIdentity() {
   Recorder live;
   live.begin();
@@ -130,6 +154,7 @@ static void checkSummaryReferenceVectors() {
 int main() {
   checkSummaryReferenceVectors();
   checkNewSeriesClearsRetainedBuckets();
+  checkBucketCapacityCounters();
   checkBucketSeriesIdentity();
   Recorder h;
   h.begin();

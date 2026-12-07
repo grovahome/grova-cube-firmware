@@ -25,6 +25,7 @@
 #include "modules/time_sync.h"
 namespace founderHistory {
 static Recorder history;
+static uint32_t omittedSamplesTotal = 0;
 static uint32_t captureCount = 0, lastCaptureUs = 0, maxCaptureUs = 0;
 static DailyRecorder* daily = nullptr;
 static WeeklyRecorder* weekly = nullptr;
@@ -126,6 +127,7 @@ static void initTier(Tier*& tier) {
 
 void begin() {
   history.begin();
+  omittedSamplesTotal = 0;
   captureCount = lastCaptureUs = maxCaptureUs = 0;
   initTier(daily);
   initTier(weekly);
@@ -155,6 +157,7 @@ void loop() {
       history.put(source, FirstVirtualMetric + unsigned(quantity), sample.value);
     }
   });
+  omittedSamplesTotal += std::min<uint32_t>(history.omitted, UINT32_MAX - omittedSamplesTotal);
   if (daily) daily->capture(history);
   if (weekly) weekly->capture(history);
   if (monthly) monthly->capture(history);
@@ -166,6 +169,11 @@ void appendCaptureTiming(JsonDocument& status) {
   if (!captureCount) return;
   auto timing = status["history_capture_timing"].to<JsonObject>();
   timing["capture_count"] = captureCount;
+  timing["last_omitted_samples"] = history.omitted;
+  timing["omitted_samples_total"] = omittedSamplesTotal;
+  if (daily) timing["daily_omitted_samples_total"] = daily->omitted;
+  if (weekly) timing["weekly_omitted_samples_total"] = weekly->omitted;
+  if (monthly) timing["monthly_omitted_samples_total"] = monthly->omitted;
   timing["last_capture_us"] = lastCaptureUs;
   timing["max_capture_us"] = maxCaptureUs;
 }

@@ -253,9 +253,19 @@ def control_http_timing(row):
     return timing
 
 
+HISTORY_OMISSION_FIELDS = {
+    "live": "omitted_samples_total", "daily": "daily_omitted_samples_total",
+    "weekly": "weekly_omitted_samples_total", "monthly": "monthly_omitted_samples_total",
+}
+
+
 def history_capture_timing(row):
     timing = uint32_fields(row, ("capture_count", "last_capture_us", "max_capture_us"))
     if len(timing) == 3 and timing["capture_count"] and timing["last_capture_us"] <= timing["max_capture_us"]:
+        omissions = uint32_fields(row, ("last_omitted_samples", "omitted_samples_total"))
+        if len(omissions) == 2 and omissions["last_omitted_samples"] <= omissions["omitted_samples_total"]:
+            timing.update(omissions)
+        timing.update(uint32_fields(row, (HISTORY_OMISSION_FIELDS[tier] for tier in ("daily", "weekly", "monthly"))))
         return timing
     return None
 
@@ -524,6 +534,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     capture_peak_us = previous_capture = observed_capture_peak_us = None
     capture_sequence_complete = True
     capture_counts = CountWindow(("capture_count",))
+    omission_counts = {tier: CountWindow(("capture_count", field)) for tier, field in HISTORY_OMISSION_FIELDS.items()}
     stage_peaks = {}
     stage_samples = Counter()
     status_peaks = {}
@@ -730,6 +741,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     stage_samples[stage] += 1
         capture = history_capture_timing(row.get("history_capture_timing"))
         if capture is not None:
+            for window in omission_counts.values():
+                window.record(capture)
             capture_peak_us = max(capture_peak_us or 0, capture["max_capture_us"])
             if previous_capture is not None:
                 advance = capture["capture_count"] - previous_capture["capture_count"]
@@ -738,7 +751,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     observed_capture_peak_us = max(observed_capture_peak_us or 0, duration_us)
                     if capture["max_capture_us"] != max(previous_capture["max_capture_us"], duration_us):
                         capture_sequence_complete = False
-                elif advance != 0 or capture != previous_capture:
+                elif advance != 0 or any(capture[field] != previous_capture[field]
+                                         for field in ("last_capture_us", "max_capture_us")):
                     capture_sequence_complete = False
             previous_capture = capture
             capture_counts.record(capture)
@@ -919,6 +933,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             and previous_capture and previous_capture["capture_count"] < UINT32_MAX else None
         ),
         "history_capture_counts": capture_counts.summarize(),
+        "history_omission_counts": {tier: window.summarize() for tier, window in omission_counts.items()},
         "max_stage_us": stage_peaks,
         "loop_stage_samples": dict(stage_samples),
         "mqtt_connect_peak_since_boot_ms": mqtt_connect_peak,
@@ -1228,6 +1243,8 @@ def main():
     parser.add_argument("--max-loop-stage-us", nargs=2, action="append", default=[],
                         metavar=("STAGE", "MICROSECONDS"),
                         help="Limit a selected since-boot stage peak with recorded values in every sample")
+    parser.add_argument("--require-no-history-omissions", action="append", choices=HISTORY_OMISSION_FIELDS, default=[],
+                        help="Require captures and zero additional omitted samples in the selected tier (repeatable)")
     parser.add_argument("--max-history-capture-us", type=int, metavar="MICROSECONDS",
                         help="Limit the since-boot history capture peak and require a capture during the recording")
     parser.add_argument("--max-window-history-capture-us", type=int, metavar="MICROSECONDS",
@@ -1307,6 +1324,8 @@ def main():
         parser.error("Workload route gap requires --report and a finite positive limit in seconds")
     if args.require_no_http_unavailable and not args.report:
         parser.error("HTTP counter checks require --report")
+    if args.require_no_history_omissions and not args.report:
+        parser.error("--require-no-history-omissions needs --report")
     if args.require_no_status_send_failures and not args.report:
         parser.error("--require-no-status-send-failures requires --report")
     if args.require_no_control_send_failures and not args.report:
@@ -1578,6 +1597,17 @@ def main():
                 measured is not None and measured <= capture_limit,
             }
             required_checks.append(report["history_capture_check"]["passed"])
+        if args.require_no_history_omissions:
+            checks = {}
+            for tier in args.require_no_history_omissions:
+                counts = report["history_omission_counts"][tier] or {}
+                delta = counts.get("delta") or {}
+                captured, omitted = delta.get("capture_count"), delta.get(HISTORY_OMISSION_FIELDS[tier])
+                passed = (counts.get("samples") == report["samples"] and
+                          captured is not None and captured > 0 and omitted == 0)
+                checks[tier] = {"captures_observed": captured, "omitted_samples_observed": omitted, "passed": passed}
+                required_checks.append(passed)
+            report["history_omission_checks"] = checks
         if window_capture_limit is not None:
             peak = report["history_capture_window_peak_us"]
             report["history_capture_window_check"] = {
