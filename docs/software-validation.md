@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder .298 cached sensor serials
+
+SHT4x identification uses the four data bytes of the existing CRC-checked
+serial command. SCD4x uses the existing six-byte Sensirion serial response.
+The local descriptor GET formats each serial at its native width. The host
+checked leading zeroes, no extra bus reads on GET and an SCD swap on the
+same mux lane. After the new serial was read, CO₂ remained missing until
+the replacement produced a valid sample. A transient failure with the same
+serial retained the previous sample under its existing freshness bound.
+Hardware hot replacement and EEPROM-backed modules remain open.
+
 ## Founder .294 status encoder evidence
 
 On the host, a simulated 26,000 µs codec slice returned identity with the

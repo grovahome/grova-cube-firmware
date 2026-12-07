@@ -113,7 +113,7 @@ struct SensirionI2cScd4x {
     assert(Wire.mask == 4 && Wire.scdStops > Wire.scdStarts);
     assert(millis() - allocated >= 1000);
     if (Wire.scdStarts == 0) assert(Wire.shtReads > Wire.shtReadsAtScdStop);
-    serial = 123;
+    serial = Wire.scdSerial;
     return 0;
   }
   int startPeriodicMeasurement() {

@@ -31,7 +31,9 @@ struct FakeWire {
   bool wrongVemlConfig = false;
   unsigned shtReads = 0, shtCommands = 0;
   std::array<unsigned long, 8> shtCommandAt{};
-  std::array<bool, 8> shtResponsePending{};
+  std::array<bool, 8> shtResponsePending{}, shtSerialRequested{};
+  std::array<uint32_t, 8> shtSerial{};
+  uint64_t scdSerial = 123;
   unsigned long vemlStartedAt = 0, vemlFirstReadAt = 0;
   unsigned shtReadsAtVemlStart = 0, shtReadsAtVemlFirstRead = 0;
   unsigned vemlRegisterOperations = 0;
@@ -142,6 +144,7 @@ struct FakeWire {
         if ((mask & (1 << i)) && sht[i]) {
           if (tx.size() == 1 && (tx[0] == 0x89 || tx[0] == 0xFD)) {
             shtCommandAt[i] = millis();
+            shtSerialRequested[i] = tx[0] == 0x89;
             shtResponsePending[i] = true;
             ++shtCommands;
           }
@@ -246,7 +249,13 @@ struct FakeWire {
       };
       const auto raw = uint16_t(0x6666 + shtTemperatureOffset[lane]);
       const auto high = uint8_t(raw >> 8), low = uint8_t(raw);
-      rx = {high, low, crc(high, low), 0x80, 0x00, crc(0x80, 0x00)};
+      if (shtSerialRequested[lane]) {
+        const auto serial = shtSerial[lane];
+        const uint8_t a = serial >> 24, b = serial >> 16, c = serial >> 8, d = serial;
+        rx = {a, b, crc(a, b), c, d, crc(c, d)};
+      } else {
+        rx = {high, low, crc(high, low), 0x80, 0x00, crc(0x80, 0x00)};
+      }
       if (badCrc) {
         rx[2] ^= 1;
       }

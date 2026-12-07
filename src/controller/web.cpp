@@ -13,6 +13,7 @@
 #include "controller/automation.h"
 #include "controller/dashboard_layout.h"
 #include "controller/equipment.h"
+#include "controller/devices.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
 #include "controller/json_response.h"
@@ -391,6 +392,10 @@ void begin() {
   server.on("/api/v1/configuration", HTTP_GET, []() {
     sendSnapshot(SnapshotRoute::EquipmentConfig, founderEquipment::backup,
                  R"({"ok":false,"message":"Configuration unavailable","error":"CONFIGURATION_UNAVAILABLE"})");
+  });
+  server.on("/api/v1/sensors/descriptors", HTTP_GET, []() {
+    sendSnapshot(SnapshotRoute::SensorDescriptors, founderDevices::descriptorJson,
+                 R"({"error":"SENSOR_DESCRIPTOR_UNAVAILABLE","message":"Sensor descriptors unavailable"})");
   });
   server.on("/api/v1/diagnostics/memory", HTTP_GET, []() {
     sendSnapshot(SnapshotRoute::MemoryBlocks, [](String& output) {

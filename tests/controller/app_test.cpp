@@ -209,6 +209,7 @@ bool hasMux() {
 const char* muxStateName() { return muxState; }
 }  // namespace founderBus
 namespace founderDevices {
+bool descriptorJson(String& output) { output = R"({"version":1,"items":[]})"; return true; }
 static bool historyCapacityFixture = false;
 static unsigned historyCaptureCostUs = 0;
 static RootScanStatus scanStatus;
@@ -1314,7 +1315,7 @@ static void checkSnapshotHttpTiming(WebServer& server) {
   assert(beforeSetup["http_route_counts_omit_zero"] == true);
   assert(beforeSetup["snapshot_http_timing"].isUnbound());
   webSetupNetwork = true;
-  for (const char* path : {"/api/v1/diagnostics/memory", "/api/v1/status", "/api/status", "/api/v1/history", "/api/v1/history/daily",
+  for (const char* path : {"/api/v1/sensors/descriptors", "/api/v1/diagnostics/memory", "/api/v1/status", "/api/status", "/api/v1/history", "/api/v1/history/daily",
                            "/api/v1/history/weekly", "/api/v1/history/monthly", "/api/v1/history/summary",
                            "/api/v1/configuration", "/api/v1/virtual-sensors/configuration",
                            "/api/v1/events", "/api/v1/signals", "/api/v1/automation/preview",

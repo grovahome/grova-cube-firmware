@@ -57,6 +57,7 @@ int main() {
   Wire.veml = Wire.scd = true;
   Wire.wrongVemlConfig = true;
   Wire.shtTemperatureOffset[1] = 2048;
+  Wire.shtSerial[0] = 0x1234ABCD;
   founderDevices::begin();
   assert(founderDevices::rootScanStatus().completed == 0);
   Wire.rootTimeoutAddress = 0x45;
@@ -108,6 +109,29 @@ int main() {
   advance(4500);
   assert(Wire.scdStops == 2 && Wire.scdStarts == 2);
   assert(founderDevices::readInstance(co2Ref).sampledAtMs > co2.sampledAtMs);
+  String identified;
+  const unsigned reads = Wire.shtReads, polls = Wire.scdPolls;
+  assert(founderDevices::descriptorJson(identified));
+  assert(identified.indexOf("1234ABCD") >= 0 && identified.indexOf("00000000007B") >= 0);
+  assert(identified.indexOf("00000000\",\"replacements_since_boot\":0") >= 0);
+  assert(Wire.shtReads == reads && Wire.scdPolls == polls);
+  Wire.scdFailPoll = true;
+  for (unsigned i = 0; i < 6 && Wire.scdPollFailures < 2; ++i) advance(500);
+  assert(Wire.scdPollFailures == 2);
+  identified = "";
+  assert(founderDevices::descriptorJson(identified) && identified.indexOf("00000000007B") < 0);
+  Wire.scdFailPoll = false;
+  Wire.scdDataReady = false;
+  Wire.scdSerial = 0x0123456789AB;
+  for (unsigned i = 0; i < 8 && Wire.scdStarts < 3; ++i) advance(500);
+  assert(Wire.scdStarts == 3);
+  identified = "";
+  assert(founderDevices::descriptorJson(identified));
+  assert(identified.indexOf("0123456789AB\",\"replacements_since_boot\":1") >= 0);
+  assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Missing);
+  Wire.scdDataReady = true;
+  advance(2500);
+  assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Valid);
   Wire.scd = false;  // Isolate the existing SHT4x-only fault tests below.
   String inventory;
   assert(founderDevices::appendJson(inventory));

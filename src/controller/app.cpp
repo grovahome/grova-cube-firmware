@@ -104,7 +104,7 @@ static constexpr const char* PreviewRouteNames[] = {
 static_assert(sizeof(PreviewRouteNames) / sizeof(*PreviewRouteNames) == unsigned(PreviewRoute::Count),
               "Each preview route needs a name");
 static constexpr const char* SnapshotRouteNames[] = {
-  "events", "signals", "equipment_configuration", "virtual_sensor_configuration", "dashboard_layout", "memory_blocks"
+  "events", "signals", "equipment_configuration", "virtual_sensor_configuration", "dashboard_layout", "memory_blocks", "sensor_descriptors"
 };
 static_assert(sizeof(SnapshotRouteNames) / sizeof(*SnapshotRouteNames) == unsigned(SnapshotRoute::Count),
               "Each snapshot route needs a name");

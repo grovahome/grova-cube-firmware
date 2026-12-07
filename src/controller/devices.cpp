@@ -45,6 +45,25 @@ struct Device {
   Adafruit_LTR390* ltr = nullptr;
 };
 static Device devices[72];
+// Each lane has two possible SHT addresses and one SCD address.
+struct Descriptor { uint64_t serial = 0; uint32_t replacements = 0; bool known = false; };
+static Descriptor descriptors[9][3];
+
+static Descriptor& descriptor(const Device& device) {
+  return descriptors[device.lane + 1][device.type == SCD ? 2 : device.address - 0x44];
+}
+
+static void rememberSerial(Device& device, uint64_t serial) {
+  auto& current = descriptor(device);
+  if (current.known && current.serial != serial) {
+    if (current.replacements < UINT32_MAX) ++current.replacements;
+    device.valid = false;
+    device.temperature = device.humidity = device.extra = NAN;
+    device.climate = {};
+  }
+  current.serial = serial;
+  current.known = true;
+}
 static bool root[128] = {};
 static bool rootInventoryKnown = false;
 static uint32_t refreshed = 0;
@@ -191,6 +210,8 @@ static bool init(Device& d) {
   switch (d.type) {
     case SHT:
       ok = readShtResponse(d, bytes);
+      if (ok) rememberSerial(d, uint32_t(bytes[0]) << 24 | uint32_t(bytes[1]) << 16 |
+                               uint32_t(bytes[3]) << 8 | bytes[4]);
       break;  // Serial number + CRC identifies supported protocol.
     case AHT:
       return false;  // Initialized cooperatively by serviceAht().
@@ -224,8 +245,11 @@ static bool init(Device& d) {
       }
       {
         uint64_t serial = 0;
-        ok = d.scd->getSerialNumber(serial) == 0 &&
-             d.scd->startPeriodicMeasurement() == 0;
+        ok = d.scd->getSerialNumber(serial) == 0;
+        if (ok) {
+          rememberSerial(d, serial);
+          ok = d.scd->startPeriodicMeasurement() == 0;
+        }
         if (ok) d.scdPolledAt = millis();
       }
       break;
@@ -711,6 +735,30 @@ bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor
     if (!visitor(context, device.source, quality)) return false;
   }
   return true;
+}
+
+bool descriptorJson(String& output) {
+  JsonAppender json(output);
+  json += "{\"version\":1,\"items\":[";
+  bool comma = false;
+  for (const auto& d : devices) {
+    if (!d.present || !d.ready || (d.type != SHT && d.type != SCD)) continue;
+    const auto& info = descriptor(d);
+    if (!info.known) continue;
+    char serial[17];
+    snprintf(serial, sizeof(serial), d.type == SHT ? "%08llX" : "%012llX", static_cast<unsigned long long>(info.serial));
+    if (comma) json += ',';
+    comma = true;
+    json += "{\"source\":\"";
+    json += d.source;
+    json += "\",\"serial_hex\":\"";
+    json += serial;
+    json += "\",\"replacements_since_boot\":";
+    json += info.replacements;
+    json += '}';
+  }
+  json += "]}";
+  return json.ok();
 }
 
 bool appendJson(String& output, uint32_t now) {
