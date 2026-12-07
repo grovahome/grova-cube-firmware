@@ -1,5 +1,11 @@
 # Software validation
 
+## Board 2 status timing replay
+
+All 100 recorder tests passed. The report counts matched windows separately
+from short bodies since only the last write's timing survives.
+[Physical recordings](board-bringup.md#board-2-sensor-soak)
+
 ## Founder .291 read-only restore preflight
 
 While a host controller was operating, both native backup files passed the new

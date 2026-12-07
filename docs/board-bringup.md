@@ -705,6 +705,15 @@ At 330.13 s the interim report had 12 healthy paused samples, a 30.00 s
 maximum sample gap, both sensors, zero analog setpoints, nine covered
 routes and no new status send failures. At 1,110.11 s, 38 samples and all nine routes still passed the interim checks. At 1,290 s the status response advertised 17,064 bytes and delivered 8,632. In the interim log with 71 valid samples the firmware send-failure count also advanced once. The zero-failure and route-gap checks failed. The recorder continues until its original deadline on 8 December. The .279 firmware provides no per-write reason. Offline replay groups short status bodies between consecutive successful status reads on the same board and boot. The .248 recording contained 22 such windows with 30 short reads and 30 counter increments, all equal within each window. The first .279 window had one of each. Other clients can advance the same counter. New recorder versions retain an optional status-sample RSSI in dBm. The report gives the observed range, the count of bracketed short-read windows with both RSSI samples and the latest such pair. This describes the readings on either side of an error. The failed read itself cannot supply RSSI. Missing counters, a boot change, saturation or a missing endpoint leave the affected short reads unbracketed. On newer firmware a retained write reason is counted once per affected window with a positive delta.
 
+Timing replay requires response-count and failure-count increases consistent
+with the intervening reads and compares any advertised client length with the
+recorded last write. All 22 matched .248 windows ended with 250,573 to 251,539
+microsecond sends. The first .279 window recorded 250,553 microseconds send,
+18,744 microseconds build and 17,064 intended bytes. The separate .248 status
+URL error followed a 17,620 microsecond send with no failure increase. The
+socket condition behind the measured deadline pressure remains open.
+
+
 On 5 December 2026 at 21:10 CET, the GROVA server started the 24-hour
 PERF-003 workload on Board 2, Founder .248, boot `3bba189bdbdf0e80`,
 `ota_1`, equipment revision 0. The detached Docker container
