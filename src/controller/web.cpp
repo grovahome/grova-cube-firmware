@@ -31,20 +31,23 @@ class FounderWebServer final : public WebServer {
 
   bool sendBoundedJson(int status, const String& body, const char* programBody = nullptr) {
     boundedSendActive = true;
-    boundedSendFailed = false;
+    failure = {};
     boundedSendStarted = millis();
     if (programBody) send_P(status, "application/json", programBody);
     else send(status, "application/json", body);
     boundedSendActive = false;
-    return !boundedSendFailed;
+    return !failure.reason;
   }
+
+  const founderApp::HttpWriteFailure& writeFailure() const { return failure; }
 
  protected:
   size_t _currentClientWrite(const char* bytes, size_t length) override {
     if (!boundedSendActive) return WebServer::_currentClientWrite(bytes, length);
-    if (boundedSendFailed) return 0;
+    if (failure.reason) return 0;
     const int socket = _currentClient.fd();
     size_t written = 0;
+    const char* reason = socket < 0 ? "no_socket" : "deadline";
     // Header and body share one budget. WebServer otherwise retries each
     // write independently, and ignores a short write when sending the body.
     while (socket >= 0 && written < length &&
@@ -55,11 +58,12 @@ class FounderWebServer final : public WebServer {
       } else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
         delay(1);
       } else {
+        reason = sent == 0 ? "zero_write" : "socket_error";
         break;
       }
     }
     if (written != length) {
-      boundedSendFailed = true;
+      failure = {reason, uint32_t(length), uint32_t(written)};
       _currentClient.stop();
     }
     return written;
@@ -75,7 +79,7 @@ class FounderWebServer final : public WebServer {
   static constexpr uint32_t SendBudgetMs = 250;
   uint32_t boundedSendStarted = 0;
   bool boundedSendActive = false;
-  bool boundedSendFailed = false;
+  founderApp::HttpWriteFailure failure{};
 };
 
 static FounderWebServer server(80);
@@ -285,10 +289,11 @@ void begin() {
   auto status = []() {
     if (rejectSetupInterface()) return;
     server.sendHeader("Cache-Control", "no-store");
-    founderApp::recordStatusHttp(sendTimedJson([](String& output) {
+    const auto response = sendTimedJson([](String& output) {
       output = founderApp::status();
       return output.length() ? 200 : 503;
-    }, founderApp::StatusMemoryError));
+    }, founderApp::StatusMemoryError);
+    founderApp::recordStatusHttp(response, server.writeFailure());
   };
   server.on("/api/v1/history", HTTP_GET, []() {
     sendHistory(HistoryRoute::Live, founderHistory::liveJson);

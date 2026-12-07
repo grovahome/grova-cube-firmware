@@ -23,7 +23,11 @@ struct HttpResponseSample {
 void recordHistoryHttp(HistoryRoute route, const HttpResponseSample& response);
 void recordPreviewHttp(PreviewRoute route, const HttpResponseSample& response);
 void recordSnapshotHttp(SnapshotRoute route, const HttpResponseSample& response);
-void recordStatusHttp(const HttpResponseSample& response);
+struct HttpWriteFailure {
+  const char* reason;
+  uint32_t requested, accepted;
+};
+void recordStatusHttp(const HttpResponseSample& response, const HttpWriteFailure& failure);
 void recordControlHttp(const HttpResponseSample& response, bool usedFallback);
 constexpr char StatusMemoryError[] = R"({"error":"STATUS_MEMORY"})";
 // An empty result indicates failure to construct the status snapshot.

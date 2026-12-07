@@ -685,6 +685,26 @@ image and continued the sensor soak.
 
 ### Board 2 sensor soak
 
+On 7 December, a 300.08 s read-only comparison window on .248 completed
+with 61 paused status samples, zero errors across all nine workload routes
+and zero additional status send failures. Board 2 then accepted the .279
+application in `ota_0`, ELF SHA-256
+`6ffafedd4ad792177accf8269edb1826991d2af5846f7fe0b0248d44cafdf266`.
+The new boot `2fe36f0916256fb3` reported healthy settings, Pause, all seven
+output duties zero and both analog setpoints at zero volts. The equipment,
+named-sensor and dashboard digests matched the preflight. Equipment and
+virtual-sensor revisions were both zero.
+
+The detached run `board2-perf003-20261207-279` started on 7 December
+at 05:14:47 UTC with the same 24-hour duration, 30-second cadence, two
+pinned sensor sources, nine routes and acceptance thresholds as the .248
+run. The updated recorder logs received and advertised lengths on a body
+mismatch. Artifacts are under
+`/home/kai/.local/state/grova-bench/board2-perf003-20261207-279/`.
+At 330.13 s the interim report had 12 healthy paused samples, a 30.00 s
+maximum sample gap, both sensors, zero analog setpoints, nine covered
+routes and no new status send failures. Final qualification is pending.
+
 On 5 December 2026 at 21:10 CET, the GROVA server started the 24-hour
 PERF-003 workload on Board 2, Founder .248, boot `3bba189bdbdf0e80`,
 `ota_1`, equipment revision 0. The detached Docker container

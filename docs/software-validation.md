@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder .280 incomplete status writes
+
+The status-send host case accepted eight body bytes before the 250 ms
+deadline and zero header bytes on a broken socket. A later successful
+read retained the socket failure record. The complete Founder host suite,
+legacy host suite, twelve Chromium suites and all three PlatformIO targets
+passed. The recorder suite passed 93 tests, and the OTA receipt suite
+passed 27 including dashboard identifier and capacity boundaries. Offline
+verification passed for the standalone 1,504,016-byte image (SHA-256
+`bf010839be76e0ebf9c7e0240e1fd5c59b65141260c8c92e9e6aeca2b6acb927`) and
+first-flash package. Board 2 is running the independently pinned .279 soak.
+
 ## Board 2 recorder and CI follow-up
 
 The streaming report counts HTTP body-length failures per route and reports

@@ -1183,6 +1183,19 @@ class RecordSoakTest(unittest.TestCase):
         self.assertFalse(report["status_checks_passed"])
         self.assertFalse(report["workload_checks_passed"])
 
+    def test_status_capture_keeps_valid_last_write_failure_detail(self):
+        failure = {"reason": "deadline", "requested_bytes": 15000, "accepted_bytes": 5760}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "failed-write.jsonl"
+            states = [status_response({**PAUSED_STATUS, "uptime_s": 50 + index,
+                                       "last_status_write_failure": detail}) for index, detail in enumerate(
+                (None, failure, {**failure, "requested_bytes": 20}, {**failure, "accepted_bytes": False},
+                 {**failure, "reason": "unknown"}))]
+            result, _, rows = self.record_responses(path, states, 4, 1)
+            self.assertEqual(result, 0)
+            self.assertEqual([row["last_status_write_failure"] for row in rows if row["type"] == "sample"],
+                             [None, failure, None, None, None])
+
     def test_client_503s_are_attributed_to_the_failed_route(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "client-errors.jsonl"

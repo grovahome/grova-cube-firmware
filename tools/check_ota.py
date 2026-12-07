@@ -5,6 +5,7 @@ import hashlib
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 from pathlib import Path
+import re
 import time
 from urllib.parse import urlsplit
 
@@ -87,6 +88,13 @@ def virtual_sensor_digest(backup, board_id):
     return json_digest(backup)
 
 
+DASHBOARD_IDENTIFIER = re.compile(r"[A-Za-z0-9._@/|-]+")
+
+
+def valid_dashboard_identifier(value, width):
+    return isinstance(value, str) and 0 < len(value) <= width and DASHBOARD_IDENTIFIER.fullmatch(value) is not None
+
+
 def dashboard_layout_digest(record):
     if (not isinstance(record, dict) or set(record) != {"version", "revision", "layout"} or
             type(record["version"]) is not int or record["version"] != 1 or
@@ -97,13 +105,14 @@ def dashboard_layout_digest(record):
         if layout is not None:
             raise ValueError("An unset dashboard layout must have a null layout")
     else:
-        cards = ("hidden", "order", "wide", "sourceCards")
+        cards = {"hidden": 64, "order": 512, "wide": 512, "sourceCards": 512}
         if (not isinstance(layout, dict) or set(layout) != {*cards, "sources"} or
-                any(not isinstance(layout[key], list) or any(not isinstance(card, str) for card in layout[key])
-                    for key in cards) or
-                not isinstance(layout["sources"], list) or
+                any(not isinstance(layout[key], list) or len(layout[key]) > limit or
+                    any(not valid_dashboard_identifier(card, 100) for card in layout[key])
+                    for key, limit in cards.items()) or
+                not isinstance(layout["sources"], list) or len(layout["sources"]) > 64 or
                 any(not isinstance(pair, list) or len(pair) != 2 or
-                    any(not isinstance(value, str) for value in pair) for pair in layout["sources"])):
+                    any(not valid_dashboard_identifier(value, 80) for value in pair) for pair in layout["sources"])):
             raise ValueError("Invalid saved Founder dashboard layout")
     return json_digest(record)
 

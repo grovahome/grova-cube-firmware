@@ -175,6 +175,22 @@ class CheckOtaTest(unittest.TestCase):
                 self.assertEqual((result, output), (2, ""))
                 self.assertIn("dashboard layout", error)
 
+    def test_dashboard_receipt_matches_firmware_identifier_and_list_limits(self):
+        empty = dict(hidden=[], wide=[], order=[], sourceCards=[], sources=[])
+        for key, limit in (("hidden", 64), ("wide", 512), ("order", 512), ("sourceCards", 512), ("sources", 64)):
+            item = ["source", "a" * 80] if key == "sources" else "a"
+            record = {"version": 1, "revision": 1, "layout": {**empty, key: [item] * limit}}
+            self.assertEqual(len(check_ota.dashboard_layout_digest(record)), 64)
+            record["layout"][key].append(item)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "dashboard layout"):
+                check_ota.dashboard_layout_digest(record)
+        for key, value in (("hidden", [""]), ("wide", ["a" * 101]), ("order", ["bad space"]),
+                           ("sourceCards", ["é"]), ("sources", [["id", "a" * 81]])):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "dashboard layout"):
+                check_ota.dashboard_layout_digest({"version": 1, "revision": 1, "layout": {**empty, key: value}})
+        allowed = ["aA09._-@/|" * 10]
+        check_ota.dashboard_layout_digest({"version": 1, "revision": 2, "layout": {**empty, "order": allowed}})
+
     def test_rejects_oversized_truncated_and_delayed_status_bodies(self):
         for headers, now, error in (
             ({"Content-Length": str(check_ota.STATUS_MAX_BODY + 1)}, [0], "Status exceeds 1024 KiB"),

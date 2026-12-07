@@ -220,6 +220,16 @@ def uint32_fields(row, fields):
             if type(value) is int and 0 <= value <= UINT32_MAX}
 
 
+def status_write_failure(row):
+    fields = uint32_fields(row, ("requested_bytes", "accepted_bytes"))
+    if len(fields) != 2 or fields["accepted_bytes"] >= fields["requested_bytes"]:
+        return None
+    reason = row.get("reason")
+    if reason not in ("no_socket", "deadline", "zero_write", "socket_error"):
+        return None
+    return {"reason": reason, **fields}
+
+
 def http_timing(row, count_fields=HTTP_COUNT_FIELDS):
     if not isinstance(row, dict):
         return None
@@ -1878,6 +1888,7 @@ def main():
                        mqtt_virtual_telemetry=mqtt_virtual_telemetry(mqtt_status),
                        status_http_timing=http_timing(status.get("status_http_timing")),
                        status_http_send_failures=status_send_failures.get(STATUS_SEND_FAILURE_FIELD),
+                       last_status_write_failure=status_write_failure(status.get("last_status_write_failure")),
                        control_http_timing=control_http_timing(status.get("control_http_timing")),
                        untouched_http_routes=untouched_http_routes(status, history_routes, snapshot_routes),
                        history_http_timing=route_timings(status.get("history_http_timing"), HISTORY_ROUTES),

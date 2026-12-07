@@ -1404,7 +1404,12 @@ write budget. An incomplete write closes the connection. Clients can
 retry the read after a connection or body error. `last_send_us` measures
 elapsed time through the synchronous send. `last_status` and
 `last_bytes` describe the intended reply. `status_http_send_failures` counts
-incomplete status writes separately from the HTTP 503 count.
+incomplete status writes separately from the HTTP 503 count. From .280,
+`last_status_write_failure` retains the last incomplete status write in this
+boot, including after a later successful reply. Its `reason` is `deadline`,
+`socket_error`, `zero_write` or `no_socket`. Its `requested_bytes` and
+`accepted_bytes` describe the individual header or body write at the local
+socket. The bench recorder separately measures bytes received by the client.
 From `.229`, the history and snapshot groups also report
 `send_failure_count` per observed route. Those reads use the same
 250 ms header-and-body send budget. The HTTP status and bytes in

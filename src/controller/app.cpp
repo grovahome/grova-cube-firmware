@@ -166,7 +166,10 @@ static void appendRouteTimings(JsonDocument& status, const char* group,
   }
 }
 
-void recordStatusHttp(const HttpResponseSample& response) {
+static HttpWriteFailure lastStatusWriteFailure;
+
+void recordStatusHttp(const HttpResponseSample& response, const HttpWriteFailure& failure) {
+  if (response.sendFailed) lastStatusWriteFailure = failure;
   statusHttpTiming.record(response);
 }
 
@@ -662,6 +665,12 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     statusHttpTiming.write(j["status_http_timing"].to<JsonObject>());
   }
   j["status_http_send_failures"] = statusHttpTiming.sendFailureCount;
+  if (lastStatusWriteFailure.reason) {
+    auto failed = j["last_status_write_failure"].to<JsonObject>();
+    failed["reason"] = lastStatusWriteFailure.reason;
+    failed["requested_bytes"] = lastStatusWriteFailure.requested;
+    failed["accepted_bytes"] = lastStatusWriteFailure.accepted;
+  }
   appendRouteTimings(j, "preview_http_timing", PreviewRouteNames, previewHttpTiming, true);
   appendRouteTimings(j, "snapshot_http_timing", SnapshotRouteNames, snapshotHttpTiming, true);
   if (controlHttpTiming.last.status) {
