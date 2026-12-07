@@ -389,3 +389,18 @@ python tools/archive_history.py export board1.sqlite --series OUT12_1 actuation.
 The start is inclusive and the end exclusive. Export enforces the saved
 retention window at read time even if no prune has run. An interrupted import
 or full database rolls back the complete transaction, including its expiry.
+
+### Estimated use of a variable load
+
+For an installed fan or 0–10 V load, supply the rate measured at each command
+percentage. Save a JSON curve with `port`, `rate_unit` (`W` or `mL/s`) and
+`points` containing increasing `[percent, rate]` pairs. Use the correct load
+and board since legacy snapshots identify the port without a controller ID.
+Run `python tools/estimate_variable_usage.py grova-verlauf-live.json curve.json`.
+
+The estimate linearly interpolates the command between successive samples,
+integrates across every crossed calibration segment and reports Wh or mL.
+Null endpoints, spans over 45 seconds and commands outside the calibrated range
+have separate uncovered durations. An entirely uncovered series yields a null
+estimate. Short changes between captures cannot be reconstructed from history.
+For fixed-rate switched loads, use the command-counter method above.

@@ -11,6 +11,41 @@ sys.path.insert(0, str(ROOT / "tools"))
 from estimate_digital_usage import STATUS_MAX_BODY, estimate, read_status
 
 
+from estimate_variable_usage import estimate as estimate_variable
+
+
+class VariableUsageTest(unittest.TestCase):
+    def setUp(self):
+        self.curve = {"port": "FAN1", "rate_unit": "W", "points": [[0, 0], [50, 10], [100, 70]]}
+        self.history = {"volatile": True, "interval_s": 30, "samples": [{"uptime_ms": x} for x in
+                        (2**32 - 20000, 10000, 40000)],
+                        "series": [{"source": "FAN1", "signal": "actuation.percent", "kind": "output",
+                                    "unit": "%", "values": [0, 100, 0]}]}
+
+    def test_integrates_crossed_curve_segments_in_both_directions(self):
+        report = estimate_variable(self.history, self.curve)
+        self.assertEqual(report["span_ms"]["covered"], 60000)
+        self.assertEqual(report["estimated_energy_wh"], 22.5 / 60)
+        self.curve["rate_unit"] = "mL/s"
+        self.assertEqual(estimate_variable(self.history, self.curve)["estimated_volume_ml"], 22.5 * 60)
+        self.history["series"][0]["values"] = [75, 75, 75]
+        self.assertEqual(estimate_variable(self.history, self.curve)["estimated_volume_ml"], 40 * 60)
+
+    def test_gaps_missing_and_uncalibrated_spans_remain_visible(self):
+        self.history["samples"].append({"uptime_ms": 100000})
+        self.history["series"][0]["values"] = [None, 50, 99, 75]
+        self.curve["points"] = [[25, 5], [90, 50]]
+        report = estimate_variable(self.history, self.curve)
+        self.assertIsNone(report["estimated_energy_wh"])
+        self.assertEqual(report["span_ms"], {"covered": 0, "capture_gap": 60000, "missing_command": 30000,
+                                             "outside_curve": 30000})
+        for changes in ({"port": "OUT12_1"}, {"rate_unit": "%"}, {"points": [[0, 1], [0, 2]]},
+                        {"points": [[False, 1], [90, 2]]}, {"points": [[0, -1], [90, 2]]},
+                        {"points": [[0, 1], [100, float("inf")]]}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                estimate_variable(self.history, {**self.curve, **changes})
+
+
 class DigitalUsageTest(unittest.TestCase):
     def setUp(self):
         self.port = "OUT12_1"
