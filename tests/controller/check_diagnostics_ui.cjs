@@ -46,6 +46,18 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.devices[0].signals[0].age_ms=1200;
   d.devices[1].signals[1]={...d.devices[1].signals[1],valid:false,value:null,quality:'STALE'};
   const refreshFixture=require('./refresh_fixture.cjs').bind(null,page);
+  const diagnosticSnapshot=()=>page.evaluate(()=>{
+   const save=downloadJson;
+   let snapshot;
+   downloadJson=(payload,name,limit,indent)=>{
+    if(name!=='grova-diagnose.json'||new Blob([JSON.stringify(payload,null,indent)]).size>limit)
+     throw Error('Unexpected diagnostic filename or size');
+    snapshot=payload;
+    return true;
+   };
+   try{downloadDiagnostics();}finally{downloadJson=save;}
+   return snapshot;
+  });
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   const sensors=page.locator('#sensorList article');
@@ -254,21 +266,14 @@ const {chromium}=require(args['--playwright']||'playwright');
    assert.equal(await label.count(),expected===undefined?0:1);
    if(expected!==undefined)assert.equal(await label.locator('..').textContent(),
     'Unvollständige HTTP-Statussendungen seit Start'+expected);
-   const exported=await page.evaluate(()=>{
-    const save=downloadJson;
-    let snapshot;
-    downloadJson=payload=>{snapshot=payload;};
-    try{downloadDiagnostics();}finally{downloadJson=save;}
-    return snapshot;
-   });
+   const exported=await diagnosticSnapshot();
    assert(exported);
    assert.equal(exported.status_http_send_failures,expected);
   }
   d.last_status_write_failure={reason:'deadline',phase:'body',accepted_bytes:8632,requested_bytes:17064,extra:'private'};
   await refreshFixture();
   assert.match(await system.textContent(),/Zeitlimit erreicht · Antwortinhalt · 8632 von 17064 Byte/);
-  const [failureDownload]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())]);
-  const failureExport=JSON.parse(fs.readFileSync(await failureDownload.path(),'utf8'));
+  const failureExport=await diagnosticSnapshot();
   assert.deepEqual(failureExport.last_status_write_failure,{reason:'deadline',phase:'body',accepted_bytes:8632,requested_bytes:17064});
   assert.deepEqual(await page.evaluate(()=>statusWriteFailure({reason:'no_socket',accepted_bytes:0,requested_bytes:17})),
    {reason:'no_socket',accepted_bytes:0,requested_bytes:17});
@@ -390,8 +395,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   Object.assign(d.mqtt,{tcp_connect_pending:false,broker_handshake_pending:true});
   await refreshFixture();
   assert.match(await system.textContent(),/MQTTWarte auf Broker-Antwort/);
-  const [workerExport]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())]);
-  const worker=JSON.parse(fs.readFileSync(await workerExport.path(),'utf8')).mqtt_transport;
+  const worker=(await diagnosticSnapshot()).mqtt_transport;
   assert.deepEqual(worker,{broker_lookup_pending:false,tcp_connect_pending:false,broker_handshake_pending:true,
    last_broker_lookup_ms:0,max_broker_lookup_ms:7000,last_tcp_connect_ms:38,max_tcp_connect_ms:132,
    broker_lookup_failures:2,receive_budget_disconnects:0,transport_write_failures:1,tcp_connect_failures:3,
@@ -503,10 +507,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#warningList p').innerText(),/Standardwerte · Klimaquellen/);
   assert.match(await page.locator('#system').textContent(),/Optionale Einstellungen prüfenKlimaquellen/);
   assert.equal(await page.locator('#rest').isDisabled(),false);
-  const [optionalDiagnostics]=await Promise.all([
-   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
-  ]);
-  const optionalExport=JSON.parse(fs.readFileSync(await optionalDiagnostics.path(),'utf8'));
+  const optionalExport=await diagnosticSnapshot();
   assert.deepEqual(optionalExport.optional_settings_checks,{climate_inputs:false,targets:true});
   delete d.optional_settings_checks;
   await refreshFixture();
@@ -519,8 +520,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.rest_mode.enabled=true;
   await refreshFixture();
   assert.match(await page.locator('#warningList').innerText(),/Pause konnte nicht vollständig gespeichert werden/);
-  const [pauseDownload]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())]);
-  const pauseReport=JSON.parse(fs.readFileSync(await pauseDownload.path(),'utf8'));
+  const pauseReport=await diagnosticSnapshot();
   assert.equal(pauseReport.warning,'PAUSE_SAVE_FAILED');
   assert.equal(pauseReport.pause_save_failed,true);
   assert.equal(pauseReport.settings_checks.application,false);
@@ -606,8 +606,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>!busy);
   assert.deepEqual(packets[1],{cmd:'set_manual_time',epoch_s:epoch,boot_session_id:d.boot_session_id,write_rtc:true});
   assert.match(await page.locator('#message').textContent(),/Hardware-Uhr gespeichert und geprüft/);
+  const downloadButton=page.getByRole('button',{name:'Diagnose herunterladen',includeHidden:true});
+  await downloadButton.evaluate(button=>{for(let el=button.parentElement;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;});
   const [manualDiagnostics]=await Promise.all([
-   page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+   page.waitForEvent('download'),downloadButton.click()
   ]);
   assert.equal(JSON.parse(fs.readFileSync(await manualDiagnostics.path(),'utf8')).time_source,'manual');
   d.manual_time_available=false;d.time_source='ntp';
