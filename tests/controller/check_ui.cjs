@@ -31,8 +31,10 @@ const {chromium}=require(args['--playwright']||'playwright');
    if(req.url().endsWith('/api/v1/sensors/redundancy/preview')){
     const policy=req.postDataJSON();
     assert.deepEqual(policy,{signal:'climate.temperature_c',sources:['SHT4x@ch0/0x44','SHT4x@ch1/0x44'],quorum:1,max_spread:2});
-    return route.fulfill({json:{cube_id:d.cube_id,boot_session_id:d.boot_session_id,signal:policy.signal,state:'fallback',
-     selected_source:policy.sources[1],value:20,valid_sources:1,spread:0}});
+    if(mode==='preview-unavailable')return route.fulfill({status:503,json:{}});
+    const primary=mode==='preview-primary';
+    return route.fulfill({json:{cube_id:d.cube_id,boot_session_id:d.boot_session_id,signal:policy.signal,
+     state:primary?'primary':'fallback',selected_source:policy.sources[primary?0:1],value:20,valid_sources:1,spread:0}});
    }
    if(req.url().endsWith('/api/v1/sensors/descriptors')){
     const reading={signal:'climate.temperature_c',quality:'OK',raw_value:21.5,sampled_at_ms:99000,age_ms:42};
@@ -193,6 +195,29 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#redundancySpread').fill('2');
   await page.getByRole('button',{name:'Quellenauswahl prüfen'}).click();
   await page.waitForFunction(()=>el('redundancyResult').textContent.includes('Ersatzquelle · SHT4x@ch1/0x44'));
+  await page.locator('#rememberRedundancy').click();
+  const changes=page.locator('#redundancyChanges li'),checkSources=page.getByRole('button',{name:'Quellenauswahl prüfen'});
+  mode='preview-primary';
+  await checkSources.click();
+  await page.waitForFunction(()=>el('redundancyChanges').firstChild?.textContent.includes('→ Hauptquelle'));
+  mode='preview-unavailable';
+  await checkSources.click();
+  await page.waitForFunction(()=>el('redundancyChanges').firstChild?.textContent.includes('nicht verfügbar'));
+  assert(await page.locator('#rememberRedundancy').isDisabled());
+  mode='';
+  await checkSources.click();
+  await page.waitForFunction(()=>el('redundancyChanges').firstChild?.textContent.includes('Erste Beobachtung · Ersatzquelle'));
+  assert.equal(await changes.count(),4);
+  const policyBoard=d.cube_id;
+  d.cube_id='grova-core-alternate';await refreshFixture();
+  assert.equal(await page.locator('#redundancyPrimary').inputValue(),'');
+  assert.equal(await changes.count(),0);
+  d.cube_id=policyBoard;await refreshFixture();
+  assert.equal(await page.locator('#redundancyPrimary').inputValue(),'SHT4x@ch0/0x44');
+  assert.equal(await page.locator('#redundancySpread').inputValue(),'2');
+  assert(await page.locator('#rememberRedundancy').isDisabled());
+  await page.locator('#forgetRedundancy').click();
+  assert(await page.locator('#forgetRedundancy').isDisabled());
   await page.locator('#sensorRedundancy summary').click();
   await page.locator('#sensorReference summary').click();
   await page.waitForFunction(()=>!el('compareSensorReference').disabled);

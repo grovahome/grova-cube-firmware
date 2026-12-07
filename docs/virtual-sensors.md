@@ -277,6 +277,13 @@ includes each source's quality, the valid count, and the selected source or
 the reason selection failed. Re-evaluating the policy can return a recovered
 primary. This read-only preview operates independently of stored automations.
 
+In .303 you can save the last successfully checked two-source policy in the
+browser for the current Core. Reopening the same board restores the selection.
+The sensor panel lists up to twelve changes observed by manual checks in this
+page session. Editing the policy or changing controller/boot clears the list.
+A failed check breaks continuity. Saving or deleting the selection writes only
+to the browser. An observed change is dated at the time of the check.
+
 ### Recording physical failover
 
 Founder .302 also returns the controller ID in each preview. On a separate

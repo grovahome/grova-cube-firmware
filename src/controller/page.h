@@ -280,7 +280,11 @@ header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3
 <label>Ersatzquelle<input id="redundancyFallback" list="redundancySources" maxlength="39" required></label>
 <label>Mindestens gültige Quellen<select id="redundancyQuorum"><option>1</option><option>2</option></select></label>
 <label>Maximale Abweichung in der gewählten Einheit<input id="redundancySpread" type="number" min="0" step="any" required></label>
-<button type="submit">Quellenauswahl prüfen</button><p role="status" id="redundancyResult"></p></form></details>
+<button type="submit">Quellenauswahl prüfen</button><p role="status" id="redundancyResult"></p></form>
+<button id="rememberRedundancy" disabled onclick="rememberRedundancy()">Auswahl für diesen Core im Browser speichern</button>
+<button id="forgetRedundancy" disabled onclick="forgetRedundancy()">Gespeicherte Auswahl löschen</button>
+<p id="redundancyStorage" role="status"></p>
+<ol id="redundancyChanges" aria-label="Beobachtete Änderungen bei manueller Prüfung"></ol></details>
 <details class="card" id="sensorReference" ontoggle="toggleSensorReference()"><summary>Sensor mit Referenzmessung vergleichen</summary>
 <form id="sensorReferenceForm" onsubmit="event.preventDefault();compareSelectedSensorReference()" oninput="invalidateSensorComparison()">
 <label>Sensor und Messgröße<select id="sensorReferenceChannel"></select></label>
@@ -413,6 +417,7 @@ function showOffline(){
  for(const badge of document.querySelectorAll('#deviceLinks b,.device-status'))badge.textContent='Unbekannt';
  for(const note of document.querySelectorAll('#deviceLinks .device-note,.device-status + .sub'))note.textContent='Verbindung unterbrochen';
 const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
+ if(wasConnected)interruptRedundancy();
  trendAggregateAt=-Infinity;
  if(wasConnected&&el('climateScore').open){clearClimateScore('Board nicht erreichbar.');syncClimateScore();}
  if(wasConnected&&['overview','history'].includes(currentView)&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
@@ -845,21 +850,73 @@ function toggleMoreSignals(){
  el('moreSignals').textContent=expanded?'Weniger Messwerte anzeigen':'Weitere Messwerte anzeigen';
 }
 let redundancyRequest=0;
-function clearRedundancyResult(){++redundancyRequest;el('redundancyResult').textContent='';}
+let confirmedRedundancy=null,previousRedundancy=null;
+function clearRedundancyResult(){
+ ++redundancyRequest;confirmedRedundancy=null;previousRedundancy=null;
+ el('redundancyResult').textContent='';el('rememberRedundancy').disabled=true;
+ el('redundancyChanges').replaceChildren();
+}
+function redundancyKey(board){return 'grova.redundancy.preview.v1:'+board;}
+function loadRedundancy(board){
+ const controls=['redundancySignal','redundancyPrimary','redundancyFallback','redundancyQuorum','redundancySpread'];
+ let values=['climate.temperature_c','','',1,''],saved=false;
+ try{
+  const p=JSON.parse(localStorage.getItem(redundancyKey(board)));
+  if(p&&Array.from(el(controls[0]).options).some(o=>o.value===p.signal)&&
+     Array.isArray(p.sources)&&p.sources.length===2&&p.sources[0]!==p.sources[1]&&
+     p.sources.every(s=>typeof s==='string'&&s.length>0&&s.length<40)&&
+     [1,2].includes(p.quorum)&&Number.isFinite(p.max_spread)&&p.max_spread>=0){
+   values=[p.signal,...p.sources,p.quorum,p.max_spread];saved=true;
+  }
+ }catch(e){}
+ controls.forEach((id,i)=>el(id).value=values[i]);
+ el('forgetRedundancy').disabled=!saved;
+ el('redundancyStorage').textContent=saved?'Gespeicherte Auswahl für diesen Core geladen.':'';
+ clearRedundancyResult();
+}
+function rememberRedundancy(){
+ if(!connected||!confirmedRedundancy||confirmedRedundancy.board!==state?.cube_id)return;
+ try{
+  localStorage.setItem(redundancyKey(state.cube_id),JSON.stringify(confirmedRedundancy.policy));
+  el('forgetRedundancy').disabled=false;el('redundancyStorage').textContent='Auswahl für diesen Core im Browser gespeichert.';
+ }catch(e){el('redundancyStorage').textContent='Browserspeicher nicht verfügbar.';}
+}
+function forgetRedundancy(){
+ if(!state?.cube_id)return;
+ try{
+  localStorage.removeItem(redundancyKey(state.cube_id));
+  el('forgetRedundancy').disabled=true;el('redundancyStorage').textContent='Gespeicherte Auswahl gelöscht.';
+ }catch(e){el('redundancyStorage').textContent='Browserspeicher nicht verfügbar.';}
+}
+function noteRedundancy(decision){
+ const list=el('redundancyChanges');
+ const prior=previousRedundancy;previousRedundancy=decision;
+ if(prior===decision&&list.childElementCount)return;
+ const row=document.createElement('li');
+ row.textContent=new Date().toLocaleTimeString('de-DE')+' · '+
+  (decision===null?'Prüfung nicht verfügbar':prior===null?'Erste Beobachtung · '+decision:prior+' → '+decision);
+ list.prepend(row);if(list.childElementCount>12)list.lastElementChild.remove();
+}
+function interruptRedundancy(){
+ ++redundancyRequest;confirmedRedundancy=null;el('rememberRedundancy').disabled=true;
+ if(el('redundancyChanges').childElementCount){
+  noteRedundancy(null);el('redundancyResult').textContent='Messreihe unterbrochen.';
+ }
+}
 function refreshRedundancySources(){
  const signal=el('redundancySignal').value,list=el('redundancySources');
  list.replaceChildren();
  for(const device of state?.devices||[]){
   if(device.source&&device.signals?.some(s=>s.id===signal))list.append(new Option(device.source));
  }
- clearRedundancyResult();
 }
 async function previewRedundancy(){
  const result=el('redundancyResult'),request=++redundancyRequest,board=state?.cube_id,boot=state?.boot_session_id;
  const sources=[el('redundancyPrimary').value.trim(),el('redundancyFallback').value.trim()];
  const policy={signal:el('redundancySignal').value,sources,quorum:Number(el('redundancyQuorum').value),
   max_spread:Number(el('redundancySpread').value)};
- if(!connected||!boot){result.textContent='Core nicht erreichbar.';return;}
+ confirmedRedundancy=null;el('rememberRedundancy').disabled=true;
+ if(!connected||!boot||!board){result.textContent='Core nicht erreichbar.';noteRedundancy(null);return;}
  if(!sources.every(Boolean)||sources[0]===sources[1]){result.textContent='Zwei unterschiedliche Quellen angeben.';return;}
  const current=()=>request===redundancyRequest&&connected&&board===state?.cube_id&&boot===state.boot_session_id;
  try{
@@ -873,7 +930,9 @@ async function previewRedundancy(){
   result.textContent=labels[data.state]+(data.selected_source?' · '+data.selected_source+' · Wert '+measure(data.value):'')+
    ' · gültig '+data.valid_sources+' von '+sources.length+
    (Number.isFinite(data.spread)?' · Abweichung '+measure(data.spread):'');
- }catch(error){if(current())result.textContent=error.message;}
+  confirmedRedundancy={board,policy};el('rememberRedundancy').disabled=false;
+  noteRedundancy(labels[data.state]+(data.selected_source?' · '+data.selected_source:''));
+ }catch(error){if(current()){result.textContent=error.message;noteRedundancy(null);}}
 }
 let referenceRequest=0,referenceSnapshot=null,referenceCandidate=null;
 function selectedReferenceKey(){
@@ -1610,6 +1669,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   drawHistory();refreshHistorySummary();
  }
  if(state?.cube_id!==d.cube_id){
+  loadRedundancy(d.cube_id);
   loadHistoryTargets(d.cube_id);
   loadDashboardCards(d.cube_id);
  }
@@ -1801,7 +1861,7 @@ function pollStatus(){if(!document.hidden)refresh();}
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)return;
  ++statusVisibilityEpoch;
- connected=false;
+ interruptRedundancy();connected=false;
  el('connection').textContent='Boardstatus wird geprüft …';
  gateControls();
  pollStatus();
