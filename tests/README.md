@@ -286,3 +286,21 @@ an output cutoff. Passing tests do not replace physical sensor, electrical or lo
 The backup browser suite also holds a status response that started before a
 profile save. After the save reply is lost, this older response must leave the
 import outcome pending until a new status request returns.
+
+### Fixed-rate digital usage
+
+Save two full Founder .285 or later `/api/v1/status` responses locally while the
+same fixed-rate load remains connected. Supply its measured or rated on-state
+power in watts, flow in millilitres per second, or both.
+
+```sh
+python tools/estimate_digital_usage.py before.json after.json --output OUT12_1 --watts 4 --ml-per-second 0.5
+```
+
+The JSON result separates the commanded runtime and starts from estimated Wh
+and mL. Only assigned digital ports qualify. Firmware identity, boot, equipment
+revision and assignment must match. Movement of a physical cable, a blocked
+pump, changing flow or power, and standby consumption are outside these
+estimates. A local diagnostic download omits the board identity and cannot
+serve as either input. Run `python tests/controller/digital_usage_test.py`
+for the offline regression suite.

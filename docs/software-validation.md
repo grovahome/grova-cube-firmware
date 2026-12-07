@@ -1,5 +1,9 @@
 # Software validation
 
+## Fixed-rate digital consumption estimates
+
+A CLI fixture with 1,800 s of commanded on-time, a 4 W rating and flow of 0.5 mL/s yielded 2 Wh and 900 mL. The four test groups cover unit conversion, subsecond and zero usage, missing rates, oversized inputs, changed assignments and boot identity, invalid counters and unsupported ports. No load was energized.
+
 ## Status short-read correlation
 
 All 97 recorder tests passed, including equal and unequal counts, repeated reads in a window, missing endpoints, saturation, stale reasons and changes of controller or boot. The reporter keeps aggregate counts in bounded memory and retains the original pass criteria.

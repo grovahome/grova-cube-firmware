@@ -1,0 +1,76 @@
+import copy
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from estimate_digital_usage import STATUS_MAX_BODY, estimate, read_status
+
+
+class DigitalUsageTest(unittest.TestCase):
+    def setUp(self):
+        self.port = "OUT12_1"
+        self.before = {"cube_id": "grova-core-123456abcdef", "firmware_elf_sha256": "a" * 64,
+                       "boot_session_id": "0" * 16, "equipment_revision": 1, "uptime_s": 100,
+                       "equipment": [{"id": "dev2", "output": self.port, "profile": "pump", "name": "private"}],
+                       "outputs": [{"id": self.port, "kind": "switch", "assigned": True, "device_slot": 1,
+                                    "commanded_usage_since_boot": {"on_ms": 3000, "starts": 1}}]}
+        self.after = copy.deepcopy(self.before)
+        self.after["uptime_s"] += 3600
+        self.after["outputs"][0]["commanded_usage_since_boot"].update(on_ms=1803000, starts=4)
+
+    def test_units_and_cli(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = [Path(directory) / name for name in ("start.json", "end.json")]
+            for file, data in zip(files, (self.before, self.after)):
+                file.write_text(json.dumps(data))
+            result = subprocess.run([sys.executable, str(ROOT / "tools/estimate_digital_usage.py"),
+                                     *files, "--output", self.port, "--watts", "4", "--ml-per-second", ".5"],
+                                    capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(result.stdout), {"output": self.port, "device_id": "dev2",
+                             "elapsed_uptime_s": 3600, "commanded_on_ms": 1800000, "commanded_starts": 3,
+                             "fixed_power_w": 4, "estimated_energy_wh": 2, "fixed_flow_ml_per_s": 0.5,
+                             "estimated_volume_ml": 900})
+            files[0].write_bytes(b" " * (STATUS_MAX_BODY + 1))
+            with self.assertRaises(ValueError):
+                read_status(files[0])
+
+    def test_inactive_and_subsecond(self):
+        for duration in (0, 1, 250):
+            self.after["outputs"][0]["commanded_usage_since_boot"].update(on_ms=3000 + duration, starts=1)
+            report = estimate(self.before, self.after, self.port, millilitres_per_second=2)
+            self.assertEqual(report["estimated_volume_ml"], duration / 500)
+            self.assertNotIn("estimated_energy_wh", report)
+
+    def test_identity_order_and_assignment(self):
+        for key, value in (("cube_id", "grova-core-123456abcde0"), ("boot_session_id", "1" * 16),
+                           ("firmware_elf_sha256", "b" * 64), ("equipment_revision", True),
+                           ("equipment_revision", 2), ("uptime_s", 100), ("uptime_s", 99),
+                           ("equipment", []), ("outputs", self.after["outputs"] * 2)):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                estimate(self.before, {**self.after, key: value}, self.port, watts=2)
+        for key, value in (("profile", "switch"), ("output", "OUT5_1"), ("id", "dev1")):
+            mutated = copy.deepcopy(self.after)
+            mutated["equipment"][0][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                estimate(self.before, mutated, self.port, watts=2)
+
+    def test_counters_and_ratings(self):
+        for key, value in (("on_ms", 2999), ("on_ms", 4000000), ("on_ms", True),
+                           ("starts", 0), ("starts", 2**32 - 1)):
+            mutated = copy.deepcopy(self.after)
+            mutated["outputs"][0]["commanded_usage_since_boot"][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                estimate(self.before, mutated, self.port, watts=2)
+        for port, rate in ((self.port, None), (self.port, 0), (self.port, float("nan")),
+                           (self.port, float("inf")), ("FAN1", 3), ("0_10V_OUT_1", 8)):
+            with self.subTest(port=port, rate=rate), self.assertRaises(ValueError):
+                estimate(self.before, self.after, port, watts=rate)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -58,6 +58,9 @@ jobs:
       - name: Test offline actuator history comparison
         run: python tests/controller/actuation_history_test.py
 
+      - name: Test fixed-rate digital usage estimates
+        run: python tests/controller/digital_usage_test.py
+
       - name: Test Founder OTA status check
         run: python tests/controller/check_ota_test.py
 
