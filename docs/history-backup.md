@@ -419,6 +419,21 @@ controller tag can still be a local alias. A variable-load calibration curve
 may declare `cube_id`; applying that curve requires a matching identified
 snapshot. Legacy JSON remains usable without a source pin.
 
+### Exact sensor sample times
+
+On Founder .309 select a sensor series in the live history and choose
+**Sensorreihe mit Messalter als JSON**. This downloads the full retained
+window for that source and quantity. The existing identity checkbox controls
+whether the downloaded file includes the controller and boot IDs.
+
+Direct clients request `GET /api/v1/history?sample_ages=1&source=SHT4x%40ch1%2F0x44&signal=climate.temperature_c`.
+Add `identity=1` for an identified response. The series has parallel
+`values` and `sample_age_ms` arrays aligned with `samples`. Subtract the age
+from the capture uptime modulo 2³² to recover the sensor sample uptime.
+A null age denotes unavailable timing, including missing readings. Capture
+epochs are recorded at whole-second precision. The exact selection is
+limited to 24 KiB and rejects an unknown sensor source/quantity with 404.
+
 ### Light history with a local photon reference
 
 Select a `light.lux` series and enter simultaneous readings from the

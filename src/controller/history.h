@@ -9,6 +9,7 @@ void begin();
 void loop();
 void appendCaptureTiming(JsonDocument& status);
 int liveJson(String& output, const char* cubeId = nullptr, const char* bootSession = nullptr);
+int sensorSeriesJson(const String& source, const String& signal, const char* cubeId, const char* boot, String& output);
 struct HistoricalReading {
   const char* reason = "no_capture";
   bool hasCapture = false, available = false;

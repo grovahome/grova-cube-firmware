@@ -103,7 +103,11 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    if(url.pathname==='/api/v1/history'&&url.searchParams.get('identity')==='1'){
     historyRequests++;
-    return route.fulfill({json:{...history,capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id}}});
+    const source=url.searchParams.get('source'),signal=url.searchParams.get('signal');
+    if(source)assert.equal(url.searchParams.get('sample_ages'),'1');
+    const series=source?history.series.filter(s=>s.source===source&&s.signal===signal).map(s=>({...s,
+     sample_age_ms:s.values.map(v=>v===null?null:123)})):history.series;
+    return route.fulfill({json:{...history,series,capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id}}});
    }
    if(req.url().endsWith('/api/v1/history')){historyRequests++;return route.fulfill({status:historyError?503:200,json:historyError?{error:'unavailable'}:history});}if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
@@ -357,6 +361,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(JSON.parse(fs.readFileSync(await identifiedFile.path())).capture,
    {cube_id:d.cube_id,boot_session_id:d.boot_session_id});
   await page.locator('#trendIncludeIdentity').uncheck();
+  const [sensorFile]=await Promise.all([page.waitForEvent('download'),page.locator('#trendSensorJson').click()]);
+  assert.equal(sensorFile.suggestedFilename(),'grova-sensorverlauf.json');
+  const sensorSnapshot=JSON.parse(fs.readFileSync(await sensorFile.path()));
+  assert.equal(sensorSnapshot.capture,undefined);
+  assert.equal(sensorSnapshot.series.length,1);
+  assert(sensorSnapshot.series[0].sample_age_ms.includes(123));
+  assert.deepEqual(sensorSnapshot.series[0].sample_age_ms,sensorSnapshot.series[0].values.map(v=>v===null?null:123));
   await page.evaluate(()=>{historyData.samples[0].uptime_ms=0;});
   await page.locator('#trendRange').selectOption('60');
   await page.locator('#trendPointDetails summary').click();

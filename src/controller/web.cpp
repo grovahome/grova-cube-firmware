@@ -363,6 +363,22 @@ void begin() {
   };
   server.on("/api/v1/history", HTTP_GET, []() {
     sendHistory(HistoryRoute::Live, [](String& output) {
+      if (server.arg("sample_ages") == "1") {
+        unsigned sources = 0, signals = 0;
+        for (int i = 0; i < server.args(); ++i) {
+          const auto name = server.argName(i);
+          if (name == "source") ++sources;
+          if (name == "signal") ++signals;
+        }
+        if (sources != 1 || signals != 1) {
+          output = R"({"error":"HISTORY_SERIES_QUERY"})";
+          return 400;
+        }
+        const bool identified = server.arg("identity") == "1";
+        return founderHistory::sensorSeriesJson(server.arg("source"), server.arg("signal"),
+                                                identified ? founderApp::deviceId() : nullptr,
+                                                identified ? founderApp::bootSession() : nullptr, output);
+      }
       if (server.arg("identity") == "1") return founderHistory::liveJson(output, founderApp::deviceId(), founderApp::bootSession());
       return founderHistory::liveJson(output);
     });

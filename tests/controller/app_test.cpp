@@ -2095,6 +2095,35 @@ int main(int argc, char** argv) {
     live.rules[0].input.sampleTimeKnown = false;
     founderAutomation::applyConfiguredCondition(config, live, {});
     assert(live.conditionResult == founderAutomation::ConditionResult::Unknown && live.percent == 0);
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.arguments = {{"source", "SHT4x@ch1/0x44"}, {"signal", "climate.temperature_c"}, {"identity", "1"}, {"sample_ages", "1"}};
+    auto selected = [&]() {
+      server.request("/api/v1/history", HTTP_GET);
+      JsonDocument body;
+      assert(!deserializeJson(body, server.body));
+      return body;
+    };
+    auto snapshot = selected();
+    assert(server.code == 200 && snapshot["capture"]["cube_id"] == founderApp::deviceId() &&
+           snapshot["capture"]["boot_session_id"] == founderApp::bootSession());
+    assert(snapshot["samples"].size() == 3 && snapshot["series"].size() == 1);
+    auto ages = snapshot["series"][0]["sample_age_ms"].as<JsonArrayConst>();
+    assert(ages.size() == 3 && ages[0] == 2000 && ages[1] == 2001 && ages[2] == 0);
+    server.arguments["identity"] = "0";
+    founderDevices::replaySensorSkew = -1;
+    founderHistory::loop();
+    snapshot = selected();
+    assert(snapshot["capture"].isUnbound() && snapshot["series"][0]["values"].size() == 4);
+    assert(snapshot["series"][0]["values"][3].isNull() && snapshot["series"][0]["sample_age_ms"][3].isNull());
+    server.arguments["source"] = "absent";
+    assert(selected()["error"] == "HISTORY_SERIES_NOT_FOUND" && server.code == 404);
+    server.arguments = {{"source", "SHT4x@ch1/0x44"}, {"sample_ages", "1"}};
+    assert(selected()["error"] == "HISTORY_SERIES_QUERY" && server.code == 400);
+    server.arguments.clear();
+    auto bulk = selected();
+    assert(server.code == 200 && bulk["capture"].isUnbound() && bulk["series"].size() > 1);
+    for (auto series : bulk["series"].as<JsonArrayConst>()) assert(series["sample_age_ms"].isUnbound());
     const uint32_t first = UINT32_MAX - 15000;
     assert(!founderHistory::pastReading("SHT4x@ch0/0x44", "climate.temperature_c", first - 1).available);
     auto older = founderHistory::pastReading("SHT4x@ch1/0x44", "climate.temperature_c", first + 28000);

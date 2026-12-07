@@ -854,14 +854,15 @@ int climateScoreJson(const String& body, String& output) {
   return 503;
 }
 
-int liveJson(String& output, const char* cubeId, const char* bootSession) {
+static int writeLiveHistory(String& output, const char* cubeId, const char* bootSession, const Series* selected) {
   unsigned used = 0;
   for (const auto& s : history.series) {
-    if (s.used) {
+    if (s.used && (!selected || selected == &s)) {
       ++used;
     }
   }
-  HistoryResponse out(output, 768 + history.count * 48 + used * (180 + history.count * 12), LiveResponseMaxBytes);
+  HistoryResponse out(output, 768 + history.count * (selected ? 54 : 48) + used * (180 + history.count * 12),
+                      selected ? 24 * 1024 : LiveResponseMaxBytes);
   if (cubeId && bootSession) {
     JsonDocument envelope;
     envelope["capture"]["cube_id"] = cubeId;
@@ -896,7 +897,7 @@ int liveJson(String& output, const char* cubeId, const char* bootSession) {
   bool comma = false;
   for (const auto& s : history.series) {
     if (!out.ok()) break;
-    if (!s.used) {
+    if (!s.used || (selected && selected != &s)) {
       continue;
     }
     if (comma) {
@@ -919,9 +920,35 @@ int liveJson(String& output, const char* cubeId, const char* bootSession) {
       const float v = s.values[history.position(n)];
       out.sample(v);
     }
+    if (selected) {
+      out += "],\"sample_age_ms\":[";
+      for (unsigned n = 0; n < history.count && out.ok(); ++n) {
+        if (n) out += ',';
+        const auto age = history.age(s, history.position(n));
+        if (age == UINT32_MAX) out += "null";
+        else out += age;
+      }
+    }
     out += "]}";
   }
   out += "]}";
   return historyResult(out, output);
+}
+int liveJson(String& output, const char* cubeId, const char* bootSession) {
+  return writeLiveHistory(output, cubeId, bootSession, nullptr);
+}
+
+int sensorSeriesJson(const String& source, const String& signal, const char* cubeId, const char* boot, String& output) {
+  if (!source.length() || source.length() >= sizeof(Series::source) || source.length() != strlen(source.c_str()) ||
+      !signal.length() || signal.length() > 64 || signal.length() != strlen(signal.c_str())) {
+    output = R"({"error":"HISTORY_SERIES_QUERY"})";
+    return 400;
+  }
+  const auto* series = sensorSeries(source.c_str(), signal.c_str());
+  if (!series) {
+    output = R"({"error":"HISTORY_SERIES_NOT_FOUND"})";
+    return 404;
+  }
+  return writeLiveHistory(output, cubeId, boot, series);
 }
 }  // namespace founderHistory
