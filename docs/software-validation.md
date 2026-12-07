@@ -1,5 +1,13 @@
 # Software validation
 
+## Three-scope local backup
+
+The 28-test OTA checker suite recorded both a never-saved dashboard and a
+saved layout. It verified the native files, pinning, scope hashes and absence
+of the status IP from the manifest. A changed boot or a failed atomic replace
+preserved the preceding archive. Offline checks rejected an altered registry,
+an extra member, a foreign scope key and an oversized equipment document.
+
 ## Founder .290 pump budget recovery
 
 The host recovered a valid reservation after an injected write fault without

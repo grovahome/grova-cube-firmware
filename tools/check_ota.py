@@ -4,10 +4,11 @@ import argparse
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 from pathlib import Path
-import re
 import time
 from urllib.parse import urlsplit
+from zipfile import BadZipFile
 
+from configuration_backup import dashboard_layout_digest, virtual_sensor_digest, write_backup
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
@@ -53,45 +54,6 @@ def request_json(origin, path, max_bytes=STATUS_MAX_BODY):
 
 def get_status(origin):
     return request_json(origin, STATUS_PATH)
-
-
-def virtual_sensor_digest(backup, board_id):
-    if (not isinstance(backup, dict) or backup.get("format") != "grova-virtual-climate" or
-            type(backup.get("version")) is not int or not 1 <= backup["version"] <= 6 or
-            backup.get("controller") != board_id.removeprefix("grova-core-") or
-            type(backup.get("next_id")) is not int or not 0 < backup["next_id"] < 2**32 or
-            not isinstance(backup.get("items"), list)):
-        raise ValueError("Expected the virtual sensor export for this Founder controller")
-    return json_digest(backup)
-
-
-DASHBOARD_IDENTIFIER = re.compile(r"[A-Za-z0-9._@/|-]+")
-
-
-def valid_dashboard_identifier(value, width):
-    return isinstance(value, str) and 0 < len(value) <= width and DASHBOARD_IDENTIFIER.fullmatch(value) is not None
-
-
-def dashboard_layout_digest(record):
-    if (not isinstance(record, dict) or set(record) != {"version", "revision", "layout"} or
-            type(record["version"]) is not int or record["version"] != 1 or
-            type(record["revision"]) is not int or not 0 <= record["revision"] < 2**32):
-        raise ValueError("Expected a versioned Founder dashboard layout")
-    layout = record["layout"]
-    if record["revision"] == 0:
-        if layout is not None:
-            raise ValueError("An unset dashboard layout must have a null layout")
-    else:
-        cards = {"hidden": 64, "order": 512, "wide": 512, "sourceCards": 512}
-        if (not isinstance(layout, dict) or set(layout) != {*cards, "sources"} or
-                any(not isinstance(layout[key], list) or len(layout[key]) > limit or
-                    any(not valid_dashboard_identifier(card, 100) for card in layout[key])
-                    for key, limit in cards.items()) or
-                not isinstance(layout["sources"], list) or len(layout["sources"]) > 64 or
-                any(not isinstance(pair, list) or len(pair) != 2 or
-                    any(not valid_dashboard_identifier(value, 80) for value in pair) for pair in layout["sources"])):
-            raise ValueError("Invalid saved Founder dashboard layout")
-    return json_digest(record)
 
 
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
@@ -212,6 +174,8 @@ def main():
     parser.add_argument("--expect-ota-error", choices=OTA_ERRORS, help="Require the reported last OTA error phase")
     parser.add_argument("--after-ota-failure-count", type=int, metavar="COUNT",
                         help="Require more OTA failures than in the preflight of the same boot")
+    parser.add_argument("--configuration-backup", type=Path, metavar="FILE.zip",
+                        help="Atomically save all three checked configuration scopes as a local ZIP")
     equipment = parser.add_mutually_exclusive_group()
     equipment.add_argument("--equipment", action="store_true", help="Read and hash the equipment export")
     equipment.add_argument("--expect-equipment-sha256", help="Compare the equipment export to a prior check")
@@ -260,7 +224,7 @@ def main():
         if not SHA256_HEX.fullmatch(expected_dashboard):
             parser.error("--expect-dashboard-layout-sha256 must be 64 hexadecimal digits")
         expected_dashboard = expected_dashboard.lower()
-    read_virtual = args.virtual_sensors or expected_virtual is not None
+    read_virtual = args.virtual_sensors or expected_virtual is not None or args.configuration_backup is not None
     try:
         application = verify_ota_image(args.application) if args.application else None
         if application:
@@ -281,7 +245,9 @@ def main():
 
         report = checkpoint()
         digests = {}
-        if args.equipment or expected_equipment or expected_content:
+        if args.configuration_backup and args.configuration_backup.suffix.lower() != ".zip":
+            raise ValueError("Configuration backup destination must end in .zip")
+        if args.configuration_backup or args.equipment or expected_equipment or expected_content:
             backup = request_json(args.origin, EQUIPMENT_PATH, BACKUP_MAX_BYTES)
             digest = equipment_digest(backup, args.revision, report["firmware_version"])
             if expected_equipment and digest != expected_equipment:
@@ -292,12 +258,12 @@ def main():
                 raise ValueError("Restored equipment content SHA-256 does not match")
             digests.update(equipment_sha256=digest, equipment_content_sha256=content_digest)
         if read_virtual:
-            backup = request_json(args.origin, VIRTUAL_SENSORS_PATH, BACKUP_MAX_BYTES)
-            digest = virtual_sensor_digest(backup, args.board_id)
+            virtual_backup = request_json(args.origin, VIRTUAL_SENSORS_PATH, BACKUP_MAX_BYTES)
+            digest = virtual_sensor_digest(virtual_backup, args.board_id)
             if expected_virtual and digest != expected_virtual:
                 raise ValueError("Virtual sensor configuration SHA-256 does not match")
             digests["virtual_sensors_sha256"] = digest
-        if args.dashboard_layout or expected_dashboard:
+        if args.configuration_backup or args.dashboard_layout or expected_dashboard:
             layout = request_json(args.origin, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES)
             digest = dashboard_layout_digest(layout)
             if expected_dashboard and digest != expected_dashboard:
@@ -306,9 +272,11 @@ def main():
         if digests and checkpoint() != report:
             raise ValueError("Controller identity, configuration or boot session changed while reading the exports")
         report.update(digests)
+        if args.configuration_backup:
+            write_backup(args.configuration_backup, report, backup, virtual_backup, layout)
         if application:
             report["application_sha256"] = application["application_sha256"]
-    except (ValueError, OSError, HTTPException) as error:
+    except (ValueError, OSError, HTTPException, BadZipFile) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))
     return 0

@@ -1,0 +1,153 @@
+"""Verify a local three-scope Founder configuration backup."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
+
+from record_soak import (BOOT_SESSION_HEX, EQUIPMENT_EXPORT_MAX, SHA256_HEX, UINT32_MAX,
+                         equipment_digest, json_digest, parse_controller_json)
+
+MANIFEST = "manifest.json"
+EQUIPMENT = "grova-geraete-regeln.json"
+VIRTUAL = "grova-klimasensoren.json"
+DASHBOARD = "grova-dashboard-layout.json"
+SCOPE_FIELDS = ("equipment_revision", "virtual_sensors_revision", "dashboard_layout_revision")
+DIGEST_FIELDS = ("equipment_sha256", "virtual_sensors_sha256", "dashboard_layout_sha256")
+IDENTITY_FIELDS = ("cube_id", "boot_session_id", "firmware_version", "firmware_elf_sha256")
+
+
+def virtual_sensor_digest(backup, board_id):
+    if (not isinstance(backup, dict) or backup.get("format") != "grova-virtual-climate" or
+            type(backup.get("version")) is not int or not 1 <= backup["version"] <= 6 or
+            backup.get("controller") != board_id.removeprefix("grova-core-") or
+            type(backup.get("next_id")) is not int or not 0 < backup["next_id"] < 2**32 or
+            not isinstance(backup.get("items"), list)):
+        raise ValueError("Expected the virtual sensor export for this Founder controller")
+    return json_digest(backup)
+
+
+DASHBOARD_IDENTIFIER = re.compile(r"[A-Za-z0-9._@/|-]+")
+
+
+def valid_dashboard_identifier(value, width):
+    return isinstance(value, str) and 0 < len(value) <= width and DASHBOARD_IDENTIFIER.fullmatch(value) is not None
+
+
+def dashboard_layout_digest(record):
+    if (not isinstance(record, dict) or set(record) != {"version", "revision", "layout"} or
+            type(record["version"]) is not int or record["version"] != 1 or
+            type(record["revision"]) is not int or not 0 <= record["revision"] < 2**32):
+        raise ValueError("Expected a versioned Founder dashboard layout")
+    layout = record["layout"]
+    if record["revision"] == 0:
+        if layout is not None:
+            raise ValueError("An unset dashboard layout must have a null layout")
+    else:
+        cards = {"hidden": 64, "order": 512, "wide": 512, "sourceCards": 512}
+        if (not isinstance(layout, dict) or set(layout) != {*cards, "sources"} or
+                any(not isinstance(layout[key], list) or len(layout[key]) > limit or
+                    any(not valid_dashboard_identifier(card, 100) for card in layout[key])
+                    for key, limit in cards.items()) or
+                not isinstance(layout["sources"], list) or len(layout["sources"]) > 64 or
+                any(not isinstance(pair, list) or len(pair) != 2 or
+                    any(not valid_dashboard_identifier(value, 80) for value in pair) for pair in layout["sources"])):
+            raise ValueError("Invalid saved Founder dashboard layout")
+    return json_digest(record)
+
+
+def read_document(archive, name, limit):
+    info = archive.getinfo(name)
+    if info.file_size > limit:
+        raise ValueError(f"{name} exceeds its size limit")
+    with archive.open(info) as stream:
+        raw = stream.read(limit + 1)
+    if not raw or len(raw) != info.file_size:
+        raise ValueError(f"Incomplete {name}")
+    return parse_controller_json(raw.decode("utf-8"))
+
+
+def verify(path):
+    if path.stat().st_size > 64 * 1024:
+        raise ValueError("Configuration archive exceeds 64 KiB")
+    with ZipFile(path) as archive:
+        files = archive.namelist()
+        if MANIFEST not in files or len(files) != len(set(files)):
+            raise ValueError("Missing or duplicate archive member")
+        manifest = read_document(archive, MANIFEST, 4096)
+        fields = {"format", "version", *IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS}
+        if (not isinstance(manifest, dict) or manifest.keys() != fields or
+                manifest["format"] != "grova-configuration-backup" or
+                type(manifest["version"]) is not int or manifest["version"] != 1):
+            raise ValueError("Unexpected configuration backup manifest")
+        if (not all(isinstance(manifest[key], str) and 0 < len(manifest[key]) <= 128 for key in IDENTITY_FIELDS) or
+                not BOOT_SESSION_HEX.fullmatch(manifest["boot_session_id"]) or
+                not all(isinstance(manifest[key], str) and SHA256_HEX.fullmatch(manifest[key])
+                        for key in (*DIGEST_FIELDS, "firmware_elf_sha256")) or
+                not all(type(manifest[key]) is int and 0 <= manifest[key] <= UINT32_MAX for key in SCOPE_FIELDS)):
+            raise ValueError("Invalid configuration backup identity, digest or revision")
+        names = {MANIFEST, EQUIPMENT, VIRTUAL}
+        revision = manifest["dashboard_layout_revision"]
+        if revision:
+            names.add(DASHBOARD)
+        if set(files) != names:
+            raise ValueError("Configuration backup scopes differ from the manifest")
+        equipment = read_document(archive, EQUIPMENT, EQUIPMENT_EXPORT_MAX)
+        virtual = read_document(archive, VIRTUAL, EQUIPMENT_EXPORT_MAX)
+        equipment_fields = {"format", "version", "hardware_profile", "firmware_version", "created_at_s", "configuration"}
+        if (not isinstance(equipment, dict) or equipment.keys() - equipment_fields or
+                not isinstance(equipment.get("configuration"), dict) or
+                equipment["configuration"].keys() - {"schema", "revision", "equipment", "fan_ports"} or
+                not isinstance(virtual, dict) or set(virtual) != {"format", "version", "controller", "next_id", "items"}):
+            raise ValueError("Unexpected fields in a configuration backup scope")
+        layout = None
+        if revision:
+            backup = read_document(archive, DASHBOARD, 12288)
+            if (not isinstance(backup, dict) or set(backup) != {"format", "version", "layout"} or
+                    type(backup["version"]) is not int or backup["version"] != 1 or
+                    backup["format"] != "grova-dashboard-layout"):
+                raise ValueError("Expected a browser-compatible dashboard backup")
+            layout = backup["layout"]
+        digests = (equipment_digest(equipment, manifest["equipment_revision"], manifest["firmware_version"]),
+                   virtual_sensor_digest(virtual, manifest["cube_id"]),
+                   dashboard_layout_digest({"version": 1, "revision": revision, "layout": layout}))
+        if any(digest != manifest[key] for key, digest in zip(DIGEST_FIELDS, digests)):
+            raise ValueError("Configuration backup digest mismatch")
+        return manifest
+
+
+def write_backup(path, receipt, equipment, virtual, dashboard):
+    missing = [key for key in (*IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS) if receipt.get(key) is None]
+    if missing:
+        raise ValueError("Backup requires a complete controller identity and all three scopes")
+    manifest = {"format": "grova-configuration-backup", "version": 1}
+    manifest.update((key, receipt[key]) for key in (*IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS))
+    documents = {MANIFEST: manifest, EQUIPMENT: equipment, VIRTUAL: virtual}
+    if dashboard["revision"]:
+        documents[DASHBOARD] = {"format": "grova-dashboard-layout", "version": 1, "layout": dashboard["layout"]}
+    with NamedTemporaryFile(dir=path.parent, prefix=".grova-backup-", delete=False) as temp:
+        temporary = Path(temp.name)
+    try:
+        with ZipFile(temporary, "w", compression=ZIP_DEFLATED) as archive:
+            for name, document in documents.items():
+                archive.writestr(name, json.dumps(document, ensure_ascii=False, separators=(",", ":"), allow_nan=False))
+        verify(temporary)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    try:
+        print(json.dumps(verify(parser.parse_args().archive), indent=2))
+    except (BadZipFile, OSError, ValueError, RuntimeError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -284,3 +284,31 @@ revision conflicts, failed writes, lost ACK without replay and mobile layout.
 No backup is restored on the user's live board during acceptance; new live GET
 endpoints and plotting/export are checked read-only. Hardware response still
 requires physical sensor/load acceptance.
+
+### Three-scope configuration backup
+
+Run the OTA checker against a paused Founder using its expected board ID
+and current equipment revision. The optional archive contains the normal
+equipment and named-sensor JSON exports. For a saved shared layout it also
+contains the browser-compatible dashboard file. A shared layout that has
+never been saved has revision zero in the manifest and no layout file.
+Browser-local dashboard preferences stay on the originating browser.
+
+```sh
+python tools/check_ota.py http://CONTROLLER --board-id BOARD_ID --revision REVISION --configuration-backup founder-configuration.zip
+python tools/configuration_backup.py founder-configuration.zip
+```
+
+Capture checks the controller before and after the reads. The manifest pins
+the controller, boot session, firmware build, equipment revision, named-sensor
+revision and shared layout revision together with three scope digests. The
+writer verifies a temporary archive before replacing the destination. Offline
+verification reads bounded JSON members and rejects missing, duplicate or
+unexpected files, inconsistent revisions and digest mismatches. The hashes
+support consistency checks. Keep the archive private if equipment or sensor
+labels identify the installation.
+
+Unpack the ZIP locally to use the existing scope-specific restore controls.
+Restore named sensors on their originating controller before equipment that
+references them. The pump reservations, plan execution ledger, operating
+release and WLAN/MQTT settings are outside the three exported scopes.

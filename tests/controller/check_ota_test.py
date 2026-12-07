@@ -8,10 +8,12 @@ import struct
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import check_ota
+import configuration_backup as bundles
 from firmware_image import verify_ota_image
 
 
@@ -463,6 +465,55 @@ class CheckOtaTest(unittest.TestCase):
                     equipment=backup, after_status={**status, **changes})
                 self.assertEqual((result, stdout), (2, ""))
                 self.assertIn(message, stderr)
+
+    def test_configuration_archive_publishes_only_complete_scopes(self):
+        status = {**STATUS, "boot_session_id": "1234567890abcdef", "virtual_sensors": {"settings_ok": True, "revision": 4}}
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 2, "items": [{"id": 1, "name": "private-zone"}]}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                     "firmware_version": STATUS["firmware_version"], "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        cards = {key: [] for key in ("hidden", "order", "wide", "sources", "sourceCards")}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "backup.zip"
+            for revision, layout in ((0, None), (3, cards)):
+                record = {"version": 1, "revision": revision, "layout": layout}
+                result, stdout, stderr = self.run_check(status, "--configuration-backup", str(path),
+                                                        equipment=equipment, virtual=registry, dashboard=record)
+                self.assertEqual(result, 0, stderr)
+                self.assertNotIn("private-zone", stdout)
+                manifest = bundles.verify(path)
+                self.assertEqual(manifest["dashboard_layout_revision"], revision)
+                self.assertEqual(manifest["equipment_sha256"], json.loads(stdout)["equipment_sha256"])
+                with ZipFile(path) as archive:
+                    self.assertEqual(bundles.DASHBOARD in archive.namelist(), bool(revision))
+                    self.assertEqual(json.loads(archive.read(bundles.EQUIPMENT)), equipment)
+                    self.assertEqual(json.loads(archive.read(bundles.VIRTUAL)), registry)
+                    self.assertNotIn("192.0.2.1", archive.read(bundles.MANIFEST).decode())
+                    if revision:
+                        self.assertEqual(json.loads(archive.read(bundles.DASHBOARD)), {
+                            "format": "grova-dashboard-layout", "version": 1, "layout": cards})
+            saved = path.read_bytes()
+            changed = {**status, "boot_session_id": "abcdef0123456789"}
+            result, _, _ = self.run_check(status, "--configuration-backup", str(path), equipment=equipment,
+                                          virtual=registry, dashboard=record, after_status=changed)
+            self.assertNotEqual(result, 0)
+            self.assertEqual(path.read_bytes(), saved)
+            with patch.object(bundles.os, "replace", side_effect=OSError("disk unavailable")):
+                result, _, _ = self.run_check(status, "--configuration-backup", str(path), equipment=equipment,
+                                              virtual=registry, dashboard=record)
+            self.assertNotEqual(result, 0)
+            self.assertEqual(path.read_bytes(), saved)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            with ZipFile(path) as archive:
+                members = {name: archive.read(name) for name in archive.namelist()}
+            for updates in ({bundles.VIRTUAL: json.dumps({**registry, "next_id": 3})}, {"extra": "unexpected"},
+                            {bundles.EQUIPMENT: json.dumps({**equipment, "network": {"password": "private"}})},
+                            {bundles.EQUIPMENT: "x" * (bundles.EQUIPMENT_EXPORT_MAX + 1)}):
+                with ZipFile(path, "w") as archive:
+                    for name, data in {**members, **updates}.items():
+                        archive.writestr(name, data)
+                with self.assertRaises(ValueError):
+                    bundles.verify(path)
 
     def test_virtual_snapshot_is_pinned_and_compared_without_exposing_content(self):
         expected = {"settings_ok": True, "revision": 4}
