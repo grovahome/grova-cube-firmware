@@ -194,6 +194,18 @@ def decode_status_body(wire):
     return body
 
 
+ENCODING_OUTCOMES = ("compressed", "input_limit", "workspace_unavailable", "buffer_unavailable",
+                     "codec_error", "deadline", "wire_limit")
+
+
+def encoding_evidence(headers):
+    outcome = headers.get("X-GROVA-Status-Encoding")
+    duration = headers.get("X-GROVA-Encode-Us", "")
+    if outcome in ENCODING_OUTCOMES and re.fullmatch(r"[0-9]{1,10}", duration) and int(duration) <= UINT32_MAX:
+        return {"encode_outcome": outcome, "encode_us": int(duration)}
+    return {}
+
+
 def read_status(get, url, deflate=False):
     started = time.monotonic()
     request = Request(url + "?compression=deflate", headers={"Accept-Encoding": "deflate"}) if deflate else url
@@ -201,16 +213,21 @@ def read_status(get, url, deflate=False):
         if response.status != 200:
             raise HTTPError(url, response.status, "Unexpected status", response.headers, None)
         encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
-        if encoding != ("deflate" if deflate else "identity"):
-            raise ResponseBodyError("status_encoding")
-        wire = b"".join(bounded_chunks(response, STATUS_MAX_BODY, started))
-        body = decode_status_body(wire) if deflate else wire
+        evidence = encoding_evidence(response.headers) if deflate else {}
+        try:
+            wire = b"".join(bounded_chunks(response, STATUS_MAX_BODY, started))
+            if encoding != ("deflate" if deflate else "identity"):
+                raise ResponseBodyError("status_encoding", received_bytes=len(wire))
+            body = decode_status_body(wire) if deflate else wire
+        except ResponseBodyError as error:
+            error.measurements.update(evidence)
+            raise
         status = parse_controller_json(body.decode("utf-8"))
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if type(status.get("healthy")) is not bool or not isinstance(status.get("warning"), str):
         raise ValueError("Expected controller health and warning")
-    return status, len(wire), len(body)
+    return status, len(wire), len(body), evidence
 
 
 def equipment_digest(backup, revision, firmware_version):
@@ -624,6 +641,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     workload_gaps = {kind: {} for kind in workload_routes}
     status_read_peak = status_size_peak = None
     transfer_samples = Counter()
+    encoding_attempts = Counter()
+    encode_us_peak = None
     wire_total = decoded_total = 0
     status_gaps = GapWindow()
     wall_gaps = GapWindow()
@@ -687,6 +706,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             latest_observation_s = max(latest_observation_s, elapsed)
         read_ms = row.get("read_ms")
         has_read_time = type(read_ms) is int and read_ms >= 0
+        outcome, duration = row.get("encode_outcome"), row.get("encode_us")
+        if kind in ("sample", "error") and outcome in ENCODING_OUTCOMES and type(duration) is int and 0 <= duration <= UINT32_MAX:
+            encoding_attempts[outcome] += 1
+            encode_us_peak = max(encode_us_peak or 0, duration)
         if kind == "error":
             count_client_failure("status", row, row.get("reason"))
             pending_status_errors += 1
@@ -1062,6 +1085,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "max_sample_gap_s": status_gaps.maximum(coverage_end, minimum_samples=2),
         "max_wall_clock_gap_s": max_wall_gap,
         "status_read_peak_ms": status_read_peak,
+        "status_encoder": {"attempts_by_outcome": dict(encoding_attempts), "peak_us": encode_us_peak},
         "status_transfer": {"samples_by_encoding": dict(transfer_samples), "wire_bytes": wire_total,
                             "decoded_bytes": decoded_total},
         "route_http_send_failure_counts": {key: window.summarize()
@@ -2014,7 +2038,7 @@ def main():
             status_started = time.monotonic()
             elapsed = status_started - started
             try:
-                status, status_bytes, decoded_bytes = read_status(get, url, args.status_deflate)
+                status, status_bytes, decoded_bytes, encode_evidence = read_status(get, url, args.status_deflate)
                 status_read_ms = round((time.monotonic() - status_started) * 1000)
                 identity = status.get("cube_id")
                 if not isinstance(identity, str) or not identity or identity != identity.strip():
@@ -2125,7 +2149,7 @@ def main():
                         tcp_connect[flag] = mqtt_status[flag]
                 status_send_failures = uint32_fields(status, (STATUS_SEND_FAILURE_FIELD,))
                 record(type="sample", wifi_rssi_dbm=wifi_rssi(status.get("wifi_rssi_dbm")), elapsed_s=round(elapsed, 2), uptime_s=uptime, read_ms=status_read_ms,
-                       bytes=status_bytes, decoded_bytes=decoded_bytes, content_encoding=status_encoding,
+                       bytes=status_bytes, decoded_bytes=decoded_bytes, content_encoding=status_encoding, **encode_evidence,
                        cube_id=identity,
                        equipment_revision=equipment_revision,
                        firmware_elf_sha256=elf_sha256,

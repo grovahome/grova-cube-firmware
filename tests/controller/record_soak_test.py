@@ -72,11 +72,13 @@ class RecordSoakTest(unittest.TestCase):
     def test_status_deflate_measures_wire_and_decoded_body(self):
         body = json.dumps({**PAUSED_STATUS, "uptime_s": 100}).encode()
         wire = record_soak.zlib.compress(body)
-        headers = {"Content-Encoding": "deflate", "Content-Length": str(len(wire))}
+        headers = {"Content-Encoding": "deflate", "Content-Length": str(len(wire)),
+                   "X-GROVA-Status-Encoding": "compressed", "X-GROVA-Encode-Us": "2400"}
         with tempfile.TemporaryDirectory() as directory:
             result, requests, rows = self.record_responses(Path(directory) / "capture",
                 [mock_response(wire, headers) for _ in range(2)], 1, 1, ["--status-deflate"])
         report = record_soak.summarize_rows(rows[0], rows[1:])
+        self.assertEqual(report["status_encoder"], {"attempts_by_outcome": {"compressed": 2}, "peak_us": 2400})
         self.assertEqual(report["status_transfer"], {"samples_by_encoding": {"deflate": 2},
                           "decoded_bytes": 2 * len(body), "wire_bytes": 2 * len(wire)})
         self.assertEqual(result, 0)
@@ -86,6 +88,21 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(rows[0]["status_encoding"], "deflate")
         self.assertEqual([(row["bytes"], row["decoded_bytes"]) for row in rows if row["type"] == "sample"],
                          [(len(wire), len(body))] * 2)
+
+    def test_identity_fallback_drains_body_and_preserves_measured_result(self):
+        headers = {"X-GROVA-Status-Encoding": "deadline", "X-GROVA-Encode-Us": "25342",
+                   "Content-Length": "7"}
+        for body, reason in ((b"1234567", "status_encoding"), (b"12345", "body_length")):
+            with self.assertRaises(record_soak.ResponseBodyError) as error:
+                record_soak.read_status(lambda *a, **k: mock_response(body, headers),
+                                        "http://grova.test/api/v1/status", True)
+            self.assertEqual(str(error.exception), reason)
+            self.assertEqual(error.exception.measurements["encode_outcome"], "deadline")
+            self.assertEqual(error.exception.measurements["encode_us"], 25342)
+            self.assertEqual(error.exception.measurements["received_bytes"], len(body))
+        for key, value in (("X-GROVA-Status-Encoding", "private"), ("X-GROVA-Encode-Us", "-1"),
+                           ("X-GROVA-Encode-Us", "4294967296")):
+            self.assertEqual(record_soak.encoding_evidence({**headers, key: value}), {})
 
     def test_invalid_or_unbounded_status_encoding(self):
         wire = record_soak.zlib.compress(b"{}")

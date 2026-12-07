@@ -827,23 +827,29 @@ static void checkStatusEncoding(WebServer& server) {
   server.request("/api/status", HTTP_GET);
   assert(server.code == 200 && server.responseHeaders.at("Content-Encoding") == "deflate");
   assert(server.body.length() == 3 && !memcmp(server.body.c_str(), "a\0b", 3));
+  assert(server.responseHeaders.at("X-GROVA-Status-Encoding") == "compressed");
   testDeflateStalled = true;
   server.request("/api/v1/status", HTTP_GET);
   assert(server.code == 200 && !server.responseHeaders.count("Content-Encoding") && server.body[0] == '{');
+  assert(server.responseHeaders.at("X-GROVA-Status-Encoding") == "codec_error");
   testDeflateStalled = false;
   for (unsigned limit : {0U, 1U}) {
     testExternalBlockLimit = limit;
     server.request("/api/v1/status", HTTP_GET);
     assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{' && !testExternalBlocks);
+    assert(server.responseHeaders.at("X-GROVA-Status-Encoding") == (limit ? "buffer_unavailable" : "workspace_unavailable"));
   }
   testExternalBlockLimit = 2;
   testEncoderChunkUs = 26000;
   server.request("/api/v1/status", HTTP_GET);
   assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{' && !testExternalBlocks);
+  assert(server.responseHeaders.at("X-GROVA-Status-Encoding") == "deadline" &&
+         server.responseHeaders.at("X-GROVA-Encode-Us") == "26000");
   testEncoderChunkUs = 0;
   server.arguments.erase("compression");
   server.request("/api/v1/status", HTTP_GET);
   assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{');
+  assert(!server.responseHeaders.count("X-GROVA-Status-Encoding"));
   server.requestHeaders.erase("Accept-Encoding");
   assert(testExternalBlocks == 0);
 }

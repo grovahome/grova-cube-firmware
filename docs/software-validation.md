@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder .294 status encoder evidence
+
+On the host, a simulated 26,000 µs codec slice returned identity with the
+deadline reason. Each PSRAM allocation can fail independently, and the
+no-progress case reports a codec error. The recorder drains a fallback body
+before marking the compression requirement failed, preserving the original
+socket behavior. A truncated fallback also retains the advertised and received
+lengths and the measured encoding outcome. Unknown or malformed header values
+are excluded from telemetry. The 103 recorder and eight comparison tests passed.
+
 ## Founder .293 dashboard restore preview
 
 The host checks the current layout revision, malformed backup versions and

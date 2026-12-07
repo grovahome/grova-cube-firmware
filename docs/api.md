@@ -9,6 +9,10 @@ before parsing the usual JSON document. Other requests receive ordinary JSON.
 CPU, size or external-memory limits can also yield ordinary JSON. A comparison
 client should verify the response header on each read. The recorded status
 build time includes encoding and the status byte counter measures the wire body.
+On .294 each negotiated HTTP 200 additionally returns
+`X-GROVA-Status-Encoding` (compressed, input_limit, workspace_unavailable,
+buffer_unavailable, codec_error, deadline or wire_limit) and
+`X-GROVA-Encode-Us`. Both describe this response, including identity fallback.
 
 
 ## Current Founder ESP32-S3 API

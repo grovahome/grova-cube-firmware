@@ -83,7 +83,7 @@ def compare_reports(before, after, mqtt_state=None):
 
     run_fields = ("firmware", "firmware_elf_sha256", "running_slot", "boot_session_id", "samples",
                   "recorded_duration_s", "controller_uptime", "history_capture_counts",
-                  "mqtt_connected_samples", "mqtt_disconnected_samples", "requested_status_encoding", "status_transfer")
+                  "mqtt_connected_samples", "mqtt_disconnected_samples", "requested_status_encoding", "status_transfer", "status_encoder")
     metrics = {field: comparison(before[field], after[field]) for field in ("max_sample_gap_s", "max_wall_clock_gap_s")}
     capture_peak = comparison(before["history_capture_window_peak_us"], after["history_capture_window_peak_us"])
     for side, report in (("before", before), ("after", after)):

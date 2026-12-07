@@ -167,15 +167,15 @@ struct EncodedStatus {
   size_t size = 0;
   ~EncodedStatus() { if (data) heap_caps_free(data); }
 
-  void encode(const String& text) {
-    if (text.length() < 1024 || text.length() > 65536) return;
-    const uint32_t started = esp_timer_get_time();
+  const char* encode(const String& text, uint32_t started) {
+    if (text.length() < 1024 || text.length() > 65536) return "input_limit";
     constexpr unsigned Caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     const size_t capacity = min(size_t(8192), text.length() / 2);
     auto* encoder = static_cast<tdefl_compressor*>(heap_caps_malloc(sizeof(tdefl_compressor), Caps));
-    if (!encoder) return;
+    if (!encoder) return "workspace_unavailable";
     data = static_cast<char*>(heap_caps_malloc(capacity, Caps));
     const int flags = TDEFL_WRITE_ZLIB_HEADER | TDEFL_GREEDY_PARSING_FLAG | 1;
+    const char* outcome = data ? "codec_error" : "buffer_unavailable";
     if (data && tdefl_init(encoder, nullptr, nullptr, flags) == TDEFL_STATUS_OKAY) {
       size_t consumed = 0, produced = 0;
       while (uint32_t(esp_timer_get_time()) - started < 25000 && produced < capacity) {
@@ -186,12 +186,21 @@ struct EncodedStatus {
                                            data + produced, &output, flush);
         consumed += input;
         produced += output;
-        if (result == TDEFL_STATUS_DONE && consumed == text.length() &&
-            uint32_t(esp_timer_get_time()) - started < 25000) size = produced;
+        if (result == TDEFL_STATUS_DONE && consumed == text.length() && produced) {
+          size = produced;
+          outcome = "compressed";
+        }
         if (result != TDEFL_STATUS_OKAY || (!input && !output)) break;
+      }
+      if (uint32_t(esp_timer_get_time()) - started >= 25000) {
+        size = 0;
+        outcome = "deadline";
+      } else if (!size && produced == capacity) {
+        outcome = "wire_limit";
       }
     }
     heap_caps_free(encoder);
+    return outcome;
   }
 };
 
@@ -201,7 +210,14 @@ static founderApp::HttpResponseSample sendTimedJson(Build build, const char* una
   const uint32_t buildStart = esp_timer_get_time();
   const unsigned status = build(output);
   EncodedStatus encoded;
-  if (deflate && status == 200) encoded.encode(output);
+  if (deflate && status == 200) {
+    const uint32_t started = esp_timer_get_time();
+    const char* outcome = encoded.encode(output, started);
+    char duration[16];
+    snprintf(duration, sizeof(duration), "%lu", static_cast<unsigned long>(uint32_t(esp_timer_get_time()) - started));
+    server.sendHeader("X-GROVA-Status-Encoding", outcome);
+    server.sendHeader("X-GROVA-Encode-Us", duration);
+  }
   if (encoded.size) server.sendHeader("Content-Encoding", "deflate");
   const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
   const bool sendUnavailableBody = status == 503 && unavailableBody &&
