@@ -353,8 +353,9 @@ def update_timing_peaks(peaks, timing):
 
 
 class CountWindow:
-    def __init__(self, fields=HTTP_COUNT_FIELDS):
+    def __init__(self, fields=HTTP_COUNT_FIELDS, *, saturating_fields=None):
         self.fields = fields
+        self.saturating_fields = fields if saturating_fields is None else saturating_fields
         self.first = self.last = None
         self.samples = 0
         self.decreased = False
@@ -374,7 +375,7 @@ class CountWindow:
         if self.first is None:
             return None
         delta = None
-        if self.samples > 1 and not self.decreased and UINT32_MAX not in self.last.values():
+        if self.samples > 1 and not self.decreased and all(self.last[field] != UINT32_MAX for field in self.saturating_fields):
             delta = {field: self.last[field] - self.first[field] for field in self.fields}
         return {"first": self.first, "last": self.last, "samples": self.samples,
                 "decreased": self.decreased, "delta": delta}
@@ -478,6 +479,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     first_uptime = last_uptime = uptime_boot = None
     uptime_samples = 0
     same_uptime_session = True
+    output_usage = {port: CountWindow(("on_ms", "starts"), saturating_fields=("starts",))
+                    for port in sorted(FOUNDER_OUTPUT_IDS)}
     unhealthy_samples = 0
     paused_output_samples = 0
     zero_analog_samples = 0
@@ -616,6 +619,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 if type(current) is not type(initial) or current != initial:
                     changed_fixture_fields.add(field)
         last_sample = row
+        usage = row.get("output_command_usage")
+        if isinstance(usage, dict):
+            for port, window in output_usage.items():
+                window.record(command_usage(usage.get(port)))
         uptime, boot = row.get("uptime_s"), row.get("boot_session_id")
         if type(uptime) is int and uptime >= 0 and isinstance(boot, str) and BOOT_SESSION_HEX.fullmatch(boot):
             if first_uptime is None:
@@ -884,6 +891,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "errors": errors,
         "unhealthy_samples": unhealthy_samples,
         "paused_output_samples": paused_output_samples,
+        "output_command_usage": {port: window.summarize() for port, window in output_usage.items()},
         "zero_analog_setpoint_samples": zero_analog_samples,
         "uptime_discontinuities": discontinuities,
         "controller_uptime": {
@@ -1000,18 +1008,43 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     }
 
 
-def reported_output_duties(status):
+def output_ports(status):
     try:
         auxiliary = status["outputs"]
         if (not isinstance(auxiliary, list) or len(auxiliary) != len(FOUNDER_AUX_OUTPUT_IDS) or
                 {output["id"] for output in auxiliary} != FOUNDER_AUX_OUTPUT_IDS):
             return None
-        duties = {output["id"]: output["percent"] for output in auxiliary}
-        duties["FAN1"] = status["fan1"]["current_pct"]
-        duties["FAN2"] = status["fan2"]["current_pct"]
-        return duties
+        ports = {output["id"]: output for output in auxiliary}
+        ports.update(FAN1=status["fan1"], FAN2=status["fan2"])
+        return ports
     except (KeyError, TypeError):
         return None
+
+
+def reported_output_duties(status):
+    ports = output_ports(status)
+    if ports is None:
+        return None
+    try:
+        return {port: row["percent" if port in FOUNDER_AUX_OUTPUT_IDS else "current_pct"]
+                for port, row in ports.items()}
+    except (KeyError, TypeError):
+        return None
+
+
+def command_usage(row):
+    if not isinstance(row, dict):
+        return None
+    on_ms, starts = row.get("on_ms"), row.get("starts")
+    if type(on_ms) is not int or not 0 <= on_ms < 2**64 or type(starts) is not int or not 0 <= starts <= UINT32_MAX:
+        return None
+    return {"on_ms": on_ms, "starts": starts}
+
+
+def reported_output_usage(status):
+    ports = output_ports(status) or {}
+    return {port: usage for port, row in ports.items()
+            if isinstance(row, dict) and (usage := command_usage(row.get("commanded_usage_since_boot"))) is not None}
 
 
 def reported_analog_setpoints(status):
@@ -1207,6 +1240,8 @@ def main():
                         help="Require a completed healthy recording with all configured workload routes read")
     parser.add_argument("--max-interim-age-s", type=float, metavar="SECONDS",
                         help="Reject an open recording whose last record is older than this limit")
+    parser.add_argument("--require-no-output-activity", action="store_true",
+                        help="Require Pause and unchanged runtime and start counters on all seven ports between samples")
     parser.add_argument("--require-recorded-pause", action="store_true",
                         help="Require explicit Pause and seven zero output duties in each recorded status sample")
     parser.add_argument("--require-zero-analog-setpoints", action="store_true",
@@ -1324,6 +1359,8 @@ def main():
         parser.error("Workload route gap requires --report and a finite positive limit in seconds")
     if args.require_no_http_unavailable and not args.report:
         parser.error("HTTP counter checks require --report")
+    if args.require_no_output_activity and not args.report:
+        parser.error("--require-no-output-activity needs --report")
     if args.require_no_history_omissions and not args.report:
         parser.error("--require-no-history-omissions needs --report")
     if args.require_no_status_send_failures and not args.report:
@@ -1448,6 +1485,21 @@ def main():
                 "passed": age is not None and 0 <= age <= interim_age_limit,
             }
             required_checks.append(report["interim_age_check"]["passed"])
+        if args.require_no_output_activity:
+            samples = report["samples"]
+            uptime = report["controller_uptime"]
+            same_boot = uptime["samples_with_evidence"] == samples and uptime["advance_s"] is not None and uptime["advance_s"] > 0
+            ports = {port: bool(window and window["samples"] == samples and
+                                window["delta"] == {"on_ms": 0, "starts": 0})
+                     for port, window in report["output_command_usage"].items()}
+            identity_fields = {"cube_id", "firmware_elf_sha256", "running_slot", "equipment_revision"}
+            unchanged_fixture = not identity_fields.intersection(report["changed_fixture_fields"])
+            passed = same_boot and unchanged_fixture and report["paused_output_samples"] == samples and all(ports.values())
+            report["output_activity_check"] = {
+                "unchanged_ports": ports, "single_boot": same_boot, "unchanged_fixture": unchanged_fixture,
+                "passed": passed,
+            }
+            required_checks.append(passed)
         if args.require_recorded_pause:
             observed = report["paused_output_samples"]
             report["paused_output_check"] = {
@@ -1886,7 +1938,7 @@ def main():
                        running_slot=running_slot,
                        boot_session_id=boot_session_id,
                        paused=status["rest_mode"]["enabled"], output_duties=duties,
-                       analog_setpoints_v=analog_setpoints,
+                       analog_setpoints_v=analog_setpoints, output_command_usage=reported_output_usage(status),
                        healthy=status["healthy"], warning=status["warning"],
                        reset_reason=status.get("reset_reason"), free_heap=status.get("free_heap"),
                        minimum_free_heap=status.get("minimum_free_heap"),

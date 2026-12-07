@@ -1072,6 +1072,48 @@ class RecordSoakTest(unittest.TestCase):
                         "captures_observed": captured, "passed": expected == 0,
                     })
 
+    def test_idle_output_window_requires_all_seven_counters_from_one_boot(self):
+        first = {**PAUSED_STATUS, "boot_session_id": "1234567890abcdef", "uptime_s": 100}
+        baseline = {"on_ms": record_soak.UINT32_MAX, "starts": 6}
+        first["outputs"] = [{**row, "commanded_usage_since_boot": baseline} for row in first["outputs"]]
+        for fan in ("fan1", "fan2"):
+            first[fan] = {**first[fan], "commanded_usage_since_boot": baseline}
+        with tempfile.TemporaryDirectory() as directory:
+            for name, change, passed in [
+                ("idle", baseline, True),
+                ("short_pulse", {**baseline, "starts": 7}, False),
+                ("runtime_only", {**baseline, "on_ms": 2**32}, False),
+                ("missing", None, False),
+                ("invalid", {**baseline, "on_ms": True}, False),
+                ("saturated", {**baseline, "starts": record_soak.UINT32_MAX}, False),
+                ("decreased", {**baseline, "starts": 5}, False),
+            ]:
+                with self.subTest(name=name):
+                    last = {**first, "uptime_s": 130, "fan2": {**first["fan2"], "commanded_usage_since_boot": change}}
+                    path = Path(directory) / f"{name}.jsonl"
+                    self.record_statuses(path, [first, last])
+                    args = ["record_soak.py", "--report", str(path), "--require-no-output-activity"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), 0 if passed else 1)
+                    check = json.loads(stdout.getvalue())["output_activity_check"]
+                    self.assertIs(check["passed"], passed)
+                    self.assertIs(check["unchanged_ports"]["FAN2"], passed)
+                    self.assertIs(check["unchanged_ports"]["OUT5_1"], True)
+            rows = [json.loads(line) for line in path.read_text().splitlines()]
+            samples = [row for row in rows if row["type"] == "sample"]
+            samples[-1]["output_command_usage"] = samples[0]["output_command_usage"]
+            samples[-1]["boot_session_id"] = "abcdef1234567890"
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(record_soak.main(), 1)
+            self.assertFalse(json.loads(stdout.getvalue())["output_activity_check"]["single_boot"])
+            samples[-1]["boot_session_id"] = samples[0]["boot_session_id"]
+            samples[-1]["equipment_revision"] += 1
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(record_soak.main(), 1)
+            self.assertFalse(json.loads(stdout.getvalue())["output_activity_check"]["unchanged_fixture"])
+
     def test_history_omission_check_needs_an_active_fully_measured_window(self):
         timing = {"capture_count": 8, "last_capture_us": 40, "max_capture_us": 70,
                   "last_omitted_samples": 0, "omitted_samples_total": 3}

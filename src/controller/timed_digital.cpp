@@ -13,6 +13,7 @@ static DRAM_ATTR uint32_t masks[3] = {1UL << founder::OUT12_1, 1UL << founder::O
 struct State {
   bool on = false;
   int64_t deadline = 0;
+  CommandUsageCounter usage;
 };
 static State channels[3];
 static DRAM_ATTR CutoffTiming timing;
@@ -27,6 +28,7 @@ static bool IRAM_ATTR cutoff(void*) {
       REG_WRITE(GPIO_OUT_W1TC_REG, masks[i]);
       if (channels[i].deadline < earliestDeadline) earliestDeadline = channels[i].deadline;
       ++expired;
+      channels[i].usage.stop(now);
       channels[i].on = false;
       channels[i].deadline = 0;
     }
@@ -89,9 +91,16 @@ void set(unsigned i, bool on) {
   portENTER_CRITICAL(&lock);
   // An ON request cannot replace an independently armed cutoff with steady drive.
   if (!on || !channels[i].deadline) {
-    channels[i].deadline = 0;
-    channels[i].on = on && available;
-    REG_WRITE(channels[i].on ? GPIO_OUT_W1TS_REG : GPIO_OUT_W1TC_REG, masks[i]);
+    auto& channel = channels[i];
+    const bool enabled = on && available;
+    REG_WRITE(enabled ? GPIO_OUT_W1TS_REG : GPIO_OUT_W1TC_REG, masks[i]);
+    if (channel.on != enabled) {
+      const auto now = esp_timer_get_time();
+      if (enabled) channel.usage.start(now);
+      else channel.usage.stop(now);
+    }
+    channel.deadline = 0;
+    channel.on = enabled;
   }
   portEXIT_CRITICAL(&lock);
 }
@@ -104,11 +113,23 @@ bool pulse(unsigned i, unsigned durationMs) {
     portEXIT_CRITICAL(&lock);
     return false;
   }
-  channels[i].deadline = esp_timer_get_time() + int64_t(durationMs) * 1000;
+  const auto now = esp_timer_get_time();
+  channels[i].usage.start(now);
+  channels[i].deadline = now + int64_t(durationMs) * 1000;
   channels[i].on = true;
   REG_WRITE(GPIO_OUT_W1TS_REG, masks[i]);
   portEXIT_CRITICAL(&lock);
   return true;
+}
+OutputSnapshot snapshot(unsigned i) {
+  if (i >= 3) return {};
+  portENTER_CRITICAL(&lock);
+  const auto& channel = channels[i];
+  const bool active = channel.on;
+  const uint64_t onUs = channel.usage.onUs(active, active ? esp_timer_get_time() : 0);
+  const uint32_t starts = channel.usage.starts;
+  portEXIT_CRITICAL(&lock);
+  return {active, {onUs / 1000, starts}};
 }
 bool on(unsigned i) {
   if (i >= 3) {

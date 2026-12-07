@@ -1,5 +1,22 @@
 # Software validation
 
+## Founder .285 seven-port command usage
+
+The host digital driver held one steady start across repeated writes and
+counted a 10,000 ms timer-controlled service pulse. During a separate blocked
+HTTP reply, a 500 ms pump pulse stopped in the timer callback. The later
+status read still reported 500 ms and one start. A 0.01% analog request
+rounded to zero; 0.02% and then 80% formed one 22 ms interval. Pause stopped
+the counter and restored zero volts. The ELF symbol table placed the timer
+callback in `.iram0.text` and its channel state in `.dram0.bss`.
+
+The Founder host suite and all three builds passed; the final Founder image
+and first-flash package verified offline. Application SHA-256 was
+`6ef06069a7ffd983de21c7b67b1dae0fb01373eb248f6740f2b85b63e9b4758a`.
+The 96-test recorder suite included activity between samples, missing and
+saturated counters, a changed fixture and a changed boot. Electrical cutoff
+and measured actuator runtime remain bench items.
+
 ## Founder .284 commanded fan usage
 
 The host exercised sub-millisecond PWM intervals (350 and 750 µs),

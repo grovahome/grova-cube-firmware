@@ -1,11 +1,8 @@
 #pragma once
 
-#include <stdint.h>
+#include "modules/command_usage.h"
 
-struct FanCommandUsage {
-  uint64_t onMs;
-  uint32_t starts;
-};
+using FanCommandUsage = CommandUsage;
 
 void fanHw_preinit();
 void fanHw_begin();

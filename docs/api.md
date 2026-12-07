@@ -1701,3 +1701,14 @@ The driver accumulates microseconds before reporting whole milliseconds.
 Starts saturate at 4,294,967,295. A reboot clears both values.
 RPM is the independent tachometer measurement. Airflow and power estimates
 require their own calibration.
+
+### Commanded auxiliary output usage
+
+From .285, each of the five `outputs` rows reports
+`commanded_usage_since_boot` with the same `on_ms` and `starts` units as
+the fans. Switches count from GPIO drive until the off command, including
+timer-interrupt cutoff. A switch row snapshots its duty and counters under
+one lock. The two 0–10 V ports count time commanded above zero after
+quantization to the 12-bit PWM output. Changing a positive level does
+not begin a new interval. Assignment changes preserve physical port totals
+for this boot. None of these counters measures load current or water flow.

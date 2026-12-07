@@ -2889,6 +2889,25 @@ int main(int argc, char** argv) {
     assert(statusJson()["schedule_timezones"].size() == founderClock::TimezoneCount);
     return 0;
   }
+  if (!strcmp(mode, "--analog-usage")) {
+    assert(founderApp::setRest(false));
+    assert(founderOutputs::set("0_10V_OUT_1", 0.01f));  // Rounds to zero 12-bit duty.
+    assert(statusJson()["outputs"][3]["commanded_usage_since_boot"]["starts"] == 0);
+    assert(founderOutputs::set("0_10V_OUT_1", 0.02f));
+    nowMs += 15;
+    assert(founderOutputs::set("0_10V_OUT_1", 80));
+    nowMs += 7;
+    const auto active = statusJson();
+    const auto usage = active["outputs"][3]["commanded_usage_since_boot"];
+    assert(usage["starts"] == 1 && usage["on_ms"] == 22);
+    assert(active["outputs"][4]["commanded_usage_since_boot"]["starts"] == 0);
+    assert(founderApp::setRest(true));
+    nowMs += 90;
+    const auto stopped = statusJson();
+    assert(stopped["outputs"][3]["voltage_setpoint"] == 0 &&
+           stopped["outputs"][3]["commanded_usage_since_boot"]["on_ms"] == 22);
+    return 0;
+  }
   if (!strcmp(mode, "--direct-http")) {
     testFanUsage[0] = {UINT64_C(4294968295), 3};
     const auto usageStatus = statusJson();
@@ -6267,6 +6286,9 @@ int main(int argc, char** argv) {
       const auto run = recovered["equipment"][1]["last_run"];
       assert(run["state"] == "COMPLETED" && run["command_elapsed_ms"] == 500);
       assert(recovered["status_http_timing"]["last_send_us"] == 1500000);
+      assert(recovered["outputs"][1]["percent"] == 0);
+      assert(recovered["outputs"][1]["commanded_usage_since_boot"]["on_ms"] == 500);
+      assert(recovered["outputs"][1]["commanded_usage_since_boot"]["starts"] == 1);
       assert(recovered["timed_digital_cutoff"]["deadline_count"] == 1);
       assert(recovered["timed_digital_cutoff"]["last_lag_us"] == 0);
       assert(recovered["timed_digital_cutoff"]["max_lag_us"] == 0);

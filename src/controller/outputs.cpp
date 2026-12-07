@@ -4,6 +4,7 @@
 #include "controller/output_policy.h"
 #include "controller/timed_digital.h"
 #include "modules/json_append.h"
+#include <esp_timer.h>
 namespace founderOutputs {
 static Policy policy;
 static const int pins[] = {founder::OUTPUTS[0].pin, founder::OUTPUTS[1].pin,
@@ -17,6 +18,11 @@ static bool pwmReady[2] = {};
 static int8_t owners[5] = {-1, -1, -1, -1, -1};
 static bool timed[5] = {};
 static int testChannel = -1;
+struct AnalogUsage {
+  bool active = false;
+  CommandUsageCounter counter;
+};
+static AnalogUsage analogUsage[2];
 
 bool testing() {
   return testChannel >= 0;
@@ -30,7 +36,15 @@ static void write(int i, float value) {
   if (i < 3) {
     founderDigital::set(i, value > 0);
   } else if (pwmReady[i - 3]) {
-    ledcWrite(i - 1, lroundf(value * 4095.0f / 100.0f));  // channels 2,3; fans own 0,1.
+    const auto duty = lroundf(value * 4095.0f / 100.0f);
+    ledcWrite(i - 1, duty);  // Channels 2,3; fans own 0,1.
+    auto& usage = analogUsage[i - 3];
+    if (usage.active != (duty > 0)) {
+      const auto now = esp_timer_get_time();
+      if (duty > 0) usage.counter.start(now);
+      else usage.counter.stop(now);
+      usage.active = duty > 0;
+    }
   }
 }
 static void off() {
@@ -78,6 +92,7 @@ void preinit() {
   for (int i = 0; i < 5; ++i) {
     values[i] = 0;
   }
+  for (auto& usage : analogUsage) usage = {};
   pwmReady[0] = pwmReady[1] = false;
   for (int pin : pins) {
     digitalWrite(pin, LOW);
@@ -194,7 +209,22 @@ bool appendJson(String& output) {
     j += "\",\"kind\":\"";
     j += isSwitch ? "switch" : "0_10v";
     j += "\",\"percent\":";
-    j.fixed<2>(applied(i));
+    CommandUsage usage;
+    if (isSwitch) {
+      const auto state = founderDigital::snapshot(i);
+      j.fixed<2>(state.on ? 100.0f : 0.0f);
+      usage = state.usage;
+    } else {
+      j.fixed<2>(values[i]);
+      const auto& port = analogUsage[i - 3];
+      const uint64_t now = port.active ? esp_timer_get_time() : 0;
+      usage = {port.counter.onUs(port.active, now) / 1000, port.counter.starts};
+    }
+    j += ",\"commanded_usage_since_boot\":{\"on_ms\":";
+    j += usage.onMs;
+    j += ",\"starts\":";
+    j += usage.starts;
+    j += '}';
     j += " ,\"voltage_setpoint\":";
     if (isSwitch) j += "null";
     else j.fixed<2>(values[i] / 10.0f);

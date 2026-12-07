@@ -254,6 +254,11 @@ int main(int argc, char**) {
   assert(!founderOutputs::set("OUT12_1", 100));
   founderOutputs::interlock(false, false);
   assert(founderOutputs::set("OUT12_1", 100) && pins[4] == 1);
+  nowMs += 7;
+  assert(founderOutputs::set("OUT12_1", 100));
+  const auto steady = founderDigital::snapshot(0);
+  assert(steady.on && steady.usage.starts == 1 && steady.usage.onMs == 7);
+  assert(founderDigital::snapshot(1).usage.starts == 0);
   assert(!founderOutputs::set("OUT5_1", 50));
   assert(!founderOutputs::set("PUMP", 100));
   assert(!founderOutputs::set("0_10V_OUT_1", std::numeric_limits<float>::quiet_NaN()));
@@ -276,6 +281,9 @@ int main(int argc, char**) {
   nowMs += 10000;
   testTimer::fire();
   assert(pins[5] == 0);
+  const auto stopped = founderDigital::snapshot(1);
+  assert(!stopped.on && stopped.usage.starts == 1 && stopped.usage.onMs == 10000);
+  assert(founderDigital::snapshot(0).usage.onMs == 7);
   const auto exact = founderDigital::cutoffTiming();
   assert(exact.deadlineCount == 1 && exact.lastLagUs == 0 && exact.maxLagUs == 0);
   nowMs -= 10000;

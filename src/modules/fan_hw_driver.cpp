@@ -11,8 +11,7 @@ static constexpr int FAN_PWM_RESOLUTION = 8;
 struct FanHardwareChannel {
   int pwm = 0;
   int rpm = 0;
-  uint64_t completedOnUs = 0, onSinceUs = 0;
-  uint32_t starts = 0;
+  CommandUsageCounter usage;
 };
 
 static FanHardwareChannel channels[2];
@@ -79,10 +78,9 @@ void fanHw_writePwm(int fan, int pwm) {
   if ((channel.pwm != 0) != (pwm != 0)) {
     const uint64_t now = esp_timer_get_time();
     if (pwm) {
-      channel.onSinceUs = now;
-      if (channel.starts != UINT32_MAX) ++channel.starts;
+      channel.usage.start(now);
     } else {
-      channel.completedOnUs += now - channel.onSinceUs;
+      channel.usage.stop(now);
     }
   }
   channel.pwm = pwm;
@@ -95,8 +93,8 @@ void fanHw_emergencyStop(int fan) {
 FanCommandUsage fanHw_commandUsage(int fan) {
   if (!fanHw_isEnabled(fan)) return {};
   const auto& channel = channels[indexFor(fan)];
-  const uint64_t activeUs = channel.pwm ? uint64_t(esp_timer_get_time()) - channel.onSinceUs : 0;
-  return {(channel.completedOnUs + activeUs) / 1000, channel.starts};
+  const uint64_t now = channel.pwm ? esp_timer_get_time() : 0;
+  return {channel.usage.onUs(channel.pwm != 0, now) / 1000, channel.usage.starts};
 }
 
 int fanHw_getPwm(int fan) {

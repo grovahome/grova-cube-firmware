@@ -11,6 +11,14 @@ they are not duplicate folders and are required by the continuous integration wo
 
 ## Hardware-free checks
 
+From Founder .285, `--require-no-output-activity` on an offline soak report
+requires two or more paused samples with advancing uptime in the same boot,
+stable controller configuration and unchanged on-time and start counters on
+all seven ports. An on/off pulse occurring between reads can therefore fail
+the check even when both observed duty values are zero. The comparison spans
+the first through last status sample. Existing recordings without these
+counters can still use the sampled-duty check.
+
 From Founder .282, a soak report can qualify history capacity separately
 for `live`, `daily`, `weekly` and `monthly` with
 `--require-no-history-omissions TIER` (repeatable). It requires at least
