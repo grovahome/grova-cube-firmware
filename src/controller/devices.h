@@ -50,6 +50,6 @@ using SourceQualityVisitor = bool (*)(void* context, const char* source, const c
 bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor visitor, void* context);
 void begin();
 void loop();
-bool descriptorJson(String& output);
+bool descriptorJson(String& output, const char* cubeId, const char* boot);
 bool appendJson(String& json, uint32_t now = millis());
 }  // namespace founderDevices

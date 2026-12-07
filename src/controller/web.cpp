@@ -394,7 +394,9 @@ void begin() {
                  R"({"ok":false,"message":"Configuration unavailable","error":"CONFIGURATION_UNAVAILABLE"})");
   });
   server.on("/api/v1/sensors/descriptors", HTTP_GET, []() {
-    sendSnapshot(SnapshotRoute::SensorDescriptors, founderDevices::descriptorJson,
+    sendSnapshot(SnapshotRoute::SensorDescriptors, [](String& output) {
+      return founderDevices::descriptorJson(output, founderApp::deviceId(), founderApp::bootSession());
+    },
                  R"({"error":"SENSOR_DESCRIPTOR_UNAVAILABLE","message":"Sensor descriptors unavailable"})");
   });
   server.on("/api/v1/diagnostics/memory", HTTP_GET, []() {

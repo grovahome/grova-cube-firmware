@@ -269,6 +269,13 @@ header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3
 <div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden>Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
 </section></section>
 <section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
+<details class="card" id="sensorReference" ontoggle="toggleSensorReference()"><summary>Sensor mit Referenzmessung vergleichen</summary>
+<form id="sensorReferenceForm" onsubmit="event.preventDefault();compareSelectedSensorReference()" oninput="el('sensorReferenceResult').textContent=''">
+<label>Sensor und Messgröße<select id="sensorReferenceChannel"></select></label>
+<label>Gleichzeitiger Referenzwert in der gewählten Einheit<input id="sensorReferenceValue" type="number" step="any" required></label>
+<button type="submit" id="compareSensorReference" disabled>Abweichung prüfen</button>
+<button type="button" onclick="loadSensorReferences()">Sensorliste aktualisieren</button>
+<p id="sensorReferenceResult" role="status"></p></form></details>
 <section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
 <div class="heading"><h3 id="namedClimateHeading">Virtuelle Klimasensoren</h3>
 <button type="button" id="addNamedClimate" onclick="editNamedClimate()">Sensor hinzufügen</button></div>
@@ -822,6 +829,74 @@ function toggleMoreSignals(){
  el('moreSignals').setAttribute('aria-expanded',String(expanded));
  el('moreSignals').textContent=expanded?'Weniger Messwerte anzeigen':'Weitere Messwerte anzeigen';
 }
+let referenceRequest=0,referenceSnapshot=null;
+function clearSensorReferences(){
+ ++referenceRequest;referenceSnapshot=null;
+ el('sensorReferenceChannel').replaceChildren();
+ el('sensorReferenceResult').textContent='';
+ el('compareSensorReference').disabled=true;
+}
+function toggleSensorReference(){
+ if(el('sensorReference').open)loadSensorReferences();else clearSensorReferences();
+}
+function referenceUnit(signal){
+ return signal==='climate.temperature_c'?'°C':signal==='climate.humidity_pct'?'%':null;
+}
+async function readSensorReferences(request){
+ const board=state?.cube_id,boot=state?.boot_session_id,started=performance.now();
+ if(!connected||!board||!boot)throw Error('Core nicht erreichbar.');
+ const {response,data}=await apiRequest('/api/v1/sensors/descriptors',{cache:'no-store'});
+ if(request!==referenceRequest)return null;
+ if(!connected||state?.cube_id!==board||state?.boot_session_id!==boot||
+    !response.ok||data?.cube_id!==board||data.boot_session_id!==boot||data.version!==1||
+    !Array.isArray(data.items)||!isUint32(data.max_sample_age_ms))throw Error('Sensorliste nicht verfügbar.');
+ return {data,elapsed:performance.now()-started};
+}
+async function loadSensorReferences(){
+ clearSensorReferences();
+ const request=referenceRequest;
+ try{
+  const snapshot=await readSensorReferences(request);
+  if(!snapshot)return;
+  referenceSnapshot=snapshot.data;
+  const select=el('sensorReferenceChannel');
+  for(const device of referenceSnapshot.items){
+   for(const reading of device.reference_readings||[]){
+    const unit=referenceUnit(reading.signal);
+    if(!unit)continue;
+    const option=new Option(device.source+' · '+device.serial_hex+' · '+unit);
+    option.value=JSON.stringify([device.source,device.serial_hex,reading.signal]);
+    select.add(option);
+   }
+  }
+  el('compareSensorReference').disabled=!select.length;
+  el('sensorReferenceResult').textContent=select.length?'':'Kein unterstützter SHT4x erkannt.';
+ }catch(error){if(request===referenceRequest)el('sensorReferenceResult').textContent=error.message;}
+}
+async function compareSelectedSensorReference(){
+ const select=el('sensorReferenceChannel'),original=select.value,input=el('sensorReferenceValue');
+ if(!original||!referenceSnapshot)return;
+ const [source,serial,signal]=JSON.parse(original),unit=referenceUnit(signal);
+ const entered=input.value,reference=Number(entered),limits=unit==='°C'?[-40,85]:[0,100];
+ const result=el('sensorReferenceResult');
+ if(!entered||!Number.isFinite(reference)||reference<limits[0]||reference>limits[1]){
+  result.textContent='Referenzwert außerhalb des Sensorbereichs.';return;
+ }
+ const request=++referenceRequest,prior=referenceSnapshot;
+ try{
+  const snapshot=await readSensorReferences(request);
+  if(!snapshot||original!==select.value||entered!==input.value)return;
+  const data=snapshot.data,device=data.items.find(item=>item.source===source&&item.serial_hex===serial);
+  const r=device?.reference_readings?.find(item=>item.signal===signal);
+  if(data.boot_session_id!==prior.boot_session_id||data.cube_id!==prior.cube_id||!device)
+   throw Error('Sensor oder Core hat gewechselt. Sensorliste aktualisieren.');
+  if(r?.quality!=='OK'||!Number.isFinite(r.raw_value)||!isUint32(r.sampled_at_ms)||!isUint32(r.age_ms)||
+     r.age_ms+snapshot.elapsed>=data.max_sample_age_ms)throw Error('Kein frischer Rohwert für den Vergleich.');
+  result.textContent='Rohwert '+measure(r.raw_value,unit)+' · Referenz '+measure(reference,unit)+
+   ' · vorgeschlagener Offset '+measure(reference-r.raw_value,unit==='%'?'Prozentpunkte':unit)+
+   ' · Messzeit '+r.sampled_at_ms+' ms seit Start';
+ }catch(error){if(request===referenceRequest&&original===select.value&&entered===input.value)result.textContent=error.message;}
+}
 function renderSensors(d){
  const cards=el('signals');
  const focusedSeries=cards.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
@@ -1355,6 +1430,7 @@ async function repairPumpBudget(){
  await send({cmd:'repair_pump_budget',expected_revision:revision});
 }
 function gateControls(){
+ el('compareSensorReference').disabled=!connected||!el('sensorReferenceChannel').length;
  const repair=state?.pump_budget_repair_needed===true;
  el('pumpBudgetRepairPanel').hidden=!repair;
  el('pumpBudgetRepair').disabled=!repair||!connected||busy||state.rest_mode?.enabled!==true||
@@ -1410,6 +1486,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s||
   (state.boot_session_id&&d.boot_session_id&&state.boot_session_id!==d.boot_session_id));
  if(restarted){
+  clearSensorReferences();
   seenOverviewSignals.clear();
   rememberedPhysicalSensors.clear();
   ++historySession;

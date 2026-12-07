@@ -28,6 +28,13 @@ const {chromium}=require(args['--playwright']||'playwright');
     assert.deepEqual(p,{expected_revision:sharedLayout.revision,backup:{format:'grova-dashboard-layout',version:1,layout:sharedLayout.layout}});
     return route.fulfill({json:{valid:true,scope:'dashboard_layout',expected_revision:p.expected_revision,boot_session_id:d.boot_session_id}});
    }
+   if(req.url().endsWith('/api/v1/sensors/descriptors')){
+    const reading={signal:'climate.temperature_c',quality:'OK',raw_value:21.5,sampled_at_ms:99000,age_ms:42};
+    if(mode==='stale-reference')reading.age_ms=10000;
+    const serial_hex=mode==='swapped-reference'?'abcdef01':'00000001';
+    return route.fulfill({json:{version:1,cube_id:d.cube_id,boot_session_id:d.boot_session_id,max_sample_age_ms:10000,
+     items:[{source:'SHT4x@ch2/0x44',serial_hex,reference_readings:[reading]}]}});
+   }
    if(req.url().endsWith('/api/v1/dashboard/layout'))return route.fulfill({json:sharedLayout});
    if(req.url().endsWith('/api/v1/status')){
     ++statusRequests;
@@ -171,6 +178,24 @@ const {chromium}=require(args['--playwright']||'playwright');
   }
   await page.setViewportSize({width:320,height:844});
   await page.locator('#nav-sensors').press('Enter');
+  const referenceWrites=packets.length;
+  await page.locator('#sensorReference summary').click();
+  await page.waitForFunction(()=>!el('compareSensorReference').disabled);
+  await page.locator('#sensorReferenceValue').fill('22.25');
+  await page.locator('#compareSensorReference').click();
+  await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('Offset 0,75 °C'));
+  mode='stale-reference';
+  await page.locator('#compareSensorReference').click();
+  await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('Kein frischer Rohwert'));
+  mode='swapped-reference';
+  await page.locator('#compareSensorReference').click();
+  await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('hat gewechselt'));
+  mode='';
+  await page.locator('#sensorReferenceValue').fill('86');
+  await page.locator('#compareSensorReference').click();
+  assert.match(await page.locator('#sensorReferenceResult').innerText(),/außerhalb/);
+  await page.locator('#sensorReference summary').click();
+  assert.equal(packets.length,referenceWrites);
   await warnings.getByRole('button',{name:'Zur Systemdiagnose'}).press('Enter');
   assert.equal(await page.locator('#nav-settings').getAttribute('aria-current'),'page');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'system');

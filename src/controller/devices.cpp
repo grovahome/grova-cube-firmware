@@ -737,9 +737,16 @@ bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor
   return true;
 }
 
-bool descriptorJson(String& output) {
+bool descriptorJson(String& output, const char* cubeId, const char* boot) {
+  const auto now = millis();
   JsonAppender json(output);
-  json += "{\"version\":1,\"items\":[";
+  json += "{\"version\":1,\"cube_id\":\"";
+  json += cubeId;
+  json += "\",\"boot_session_id\":\"";
+  json += boot;
+  json += "\",\"max_sample_age_ms\":";
+  json += founderAutomation::InputMaxAgeMs;
+  json += ",\"items\":[";
   bool comma = false;
   for (const auto& d : devices) {
     if (!d.present || !d.ready || (d.type != SHT && d.type != SCD)) continue;
@@ -755,6 +762,26 @@ bool descriptorJson(String& output) {
     json += serial;
     json += "\",\"replacements_since_boot\":";
     json += info.replacements;
+    if (d.type == SHT) {
+      json += ",\"reference_readings\":[";
+      for (auto id : {SIGNAL_CLIMATE_TEMPERATURE_C, SIGNAL_CLIMATE_HUMIDITY_PCT}) {
+        const auto sample = readMeasurement(d, id, now);
+        if (id == SIGNAL_CLIMATE_HUMIDITY_PCT) json += ',';
+        json += "{\"signal\":\"";
+        json += signalRegistry_name(id);
+        json += "\",\"quality\":\"";
+        json += grovaSignal::label(sample.quality);
+        json += "\",\"raw_value\":";
+        if (sample.quality == grovaSignal::Quality::Valid) json.fixed<3>(sample.value);
+        else json += "null";
+        json += ",\"sampled_at_ms\":";
+        if (sample.ageMs == UINT32_MAX) json += "null"; else json += sample.sampledAtMs;
+        json += ",\"age_ms\":";
+        if (sample.ageMs == UINT32_MAX) json += "null"; else json += sample.ageMs;
+        json += '}';
+      }
+      json += ']';
+    }
     json += '}';
   }
   json += "]}";

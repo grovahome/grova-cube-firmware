@@ -1,5 +1,16 @@
 # Software validation
 
+## Founder .299 SHT4x reference comparison
+
+The sensor view reads the existing local descriptor endpoint on demand. A
+second read checks the same serial, source, controller and boot before pairing
+a reference with the latest valid SHT4x measurement. Cache age plus browser
+request time must be below the controller freshness bound. Unit choices match
+the Founder validated input ranges (−40 to 85 °C or 0 to 100 %RH). The browser
+fixture paired 21.5 °C with 22.25 °C, yielding a proposed +0.75 °C offset.
+Stale samples, out-of-range references and a replaced serial were rejected.
+No control request or physical calibration was performed.
+
 ## Founder .298 cached sensor serials
 
 SHT4x identification uses the four data bytes of the existing CRC-checked

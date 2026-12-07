@@ -209,7 +209,7 @@ bool hasMux() {
 const char* muxStateName() { return muxState; }
 }  // namespace founderBus
 namespace founderDevices {
-bool descriptorJson(String& output) { output = R"({"version":1,"items":[]})"; return true; }
+bool descriptorJson(String& output, const char*, const char*) { output = R"({"version":1,"items":[]})"; return true; }
 static bool historyCapacityFixture = false;
 static unsigned historyCaptureCostUs = 0;
 static RootScanStatus scanStatus;
