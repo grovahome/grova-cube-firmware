@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 from zipfile import BadZipFile
 
-from check_ota import RESTORE_PREVIEW_PATH, get_status, request_json
-from configuration_backup import read_verified_backup
+from check_ota import DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES, RESTORE_PREVIEW_PATH, get_status, request_json
+from configuration_backup import dashboard_layout_digest, read_verified_backup
 from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX
 
 
@@ -30,9 +30,14 @@ def preview_configuration(archive, origin):
     board_id = manifest["cube_id"]
     initial = checkpoint(get_status(origin), board_id)
     boot, equipment_revision, sensor_revision = initial
+    scopes = [("virtual_sensors", sensor_revision, sensors), ("equipment", equipment_revision, equipment)]
+    if layout is not None:
+        current = request_json(origin, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES)
+        layout_digest = dashboard_layout_digest(current)
+        scopes.append(("dashboard_layout", current["revision"],
+                       {"format": "grova-dashboard-layout", "version": 1, "layout": layout}))
     result = {}
-    for scope, revision, backup in (("virtual_sensors", sensor_revision, sensors),
-                                    ("equipment", equipment_revision, equipment)):
+    for scope, revision, backup in scopes:
         reply = request_json(origin, RESTORE_PREVIEW_PATH, 1024,
                              preview={"expected_revision": revision, "backup": backup})
         if (not isinstance(reply, dict) or reply.get("valid") is not True or reply.get("scope") != scope or
@@ -40,10 +45,14 @@ def preview_configuration(archive, origin):
                 reply.get("boot_session_id") != boot):
             raise ValueError(f"Unexpected controller preview evidence for {scope}")
         result[scope] = {"validated_revision": revision}
+    if layout is not None:
+        current = request_json(origin, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES)
+        if dashboard_layout_digest(current) != layout_digest:
+            raise ValueError("Controller dashboard changed during preview")
     if checkpoint(get_status(origin), board_id) != initial:
         raise ValueError("Controller boot or configuration changed during preview")
     return {"cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
-            "archive_dashboard": "verified_locally" if layout is not None else "unset"}
+            "archive_dashboard": "previewed" if layout is not None else "unset"}
 
 
 def main():

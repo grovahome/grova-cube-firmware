@@ -517,6 +517,28 @@ class CheckOtaTest(unittest.TestCase):
             check_ota.request_json(origin, check_ota.RESTORE_PREVIEW_PATH, preview={"x": "x" * 16384})
         connection.return_value.request.assert_not_called()
 
+    def test_saved_dashboard_preflight_rechecks_layout_between_status_reads(self):
+        origin = "http://controller.test"
+        boot = "1234567890abcdef"
+        status = {**STATUS, "boot_session_id": boot, "virtual_sensors": {"revision": 4}}
+        cards = {key: [] for key in ("hidden", "wide", "order", "sources", "sourceCards")}
+        current = {"version": 1, "revision": 7, "layout": cards}
+        preview = lambda scope, rev: {"valid": True, "expected_revision": rev, "scope": scope, "boot_session_id": boot}
+        for last in (current, {**current, "revision": 8}):
+            with (patch.object(preflight, "read_verified_backup", return_value=({"cube_id": BOARD}, {}, {}, cards)),
+                  patch.object(preflight, "get_status", return_value=status),
+                  patch.object(preflight, "request_json", side_effect=[current, preview("virtual_sensors", 4),
+                               preview("equipment", 0), preview("dashboard_layout", 7), last]) as client):
+                if current == last:
+                    report = preflight.preview_configuration(None, origin)
+                    self.assertEqual(report["controller_previews"]["dashboard_layout"], {"validated_revision": 7})
+                else:
+                    with self.assertRaisesRegex(ValueError, "dashboard changed"):
+                        preflight.preview_configuration(None, origin)
+                self.assertEqual(client.call_args_list[3].kwargs["preview"],
+                                 {"expected_revision": 7, "backup": {"format": "grova-dashboard-layout",
+                                                                     "version": 1, "layout": cards}})
+
     def test_configuration_archive_publishes_only_complete_scopes(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "virtual_sensors": {"settings_ok": True, "revision": 4}}
         registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),

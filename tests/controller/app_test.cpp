@@ -2997,7 +2997,26 @@ int main(int argc, char** argv) {
       request["backup"]["format"] = "grova-dashboard-layout";
       preview(400);
     }
-    std::cout << "Read-only equipment and virtual restore preflight passed while operating\n";
+    JsonDocument layout;
+    assert(!deserializeJson(layout, R"({"backup":{"format":"grova-dashboard-layout","version":1,"layout":{"hidden":[],"order":[],"wide":[],"sources":[],"sourceCards":[]}},"expected_revision":0})"));
+    const auto checkLayout = [&](bool ok) {
+      String body, response;
+      serializeJson(layout, body);
+      assert(founderApp::previewRestore(body, response) == (ok ? 200 : 400));
+      JsonDocument reply;
+      assert(!deserializeJson(reply, response) && reply["valid"] == ok && reply["scope"] == "dashboard_layout");
+      assert(testNvs::data == stored && outputDriverWrites == writes && !restMode_isEnabled());
+    };
+    checkLayout(true);
+    layout["expected_revision"] = 1;
+    checkLayout(false);
+    layout["expected_revision"] = 0;
+    layout["backup"]["version"] = true;
+    checkLayout(false);
+    layout["backup"]["version"] = 1;
+    layout["backup"]["layout"]["wide"].add("invalid id");
+    checkLayout(false);
+    std::cout << "Read-only equipment, dashboard and virtual restore preflight passed while operating\n";
     return 0;
   }
   if (!strcmp(mode, "--api-v1-contract")) {

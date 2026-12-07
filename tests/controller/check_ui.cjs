@@ -22,6 +22,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();
+   if(req.url().endsWith('/api/v1/configuration/restore/preview')){
+    const p=req.postDataJSON();
+    assert.equal(req.method(),'POST');
+    assert.deepEqual(p,{expected_revision:sharedLayout.revision,backup:{format:'grova-dashboard-layout',version:1,layout:sharedLayout.layout}});
+    return route.fulfill({json:{valid:true,scope:'dashboard_layout',expected_revision:p.expected_revision,boot_session_id:d.boot_session_id}});
+   }
    if(req.url().endsWith('/api/v1/dashboard/layout'))return route.fulfill({json:sharedLayout});
    if(req.url().endsWith('/api/v1/status')){
     ++statusRequests;
@@ -583,6 +589,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   }
   await layoutFile.setInputFiles({name:'layout.json',mimeType:'application/json',buffer:exportedLayout});
   await page.waitForFunction(()=>!el('applyDashboardBackup').disabled);
+  assert.equal(await sourceSelect.inputValue(),'');
+  await page.locator('#checkDashboardBackup').click();
+  await page.waitForFunction(()=>el('dashboardBackupStatus').textContent.includes('Revision 1 geprüft'));
   assert.equal(await sourceSelect.inputValue(),'');
   await restoreLayout.click();
   assert.equal(await sourceSelect.inputValue(),'SHT4x@ch3/0x44');

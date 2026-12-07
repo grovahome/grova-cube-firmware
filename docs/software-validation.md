@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder .293 dashboard restore preview
+
+The host checks the current layout revision, malformed backup versions and
+invalid dashboard identifiers while the controller is operating. Each case
+preserves the NVS image and driver-write count. The browser selects a saved
+layout and explicitly checks it at revision 1 before applying it locally.
+The archive CLI checks the layout digest before and after the controller
+preview. Revision changes invalidate the result. An unset archived layout
+skips the layout request. Bench restore remains open.
+
 ## Founder .292 optional status transfer
 
 The host exercises both status aliases, the explicit request token, binary NUL

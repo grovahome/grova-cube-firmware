@@ -327,15 +327,20 @@ The separate restore action performs the same validation again before saving.
 `valid: true`, `scope`, `expected_revision` and `boot_session_id`. Invalid
 backups and stale revisions return HTTP 400. The request limit is 16 KiB.
 
-To check the two controller-managed imports directly from a saved ZIP:
+A selected dashboard can also be checked using **Layout auf dem Core prüfen**.
+The check reads the shared revision and validates the proposed serialized layout
+against the 8 KiB storage ceiling. Browser-local import remains available.
+
+To check the controller-managed imports directly from a saved ZIP:
 
 ```text
 python tools/preview_configuration.py founder-configuration.zip http://CONTROLLER
 ```
 
 The tool verifies the whole archive locally, checks the target board ID, previews
-the sensor and equipment files using their **current** revisions, then rechecks
-both revisions and the boot session. This also works while the controller is
+the sensor and equipment files using their **current** revisions, and rechecks
+both revisions and the boot session. On .293 a saved dashboard file is also
+checked using its current controller revision. A second layout read detects
+changes during the checks. An archive marked unset requests no layout change. This also works while the controller is
 operating. Each preview sees the currently installed configuration. A successful
-report includes the two checked revisions and whether the archive contains a
-locally verified dashboard. Applying the files remains a separate action.
+report lists the revisions of the scopes checked on the controller. Applying the files remains a separate action.

@@ -141,6 +141,7 @@ header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3
 <button type="button" onclick="exportDashboardLayout()">Layout herunterladen</button>
 <label>Layoutdatei<input id="dashboardLayoutFile" type="file" accept=".json,application/json" onchange="previewDashboardLayout(this.files[0])"></label>
 <p class="sub" id="dashboardBackupStatus" role="status"></p>
+<button type="button" id="checkDashboardBackup" onclick="checkDashboardBackup()" disabled>Layout auf dem Core prüfen</button>
 <button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled>Layout im Browser übernehmen</button>
 </details>
 </details>
@@ -569,6 +570,7 @@ function clearDashboardBackup(){
  dashboardBackup=null;
  el('dashboardBackupStatus').textContent='';
  el('applyDashboardBackup').disabled=true;
+ el('checkDashboardBackup').disabled=true;
 }
 function exportDashboardLayout(){
  const layout=dashboardCardLayout(),status=el('dashboardBackupStatus');
@@ -597,9 +599,32 @@ async function previewDashboardLayout(file){
   status.textContent='Vorschau · '+saved.layout.sourceCards.length+' Einzelquellen · '+saved.layout.hidden.length
    +' ausgeblendete Karten · '+saved.layout.sources.length+' feste Messquellen';
   el('applyDashboardBackup').disabled=false;
+  gateDashboardLayout();
  }catch(error){
   if(generation===dashboardBackupGeneration)status.textContent='Layout nicht geladen. '+error.message;
  }
+}
+async function checkDashboardBackup(){
+ if(!connected||busy||dashboardLayoutBusy||!dashboardBackup)return;
+ const backup=dashboardBackup,generation=dashboardBackupGeneration;
+ const {cube_id,boot_session_id}=state,label=el('dashboardBackupStatus');
+ const current=()=>connected&&state?.cube_id===cube_id&&state.boot_session_id===boot_session_id&&
+  generation===dashboardBackupGeneration&&backup===dashboardBackup;
+ dashboardLayoutBusy=true;gateDashboardLayout();
+ try{
+  const snapshot=await apiRequest('/api/v1/dashboard/layout',{cache:'no-store'});
+  if(!current())return;
+  const revision=snapshot.data.revision;
+  if(!snapshot.response.ok||!isUint32(revision))throw Error('Core-Layout nicht verfügbar.');
+  const {response,data}=await apiRequest('/api/v1/configuration/restore/preview',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:revision,
+    backup:{format:'grova-dashboard-layout',version:1,layout:backup}})});
+  if(!current())return;
+  if(!response.ok||data.valid!==true||data.scope!=='dashboard_layout'||data.expected_revision!==revision||
+    data.boot_session_id!==boot_session_id)throw Error('Core hat das Layout nicht bestätigt.');
+  label.textContent='Layout auf dem Core bei Revision '+revision+' geprüft.';
+ }catch(error){if(current())label.textContent='Prüfung fehlgeschlagen. '+error.message;}
+ finally{dashboardLayoutBusy=false;gateDashboardLayout();}
 }
 function restoreDashboardLayout(){
  if(!dashboardBackup||!state?.cube_id)return;
@@ -620,6 +645,7 @@ function saveDashboardCards(){
 let dashboardLayoutBusy=false;
 function gateDashboardLayout(){
  const disabled=!connected||busy||dashboardLayoutBusy;
+ el('checkDashboardBackup').disabled=disabled||!dashboardBackup;
  for(const id of ['loadSharedDashboard','saveSharedDashboard','resetSharedDashboard'])el(id).disabled=disabled;
 }
 async function syncDashboardLayout(action){

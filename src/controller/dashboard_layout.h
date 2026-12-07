@@ -14,6 +14,6 @@ struct Error {
 };
 int snapshot(Preferences& preferences, bool storageReady, String& output);
 const Error* save(Preferences& preferences, bool storageReady, JsonVariantConst layout,
-                  JsonVariantConst expectedRevision);
+                  JsonVariantConst expectedRevision, bool validateOnly = false);
 const Error* reset(Preferences& preferences, bool storageReady, JsonVariantConst expectedRevision);
 }

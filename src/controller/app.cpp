@@ -974,6 +974,14 @@ int previewRestore(const String& body, String& output) {
     } else if (format == "grova-virtual-climate") {
       scope = "virtual_sensors";
       valid = founderVirtualSensors::restoreBackup(request.as<JsonObjectConst>(), message, true);
+    } else if (format == "grova-dashboard-layout") {
+      scope = "dashboard_layout";
+      const auto backup = request["backup"].as<JsonObjectConst>();
+      if (backup.size() == 3 && backup["version"].is<unsigned>() && backup["version"].as<unsigned>() == 1) {
+        const auto* error = founderDashboard::save(prefs, settingsReady, backup["layout"], request["expected_revision"], true);
+        valid = !error;
+        if (error) message = error->message;
+      }
     }
   }
   reply["valid"] = valid;
@@ -983,7 +991,7 @@ int previewRestore(const String& body, String& output) {
     reply["boot_session_id"] = bootSession();
   } else {
     reply["error"] = "RESTORE_PREVIEW_INVALID";
-    reply["message"] = message.length() ? message.c_str() : "Expected equipment or virtual sensor backup and revision";
+    reply["message"] = message.length() ? message.c_str() : "Expected a supported configuration backup and revision";
   }
   if (!founderJson::writeBoundedObject(output, reply, 1024)) return 503;
   return valid ? 200 : 400;

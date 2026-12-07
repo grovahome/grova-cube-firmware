@@ -85,7 +85,7 @@ int snapshot(Preferences& preferences, bool storageReady, String& output) {
 }
 
 static const Error* persist(Preferences& preferences, bool storageReady, JsonVariantConst layout,
-                            JsonVariantConst expectedRevision, bool reset) {
+                            JsonVariantConst expectedRevision, bool reset, bool validateOnly) {
   if (!expectedRevision.is<uint32_t>() || (!reset && !validLayout(layout))) return &Invalid;
   uint32_t revision;
   String record;
@@ -104,6 +104,7 @@ static const Error* persist(Preferences& preferences, bool storageReady, JsonVar
     next["layout"].set(layout);
   }
   if (!founderJson::writeBoundedObject(record, next, MaxLayoutBytes)) return &Serialization;
+  if (validateOnly) return nullptr;
   if (preferences.putBytes(StorageKey, record.c_str(), record.length()) != record.length()) {
     return &StorageWrite;
   }
@@ -111,11 +112,11 @@ static const Error* persist(Preferences& preferences, bool storageReady, JsonVar
 }
 
 const Error* save(Preferences& preferences, bool storageReady, JsonVariantConst layout,
-                  JsonVariantConst expectedRevision) {
-  return persist(preferences, storageReady, layout, expectedRevision, false);
+                  JsonVariantConst expectedRevision, bool validateOnly) {
+  return persist(preferences, storageReady, layout, expectedRevision, false, validateOnly);
 }
 
 const Error* reset(Preferences& preferences, bool storageReady, JsonVariantConst expectedRevision) {
-  return persist(preferences, storageReady, {}, expectedRevision, true);
+  return persist(preferences, storageReady, {}, expectedRevision, true, false);
 }
 }
