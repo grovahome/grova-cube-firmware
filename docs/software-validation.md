@@ -1,5 +1,17 @@
 # Software validation
 
+## Founder complex configuration capacity
+
+A paused host configured all five auxiliary ports and both fans with six rules
+each, maximum-width 15-node conditions and 39-character names. The thirteenth
+six-knot demand curve left 34 bytes below the 12,288-byte persisted limit.
+The fourteenth curve failed before a revision or NVS change. A full 64-event
+ring and all 42 rule diagnostics survived both status aliases; their response
+bodies measured 48,046 and 48,233 bytes. The test also exercised the compact
+MQTT fallback, a full MQTT status and a packet budget too small for either.
+These are host byte counts. Board-specific heap and fragmentation evidence
+requires a populated hardware fixture.
+
 ## Founder .289 calendar-dependent automation preview
 
 The Friday overnight fixture changes at 22:00, ends on Saturday at 06:00,

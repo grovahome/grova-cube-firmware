@@ -392,11 +392,21 @@ static void checkStatusBufferReservation() {
             << " cold and " << repeated.capacityGrowths() << " repeated host capacity increases\n";
 }
 
-static void checkStatusCapacity() {
+static void checkStatusCapacity(bool complex) {
   JsonDocument request;
   request["cmd"] = "configure_equipment";
   request["expected_revision"] = founderEquipment::localRevision();
-  const auto addAutomation = [](JsonObject row) {
+  const auto addAutomation = [complex](JsonObject row) {
+    if (complex) {
+      auto group = row["automation"]["condition"].to<JsonObject>();
+      group["op"] = "and";
+      auto args = group["args"].to<JsonArray>();
+      for (unsigned i = 1; i < founderAutomation::Condition::MaxNodes; ++i) {
+        auto predicate = args.add<JsonObject>();
+        predicate["op"] = "is_valid";
+        predicate["rule"] = i % founderAutomation::MaxRules;
+      }
+    }
     row["mode"] = "automatic";
     row["name"] = std::string(39, 'x');
     auto rules = row["automation"]["rules"].to<JsonArray>();
@@ -439,7 +449,36 @@ static void checkStatusCapacity() {
   String configuration;
   serializeJson(request, configuration);
   assert(restMode_isEnabled() && run(configuration.c_str()));
+  unsigned acceptedCurves = 0;
+  if (complex) {
+    bool rejected = false;
+    for (unsigned n = 0; n < 4 * founderAutomation::MaxRules && !rejected; ++n) {
+      const unsigned port = n / founderAutomation::MaxRules, rule = n % founderAutomation::MaxRules;
+      JsonObject row = port < 2 ? devices[3 + port].as<JsonObject>() : fans[port - 2].as<JsonObject>();
+      auto curve = row["automation"]["rules"][rule]["curve"].to<JsonArray>();
+      for (unsigned knot = 0; knot < founderAutomation::MaxCurvePoints; ++knot) {
+        auto point = curve.add<JsonObject>();
+        point["input"] = 12 + knot * 2;
+        point["percent"] = knot * 20;
+      }
+      const auto before = testNvs::data;
+      const auto revision = founderEquipment::localRevision();
+      request["expected_revision"] = revision;
+      configuration = "";
+      serializeJson(request, configuration);
+      String response;
+      if (founderApp::command(configuration.c_str(), response, false)) {
+        ++acceptedCurves;
+      } else {
+        assert(strstr(response.c_str(), "Device configuration exceeds storage limit"));
+        assert(founderEquipment::localRevision() == revision && testNvs::data == before);
+        rejected = true;
+      }
+    }
+    assert(rejected && acceptedCurves);
+  }
   const auto configBytes = testNvs::data.at("founder-devices/configuration").size();
+  if (complex) assert(configBytes > founderAutomation::ConfigMaxBytes - 256);
   assert(configBytes <= founderAutomation::ConfigMaxBytes);
   for (unsigned n = 0; n < founderEvents::Capacity; ++n) {
     founderEvents::configuration(n + 1);
@@ -463,12 +502,23 @@ static void checkStatusCapacity() {
   unsigned catalogCount;
   founderEquipment::profiles(catalogCount);
   assert(first["device_catalog"].size() == catalogCount && first["output_capabilities"].size() == devices.size());
+  unsigned reportedCurves = 0;
   for (const auto* key : {"equipment", "fan_ports"}) {
     for (const auto row : first[key].as<JsonArrayConst>()) {
+      if (complex) {
+        assert(row["automation"]["condition"]["args"].size() == founderAutomation::Condition::MaxNodes - 1);
+        for (const auto rule : row["automation"]["rules"].as<JsonArrayConst>()) {
+          if (!rule["curve"].isNull()) {
+            assert(rule["curve"].size() == founderAutomation::MaxCurvePoints);
+            ++reportedCurves;
+          }
+        }
+      }
       assert(row["automation"]["rules"].size() == founderAutomation::MaxRules);
       assert(row["automation_status"]["rules"].size() == founderAutomation::MaxRules);
     }
   }
+  assert(reportedCurves == acceptedCurves);
   const auto events = first["event_log"]["events"];
   assert(events.size() == founderEvents::Capacity);
   assert(events[0]["revision"] == founderEvents::Capacity);
@@ -493,7 +543,7 @@ static void checkStatusCapacity() {
          summary["equipment"].size() == devices.size() && summary["mqtt_status_compact"].isUnbound());
   mqttBudget.maxBytes = 64;
   assert(!founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget).length() && !mqttBudget.compact);
-  std::cout << "Founder full equipment and event status: " << configBytes << " stored bytes, "
+  std::cout << "Founder full equipment and event status (" << acceptedCurves << " curves): " << configBytes << " stored bytes, "
             << firstBytes << " and " << secondBytes << " HTTP body bytes\n";
 
   for (const auto* path : {"/api/v1/status", "/api/status"}) {
@@ -2547,8 +2597,8 @@ int main(int argc, char** argv) {
     checkStatusBufferReservation();
     return 0;
   }
-  if (!strcmp(mode, "--status-capacity")) {
-    checkStatusCapacity();
+  if (!strcmp(mode, "--status-capacity") || !strcmp(mode, "--status-capacity-complex")) {
+    checkStatusCapacity(!strcmp(mode, "--status-capacity-complex"));
     return 0;
   }
   if (!strcmp(mode, "--snapshot-http-timing")) {
