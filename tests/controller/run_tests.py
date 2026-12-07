@@ -110,6 +110,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), mode], cwd=root, check=True)
     subprocess.run([str(api_binary), '--exact-signal'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--api-v1-contract'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--restore-preflight'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--api-error-contract'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--timezone-command'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--manual-time'], cwd=root, check=True)

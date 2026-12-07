@@ -312,3 +312,17 @@ Unpack the ZIP locally to use the existing scope-specific restore controls.
 Restore named sensors on their originating controller before equipment that
 references them. The pump reservations, plan execution ledger, operating
 release and WLAN/MQTT settings are outside the three exported scopes.
+
+### Check a backup against the controller
+
+After selecting an equipment or named-sensor file, choose **Gerätesicherung
+auf diesem Core prüfen** or **Klimasicherung auf diesem Core prüfen**. The
+controller runs its restore validator with the expected revision, including
+the current bindings, equipment limits and sensor registry. This check works
+during operation. It leaves outputs, settings and the operating mode unchanged.
+The separate restore action performs the same validation again before saving.
+
+`POST /api/v1/configuration/restore/preview` accepts a JSON object containing
+`expected_revision` and the native `backup` object. HTTP 200 includes
+`valid: true`, `scope`, `expected_revision` and `boot_session_id`. Invalid
+backups and stale revisions return HTTP 400. The request limit is 16 KiB.

@@ -99,7 +99,7 @@ static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "
 static_assert(sizeof(HistoryRouteNames) / sizeof(*HistoryRouteNames) == unsigned(HistoryRoute::Count),
               "Each history route needs a name");
 static constexpr const char* PreviewRouteNames[] = {
-  "automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score"
+  "automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore"
 };
 static_assert(sizeof(PreviewRouteNames) / sizeof(*PreviewRouteNames) == unsigned(PreviewRoute::Count),
               "Each preview route needs a name");
@@ -958,6 +958,35 @@ static bool result(String& r, bool ok, const char* message, const char* error = 
   if (!ok) j["error"] = error ? error : "COMMAND_REJECTED";
   founderJson::writeBoundedObject(r, j, 1024);
   return ok;
+}
+
+int previewRestore(const String& body, String& output) {
+  JsonDocument request, reply;
+  String message;
+  const char* scope = nullptr;
+  bool valid = false;
+  if (body.length() <= founderEquipment::BackupMaxBytes && founderJson::readStrictObject(body, request) &&
+      request.size() == 2 && request["expected_revision"].is<uint32_t>()) {
+    const auto format = request["backup"]["format"].as<JsonString>();
+    if (format == "grova-core-equipment") {
+      scope = "equipment";
+      valid = founderEquipment::restoreBackup(request.as<JsonObjectConst>(), message, true);
+    } else if (format == "grova-virtual-climate") {
+      scope = "virtual_sensors";
+      valid = founderVirtualSensors::restoreBackup(request.as<JsonObjectConst>(), message, true);
+    }
+  }
+  reply["valid"] = valid;
+  if (scope) reply["scope"] = scope;
+  if (valid) {
+    reply["expected_revision"] = request["expected_revision"];
+    reply["boot_session_id"] = bootSession();
+  } else {
+    reply["error"] = "RESTORE_PREVIEW_INVALID";
+    reply["message"] = message.length() ? message.c_str() : "Expected equipment or virtual sensor backup and revision";
+  }
+  if (!founderJson::writeBoundedObject(output, reply, 1024)) return 503;
+  return valid ? 200 : 400;
 }
 
 static const char* reserveOutputCommand(const char* id, uint32_t expiry, uint32_t epoch) {

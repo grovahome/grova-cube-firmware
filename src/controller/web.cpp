@@ -398,6 +398,11 @@ void begin() {
                     founderProfile::MaxImportBytes, R"({"message":"Profile request exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
                     founderProfile::ImportUnavailable);
   });
+  server.on("/api/v1/configuration/restore/preview", HTTP_POST, []() {
+    sendPostPreview(PreviewRoute::Restore, founderApp::previewRestore, founderEquipment::BackupMaxBytes,
+                    R"({"message":"Restore preview exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
+                    R"({"message":"Restore preview unavailable","error":"RESTORE_PREVIEW_UNAVAILABLE"})");
+  });
   server.on("/api/v1/status", HTTP_GET, status);
   server.on("/api/status", HTTP_GET, status);
   server.on("/api/v1/control", HTTP_POST, []() {

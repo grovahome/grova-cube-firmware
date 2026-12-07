@@ -1042,7 +1042,7 @@ static void checkStatusWriteFailures(WebServer& server) {
 static void checkJsonMediaTypes(WebServer& server) {
   const char* const paths[] = {
       "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
-      "/api/v1/profiles/import/preview"};
+      "/api/v1/profiles/import/preview", "/api/v1/configuration/restore/preview"};
   server.setRequestBody("{}");
   for (const char* path : paths) {
     server.requestHeaders.clear();
@@ -1070,7 +1070,7 @@ static void checkJsonMediaTypes(WebServer& server) {
 static void checkJsonBodyFraming(WebServer& server) {
   const char* const paths[] = {
       "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
-      "/api/v1/profiles/import/preview"};
+      "/api/v1/profiles/import/preview", "/api/v1/configuration/restore/preview"};
   server.requestHeaders["Content-Type"] = "application/json";
   constexpr char FramingError[] = R"({"ok":false,"message":"Invalid JSON body length","error":"REQUEST_BODY_LENGTH"})";
   for (const char* path : paths) {
@@ -1243,6 +1243,8 @@ static void checkPreviewBodyLimits(WebServer& server) {
      R"({"message":"Draft exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
     {"/api/v1/profiles/bindings/preview", "profile_bindings", founderProfile::MaxProfileBytes,
      R"({"message":"Profile exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
+    {"/api/v1/configuration/restore/preview", "restore", founderEquipment::BackupMaxBytes,
+     R"({"message":"Restore preview exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
     {"/api/v1/profiles/import/preview", "profile_import", founderProfile::MaxImportBytes,
      R"({"message":"Profile request exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
   };
@@ -1255,7 +1257,7 @@ static void checkPreviewBodyLimits(WebServer& server) {
     server.request(route.path, HTTP_POST);
     assert(server.code == 413 && server.usedSendP && server.body == route.error);
     assert(server.responseHeaders.at("Cache-Control") == "no-store" && server.indexedArgumentReads == 0);
-    assert(statusJson()["preview_http_timing"][route.timingKey]["response_count"] == count);
+    assert(statusJson()["preview_http_timing"][route.timingKey]["response_count"].as<unsigned>() == count);
 
     server.setRequestBody(body.c_str());
     server.request(route.path, HTTP_POST);
@@ -2917,6 +2919,50 @@ int main(int argc, char** argv) {
     server.request("/api/v1/signals", HTTP_GET);
     assert(server.code == 400 && !deserializeJson(sample, server.body) && sample["error"] == "SIGNAL_QUERY");
     assert(testNvs::data == before && restMode_isEnabled());
+    return 0;
+  }
+  if (!strcmp(mode, "--restore-preflight")) {
+    assert(run(rebootConfig));
+    assert(founderApp::setRest(false));
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    const auto registryRevision = statusJson()["virtual_sensors"]["revision"].as<uint32_t>();
+    for (bool named : {false, true}) {
+      String native;
+      assert(named ? founderVirtualSensors::backup(native) : founderEquipment::backup(native));
+      JsonDocument request, backup;
+      assert(!deserializeJson(backup, native));
+      request["backup"].set(backup.as<JsonObjectConst>());
+      const uint32_t revision = named ? registryRevision : founderEquipment::localRevision();
+      const auto preview = [&](int code) {
+        String body;
+        serializeJson(request, body);
+        server.setRequestBody(body);
+        server.request("/api/v1/configuration/restore/preview", HTTP_POST);
+        JsonDocument reply;
+        assert(server.code == code && !deserializeJson(reply, server.body));
+        assert(reply["valid"] == (code == 200) && testNvs::data == stored && outputDriverWrites == writes);
+        assert(!restMode_isEnabled() && founderEquipment::localRevision() == 1);
+        if (code == 200) {
+          assert(reply["scope"] == (named ? "virtual_sensors" : "equipment") && reply["expected_revision"] == revision);
+          assert(reply["boot_session_id"] == founderApp::bootSession());
+        } else assert(reply["error"] == "RESTORE_PREVIEW_INVALID");
+      };
+      request["expected_revision"] = revision;
+      preview(200);
+      request["expected_revision"] = revision + 1;
+      preview(400);
+      request["expected_revision"] = revision;
+      if (named) request["backup"]["controller"] = "foreign";
+      else request["backup"]["hardware_profile"] = "foreign";
+      preview(400);
+      request["backup"]["format"] = "grova-dashboard-layout";
+      preview(400);
+    }
+    std::cout << "Read-only equipment and virtual restore preflight passed while operating\n";
     return 0;
   }
   if (!strcmp(mode, "--api-v1-contract")) {

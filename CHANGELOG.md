@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .291 can check a selected equipment or named-sensor backup against the running controller before the operator chooses to restore it.
+
 - Founder .290 adds a paused recovery action for an unreadable pump runtime budget. Replacing lost reservations consumes the full allowance for the current UTC day.
 
 - Founder .289 shows when a calendar-dependent automation condition next changes under fixed sensor readings.

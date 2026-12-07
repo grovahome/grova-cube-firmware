@@ -27,6 +27,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   await page.route('http://grova.test/**',async route=>{
    const req=route.request();
+   if(req.url().endsWith('/api/v1/configuration/restore/preview')){
+    assert.equal(req.method(),'POST');
+    const payload=req.postDataJSON();
+    assert.deepEqual(Object.keys(payload).sort(),['backup','expected_revision']);
+    const named=payload.backup.format==='grova-virtual-climate';
+    assert.equal(payload.expected_revision,named?d.virtual_sensors.revision:d.equipment_revision);
+    return route.fulfill({json:{valid:true,scope:named?'virtual_sensors':'equipment',
+     expected_revision:payload.expected_revision,boot_session_id:d.boot_session_id}});
+   }
    if(req.url().endsWith('/api/v1/profiles/catalog')){
     assert.equal(req.method(),'GET');
     catalogRequests++;
@@ -168,7 +177,10 @@ const {chromium}=require(args['--playwright']||'playwright');
   const choose=async value=>{await page.locator('#backupFile').setInputFiles({name:'grova-backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});await page.waitForFunction(()=>!el('backupPreview').textContent.startsWith('Sicherung wird geprüft'));};
   await choose({...backup,hardware_profile:'wrong'});assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);assert((await page.locator('#backupPreview').innerText()).includes('Nicht geladen'));assert.equal(packets.length,0);
   await choose({...backup,configuration:{...backup.configuration,equipment:[null]}});assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);assert.equal(packets.length,0);
-  await choose(backup);assert((await page.locator('#backupPreview').innerText()).includes('1 Geräte'));await page.locator('#backupDetails summary').click();assert((await page.locator('#backupItems').innerText()).includes('Regallicht'));assert.equal(await page.locator('#restoreConfiguration').isDisabled(),false);
+  await choose(backup);
+  await page.locator('#checkEquipmentBackup').click();
+  await page.waitForFunction(()=>el('equipmentBackupCheck').textContent.includes('geprüft.'));
+  assert((await page.locator('#backupPreview').innerText()).includes('1 Geräte'));await page.locator('#backupDetails summary').click();assert((await page.locator('#backupItems').innerText()).includes('Regallicht'));assert.equal(await page.locator('#restoreConfiguration').isDisabled(),false);
   d.rest_mode.enabled=false;await page.evaluate(()=>refresh());await page.locator('#restoreConfiguration').click();await idle();assert.equal(packets.length,1);assert.equal(packets[0].cmd,'restore_equipment');assert.equal(packets[0].expected_revision,0);assert.equal(d.rest_mode.enabled,true);assert.equal(d.equipment[0].applied_percent,0);assert((await page.locator('#backupPreview').innerText()).includes('Wiederhergestellt'));assert.match(await page.locator('#applicationProfileStatus').innerText(),/Gerätestand hat sich geändert/);assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);
   await choose(backup);d.equipment_revision++;await page.evaluate(()=>refresh());assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);await page.evaluate(()=>restoreConfiguration());assert.equal(packets.length,1);
   await choose(backup);writeMode='reject';const name=d.equipment[0].name;await page.locator('#restoreConfiguration').click();await idle();assert.equal(d.equipment[0].name,name);assert((await page.locator('#message').innerText()).includes('fehlgeschlagen'));assert.equal(await page.locator('#restoreConfiguration').isDisabled(),false);
@@ -184,6 +196,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>el('virtualBackupStatus').textContent.includes('Nicht geladen'));
   assert(await page.locator('#restoreVirtualBackup').isDisabled());
   await chooseVirtual(virtualBackup);
+  await page.locator('#checkVirtualBackup').click();
+  await page.waitForFunction(()=>el('virtualBackupCheck').textContent.includes('geprüft.'));
   await page.waitForFunction(()=>!el('restoreVirtualBackup').disabled);
   d.virtual_sensors.revision++;
   await page.evaluate(()=>refresh());

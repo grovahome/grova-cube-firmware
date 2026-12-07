@@ -1,5 +1,14 @@
 # Software validation
 
+## Founder .291 read-only restore preflight
+
+While a host controller was operating, both native backup files passed the new
+route; a stale revision, the wrong target and an unknown format failed.
+Driver writes, operation and NVS were unchanged across each call. The route
+also passed the shared media-type, origin, framing and byte-limit tests.
+Chromium explicitly requested both preflights and kept the separate restore
+flows. Linux CI and physical results are tracked separately.
+
 ## Three-scope local backup
 
 The 28-test OTA checker suite recorded both a never-saved dashboard and a

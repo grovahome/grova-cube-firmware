@@ -323,14 +323,14 @@ header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3
 </div><p id="profileCatalogStatus" class="sub" role="status"></p></details>
 <p id="applicationProfileStatus" role="status">Noch kein Profil ausgewählt.</p>
 <div id="applicationProfileBindings" hidden></div></section>
-<section class="card"><h3>Geräte und Regeln sichern</h3><p class="sub">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()">Konfiguration herunterladen</button><label>Sicherung auswählen<input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary>Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled>Ausgewählte Sicherung wiederherstellen</button></section>
+<section class="card"><h3>Geräte und Regeln sichern</h3><p class="sub">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()">Konfiguration herunterladen</button><label>Sicherung auswählen<input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary>Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="checkEquipmentBackup" onclick="checkRestoreBackup(false)" disabled>Gerätesicherung auf diesem Core prüfen</button><span id="equipmentBackupCheck" role="status"></span><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled>Ausgewählte Sicherung wiederherstellen</button></section>
 <details class="card" id="virtualBackupPanel" hidden>
 <summary>Virtuelle Klimasensoren sichern</summary>
 <p class="sub">Bei einer Wiederherstellung zuerst die Klimasensoren und danach Geräte und Regeln importieren.</p>
 <button type="button" id="downloadVirtualBackup" onclick="exportVirtualSensors()" disabled>Klimasensoren herunterladen</button>
 <label>Sicherung der Klimasensoren<input id="virtualBackupFile" type="file" accept="application/json,.json" onchange="previewVirtualBackup(this.files[0])"></label>
 <p id="virtualBackupStatus" class="sub" role="status">Noch keine Sicherung ausgewählt.</p>
-<button type="button" id="restoreVirtualBackup" onclick="importVirtualSensors()" disabled>Klimasensoren wiederherstellen</button>
+<button type="button" id="checkVirtualBackup" onclick="checkRestoreBackup(true)" disabled>Klimasicherung auf diesem Core prüfen</button><span id="virtualBackupCheck" role="status"></span><button type="button" id="restoreVirtualBackup" onclick="importVirtualSensors()" disabled>Klimasensoren wiederherstellen</button>
 <p class="sub" id="resetVirtualHint">Zum Zurücksetzen den Betrieb pausieren und benannte Klimasensoren aus Geräte- und Lüfterregeln entfernen.</p>
 <button type="button" aria-describedby="resetVirtualHint" id="resetVirtualSensors" onclick="resetVirtualSensors()" disabled>Benannte Klimasensoren zurücksetzen</button>
 </details>
@@ -1342,6 +1342,8 @@ function gateControls(){
  el('wizardNext').disabled=!connected||!state?.settings_ok||busy||equipmentSaving||!!pendingEquipment||conflict;
  for(const id of ['wizardBack','wizardCancel','wizardRemove'])el(id).disabled=busy||equipmentSaving||!!pendingEquipment;
  if(wizard&&conflict&&!pendingEquipment)el('wizardError').textContent='Belegung wurde auf dem Core geändert. Brich den Entwurf ab und öffne das Gerät erneut.';el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;el('restoreConfiguration').disabled=!connected||busy||!!pendingEquipment||!backupDraft||backupRevision!==state?.equipment_revision;
+ el('checkEquipmentBackup').disabled=el('restoreConfiguration').disabled||restoreCheckPending.equipment;
+ if(!backupDraft||backupRevision!==state?.equipment_revision)el('equipmentBackupCheck').textContent='';
  const zoneOptions=state?.schedule_timezones||[],zoneSelect=el('scheduleZone');
  el('timezoneControls').hidden=!zoneOptions.length;
  const zoneSignature=JSON.stringify([zoneOptions,state?.schedule_timezone]);
@@ -2710,6 +2712,8 @@ function gateVirtualBackup(){
   registry.items.some(item=>item.rule_input_locks)||state?.rest_mode?.enabled!==true;
  el('restoreVirtualBackup').disabled=!editable||!virtualBackupDraft||
   virtualBackupDraft.revision!==registry.revision;
+ el('checkVirtualBackup').disabled=el('restoreVirtualBackup').disabled||restoreCheckPending.virtual;
+ if(!virtualBackupDraft||virtualBackupDraft.revision!==registry?.revision)el('virtualBackupCheck').textContent='';
 }
 async function exportVirtualSensors(){
  if(el('downloadVirtualBackup').disabled)return;
@@ -2719,7 +2723,29 @@ async function exportVirtualSensors(){
   downloadJson(data,'grova-klimasensoren.json');
  }catch(error){el('virtualBackupStatus').textContent=error.message;}
 }
+const restoreCheckPending={equipment:false,virtual:false};
+async function checkRestoreBackup(virtual){
+ const key=virtual?'virtual':'equipment',scope=virtual?'virtual_sensors':'equipment';
+ if(el(virtual?'checkVirtualBackup':'checkEquipmentBackup').disabled)return;
+ const selected=()=>virtual?virtualBackupDraft?.backup:backupDraft;
+ const revision=()=>virtual?state?.virtual_sensors?.revision:state?.equipment_revision;
+ const backup=selected(),expected=revision(),cube=state.cube_id,boot=state.boot_session_id;
+ const label=el(virtual?'virtualBackupCheck':'equipmentBackupCheck');
+ const current=()=>connected&&backup===selected()&&expected===revision()&&state.cube_id===cube&&state.boot_session_id===boot;
+ restoreCheckPending[key]=true;gateControls();
+ label.textContent='Sicherung wird auf dem Core geprüft …';
+ try{
+  const {response,data}=await apiRequest('/api/v1/configuration/restore/preview',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:expected,backup})});
+  if(!current())return;
+  if(!response.ok||data.valid!==true||data.scope!==scope||data.expected_revision!==expected||data.boot_session_id!==boot)
+   throw Error(typeof data.message==='string'?data.message:'Keine gültige Prüfantwort erhalten.');
+  label.textContent='Bei Revision '+expected+' geprüft. Die Sicherung kann wiederhergestellt werden.';
+ }catch(error){if(current())label.textContent='Prüfung fehlgeschlagen. '+error.message;}
+ finally{restoreCheckPending[key]=false;gateControls();}
+}
 async function previewVirtualBackup(file){
+ el('virtualBackupCheck').textContent='';
  const serial=++virtualBackupRequest;
  const status=el('virtualBackupStatus');
  virtualBackupDraft=null;
@@ -2807,7 +2833,7 @@ const mqttTransportFailureKeys=['broker_lookup_failures','receive_budget_disconn
 const isUint32=value=>Number.isInteger(value)&&value>=0&&value<=0xffffffff;
 const httpDiagnosticRoutes={
  history:['live','daily','weekly','monthly','summary'],
- preview:['automation_saved','automation_draft','profile_bindings','profile_import','climate_score'],
+ preview:['automation_saved','automation_draft','profile_bindings','profile_import','climate_score','restore'],
  snapshot:['events','signals','equipment_configuration','virtual_sensor_configuration','dashboard_layout']
 };
 const statusWriteReasons={no_socket:'Kein Socket',deadline:'Zeitlimit erreicht',zero_write:'Socket nahm keine Daten an',socket_error:'Socketfehler'};
@@ -3291,7 +3317,7 @@ function renderProfileChanges(parent,profile,preview,approve){
  button(parent,'Aktuelle Konfiguration sichern',downloadConfiguration);
  const apply=button(parent,'Pausiert übernehmen',()=>approve(apply));
 }
-async function previewConfiguration(file){const generation=++backupLoadSerial;el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;backupRevision=-1;gateControls();if(!file){el('backupPreview').textContent='Noch keine Sicherung ausgewählt.';return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||![1,2,3,4,5,6,7].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');backupDraft=b;backupRevision=state.equipment_revision;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name,(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name,'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;backupRevision=-1;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
+async function previewConfiguration(file){el('equipmentBackupCheck').textContent='';const generation=++backupLoadSerial;el('backupDetails').hidden=true;el('backupItems').replaceChildren();backupDraft=null;backupRevision=-1;gateControls();if(!file){el('backupPreview').textContent='Noch keine Sicherung ausgewählt.';return;}el('backupPreview').textContent='Sicherung wird geprüft …';try{if(file.size>16384)throw Error('Sicherung ist zu groß (maximal 16 KiB).');const text=await file.text();if(generation!==backupLoadSerial)return;const b=JSON.parse(text),c=b.configuration;if(b.format!=='grova-core-equipment'||b.version!==1||b.hardware_profile!==state?.hardware_profile||![1,2,3,4,5,6,7].includes(c?.schema)||!Array.isArray(c.equipment)||c.equipment.length>5||!Array.isArray(c.fan_ports)||c.fan_ports.length!==2)throw Error('Dateiformat, Version oder Hardwareprofil passen nicht zu diesem Board.');if(![...c.equipment,...c.fan_ports].every(e=>e&&typeof e==='object'&&typeof e.name==='string'&&(e.automation==null||Array.isArray(e.automation.rules)&&e.automation.rules.length<=6))||!c.equipment.every(e=>typeof e.output==='string'&&typeof e.profile==='string')||!c.fan_ports.every(e=>typeof e.enabled==='boolean'))throw Error('Geräte- oder Regelstruktur ist ungültig.');backupDraft=b;backupRevision=state.equipment_revision;for(const e of c.equipment){const port=state.output_capabilities.find(p=>p.id===e.output);row(el('backupItems'),e.name,(port?portLabel(port):e.output)+' · '+(state.device_catalog.find(p=>p.id===e.profile)?.label||e.profile)+' · '+(e.mode==='automatic'?'Sensorgesteuert':e.plan?.enabled?'Zeitgesteuert':'Manuell'));}for(const [n,f] of c.fan_ports.entries())if(f.enabled)row(el('backupItems'),f.name,'PWM-Lüfter '+(n+1)+' · '+(f.mode==='automatic'?'Sensorgesteuert':f.plan?.enabled?'Zeitgesteuert':'Manuell'));el('backupDetails').hidden=false;const rules=[...c.equipment,...c.fan_ports].reduce((n,e)=>n+(e.automation?.rules?.length||0),0);el('backupPreview').textContent=file.name+' · '+c.equipment.length+' Geräte · '+c.fan_ports.filter(f=>f.enabled).length+' PWM-Lüfter · '+rules+' Sensorregeln. Der Core prüft vor dem Speichern zusätzlich alle Ausgangstypen, Spannungen und Schutzgrenzen.';}catch(e){if(generation!==backupLoadSerial)return;backupDraft=null;backupRevision=-1;el('backupDetails').hidden=true;el('backupPreview').textContent='Nicht geladen: '+e.message;}gateControls();}
 async function restoreConfiguration(){if(!backupDraft||!connected||busy||pendingEquipment)return;if(backupRevision!==state.equipment_revision){el('message').textContent='Belegung wurde geändert. Sicherung erneut auswählen.';return;}pendingEquipment={expected:backupRevision,uncertain:false};const saved=await send({cmd:'restore_equipment',expected_revision:backupRevision,backup:backupDraft});if(saved){backupDraft=null;el('backupFile').value='';el('backupPreview').textContent='Wiederhergestellt. Betrieb bleibt pausiert; Zuordnungen prüfen und bei Bedarf fortsetzen.';}else if(lastCommandUncertain){pendingEquipment.uncertain=true;}else{pendingEquipment=null;await refresh();}gateControls();}
 function seriesLabel(s){if(s.kind==='sensor')return (signalNames[s.signal]||s.signal)+' · '+displaySignalSource(s.source);const port=state?.output_capabilities?.find(c=>c.id===s.source);return (port?portLabel(port):s.source==='FAN1'?'PWM-Lüfter 1':s.source==='FAN2'?'PWM-Lüfter 2':s.source)+' · Ansteuerung';}
 function seriesKey(s){return s.source+'|'+s.signal;}

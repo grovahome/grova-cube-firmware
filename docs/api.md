@@ -24,6 +24,7 @@ and `event_log.events`. Timing counters may advance between reads.
 | `GET /api/v1/history/summary` | Statistics for a selected series and recent window. |
 | `POST /api/v1/history/climate-score` | Read-only weighted time-in-range score for selected climate series. |
 | `GET /api/v1/configuration` | Credential-free equipment backup. |
+| `POST /api/v1/configuration/restore/preview` | Validate an equipment or named-sensor backup against the current controller configuration. |
 | `GET /api/v1/dashboard/layout` | Read the optional shared dashboard layout. |
 | `GET /api/v1/virtual-sensors/configuration` | Separate virtual-sensor backup. |
 | `GET /api/v1/automation/preview` | Evaluate a saved automatic slot. |
