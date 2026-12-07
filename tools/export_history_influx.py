@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from compare_actuation_history import read_history, selected_dated_series
+from compare_actuation_history import check_capture_identity, read_history, selected_dated_series
 
 
 def tag(text):
@@ -15,10 +15,11 @@ def tag(text):
     return text.replace("\\", "\\\\").replace(",", "\\,").replace("=", "\\=").replace(" ", "\\ ")
 
 
-def export_history(source, destination, controller, selection):
+def export_history(source, destination, controller, selection, *, cube_id=None, boot=None):
     if destination.resolve() == source.resolve():
         raise ValueError("Export needs a separate output file")
     history = read_history(source)
+    check_capture_identity(history, cube_id, boot)
     ticks, epochs, selected = selected_dated_series(history, selection)
     controller = tag(controller)
     counters = {"series": len(selected), "written_points": 0, "undated_samples": epochs.count(None),
@@ -53,10 +54,13 @@ def main():
     parser.add_argument("snapshot", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--controller", required=True, help="Controller tag for this snapshot")
+    parser.add_argument("--expect-cube-id", help="Require this embedded controller identity")
+    parser.add_argument("--expect-boot", help="Require this embedded boot session")
     parser.add_argument("--series", nargs=2, metavar=("SOURCE", "SIGNAL"), action="append", required=True)
     args = parser.parse_args()
     try:
-        print(json.dumps(export_history(args.snapshot, args.output, args.controller, args.series)))
+        print(json.dumps(export_history(args.snapshot, args.output, args.controller, args.series,
+                                        cube_id=args.expect_cube_id, boot=args.expect_boot)))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

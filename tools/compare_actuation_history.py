@@ -3,10 +3,11 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 from statistics import median
 
-from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX, parse_controller_json
+from record_soak import BOOT_SESSION_HEX, FOUNDER_OUTPUT_IDS, UINT32_MAX, parse_controller_json
 
 
 MAX_HISTORY_BYTES = 384 * 1024
@@ -25,9 +26,24 @@ def read_history(path):
     return parse_controller_json(raw.decode("utf-8"))
 
 
+def check_capture_identity(history, cube_id=None, boot=None):
+    evidence = history.get("capture") if isinstance(history, dict) else None
+    if isinstance(history, dict) and "capture" not in history and cube_id is None and boot is None:
+        return None
+    if (not isinstance(evidence, dict) or not isinstance(evidence.get("cube_id"), str) or
+            not re.fullmatch(r"grova-core-[0-9A-Fa-f]{12}", evidence["cube_id"]) or
+            not isinstance(evidence.get("boot_session_id"), str) or
+            not BOOT_SESSION_HEX.fullmatch(evidence["boot_session_id"])):
+        raise ValueError("Expected controller and boot identity in live history")
+    if cube_id is not None and evidence["cube_id"] != cube_id or boot is not None and evidence["boot_session_id"] != boot:
+        raise ValueError("History capture identity differs from the selected controller or boot")
+    return {key: evidence[key] for key in ("cube_id", "boot_session_id")}
+
+
 def parse_history(history):
     if not isinstance(history, dict) or history.get("volatile") is not True or history.get("interval_s") != 30:
         raise ValueError("Expected a Founder live history snapshot")
+    check_capture_identity(history)
     samples, series = history.get("samples"), history.get("series")
     if not isinstance(samples, list) or not 0 <= len(samples) <= MAX_SAMPLES:
         raise ValueError("Invalid live history samples")

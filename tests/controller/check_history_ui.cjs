@@ -101,6 +101,10 @@ const {chromium}=require(args['--playwright']||'playwright');
       reason:scoreCoverage||index===0?'OK':'INSUFFICIENT_COVERAGE'
      }))}});
    }
+   if(url.pathname==='/api/v1/history'&&url.searchParams.get('identity')==='1'){
+    historyRequests++;
+    return route.fulfill({json:{...history,capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id}}});
+   }
    if(req.url().endsWith('/api/v1/history')){historyRequests++;return route.fulfill({status:historyError?503:200,json:historyError?{error:'unavailable'}:history});}if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
@@ -341,6 +345,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(savedHistory.series[0].values,[24,null,26]);
   assert.deepEqual(savedHistory.series.find(series=>series.kind==='output').values,[0,40,70]);
   assert.equal(historyRequests,requestsBeforeJson);
+  assert.equal(savedHistory.capture,undefined);
+  await page.locator('#trendIncludeIdentity').check();
+  const [identifiedFile]=await Promise.all([page.waitForEvent('download'),page.locator('#trendLiveJson').click()]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(await identifiedFile.path())).capture,
+   {cube_id:d.cube_id,boot_session_id:d.boot_session_id});
+  await page.locator('#trendIncludeIdentity').uncheck();
   await page.evaluate(()=>{historyData.samples[0].uptime_ms=0;});
   await page.locator('#trendRange').selectOption('60');
   await page.locator('#trendPointDetails summary').click();

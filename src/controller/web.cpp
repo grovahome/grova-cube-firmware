@@ -361,7 +361,10 @@ void begin() {
     founderApp::recordStatusHttp(response, server.writeFailure());
   };
   server.on("/api/v1/history", HTTP_GET, []() {
-    sendHistory(HistoryRoute::Live, founderHistory::liveJson);
+    sendHistory(HistoryRoute::Live, [](String& output) {
+      if (server.arg("identity") == "1") return founderHistory::liveJson(output, founderApp::deviceId(), founderApp::bootSession());
+      return founderHistory::liveJson(output);
+    });
   });
   server.on("/api/v1/history/daily", HTTP_GET, []() {
     sendHistoryTier(HistoryRoute::Daily, founderHistory::dailyJson);

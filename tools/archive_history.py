@@ -8,7 +8,7 @@ import sqlite3
 import sys
 import time
 
-from compare_actuation_history import read_history, selected_dated_series
+from compare_actuation_history import check_capture_identity, read_history, selected_dated_series
 
 
 APPLICATION_ID = 0x47524831  # GRH1
@@ -66,8 +66,9 @@ def prune(path, now):
         return {"controller": controller, "retention_days": days, "expired_points": expire(db, days, now)}
 
 
-def ingest(path, snapshot, controller, selection, now):
+def ingest(path, snapshot, controller, selection, now, *, cube_id=None, boot=None):
     history = read_history(snapshot)
+    check_capture_identity(history, cube_id, boot)
     ticks, epochs, selected = selected_dated_series(history, selection)
     counts = {"inserted": 0, "existing": 0, "outside_retention": 0, "undated_samples": epochs.count(None)}
     with closing(open_existing(path)) as db, db:
@@ -128,6 +129,8 @@ def main():
     add.add_argument("archive", type=Path)
     add.add_argument("snapshot", type=Path)
     add.add_argument("--controller", required=True)
+    add.add_argument("--expect-cube-id", help="Require this embedded controller identity")
+    add.add_argument("--expect-boot", help="Require this embedded boot session")
     add.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     commands.add_parser("prune", help="Apply the saved retention period").add_argument("archive", type=Path)
     export = commands.add_parser("export", help="Write retained points in a half-open UTC window as JSON Lines")
@@ -144,7 +147,8 @@ def main():
         if args.command == "configure":
             report = configure(args.archive, args.controller, args.days, now)
         elif args.command == "ingest":
-            report = ingest(args.archive, args.snapshot, args.controller, args.series, now)
+            report = ingest(args.archive, args.snapshot, args.controller, args.series, now,
+                            cube_id=args.expect_cube_id, boot=args.expect_boot)
         else:
             report = prune(args.archive, now)
         print(json.dumps(report))

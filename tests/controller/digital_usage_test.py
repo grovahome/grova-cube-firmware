@@ -31,6 +31,16 @@ class VariableUsageTest(unittest.TestCase):
         self.history["series"][0]["values"] = [75, 75, 75]
         self.assertEqual(estimate_variable(self.history, self.curve)["estimated_volume_ml"], 40 * 60)
 
+    def test_board_specific_curve_requires_matching_capture(self):
+        self.curve["cube_id"] = "grova-core-001122AABBCC"
+        with self.assertRaises(ValueError):
+            estimate_variable(self.history, self.curve)
+        self.history["capture"] = {"cube_id": "grova-core-001122AABBCC", "boot_session_id": "ab" * 8}
+        self.assertIsNotNone(estimate_variable(self.history, self.curve)["estimated_energy_wh"])
+        self.curve["cube_id"] = "grova-core-001122AABBCD"
+        with self.assertRaises(ValueError):
+            estimate_variable(self.history, self.curve)
+
     def test_gaps_missing_and_uncalibrated_spans_remain_visible(self):
         self.history["samples"].append({"uptime_ms": 100000})
         self.history["series"][0]["values"] = [None, 50, 99, 75]

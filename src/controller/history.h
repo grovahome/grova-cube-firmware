@@ -8,7 +8,7 @@ constexpr size_t MaxClimateScoreRequestBytes = 2048;
 void begin();
 void loop();
 void appendCaptureTiming(JsonDocument& status);
-int liveJson(String& output);
+int liveJson(String& output, const char* cubeId = nullptr, const char* bootSession = nullptr);
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
                             bool analog, unsigned minutes, const founderAutomation::Condition& condition);
 int dailyJson(const String& source, const String& signal, String& output);

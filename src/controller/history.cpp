@@ -736,7 +736,7 @@ int climateScoreJson(const String& body, String& output) {
   return 503;
 }
 
-int liveJson(String& output) {
+int liveJson(String& output, const char* cubeId, const char* bootSession) {
   unsigned used = 0;
   for (const auto& s : history.series) {
     if (s.used) {
@@ -744,7 +744,15 @@ int liveJson(String& output) {
     }
   }
   HistoryResponse out(output, 768 + history.count * 48 + used * (180 + history.count * 12), LiveResponseMaxBytes);
-  out += "{\"volatile\":true,\"capacity\":";
+  if (cubeId && bootSession) {
+    JsonDocument envelope;
+    envelope["capture"]["cube_id"] = cubeId;
+    envelope["capture"]["boot_session_id"] = bootSession;
+    out.object(envelope, true);
+    out += ",\"volatile\":true,\"capacity\":";
+  } else {
+    out += "{\"volatile\":true,\"capacity\":";
+  }
   out += Capacity;
   out += ",\"interval_s\":30,\"max_series\":";
   out += MaxSeries;

@@ -166,6 +166,32 @@ archive.ingest(Path(sys.argv[2]), Path(sys.argv[3]), "board", [(sys.argv[4], sys
                 ingest(archive, src, "board", selection, now)
             self.assertEqual(ingest(archive, src, "board", selection, now)["existing"], 0)
 
+    def test_pinned_history_fails_before_output_or_archive_mutation(self):
+        now, board, boot = 1700000000, "grova-core-001122AABBCC", "0123456789abcdef"
+        history = snapshot()
+        history["samples"][0]["epoch_s"] = now
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            src, archive, output = directory / "history.json", directory / "archive.sqlite", directory / "points.lp"
+            configure(archive, "alias", 30, now)
+            output.write_bytes(b"previous export")
+            keys = [(SENSOR, QUANTITY)]
+            for metadata in (None, {"cube_id": board, "boot_session_id": "f" * 16},
+                             {"cube_id": "grova-core-001122AABBCD", "boot_session_id": boot}):
+                if metadata is not None:
+                    history["capture"] = metadata
+                src.write_text(json.dumps(history), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    ingest(archive, src, "alias", keys, now, cube_id=board, boot=boot)
+                with self.assertRaises(ValueError):
+                    export_history(src, output, "alias", keys, cube_id=board, boot=boot)
+                self.assertEqual(output.read_bytes(), b"previous export")
+            history["capture"] = {"cube_id": board, "boot_session_id": boot}
+            src.write_text(json.dumps(history), encoding="utf-8")
+            self.assertEqual(ingest(archive, src, "alias", keys, now, cube_id=board, boot=boot)["inserted"], 1)
+            export_history(src, output, "alias", keys, cube_id=board, boot=boot)
+            self.assertNotIn(board, output.read_text())
+
     def test_archive_keeps_foreign_database_intact(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "foreign.sqlite"

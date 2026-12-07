@@ -404,3 +404,17 @@ Null endpoints, spans over 45 seconds and commands outside the calibrated range
 have separate uncovered durations. An entirely uncovered series yields a null
 estimate. Short changes between captures cannot be reconstructed from history.
 For fixed-rate switched loads, use the command-counter method above.
+
+### Identify the source of a live snapshot
+
+Founder .296 can include its controller and boot IDs in a fresh live-history
+download. Select **Controller- und Neustartkennung ins JSON aufnehmen**, then
+download JSON. The browser checks both IDs against its current connection.
+The existing cached download stays available with the checkbox cleared.
+Direct GET clients can request `/api/v1/history?identity=1`.
+
+The archive import and Influx converter accept `--expect-cube-id` and
+`--expect-boot`. These verify the embedded capture before writing. The output
+controller tag can still be a local alias. A variable-load calibration curve
+may declare `cube_id`; applying that curve requires a matching identified
+snapshot. Legacy JSON remains usable without a source pin.

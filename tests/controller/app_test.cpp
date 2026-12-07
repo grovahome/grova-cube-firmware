@@ -2709,6 +2709,17 @@ int main(int argc, char** argv) {
     assert(testWeb::started);
     auto& server = *testWeb::started;
     checkSnapshotHttpTiming(server);
+    for (bool identified : {false, true}) {
+      server.arguments["identity"] = identified ? "1" : "0";
+      server.request("/api/v1/history", HTTP_GET);
+      JsonDocument history;
+      assert(server.code == 200 && !deserializeJson(history, server.body));
+      if (identified) {
+        assert(history["capture"]["cube_id"] == founderApp::deviceId());
+        assert(history["capture"]["boot_session_id"] == founderApp::bootSession());
+      } else assert(history["capture"].isUnbound());
+    }
+    server.arguments.erase("identity");
     const auto stored = testNvs::data;
     const auto writes = outputDriverWrites;
     server.request("/api/v1/diagnostics/memory", HTTP_GET);

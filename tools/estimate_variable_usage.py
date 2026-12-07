@@ -5,7 +5,7 @@ from bisect import bisect_left
 import json
 from pathlib import Path
 
-from compare_actuation_history import SAMPLE_INTERVAL_MS, parse_history, read_history
+from compare_actuation_history import SAMPLE_INTERVAL_MS, check_capture_identity, parse_history, read_history
 from record_soak import FOUNDER_ANALOG_OUTPUT_IDS, parse_controller_json
 
 
@@ -21,7 +21,8 @@ def read_curve(path):
 
 
 def checked_curve(curve):
-    if (not isinstance(curve, dict) or set(curve) != {"port", "rate_unit", "points"} or
+    if (not isinstance(curve, dict) or set(curve) - {"port", "rate_unit", "points", "cube_id"} or
+            not {"port", "rate_unit", "points"}.issubset(curve) or
             curve["port"] not in VARIABLE_PORTS or curve["rate_unit"] not in ("W", "mL/s")):
         raise ValueError("Choose one variable output and a calibrated W or mL/s curve")
     points = curve["points"]
@@ -64,6 +65,10 @@ def average_rate(first, last, duties, rates):
 
 def estimate(history, curve):
     duties, rates = checked_curve(curve)
+    if "cube_id" in curve:
+        if not isinstance(curve["cube_id"], str):
+            raise ValueError("Expected a controller ID in the calibration curve")
+        check_capture_identity(history, curve["cube_id"])
     _, timeline, series = parse_history(history)
     row = series.get((curve["port"], "actuation.percent"))
     if not row or row["unit"] != "%" or row["kind"] != "output":
