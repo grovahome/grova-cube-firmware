@@ -703,7 +703,7 @@ mismatch. Artifacts are under
 `/home/kai/.local/state/grova-bench/board2-perf003-20261207-279/`.
 At 330.13 s the interim report had 12 healthy paused samples, a 30.00 s
 maximum sample gap, both sensors, zero analog setpoints, nine covered
-routes and no new status send failures. At 1,110.11 s, 38 samples and all nine routes still passed the interim checks. Final qualification is pending.
+routes and no new status send failures. At 1,110.11 s, 38 samples and all nine routes still passed the interim checks. At 1,290 s the status response advertised 17,064 bytes and delivered 8,632. In the interim log with 71 valid samples the firmware send-failure count also advanced once. The zero-failure and route-gap checks failed. The recorder continues until its original deadline on 8 December. The .279 firmware provides no per-write reason.
 
 On 5 December 2026 at 21:10 CET, the GROVA server started the 24-hour
 PERF-003 workload on Board 2, Founder .248, boot `3bba189bdbdf0e80`,

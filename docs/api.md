@@ -1028,7 +1028,7 @@ UTF-8 limit. It contains selected firmware and hardware metadata, health
 flags, nonnegative integer counters and connection indicators. The export
 accepts only recognized status identifiers, Founder development or numeric
 release versions, and the firmware compiler's date and time formats.
-Missing or malformed scalar values are omitted. It excludes controller
+Founder .286 includes optional `commanded_usage_since_boot` entries keyed by physical port, each containing nonnegative safe integer `on_ms` and unsigned 32-bit `starts`. Older producers may supply only fan counters or none. A repeated auxiliary port ID suppresses that entry. Missing or malformed scalar values are omitted. It excludes controller
 identity, network details, credentials, configuration, sensor values and
 event payloads.
 

@@ -1,5 +1,9 @@
 # Software validation
 
+## Founder .286 diagnostic port counters
+
+The diagnostics browser test downloads all seven counters with runtimes above 32-bit milliseconds. It checks older status data, duplicate and unknown IDs, invalid counters, private fields and the 4,096-byte export limit.
+
 ## Founder .285 seven-port command usage
 
 The host digital driver held one steady start across repeated writes and

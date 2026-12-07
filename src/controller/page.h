@@ -2861,6 +2861,20 @@ function i2cRootDiagnostics(scan){
  if(scan?.inventory_age_ms===null&&values.completed_count===0)values.inventory_age_ms=null;
  return Object.keys(values).length?values:null;
 }
+function diagnosticCommandUsage(d){
+ const usage={};
+ function add(id,row){
+  const value=row?.commanded_usage_since_boot;
+  if(Number.isSafeInteger(value?.on_ms)&&value.on_ms>=0&&isUint32(value.starts))
+   usage[id]={on_ms:value.on_ms,starts:value.starts};
+ }
+ for(const id of ['OUT12_1','OUT5_1','OUT12_2','0_10V_OUT_1','0_10V_OUT_2']){
+  const rows=Array.isArray(d.outputs)?d.outputs.filter(row=>row?.id===id):[];
+  if(rows.length===1)add(id,rows[0]);
+ }
+ add('FAN1',d.fan1);add('FAN2',d.fan2);
+ return usage;
+}
 function downloadDiagnostics(){
  if(!connected||!state)return;
  const snapshot={format:'grova-diagnostics',version:1,paused:state.rest_mode?.enabled===true};
@@ -2931,7 +2945,10 @@ function downloadDiagnostics(){
   const peaks=loopStagePeaks(state.loop_timing).filter(([, ,us])=>counter(us));
   if(peaks.length)snapshot.loop_timing.max_stage_us=Object.fromEntries(peaks.map(([stage,,us])=>[stage,us]));
  }
- downloadJson(snapshot,'grova-diagnose.json',4096);
+ const usage=diagnosticCommandUsage(state);
+ if(Object.keys(usage).length)snapshot.commanded_usage_since_boot=usage;
+ if(!downloadJson(snapshot,'grova-diagnose.json',4096,0))
+  el('message').textContent='Diagnosedaten überschreiten das Downloadlimit von 4096 Byte.';
 }
 async function downloadConfiguration(){if(!connected||busy)return;try{const {response:r,data:b}=await apiRequest('/api/v1/configuration',{cache:'no-store'});if(!r.ok||b.format!=='grova-core-equipment')throw Error(b.message||'Sicherung nicht verfügbar.');downloadJson(b,'grova-geraete-regeln.json');el('message').textContent='Konfiguration heruntergeladen. Auf dem Core wurde nichts gespeichert.';}catch(e){el('message').textContent=e.message;}}
 let profilePreviewGeneration=0,refreshProfileBindingStatus=null,pendingProfileSave=null;

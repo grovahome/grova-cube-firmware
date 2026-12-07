@@ -142,10 +142,25 @@ const {chromium}=require(args['--playwright']||'playwright');
   await systemLink.press('Enter');
   assert(await page.locator('#system').isVisible());
   assert(await page.locator('#system').evaluate(node=>node===document.activeElement));
+  const expectedUsage={};
+  for(const [index,id] of ['OUT12_1','OUT5_1','OUT12_2','0_10V_OUT_1','0_10V_OUT_2','FAN1','FAN2'].entries()){
+   const row=id.startsWith('FAN')?d[id.toLowerCase()]:d.outputs.find(row=>row.id===id);
+   expectedUsage[id]={on_ms:2**32+index,starts:index};
+   row.commanded_usage_since_boot={...expectedUsage[id],private_name:'hidden'};
+  }
+  await refreshFixture();
+  assert.deepEqual(await page.evaluate(()=>diagnosticCommandUsage({})),{});
+  assert.deepEqual(await page.evaluate(()=>{
+   const row=(id,on_ms,starts)=>({id,commanded_usage_since_boot:{on_ms,starts}});
+   return diagnosticCommandUsage({outputs:[row('OUT12_1',0,0),row('OUT12_1',0,0),row('OUT5_1',-1,0),
+    row('OUT12_2',true,0),row('0_10V_OUT_1',0,2**32),row('private',4,2),null],
+    fan1:row('',0,0),fan2:row('',2**53,0)});
+  }),{FAN1:{on_ms:0,starts:0}});
   const [ruleDiagnostics]=await Promise.all([
    page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
   ]);
   const ruleExport=JSON.parse(fs.readFileSync(await ruleDiagnostics.path(),'utf8'));
+  assert.deepEqual(ruleExport.commanded_usage_since_boot,expectedUsage);
   assert.deepEqual(ruleExport.rule_inputs,{valid:1,unavailable:1,pending:0});
   assert.equal(ruleExport.missing_virtual_rule_references,1);
   assert.equal(ruleExport.unsupported_physical_rule_references,2);
