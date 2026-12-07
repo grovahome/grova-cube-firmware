@@ -361,3 +361,21 @@ The converter counts samples without wall time and missing values at dated
 samples. It refuses timestamp collisions and preserves the previous output
 file on failure. Room names, display labels and unselected series are omitted.
 [InfluxDB line protocol](https://docs.influxdata.com/influxdb/v2/reference/syntax/line-protocol/)
+
+### Local history retention
+
+```text
+python tools/archive_history.py configure board1.sqlite --controller board1 --days 30
+python tools/archive_history.py ingest board1.sqlite grova-verlauf-live.json --controller board1 --series OUT12_1 actuation.percent
+python tools/archive_history.py prune board1.sqlite
+```
+
+The SQLite file retains the controller label and a 1–366 day window across
+process restarts. Each import checks the supplied label, selects only the
+requested series and prunes against the host's UTC clock. Archived points
+include the source, signal, unit, kind, observed epoch, uptime and nullable
+numeric value. Undated samples are counted separately. Replaying overlapping
+snapshots is idempotent. Conflicts roll back the entire import and its expiry.
+A smaller configured window takes effect immediately. Expired rows free pages
+for reuse inside the SQLite file. A standalone prune applies expiry during
+periods without imports. Recording and retention use host storage.

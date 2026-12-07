@@ -1,0 +1,130 @@
+"""Keep selected Founder live-history samples in a local SQLite archive."""
+
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import time
+
+from compare_actuation_history import read_history, selected_dated_series
+
+
+APPLICATION_ID = 0x47524831  # GRH1
+VERSION = 1
+
+
+def archive_settings(db):
+    if (db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID or
+            db.execute("PRAGMA user_version").fetchone()[0] != VERSION):
+        raise ValueError("Expected a version 1 GROVA history archive")
+    row = db.execute("SELECT controller, days FROM settings WHERE id=1").fetchone()
+    if row is None:
+        raise ValueError("Missing archive settings")
+    return row
+
+
+def configure(path, controller, days, now):
+    if not controller or not controller.isprintable() or len(controller.encode()) > 128:
+        raise ValueError("Invalid controller label")
+    if not 1 <= days <= 366:
+        raise ValueError("Retention must be between 1 and 366 days")
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("PRAGMA application_id").fetchone()[0] and not db.execute(
+                "SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() and not db.execute("PRAGMA user_version").fetchone()[0]:
+            db.execute(f"PRAGMA application_id={APPLICATION_ID}")
+            db.execute(f"PRAGMA user_version={VERSION}")
+            db.execute("CREATE TABLE settings(id INTEGER PRIMARY KEY CHECK(id=1),controller TEXT NOT NULL,"
+                       "days INTEGER NOT NULL)")
+            db.execute("CREATE TABLE points(epoch INTEGER NOT NULL,source TEXT NOT NULL,signal TEXT NOT NULL,"
+                       "unit TEXT NOT NULL,kind TEXT NOT NULL,uptime INTEGER NOT NULL,value REAL,"
+                       "PRIMARY KEY(epoch, source, signal)) WITHOUT ROWID")
+            db.execute("INSERT INTO settings VALUES(1,?,?)", (controller, days))
+        else:
+            original, _ = archive_settings(db)
+            if controller != original:
+                raise ValueError("Controller label differs from the archive")
+            db.execute("UPDATE settings SET days=? WHERE id=1", (days,))
+        removed = expire(db, days, now)
+    return {"controller": controller, "retention_days": days, "expired_points": removed}
+
+
+def expire(db, days, now):
+    return db.execute("DELETE FROM points WHERE epoch < ?", (now - days * 86400,)).rowcount
+
+
+def open_existing(path):
+    return sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True)
+
+
+def prune(path, now):
+    with closing(open_existing(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        controller, days = archive_settings(db)
+        return {"controller": controller, "retention_days": days, "expired_points": expire(db, days, now)}
+
+
+def ingest(path, snapshot, controller, selection, now):
+    history = read_history(snapshot)
+    ticks, epochs, selected = selected_dated_series(history, selection)
+    counts = {"inserted": 0, "existing": 0, "outside_retention": 0, "undated_samples": epochs.count(None)}
+    with closing(open_existing(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        label, days = archive_settings(db)
+        if label != controller:
+            raise ValueError("Controller label differs from the archive")
+        counts["expired_points"] = expire(db, days, now)
+        for row in selected:
+            for epoch, tick, value in zip(epochs, ticks, row["values"]):
+                if epoch is None:
+                    continue
+                if epoch < now - days * 86400:
+                    counts["outside_retention"] += 1
+                    continue
+                if epoch > now:
+                    raise ValueError("Observed history timestamp is in the future")
+                point = (epoch, row["source"], row["signal"], row["unit"], row["kind"], tick, value)
+                inserted = db.execute("INSERT INTO points VALUES(?,?,?,?,?,?,?) "
+                                      "ON CONFLICT(epoch,source,signal) DO NOTHING", point).rowcount
+                if inserted:
+                    counts["inserted"] += 1
+                else:
+                    existing = db.execute("SELECT unit,kind,uptime,value FROM points "
+                                          "WHERE epoch=? AND source=? AND signal=?", point[:3]).fetchone()
+                    if existing != point[3:]:
+                        raise ValueError("Conflicting sample for an existing source, signal and timestamp")
+                    counts["existing"] += 1
+    return counts
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    setup = commands.add_parser("configure", help="Create an archive or update its retention and expire older points")
+    setup.add_argument("archive", type=Path)
+    setup.add_argument("--controller", required=True)
+    setup.add_argument("--days", type=int, required=True)
+    add = commands.add_parser("ingest", help="Import selected series from a saved live snapshot")
+    add.add_argument("archive", type=Path)
+    add.add_argument("snapshot", type=Path)
+    add.add_argument("--controller", required=True)
+    add.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
+    commands.add_parser("prune", help="Apply the saved retention period").add_argument("archive", type=Path)
+    args = parser.parse_args()
+    now = int(time.time())
+    try:
+        if args.command == "configure":
+            report = configure(args.archive, args.controller, args.days, now)
+        elif args.command == "ingest":
+            report = ingest(args.archive, args.snapshot, args.controller, args.series, now)
+        else:
+            report = prune(args.archive, now)
+        print(json.dumps(report))
+    except (OSError, ValueError, sqlite3.Error) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()
+

@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 import subprocess
+import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import unittest
@@ -12,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from compare_actuation_history import compare_history
 from export_history_influx import export_history
+from archive_history import configure, ingest, prune
 from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX
 
 
@@ -67,6 +70,44 @@ class ActuationHistoryTest(unittest.TestCase):
                     export_history(src, out, "board1", [(SENSOR, QUANTITY)])
                 self.assertEqual(out.read_bytes(), b"prior")
             self.assertEqual(set(Path(directory).iterdir()), {src, out})
+
+    def test_archive_replay_persisted_retention_and_conflict_rollback(self):
+        now = 1700000000
+        history = snapshot()
+        for i, sample in enumerate(history["samples"]):
+            sample["epoch_s"] = now - 86400 + (i - 1) * 30
+        history["series"][0]["values"][1:3] = [None, 0]
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            src, archive = directory / "sample.json", directory / "archive.sqlite"
+            configure(archive, "board", 1, now)
+            def record(data, keys=((SENSOR, QUANTITY),)):
+                src.write_text(json.dumps(data), encoding="utf-8")
+                return ingest(archive, src, "board", keys, now)
+            result = record(history)
+            self.assertEqual((result["inserted"], result["outside_retention"]), (10, 1))
+            self.assertEqual(record(history)["existing"], 10)
+            history["series"][0]["values"][3] = -99
+            with self.assertRaisesRegex(ValueError, "Conflicting"):
+                record(history, ((OUTPUT, "actuation.percent"), (SENSOR, QUANTITY)))
+            with closing(sqlite3.connect(archive)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM points").fetchone(), (10,))
+                self.assertEqual(db.execute("SELECT value FROM points ORDER BY epoch LIMIT 2").fetchall(),
+                                 [(None,), (0.0,)])
+            self.assertEqual(prune(archive, now + 30)["expired_points"], 1)
+            with self.assertRaisesRegex(ValueError, "label"):
+                configure(archive, "another-board", 30, now)
+            self.assertEqual(prune(archive, now + 86401)["expired_points"], 9)
+
+    def test_archive_keeps_foreign_database_intact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "foreign.sqlite"
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE unrelated(value)")
+            initial = path.read_bytes()
+            with self.assertRaisesRegex(ValueError, "GROVA history archive"):
+                configure(path, "board", 30, 1700000000)
+            self.assertEqual(path.read_bytes(), initial)
 
     def compare(self, history):
         return compare_history(history, OUTPUT, SENSOR, QUANTITY, window_minutes=2)

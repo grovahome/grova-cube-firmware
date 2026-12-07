@@ -59,6 +59,20 @@ def parse_history(history):
     return ticks, timeline, indexed
 
 
+def selected_dated_series(history, selection):
+    ticks, _, indexed = parse_history(history)
+    keys = list(dict.fromkeys(tuple(key) for key in selection))
+    if not keys or any(key not in indexed for key in keys):
+        raise ValueError("Choose an existing source and signal from the snapshot")
+    epochs = [sample.get("epoch_s") for sample in history["samples"]]
+    dated = [epoch for epoch in epochs if epoch is not None]
+    if any(type(epoch) is not int or not 0 < epoch <= UINT32_MAX for epoch in dated):
+        raise ValueError("Invalid observed epoch in live history")
+    if len(set(dated)) != len(dated):
+        raise ValueError("Repeated observed timestamp would overwrite points")
+    return ticks, epochs, [indexed[key] for key in keys]
+
+
 def compare_history(history, output, source, quantity, window_minutes=5, minimum_change=10):
     if (output not in FOUNDER_OUTPUT_IDS or type(window_minutes) is not int or not 2 <= window_minutes <= 15 or
             type(minimum_change) is not int or not 0 < minimum_change <= 100):
