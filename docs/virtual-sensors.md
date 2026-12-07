@@ -257,3 +257,22 @@ and the absolute humidity is 8.62355 g/m³.
 
 References [Alduchov and Eskridge, Improved Magnus Form Approximation of Saturation Vapor Pressure](https://digital.library.unt.edu/ark:/67531/metadc693874/)
 and [NIST JANAF Thermochemical Tables, water](https://janaf.nist.gov/pdf/JANAF-FourthEd-1998-Hydrogen.pdf).
+
+## Physical source redundancy preview
+
+Founder .301 evaluates one physical quantity across two to eight explicitly
+ordered source IDs. In the sensor view the first input is the primary and
+the second is its fallback. The HTTP preview additionally supports longer
+lists. Example request for `POST /api/v1/sensors/redundancy/preview`:
+
+```json
+{"signal":"climate.temperature_c","sources":["SHT4x@ch0/0x44","SHT4x@ch1/0x44"],"quorum":1,"max_spread":2}
+```
+
+The controller reads cached samples at one uptime. Missing, stale and invalid
+values do not count toward quorum. All valid samples must fit the existing
+2,000 ms alignment window and the supplied spread in the quantity's unit.
+If they do, the first valid source supplies the reported value. The response
+includes each source's quality, the valid count, and the selected source or
+the reason selection failed. Re-evaluating the policy can return a recovered
+primary. This read-only preview operates independently of stored automations.

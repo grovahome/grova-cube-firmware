@@ -99,7 +99,7 @@ static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "
 static_assert(sizeof(HistoryRouteNames) / sizeof(*HistoryRouteNames) == unsigned(HistoryRoute::Count),
               "Each history route needs a name");
 static constexpr const char* PreviewRouteNames[] = {
-  "automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore"
+  "automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore", "sensor_redundancy"
 };
 static_assert(sizeof(PreviewRouteNames) / sizeof(*PreviewRouteNames) == unsigned(PreviewRoute::Count),
               "Each preview route needs a name");

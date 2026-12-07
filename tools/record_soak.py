@@ -31,7 +31,7 @@ HISTORY_PATHS = {
     "summary": "/api/v1/history/summary",
 }
 HISTORY_ROUTES = tuple(HISTORY_PATHS)
-PREVIEW_ROUTES = ("automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore")
+PREVIEW_ROUTES = ("automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore", "sensor_redundancy")
 SNAPSHOT_PATHS = {
     "events": "/api/v1/events",
     "signals": "/api/v1/signals",

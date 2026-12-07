@@ -40,6 +40,7 @@ and `event_log.events`. Timing counters may advance between reads.
 | `POST /api/v1/history/climate-score` | Read-only weighted time-in-range score for selected climate series. |
 | `GET /api/v1/configuration` | Credential-free equipment backup. |
 | `POST /api/v1/configuration/restore/preview` | Validate an equipment, named-sensor or shared dashboard backup against the current controller configuration. |
+| `POST /api/v1/sensors/redundancy/preview` | Evaluate an ordered sensor list, minimum quorum and maximum disagreement against current physical samples. |
 | `GET /api/v1/sensors/descriptors` | Read cached manufacturer serials and replacement counts for ready SHT4x and SCD4x devices on their exact source IDs. |
 | `GET /api/v1/diagnostics/memory` | Byte-addressable internal and external RAM. Each region reports total free bytes, largest single block and free block count. |
 | `GET /api/v1/dashboard/layout` | Read the optional shared dashboard layout. |

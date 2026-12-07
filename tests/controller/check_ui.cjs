@@ -28,6 +28,12 @@ const {chromium}=require(args['--playwright']||'playwright');
     assert.deepEqual(p,{expected_revision:sharedLayout.revision,backup:{format:'grova-dashboard-layout',version:1,layout:sharedLayout.layout}});
     return route.fulfill({json:{valid:true,scope:'dashboard_layout',expected_revision:p.expected_revision,boot_session_id:d.boot_session_id}});
    }
+   if(req.url().endsWith('/api/v1/sensors/redundancy/preview')){
+    const policy=req.postDataJSON();
+    assert.deepEqual(policy,{signal:'climate.temperature_c',sources:['SHT4x@ch0/0x44','SHT4x@ch1/0x44'],quorum:1,max_spread:2});
+    return route.fulfill({json:{boot_session_id:d.boot_session_id,signal:policy.signal,state:'fallback',
+     selected_source:policy.sources[1],value:20,valid_sources:1,spread:0}});
+   }
    if(req.url().endsWith('/api/v1/sensors/descriptors')){
     const reading={signal:'climate.temperature_c',quality:'OK',raw_value:21.5,sampled_at_ms:99000,age_ms:42};
     if(mode==='stale-reference')reading.age_ms=10000;
@@ -181,6 +187,13 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.setViewportSize({width:320,height:844});
   await page.locator('#nav-sensors').press('Enter');
   const referenceWrites=packets.length;
+  await page.locator('#sensorRedundancy summary').click();
+  await page.locator('#redundancyPrimary').fill('SHT4x@ch0/0x44');
+  await page.locator('#redundancyFallback').fill('SHT4x@ch1/0x44');
+  await page.locator('#redundancySpread').fill('2');
+  await page.getByRole('button',{name:'Quellenauswahl prüfen'}).click();
+  await page.waitForFunction(()=>el('redundancyResult').textContent.includes('Ersatzquelle · SHT4x@ch1/0x44'));
+  await page.locator('#sensorRedundancy summary').click();
   await page.locator('#sensorReference summary').click();
   await page.waitForFunction(()=>!el('compareSensorReference').disabled);
   await page.locator('#sensorReferenceValue').fill('22.25');

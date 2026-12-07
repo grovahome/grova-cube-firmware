@@ -269,6 +269,18 @@ header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3
 <div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden>Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
 </section></section>
 <section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
+<details class="card" id="sensorRedundancy" ontoggle="if(this.open)refreshRedundancySources()"><summary>Quellenredundanz prüfen</summary>
+<form onsubmit="event.preventDefault();previewRedundancy()" oninput="clearRedundancyResult()">
+<label>Messgröße<select id="redundancySignal" onchange="refreshRedundancySources()">
+<option value="climate.temperature_c">Temperatur (°C)</option><option value="climate.humidity_pct">Luftfeuchte (%)</option>
+<option value="climate.co2_ppm">CO₂ (ppm)</option><option value="climate.pressure_hpa">Luftdruck (hPa)</option>
+<option value="light.lux">Beleuchtungsstärke (lx)</option><option value="light.uv_index">UV-Index</option></select></label>
+<datalist id="redundancySources"></datalist>
+<label>Hauptquelle<input id="redundancyPrimary" list="redundancySources" maxlength="39" required></label>
+<label>Ersatzquelle<input id="redundancyFallback" list="redundancySources" maxlength="39" required></label>
+<label>Mindestens gültige Quellen<select id="redundancyQuorum"><option>1</option><option>2</option></select></label>
+<label>Maximale Abweichung in der gewählten Einheit<input id="redundancySpread" type="number" min="0" step="any" required></label>
+<button type="submit">Quellenauswahl prüfen</button><p role="status" id="redundancyResult"></p></form></details>
 <details class="card" id="sensorReference" ontoggle="toggleSensorReference()"><summary>Sensor mit Referenzmessung vergleichen</summary>
 <form id="sensorReferenceForm" onsubmit="event.preventDefault();compareSelectedSensorReference()" oninput="invalidateSensorComparison()">
 <label>Sensor und Messgröße<select id="sensorReferenceChannel"></select></label>
@@ -831,6 +843,37 @@ function toggleMoreSignals(){
  const expanded=el('signals').classList.toggle('expanded');
  el('moreSignals').setAttribute('aria-expanded',String(expanded));
  el('moreSignals').textContent=expanded?'Weniger Messwerte anzeigen':'Weitere Messwerte anzeigen';
+}
+let redundancyRequest=0;
+function clearRedundancyResult(){++redundancyRequest;el('redundancyResult').textContent='';}
+function refreshRedundancySources(){
+ const signal=el('redundancySignal').value,list=el('redundancySources');
+ list.replaceChildren();
+ for(const device of state?.devices||[]){
+  if(device.source&&device.signals?.some(s=>s.id===signal))list.append(new Option(device.source));
+ }
+ clearRedundancyResult();
+}
+async function previewRedundancy(){
+ const result=el('redundancyResult'),request=++redundancyRequest,board=state?.cube_id,boot=state?.boot_session_id;
+ const sources=[el('redundancyPrimary').value.trim(),el('redundancyFallback').value.trim()];
+ const policy={signal:el('redundancySignal').value,sources,quorum:Number(el('redundancyQuorum').value),
+  max_spread:Number(el('redundancySpread').value)};
+ if(!connected||!boot){result.textContent='Core nicht erreichbar.';return;}
+ if(!sources.every(Boolean)||sources[0]===sources[1]){result.textContent='Zwei unterschiedliche Quellen angeben.';return;}
+ const current=()=>request===redundancyRequest&&connected&&board===state?.cube_id&&boot===state.boot_session_id;
+ try{
+  const {response,data}=await apiRequest('/api/v1/sensors/redundancy/preview',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:JSON.stringify(policy)});
+  if(!current())return;
+  const labels={primary:'Hauptquelle',fallback:'Ersatzquelle',below_quorum:'Zu wenige gültige Quellen',
+   disagreement:'Abweichung zu groß',sample_skew:'Messzeiten liegen zu weit auseinander'};
+  if(!response.ok||data.boot_session_id!==boot||data.signal!==policy.signal||!Object.hasOwn(labels,data.state))
+   throw Error('Quellen und Messgröße konnten nicht geprüft werden.');
+  result.textContent=labels[data.state]+(data.selected_source?' · '+data.selected_source+' · Wert '+measure(data.value):'')+
+   ' · gültig '+data.valid_sources+' von '+sources.length+
+   (Number.isFinite(data.spread)?' · Abweichung '+measure(data.spread):'');
+ }catch(error){if(current())result.textContent=error.message;}
 }
 let referenceRequest=0,referenceSnapshot=null,referenceCandidate=null;
 function selectedReferenceKey(){
@@ -1551,6 +1594,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s||
   (state.boot_session_id&&d.boot_session_id&&state.boot_session_id!==d.boot_session_id));
  if(restarted){
+  clearRedundancyResult();
   clearSensorReferences();
   seenOverviewSignals.clear();
   rememberedPhysicalSensors.clear();

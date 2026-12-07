@@ -487,6 +487,11 @@ void begin() {
                     founderProfile::MaxImportBytes, R"({"message":"Profile request exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
                     founderProfile::ImportUnavailable);
   });
+  server.on("/api/v1/sensors/redundancy/preview", HTTP_POST, []() {
+    sendPostPreview(PreviewRoute::SensorRedundancy, founderApp::previewSensorRedundancy, 1024,
+                    R"({"message":"Sensor policy exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",
+                    R"({"message":"Sensor policy preview unavailable","error":"SENSOR_POLICY_UNAVAILABLE"})");
+  });
   server.on("/api/v1/configuration/restore/preview", HTTP_POST, []() {
     sendPostPreview(PreviewRoute::Restore, founderApp::previewRestore, founderEquipment::BackupMaxBytes,
                     R"({"message":"Restore preview exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})",

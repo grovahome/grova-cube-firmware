@@ -1083,7 +1083,7 @@ static void checkStatusWriteFailures(WebServer& server) {
 static void checkJsonMediaTypes(WebServer& server) {
   const char* const paths[] = {
       "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
-      "/api/v1/profiles/import/preview", "/api/v1/configuration/restore/preview"};
+      "/api/v1/profiles/import/preview", "/api/v1/configuration/restore/preview", "/api/v1/sensors/redundancy/preview"};
   server.setRequestBody("{}");
   for (const char* path : paths) {
     server.requestHeaders.clear();
@@ -1111,7 +1111,7 @@ static void checkJsonMediaTypes(WebServer& server) {
 static void checkJsonBodyFraming(WebServer& server) {
   const char* const paths[] = {
       "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
-      "/api/v1/profiles/import/preview", "/api/v1/configuration/restore/preview"};
+      "/api/v1/profiles/import/preview", "/api/v1/configuration/restore/preview", "/api/v1/sensors/redundancy/preview"};
   server.requestHeaders["Content-Type"] = "application/json";
   constexpr char FramingError[] = R"({"ok":false,"message":"Invalid JSON body length","error":"REQUEST_BODY_LENGTH"})";
   for (const char* path : paths) {
@@ -1284,6 +1284,8 @@ static void checkPreviewBodyLimits(WebServer& server) {
      R"({"message":"Draft exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
     {"/api/v1/profiles/bindings/preview", "profile_bindings", founderProfile::MaxProfileBytes,
      R"({"message":"Profile exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
+    {"/api/v1/sensors/redundancy/preview", "sensor_redundancy", 1024,
+     R"({"message":"Sensor policy exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
     {"/api/v1/configuration/restore/preview", "restore", founderEquipment::BackupMaxBytes,
      R"({"message":"Restore preview exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
     {"/api/v1/profiles/import/preview", "profile_import", founderProfile::MaxImportBytes,
@@ -2981,6 +2983,57 @@ int main(int argc, char** argv) {
     server.request("/api/v1/signals", HTTP_GET);
     assert(server.code == 400 && !deserializeJson(sample, server.body) && sample["error"] == "SIGNAL_QUERY");
     assert(testNvs::data == before && restMode_isEnabled());
+    return 0;
+  }
+  if (!strcmp(mode, "--preview-sensor-redundancy")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    nowMs = 100;  // The second valid sample can precede uptime wrap.
+    const char* primary = "SHT4x@ch0/0x44";
+    const char* fallback = "SHT4x@ch1/0x44";
+    JsonDocument request;
+    request["signal"] = "climate.temperature_c";
+    request["sources"].add(primary);
+    request["sources"].add(fallback);
+    request["max_spread"] = 2;
+    request["quorum"] = 2;
+    const auto check = [&](const char* state, const char* selected) {
+      String body;
+      serializeJson(request, body);
+      server.setRequestBody(body);
+      server.request("/api/v1/sensors/redundancy/preview", HTTP_POST);
+      JsonDocument reply;
+      assert(!deserializeJson(reply, server.body) && server.code == (state ? 200 : 400));
+      if (state) {
+        assert(reply["state"] == state && reply["boot_session_id"] == founderApp::bootSession());
+        if (selected) assert(reply["selected_source"] == selected);
+        else assert(reply["selected_source"].isUnbound() && reply["value"].isUnbound());
+      } else assert(reply["error"] == "SENSOR_POLICY_INVALID");
+      assert(testNvs::data == stored && outputDriverWrites == writes);
+    };
+    signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 28, primary, nowMs);
+    founderDevices::secondClimateSample = uint32_t(nowMs - 2000);
+    check("primary", primary);
+    request["max_spread"] = 1.99;
+    check("disagreement", nullptr);
+    request["max_spread"] = 2;
+    --founderDevices::secondClimateSample;
+    check("sample_skew", nullptr);
+    founderDevices::secondClimateSample = nowMs;
+    signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 28, primary, uint32_t(nowMs - 10000));
+    check("below_quorum", nullptr);
+    request["quorum"] = 1;
+    check("fallback", fallback);
+    signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 29, primary, nowMs);
+    check("primary", primary);
+    request["sources"][1] = primary;
+    check(nullptr, nullptr);
+    request["sources"][1] = "VEML7700@ch0/0x10";
+    check(nullptr, nullptr);
+    std::cout << "Redundancy preview: quorum, exact fallback, disagreement, skew and recovery passed\n";
     return 0;
   }
   if (!strcmp(mode, "--restore-preflight")) {

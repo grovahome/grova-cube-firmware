@@ -5,7 +5,7 @@
 ### Status summary on 7 December 2026
 
 **62 of 116 items (53.4%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **97 of 116 items (83.6%)** have at least a partial
+Each row counts once. **98 of 116 items (84.5%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
 
@@ -13,8 +13,8 @@ or bench acceptance still open.
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
 | Software tested | 60 | 51.7% |
-| Partially implemented | 35 | 30.2% |
-| Not started | 19 | 16.4% |
+| Partially implemented | 36 | 31.0% |
+| Not started | 18 | 15.5% |
 
 **17 of 116 items (14.7%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and fifteen software-tested items with
@@ -26,7 +26,7 @@ Of the 28 P0 items, 16 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
-- **Current handoff · 7 December, Founder .300 offline / Board 2 .279.** Board 2 accepted .279 in `ota_0` before the new workload. Equipment, sensor and dashboard digests matched before and after OTA. The detached 24-hour run started at 05:14:47 UTC. At 1,290 s a status body was 8,432 bytes short. At 7,200 s all 240 valid samples remained paused with zero commanded analog setpoints. This was still the only status error. The zero-failure criterion is already missed. The detached run continues for full-duration evidence. [Board 2 measurements and server path](board-bringup.md#board-2-sensor-soak)
+- **Current handoff · 7 December, Founder .301 offline / Board 2 .279.** Board 2 accepted .279 in `ota_0` before the new workload. Equipment, sensor and dashboard digests matched before and after OTA. The detached 24-hour run started at 05:14:47 UTC. At 1,290 s a status body was 8,432 bytes short. At 7,200 s all 240 valid samples remained paused with zero commanded analog setpoints. This was still the only status error. The zero-failure criterion is already missed. The detached run continues for full-duration evidence. [Board 2 measurements and server path](board-bringup.md#board-2-sensor-soak)
 - **PERF-002 / DIAG-001 · Founder .280.** Status retains the cause and accepted/requested write sizes of its latest incomplete HTTP status send. The recorder preserves that optional evidence. [Validation](software-validation.md#founder-280-incomplete-status-writes)
 - **TEST-005 · Browser downloads.** The Linux diagnostics test timed out on its eleventh programmatic download. Four field-level checks now inspect the serialized payload without issuing a download. The final manual-clock test clicks the real download button. The local pinned Chromium suite passed.
 - **TEST-005.** Both the [push CI](https://github.com/grovahome/grova-cube-firmware/actions/runs/47754609231) and [PR CI](https://github.com/grovahome/grova-cube-firmware/actions/runs/47754615627) passed on `9c0958a`, including the isolated MQTT permissions test.
@@ -66,7 +66,8 @@ Of the 28 P0 items, 16 have reached software-tested status and
 - **SENS-003 · Founder .298.** The local descriptor route exposes validated SHT4x and SCD4x serials. Replacement on the same lane invalidates the old cached measurement and increments the per-slot replacement count. Existing bindings retain the exact source ID. [Validation](software-validation.md#founder-298-cached-sensor-serials)
 - **SENS-004 · Founder .299.** A local read-only SHT4x reference comparison checks the board, boot, lane, serial and sample freshness. It reports the raw reading, simultaneous reference and proposed offset. Simulated stale readings and a replacement on the same lane were rejected. Physical reference qualification remains open.
 - **SENS-004 · Founder .300.** An explicitly saved browser reference binds the board, source, serial and quantity. A later fresh sample shows raw and corrected preview values. A different serial, stale sample or out-of-range projection yields no corrected value. The reference can be removed. All twelve browser suites and the Founder build passed.
-- **Next · SENS-006.** Provide a read-only redundancy policy preview over explicitly selected physical sources of one quantity. Enforce minimum quorum, freshness and a disagreement bound before selecting a primary or fallback. The .279 soak continues.
+- **SENS-006 · Founder .301.** The local API and sensor view select a primary or fallback only from the requested sources and trace the observed qualities. The host exercised disagreement, exact quorum and skew boundaries across uptime wrap, stale primary and recovery. [Policy semantics](virtual-sensors.md#physical-source-redundancy-preview)
+- **Next · SENS-006.** Record policy transitions and recovery against an explicitly pinned sensor fixture across repeated observations. Retain boot boundaries and distinguish an unavailable observation from a failed quorum. The .279 hardware soak continues.
 - **PERF-003 follow-up.** The .279 final result is due on 8 December after 05:14:47 UTC. Check the final log, report and result together. Keep the running measurement pinned to this image and boot session.
 - **AUTO-012 · Founder .278, partially implemented.** After a simulated rollback from 08:00 to 07:58, the preview skipped the consumed 08:00 pump pulse and reported 08:01. The read left the output and ledger unchanged. A separate check crossed the end of leap year 2028 and retained the first eligible January slot. The local console labels the 24-hour horizon. Future advanced-condition timing and instrumented output correlation remain open.
 
@@ -723,7 +724,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | SENS-003 | P1 | Partially implemented · H, A | Root/mux addressing and known-driver probing exist. Cached SHT4x and SCD4x serials identify replacements on a reused lane. Module EEPROM and physical hot-swap validation remain open. | SENS-001 | devices, i2c_bus; add descriptor readers, bounded and optional | Existing sensors work without metadata; bad descriptors fall back without ID collision | truncated descriptors, CRC, conflicting identity | Qualify EEPROM-equipped modules and hot replacement |
 | SENS-004 | P2 | Partially implemented · A, S | Local SHT4x reference comparison and a browser-saved, serial-bound reference show raw and corrected previews for a verified instance. Durable controller calibration, other sensor-specific methods and physical verification remain open. | SENS-001, SENS-003 | drivers, storage, API/UI; add sensor-specific methods and explicit applied calibration | Raw/corrected status visible; unsuitable calibration commands refused | offset boundaries, storage migration, unsupported operations | Reference instruments and sensor-specific CO₂ checks |
 | SENS-005 | P2 | Partially implemented · A | The browser overlays a three- or five-capture trailing median on the live series and leaves gaps visible. Controller filter selection and rule integration remain open. | SENS-001, CORE-003 | signal processing; bounded raw/filtered paths and quality propagation | Missing data stays missing; safety path meets delay budget | step response, outliers, reset and invalid inputs | Measure latency on real drivers |
-| SENS-006 | P1 | Not started · G · A, S | Best-source display and actuator fallback already exist. Rules deliberately keep exact source binding. | SENS-001, SENS-002, VS-003 | signal resolver, automation, events; explicit redundancy policies on top of exact sources | Configured fallback only; transitions emitted and visible; minimum quorum enforced | failover, recovery, stale primary, conflicting values | Disconnect/reconnect mixed sensor sets |
+| SENS-006 | P1 | Partially implemented · A, S | The local API and sensor view preview explicitly ordered sources, enforce quorum, sample skew and value spread, and report the selected source or failure. Persistent policy use and physical failover qualification remain open. | SENS-001, SENS-002, VS-003 | signal resolver, automation, events; explicit redundancy policies on top of exact sources | Configured fallback only; transitions emitted and visible; minimum quorum enforced | failover, recovery, stale primary, conflicting values | Disconnect/reconnect mixed sensor sets |
 
 ### Virtual sensors
 
