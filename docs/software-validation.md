@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder .284 commanded fan usage
+
+The host exercised sub-millisecond PWM intervals (350 and 750 µs),
+positive-to-positive changes, repeated emergency stops, independent fan
+channels and an active interval exceeding 32-bit milliseconds. Runtime
+remained stable after stop and initialization cleared both counters. Status
+serialized a value greater than `UINT32_MAX`. Chromium displayed runtime
+and starts for the configured fan. All twelve Chromium suites, Founder
+host tests and three PlatformIO builds passed. Offline verification passed
+for the application (SHA-256
+`01909150aeef29a8097dc8003a593b5b837029cf257bf96a499de54f160d228c`) and
+its first-flash package. The bench firmware stays pinned to .279 for its
+current 24-hour measurement.
+
 ## Founder .283 fan ramp and tacho clock
 
 The real fan driver under the host GPIO adapter reached 12 PWM counts in

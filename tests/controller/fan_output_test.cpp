@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <esp_timer.h>
 
 #include <array>
 #include <cassert>
@@ -13,6 +14,7 @@
 #include "modules/climate.h"
 #include "modules/fan.h"
 #include "modules/fan_device.h"
+#include "modules/fan_hw_driver.h"
 #include "modules/fan_control.h"
 #include "modules/fan_policy.h"
 #include "modules/rest_mode.h"
@@ -237,6 +239,35 @@ static void checkRampAndClockBoundaries() {
   allowedPwmChannel = -1;
 }
 
+static void checkFanCommandUsage() {
+  fanHw_preinit();
+  allowedPwmChannel = 0;
+  nowMs = 0;
+  simulatedTimerOffsetUs = 0;
+  fanHw_writePwm(1, 8);
+  simulatedTimerOffsetUs = 350;
+  fanHw_emergencyStop(1);
+  assert(fanHw_commandUsage(1).onMs == 0 && fanHw_commandUsage(1).starts == 1);
+  fanHw_writePwm(1, 5);
+  fanHw_writePwm(1, 150);
+  simulatedTimerOffsetUs += 750;
+  assert(fanHw_commandUsage(1).onMs == 1 && fanHw_commandUsage(1).starts == 2);
+  const int64_t longRunMs = int64_t(UINT32_MAX) + 123;
+  simulatedTimerOffsetUs += longRunMs * 1000;
+  fanHw_emergencyStop(1);
+  fanHw_emergencyStop(1);
+  simulatedTimerOffsetUs += 2000000;
+  assert(fanHw_commandUsage(1).onMs == uint64_t(longRunMs) + 1 && fanHw_commandUsage(1).starts == 2);
+  assert(fanHw_commandUsage(2).onMs == 0 && fanHw_commandUsage(2).starts == 0);
+  allowedPwmChannel = 1;
+  fanHw_writePwm(2, 255);
+  assert(fanHw_commandUsage(2).starts == 1 && fanHw_commandUsage(1).starts == 2);
+  fanHw_preinit();
+  assert(fanHw_commandUsage(1).onMs == 0 && fanHw_commandUsage(2).starts == 0);
+  simulatedTimerOffsetUs = 0;
+  allowedPwmChannel = -1;
+}
+
 int main() {
   gpioLatch.fill(HIGH);
   pwm.fill(127);
@@ -278,6 +309,7 @@ int main() {
   checkPausedFanTest(6, 1, FAN2_TACHO);
   checkPausedFanStall(5, 0, 1);
   checkPausedFanStall(6, 1, 2);
+  checkFanCommandUsage();
 
   std::cout << "Founder PWM port tests: isolation, deadline cutoff and latched stall cutoff passed\n";
 }

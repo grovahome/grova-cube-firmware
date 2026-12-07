@@ -1689,3 +1689,15 @@ Example ACK:
   }
 }
 ```
+
+### Commanded fan usage
+
+From .284, `fan1` and `fan2` in Founder status each expose
+`commanded_usage_since_boot` with `on_ms` and `starts`. The driver
+counts a transition from zero to positive PWM once, including a paused
+port test or startup boost. Positive duty changes belong to the same
+interval. The monotonic boot clock includes an ongoing interval in reads.
+The driver accumulates microseconds before reporting whole milliseconds.
+Starts saturate at 4,294,967,295. A reboot clears both values.
+RPM is the independent tachometer measurement. Airflow and power estimates
+require their own calibration.

@@ -35,6 +35,7 @@
 #include "controller/virtual_sensors.h"
 #include "modules/command_deadline.h"
 #include "modules/fan.h"
+#include "modules/fan_hw_driver.h"
 #include "modules/fan_control.h"
 #include "modules/fan_policy.h"
 #include "modules/rest_mode.h"
@@ -856,6 +857,10 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
     f["current_pct"] = fan == 1 ? getFanPercent() : getFan2Percent();
     f["target_pct"] = fan == 1 ? getFanTargetPercent() : getFan2TargetPercent();
     f["rpm"] = fan == 1 ? getFanRPM() : getFan2RPM();
+    const auto usage = fanHw_commandUsage(fan);
+    auto command = f["commanded_usage_since_boot"].to<JsonObject>();
+    command["on_ms"] = usage.onMs;
+    command["starts"] = usage.starts;
     f["tacho_fault"] = fan_getTachoFault(fan);
     f["reason"] = fan_getReasonName(fan);
   }

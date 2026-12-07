@@ -36,6 +36,7 @@
 #include "controller/web.h"
 #include "firmware_info.h"
 #include "modules/fan.h"
+#include "modules/fan_hw_driver.h"
 #include "modules/fan_policy.h"
 #include "modules/rest_mode.h"
 #include "modules/signal_registry.h"
@@ -267,6 +268,10 @@ void appendStatus(JsonObject j, bool includeBrokerDetails) {
   j["connected"] = connected();
 }
 }  // namespace founderNetwork
+static FanCommandUsage testFanUsage[2]{};
+FanCommandUsage fanHw_commandUsage(int fan) {
+  return testFanUsage[fan - 1];
+}
 int getFanPercent() {
   return 0;
 }
@@ -2885,6 +2890,11 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (!strcmp(mode, "--direct-http")) {
+    testFanUsage[0] = {UINT64_C(4294968295), 3};
+    const auto usageStatus = statusJson();
+    assert(usageStatus["fan1"]["commanded_usage_since_boot"]["on_ms"].as<uint64_t>() == UINT64_C(4294968295));
+    assert(usageStatus["fan1"]["commanded_usage_since_boot"]["starts"] == 3);
+    assert(usageStatus["fan2"]["commanded_usage_since_boot"]["starts"] == 0);
     directWifi = true;
     stationConnected = false;
     assert(restMode_setEnabled(true, true));

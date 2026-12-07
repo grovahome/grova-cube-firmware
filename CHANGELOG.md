@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .284 reports how long each fan port has commanded positive PWM since boot and how often it transitioned from zero. The fan cards display both values alongside their current status.
+
 - Founder .283 and the shared V1 fan driver reach intermediate PWM ramp targets exactly. Timestamp zero is valid for boost expiry and the first stall-supervision sample.
 
 - Founder .282 exposes live and aggregate history omissions in capture diagnostics. Reports can check whether any selected tier dropped samples during the measured window.

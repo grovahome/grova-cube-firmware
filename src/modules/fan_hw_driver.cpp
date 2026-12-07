@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <esp_timer.h>
 #include "config.h"
 #include "modules/fan_hw_driver.h"
 
@@ -10,6 +11,8 @@ static constexpr int FAN_PWM_RESOLUTION = 8;
 struct FanHardwareChannel {
   int pwm = 0;
   int rpm = 0;
+  uint64_t completedOnUs = 0, onSinceUs = 0;
+  uint32_t starts = 0;
 };
 
 static FanHardwareChannel channels[2];
@@ -71,14 +74,29 @@ void fanHw_begin() {
 void fanHw_writePwm(int fan, int pwm) {
   if (!fanHw_isEnabled(fan)) return;
   pwm = constrain(pwm, 0, 255);
-  channels[indexFor(fan)].pwm = pwm;
+  auto& channel = channels[indexFor(fan)];
   ledcWrite(pwmChannelFor(fan), pwm);
+  if ((channel.pwm != 0) != (pwm != 0)) {
+    const uint64_t now = esp_timer_get_time();
+    if (pwm) {
+      channel.onSinceUs = now;
+      if (channel.starts != UINT32_MAX) ++channel.starts;
+    } else {
+      channel.completedOnUs += now - channel.onSinceUs;
+    }
+  }
+  channel.pwm = pwm;
 }
 
 void fanHw_emergencyStop(int fan) {
-  if (!fanHw_isEnabled(fan)) return;
-  channels[indexFor(fan)].pwm = 0;
-  ledcWrite(pwmChannelFor(fan), 0);
+  fanHw_writePwm(fan, 0);
+}
+
+FanCommandUsage fanHw_commandUsage(int fan) {
+  if (!fanHw_isEnabled(fan)) return {};
+  const auto& channel = channels[indexFor(fan)];
+  const uint64_t activeUs = channel.pwm ? uint64_t(esp_timer_get_time()) - channel.onSinceUs : 0;
+  return {(channel.completedOnUs + activeUs) / 1000, channel.starts};
 }
 
 int fanHw_getPwm(int fan) {
