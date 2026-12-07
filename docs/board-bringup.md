@@ -695,6 +695,12 @@ output duties zero and both analog setpoints at zero volts. The equipment,
 named-sensor and dashboard digests matched the preflight. Equipment and
 virtual-sensor revisions were both zero.
 
+At 10,800.12 s in the 7 December .279 run (08:14:47 UTC), 360 valid
+status samples still showed Pause and zero analog setpoints. The earlier
+short HTTP body remained the only recorded error. The maximum status gap
+was 60 s. This interim result was replayed from a copy of the bench-server
+JSONL while the detached recorder continued.
+
 The detached run `board2-perf003-20261207-279` started on 7 December
 at 05:14:47 UTC with the same 24-hour duration, 30-second cadence, two
 pinned sensor sources, nine routes and acceptance thresholds as the .248
@@ -1572,6 +1578,16 @@ check needs positive capture progress, monotonic uptime in the same identified
 boot and an affirmative allocation in every status sample. The 9,750 s
 Board 2 .279 snapshot had 325 observed capture increments and zero samples
 reporting this newer field. It cannot qualify the new allocation.
+
+On .310 add `--history-route sensor_series --history-series SHT4x@ch3/0x44 climate.temperature_c`
+to rotate the selected timing export into a workload on the matching fixture.
+It requests identified history, checks the board and boot against the preceding
+healthy status and records retained points, measured points and maximum age per
+successful read. It checks missing readings, the 10 s freshness boundary, strict
+capture ordering across uptime rollover and a 24 KiB response limit. The
+firmware counts the selected route separately from bulk `history/live`.
+`--require-no-route-send-failures history/sensor_series` can qualify the
+controller-side send counters during replay.
 
 ### Byte-addressable memory workload
 

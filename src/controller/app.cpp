@@ -95,7 +95,7 @@ static struct {
   bool measured = false, flushOk = false;
   uint32_t renderUs = 0, flushUs = 0, maxRenderUs = 0, maxFlushUs = 0;
 } oledFrameTiming;
-static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "monthly", "summary"};
+static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "monthly", "summary", "sensor_series"};
 static_assert(sizeof(HistoryRouteNames) / sizeof(*HistoryRouteNames) == unsigned(HistoryRoute::Count),
               "Each history route needs a name");
 static constexpr const char* PreviewRouteNames[] = {

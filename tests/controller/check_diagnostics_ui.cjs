@@ -282,9 +282,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   delete d.last_status_write_failure;
   delete d.status_http_send_failures;
   d.history_http_timing={live:{response_count:5,send_failure_count:2},
-   summary:{response_count:4,send_failure_count:1},daily:{response_count:1,send_failure_count:0}};
-  d.preview_http_timing={automation_saved:{response_count:9,send_failure_count:0}};
-  d.snapshot_http_timing={dashboard_layout:{response_count:4,send_failure_count:2}};
+   sensor_series:{response_count:4,send_failure_count:1},daily:{response_count:1,send_failure_count:0}};
+  d.preview_http_timing={sensor_redundancy:{response_count:9,send_failure_count:0}};
+  d.snapshot_http_timing={sensor_descriptors:{response_count:4,send_failure_count:1},memory_blocks:{response_count:1,send_failure_count:1}};
   await refreshFixture();
   assert.match(await system.getByText('Unvollständige HTTP-Sendungen seit Start (Verlauf / Vorschau / Export)',{exact:true})
    .locator('..').textContent(),/3 \/ 0 \/ 2$/);

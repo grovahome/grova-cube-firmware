@@ -90,7 +90,10 @@ class FounderHttpRoutesTest(unittest.TestCase):
 
     def test_bench_request_paths_are_documented_founder_gets(self):
         documented = set(documented_routes((ROOT / "docs/api.md").read_text(encoding="utf-8")))
-        paths = (STATUS_PATH, *HISTORY_PATHS.values(), *SNAPSHOT_PATHS.values())
+        # The measured sensor export is an explicit query mode on the live history route.
+        self.assertEqual(HISTORY_PATHS["sensor_series"], HISTORY_PATHS["live"])
+        paths = (STATUS_PATH, *(path for key, path in HISTORY_PATHS.items() if key != "sensor_series"),
+                 *SNAPSHOT_PATHS.values())
         self.assertEqual(len(paths), len(set(paths)))
         for path in paths:
             with self.subTest(path=path):

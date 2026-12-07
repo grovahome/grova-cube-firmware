@@ -375,6 +375,35 @@ class RecordSoakTest(unittest.TestCase):
             self.assertEqual(rows[-1]["configured_equipment_count"], 7)
             self.assertEqual(rows[-1]["automatic_rule_count"], 30)
 
+    def test_exact_sensor_history_workload_checks_board_boot_series_timing_and_gaps(self):
+        boot = "ab" * 8
+        first = {**PAUSED_STATUS, "boot_session_id": boot, "uptime_s": 100}
+        end = {**first, "uptime_s": 105}
+        source, signal = "SHT4x@ch0/0x44", "climate.temperature_c"
+        fixture = (first["cube_id"], boot, source, signal)
+        series = {"source": source, "signal": signal, "kind": "sensor", "values": [21, None], "sample_age_ms": [25, None]}
+        snapshot = {"capture": {"cube_id": first["cube_id"], "boot_session_id": boot}, "series": [series],
+                    "samples": [{"uptime_ms": 0xfffffff0}, {"uptime_ms": 29984}]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "timed.jsonl"
+            result, requests, rows = self.record_responses(path, [status_response(first), status_response(snapshot),
+                status_response(end)], 5, 5, ("--history-route", "sensor_series", "--history-series", source, signal))
+            self.assertEqual(result, 0)
+            self.assertTrue(requests[1].args[0].endswith(
+                "/api/v1/history?source=SHT4x%40ch0%2F0x44&signal=climate.temperature_c&sample_ages=1&identity=1"))
+            reads = [row for row in rows if row["type"] == "history_request"]
+            self.assertEqual(reads[0]["sensor_series"], {"capture_count": 2, "measured_samples": 1, "max_age_ms": 25})
+        for body, reason in [
+            ({**snapshot, "capture": {"cube_id": first["cube_id"], "boot_session_id": "cd" * 8}}, "identity"),
+            ({**snapshot, "series": [series, series]}, "selection"),
+            ({**snapshot, "series": [{**series, "sample_age_ms": [25]}]}, "shape"),
+            ({**snapshot, "series": [{**series, "sample_age_ms": [True, None]}]}, "sample"),
+            ({**snapshot, "series": [{**series, "values": [None, None], "sample_age_ms": [None, None]}]}, "no_observations"),
+            ({**snapshot, "samples": [{"uptime_ms": 20}, {"uptime_ms": 10}]}, "timeline"),
+        ]:
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, "sensor_series_" + reason):
+                record_soak.sensor_series_evidence(json.dumps(body).encode(), fixture)
+
     def test_history_workload_rotates_routes_and_keeps_final_status(self):
         responses = []
         for elapsed in (0, 5, 10, 12):

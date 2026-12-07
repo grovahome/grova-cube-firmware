@@ -2110,6 +2110,9 @@ int main(int argc, char** argv) {
     assert(snapshot["samples"].size() == 3 && snapshot["series"].size() == 1);
     auto ages = snapshot["series"][0]["sample_age_ms"].as<JsonArrayConst>();
     assert(ages.size() == 3 && ages[0] == 2000 && ages[1] == 2001 && ages[2] == 0);
+    auto timings = statusJson();
+    assert(timings["history_http_timing"]["sensor_series"]["response_count"] == 1 &&
+           timings["history_http_timing"]["live"].isUnbound());
     server.arguments["identity"] = "0";
     founderDevices::replaySensorSkew = -1;
     founderHistory::loop();

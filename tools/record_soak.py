@@ -29,6 +29,7 @@ HISTORY_PATHS = {
     "weekly": "/api/v1/history/weekly",
     "monthly": "/api/v1/history/monthly",
     "summary": "/api/v1/history/summary",
+    "sensor_series": "/api/v1/history",
 }
 HISTORY_ROUTES = tuple(HISTORY_PATHS)
 PREVIEW_ROUTES = ("automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore", "sensor_redundancy")
@@ -271,7 +272,39 @@ def memory_regions(document):
     return regions
 
 
-def probe_workload(get, url, *, equipment_fixture=None, measure_memory=False):
+def sensor_series_evidence(raw, fixture):
+    cube, boot, source, signal = fixture
+    data = parse_controller_json(raw.decode("utf-8"))
+    if (not isinstance(cube, str) or not cube or not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot) or
+            not isinstance(data, dict) or data.get("capture") != {"cube_id": cube, "boot_session_id": boot}):
+        raise ValueError("sensor_series_identity")
+    rows, samples = data.get("series"), data.get("samples")
+    if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict) or
+            (rows[0].get("source"), rows[0].get("signal"), rows[0].get("kind")) != (source, signal, "sensor") or
+            not isinstance(samples, list) or not 0 < len(samples) <= 120):
+        raise ValueError("sensor_series_selection")
+    values, ages = rows[0].get("values"), rows[0].get("sample_age_ms")
+    if (not isinstance(values, list) or not isinstance(ages, list) or len(values) != len(samples) or len(ages) != len(samples)):
+        raise ValueError("sensor_series_shape")
+    observed = []
+    previous = None
+    for stamp, value, age in zip(samples, values, ages):
+        tick = stamp.get("uptime_ms") if isinstance(stamp, dict) else None
+        if (type(tick) is not int or not 0 <= tick <= UINT32_MAX or
+                (previous is not None and not 0 < ((tick - previous) & UINT32_MAX) < 2**31)):
+            raise ValueError("sensor_series_timeline")
+        previous = tick
+        if value is None and age is None:
+            continue
+        if type(value) not in (int, float) or not -3.4028235e38 <= value <= 3.4028235e38 or type(age) is not int or not 0 <= age < 10000:
+            raise ValueError("sensor_series_sample")
+        observed.append(age)
+    if not observed:
+        raise ValueError("sensor_series_no_observations")
+    return {"capture_count": len(samples), "measured_samples": len(observed), "max_age_ms": max(observed)}
+
+
+def probe_workload(get, url, *, equipment_fixture=None, measure_memory=False, sensor_fixture=None):
     status = None
     started = time.monotonic()
     try:
@@ -279,6 +312,14 @@ def probe_workload(get, url, *, equipment_fixture=None, measure_memory=False):
             status = response.status
             if status != 200:
                 return {"status": status, "error": "http_status"}
+            if sensor_fixture is not None:
+                raw = b"".join(bounded_chunks(response, 24 * 1024, started))
+                try:
+                    evidence = sensor_series_evidence(raw, sensor_fixture)
+                except ValueError as error:
+                    reason = str(error)
+                    return {"status": status, "error": reason if reason.startswith("sensor_series_") else "sensor_series_json"}
+                return {"status": status, "bytes": len(raw), "sensor_series": evidence}
             if measure_memory:
                 raw = b"".join(bounded_chunks(response, 512, started))
                 try:
@@ -2124,10 +2165,12 @@ def main():
     snapshot_routes = list(dict.fromkeys(args.snapshot_route or []))
     if (history_routes or snapshot_routes) and args.interval < WORKLOAD_MIN_INTERVAL_S:
         parser.error(f"Read-only workloads require an interval of at least {WORKLOAD_MIN_INTERVAL_S} seconds")
+    if "sensor_series" in history_routes and not args.history_series:
+        parser.error("The sensor_series workload requires --history-series SOURCE SIGNAL")
     if "summary" in history_routes and not args.history_series:
         parser.error("The summary workload requires --history-series SOURCE SIGNAL")
     if args.history_series and not any(route != "live" for route in history_routes):
-        parser.error("--history-series requires an aggregate or summary route")
+        parser.error("--history-series requires an aggregate, summary or sensor_series route")
     series_query = ""
     summary_query = ""
     if args.history_series:
@@ -2136,7 +2179,7 @@ def main():
         summary_query = series_query + "&" + urlencode({"minutes": SUMMARY_WINDOW_MINUTES})
     base_url = args.origin.rstrip("/")
     url = base_url + STATUS_PATH
-    history_queries = {"live": "", "summary": summary_query}
+    history_queries = {"live": "", "summary": summary_query, "sensor_series": series_query + "&sample_ages=1&identity=1"}
     workload = [("history_request", route, HISTORY_PATHS[route] + history_queries.get(route, series_query))
                 for route in history_routes]
     workload.extend(("snapshot_request", route, SNAPSHOT_PATHS[route]) for route in snapshot_routes)
@@ -2359,7 +2402,10 @@ def main():
                     fixture = None
                     if args.expect_equipment_sha256 and kind == "snapshot_request" and route == "equipment_configuration":
                         fixture = (equipment_revision, args.version, args.expect_equipment_sha256)
-                    outcome = probe_workload(get, base_url + path, equipment_fixture=fixture,
+                    sensor_fixture = None
+                    if kind == "history_request" and route == "sensor_series":
+                        sensor_fixture = (status["cube_id"], status.get("boot_session_id"), *args.history_series)
+                    outcome = probe_workload(get, base_url + path, equipment_fixture=fixture, sensor_fixture=sensor_fixture,
                                              measure_memory=kind == "snapshot_request" and route == "memory_blocks")
                     if fixture and "error" not in outcome:
                         equipment_digest_observed = True

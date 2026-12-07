@@ -6250,3 +6250,21 @@ RAM plot and equipment/rule backup: see history-backup.md. Additional pure
 history, production dry-validation/paused-restore/fresh-process tests and browser
 check_history_ui.cjs / check_backup_ui.cjs cover these paths. No per-sample flash
 writes; real board restoration is not part of read-only acceptance.
+
+## Founder .310 roadmap checkpoint
+
+The 7 December offline checkpoint built Core V1, Founder S3 bring-up and the
+Founder S3 application. The full Founder controller host suite, 25 lifecycle
+and 17 Wi-Fi scenarios, all twelve Chromium suites, the portable profile catalog
+and the embedded JavaScript check passed. Python discovery ran 240 tests with
+one Windows symlink skip. The loopback MQTT ACL test used an isolated broker.
+Board 2 continued its separate .279 workload.
+
+| Verified local artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Founder .310 application | 1,561,152 | `8733f5ca2cc4edd651f3c2043201ffa76a9ce60e4618b7803b9e44e725c2ae36` |
+| First-flash image | 1,626,688 | `d4521b76a685f801b9c08174899a8147d041ef255c72a68c45cdc89a3559b75a` |
+
+The application embeds `founder-dev.20261207.310` and ELF fingerprint
+`1b147f06336e297c73888391f1a95f218b4691d0048fb969946eff04271b0420`.
+The standalone image check and package manifest verification both passed.

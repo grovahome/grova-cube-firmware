@@ -362,8 +362,9 @@ void begin() {
     founderApp::recordStatusHttp(response, server.writeFailure());
   };
   server.on("/api/v1/history", HTTP_GET, []() {
-    sendHistory(HistoryRoute::Live, [](String& output) {
-      if (server.arg("sample_ages") == "1") {
+    const bool selected = server.arg("sample_ages") == "1";
+    sendHistory(selected ? HistoryRoute::SensorSeries : HistoryRoute::Live, [selected](String& output) {
+      if (selected) {
         unsigned sources = 0, signals = 0;
         for (int i = 0; i < server.args(); ++i) {
           const auto name = server.argName(i);
