@@ -469,7 +469,17 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     client_503s = Counter()
     client_uncoded_failures = Counter()
 
-    def count_client_failure(route, status):
+    body_length_failures = {}
+
+    def count_client_failure(route, row, reason):
+        status = row.get("status")
+        if reason == "body_length":
+            totals = body_length_failures.setdefault(route, {"count": 0, "measured": 0, "max_shortfall_bytes": None})
+            totals["count"] += 1
+            expected, received = row.get("advertised_bytes"), row.get("received_bytes")
+            if type(expected) is int and type(received) is int and 0 <= received < expected:
+                totals["measured"] += 1
+                totals["max_shortfall_bytes"] = max(totals["max_shortfall_bytes"] or 0, expected - received)
         client_failed_reads[route] += 1
         if type(status) is not int or not 100 <= status <= 599:
             client_uncoded_failures[route] += 1
@@ -543,7 +553,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         read_ms = row.get("read_ms")
         has_read_time = type(read_ms) is int and read_ms >= 0
         if kind == "error":
-            count_client_failure("status", row.get("status"))
+            count_client_failure("status", row, row.get("reason"))
         if kind in workload_routes:
             route = row.get("route")
             size = row.get("bytes")
@@ -553,7 +563,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 key = f"{kind.removesuffix('_request')}/{route}"
                 client_reads[key] += 1
                 if not successful:
-                    count_client_failure(key, row.get("status"))
+                    count_client_failure(key, row, row.get("error"))
                 client_timed_reads[key] += has_read_time
                 if has_read_time:
                     peaks = workload_read_peaks[kind]
@@ -861,6 +871,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "status_read_peak_ms": status_read_peak,
         "route_http_send_failure_counts": {key: window.summarize()
                                            for key, window in route_send_failure_counts.items()},
+        "http_body_length_failures": body_length_failures,
         "http_client_failures": {
             route: {"failed_reads": client_failed_reads[route], "http_503": client_503s[route],
                     "failures_without_status": client_uncoded_failures[route]}

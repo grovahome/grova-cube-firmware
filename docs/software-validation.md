@@ -1,5 +1,17 @@
 # Software validation
 
+## Board 2 recorder and CI follow-up
+
+The streaming report counts HTTP body-length failures per route and reports
+the largest measured byte shortfall. Older records remain countable with no
+measured shortfall. All 92 recorder tests passed, including mixed old and new
+records, empty responses and malformed measurement fields.
+
+The Ubuntu runner failed to open the disposable Mosquitto configuration in
+the MQTT permissions step on commit `b77ffe0`. The workflow now runs that
+same suite as an unprivileged user in a disposable Debian container with a
+read-only checkout. The broker listens on the container loopback interface.
+
 ## Founder .279 release and restart
 
 The Founder host suite saved a released named VPD fan rule and started a fresh process with each storage variant. An unchanged registry resumed. Changing only the temperature channel at the same sensor identity and revision left the fan off and wrote Pause. A 32-byte legacy release with the named rule also required a new release. The plan-only migration fixtures covered 8, 16, 24 and 32 bytes. All three PlatformIO targets and twelve Chromium suites passed. The standalone image (1,503,584 bytes, SHA-256 `4f23fa43f953153bc34bfffaeddbea8633e639c8fa576f1388bdcef095edbbef`) and first-flash package passed offline verification. Physical output timing under interrupted writes remains open.

@@ -1160,6 +1160,29 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(report["snapshot_workload"]["read_peaks_ms"], {"events": 400})
         self.assertEqual(report["snapshot_http_peaks_since_boot"], {})
 
+    def test_body_length_report_counts_legacy_failures_and_measures_only_valid_shortfalls(self):
+        start = {"firmware": "test-build", "duration_s": 10, "interval_s": 5}
+        rows = [{"type": "sample", "elapsed_s": 0, "healthy": True}]
+        for measures in ({}, {"advertised_bytes": 80, "received_bytes": 60},
+                         {"advertised_bytes": 90, "received_bytes": 20},
+                         {"advertised_bytes": 8, "received_bytes": True}):
+            rows.append({"type": "error", "reason": "body_length", **measures})
+        rows.extend([
+            {"type": "snapshot_request", "route": "signals", "status": 200, "error": "body_length"},
+            {"type": "history_request", "route": "live", "status": 200, "error": "body_length",
+             "advertised_bytes": 90, "received_bytes": 0},
+            {"type": "error", "reason": "URLError"},
+            {"type": "finished", "elapsed_s": 10},
+        ])
+        report = record_soak.summarize_rows(start, rows)
+        self.assertEqual(report["http_body_length_failures"], {
+            "status": {"count": 4, "measured": 2, "max_shortfall_bytes": 70},
+            "snapshot/signals": {"count": 1, "measured": 0, "max_shortfall_bytes": None},
+            "history/live": {"count": 1, "measured": 1, "max_shortfall_bytes": 90},
+        })
+        self.assertFalse(report["status_checks_passed"])
+        self.assertFalse(report["workload_checks_passed"])
+
     def test_client_503s_are_attributed_to_the_failed_route(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "client-errors.jsonl"

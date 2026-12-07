@@ -705,7 +705,11 @@ and loop stack low water 3,360 bytes. All five memory floors passed.
 
 There were 30 status body-length mismatches and one status URL error. One
 live-history response had a length mismatch and one signals snapshot had a
-URL error. The status handler counted 30 new send failures and zero new
+URL error. In all 22 intervals with a status length mismatch, the count of
+incomplete status reads matched the increase in the status send-failure
+counter (17 intervals with one, four with two and one with five). Across the
+other 2,827 intervals that counter held steady. The status handler counted
+30 new send failures and zero new
 503s. The longest sample gap was 180.00 s elapsed and 179.92 s wall time
 (limit 45 s). All nine routes exceeded their 300 s coverage limit, with
 a maximum of 540.06 s on live history. The old recorder did not retain the
