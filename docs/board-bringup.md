@@ -702,6 +702,12 @@ active, output duties and fan demand were zero, and revision 29 was intact.
 The owner separately confirmed a manual 5 V output test and measurement.
 No numerical voltage reading was supplied.
 
+At 22:50 CET the owner connected a fan to FAN2 on Board 1 (equipment
+revision 31). At a 50% manual target, reported drive reached 49% and the
+tachometer reached 1,107 RPM without a tachometer fault. FAN1 and all
+other outputs stayed at zero. After the stop command and coast-down,
+FAN2 reported 0 RPM with Pause active.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed
