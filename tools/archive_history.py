@@ -12,13 +12,20 @@ from compare_actuation_history import check_capture_identity, read_history, sele
 
 
 APPLICATION_ID = 0x47524831  # GRH1
-VERSION = 1
+VERSION = 2
+AGE_COLUMN = ("sample_age_ms INTEGER CHECK(sample_age_ms IS NULL OR "
+              "(kind='sensor' AND value IS NOT NULL AND typeof(sample_age_ms)='integer' "
+              "AND sample_age_ms BETWEEN 0 AND 9999))")
+
+
+def archive_version(db):
+    return db.execute("PRAGMA user_version").fetchone()[0]
 
 
 def archive_settings(db):
     if (db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID or
-            db.execute("PRAGMA user_version").fetchone()[0] != VERSION):
-        raise ValueError("Expected a version 1 GROVA history archive")
+            archive_version(db) not in (1, VERSION)):
+        raise ValueError("Expected a supported GROVA history archive")
     row = db.execute("SELECT controller, days FROM settings WHERE id=1").fetchone()
     if row is None:
         raise ValueError("Missing archive settings")
@@ -40,7 +47,7 @@ def configure(path, controller, days, now):
                        "days INTEGER NOT NULL)")
             db.execute("CREATE TABLE points(epoch INTEGER NOT NULL,source TEXT NOT NULL,signal TEXT NOT NULL,"
                        "unit TEXT NOT NULL,kind TEXT NOT NULL,uptime INTEGER NOT NULL,value REAL,"
-                       "PRIMARY KEY(epoch, source, signal)) WITHOUT ROWID")
+                       f"{AGE_COLUMN}, PRIMARY KEY(epoch, source, signal)) WITHOUT ROWID")
             db.execute("INSERT INTO settings VALUES(1,?,?)", (controller, days))
         else:
             original, _ = archive_settings(db)
@@ -70,15 +77,19 @@ def ingest(path, snapshot, controller, selection, now, *, cube_id=None, boot=Non
     history = read_history(snapshot)
     check_capture_identity(history, cube_id, boot)
     ticks, epochs, selected = selected_dated_series(history, selection)
-    counts = {"inserted": 0, "existing": 0, "outside_retention": 0, "undated_samples": epochs.count(None)}
+    counts = {"inserted": 0, "existing": 0, "timing_added": 0, "outside_retention": 0, "undated_samples": epochs.count(None)}
     with closing(open_existing(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         label, days = archive_settings(db)
         if label != controller:
             raise ValueError("Controller label differs from the archive")
+        if archive_version(db) == 1:
+            db.execute(f"ALTER TABLE points ADD COLUMN {AGE_COLUMN}")
+            db.execute(f"PRAGMA user_version={VERSION}")
         counts["expired_points"] = expire(db, days, now)
         for row in selected:
-            for epoch, tick, value in zip(epochs, ticks, row["values"]):
+            ages = row.get("sample_age_ms", [None] * len(ticks))
+            for epoch, tick, value, age in zip(epochs, ticks, row["values"], ages):
                 if epoch is None:
                     continue
                 if epoch < now - days * 86400:
@@ -86,16 +97,21 @@ def ingest(path, snapshot, controller, selection, now, *, cube_id=None, boot=Non
                     continue
                 if epoch > now:
                     raise ValueError("Observed history timestamp is in the future")
-                point = (epoch, row["source"], row["signal"], row["unit"], row["kind"], tick, value)
-                inserted = db.execute("INSERT INTO points VALUES(?,?,?,?,?,?,?) "
+                point = (epoch, row["source"], row["signal"], row["unit"], row["kind"], tick, value, age)
+                inserted = db.execute("INSERT INTO points VALUES(?,?,?,?,?,?,?,?) "
                                       "ON CONFLICT(epoch,source,signal) DO NOTHING", point).rowcount
                 if inserted:
                     counts["inserted"] += 1
                 else:
-                    existing = db.execute("SELECT unit,kind,uptime,value FROM points "
+                    existing = db.execute("SELECT unit,kind,uptime,value,sample_age_ms FROM points "
                                           "WHERE epoch=? AND source=? AND signal=?", point[:3]).fetchone()
-                    if existing != point[3:]:
+                    stored_age = existing[-1]
+                    if existing[:-1] != point[3:-1] or (stored_age is not None and age is not None and stored_age != age):
                         raise ValueError("Conflicting sample for an existing source, signal and timestamp")
+                    if stored_age is None and age is not None:
+                        db.execute("UPDATE points SET sample_age_ms=? WHERE epoch=? AND source=? AND signal=?",
+                                   (age, *point[:3]))
+                        counts["timing_added"] += 1
                     counts["existing"] += 1
     return counts
 
@@ -109,12 +125,15 @@ def export_window(path, selection, start, end, now, stream):
         controller, days = archive_settings(db)
         first = max(start if start is not None else 0, now - days * 86400)
         stop = min(end if end is not None else now + 1, now + 1)
+        age_column = "sample_age_ms" if archive_version(db) == VERSION else "NULL"
         for source, signal in keys:
-            points = db.execute("SELECT epoch,uptime,kind,unit,value FROM points WHERE source=? AND signal=? "
+            points = db.execute(f"SELECT epoch,uptime,kind,unit,value,{age_column} FROM points WHERE source=? AND signal=? "
                                 "AND epoch>=? AND epoch<? ORDER BY epoch", (source, signal, first, stop))
-            for epoch, uptime, kind, unit, value in points:
+            for epoch, uptime, kind, unit, value, age in points:
                 record = {"controller": controller, "source": source, "signal": signal, "kind": kind,
                           "unit": unit, "epoch_s": epoch, "uptime_ms": uptime, "value": value}
+                if age is not None:
+                    record.update(sample_age_ms=age, sampled_at_ms=(uptime - age) & 0xffffffff)
                 stream.write(json.dumps(record, allow_nan=False, separators=(",", ":")) + "\n")
 
 

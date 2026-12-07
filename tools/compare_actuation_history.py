@@ -71,6 +71,12 @@ def parse_history(history):
                     not -MAX_SAMPLE_VALUE <= value <= MAX_SAMPLE_VALUE)
                     for value in values)):
             raise ValueError("Duplicate or malformed live history series")
+        if "sample_age_ms" in row:
+            ages = row["sample_age_ms"]
+            if (row["kind"] != "sensor" or not isinstance(ages, list) or len(ages) != len(ticks) or
+                    any(age is not None and (type(age) is not int or not 0 <= age < 10000 or value is None)
+                        for age, value in zip(ages, values))):
+                raise ValueError("Invalid sensor measurement ages in live history")
         indexed[key] = row
     return ticks, timeline, indexed
 

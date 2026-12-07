@@ -32,13 +32,17 @@ def export_history(source, destination, controller, selection, *, cube_id=None, 
             for series in selected:
                 prefix = (f"grova_history,controller={controller},signal={tag(series['signal'])},"
                           f"source={tag(series['source'])},unit={tag(series['unit'])}")
-                for tick, epoch, value in zip(ticks, epochs, series["values"]):
+                ages = series.get("sample_age_ms", [None] * len(ticks))
+                for tick, epoch, value, age in zip(ticks, epochs, series["values"], ages):
                     if epoch is None:
                         continue
                     if value is None:
                         counters["missing_values_at_dated_samples"] += 1
                         continue
-                    stream.write(f"{prefix} value={value},uptime_ms={tick}i {epoch * 1_000_000_000}\n")
+                    fields = f"value={value},uptime_ms={tick}i"
+                    if age is not None:
+                        fields += f",sample_age_ms={age}i,sampled_at_ms={(tick - age) & 0xffffffff}i"
+                    stream.write(f"{prefix} {fields} {epoch * 1_000_000_000}\n")
                     counters["written_points"] += 1
         if not counters["written_points"]:
             raise ValueError("No timestamped numeric points in selected series")

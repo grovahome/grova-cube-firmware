@@ -434,6 +434,16 @@ A null age denotes unavailable timing, including missing readings. Capture
 epochs are recorded at whole-second precision. The exact selection is
 limited to 24 KiB and rejects an unknown sensor source/quantity with 404.
 
+Both offline exporters validate optional measured ages before writing.
+Influx points keep the observed capture epoch as their timestamp and add
+`sample_age_ms` and wrap-safe `sampled_at_ms` fields when available. SQLite
+archive version 2 retains the same fields on JSON Lines export. A version 1
+archive can still be exported read-only. Its next successful import migrates
+the schema in the same transaction as the new points. A later exact-series
+import can add timing to an otherwise identical point. Importing a bulk
+snapshot preserves previously known ages. Conflicting known ages or values
+roll back the entire import.
+
 ### Light history with a local photon reference
 
 Select a `light.lux` series and enter simultaneous readings from the

@@ -109,6 +109,64 @@ class ActuationHistoryTest(unittest.TestCase):
                 configure(archive, "another-board", 30, now)
             self.assertEqual(prune(archive, now + 86401)["expired_points"], 9)
 
+    def test_measured_ages_migrate_enrich_and_reject_conflicts_atomically(self):
+        now = 1700000000
+        keys = [(SENSOR, QUANTITY)]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive, src, wire = root / "v1.sqlite", root / "live.json", root / "points.lp"
+            with closing(sqlite3.connect(archive)) as db, db:
+                db.executescript("""
+                    PRAGMA application_id=0x47524831;
+                    PRAGMA user_version=1;
+                    CREATE TABLE settings(id INTEGER PRIMARY KEY,controller TEXT NOT NULL,days INTEGER NOT NULL);
+                    INSERT INTO settings VALUES(1,'board',1);
+                    CREATE TABLE points(epoch INTEGER NOT NULL,source TEXT NOT NULL,signal TEXT NOT NULL,
+                      unit TEXT NOT NULL,kind TEXT NOT NULL,uptime INTEGER NOT NULL,value REAL,
+                      PRIMARY KEY(epoch,source,signal)) WITHOUT ROWID;
+                """)
+                db.execute("INSERT INTO points VALUES(?,?,?,?,?,?,?)", (now-1, SENSOR, QUANTITY, "C", "sensor", 50, 18))
+            def export():
+                out = io.StringIO()
+                export_window(archive, keys, None, None, now, out)
+                return [json.loads(line) for line in out.getvalue().splitlines()]
+            self.assertNotIn("sample_age_ms", export()[0])
+            history = snapshot(50)
+            history["samples"][0]["epoch_s"] = now-1
+            history["samples"][1]["epoch_s"] = now
+            row = history["series"][0]
+            row["sample_age_ms"] = [123, 0] + [None] * 9
+            def record():
+                src.write_text(json.dumps(history), encoding="utf-8")
+                return ingest(archive, src, "board", keys, now)
+            row["values"][0] = 19
+            with self.assertRaisesRegex(ValueError, "Conflicting"):
+                record()
+            with closing(sqlite3.connect(archive)) as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (1,))
+            row["values"][0] = 18
+            result = record()
+            self.assertEqual((result["timing_added"], result["existing"], result["inserted"]), (1, 1, 1))
+            self.assertEqual([p["sample_age_ms"] for p in export()], [123, 0])
+            self.assertEqual(export()[0]["sampled_at_ms"], (50 - 123) & UINT32_MAX)
+            export_history(src, wire, "board", keys)
+            self.assertIn("sample_age_ms=123i,sampled_at_ms=4294967223i", wire.read_text())
+            row["sample_age_ms"][0] = 124
+            with self.assertRaisesRegex(ValueError, "Conflicting"):
+                record()
+            self.assertEqual(export()[0]["sample_age_ms"], 123)
+            del row["sample_age_ms"]
+            self.assertEqual(record()["timing_added"], 0)
+            self.assertEqual([p["sample_age_ms"] for p in export()], [123, 0])
+            for invalid in [[True] * 11, [10000] * 11, [], None]:
+                row["sample_age_ms"] = invalid
+                with self.assertRaisesRegex(ValueError, "ages"):
+                    record()
+            row["sample_age_ms"] = [0] * 11
+            row["values"][0] = None
+            with self.assertRaisesRegex(ValueError, "ages"):
+                record()
+
     def test_archive_interrupted_import_rolls_back_after_reopen(self):
         now = 1700001000
         history = snapshot()
