@@ -80,10 +80,11 @@ struct Config {
   DemandPolicy demandPolicy = DemandPolicy::Highest;
 };
 struct Reading {
-  Reading(float sample = 0, bool usable = false, uint32_t age = UINT32_MAX)
-      : value(sample), valid(usable), ageMs(age) {}
+  Reading(float sample = 0, bool usable = false, uint32_t age = UINT32_MAX, bool knownTime = true)
+      : value(sample), valid(usable), sampleTimeKnown(knownTime), ageMs(age) {}
   float value = 0;
   bool valid = false;
+  bool sampleTimeKnown = true;
   uint32_t ageMs = UINT32_MAX;
 };
 inline grovaSignal::Quality quality(const Reading& input) {

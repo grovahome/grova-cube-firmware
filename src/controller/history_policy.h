@@ -44,6 +44,9 @@ struct LightTransitions {
   float latestBefore = 0, latestAfter = 0;
 };
 
+struct CaptureAges {
+  uint16_t values[MaxSeries][Capacity];
+};
 class Recorder {
  public:
   Stamp stamps[Capacity];
@@ -51,7 +54,9 @@ class Recorder {
   unsigned count = 0, next = 0, current = 0, omitted = 0;
   bool sampled = false;
   uint32_t last = 0;
-  void begin() {
+  // The age plane is optional and only read for retained finite values.
+  void begin(CaptureAges* ages = nullptr) {
+    captureAges = ages;
     count = next = current = omitted = 0;
     sampled = false;
     last = 0;
@@ -85,7 +90,12 @@ class Recorder {
     }
     return true;
   }
-  bool put(const char* source, unsigned metric, float value) {
+  uint32_t age(const Series& selected, unsigned index) const {
+    if (!captureAges || !isfinite(selected.values[index])) return UINT32_MAX;
+    const uint16_t captured = captureAges->values[&selected - series][index];
+    return captured == UINT16_MAX ? UINT32_MAX : captured;
+  }
+  bool put(const char* source, unsigned metric, float value, uint32_t ageMs = UINT32_MAX) {
     const auto matches = [&](const Series& slot) {
       return slot.used && slot.metric == metric && !strcmp(slot.source, source);
     };
@@ -119,7 +129,9 @@ class Recorder {
       ++omitted;
       return false;
     }
-    nextSeriesSlot = (unsigned(target - series) + 1) % MaxSeries;
+    const unsigned slot = unsigned(target - series);
+    nextSeriesSlot = (slot + 1) % MaxSeries;
+    if (captureAges) captureAges->values[slot][current] = ageMs < UINT16_MAX ? uint16_t(ageMs) : UINT16_MAX;
     if (isfinite(target->values[current])) --target->retainedSamples;
     if (isfinite(value)) {
       target->values[current] = value;
@@ -323,6 +335,7 @@ class Recorder {
   }
 
  private:
+  CaptureAges* captureAges = nullptr;
   unsigned nextSeriesSlot = 0;
 };
 }  // namespace founderHistory

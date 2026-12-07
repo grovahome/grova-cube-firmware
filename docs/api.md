@@ -333,7 +333,12 @@ and `is_invalid` test whether a rule input is usable. `within` and
 `outside` take a `rule` plus inclusive numeric `lower` and `upper` bounds.
 A sensor-to-sensor comparison accepts an optional `offset` in the shared
 unit which is added to the right reading. Two valid samples more than
-two seconds apart yield unknown.
+two seconds apart yield unknown. From .304 replay compares the measured ages
+at capture time for physical, physical air-VPD and named virtual series.
+The optional age buffer uses 15,360 bytes of PSRAM. If its allocation failed,
+a retained value still supports a single-input condition but a two-reading
+comparison yields unknown. `history_capture_timing.sample_ages_retained`
+reports allocation after the first capture.
 
 The response reports `condition.result` and `gated_demand_percent` (zero
 when false and null when unknown). It also returns the validated tree as `condition.expression` in the same input format. The preview expression is ephemeral. The response supplies individual

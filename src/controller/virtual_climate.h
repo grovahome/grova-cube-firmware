@@ -148,6 +148,6 @@ inline founderVirtualClimate::Reading readClimatePair(const char* temperatureSou
       readInstance({temperatureSource, SIGNAL_CLIMATE_TEMPERATURE_C}, now),
       readInstance({humiditySource, SIGNAL_CLIMATE_HUMIDITY_PCT}, now));
 }
-using AirVpdVisitor = void (*)(const char* source, float value);
+using AirVpdVisitor = void (*)(const char* source, float value, uint32_t ageMs);
 void forEachAirVpd(uint32_t now, AirVpdVisitor visitor);
 }  // namespace founderDevices

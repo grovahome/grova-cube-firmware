@@ -656,7 +656,7 @@ void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
         continue;
       }
       const auto sample = readMeasurement(d, id, now);
-      visitor(d.source, id, sample.value, sample.quality == grovaSignal::Quality::Valid);
+      visitor(d.source, id, sample);
     }
   }
 }
@@ -707,7 +707,7 @@ void forEachAirVpd(uint32_t now, AirVpdVisitor visitor) {
     }
     const auto climate = cachedClimate(device, now);
     if (climate.quality == grovaSignal::Quality::Valid) {
-      visitor(device.source, climate.values.vpdKpa);
+      visitor(device.source, climate.values.vpdKpa, climate.ageMs);
     }
   }
 }

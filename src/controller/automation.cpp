@@ -527,7 +527,7 @@ Result evaluateNodeValue(const Condition& condition, unsigned index, const Confi
   double right = node.value;
   if (node.rightRule < MaxRules) {
     const auto other = decision.rules[node.rightRule].input;
-    if (quality(other) != grovaSignal::Quality::Valid) return Result::Unknown;
+    if (!input.sampleTimeKnown || !other.sampleTimeKnown || quality(other) != grovaSignal::Quality::Valid) return Result::Unknown;
     const uint32_t skew = input.ageMs > other.ageMs ? input.ageMs - other.ageMs : other.ageMs - input.ageMs;
     if (skew > founderVirtualClimate::MaxInputSkewMs) return Result::Unknown;
     right += other.value;

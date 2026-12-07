@@ -44,7 +44,7 @@ bool supportsReference(SignalRef ref);
 bool knowsInstance(SignalRef ref);
 SignalSample readInstance(SignalRef ref, uint32_t now = millis());
 founderAutomation::Reading readSignal(SignalId signal, const char* source);
-using MeasurementVisitor = void (*)(const char*, SignalId, float, bool);
+using MeasurementVisitor = void (*)(const char*, SignalId, const SignalSample&);
 void forEachSignal(uint32_t now, MeasurementVisitor visitor);
 using SourceQualityVisitor = bool (*)(void* context, const char* source, const char* quality);
 bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor visitor, void* context);

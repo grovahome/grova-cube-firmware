@@ -25,6 +25,7 @@
 #include "modules/time_sync.h"
 namespace founderHistory {
 static Recorder history;
+static CaptureAges* captureAges = nullptr;
 static uint32_t omittedSamplesTotal = 0;
 static uint32_t captureCount = 0, lastCaptureUs = 0, maxCaptureUs = 0;
 static DailyRecorder* daily = nullptr;
@@ -108,33 +109,32 @@ static int historyResult(const HistoryResponse& response, String& output) {
 }
 using founderVirtualSensors::Quantity;
 static_assert(FirstVirtualMetric + unsigned(Quantity::Count) <= 256, "History metric must fit in a byte");
+template<class T>
+static T* allocateHistoryStorage() {
+#ifdef ARDUINO_ARCH_ESP32
+  void* storage = heap_caps_malloc(sizeof(T), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  return storage ? new (storage) T : nullptr;
+#else
+  return new (std::nothrow) T;
+#endif
+}
 template<class Tier>
 static void initTier(Tier*& tier) {
-  if (tier) {
-    tier->reset();
-    return;
-  }
-#ifdef ARDUINO_ARCH_ESP32
-  void* storage = heap_caps_malloc(sizeof(Tier), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (storage) {
-    tier = new (storage) Tier;
-    tier->reset();
-  }
-#else
-  tier = new (std::nothrow) Tier{};
-#endif
+  if (!tier) tier = allocateHistoryStorage<Tier>();
+  if (tier) tier->reset();
 }
 
 void begin() {
-  history.begin();
   omittedSamplesTotal = 0;
   captureCount = lastCaptureUs = maxCaptureUs = 0;
   initTier(daily);
   initTier(weekly);
   initTier(monthly);
+  if (!captureAges) captureAges = allocateHistoryStorage<CaptureAges>();
+  history.begin(captureAges);
 }
-static void collect(const char* source, SignalId signal, float value, bool valid) {
-  history.put(source, unsigned(signal), valid ? value : NAN);
+static void collect(const char* source, SignalId signal, const founderDevices::SignalSample& sample) {
+  history.put(source, unsigned(signal), sample.quality == grovaSignal::Quality::Valid ? sample.value : NAN, sample.ageMs);
 }
 void loop() {
   const auto now = uint32_t(millis());
@@ -148,13 +148,13 @@ void loop() {
   history.put("FAN1", SIGNAL_COUNT + 5, getFanPercent());
   history.put("FAN2", SIGNAL_COUNT + 6, getFan2Percent());
   founderDevices::forEachSignal(now, collect);
-  founderDevices::forEachAirVpd(now, [](const char* source, float value) {
-    history.put(source, FirstVirtualMetric + unsigned(Quantity::AirVpd), value);
+  founderDevices::forEachAirVpd(now, [](const char* source, float value, uint32_t ageMs) {
+    history.put(source, FirstVirtualMetric + unsigned(Quantity::AirVpd), value, ageMs);
   });
   founderVirtualSensors::forEachSignal(now, [](const char* source, Quantity quantity,
                                           const founderDevices::SignalSample& sample) {
     if (sample.quality == grovaSignal::Quality::Valid) {
-      history.put(source, FirstVirtualMetric + unsigned(quantity), sample.value);
+      history.put(source, FirstVirtualMetric + unsigned(quantity), sample.value, sample.ageMs);
     }
   });
   omittedSamplesTotal += std::min<uint32_t>(history.omitted, UINT32_MAX - omittedSamplesTotal);
@@ -169,6 +169,7 @@ void appendCaptureTiming(JsonDocument& status) {
   if (!captureCount) return;
   auto timing = status["history_capture_timing"].to<JsonObject>();
   timing["capture_count"] = captureCount;
+  timing["sample_ages_retained"] = captureAges != nullptr;
   timing["last_omitted_samples"] = history.omitted;
   timing["omitted_samples_total"] = omittedSamplesTotal;
   if (daily) timing["daily_omitted_samples_total"] = daily->omitted;
@@ -216,7 +217,8 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
       for (unsigned i = 0; i < config.count; ++i) {
         if (config.rules[i].signal != signal || strcmp(config.rules[i].source, source)) continue;
         if (sources[i] && isfinite(sources[i]->values[index])) {
-          return {sources[i]->values[index], true, 0};
+          const auto age = history.age(*sources[i], index);
+          return {sources[i]->values[index], true, age == UINT32_MAX ? 0 : age, age != UINT32_MAX};
         }
         break;
       }

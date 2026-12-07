@@ -229,14 +229,14 @@ int main() {
          row.find("\"age_ms\":9999") != std::string::npos &&
          row.find("\"quality\":\"STALE\"") == std::string::npos);
   static unsigned physicalSamples = 0, airSamples = 0;
-  founderDevices::forEachSignal(capturedAt, [](const char* id, SignalId, float, bool valid) {
+  founderDevices::forEachSignal(capturedAt, [](const char* id, SignalId, const founderDevices::SignalSample& sample) {
     if (strcmp(id, "SHT4x@ch0/0x44") == 0) {
-      assert(valid);
+      assert(sample.quality == grovaSignal::Quality::Valid && sample.ageMs == 9999);
       ++physicalSamples;
     }
   });
-  founderDevices::forEachAirVpd(capturedAt, [](const char* id, float) {
-    if (strcmp(id, "SHT4x@ch0/0x44") == 0) ++airSamples;
+  founderDevices::forEachAirVpd(capturedAt, [](const char* id, float, uint32_t age) {
+    if (strcmp(id, "SHT4x@ch0/0x44") == 0) { assert(age == 9999); ++airSamples; }
   });
   assert(physicalSamples == 2 && airSamples == 1);
   nowMs = originalNow;

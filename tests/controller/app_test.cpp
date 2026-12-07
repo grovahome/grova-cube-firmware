@@ -211,6 +211,7 @@ const char* muxStateName() { return muxState; }
 namespace founderDevices {
 bool descriptorJson(String& output, const char*, const char*) { output = R"({"version":1,"items":[]})"; return true; }
 static bool historyCapacityFixture = false;
+static int replaySensorSkew = -1;
 static unsigned historyCaptureCostUs = 0;
 static RootScanStatus scanStatus;
 RootScanStatus rootScanStatus() {
@@ -218,11 +219,17 @@ RootScanStatus rootScanStatus() {
 }
 void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
   simulatedTimerOffsetUs += historyCaptureCostUs;
+  if (replaySensorSkew >= 0) {
+    const auto age = uint32_t(replaySensorSkew);
+    visitor("SHT4x@ch0/0x44", SIGNAL_CLIMATE_TEMPERATURE_C, {24, now, 0, grovaSignal::Quality::Valid});
+    visitor("SHT4x@ch1/0x44", SIGNAL_CLIMATE_TEMPERATURE_C, {20, now - age, age, grovaSignal::Quality::Valid});
+    return;
+  }
   if (historyCapacityFixture) {
     for (unsigned n = 0; n < 58; ++n) {
       char source[40];
       snprintf(source, sizeof(source), "history-probe-%02u-%020u", n, 0U);
-      visitor(source, SIGNAL_CLIMATE_TEMPERATURE_C, -std::numeric_limits<float>::max(), true);
+      visitor(source, SIGNAL_CLIMATE_TEMPERATURE_C, {-std::numeric_limits<float>::max(), now, 0, grovaSignal::Quality::Valid});
     }
     return;
   }
@@ -230,7 +237,9 @@ void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
     auto id = static_cast<SignalId>(n);
     auto v = signalRegistry_read(id);
     if (strcmp(v.source, "NONE")) {
-      visitor(v.source, id, v.value, v.valid && now - uint32_t(v.updatedAtMs) < 12000);
+      const uint32_t age = now - uint32_t(v.updatedAtMs);
+      visitor(v.source, id, {v.value, uint32_t(v.updatedAtMs), age,
+                             grovaSignal::classify(v.value, v.valid, age, founderAutomation::InputMaxAgeMs)});
     }
   }
 }
@@ -722,7 +731,7 @@ void forEachAirVpd(uint32_t now, AirVpdVisitor visitor) {
   const auto temperature = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
   const auto climate = readClimate(temperature.source, now);
   if (climate.quality == grovaSignal::Quality::Valid) {
-    visitor(temperature.source, climate.values.vpdKpa);
+    visitor(temperature.source, climate.values.vpdKpa, climate.ageMs);
   }
 }
 founderAutomation::Reading readSignal(SignalId id, const char* source) {
@@ -1947,6 +1956,38 @@ int main(int argc, char** argv) {
     assert(status["signals"][2]["quality"] == "MISSING" && status["signals"][2]["age_ms"].isNull());
     assert(signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).valid);
     std::cout << "Founder status aliases and climate preview share the physical freshness boundary\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-replay-skew")) {
+    founderHistory::begin();
+    founderAutomation::Config config{};
+    config.count = 2;
+    strcpy(config.rules[0].source, "SHT4x@ch0/0x44");
+    strcpy(config.rules[1].source, "SHT4x@ch1/0x44");
+    for (unsigned i = 0; i < 2; ++i) config.rules[i].signal = SIGNAL_CLIMATE_TEMPERATURE_C;
+    JsonDocument expression;
+    assert(!deserializeJson(expression, R"({"op":"gt","rule":0,"right_rule":1})"));
+    assert(founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    nowMs = UINT32_MAX - 15000;
+    for (int skew : {2000, 2001, 0}) {
+      founderDevices::replaySensorSkew = skew;
+      founderHistory::loop();
+      nowMs = uint32_t(nowMs + 30000);
+    }
+    JsonDocument report;
+    founderHistory::appendAutomationReplay(report.to<JsonObject>(), config, true, 5, config.condition);
+    auto frames = report["frames"].as<JsonArrayConst>();
+    assert(frames.size() == 3);
+    for (unsigned i = 0; i < 3; ++i) {
+      const char* expected = i == 1 ? "UNKNOWN" : "TRUE";
+      assert(frames[i]["missing_mask"] == 0);
+      assert(frames[i]["configured_condition_result"] == expected && frames[i]["condition_result"] == expected);
+    }
+    founderAutomation::Decision unknownTime{};
+    unknownTime.rules[0].input = {24, true, 0, false};
+    unknownTime.rules[1].input = {20, true, 0};
+    assert(founderAutomation::evaluateCondition(config.condition, config, unknownTime) == founderAutomation::ConditionResult::Unknown);
+    std::cout << "Founder history replay preserves cross-source age skew across uptime wrap\n";
     return 0;
   }
   if (!strcmp(mode, "--history-capture-timing")) {
