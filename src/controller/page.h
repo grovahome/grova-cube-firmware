@@ -182,6 +182,13 @@ header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3
 <label>Lichtschwelle (lx)<input type="number" id="lightThreshold" min="0" step="any"></label>
 <button type="submit">Lichtschwelle auswerten</button>
 <p id="lightThresholdResult" class="sub" role="status"></p></fieldset></form>
+<form id="photonCalibrationForm" hidden onsubmit="event.preventDefault();savePhotonCalibration(false)">
+<fieldset><legend>Referenzmessung für diese Lichtquelle</legend>
+<label>Beleuchtungsstärke am Sensor (lx)<input id="photonLux" type="number" step="any" required></label>
+<label>Gleichzeitig gemessene PPFD (µmol/m²/s)<input id="photonPpfd" type="number" step="any" required></label>
+<button type="submit">Referenz im Browser speichern</button>
+<button type="button" id="removePhotonCalibration" onclick="savePhotonCalibration(true)">Referenz entfernen</button>
+<p id="photonCalibrationResult" class="sub" role="status"></p></fieldset></form>
 <details id="climateScore" ontoggle="if(this.open)openClimateScore()"><summary>Klimabewertung</summary>
 <form id="climateScoreForm" onsubmit="event.preventDefault();calculateClimateScore()" oninput="clearClimateScore()">
 <label>Bewertungszeitraum<select id="climateScoreWindow">
@@ -3623,6 +3630,53 @@ function applyHistoryTarget(){
  drawHistory();
  refreshHistorySummary();
 }
+let activePhotonKey='';
+const photonReferences=new Map();
+function photonKey(source){
+ return source&&state?.cube_id?'grova.photon-reference.v1:'+state.cube_id+':'+source:'';
+}
+function validPhotonPair(pair){
+ return Array.isArray(pair)&&pair.length===2&&pair.every(x=>Number.isFinite(x)&&x>0)&&
+  Number.isFinite(pair[1]/pair[0])&&pair[1]/pair[0]>0;
+}
+function photonReference(source){
+ const key=photonKey(source);
+ if(!key)return null;
+ if(photonReferences.has(key))return photonReferences.get(key);
+ try{const pair=JSON.parse(localStorage.getItem(key));return validPhotonPair(pair)?pair:null;}catch(e){return null;}
+}
+function showPhotonCalibration(series){
+ const source=series?.signal==='light.lux'?series.source:null,key=photonKey(source);
+ el('photonCalibrationForm').hidden=!key;
+ if(activePhotonKey===key)return;
+ activePhotonKey=key;
+ const pair=photonReference(source);
+ el('photonLux').value=pair?.[0]??'';el('photonPpfd').value=pair?.[1]??'';
+ el('removePhotonCalibration').disabled=!pair;
+ el('photonCalibrationResult').textContent='';
+}
+function savePhotonCalibration(clear){
+ const key=activePhotonKey,source=historyData?.series.find(s=>seriesKey(s)===el('trendSeries').value&&s.signal==='light.lux')?.source;
+ if(!key||key!==photonKey(source))return;
+ const pair=clear?null:[Number(el('photonLux').value),Number(el('photonPpfd').value)];
+ const result=el('photonCalibrationResult');
+ if(!clear&&!validPhotonPair(pair)){result.textContent='Beide Referenzwerte müssen größer als null sein.';return;}
+ photonReferences.set(key,pair);
+ try{
+  if(clear)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(pair));
+  result.textContent=clear?'Referenz entfernt.':'Referenz für diese Lichtquelle gespeichert.';
+ }catch(e){result.textContent='Änderung gilt für diese Sitzung.';}
+ if(clear){el('photonLux').value='';el('photonPpfd').value='';}
+ el('removePhotonCalibration').disabled=clear;
+ refreshHistorySummary();
+ if(dailyCatalog.find(s=>seriesKey(s)===el('dailySeries').value)?.source===source)loadDailySeries();
+}
+function photonIntegral(source,luxHours){
+ const pair=photonReference(source);
+ if(!pair||!Number.isFinite(luxHours)||luxHours<0)return null;
+ const dose=luxHours*(pair[1]/pair[0])*0.0036;
+ return Number.isFinite(dose)?dose:null;
+}
 function applyLightThreshold(){
  const value=el('lightThreshold').value;
  lightThreshold=value===''?null:value;
@@ -3667,6 +3721,7 @@ async function refreshHistorySummary(){
  el('trendTargetForm').hidden=!series;
  el('clearTrendTarget').disabled=!historyTarget;
  el('lightThresholdForm').hidden=series?.signal!=='light.lux';
+ showPhotonCalibration(series);
  el('trendSpikes').hidden=series?.kind!=='sensor';
  const {range,conflict}=configuredHistoryRange(series);
  const target=historyTarget||range;
@@ -3724,6 +3779,8 @@ async function refreshHistorySummary(){
    }
    coverage+=' · '+(Number.isFinite(exposure.lux_hours)?measure(exposure.lux_hours,'lx·h')
     :'Zu wenig Lichtmessungen für Luxstunden');
+   const photons=photonIntegral(series.source,exposure.lux_hours);
+   if(photons!==null)coverage+=' · geschätzte Photonenmenge '+photons.toLocaleString('de-DE',{maximumSignificantDigits:4})+' mol/m²';
    coverage+=' · beobachtet '+historyDuration(exposure.observed_s)
     +' · unbekannt '+historyDuration(exposure.unknown_s);
   }
@@ -3774,6 +3831,7 @@ function changeTrendRange(){
  if(tier){
   el('trendSpikes').hidden=true;
   el('lightThresholdForm').hidden=true;
+  showPhotonCalibration(null);
   drawHistory();
   loadTrendAggregate();
  }else{
@@ -4098,7 +4156,7 @@ async function refreshDailyHistory(){
   if(serial===dailyRequest){status.textContent='Verlauf nicht verfügbar.';el('dailyHistoryTable').hidden=true;}
  }
 }
-function calendarPeriodText(label,period,unit,rangeValues=''){
+function calendarPeriodText(label,period,unit,rangeValues='',lightSource=''){
  const date=epoch=>new Date(epoch*1000).toLocaleDateString('de-DE',{timeZone:state?.schedule_timezone||'Europe/Berlin'});
  const dates=date(period.start_epoch_s)+(rangeValues?' bis '+date(period.end_epoch_s-1):'');
  let text=label+' ('+dates+') · '+period.samples_valid+' von '+period.samples_expected+' gültigen Messpunkten';
@@ -4108,6 +4166,11 @@ function calendarPeriodText(label,period,unit,rangeValues=''){
   text+=Number.isFinite(period.light_sampled_lux_hours)
    ?' · Belichtung aus Messpunkten '+measure(period.light_sampled_lux_hours,'lx·h')
    :' · Zu wenig Daten für die Belichtung';
+  const photons=photonIntegral(lightSource,period.light_sampled_lux_hours);
+  if(photons!==null){
+   const label=period.samples_expected>0&&period.samples_valid===period.samples_expected?'geschätztes Tageslichtintegral':'geschätzte Photonenmenge der Messpunkte';
+   text+=' · '+label+' '+photons.toLocaleString('de-DE',{maximumSignificantDigits:4})+' mol/m²';
+  }
  }
  return text;
 }
@@ -4150,12 +4213,12 @@ async function loadDailySeries(){
   el('bucketSummary').textContent=bucketSummaryText(data.summary,series.unit);
   if(el('historyTier').value==='weekly'&&data.calendar_yesterday!==undefined){
    const day=data.calendar_yesterday;
-   el('calendarYesterday').textContent=day?calendarPeriodText('Gestern',day,series.unit)
+   el('calendarYesterday').textContent=day?calendarPeriodText('Gestern',day,series.unit,'',series.source)
     :'Gestern · Steuerungsuhr nicht verfügbar';
    if(day?.previous_day){
     const delta=day.mean_delta;
     const deltaUnit=series.unit==='%'?'Prozentpunkte':series.unit;
-    el('calendarComparison').textContent=calendarPeriodText('Vorgestern',day.previous_day,series.unit)
+    el('calendarComparison').textContent=calendarPeriodText('Vorgestern',day.previous_day,series.unit,'',series.source)
      +(Number.isFinite(delta)?' · Mittelwertänderung gestern: '+(delta>0?'+':'')+measure(delta,deltaUnit)
       :' · Vergleich nicht verfügbar');
    }

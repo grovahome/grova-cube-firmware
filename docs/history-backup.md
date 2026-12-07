@@ -418,3 +418,15 @@ The archive import and Influx converter accept `--expect-cube-id` and
 controller tag can still be a local alias. A variable-load calibration curve
 may declare `cube_id`; applying that curve requires a matching identified
 snapshot. Legacy JSON remains usable without a source pin.
+
+### Light history with a local photon reference
+
+Select a `light.lux` series and enter simultaneous readings from the
+installed lux sensor and a PPFD reference meter under the same spectrum.
+The browser stores that pair for the selected controller and source.
+Estimated photon dose in mol/m² is lux-hours × (reference PPFD / reference lux)
+× 0.0036. A partial local day shows dose for the valid measurements only.
+The completed-day view labels the estimate as DLI only when every expected
+sample is valid. Sparse lux history produces no photon estimate. Remove or
+remeasure the reference after changing the light spectrum or sensor position.
+[Light integral units and conversion](https://yardandgarden.extension.iastate.edu/how-to/how-determine-how-much-supplemental-light-provide-indoor-plants)

@@ -219,6 +219,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>el('lightThresholdResult').textContent.includes('Ab 180 lx 15 s'));
   assert((await page.locator('#lightThresholdResult').innerText()).includes('darunter 15 s · unbekannt 30 s'));
   assert((await page.locator('#trendWindowSummary').innerText()).includes('beobachtet 30 s · unbekannt 30 s'));
+  assert(!(await page.locator('#trendWindowSummary').innerText()).includes('Photonenmenge'));
+  await page.locator('#photonLux').fill('1000');
+  await page.locator('#photonPpfd').fill('25');
+  await page.getByRole('button',{name:'Referenz im Browser speichern'}).click();
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('0,000135 mol/m²'));
+  assert.equal(await page.evaluate(()=>photonIntegral('VEML7700@ch1/0x10',1.5)),null);
   await page.getByLabel('Auswertungszeitraum').selectOption('5');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Zu wenig Lichtmessungen'));
   assert.match(await page.locator('#lightThresholdResult').innerText(),
@@ -443,6 +449,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(system.includes('Versorgungsspannung zu niedrig')&&system.includes('192 KiB')&&system.includes('128 KiB')&&system.includes('96 KiB')&&system.includes('50 d 1 h'));
   d.devices=[{type:'SHT4x',channel:0,address:68,valid:true,name:'PRIVATE_SENSOR'}];
   d.virtual_sensors={...d.virtual_sensors,settings_ok:false,privateValue:'PRIVATE_VIRTUAL'};
+  const calibratedCube=d.cube_id;
   d.ip='PRIVATE_IP';d.mqtt={password:'PRIVATE_PASSWORD'};d.cube_id='PRIVATE_ID';
   await page.evaluate(()=>refresh());
   const [diagnosticDownload]=await Promise.all([
@@ -471,9 +478,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert((await page.locator('#bucketSummary').innerText()).includes('Mittel 22 °C'));
   assert.match(await page.locator('#calendarYesterday').innerText(),/Gestern.*1700 von 2880.*Mittel 23 °C/);
   assert.match(await page.locator('#calendarComparison').innerText(),/Vorgestern.*1500 von 3000.*Mittel 21 °C.*\+2 °C/);
+  assert.equal(await page.evaluate(()=>photonIntegral('VEML7700@ch2/0x10',1.5)),null);
+  d.cube_id=calibratedCube;
+  await page.evaluate(()=>refresh());
   await page.locator('#dailySeries').selectOption('VEML7700@ch2/0x10|light.lux');
   await page.waitForFunction(()=>el('calendarYesterday').textContent.includes('Belichtung aus Messpunkten'));
   assert.match(await page.locator('#calendarYesterday').innerText(),/2\.160 lx·h/);
+  assert.match(await page.locator('#calendarYesterday').innerText(),/Photonenmenge der Messpunkte 0,1944 mol\/m²/);
+  assert(!((await page.locator('#calendarComparison').innerText()).includes('Photonenmenge')));
+  assert.match(await page.evaluate(()=>calendarPeriodText('Tag',{start_epoch_s:1700000000,end_epoch_s:1700086400,
+   samples_valid:2880,samples_expected:2880,light_sampled_lux_hours:2160},'lx','','VEML7700@ch2/0x10')),
+   /geschätztes Tageslichtintegral 0,1944 mol\/m²/);
   assert.match(await page.locator('#calendarComparison').innerText(),/Zu wenig Daten für die Belichtung/);
   await page.locator('#dailySeries').selectOption('SHT4x@ch0/0x44|climate.temperature_c');
   await page.waitForFunction(()=>el('calendarYesterday').textContent.includes('Mittel 23 °C'));
