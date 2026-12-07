@@ -6,6 +6,8 @@
 #include <driver/timer.h>
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
+#include <esp_heap_caps.h>
+#include <esp32s3/rom/miniz.h>
 #include <freertos/task.h>
 #include <lwip/sockets.h>
 
@@ -814,6 +816,38 @@ static String readLiveHistory() {
   return output;
 }
 
+static void checkStatusEncoding(WebServer& server) {
+  server.arguments["compression"] = "deflate";
+  for (const auto* accept : {"", "deflate;q=0", "gzip"}) {
+    server.requestHeaders["Accept-Encoding"] = accept;
+    server.request("/api/v1/status", HTTP_GET);
+    assert(server.code == 200 && !server.responseHeaders.count("Content-Encoding") && server.body[0] == '{');
+  }
+  server.requestHeaders["Accept-Encoding"] = "DEFLATE";
+  server.request("/api/status", HTTP_GET);
+  assert(server.code == 200 && server.responseHeaders.at("Content-Encoding") == "deflate");
+  assert(server.body.length() == 3 && !memcmp(server.body.c_str(), "a\0b", 3));
+  testDeflateStalled = true;
+  server.request("/api/v1/status", HTTP_GET);
+  assert(server.code == 200 && !server.responseHeaders.count("Content-Encoding") && server.body[0] == '{');
+  testDeflateStalled = false;
+  for (unsigned limit : {0U, 1U}) {
+    testExternalBlockLimit = limit;
+    server.request("/api/v1/status", HTTP_GET);
+    assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{' && !testExternalBlocks);
+  }
+  testExternalBlockLimit = 2;
+  testEncoderChunkUs = 26000;
+  server.request("/api/v1/status", HTTP_GET);
+  assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{' && !testExternalBlocks);
+  testEncoderChunkUs = 0;
+  server.arguments.erase("compression");
+  server.request("/api/v1/status", HTTP_GET);
+  assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{');
+  server.requestHeaders.erase("Accept-Encoding");
+  assert(testExternalBlocks == 0);
+}
+
 static void checkStatusHttpTiming(WebServer& server) {
   const auto originalOffset = simulatedTimerOffsetUs;
   simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
@@ -1352,6 +1386,7 @@ static void checkHistoryHttpTiming() {
   checkJsonBodyFraming(server);
   checkStatusHttpTiming(server);
   checkStatusWriteFailures(server);
+  checkStatusEncoding(server);
   JsonDocument report;
   server.request("/api/v1/status", HTTP_GET);
   assert(server.code == 200 && !deserializeJson(report, server.body));

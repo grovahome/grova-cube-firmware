@@ -1,5 +1,16 @@
 # GROVA Cube API
 
+## Optional Founder status compression
+
+On Founder .292 both status aliases accept `?compression=deflate` with a
+single `Accept-Encoding: deflate` token. A successful encoded response carries
+`Content-Encoding: deflate` and the wire length. Decompress its zlib stream
+before parsing the usual JSON document. Other requests receive ordinary JSON.
+CPU, size or external-memory limits can also yield ordinary JSON. A comparison
+client should verify the response header on each read. The recorded status
+build time includes encoding and the status byte counter measures the wire body.
+
+
 ## Current Founder ESP32-S3 API
 
 This section covers `grova_founder_s3`. The later operation examples describe

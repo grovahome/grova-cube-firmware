@@ -1,5 +1,18 @@
 # Software validation
 
+## Founder .292 optional status transfer
+
+The host exercises both status aliases, the explicit request token, binary NUL
+framing, no-progress and time-limit fallback, and unavailable PSRAM. The host
+codec fixture tests integration. The Founder image links the ESP32-S3 ROM codec.
+The recorder validates a real zlib stream, checksum, full consumption and the
+1 MiB decoded-size bound. Its 102 tests and eight soak comparison tests passed.
+On the next bench run use `--status-deflate` to require the encoding on every
+status sample. Encoding contributes to build time. It uses up to 8 KiB of wire
+buffer in external RAM, must halve the document, and checks a 25 ms budget
+between chunks of at most 1 KiB. The shared 250 ms socket deadline still applies.
+Physical latency and wire sizes await the next Board 2 flash.
+
 ## Board 2 status timing replay
 
 All 100 recorder tests passed. The report counts matched windows separately

@@ -2,6 +2,8 @@
 
 #include <WebServer.h>
 #include <esp_timer.h>
+#include <esp_heap_caps.h>
+#include <esp32s3/rom/miniz.h>
 #include <lwip/sockets.h>
 #include <strings.h>
 
@@ -29,12 +31,13 @@ class FounderWebServer final : public WebServer {
  public:
   using WebServer::WebServer;
 
-  bool sendBoundedJson(int status, const String& body, const char* programBody = nullptr) {
+  bool sendBoundedJson(int status, const String& body, const char* programBody = nullptr, size_t binaryLength = 0) {
     boundedSendActive = true;
     failure = {};
     headerSent = false;
     boundedSendStarted = millis();
-    if (programBody) send_P(status, "application/json", programBody);
+    if (binaryLength) send_P(status, "application/json", programBody, binaryLength);
+    else if (programBody) send_P(status, "application/json", programBody);
     else send(status, "application/json", body);
     boundedSendActive = false;
     return !failure.reason;
@@ -158,18 +161,56 @@ static bool rejectOversizedJsonBody(size_t maxBytes, int status, const char* err
   return true;
 }
 
+// Keep the ROM encoder and wire buffer out of the control task stack and internal heap.
+struct EncodedStatus {
+  char* data = nullptr;
+  size_t size = 0;
+  ~EncodedStatus() { if (data) heap_caps_free(data); }
+
+  void encode(const String& text) {
+    if (text.length() < 1024 || text.length() > 65536) return;
+    const uint32_t started = esp_timer_get_time();
+    constexpr unsigned Caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    const size_t capacity = min(size_t(8192), text.length() / 2);
+    auto* encoder = static_cast<tdefl_compressor*>(heap_caps_malloc(sizeof(tdefl_compressor), Caps));
+    if (!encoder) return;
+    data = static_cast<char*>(heap_caps_malloc(capacity, Caps));
+    const int flags = TDEFL_WRITE_ZLIB_HEADER | TDEFL_GREEDY_PARSING_FLAG | 1;
+    if (data && tdefl_init(encoder, nullptr, nullptr, flags) == TDEFL_STATUS_OKAY) {
+      size_t consumed = 0, produced = 0;
+      while (uint32_t(esp_timer_get_time()) - started < 25000 && produced < capacity) {
+        size_t input = min(size_t(1024), text.length() - consumed);
+        size_t output = capacity - produced;
+        const auto flush = consumed + input == text.length() ? TDEFL_FINISH : TDEFL_NO_FLUSH;
+        const auto result = tdefl_compress(encoder, text.c_str() + consumed, &input,
+                                           data + produced, &output, flush);
+        consumed += input;
+        produced += output;
+        if (result == TDEFL_STATUS_DONE && consumed == text.length() &&
+            uint32_t(esp_timer_get_time()) - started < 25000) size = produced;
+        if (result != TDEFL_STATUS_OKAY || (!input && !output)) break;
+      }
+    }
+    heap_caps_free(encoder);
+  }
+};
+
 template<class Build>
-static founderApp::HttpResponseSample sendTimedJson(Build build, const char* unavailableBody) {
+static founderApp::HttpResponseSample sendTimedJson(Build build, const char* unavailableBody, bool deflate = false) {
   String output;
   const uint32_t buildStart = esp_timer_get_time();
   const unsigned status = build(output);
+  EncodedStatus encoded;
+  if (deflate && status == 200) encoded.encode(output);
+  if (encoded.size) server.sendHeader("Content-Encoding", "deflate");
   const uint32_t buildUs = uint32_t(esp_timer_get_time()) - buildStart;
   const bool sendUnavailableBody = status == 503 && unavailableBody &&
                                    (!output.length() || output == unavailableBody);
-  const uint32_t bytes = sendUnavailableBody ? strlen(unavailableBody) : output.length();
+  const uint32_t bytes = encoded.size ? encoded.size : (sendUnavailableBody ? strlen(unavailableBody) : output.length());
   if (sendUnavailableBody) output = static_cast<const char*>(nullptr);
   const uint32_t sendStart = esp_timer_get_time();
-  const bool sendFailed = !server.sendBoundedJson(status, output, sendUnavailableBody ? unavailableBody : nullptr);
+  const char* alternate = encoded.size ? encoded.data : (sendUnavailableBody ? unavailableBody : nullptr);
+  const bool sendFailed = !server.sendBoundedJson(status, output, alternate, encoded.size);
   const uint32_t sendUs = uint32_t(esp_timer_get_time()) - sendStart;
   return {status, bytes, buildUs, sendUs, sendFailed};
 }
@@ -293,10 +334,13 @@ void begin() {
   auto status = []() {
     if (rejectSetupInterface()) return;
     server.sendHeader("Cache-Control", "no-store");
+    const String encoding = server.header("Accept-Encoding");
+    const bool deflate = encoding.length() == 7 && server.arg("compression") == "deflate" &&
+                         !strcasecmp(encoding.c_str(), "deflate");
     const auto response = sendTimedJson([](String& output) {
       output = founderApp::status();
       return output.length() ? 200 : 503;
-    }, founderApp::StatusMemoryError);
+    }, founderApp::StatusMemoryError, deflate);
     founderApp::recordStatusHttp(response, server.writeFailure());
   };
   server.on("/api/v1/history", HTTP_GET, []() {

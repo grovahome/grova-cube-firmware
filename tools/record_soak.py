@@ -6,6 +6,7 @@ import json
 import math
 import re
 import time
+import zlib
 from collections import Counter, deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -14,7 +15,7 @@ from pathlib import Path
 from statistics import median
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 STATUS_PATH = "/api/v1/status"
@@ -180,18 +181,36 @@ def parse_controller_json(text):
         raise ValueError("Bench data exceeds JSON nesting limit") from error
 
 
-def read_status(get, url):
+def decode_status_body(wire):
+    decoder = zlib.decompressobj()
+    try:
+        body = decoder.decompress(wire, STATUS_MAX_BODY + 1)
+    except zlib.error as error:
+        raise ResponseBodyError("status_deflate") from error
+    if len(body) > STATUS_MAX_BODY or decoder.unconsumed_tail:
+        raise ResponseBodyError("body_limit")
+    if not decoder.eof or decoder.unused_data:
+        raise ResponseBodyError("status_deflate")
+    return body
+
+
+def read_status(get, url, deflate=False):
     started = time.monotonic()
-    with get(url, timeout=5) as response:
+    request = Request(url + "?compression=deflate", headers={"Accept-Encoding": "deflate"}) if deflate else url
+    with get(request, timeout=5) as response:
         if response.status != 200:
             raise HTTPError(url, response.status, "Unexpected status", response.headers, None)
-        body = b"".join(bounded_chunks(response, STATUS_MAX_BODY, started))
+        encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
+        if encoding != ("deflate" if deflate else "identity"):
+            raise ResponseBodyError("status_encoding")
+        wire = b"".join(bounded_chunks(response, STATUS_MAX_BODY, started))
+        body = decode_status_body(wire) if deflate else wire
         status = parse_controller_json(body.decode("utf-8"))
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if type(status.get("healthy")) is not bool or not isinstance(status.get("warning"), str):
         raise ValueError("Expected controller health and warning")
-    return status, len(body)
+    return status, len(wire), len(body)
 
 
 def equipment_digest(backup, revision, firmware_version):
@@ -604,6 +623,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     client_sized_reads = Counter()
     workload_gaps = {kind: {} for kind in workload_routes}
     status_read_peak = status_size_peak = None
+    transfer_samples = Counter()
+    wire_total = decoded_total = 0
     status_gaps = GapWindow()
     wall_gaps = GapWindow()
     started_at = parse_timestamp(start.get("at"))
@@ -712,6 +733,11 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         if type(size) is int and size > 0:
             client_sized_reads["status"] += 1
             status_size_peak = max(status_size_peak or 0, size)
+            encoding, decoded = row.get("content_encoding"), row.get("decoded_bytes")
+            if encoding in ("identity", "deflate") and type(decoded) is int and decoded > 0:
+                transfer_samples[encoding] += 1
+                wire_total += size
+                decoded_total += decoded
 
         if first_sample is None:
             first_sample = row
@@ -973,6 +999,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     missing_snapshots = [route for route in snapshot_routes if route not in workload_size_peaks["snapshot_request"]]
     return {
         "firmware": start["firmware"],
+        "requested_status_encoding": start.get("status_encoding"),
         "expected_equipment_sha256": start.get("expected_equipment_sha256"),
         "equipment_digest_evidence": {"reads": equipment_digest_reads, "observed": equipment_digest_observations,
                                       "first": first_equipment_digest, "stable": same_equipment_digest and
@@ -1035,6 +1062,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "max_sample_gap_s": status_gaps.maximum(coverage_end, minimum_samples=2),
         "max_wall_clock_gap_s": max_wall_gap,
         "status_read_peak_ms": status_read_peak,
+        "status_transfer": {"samples_by_encoding": dict(transfer_samples), "wire_bytes": wire_total,
+                            "decoded_bytes": decoded_total},
         "route_http_send_failure_counts": {key: window.summarize()
                                            for key, window in route_send_failure_counts.items()},
         "wifi_signal": {"samples_with_rssi": rssi_samples, "weakest_dbm": weakest_rssi,
@@ -1369,6 +1398,7 @@ def main():
     parser.add_argument("--output", type=Path, help="New JSON Lines file")
     parser.add_argument("--duration", type=int, default=86400, help="Seconds to observe")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between reads")
+    parser.add_argument("--status-deflate", action="store_true", help="Request and require zlib-wrapped DEFLATE for status samples")
     parser.add_argument("--history-route", action="append", choices=HISTORY_ROUTES,
                         help="Rotate a history route during recording or require its coverage in a gap report")
     parser.add_argument("--history-series", nargs=2, metavar=("SOURCE", "SIGNAL"),
@@ -1624,6 +1654,11 @@ def main():
             parser.error(str(error))
         required_checks = [check["passed"] for group in ("required_sensor_source_checks", "controller_identity_checks")
                            for check in report[group].values()]
+        if args.status_deflate or report["requested_status_encoding"] == "deflate":
+            samples = report["samples"]
+            passed = samples > 0 and report["status_transfer"]["samples_by_encoding"] == {"deflate": samples}
+            report["status_deflate_check"] = {"passed": passed, "samples": samples}
+            required_checks.append(passed)
         recorded_digest = report["expected_equipment_sha256"]
         expected_digest = args.expect_equipment_sha256 or recorded_digest
         if expected_digest is not None:
@@ -1963,8 +1998,9 @@ def main():
     failures = 0
     samples = 0
 
+    status_encoding = "deflate" if args.status_deflate else "identity"
     with recording_output(args.output, started) as record:
-        record(type="start", firmware=args.version, duration_s=args.duration, interval_s=args.interval,
+        record(type="start", status_encoding=status_encoding, firmware=args.version, duration_s=args.duration, interval_s=args.interval,
                history_routes=history_routes, history_series=args.history_series, snapshot_routes=snapshot_routes,
                expected_cube_id=args.cube_id, min_configured_equipment=args.min_configured_equipment,
                min_valid_sensors=args.min_valid_sensors, min_automatic_rules=args.min_automatic_rules,
@@ -1978,7 +2014,7 @@ def main():
             status_started = time.monotonic()
             elapsed = status_started - started
             try:
-                status, status_bytes = read_status(get, url)
+                status, status_bytes, decoded_bytes = read_status(get, url, args.status_deflate)
                 status_read_ms = round((time.monotonic() - status_started) * 1000)
                 identity = status.get("cube_id")
                 if not isinstance(identity, str) or not identity or identity != identity.strip():
@@ -2089,7 +2125,7 @@ def main():
                         tcp_connect[flag] = mqtt_status[flag]
                 status_send_failures = uint32_fields(status, (STATUS_SEND_FAILURE_FIELD,))
                 record(type="sample", wifi_rssi_dbm=wifi_rssi(status.get("wifi_rssi_dbm")), elapsed_s=round(elapsed, 2), uptime_s=uptime, read_ms=status_read_ms,
-                       bytes=status_bytes,
+                       bytes=status_bytes, decoded_bytes=decoded_bytes, content_encoding=status_encoding,
                        cube_id=identity,
                        equipment_revision=equipment_revision,
                        firmware_elf_sha256=elf_sha256,

@@ -69,6 +69,33 @@ class RecordSoakTest(unittest.TestCase):
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
         return result, get_status.call_args_list, rows
 
+    def test_status_deflate_measures_wire_and_decoded_body(self):
+        body = json.dumps({**PAUSED_STATUS, "uptime_s": 100}).encode()
+        wire = record_soak.zlib.compress(body)
+        headers = {"Content-Encoding": "deflate", "Content-Length": str(len(wire))}
+        with tempfile.TemporaryDirectory() as directory:
+            result, requests, rows = self.record_responses(Path(directory) / "capture",
+                [mock_response(wire, headers) for _ in range(2)], 1, 1, ["--status-deflate"])
+        report = record_soak.summarize_rows(rows[0], rows[1:])
+        self.assertEqual(report["status_transfer"], {"samples_by_encoding": {"deflate": 2},
+                          "decoded_bytes": 2 * len(body), "wire_bytes": 2 * len(wire)})
+        self.assertEqual(result, 0)
+        request = requests[0].args[0]
+        self.assertTrue(request.full_url.endswith("/api/v1/status?compression=deflate"))
+        self.assertEqual(dict(request.header_items()).get("Accept-encoding"), "deflate")
+        self.assertEqual(rows[0]["status_encoding"], "deflate")
+        self.assertEqual([(row["bytes"], row["decoded_bytes"]) for row in rows if row["type"] == "sample"],
+                         [(len(wire), len(body))] * 2)
+
+    def test_invalid_or_unbounded_status_encoding(self):
+        wire = record_soak.zlib.compress(b"{}")
+        for payload, encoding in [(wire[:-1], "deflate"), (wire + wire, "deflate"),
+                                  (wire, "gzip"), (b"{}", "identity"), (b"abc", "deflate"),
+                                  (record_soak.zlib.compress(b"x" * (record_soak.STATUS_MAX_BODY + 1)), "deflate")]:
+            with self.subTest(encoding=encoding), self.assertRaises(record_soak.ResponseBodyError):
+                record_soak.read_status(lambda *a, **k: mock_response(payload, {"Content-Encoding": encoding}),
+                                        "http://grova.test/api/v1/status", True)
+
     def test_records_inventory_and_aborts_if_inventory_falls_below_minimum(self):
         supplied = {**PAUSED_STATUS, "uptime_s": 100, "equipment_settings_ok": True,
                     "equipment": [{"id": "dev1"}], "devices": [{"signals": [{"valid": True}]}]}

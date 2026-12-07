@@ -73,6 +73,12 @@ public:
     usedSendP = true;
     writeResponse(status, text, true);
   }
+  void send_P(int status, const char*, const char* bytes, size_t length) {
+    String binary;
+    binary.concat(bytes, length);
+    usedSendP = true;
+    writeResponse(status, binary, true);
+  }
   void request(const char* path, int method) {
     code = 0;
     indexedArgumentReads = 0;
