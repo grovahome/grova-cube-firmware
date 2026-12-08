@@ -618,7 +618,26 @@ def recording_output(path, started):
             raise
 
 
-def summarize(path, required_sensor_sources=(), expected_identity=None, *, interim=False):
+def elapsed_prefix(rows, seconds):
+    if type(seconds) is not int or seconds < 1:
+        raise ValueError("Comparison window must be a positive whole number of seconds")
+    previous = 0
+    for row in rows:
+        elapsed = row.get("elapsed_s")
+        if type(elapsed) not in (int, float) or not previous <= elapsed < math.inf:
+            raise ValueError("Invalid elapsed time in comparison window")
+        if row.get("type") == "start":
+            raise ValueError("Unexpected start in comparison window")
+        if elapsed >= seconds:
+            return
+        if row.get("type") in ("aborted", "finished"):
+            break
+        previous = elapsed
+        yield row
+    raise ValueError("Recording has not reached the comparison window boundary")
+
+
+def summarize(path, required_sensor_sources=(), expected_identity=None, *, interim=False, window_s=None):
     with path.open(encoding="utf-8") as source:
         # An open recorder may still be writing its last line. Once it writes a
         # terminal record, even a partial append breaks the recording boundary.
@@ -642,13 +661,16 @@ def summarize(path, required_sensor_sources=(), expected_identity=None, *, inter
         start = next(rows, None)
         if not start or start.get("type") != "start":
             raise ValueError("Missing start record")
-        report = summarize_rows(start, rows, required_sensor_sources, expected_identity, interim=interim)
+        if window_s is not None:
+            rows = elapsed_prefix(rows, window_s)
+            interim = True
+        report = summarize_rows(start, rows, required_sensor_sources, expected_identity, interim=interim, window_end_s=window_s)
         if report["terminal_record"] and partial_tail:
             raise ValueError("Unexpected partial record after terminal record")
         return report
 
 
-def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=None, *, interim=False):
+def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=None, *, interim=False, window_end_s=None):
     duration, interval = start.get("duration_s"), start.get("interval_s")
     if type(duration) is not int or type(interval) is not int or not 1 <= interval <= duration:
         raise ValueError("Invalid recording duration or sampling interval in start record")
@@ -1138,6 +1160,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     interim = interim and terminal_record is None
     has_coverage_end = terminal_record == "finished" or interim
     coverage_end = last.get("elapsed_s", 0) if has_coverage_end else None
+    if window_end_s is not None:
+        coverage_end = window_end_s
     coverage_wall_end = wall_elapsed(last, started_at) if has_coverage_end else None
     max_wall_gap = None
     if not has_coverage_end or coverage_wall_end is not None:

@@ -104,15 +104,54 @@ def compare_reports(before, after, mqtt_state=None):
     }
 
 
+def compare_status_windows(before, after, seconds, mqtt_state=None):
+    runs = {}
+    fixture = None
+    for label, path in (("before", before), ("after", after)):
+        report = summarize(path, window_s=seconds)
+        samples = report["samples"]
+        uptime = report["controller_uptime"]
+        sensors = report["valid_sensor_inventory"]
+        if (samples < 2 or report["changed_fixture_fields"] or report["unhealthy_samples"] or
+                report["paused_output_samples"] != samples or uptime["samples_with_evidence"] != samples or
+                not uptime["advance_s"] or not sensors["stable"] or
+                not report["cube_id"] or not SHA256_HEX.fullmatch(report["firmware_elf_sha256"] or "") or
+                type(report["equipment_revision"]) is not int or report["uptime_discontinuities"]):
+            raise ValueError(f"Insufficient stable, healthy paused fixture evidence in {label} window")
+        if mqtt_state and report[f"mqtt_{mqtt_state}_samples"] != samples:
+            raise ValueError(f"Missing MQTT {mqtt_state} evidence in {label} window")
+        if any(report["inventory_sample_counts"].get(field) != samples for field in INVENTORY_MINIMUMS):
+            raise ValueError(f"Missing inventory evidence in {label} window")
+        if report["alternating_status"] and not report["alternating_status"]["order_and_measurements_complete"]:
+            raise ValueError(f"Incomplete alternating transport evidence in {label} window")
+        current = {key: report[key] for key in ("cube_id", "equipment_revision", "interval_s", *INVENTORY_MINIMUMS.values())}
+        current["valid_sensor_sources"] = sensors["first_sources"]
+        if fixture is not None and current != fixture:
+            raise ValueError("Window fixtures differ in board, revision, interval or inventory")
+        fixture = current
+        runs[label] = {key: report[key] for key in (
+            "firmware", "firmware_elf_sha256", "boot_session_id", "samples", "errors",
+            "max_sample_gap_s", "status_response_peak_bytes", "http_body_length_failures",
+            "requested_status_encoding", "alternating_status", "status_short_read_windows")}
+        runs[label]["history_routes"] = report["history_workload"]["routes"]
+        runs[label]["snapshot_routes"] = report["snapshot_workload"]["routes"]
+    return {"elapsed_start_s": 0, "elapsed_end_exclusive_s": seconds, "fixture": fixture, "runs": runs}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path, help="Starting recorder JSONL log")
     parser.add_argument("after", type=Path, help="Follow-up recorder JSONL log")
     parser.add_argument("--mqtt-state", choices=("connected", "disconnected"),
                         help="Require the selected MQTT state in every sample of both captures")
+    parser.add_argument("--status-window-s", type=int, metavar="SECONDS",
+                        help="Describe status results in equal initial elapsed windows, including failed reads")
     args = parser.parse_args()
     try:
-        report = compare_reports(summarize(args.before), summarize(args.after), args.mqtt_state)
+        if args.status_window_s is None:
+            report = compare_reports(summarize(args.before), summarize(args.after), args.mqtt_state)
+        else:
+            report = compare_status_windows(args.before, args.after, args.status_window_s, args.mqtt_state)
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2, allow_nan=False))

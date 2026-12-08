@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Soak comparison supports equal initial status windows from active or completed recordings and retains failed attempts.
+
 - The soak recorder can check the planned route cadence against a target gap before starting a run.
 
 - Founder .312 requests compressed dashboard status when the browser advertises deflate.

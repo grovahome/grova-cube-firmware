@@ -1,12 +1,14 @@
 """Check that soak comparisons preserve the bench fixture and measurement window."""
 
 from pathlib import Path
+import json
+import tempfile
 import sys
 import unittest
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from compare_soak import compare_reports
+from compare_soak import compare_reports, compare_status_windows
 from record_soak import FOUNDER_OUTPUT_IDS, summarize_rows
 
 
@@ -31,6 +33,30 @@ def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly
 
 
 class CompareSoakTest(unittest.TestCase):
+    def test_status_prefix_keeps_errors_and_requires_observed_boundary(self):
+        start = {"type": "start", "firmware": "test", "interval_s": 1, "duration_s": 10}
+        sample = {"type": "sample", "healthy": True, "cube_id": "board", "firmware_elf_sha256": "a" * 64,
+                  "equipment_revision": 1, "boot_session_id": "0123456789abcdef", "paused": True,
+                  "output_duties": dict.fromkeys(FOUNDER_OUTPUT_IDS, 0), "valid_sensor_count": 1, "valid_sensor_sources": ["sensor"],
+                  "configured_equipment_count": 0, "automatic_rule_count": 0}
+        error = {"type": "error", "reason": "body_length", "advertised_bytes": 100, "received_bytes": 50}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "window.jsonl"
+            def write(rows):
+                path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            rows = [start, {**sample, "elapsed_s": 0, "uptime_s": 10},
+                    {**sample, "elapsed_s": 1, "uptime_s": 11}, {**error, "elapsed_s": 3}]
+            write(rows)
+            with self.assertRaisesRegex(ValueError, "boundary"):
+                compare_status_windows(path, path, 5)
+            write([*rows, {**error, "elapsed_s": 5}])
+            run = compare_status_windows(path, path, 5)["runs"]["before"]
+            self.assertEqual((run["samples"], run["errors"], run["max_sample_gap_s"]), (2, 1, 4))
+            write([*rows, {**sample, "boot_session_id": "0" * 16, "elapsed_s": 4, "uptime_s": 12},
+                   {**error, "elapsed_s": 5}])
+            with self.assertRaisesRegex(ValueError, "fixture evidence"):
+                compare_status_windows(path, path, 5)
+
     def test_pinned_equipment_requires_matching_observed_content_in_both_runs(self):
         digest = "12" * 32
         def pinned(report, pin, stable=True):

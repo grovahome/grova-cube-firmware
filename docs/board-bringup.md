@@ -759,6 +759,22 @@ reads succeeded on each build. The .279 identity replies ranged from 15,583 to
 and the 14 deflate replies from 4,494 to 4,791 bytes. The first .279 failure
 was at 1,290 s. This initial comparison establishes wire sizes only.
 
+Replay the same initial elapsed window with the following command. Both files
+must contain a record at or beyond the exclusive end. The report keeps failed
+status reads, observed transport modes and the route list for each build. It
+checks the recorded board, equipment revision, inventory, cadence, Pause and
+within-run boot continuity. The ordinary completed-run comparator retains its
+stricter workload and success requirements.
+
+```sh
+python tools/compare_soak.py baseline.jsonl followup.jsonl --status-window-s 2100
+```
+
+In the first 2,100 s the .279 recorder had 69 successful status reads and
+one truncated reply. The .310 recorder had 70 successes, 35 per encoding,
+and zero errors. The maximum sample gaps were 60 s and 30 s respectively.
+The different route schedules and short observation period limit conclusions.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed
