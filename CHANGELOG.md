@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Added opt-in Founder Home Assistant MQTT discovery provisioning for five read-only environmental sensors per cube.
+
 - Founder .317 can show raw and filtered latest history values for the selected median width.
 
 - Founder .316 shows the observed sample time difference and controller limit in the two-source preview.

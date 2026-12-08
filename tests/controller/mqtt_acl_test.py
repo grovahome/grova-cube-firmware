@@ -3,6 +3,7 @@
 from contextlib import closing, contextmanager, ExitStack
 from pathlib import Path
 from queue import Queue
+import json
 import secrets
 import socket
 import subprocess
@@ -15,6 +16,7 @@ import paho.mqtt.client as mqtt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from founder_mqtt_acl import render_acl
+from founder_ha_discovery import discovery_payload
 
 
 FIRST = "grova-core-001122334455"
@@ -85,16 +87,33 @@ class FounderAclTest(unittest.TestCase):
             with self.subTest(ids=ids), self.assertRaises(ValueError):
                 render_acl(ids)
 
+    def test_discovery_entities(self):
+        ids = set()
+        for cube in (FIRST, SECOND):
+            payload = discovery_payload(cube)
+            self.assertEqual(payload["device"]["identifiers"], [cube])
+            self.assertEqual(set(payload["components"]), {"temperature_c", "humidity_pct", "pressure_hpa", "co2_ppm", "lux"})
+            for key, component in payload["components"].items():
+                self.assertEqual(component["platform"], "sensor")
+                self.assertEqual(component["state_topic"], f"grova/v1/cubes/{cube}/telemetry")
+                self.assertEqual(component["availability_topic"], f"grova/v1/cubes/{cube}/availability")
+                self.assertIn(f".get('{key}')", component["value_template"])
+                self.assertNotIn(component["unique_id"], ids)
+                ids.add(component["unique_id"])
+        with self.assertRaises(ValueError):
+            discovery_payload("grova-core-#")
+        self.assertNotIn("homeassistant", render_acl([FIRST, SECOND]))
+
     def test_two_controllers_and_operator_and_observer_permissions(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             with socket.socket() as reserved:
                 reserved.bind(("127.0.0.1", 0))
                 port = reserved.getsockname()[1]
-            (directory / "acl").write_text(render_acl([FIRST, SECOND]), encoding="ascii")
+            (directory / "acl").write_text(render_acl([FIRST, SECOND], home_assistant=True), encoding="ascii")
             users = [FIRST, SECOND, "operator-" + FIRST, "observer-" + FIRST]
             password = secrets.token_hex(16)
-            for index, name in enumerate(users):
+            for index, name in enumerate([*users, "founder-discovery", "founder-homeassistant"]):
                 subprocess.run(["mosquitto_passwd", "-b", *(["-c"] if index == 0 else []),
                                 "passwd", name, password], cwd=directory, check=True,
                                stdout=subprocess.DEVNULL)
@@ -112,6 +131,24 @@ class FounderAclTest(unittest.TestCase):
                         return peer
 
                     cube, neighbour, operator, observer = map(client, users)
+                    writer, reader = client("founder-discovery"), client("founder-homeassistant")
+                    topics = [f"homeassistant/device/{name}/config" for name in (FIRST, SECOND)]
+                    configs = [json.dumps(discovery_payload(name)).encode() for name in (FIRST, SECOND)]
+                    reader.subscribe("homeassistant/device/+/config")
+                    for topic, payload in zip(topics, configs):
+                        self.assertEqual(writer.publish(topic, payload, retain=True), 0)
+                        self.assertEqual(reader.messages.get(timeout=5), (topic, payload, False))
+                    self.assertEqual(writer.publish(topics[0], b"", retain=True), 0)
+                    self.assertEqual(reader.messages.get(timeout=5), (topics[0], b"", False))
+                    after_removal = client("founder-homeassistant")
+                    after_removal.subscribe("homeassistant/device/+/config")
+                    self.assertEqual(after_removal.messages.get(timeout=5), (topics[1], configs[1], True))
+                    for peer, topic in ((writer, base + "command"), (reader, base + "command"),
+                                        (reader, topics[0]), (cube, topics[0])):
+                        self.assertEqual(peer.publish(topic), 0x87)
+                    reader.subscribe(base + "telemetry")
+                    self.assertEqual(cube.publish(base + "telemetry"), 0)
+                    self.assertEqual(reader.messages.get(timeout=5), (base + "telemetry", b"fixture", False))
                     cube.subscribe(base + "command")
                     observer.subscribe("grova/v1/cubes/#")
                     self.assertEqual(operator.publish(base + "command", retain=True), 0)

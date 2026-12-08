@@ -1808,3 +1808,16 @@ one lock. The two 0–10 V ports count time commanded above zero after
 quantization to the 12-bit PWM output. Changing a positive level does
 not begin a new interval. Assignment changes preserve physical port totals
 for this boot. None of these counters measures load current or water flow.
+
+### Founder Home Assistant discovery
+
+Generate the optional Mosquitto ACL with `python tools/founder_mqtt_acl.py --home-assistant grova-core-001122334455`, listing all commissioned cube IDs. Provision the generated users. Configure the Home Assistant MQTT integration with `founder-homeassistant`, the default discovery prefix and birth/last-will messages disabled for this read-only account. Use `founder-discovery` for provisioning. The controller continues to publish its existing telemetry and availability.
+
+Generate the document and publish to the exact topic printed by the tool. The example assumes broker address, authentication and TLS are configured in the publisher's Mosquitto client settings.
+
+```sh
+python tools/founder_ha_discovery.py grova-core-001122334455 discovery.json
+mosquitto_pub -q 1 -r -t homeassistant/device/grova-core-001122334455/config -f discovery.json
+```
+
+Re-publish on the same topic to update the same entities. Temperature, humidity, pressure, CO2 and illuminance use the selected environmental readings in full and compact Founder telemetry. A missing reading maps to unknown. Availability follows the board's retained online/offline state and readings expire after 60 seconds without telemetry. To remove this device's discovery entry, publish an empty retained payload with `mosquitto_pub -q 1 -r -t homeassistant/device/grova-core-001122334455/config -n`. [Home Assistant device discovery](https://www.home-assistant.io/integrations/mqtt/#device-discovery-payload) and [numeric MQTT sensor states](https://www.home-assistant.io/integrations/sensor.mqtt/)

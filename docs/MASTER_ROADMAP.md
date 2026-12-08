@@ -5,7 +5,7 @@
 ### Status summary on 8 December 2026
 
 **65 of 116 items (56.0%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **99 of 116 items (85.3%)** have at least a partial
+Each row counts once. **100 of 116 items (86.2%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
 
@@ -13,8 +13,8 @@ or bench acceptance still open.
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
 | Software tested | 63 | 54.3% |
-| Partially implemented | 34 | 29.3% |
-| Not started | 17 | 14.7% |
+| Partially implemented | 35 | 30.2% |
+| Not started | 16 | 13.8% |
 
 **18 of 116 items (15.5%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and sixteen software-tested items with
@@ -25,6 +25,8 @@ Of the 28 P0 items, 16 have reached software-tested status and
 12 are partially implemented. Board 2 completed the .248 and .279 24-hour recordings. Both failed workload coverage and read-success criteria. The uptime acceptance stands.
 
 ### Current checkpoint and recent changes
+
+- **MQTT-004.** A host tool provisions five read-only Founder sensors per cube. The optional broker ACL separates discovery publication from telemetry access. Verify entity updates and removal in Home Assistant next. [Provisioning](api.md#founder-home-assistant-discovery)
 
 - **SENS-005 · Founder .317.** The history summary computes an optional bounded three- or five-capture trailing median for the selected exact series. The browser shows the raw and filtered latest values. Host tests cover spikes, insufficient samples, exact gap boundaries and uptime wrap. Automatic rule use remains open.
 
@@ -868,7 +870,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | MQTT-001 | P1 | Software tested · H | MAC-scoped status, availability and acknowledgment topics retain their contracts. The bounded virtual-signal snapshot carries stable identity and freshness. Both snapshots expose separate timing, size and failure counters, and an oversized status can fall back to a marked operational summary. [Host and recorder acceptance](software-validation.md#founder-virtual-mqtt-telemetry-acceptance) covers caps, unavailable signals and topic isolation. | SENS-001, MQTT-003 | controller/network; version topics and publish useful state with bounded payload | Existing clients remain compatible; new state carries stable ID and freshness | payload caps, unavailable signals and topic isolation | Broker/network and multiple boards |
 | MQTT-002 | P0 | Software tested · H | Commands require a complete bounded payload and share app validation and deduplication. Expiry and the timed-start limit use one clock sample. Founder drops PUBLISH frames marked retained before command parsing. Output-enabling commands and RTC configuration require the current boot session. Explicit stop commands can omit the boot ID. The boot-bound group retains IDs until expiry in a separate bounded window and caps deadlines at 60 seconds. The guarded command dispatcher and generated per-controller broker ACL passed host and loopback tests. Physical reconnect evidence remains open. | SEC-001, CORE-002, MQTT-003 | command policy, broker ACL and session-safe authorization; keep durable pulse ledger | Retained/replayed commands cannot energize hardware after restart | reconnect, replay, duplicate IDs, deadline and existing journals | Broker restart with paused loads isolated |
 | MQTT-003 | P1 | Partially implemented · H, A | Username/password, retained availability and Will, reconnect and fixed timeouts exist; TLS/queue/QoS budgets incomplete. | PERF-002, SEC-002 | transport limits, optional trusted TLS and backoff; test DNS/connect stall | Unreachable broker cannot starve control; verify TLS and queue bound | timeout, backpressure, certificates, disconnect | Physical worst-case loop latency |
-| MQTT-004 | P2 | Not started · N · A, S | Legacy V1 discovery is excluded from Founder app. | MQTT-001, SENS-001, SEC-003 | S3 discovery adapter with stable unique IDs and removal messages | Verified entities appear, update and disappear without duplicates | topic snapshots, deletion, two controllers | Home Assistant and broker interoperability |
+| MQTT-004 | P2 | Partially implemented · N · A, S | Optional Founder discovery document for five environmental sensors. Two-controller provisioning, access and retained removal tested with Mosquitto. Live Home Assistant entity registry check pending. | MQTT-001, SENS-001, SEC-003 | S3 discovery adapter with stable unique IDs and removal messages | Verified entities appear, update and disappear without duplicates | topic snapshots, deletion, two controllers | Home Assistant and broker interoperability |
 | MQTT-005 | P2 | Not started · N · A, S | No external sensor ingestion in S3. | SENS-001, MQTT-003, CORE-006 | allowlisted decoders, units, timeout, identity and quality | External values are finite and bounded; offline invokes configured rule fallback | format, stale data, duplicates, malicious-size input | Broker outage with real local fallback |
 | API-001 | P1 | Software tested · H | Founder status, control, history and configuration have v1 routes. The read-only signals route serves the physical inventory and compact named virtual measurements. The read-only events route exposes the existing RAM event log and passed a live comparison to status. Host and live board checks passed for the signal snapshot. Two simultaneous clients completed a short [live read check](software-validation.md#local-signal-snapshot-checkpoint--30-november-2026). The v1 compatibility fixture checks common status and snapshot fields. Device latency with larger client counts remains open. | SENS-001, SEC-001 | extend schema and endpoints additively; preserve status alias | Current clients work and new domains have explicit contracts | golden schema, legacy aliases, oversized data | Device latency under concurrent reads |
 | API-002 | P1 | Software tested | Control retains ok/message and HTTP status. Operational HTTP request checks return stable error identifiers for interface, origin, headers, framing, size and slots. Profile previews also return stable validation, compatibility, revision and availability identifiers. Wi-Fi setup rejections also include stable codes. Events accept a bounded page size and an exclusive sequence cursor. Every control rejection has a stable code, including the generic rejection fallback. Operational snapshot, preview and unknown-route errors expose machine-readable families. | API-001, CORE-006 | add stable error code fields, units and timestamp metadata where needed | All error families parse consistently; existing fields unchanged | fixtures for validation, storage, unavailable and network states | — |
