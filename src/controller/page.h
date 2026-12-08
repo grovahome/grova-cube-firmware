@@ -188,7 +188,10 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2>Verlauf</h2></div><details id="eventHistory" class="card"><summary>Ereignisse</summary><p class="sub">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
 <label>Bereich<select id="eventCategory" aria-controls="eventList" onchange="if(state)renderEvents(state)"><option value="all">Alle Bereiche</option><option value="system">System</option><option value="configuration">Konfiguration</option><option value="operation">Betrieb</option><option value="automation">Automatik</option></select></label>
 <label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> Nur Warnungen</label><div id="eventList"></div></details>
-<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><label><input type="checkbox" id="trendIncludeIdentity">Controller- und Neustartkennung ins JSON aufnehmen</label><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled>Live-Verlauf als JSON</button><button id="trendSensorJson" type="button" onclick="downloadLiveHistoryJson(true)" disabled>Sensorreihe mit Messalter als JSON</button></div><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
+<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="actuationComparison" ontoggle="renderActuationComparison()"><summary>Messwerte vor und nach einer Ausgangsänderung</summary>
+<label>Ausgang<select id="actuationComparisonPort" onchange="renderActuationComparison()"></select></label>
+<p class="sub">Je zwei Minuten vor und nach der letzten Änderung um mindestens zehn Prozentpunkte im gewählten Diagrammzeitraum.</p>
+<p id="actuationComparisonResult" role="status"></p></details><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><label><input type="checkbox" id="trendIncludeIdentity">Controller- und Neustartkennung ins JSON aufnehmen</label><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled>Live-Verlauf als JSON</button><button id="trendSensorJson" type="button" onclick="downloadLiveHistoryJson(true)" disabled>Sensorreihe mit Messalter als JSON</button></div><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
 <option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option><option value="15" selected>Letzte 15 Minuten</option>
 <option value="30">Letzte 30 Minuten</option><option value="60">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
 <form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
@@ -4426,7 +4429,71 @@ function historyMedian(values,samples,count){
   return window.sort((a,b)=>a-b)[Math.floor(count/2)];
  });
 }
+const comparisonPorts=['OUT12_1','OUT12_2','OUT5_1','0_10V_OUT_1','0_10V_OUT_2','FAN1','FAN2'];
+function actuationComparisonText(h,sensor,port,samples){
+ const missing='Für diesen Vergleich fehlen vollständige Messreihen.';
+ if(h?.volatile!==true||h.interval_s!==30||!samples.length)return missing;
+ const first=h.samples.length-samples.length, rows=new Map();
+ for(const id of comparisonPorts){
+  const matches=h.series.filter(r=>r.source===id&&r.signal==='actuation.percent'&&r.kind==='output'&&r.unit==='%');
+  if(matches.length!==1||matches[0].values?.length!==h.samples.length)return missing;
+  rows.set(id,matches[0].values.slice(first));
+ }
+ const values=rows.get(port),time=[0];
+ if(!values||sensor.values?.length!==h.samples.length||!samples.every(s=>isUint32(s.uptime_ms)))return missing;
+ let change=-1;
+ for(let i=1;i<samples.length;i++){
+  const dt=(samples[i].uptime_ms-samples[i-1].uptime_ms)>>>0;
+  if(!dt||dt>=0x80000000)return missing;
+  time.push(time[i-1]+dt);
+  if(dt<=60000&&Number.isFinite(values[i])&&Number.isFinite(values[i-1])&&Math.abs(values[i]-values[i-1])>=10)change=i;
+ }
+ if(change<0)return 'Keine passende Ausgangsänderung aufgezeichnet.';
+ const center=time[change],low=center-120000,high=center+120000;
+ if(low<0||time[time.length-1]<high)return 'Vorher- oder Nachherzeitraum ist unvollständig.';
+ const indexes=time.map((_,i)=>i).filter(i=>time[i]>=low&&time[i]<=high);
+ let previous=low;
+ for(const i of indexes){
+  if(time[i]-previous>60000)return 'Aufzeichnungslücke im Vergleichszeitraum.';
+  previous=time[i];
+ }
+ if(high-previous>60000)return 'Aufzeichnungslücke im Vergleichszeitraum.';
+ for(const duty of rows.values()){
+  if(indexes.some(i=>!Number.isFinite(duty[i])||duty[i]<0||duty[i]>100))return missing;
+ }
+ const overlaps=[];
+ for(const [id,duty] of rows){
+  if(id===port){
+   if(indexes.some(i=>duty[i]!==values[i<change?change-1:change]))return 'Weitere Änderung am gewählten Ausgang.';
+  }else if(indexes.some(i=>duty[i]!==duty[indexes[0]]))overlaps.push(id);
+ }
+ if(overlaps.length)return 'Weitere Ausgänge im Zeitraum verändert: '+overlaps.join(', ')+'.';
+ const before=[],after=[];
+ for(const i of indexes){
+  const v=sensor.values[first+i];
+  if(time[i]<high&&Number.isFinite(v))(i<change?before:after).push(v);
+ }
+ if(Math.min(before.length,after.length)<3)return 'Zu wenige gültige Sensorwerte in einem Vergleichszeitraum.';
+ function median(list){
+  list.sort((a,b)=>a-b);
+  return (list[Math.floor((list.length-1)/2)]+list[Math.floor(list.length/2)])/2;
+ }
+ const a=median(before),b=median(after);
+ return port+' '+measure(values[change-1],'%')+' → '+measure(values[change],'%')+
+  ' · Median vorher '+measure(a,sensor.unit)+' ('+before.length+') · nachher '+measure(b,sensor.unit)+' ('+after.length+
+  ') · beobachtete Differenz '+measure(b-a,sensor.unit)+'. Ein ursächlicher Zusammenhang ist daraus nicht ableitbar.';
+}
+function renderActuationComparison(){
+ const panel=el('actuationComparison');
+ const sensor=historyData?.series.find(s=>s.kind==='sensor'&&seriesKey(s)===el('trendSeries').value);
+ panel.hidden=!!trendHistoryTier()||!sensor;
+ if(panel.hidden||!panel.open)return;
+ const select=el('actuationComparisonPort');
+ if(!select.options.length)for(const id of comparisonPorts)select.add(new Option(id,id));
+ el('actuationComparisonResult').textContent=actuationComparisonText(historyData,sensor,select.value,liveHistoryWindow().samples);
+}
 function drawHistory(){
+ renderActuationComparison();
  el('trendSensorJson').disabled=!!trendHistoryTier()||!historyData?.series.some(s=>s.kind==='sensor'&&seriesKey(s)===el('trendSeries').value);
  const canvas=el('trendCanvas'),ctx=canvas.getContext('2d'),width=Math.max(240,canvas.clientWidth),height=170,scale=Math.min(devicePixelRatio||1,2);canvas.width=width*scale;canvas.height=height*scale;ctx.scale(scale,scale);ctx.clearRect(0,0,width,height);const palette=getComputedStyle(el('trendHistory'));const aggregate=!!trendHistoryTier();el('trendFilterLabel').hidden=aggregate;const {series,samples}=trendWindowData(),[s,comparison]=series;el('trendCsv').disabled=!s||!samples.length;const point=updateHistoryPoint(samples,series);const finite=series.flatMap(item=>item.values.filter(Number.isFinite));if(!s||!finite.length){drawHistoryTarget(ctx,null);el('trendEventList').replaceChildren();el('trendEventNote').textContent='Keine Messreihe mit gültigen Werten im Diagramm.';el('trendSummary').textContent=aggregate?'Noch keine gültigen Mittelwerte für diese Auswahl.':'Noch keine gültigen Messpunkte für diese Auswahl.';canvas.setAttribute('aria-label',el('trendSummary').textContent);ctx.fillStyle=palette.color;ctx.font='13px system-ui';ctx.fillText('Noch keine gültigen Messpunkte',12,40);return;}
  const low=Math.min(...finite),high=Math.max(...finite),pad=low===high?Math.max(1,Math.abs(low)*.05):(high-low)*.1,min=s.unit==='%'&&low>=0&&high<=100?Math.max(0,low-pad):low-pad,max=s.unit==='%'&&low>=0&&high<=100?Math.min(100,high+pad):high+pad,left=60,right=12,top=16,bottom=30,w=width-left-right,h=height-top-bottom;drawHistoryTarget(ctx,s,min,max,left,top,w,h);ctx.font='11px system-ui';ctx.strokeStyle=palette.borderTopColor;ctx.fillStyle=palette.color;for(let n=0;n<=4;n++){const y=top+n*h/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();ctx.fillText(measure(max-(max-min)*n/4),2,y+4);}

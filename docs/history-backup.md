@@ -455,3 +455,14 @@ The completed-day view labels the estimate as DLI only when every expected
 sample is valid. Sparse lux history produces no photon estimate. Remove or
 remeasure the reference after changing the light spectrum or sensor position.
 [Light integral units and conversion](https://yardandgarden.extension.iastate.edu/how-to/how-determine-how-much-supplemental-light-provide-indoor-plants)
+
+### Compare a reading across an output change
+
+In History select a live sensor series, open **Messwerte vor und nach einer
+Ausgangsänderung**, and choose a physical port. The panel uses the displayed
+live chart range and the latest observed change of at least ten percentage
+points on that port. The two medians use two minutes on each side of the
+changed capture. Each side needs at least three usable sensor values. Missing
+output evidence, gaps over 60 seconds and other output changes in the window
+suppress the difference. The result describes an observation in retained RAM
+history. Physical cause and effect requires a controlled measurement.

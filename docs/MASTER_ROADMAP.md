@@ -4,7 +4,7 @@
 
 ### Status summary on 8 December 2026
 
-**64 of 116 items (55.2%) have reached software testing or hardware validation in the feature matrix.**
+**65 of 116 items (56.0%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. **98 of 116 items (84.5%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
@@ -12,19 +12,21 @@ or bench acceptance still open.
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
-| Software tested | 62 | 53.4% |
-| Partially implemented | 34 | 29.3% |
+| Software tested | 63 | 54.3% |
+| Partially implemented | 33 | 28.4% |
 | Not started | 18 | 15.5% |
 
 **18 of 116 items (15.5%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and sixteen software-tested items with
-no separate bench check. The other 46 software-tested items carry the **H**
+no separate bench check. The other 47 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 16 have reached software-tested status and
 12 are partially implemented. Board 2 completed the .248 and .279 24-hour recordings. Both failed workload coverage and read-success criteria. The uptime acceptance stands.
 
 ### Current checkpoint and recent changes
+
+- **INS-005 · Founder .313.** The live history view compares a sensor before and after an observed output change. Gaps, other port activity and incomplete readings suppress the result. Physical correlation needs a controlled environmental run.
 
 - **PERF-002 / UI-013 · Founder .312.** The dashboard requests deflate on its ordinary status poll. The server accepts the unweighted encoding lists supplied by Chromium and WebKit. Both engines rendered a zlib-compressed loopback status fixture. Board 2 continues its separate .310 workload. Physical failure-rate qualification remains open.
 - **PERF-002 · 8 December.** Final .279 replay found all 46 short reads stopped at 8,632 bytes. Nineteen matched status writes reached the 250 ms deadline. Early .310 compressed responses fit below that observed byte count. [Comparison and remaining qualification](board-bringup.md#board-2-december-8-workload)
@@ -802,7 +804,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | INS-002 | P2 | Software tested · H | Seven-day history compares the last two completed local days. The 30-day history reports the last completed local week and month from eligible hourly buckets. The month distinguishes retained hours, usable hours and full-period sample coverage. Reports aggregate recorded values. | HIST-002, HIST-003, INS-001 | summarize calendar periods with valid-data coverage and clock consistency | Daily/week/month summaries distinguish measurements and estimates | [Daily comparison](software-validation.md#completed-calendar-day-comparison), [week](software-validation.md#completed-calendar-week-report) and [month](software-validation.md#completed-calendar-month-report) checks passed | Long run spanning day boundary |
 | INS-003 | P2 | Software tested | The [climate score](history-backup.md#climate-score) normalizes configurable weights over up to three exact climate series. It explains coverage and contributions and withholds the total when evidence is insufficient. | INS-002, PROF-001 | configurable normalized weighted indicators | Explain each contribution; suppress score when coverage is inadequate | Host weights, missing signals, boundary and normalization; browser configuration and display | — |
 | INS-004 | P2 | Software tested · H | The history summary checks isolated sensor spikes with a configurable minimum deviation and five contiguous captures. It reports the latest suspect value and its interpolated baseline. Findings are read-only window observations. | INS-001, HIST-006 | compare a candidate with its neighboring baseline and nearby variation | Isolated deviations traceable to valid captures, with drift and steps distinguished in the fixture | [Host and browser evidence](software-validation.md#isolated-history-spike-check) covers spikes, drift, steps, gaps and stale data | Real fault and normal variation comparisons |
-| INS-005 | P2 | Partially implemented · A, H | An offline tool compares medians around one observed output change in a live-history snapshot and detects other output changes, gaps and incomplete evidence. [Validation](software-validation.md#offline-comparison-around-an-observed-actuator-change) Dashboard integration and physical correlation remain open. | VS-006, HIST-003, HIST-006 | compare pre/post windows and label concurrent actuations and uncertainty | Report a sampled difference with adequate evidence and indicate overlapping changes | Controlled time series, overlap and gaps tested offline | Controlled environmental bench runs |
+| INS-005 | P2 | Software tested · H | Founder .313 and the offline tool compare sensor medians around a selected output change and withhold the difference for missing evidence or overlapping commands. The history dashboard uses the selected live range. [Validation](software-validation.md#offline-comparison-around-an-observed-actuator-change) Physical correlation remains open. | VS-006, HIST-003, HIST-006 | compare pre/post windows and label concurrent actuations and uncertainty | Report a sampled difference with adequate evidence and indicate overlapping changes | Controlled time series, overlap and gaps tested offline | Controlled environmental bench runs |
 | INS-006 | P2 | Partially implemented · H | The history summary detects sustained changes around a user-selected illuminance threshold and returns timing, direction and neighboring measurements. Opening and watering patterns remain open. [Validation](software-validation.md#founder-sustained-illuminance-changes) | INS-004, VS-005, HIST-006 | annotated pattern matching with confidence and evidence | Separate observed and inferred events | known scenarios, false positives, missing input | Physical opening/light/watering examples |
 | INS-007 | P2 | Software tested · H | The five-minute air temperature view shows a five-minute linear estimate only when recent captures support a stable, bounded extrapolation. Gaps, stale data, excessive residuals or fast drift suppress it. | INS-001, INS-004 | reuse the recent history fit and bound residual and extrapolation | Forecast suppressed without stable evidence and labelled as estimate | [Host and browser checks](software-validation.md#short-horizon-air-temperature-estimate) cover steady and changing series, spikes, steps, gaps and stale data | Compare predictions against measured trajectory |
 | INS-008 | P2 | Partially implemented · A, S | Offline two-snapshot estimates report watt-hours and millilitres for assigned fixed-rate digital loads. An offline variable-load estimate integrates an explicit rate curve over covered live-history spans. Site calibration and physical comparison remain open. | VS-006, HIST-003 | optional device ratings, curves and rates; integrate duration with explicit units | Measured and estimated energy/water separate; no PWM-to-power shortcut | unit conversions, missing curves, pulse integration | Compare to power/flow measurements |

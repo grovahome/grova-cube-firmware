@@ -1731,6 +1731,13 @@ output. A live paused Board 1 snapshot returned
 `no_observed_transition` for the selected switch. Environmental
 acceptance with controlled actuations remains open.
 
+Founder .313 also compares the selected sensor and output in the browser.
+Across uptime wrap the fixture showed a 3.5 degree difference and a 0 to
+50 percent command change. The browser checked a sampling gap, another
+change on the same port, an overlapping fan change, missing duty evidence,
+sparse sensor readings and switching to aggregate history. All checks used
+the normal history view and issued zero control commands.
+
 ## Founder OTA failure receipts
 
 Founder `.244` counts ArduinoOTA error callbacks per boot. The read-only

@@ -624,6 +624,43 @@ const {chromium}=require(args['--playwright']||'playwright');
   historyError=false;
   await page.evaluate(()=>refreshHistory());
   assert(await page.locator('#trendLiveJson').isEnabled());
+  const ports=['OUT12_1','OUT12_2','OUT5_1','0_10V_OUT_1','0_10V_OUT_2','FAN1','FAN2'];
+  const ticks=Array.from({length:11},(_,i)=>({uptime_ms:(0xffff0000+i*30000)>>>0}));
+  const sensor={source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',
+   values:[18,19,20,21,20,22,23,24,25,24,25]};
+  history={volatile:true,capacity:120,interval_s:30,samples:ticks,series:[sensor,...ports.map(source=>({
+   source,kind:'output',signal:'actuation.percent',unit:'%',values:ticks.map((_,i)=>source==='OUT12_1'&&i>=5?50:0)
+  }))]};
+  await page.evaluate(()=>refreshHistory());
+  await page.locator('#trendSeries').selectOption(sensor.source+'|'+sensor.signal);
+  await page.locator('#actuationComparison summary').click();
+  const result=page.locator('#actuationComparisonResult');
+  await page.waitForFunction(()=>el('actuationComparisonResult').textContent.includes('beobachtete Differenz 3,5'));
+  await page.locator('#actuationComparisonPort').selectOption('FAN2');
+  assert.match(await result.innerText(),/Keine passende Ausgangsänderung/);
+  await page.locator('#actuationComparisonPort').selectOption('OUT12_1');
+  const ticksBeforeGap=history.samples;
+  history.samples=ticks.map((tick,i)=>({uptime_ms:(tick.uptime_ms+(i>=4?31000:0))>>>0}));
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await result.innerText(),/Aufzeichnungslücke/);
+  history.samples=ticksBeforeGap;
+  history.series[1].values[7]=51;
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await result.innerText(),/Weitere Änderung am gewählten Ausgang/);
+  history.series[1].values[7]=50;
+  history.series.at(-1).values[7]=20;
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await result.innerText(),/Weitere Ausgänge.*FAN2/);
+  history.series.at(-1).values[7]=null;
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await result.innerText(),/fehlen vollständige Messreihen/);
+  history.series.at(-1).values[7]=0;
+  sensor.values.fill(null,5,8);
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await result.innerText(),/Zu wenige gültige Sensorwerte/);
+  await page.locator('#trendRange').selectOption('daily');
+  assert(await page.locator('#actuationComparison').isHidden());
+  await page.locator('#trendRange').selectOption('60');
   await page.evaluate(()=>showOffline());assert((await page.locator('#trendStatus').innerText()).includes('zuletzt geladen'));assert.equal(packets.length,0);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('History UI passed: overview read-only load, concrete sources, unit/range, null gaps, selected-source retention, stale failure, reboot reset, limits and mobile');
