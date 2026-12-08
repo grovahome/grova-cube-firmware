@@ -1474,6 +1474,13 @@ static void checkHistoryHttpTiming() {
     server.request(path, HTTP_GET);
     assert(server.code == 200 && !server.usedSendP && !deserializeJson(report, server.body));
   }
+  assert(report["capture"].isUnbound());
+  server.arguments["identity"] = "1";
+  server.request("/api/v1/history/summary", HTTP_GET);
+  assert(server.code == 200 && !deserializeJson(report, server.body));
+  assert(report["capture"]["cube_id"] == founderApp::deviceId());
+  assert(report["capture"]["boot_session_id"] == founderApp::bootSession());
+  server.arguments.erase("identity");
   simulatedTimerOffsetUs = originalOffset;
   std::cout << "History HTTP timing passed: production routes, timer wrap, phases, bytes and error peaks\n";
 }

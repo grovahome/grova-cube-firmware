@@ -621,7 +621,7 @@ static bool parseBound(const String& text, double& bound) {
 
 int summaryJson(const String& source, const String& signal, const String& minutes, const String& lower,
                 const String& upper, String& output, const String& lightThreshold,
-                const String& spikeDelta, const String& filterSamples) {
+                const String& spikeDelta, const String& filterSamples, const char* cubeId, const char* bootSession) {
   const bool withTarget = lower.length() || upper.length();
   double low = 0, high = 0;
   double threshold = 0;
@@ -659,6 +659,10 @@ int summaryJson(const String& source, const String& signal, const String& minute
   const uint32_t windowMs = window * 60000U;
   const auto stats = history.summarize(*selected, windowMs);
   JsonDocument report;
+  if (cubeId && bootSession) {
+    report["capture"]["cube_id"] = cubeId;
+    report["capture"]["boot_session_id"] = bootSession;
+  }
   report["source"] = selected->source;
   report["signal"] = metricName(selected->metric);
   report["unit"] = metricUnit(selected->metric);

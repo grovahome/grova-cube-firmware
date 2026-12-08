@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Added opt-in controller and boot identity to history summaries and verification for prospective temperature comparisons.
+
 - Fixed history smoothing at the beginning of the visible time range and included the filtered value in point inspection.
 
 - Added an offline same-time-of-day temperature reference with per-day evidence and explicit archive coverage.

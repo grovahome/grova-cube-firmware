@@ -31,6 +31,7 @@ int monthlyJson(const String& source, const String& signal, String& output);
 int weeklyJson(const String& source, const String& signal, String& output);
 int summaryJson(const String& source, const String& signal, const String& minutes, const String& lower,
                 const String& upper, String& output, const String& lightThreshold = "",
-                const String& spikeDelta = "", const String& filterSamples = "");
+                const String& spikeDelta = "", const String& filterSamples = "",
+                const char* cubeId = nullptr, const char* bootSession = nullptr);
 int climateScoreJson(const String& body, String& output);
 }  // namespace founderHistory

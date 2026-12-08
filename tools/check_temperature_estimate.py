@@ -11,7 +11,7 @@ HORIZON_MS = 300_000
 TOLERANCE_MS = 5_000
 
 
-def evaluate(summary, original, later):
+def evaluate(summary, original, later, *, require_summary_identity=False):
     identity = check_capture_identity(original)
     if identity is None:
         raise ValueError("Original history needs controller and boot identity")
@@ -20,6 +20,8 @@ def evaluate(summary, original, later):
             summary.get("signal") != "climate.temperature_c" or summary.get("unit") != "C" or
             summary.get("window_min") != 5 or not isinstance(summary.get("source"), str)):
         raise ValueError("Expected a current five-minute air temperature summary")
+    if require_summary_identity or "capture" in summary:
+        check_capture_identity(summary, identity["cube_id"], identity["boot_session_id"])
     estimate = summary.get("temperature_estimate")
     if not isinstance(estimate, dict) or estimate.get("ahead_s") != 300:
         raise ValueError("Expected a five-minute estimate")
@@ -68,9 +70,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("summary", "original", "later"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--require-summary-identity", action="store_true",
+                        help="Require a summary captured with identity=1 on Founder .319 or newer")
     args = parser.parse_args()
     try:
-        result = evaluate(read_history(args.summary), read_history(args.original), read_history(args.later))
+        result = evaluate(read_history(args.summary), read_history(args.original), read_history(args.later),
+                          require_summary_identity=args.require_summary_identity)
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2, allow_nan=False))

@@ -6349,7 +6349,7 @@ accuracy bound or superiority over persistence.
 To repeat, save a five-minute `/api/v1/history/summary` and a live history for
 the same source and signal from the same board in the same 30-second capture
 interval. Request `identity=1&sample_ages=1` on both history reads. After five
-minutes save the later history. Run `python tools/check_temperature_estimate.py
+minutes save the later history. On .319 and newer also request `identity=1` on the summary and pass `--require-summary-identity` to require all three files to identify the same board and boot. For the .310 evidence run `python tools/check_temperature_estimate.py
 summary.json original.json later.json`. The tool requires the same board,
 boot, series and matching origin reading, handles uptime wrap and accepts a
 physical reading within five seconds of the target. Local evidence is in

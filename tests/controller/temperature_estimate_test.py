@@ -29,6 +29,16 @@ class TemperatureEstimateTest(unittest.TestCase):
         self.assertEqual(result["prediction_minus_measured_c"], -0.5)
         self.assertEqual(result["persistence_minus_measured_c"], -1)
 
+    def test_identified_summary_matches_the_origin_and_later_boot(self):
+        later = snapshot([0, 301000], [21, 22], [1000, 2000])
+        identified = {**self.summary, "capture": self.origin["capture"]}
+        self.assertEqual(evaluate(identified, self.origin, later, require_summary_identity=True)["predicted_c"], 21.5)
+        with self.assertRaises(ValueError):
+            evaluate(self.summary, self.origin, later, require_summary_identity=True)
+        for field, wrong in (("cube_id", "grova-core-001122334456"), ("boot_session_id", "cd" * 8)):
+            with self.assertRaises(ValueError):
+                evaluate({**identified, "capture": {**identified["capture"], field: wrong}}, self.origin, later)
+
     def test_identity_gaps_age_and_forecast_availability(self):
         for later in (snapshot([0, 301000], [21, 22], [1000, 2000], boot="cd" * 8),
                       snapshot([0, 301000], [20, 22], [1000, 2000]),

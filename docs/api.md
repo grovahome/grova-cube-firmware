@@ -971,6 +971,11 @@ response includes `source`, `signal`, `unit`, `window_min`,
 or the average of the middle two. Standard deviation uses the population
 definition (divisor equals the number of valid points) and the series unit.
 
+On Founder .319 and newer, add `identity=1` to the summary request to include
+`capture.cube_id` and `capture.boot_session_id`. Use this when saving a
+prospective estimate for later comparison with identified history. The default
+summary omits the identity envelope.
+
 The window ends at the newest capture and uses monotonic uptime. The
 expected point count is one per 30 seconds. A point exactly at the start
 boundary belongs to the previous window. A one-hour window expects at most

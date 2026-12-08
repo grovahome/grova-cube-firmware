@@ -415,7 +415,10 @@ void begin() {
     const String minutes = server.arg("minutes"), lower = server.arg("lower"), upper = server.arg("upper");
     const String lightThreshold = server.arg("light_threshold_lux"), spikeDelta = server.arg("spike_delta");
     sendHistory(HistoryRoute::Summary, [&](String& output) {
-      return founderHistory::summaryJson(source, signal, minutes, lower, upper, output, lightThreshold, spikeDelta, server.arg("filter_samples"));
+      const bool identified = server.arg("identity") == "1";
+      return founderHistory::summaryJson(source, signal, minutes, lower, upper, output, lightThreshold, spikeDelta,
+                                        server.arg("filter_samples"), identified ? founderApp::deviceId() : nullptr,
+                                        identified ? founderApp::bootSession() : nullptr);
     });
   });
   server.on("/api/v1/history/climate-score", HTTP_POST, []() {

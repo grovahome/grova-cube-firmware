@@ -24,7 +24,25 @@ flag for outstanding hardware validation.
 Of the 28 P0 items, 16 have reached software-tested status and
 12 are partially implemented. Board 2 completed the .248 and .279 24-hour recordings. Both failed workload coverage and read-success criteria. The uptime acceptance stands.
 
+### Next bench action
+
+Board 2 is recording .310. In the first 100 minutes all 200 status reads
+succeeded, compared with 199 of 200 on .279. The 300 s route limit has already
+been exceeded. Collect the final raw log, report and result after **9 December
+2026, 08:36:12 UTC (09:36:12 CET)** and reconcile them with
+`python tools/audit_board2_soak.py DIRECTORY --selected-series`. The old
+24-hour capture and the first 100 minutes can be compared locally with
+`tools/compare_soak.py --status-window-s 6000` and the two raw logs.
+
+For the separate qualification, back up configuration and update Board 2 to
+the latest qualified application. Compare the verified image, accepted slot,
+boot, Pause, zero outputs and the three configuration scopes before starting
+the ten-route rotation at 27 s with the unchanged 300 s limit.
+[Board 2 procedure and evidence](board-bringup.md#board-2-december-8-workload)
+
 ### Current checkpoint and recent changes
+
+- **INS-007 / TEST-004 · Founder .319.** An explicitly identified history summary carries the same controller and boot fields as live history. The offline prospective comparison can require matching identity in the original summary and both history snapshots. Legacy .310 captures remain replayable.
 
 - **SENS-005 / UI-004 · Founder .318.** The one-minute chart now uses preceding retained samples for its five-point median and shows the filtered and raw values in point inspection. Chromium verified all three plotted medians across a device uptime wrap. The .318 standalone application and first-flash package passed independent verification. [Qualification and hashes](software-validation.md#founder-318-qualification-on-8-december-2026)
 
