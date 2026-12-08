@@ -7,7 +7,14 @@ from pathlib import Path
 from record_soak import INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, SHA256_HEX, UINT32_MAX, summarize
 
 
+def require_recorded_identity(report):
+    for field, check in report["controller_identity_checks"].items():
+        if not check["passed"]:
+            raise ValueError(f"Capture does not match the recorded identity for {field}")
+
+
 def require_comparable_run(report):
+    require_recorded_identity(report)
     samples = report["samples"]
     uptime = report["controller_uptime"]
     if report["changed_fixture_fields"]:
@@ -114,6 +121,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None):
     fixture = None
     for label, path in (("before", before), ("after", after)):
         report = summarize(path, window_s=seconds)
+        require_recorded_identity(report)
         samples = report["samples"]
         uptime = report["controller_uptime"]
         sensors = report["valid_sensor_inventory"]

@@ -338,6 +338,28 @@ class RecordSoakTest(unittest.TestCase):
                         "expected": identity[field], "matching_samples": count, "passed": count == 2,
                     })
 
+    def test_recorded_identity_pins_survive_replay_without_cli_overrides(self):
+        fields = {"expected_cube_id": ("cube_id", "board"), "expected_slot": ("running_slot", "ota_1"),
+                  "expected_equipment_revision": ("equipment_revision", 0),
+                  "expected_elf_sha256": ("firmware_elf_sha256", "ab" * 32),
+                  "expected_boot_session_id": ("boot_session_id", "12" * 8)}
+        start = {"duration_s": 1, "interval_s": 1, "firmware": "test", **{k: v for k, (_, v) in fields.items()}}
+        sample = {"type": "sample", "healthy": True, "elapsed_s": 0, **dict(fields.values())}
+        report = record_soak.summarize_rows(start, [sample])
+        self.assertEqual(set(report["controller_identity_checks"]), set(dict(fields.values())))
+        self.assertTrue(all(c["passed"] for c in report["controller_identity_checks"].values()))
+        for field, value in fields.values():
+            with self.subTest(field=field):
+                incomplete = {k: v for k, v in sample.items() if k != field}
+                checks = record_soak.summarize_rows(start, [incomplete])["controller_identity_checks"]
+                self.assertFalse(checks[field]["passed"])
+                with self.assertRaisesRegex(ValueError, "requirements disagree"):
+                    record_soak.summarize_rows(start, [sample], expected_identity={field: False})
+
+        for header in fields:
+            with self.subTest(header=header), self.assertRaisesRegex(ValueError, "Invalid recorded identity"):
+                record_soak.summarize_rows({**start, header: False}, [sample])
+
     def test_inventory_counts_all_five_auxiliary_and_two_enabled_pwm_slots(self):
         automatic = {"mode": "automatic", "automation": {"rules": [{}] * 6}}
         status = {**PAUSED_STATUS, "equipment_settings_ok": True, "uptime_s": 100,

@@ -780,6 +780,9 @@ The .279 build returned 149 of 150. Its short response contained 8,632 bytes.
 Neither capture pinned the equipment digest in its start record. For pinned
 captures the window comparator requires matching content observed inside both
 windows. A missing or failed configuration read prevents that comparison.
+Replay automatically applies identity expectations saved in the capture header
+to every successful status sample. Additional command-line identity pins may be
+supplied for older logs. A conflicting override is an error.
 
 Replay the same initial elapsed window with the following command. Both files
 must contain a record at or beyond the exclusive end. The report keeps failed

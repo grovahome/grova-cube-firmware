@@ -52,6 +52,10 @@ class CompareSoakTest(unittest.TestCase):
             write([*rows, {**error, "elapsed_s": 5}])
             run = compare_status_windows(path, path, 5)["runs"]["before"]
             self.assertEqual((run["samples"], run["errors"], run["max_sample_gap_s"]), (2, 1, 4))
+            write([{**start, "expected_cube_id": "other-board"}, *rows[1:], {**error, "elapsed_s": 5}])
+            with self.assertRaisesRegex(ValueError, "recorded identity for cube_id"):
+                compare_status_windows(path, path, 5)
+            write([*rows, {**error, "elapsed_s": 5}])
             pinned = Path(directory) / "pinned.jsonl"
             pin = "a1" * 32
             snapshot = {"type": "snapshot_request", "route": "equipment_configuration",

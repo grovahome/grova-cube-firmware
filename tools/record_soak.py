@@ -670,6 +670,34 @@ def summarize(path, required_sensor_sources=(), expected_identity=None, *, inter
         return report
 
 
+def replay_identity_requirements(start, expected_identity):
+    requirements = dict(expected_identity or {})
+    for field, header in (("cube_id", "expected_cube_id"), ("boot_session_id", "expected_boot_session_id"),
+                          ("running_slot", "expected_slot"), ("equipment_revision", "expected_equipment_revision"),
+                          ("firmware_elf_sha256", "expected_elf_sha256")):
+        pin = start.get(header)
+        if pin is None:
+            continue
+        if field == "equipment_revision":
+            valid = type(pin) is int and 0 <= pin <= UINT32_MAX
+        else:
+            valid = isinstance(pin, str) and bool(pin) and pin == pin.strip()
+            if valid and field in ("boot_session_id", "firmware_elf_sha256"):
+                pin = pin.lower()
+                pattern = BOOT_SESSION_HEX if field == "boot_session_id" else SHA256_HEX
+                valid = pattern.fullmatch(pin) is not None
+            if field == "running_slot":
+                valid = pin in OTA_SLOTS
+        if not valid:
+            raise ValueError(f"Invalid recorded identity in {header}")
+        if field in requirements:
+            expected = requirements[field]
+            if type(expected) is not type(pin) or expected != pin:
+                raise ValueError(f"Recording and replay identity requirements disagree for {field}")
+        requirements[field] = pin
+    return requirements
+
+
 def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=None, *, interim=False, window_end_s=None):
     duration, interval = start.get("duration_s"), start.get("interval_s")
     if type(duration) is not int or type(interval) is not int or not 1 <= interval <= duration:
@@ -761,7 +789,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     first_sensor_sources = None
     source_inventory_samples = 0
     same_sensor_sources = True
-    identity_requirements = expected_identity or {}
+    identity_requirements = replay_identity_requirements(start, expected_identity)
     identity_matches = Counter()
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
     mqtt_lookup_peak = None
