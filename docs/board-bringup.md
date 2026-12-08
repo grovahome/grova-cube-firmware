@@ -726,6 +726,23 @@ disconnect and reconnect the selected source. The local raw recording is
 
 ### Board 2 December 8 workload
 
+For a new run, save the three-scope ZIP before OTA. After flashing the latest
+qualified application, run `check_ota.py` with its `--application`, the expected
+board, revision and slot, plus `--require-accepted --require-healthy
+--require-zero-analog-setpoints --equipment --virtual-sensors --dashboard-layout`.
+Save that report. Verify the offline chain before launching the recorder:
+
+```sh
+python tools/verify_soak_update.py before.zip after.json firmware.bin --board-id grova-core-7C4FADB7F400 --expect-slot ota_1
+```
+
+Supply the actual expected slot for that update. Use the resulting
+`recording_args` in the recorder invocation with the equipment configuration
+snapshot route. The check compares three configuration digests and revisions,
+the image and ELF fingerprints, firmware version and postflight state. The
+archived .310 update passed this check with its original application. Substituting
+the .318 application for those old receipts was correctly rejected.
+
 After the .310 server job finishes, copy `perf-003.jsonl`, `report.json` and
 `result.json` into one directory. Run `python tools/audit_board2_soak.py DIRECTORY
 --selected-series` (omit the flag for the nine-route .279 baseline). The local

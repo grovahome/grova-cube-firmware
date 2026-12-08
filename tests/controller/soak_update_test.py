@@ -1,0 +1,43 @@
+"""Check that a bench capture is tied to the selected image and all three configuration scopes."""
+
+import sys
+from pathlib import Path
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from verify_soak_update import verify_update, DIGEST_FIELDS, SCOPE_FIELDS
+
+
+class SoakUpdateTest(unittest.TestCase):
+    def setUp(self):
+        self.board = "grova-core-001122334455"
+        self.image = {"firmware_version": ".318", "firmware_elf_sha256": "a" * 64, "application_sha256": "b" * 64}
+        self.before = {"cube_id": self.board, "boot_session_id": "11" * 8, "firmware_version": ".317",
+                       "firmware_elf_sha256": "c" * 64, **dict.fromkeys(SCOPE_FIELDS, 0),
+                       **dict.fromkeys(DIGEST_FIELDS, "d" * 64)}
+        self.after = {**self.before, **self.image, "boot_session_id": "22" * 8, "hardware_profile": "grova_founder_s3",
+                      "firmware_ota": {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted"},
+                      "ota_ready": True, "paused": True, "all_outputs_off": True, "healthy": True, "settings_ok": True,
+                      "analog_setpoints_v": {"0_10V_OUT_1": 0.0, "0_10V_OUT_2": 0}}
+
+    def check(self, post):
+        return verify_update(self.before, post, self.image, self.board, "ota_1")
+
+    def test_updated_and_already_current_images(self):
+        self.assertIn(self.after["firmware_elf_sha256"], self.check(self.after)["recording_args"])
+        self.before = dict(self.after)
+        self.assertEqual(self.check(self.after)["boot_session_id"], self.after["boot_session_id"])
+
+    def test_partial_or_mismatched_update_is_rejected(self):
+        for field, value in [
+                *((key, "0" * 64) for key in DIGEST_FIELDS), *((key, False) for key in SCOPE_FIELDS),
+                *((key, False) for key in ("paused", "healthy", "all_outputs_off", "ota_ready", "settings_ok")),
+                *((key, "different") for key in self.image),
+                ("analog_setpoints_v", {"0_10V_OUT_1": 0}), ("cube_id", "other"), ("firmware_ota", {}),
+                ("boot_session_id", self.before["boot_session_id"])]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.check({**self.after, field: value})
+
+
+if __name__ == "__main__":
+    unittest.main()
