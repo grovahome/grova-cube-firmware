@@ -33,6 +33,7 @@ const engine = args['--engine'] || 'chromium';
       applied_percent:0,requested_percent:0,max_runtime_ms:10000,reason:'REST'});
     status.outputs.find(o=>o.id===output).assigned=true;
   }
+  Object.assign(status.virtual_climate,{quality:'OK',source:status.signals[0].source,air_vpd_kpa:1.06,dew_point_c:16,absolute_humidity_g_m3:13.3,wet_bulb_estimated_c:18.7});
   const browser=await playwright[engine].launch({headless:true,executablePath:args['--browser']});
   try{
     const page=await browser.newPage({viewport:{width:390,height:844},colorScheme:'light',isMobile:true,hasTouch:true});
@@ -55,33 +56,76 @@ const engine = args['--engine'] || 'chromium';
         await page.screenshot({path:path.join(args['--screenshots'],name+'.png')});
       }
     };
+    if(args['--page']){
+      await capture('uebersicht');
+      await page.click('#nav-manage');
+      await capture('geraete');
+      return;
+    }
+    status.rest_mode.enabled=false;
+    status.schedule_run_enabled=true;
+    for(const device of status.equipment)device.reason='MANUAL';
+    await page.evaluate(()=>refresh());
+    assert.equal(await page.locator('#rest').innerText(),'Alles pausieren');
+    const climateBox=await page.locator('#virtualClimate').boundingBox();
+    const mobileNav=await page.locator('nav').boundingBox();
+    assert(climateBox.y+climateBox.height<=mobileNav.y);
     await capture('uebersicht');
-    await page.click('#nav-manage');await capture('geraete');
-    if(args['--page'])return; // Baseline has the original navigation.
+    status.rest_mode.enabled=true;status.schedule_run_enabled=false;
+    for(const device of status.equipment)device.reason='REST';
+    await page.evaluate(()=>refresh());
+    await page.click('#nav-manage');
     const card=page.locator('#deviceLinks button').first();
     assert.match(await card.innerText(),/Pumpe[\s\S]*Aus[\s\S]*Controller pausiert/);
     await card.click();await page.locator('#wizardHeader').waitFor();await page.click('#wizardCancel');
     await page.click('#nav-overview');
     const fits=()=>page.evaluate(()=>{
       const nav=document.querySelector('nav').getBoundingClientRect();
-      return [...document.querySelectorAll('#lockState,#signals article')].every(node=>{
+      return [...document.querySelectorAll('#lockState,#signals article,#virtualClimate')].every(node=>{
         const box=node.getBoundingClientRect();return box.top>=0&&box.bottom<=nav.top&&box.height>0;
       });
     });
     assert.equal(await page.locator('#signals article').count(),4);assert(await fits());
     await page.click('#rest');await page.locator('#resumeDialog').waitFor();
     await page.getByRole('button',{name:'Abbrechen',exact:true}).click();
-    for(const width of [320,1440]){
-      await page.setViewportSize({width,height:width===320?844:900});
+    for(const width of [320,820,1440]){
+      await page.setViewportSize({width,height:width===820?1180:width===320?844:900});
+      const columns=width===1440?4:2;
+      for(const selector of ['#signals','#virtualClimateValues']){
+        const tracks=await page.locator(selector).evaluate(grid=>getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+        assert.equal(tracks,columns,selector+' at '+width);
+      }
       for(const view of ['manage','sensors','history','settings','overview']){
         await page.click('#nav-'+view);
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),view+' at '+width);
       }
     }
+    await page.locator('#nav-overview').evaluate(node=>node.blur());
     await capture('desktop');
-    status.rest_mode.enabled=false;status.equipment[1].mode='automatic';
+    const rows=page.locator('.device-row'),original=await rows.nth(1).boundingBox();
+    await rows.first().locator(':scope > summary').click();
+    assert.equal((await rows.nth(1).boundingBox()).height,original.height);
+    assert(await rows.first().locator('input').isVisible());
+    await page.click('#climateInputSettings summary');
+    assert(await page.locator('#climateTemperatureSource').isVisible());
+    await page.click('#editLayout');
+    await page.getByRole('button',{name:'In diesem Browser speichern'}).click();
+    assert.match(await page.locator('#dashboardLayoutStatus').innerText(),/in diesem Browser gespeichert/);
+    await page.getByRole('button',{name:'Fertig',exact:true}).click();
+    status.schedule_resume_pending=true;
+    await page.evaluate(()=>refresh());
+    assert.match(await page.locator('#lockState').innerText(),/Wiederanlauf ausstehend/);
+    status.schedule_resume_pending=false;
+    status.rest_mode.enabled=false;
+    status.schedule_run_enabled=false;
+    await page.evaluate(()=>refresh());
+    assert.match(await page.locator('#lockState').innerText(),/Manuell freigegeben · Zeitpläne pausiert/);
+    assert.match(await page.locator('#nextAction').innerText(),/Zeitpläne pausiert/);
+    status.time_synced=true;
+    status.schedule_run_enabled=true;status.equipment[1].mode='automatic';
     status.equipment[1].reason='MANUAL';status.equipment[1].automation_status={reason:'TARGET_CONTROL',execution_block:'NONE'};status.equipment[1].applied_percent=45;
     await page.evaluate(()=>refresh());assert.match(await page.locator('#lockState').innerText(),/Automatik freigegeben/);
+    assert.match(await page.locator('#nextAction').innerText(),/Keine geplante Aktion/);
     await page.click('#nav-manage');assert.match(await page.locator('#deviceLinks').innerText(),/45 %[\s\S]*Zielregelung/);
     offline=true;await page.evaluate(()=>refresh());assert.match(await card.innerText(),/Unbekannt/);
     assert.equal(await page.locator('#rest').isDisabled(),true);
@@ -94,6 +138,6 @@ const engine = args['--engine'] || 'chromium';
     assert.match(await cards.nth(1).innerText(),/Kein aktueller Messwert/);
     for(const index of [0,1])assert.equal(await cards.nth(index).locator('.metric').innerText(),'—');
     assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
-    console.log('Core layout passed: 320/390/1440, status, history, empty, stale, offline, read-only navigation and details.');
+    console.log('Core layout passed: 320/390/820/1440, status, history, empty, stale, offline, read-only navigation and details.');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

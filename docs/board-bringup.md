@@ -708,6 +708,33 @@ tachometer reached 1,107 RPM without a tachometer fault. FAN1 and all
 other outputs stayed at zero. After the stop command and coast-down,
 FAN2 reported 0 RPM with Pause active.
 
+### Board 2 December 8 workload
+
+The .279 recorder finished at 05:14:47 UTC on 8 December after 86,400.13 s.
+Both capture and replay exited 1. Local replay of the final JSONL matched the
+server result for duration, errors, samples, maximum gap and workload cadence.
+All 2,835 valid status samples were healthy, paused, with zero analog setpoints,
+the same boot and both pinned sensors. The memory floors passed. There were
+46 errors and a maximum status gap of 210 s (limit 45 s). Route cadence failed.
+
+Before the follow-up, the three configuration scopes were backed up and checked.
+Board 2 accepted the offline-qualified .310 and then the newer dashboard image
+already on Board 1. Both use the same firmware version string. The follow-up
+uses application SHA-256 `b03b623bc3174b33dbb1b5bc6a277f8c8830f84994cbc08795cff4b262dd38e9`,
+ELF `cf6d7c9df5b36fc3491fea9ad8a409ee8d9df8b395153eb2729d20466a69fcc8`,
+accepted slot `ota_0`, and boot `4d4aba78cb9722d1`. Equipment, virtual
+sensor and dashboard digests matched preflight. Pause, all outputs off, both
+zero analog setpoints, health and settings passed postflight.
+
+The detached recorder started on 8 December at 08:36:12 UTC for 86,400 s.
+The server directory is
+`/home/kai/.local/state/grova-bench/board2-perf003-20261208-310/`.
+The 30-second cadence now rotates ten routes including the selected SHT4x
+temperature series. Status requests alternate identity and deflate. Replay
+requires retained sample ages and zero selected-series send failures. The
+300-second route limit is exactly one nominal rotation with the additional
+route. Check observed jitter separately when interpreting failures.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed

@@ -99,13 +99,46 @@ header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3
 #equipment .sub:empty{display:none}#equipment .card details{margin-top:10px}
 .metric-trend{color:var(--accent)}.metric-age{font-size:13px}
 @media(min-width:741px){nav{position:sticky;top:12px}}
+:root{color-scheme:dark;--bg:#101513;--panel:#1b2320;--line:#354039;--text:#f1f3ee;--muted:#b3bdb6;--accent:#cbe8ab;--selected:#29372d;--accent-text:#1c291d}
+main{max-width:1440px}header #controllerName,header #connection{display:none}
+header .monogram{grid-row:auto}header .pill{color:var(--accent)}
+#operationState{padding:6px 12px;margin-bottom:8px}#operationState button,#editLayout{white-space:normal}
+#view-overview>.heading{margin:14px 0}#view-overview>.heading h2{font-size:clamp(28px,4vw,44px)}
+.overview-stack{gap:10px}#signals .card{padding:12px;border-radius:12px}#signals h3{color:var(--muted)}
+#virtualClimate{background:#202b24}#virtualClimateValues{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:10px 0}
+#virtualClimateValues .row{display:grid;gap:2px;align-content:start;border:0;padding:0;font-size:13px;color:var(--muted)}
+#virtualClimateValues .row span+span{color:var(--text);font-size:20px;font-weight:650}
+#virtualClimateValues .row:first-child span+span{color:var(--accent)}
+#climateQuality:not(:empty){display:block;color:var(--pause-text)}#climateInputSettings{margin:0;padding-top:6px}
+#climateInputSettings summary{font-size:14px;color:var(--muted);padding:4px 0}
+.device-rows{background:var(--panel);border-radius:12px;padding:0 12px}
+.device-rows article.card{padding:0;border:0;border-radius:0;background:transparent}
+.device-rows article+.card{border-top:1px solid var(--line)}
+.device-rows .card details.device-row{margin:0;border:0;padding:0}
+.device-row>summary{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:2px 10px;padding:9px 0;min-height:46px}
+.device-row>summary:after{content:'›';grid-area:1/3/3/4;color:var(--muted)}
+.device-row[open]>summary:after{transform:rotate(90deg)}
+#equipment .device-row h3,.device-row h3{grid-row:span 2;padding:0;font-size:16px}
+#equipment .device-row .device-status,.device-row .device-status{position:static;background:none;padding:0;margin:0;text-align:right;font-size:15px}
+.device-row>summary .sub{grid-column:2;margin:0;text-align:right;font-size:12px}.device-row .inline-controls>summary{display:none}
+.next-action{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px}.next-action p{margin:0;text-align:right}
+#dashboardSettings{width:min(680px,94vw);max-height:85dvh;padding:18px;overflow:auto}#dashboardSettings::backdrop{background:#080d0be8}
+#dashboardSettings .heading{margin:0}
+@media(max-width:990px){#virtualClimateValues{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:740px){#virtualClimate{padding:12px}#view-overview>.heading{align-items:center;gap:6px}#editLayout{font-size:13px;padding:6px 9px}#signals .card{padding:10px}#signals h3{font-size:14px}#lockState{font-size:14px}}
+header{display:grid;grid-template-columns:auto 1fr auto;gap:10px}header .pill{justify-self:start}
+header #operationState{margin:0;border:0;background:transparent;padding:0;justify-content:flex-end}
+#operationState>div:first-child{min-width:0}#operationState #lockState{display:inline-block;padding:3px 10px;border-radius:12px;background:var(--selected)}
+#operationState[data-paused=true] #lockState{background:var(--pause)}
+.live-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+@media(max-width:740px){header{grid-template-columns:1fr auto;padding-bottom:9px}header #operationState{grid-column:1/-1;justify-content:space-between}header .pill{justify-self:end}#signals .metric{line-height:1.1}}
 </style></head><body><a class="skip-link" href="#appContent">Zum Inhalt springen</a><main>
-<header><div><span class="monogram" aria-hidden="true">G</span><h1>GROVA <span>Core</span></h1><small id="controllerName"></small><span id="connection" class="sub">Verbindung wird hergestellt …</span></div><span class="pill" id="boardHealth">Verbinden …</span></header>
+<header><div><span class="monogram" aria-hidden="true">G</span><h1>GROVA <span>Core</span></h1><small id="controllerName"></small><span id="connection" class="sub">Verbindung wird hergestellt …</span></div><span class="pill" id="boardHealth">Verbinden …</span><section class="safety" id="operationState" aria-label="Ausgangssicherheit"><div><strong id="lockState">Ausgangszustand wird geladen</strong><p id="lockHelp" class="sub"></p></div><div class="actions"><button id="rest" onclick="toggleRest()" disabled>Ausgänge freigeben</button></div></section></header>
 <div class="app-layout">
 <nav aria-label="Hauptnavigation"><button id="nav-overview" aria-current="page" onclick="showView('overview')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>Übersicht</button><button id="nav-manage" onclick="showView('manage')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 10h5m2 4h4"/></svg>Geräte</button><button id="nav-sensors" onclick="showView('sensors')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2s-7 8-7 13a7 7 0 0 0 14 0c0-5-7-13-7-13z"/></svg>Sensoren</button><button id="nav-history" onclick="showView('history')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v17h18M6 15l4-6 4 3 6-8"/></svg>Verlauf</button><button id="nav-settings" onclick="showView('settings')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h7m5 0h6M3 17h12m5 0h1 M10 4h5v6h-5z M15 14h5v6h-5z"/></svg>System</button></nav>
 <div class="app-content" id="appContent" tabindex="-1" role="region" aria-label="Inhalt">
-<div id="message" role="status" aria-live="polite"></div>
-<section class="safety" id="operationState" aria-label="Ausgangssicherheit"><div><strong id="lockState">Ausgangszustand wird geladen</strong><p id="lockHelp" class="sub"></p></div><div class="actions"><button id="rest" onclick="toggleRest()" disabled>Ausgänge freigeben</button></div></section>
+
+
 <dialog id="resumeDialog" aria-labelledby="resumeTitle" aria-describedby="resumeDescription resumeDevices"><form method="dialog"><h3 id="resumeTitle">Betrieb fortsetzen?</h3><p id="resumeDescription"></p><ul id="resumeDevices"></ul><div class="actions"><button value="cancel" autofocus>Abbrechen</button><button id="confirmResume" type="button" class="primary" onclick="resumeOperation()">Betrieb freigeben</button></div></form></dialog>
 <section id="warningPanel" class="safety" aria-labelledby="warningHeading" hidden><h2 id="warningHeading">Warnungen <span id="warningCount"></span></h2><p id="warningStatus" class="sub"></p><div id="warningList" class="stack"></div></section>
 <section id="onboarding" class="card" aria-labelledby="onboardingTitle" hidden>
@@ -118,50 +151,44 @@ header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3
 <button type="button" onclick="closeOnboarding()">Zur Übersicht</button>
 </div></section>
 <section id="view-overview" aria-label="Übersicht">
-<div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="el('dashboardSettings').open=true;el('dashboardCardSearch').focus()">Anpassen</button></div>
+<div class="heading"><h2>Übersicht</h2><button id="editLayout" hidden onclick="el('dashboardSettings').showModal();el('dashboardCardSearch').focus()">Ansicht bearbeiten</button></div>
 <div class="overview-stack">
 <p class="sub" id="signalConnectionNotice" role="status" hidden>Verbindung unterbrochen. Die Karten zeigen den zuletzt empfangenen Stand.</p>
-<div class="grid" id="signals"></div>
+<div class="live-heading"><h3>Live-Messwerte</h3><small id="trendPeriod" hidden>Verlauf · 5 Min.</small></div><div class="grid" id="signals"></div>
 <button id="moreSignals" hidden aria-expanded="false" onclick="toggleMoreSignals()">Weitere Messwerte anzeigen</button>
-<section aria-label="Gerätezustände"><div class="heading"><h3>Geräte</h3><button onclick="showView('manage')">Alle ansehen ›</button></div><div id="pumpBudgetRepairPanel" class="notice" hidden><p>Das Laufzeitkonto der Pumpen ist nicht verfügbar. Für die Reparatur den Betrieb pausieren und die Uhrzeit prüfen.</p><button id="pumpBudgetRepair" type="button" onclick="repairPumpBudget()" disabled>Laufzeitkonto reparieren</button></div><p class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="grid"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
-<details id="dashboardSettings" class="card" hidden>
-<summary>Messwertkarten auswählen</summary>
+<section class="card" id="virtualClimate" aria-labelledby="virtualClimateHeading" hidden>
+<h3 id="virtualClimateHeading">Berechnetes Raumklima</h3>
+<small>Aus Temperatur und Feuchte</small><small id="climateQuality"></small><div id="virtualClimateValues"></div>
+<details id="climateInputSettings">
+<summary>Messquellen und Berechnung</summary><p class="sub" id="virtualClimateSource"></p><p class="sub">Der Core berechnet diese vier Werte aus den gewählten Messquellen. Die Feuchtkugeltemperatur ist eine Schätzung.</p><div id="climateSourceControls">
+<label>Temperatur<select id="climateTemperatureSource" onchange="climateSourceEdited()"></select></label>
+<label>Luftfeuchtigkeit<select id="climateHumiditySource" onchange="climateSourceEdited()"></select></label>
+<div class="actions"><button id="saveClimateSources" onclick="saveClimateInputs('fixed')" disabled>Messquellen übernehmen</button>
+<button id="resetClimateSources" onclick="saveClimateInputs('auto')" disabled>Automatisch wählen</button></div>
+</div></details>
+</section>
+<section aria-label="Gerätezustände"><div class="heading"><h3>Geräte</h3><button onclick="showView('manage')">Alle ansehen ›</button></div><div id="pumpBudgetRepairPanel" class="notice" hidden><p>Das Laufzeitkonto der Pumpen ist nicht verfügbar. Für die Reparatur den Betrieb pausieren und die Uhrzeit prüfen.</p><button id="pumpBudgetRepair" type="button" onclick="repairPumpBudget()" disabled>Laufzeitkonto reparieren</button></div><p class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="device-rows"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
+<section class="card next-action" aria-label="Nächste geplante Aktion"><h3>Nächste Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
+
+</div></section>
+<dialog id="dashboardSettings" aria-labelledby="editorTitle">
+<div class="heading"><h2 id="editorTitle">Ansicht bearbeiten</h2><button onclick="el('dashboardSettings').close()">Fertig</button></div><p class="sub">Änderungen werden in diesem Browser gespeichert.</p>
 <label>Messwertkarten suchen<input type="search" id="dashboardCardSearch" oninput="filterDashboardChoices()"></label>
 <p class="sub" id="dashboardCardSearchEmpty" role="status" hidden>Keine passenden Messwertkarten.</p>
 <div id="dashboardCardChoices"></div>
 <button type="button" id="resetDashboardCards" onclick="resetDashboardCards()" disabled>Standardansicht wiederherstellen</button>
 <div class="actions">
+<button type="button" onclick="if(saveDashboardCards())el('dashboardLayoutStatus').textContent='Layout in diesem Browser gespeichert.'">In diesem Browser speichern</button>
 <button type="button" id="loadSharedDashboard" onclick="syncDashboardLayout('load')" disabled>Layout vom Core laden</button>
 <button type="button" id="saveSharedDashboard" onclick="syncDashboardLayout('save')" disabled>Layout auf dem Core speichern</button>
 <button type="button" id="resetSharedDashboard" onclick="syncDashboardLayout('reset')" disabled>Core-Layout zurücksetzen</button>
 </div>
 <p class="sub" id="dashboardLayoutStatus" role="status"></p>
-<details>
-<summary>Layout-Sicherung</summary>
-<button type="button" onclick="exportDashboardLayout()">Layout herunterladen</button>
-<label>Layoutdatei<input id="dashboardLayoutFile" type="file" accept=".json,application/json" onchange="previewDashboardLayout(this.files[0])"></label>
-<p class="sub" id="dashboardBackupStatus" role="status"></p>
-<button type="button" id="checkDashboardBackup" onclick="checkDashboardBackup()" disabled>Layout auf dem Core prüfen</button>
-<button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled>Layout im Browser übernehmen</button>
-</details>
-</details>
-<section class="card" id="virtualClimate" aria-labelledby="virtualClimateHeading" hidden>
-<h3 id="virtualClimateHeading">Berechnetes Raumklima</h3>
-<p class="sub" id="virtualClimateSource"></p><div id="virtualClimateValues"></div>
-<details id="climateInputSettings">
-<summary>Messquellen ändern</summary>
-<label>Temperatur<select id="climateTemperatureSource" onchange="climateSourceEdited()"></select></label>
-<label>Luftfeuchtigkeit<select id="climateHumiditySource" onchange="climateSourceEdited()"></select></label>
-<div class="actions"><button id="saveClimateSources" onclick="saveClimateInputs('fixed')" disabled>Messquellen übernehmen</button>
-<button id="resetClimateSources" onclick="saveClimateInputs('auto')" disabled>Automatisch wählen</button></div>
-</details>
-</section>
-<section class="card" aria-label="Nächste geplante Aktion"><h3>Nächste geplante Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
-<details id="eventHistory" class="card"><summary>Letzte Ereignisse</summary><p class="sub">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
+</dialog>
+<section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2>Verlauf</h2></div><details id="eventHistory" class="card"><summary>Ereignisse</summary><p class="sub">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
 <label>Bereich<select id="eventCategory" aria-controls="eventList" onchange="if(state)renderEvents(state)"><option value="all">Alle Bereiche</option><option value="system">System</option><option value="configuration">Konfiguration</option><option value="operation">Betrieb</option><option value="automation">Automatik</option></select></label>
 <label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> Nur Warnungen</label><div id="eventList"></div></details>
-</div></section>
-<section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2>Verlauf</h2></div><details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><label><input type="checkbox" id="trendIncludeIdentity">Controller- und Neustartkennung ins JSON aufnehmen</label><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled>Live-Verlauf als JSON</button><button id="trendSensorJson" type="button" onclick="downloadLiveHistoryJson(true)" disabled>Sensorreihe mit Messalter als JSON</button></div><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
+<details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="trendPointDetails" ontoggle="drawHistory()"><summary>Einzelne Messpunkte</summary><label>Messpunkt<input id="trendPoint" type="range" min="0" max="0" value="0" oninput="selectHistoryPoint()" aria-describedby="trendPointValue" disabled></label><output id="trendPointValue" for="trendPoint"></output></details><div class="actions"><button id="trendCsv" type="button" onclick="downloadTrendHistoryCsv()" disabled>Live-Verlauf als CSV</button><label><input type="checkbox" id="trendIncludeIdentity">Controller- und Neustartkennung ins JSON aufnehmen</label><button id="trendLiveJson" type="button" onclick="downloadLiveHistoryJson()" disabled>Live-Verlauf als JSON</button><button id="trendSensorJson" type="button" onclick="downloadLiveHistoryJson(true)" disabled>Sensorreihe mit Messalter als JSON</button></div><details id="trendEvents" ontoggle="drawHistory()"><summary>Ereignisse im Diagramm</summary><p id="trendEventNote" class="sub"></p><ol id="trendEventList"></ol></details><details id="trendAnalysis" open><summary>Auswertung und Zielbereich</summary><label>Auswertungszeitraum<select id="trendWindow" onchange="refreshHistorySummary()">
 <option value="1">Letzte Minute</option><option value="5">Letzte 5 Minuten</option><option value="15" selected>Letzte 15 Minuten</option>
 <option value="30">Letzte 30 Minuten</option><option value="60">Letzte Stunde</option></select></label><p id="trendWindowSummary" class="sub" role="status"></p>
 <form id="trendTargetForm" hidden onsubmit="event.preventDefault();applyHistoryTarget()">
@@ -357,6 +384,14 @@ header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3
 </div><p id="profileCatalogStatus" class="sub" role="status"></p></details>
 <p id="applicationProfileStatus" role="status">Noch kein Profil ausgewählt.</p>
 <div id="applicationProfileBindings" hidden></div></section>
+<section class="card"><h3>Sicherungen</h3><details>
+<summary>Layout-Sicherung</summary>
+<button type="button" onclick="exportDashboardLayout()">Layout herunterladen</button>
+<label>Layoutdatei<input id="dashboardLayoutFile" type="file" accept=".json,application/json" onchange="previewDashboardLayout(this.files[0])"></label>
+<p class="sub" id="dashboardBackupStatus" role="status"></p>
+<button type="button" id="checkDashboardBackup" onclick="checkDashboardBackup()" disabled>Layout auf dem Core prüfen</button>
+<button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled>Layout im Browser übernehmen</button>
+</details></section>
 <section class="card"><h3>Geräte und Regeln sichern</h3><p class="sub">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()">Konfiguration herunterladen</button><label>Sicherung auswählen<input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary>Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="checkEquipmentBackup" onclick="checkRestoreBackup(false)" disabled>Gerätesicherung auf diesem Core prüfen</button><span id="equipmentBackupCheck" role="status"></span><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled>Ausgewählte Sicherung wiederherstellen</button></section>
 <details class="card" id="virtualBackupPanel" hidden>
 <summary>Virtuelle Klimasensoren sichern</summary>
@@ -382,6 +417,7 @@ header #connection{grid-column:2;font-size:12px}header .monogram{grid-row:span 3
 <section class="card"><details><summary>Erweitert</summary><details><summary>MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label>Benutzer<input id="mqttUser" maxlength="64" autocomplete="username"></label><label>Passwort<input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><button onclick="saveMqtt()">MQTT speichern</button><p class="sub">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
 
 <details><summary>Diagnose &amp; Ausgangstests</summary><div id="system" tabindex="-1"></div><button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled>Diagnose herunterladen</button><details><summary>Freie Ausgänge testen</summary><p class="notice">Nur ohne schutzbedürftige Last testen. Zugeordnete Anschlüsse sind gesperrt. 0–10 V sind Sollwerte, keine Spannungsmessung.</p><div id="outputs"></div></details><details><summary>Sensor-Rohdaten</summary><pre id="devices"></pre></details></details></details></section></div></section>
+<div id="message" role="status" aria-live="polite"></div>
 <script>
 const el=id=>document.getElementById(id);
 let selectedConnector='all', currentView='overview', bulkOpen=false, wizard=null, equipmentSaving=false;
@@ -397,6 +433,7 @@ function showView(view){
  if(view!==currentView&&(pendingEquipment||equipmentSaving)&&wizard)return;
  if(view!==currentView&&wizard){if(equipmentDirty&&!confirm('Ungespeicherten Entwurf verwerfen?'))return;cancelWizard(false);}
  if(view!==currentView)window.scrollTo(0,0);
+ if(el('dashboardSettings').open)el('dashboardSettings').close();
  currentView=view;
  for(const name of ['overview','manage','sensors','history','settings']){
   el('view-'+name).hidden=name!==view;
@@ -438,7 +475,7 @@ function settleEquipment(d){if(!pendingEquipment||busy)return;
  else if(pendingEquipment.uncertain){pendingEquipment=null;el('message').textContent='Keine neue Belegung bestätigt. Entwurf bleibt erhalten; bei Bedarf erneut übernehmen.';}
 }
 async function send(payload){lastCommandUncertain=false;if(!connected){el('message').textContent='Board nicht erreichbar. Der tatsächliche Gerätezustand ist unbekannt.';return false;}if(busy){el('message').textContent='Ein Befehl wird noch verarbeitet.';return false;}busy=true;gateControls();let acknowledged=false;
- try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1'},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(!r.ok||!result.ok)throw Error(result.message||'Befehl abgelehnt');el('message').textContent=payload.cmd==='configure_equipment'?'Gespeichert; warte auf bestätigten Boardstand.':payload.cmd==='stop_all'?'Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.':payload.cmd==='set_rest_mode'?(payload.enabled?'Ausgänge gesperrt.':'Betrieb freigegeben. Gespeicherte Zeitpläne laufen wieder.'):'Gespeichert / übernommen.';await refresh();return true;
+ try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1'},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(!r.ok||!result.ok)throw Error(result.message||'Befehl abgelehnt');el('message').textContent=payload.cmd==='configure_equipment'?'Gespeichert; warte auf bestätigten Boardstand.':payload.cmd==='stop_all'?'Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.':payload.cmd==='set_rest_mode'?(payload.enabled?'Ausgänge gesperrt.':'Freigabe bestätigt.'):'Gespeichert / übernommen.';await refresh();return true;
  }catch(e){if(!acknowledged){lastCommandUncertain=true;showOffline();el('message').textContent='Antwort fehlt. Ausführung unklar; Status wird neu abgefragt. Keine automatische Wiederholung.';}else{
   el('message').textContent=e.message;
   if(payload.cmd==='stop_all'||(payload.cmd==='set_rest_mode'&&payload.enabled===true))await refresh();
@@ -539,7 +576,7 @@ function buildControls(d){
 }
 function renderNextAction(d){
  const next=d.next_action;
- el('nextAction').textContent=d.rest_mode.enabled?'Zeitpläne pausiert.':!d.time_synced?'Warte auf gültige Uhrzeit.':!next?'Keine geplante Aktion in den nächsten 24 Stunden.':
+ el('nextAction').textContent=d.schedule_resume_pending?'Wiederanlauf ausstehend':d.rest_mode.enabled||d.schedule_run_enabled===false?'Zeitpläne pausiert.':!d.time_synced?'Warte auf gültige Uhrzeit.':!next?'Keine geplante Aktion in den nächsten 24 Stunden.':
    (next.days_ahead===2?'Übermorgen ':next.tomorrow?'Morgen ':'Heute ')+timeText(next.minute)+' · '+next.name+' · '+(next.pulse?'Impuls':next.percent===0?'Aus':next.variable?next.percent+' %':'Ein');
 }
 function overrideText(seconds){return 'Manuell übersteuert · noch '+Math.ceil(seconds/60)+' min';}
@@ -671,10 +708,11 @@ function restoreDashboardLayout(){
  el('dashboardBackupStatus').textContent='Layout im Browser übernommen.';
 }
 function saveDashboardCards(){
- if(!state?.cube_id)return;
+ if(!state?.cube_id)return false;
  try{
   localStorage.setItem(dashboardCardsStorageKey(state.cube_id),JSON.stringify(dashboardCardLayout()));
- }catch(e){/* Keep the selection for this page when browser storage is unavailable. */}
+  return true;
+ }catch(e){el('dashboardLayoutStatus').textContent='Browserspeicher nicht verfügbar. Das Layout gilt für diese Sitzung.';return false;}
 }
 let dashboardLayoutBusy=false;
 function gateDashboardLayout(){
@@ -738,7 +776,7 @@ function resetDashboardCards(){
  saveDashboardCards();
  renderSensors(state);
  renderNamedClimate(state.virtual_sensors);
- el('dashboardSettings').querySelector('summary').focus();
+ el('dashboardCardSearch').focus();
 }
 function filterDashboardChoices(){
  const terms=el('dashboardCardSearch').value.trim().toLocaleLowerCase('de-DE').split(/\s+/).filter(Boolean);
@@ -756,7 +794,7 @@ function renderDashboardChoices(signals,devices){
  const ids=available.map(signal=>signal.id);
  const labels=available.map(signal=>signal.label||signalNames[signal.id]||signal.id);
  const visible=id=>id.includes('|')?visibleSourceCards.has(id):!hiddenOverviewSignals.has(id);
- el('editLayout').hidden=el('dashboardSettings').hidden=!ids.length;
+ el('editLayout').hidden=!ids.length;
  el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length||dashboardCardSources.size||visibleSourceCards.size);
  const sourceOptions=ids.map(id=>{
   const options=devices.filter(device=>device.source&&device.signals?.some(signal=>signal.id===id))
@@ -1069,7 +1107,7 @@ function renderSensors(d){
  const focusedSeries=cards.contains(document.activeElement)?document.activeElement.dataset.series:undefined;
  let focusTarget;
  cards.replaceChildren();
- const positions=new Map(dashboardCardOrder.map((id,index)=>[id,index]));
+ const positions=new Map((dashboardCardOrder.length?dashboardCardOrder:['climate.temperature_c','climate.humidity_pct','climate.co2_ppm','light.lux']).map((id,index)=>[id,index]));
  const virtualSignals=(d.virtual_sensors?.items||[]).flatMap(item=>
   (item.signals||[]).map(reading=>({...reading,source:item.source,quantity:reading.id,
    id:seriesKey({source:item.source,signal:reading.id}),exact:true,valid:reading.quality==='OK',
@@ -1093,23 +1131,16 @@ function renderSensors(d){
   const sample=device?.signals?.find(reading=>reading.id===alias.id);
   const signal=pinned?{...alias,...sample,source:pinned,valid:sample?.valid===true}:alias;
   const valid=signal.quality!=='STALE'&&signal.valid&&Number.isFinite(signal.value);
-  if(valid||signal.quality==='STALE'||pinned||alias.exact)seenOverviewSignals.add(signal.id);
+  if(valid||signal.quality==='STALE'||pinned||alias.exact||dashboardCardOrder.includes(signal.id)||physicalSignals.some(item=>item.quantity===alias.id))seenOverviewSignals.add(signal.id);
   if(!seenOverviewSignals.has(signal.id)||hiddenOverviewSignals.has(signal.id))continue;
   const box=document.createElement('article'),title=document.createElement('h3'),value=document.createElement('p');
   box.className=wideOverviewSignals.has(signal.id)?'card card-wide':'card';title.textContent=signal.label||signalNames[signal.id]||'Messwert';value.className='metric';
   value.textContent=valid?signal.value.toLocaleString('de-DE',{maximumFractionDigits:1}):'—';
   if(valid){const unit=document.createElement('small');unit.textContent=' '+unitLabel(signal.unit);value.append(unit);}
   box.append(title,value);
-  const sensor=d.devices.find(device=>device.source===signal.source);
-  if((valid&&sensor)||pinned){
-   const source=document.createElement('small');
-   source.className='metric-age';
-   source.textContent=sensor?sensor.type+' · '+(sensor.channel<0?'Systembus':'I²C-Port '+sensor.channel):pinned+' · nicht erkannt';
-   box.append(source);
-  }
-  if(!valid||Number.isFinite(signal.age_ms)&&signal.age_ms>=0){
+  if(!valid){
    const note=document.createElement('small');note.className='metric-age';
-   note.textContent=valid?'Vor '+measure(signal.age_ms/1000,'s'):signal.quality==='STALE'?'Messwert veraltet':'Kein aktueller Messwert';
+   note.textContent=signal.quality==='STALE'?'Messwert veraltet':'Kein aktueller Messwert';
    box.append(note);
   }
   if(signal.source){
@@ -1296,9 +1327,10 @@ async function saveClimateInputs(mode){
 }
 function renderVirtualClimate(climate){
  const panel=el('virtualClimate'),source=el('virtualClimateSource'),values=el('virtualClimateValues');
- const settings=el('climateInputSettings');
- panel.hidden=!climate||(!climate.source&&!climate.input_mode);
- if(panel.hidden)return;
+ const settings=el('climateSourceControls');
+ panel.hidden=false;
+ climate=climate||{};
+ el('climateQuality').textContent=climate.quality==='STALE'?'Messwert veraltet':climate.quality==='MISSING'?'Kein gültiger Messwert':'';
  settings.hidden=!climate.input_mode;
  source.textContent=climate.source||(climate.temperature_source&&climate.humidity_source
   ? 'Temperatur · '+climate.temperature_source+' / Feuchte · '+climate.humidity_source
@@ -1312,7 +1344,7 @@ function renderVirtualClimate(climate){
    ['Absolute Luftfeuchtigkeit','absolute_humidity_g_m3','g/m³'],
    ['Feuchtkugeltemperatur (geschätzt)','wet_bulb_estimated_c','C']];
  values.replaceChildren();
- for(const [label,key,unit] of fields)row(values,label,measure(climate[key],unit));
+ for(const [label,key,unit] of fields)row(values,label,Number.isFinite(climate[key])&&climate.quality==='OK'?measure(climate[key],unit):'—');
 }
 let namedClimateDraft=null;
 function updateNamedClimateImpact(registry,saved){
@@ -1683,9 +1715,10 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  }
  el('controllerName').textContent=d.cube_id;
  el('connection').textContent=d.wifi_direct?'Direkt verbunden · '+d.ip:d.wifi_connected?'WLAN verbunden · '+d.ip:'WLAN nicht verbunden';el('boardHealth').textContent=d.healthy?'Online':'Online · Board prüfen';el('rest').textContent=d.pause_save_failed===true?'Pause erneut speichern':d.rest_mode.enabled?'Betrieb fortsetzen':'Alles pausieren';
- const automatic=[...d.equipment,...(d.fan_ports||[]).filter(f=>f.enabled)].some(e=>e.mode==='automatic'||e.plan?.enabled);
- el('lockState').textContent=d.rest_mode.enabled?'Ausgänge pausiert':
+ const automatic=[...d.equipment.filter(e=>e.enabled!==false),...(d.fan_ports||[]).filter(f=>f.enabled)].some(e=>e.mode==='automatic'||e.plan?.enabled);
+ el('lockState').textContent=d.rest_mode.enabled?(d.schedule_resume_pending?'Ausgänge pausiert · Wiederanlauf ausstehend':'Ausgänge pausiert'):
   !d.outputs_ready?'Ausgangstreiber nicht bereit':!d.settings_ok||!d.equipment_settings_ok?'Einstellungen prüfen':
+  d.schedule_run_enabled===false?'Manuell freigegeben · Zeitpläne pausiert':
   automatic?'Automatik freigegeben':'Manuelle Bedienung freigegeben';
  el('operationState').dataset.paused=String(d.rest_mode.enabled);
  el('lockHelp').textContent=d.pause_save_failed===true?'Die Pause konnte nicht vollständig gespeichert werden.':'';
@@ -2993,7 +3026,7 @@ function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=
  return entries;
 }
 function renderWarnings(d){const entries=warningEntries(d);el('warningPanel').hidden=!entries.length;el('warningCount').textContent='('+entries.length+')';el('warningStatus').textContent='Aktueller Boardstand · '+new Date().toLocaleTimeString('de-DE');const list=el('warningList'),signature=JSON.stringify(entries);
- if(d.healthy&&entries.length)el('boardHealth').textContent=entries.length+' Warnung'+(entries.length===1?'':'en');
+
  if(list.dataset.signature===signature)return;
  list.dataset.signature=signature;
  list.replaceChildren();
@@ -3008,6 +3041,8 @@ function renderWarnings(d){const entries=warningEntries(d);el('warningPanel').hi
  showView('overview');
  const target=el('diagnosis_'+w.id);
  if(!target)return;
+ const device=target.closest('.device-row');
+ if(device)device.open=true;
  target.open=true;
  target.querySelector('summary')?.focus({preventScroll:true});
  target.scrollIntoView({behavior:'smooth'});
@@ -3699,7 +3734,10 @@ function updateCardTrends(){
   ctx.strokeStyle=getComputedStyle(label).color;
   ctx.lineWidth=1.5;
   ctx.stroke();
+  ctx.lineTo(width-1,height);ctx.lineTo(1,height);ctx.closePath();
+  ctx.globalAlpha=.09;ctx.fillStyle=ctx.strokeStyle;ctx.fill();ctx.globalAlpha=1;
  }
+ el('trendPeriod').hidden=!el('signals').querySelector('[data-trend]:not([hidden]) canvas:not([hidden])');
 }
 function renderTrendSeries(catalog){
  const select=el('trendSeries'),selected=select.value;
@@ -4594,21 +4632,36 @@ function automationText(e){const a=e.automation_status||{},rules=e.automation?.r
 function automationInfo(e){if(!e.automation?.rules?.length)return 'Noch keine Sensorregel eingerichtet. Gerät bleibt aus.';return e.automation.rules.map((r,i)=>(i+1)+'. '+(signalNames[r.signal]||r.signal)+' → Ziel '+r.target+(r.minimum!==undefined?' · Min '+r.minimum:'')+(r.maximum!==undefined?' · Max '+r.maximum:'')).join(' / ');}
 function planText(e,p){if(e.plan?.interval){const i=e.plan.interval;return 'Alle '+i.every_minutes+' min ab '+timeText(i.anchor_minute)+' · '+(p.timed?i.runtime_ms/1000+' s':i.duration_minutes+' min'+(['0_10v','pwm'].includes(p.connection)?' · '+i.percent+' %':''));}return 'Täglich · '+(e.plan?.slots||[]).map(s=>timeText(s.start_minute)+(p.timed?' für '+s.runtime_ms/1000+' s':'–'+timeText(s.end_minute)+(['0_10v','pwm'].includes(p.connection)?' · '+s.percent+' %':''))).join(' / ');}
 function percentSlider(parent,id,initial=0){const input=numberField(parent,id,'Leistung / %',initial,0,100),value=document.createElement('output');input.type='range';input.step='1';value.textContent=initial+' %';input.oninput=()=>value.textContent=input.value+' %';input.parentElement.append(value);return input;}
-function renderFans(d){const signature=JSON.stringify(d.fan_ports?.map(({automation_status,override_remaining_s,...config})=>config));if(el('fans').dataset.signature!==signature){el('fans').dataset.signature=signature;el('fans').replaceChildren();for(let n=1;n<=2;n++){const f=d.fan_ports?.[n-1];if(!f?.enabled)continue;const box=document.createElement('article');box.className='card';box.id='fanCard'+n;const title=document.createElement('h3');title.textContent=f.name;const role=document.createElement('p');role.className='sub';role.textContent=({circulation:'Umluft',intake:'Zuluft',exhaust:'Abluft'})[f.fan_role]||'Lüfter';box.append(role);const live=document.createElement('p'),note=document.createElement('p');live.id='fan'+n;live.className='device-status';note.id='fanReason'+n;note.className='sub';box.append(title,live,note);const usage=document.createElement('p');usage.id='fanUsage'+n;usage.className='sub';usage.hidden=true;box.append(usage);if(f.mode==='automatic'){const hint=document.createElement('p');hint.className='notice';hint.textContent=automationInfo(f);box.append(hint);diagnosticShell(box,'FAN'+n);automationPreviewPanel(box,4+n,f,{connection:'pwm'});}else if(f.plan?.enabled){const summary=document.createElement('p');summary.textContent=planText(f,{connection:'pwm',timed:false});const next=document.createElement('p');next.id='fan'+n+'_next';next.className='notice';box.append(summary,next);}else{const panel=operatingPanel(box),input=percentSlider(panel,'fanvalue'+n,d['fan'+n]?.target_pct||0);panel.open=true;const set=button(panel,'Übernehmen',()=>send({cmd:'set_fan_manual',fan:n,percent:Number(input.value)}),true);set.dataset.fan=n;button(panel,'Stopp',()=>send({cmd:'set_fan_manual',fan:n,percent:0}));}button(box,'Betriebsart / Zeitplan bearbeiten',()=>{startWizard('FAN'+n);});el('fans').append(box);}}
+function appendDeviceRow(parent,box){
+ const details=document.createElement('details'),summary=document.createElement('summary');
+ details.className='device-row';
+ const title=box.querySelector('h3'),status=box.querySelector('.device-status');
+ const note=status.nextElementSibling;
+ summary.append(title,status,note);
+ details.append(summary,...box.childNodes);
+ const controls=details.querySelector('details');
+ if(controls?.firstElementChild?.textContent==='Bedienen'){
+  controls.open=true;
+  controls.classList.add('inline-controls');
+ }
+ box.append(details);
+ parent.append(box);
+}
+function renderFans(d){const signature=JSON.stringify(d.fan_ports?.map(({automation_status,override_remaining_s,...config})=>config));if(el('fans').dataset.signature!==signature){el('fans').dataset.signature=signature;el('fans').replaceChildren();for(let n=1;n<=2;n++){const f=d.fan_ports?.[n-1];if(!f?.enabled)continue;const box=document.createElement('article');box.className='card';box.id='fanCard'+n;const title=document.createElement('h3');title.textContent=f.name;const role=document.createElement('p');role.className='sub';role.textContent=({circulation:'Umluft',intake:'Zuluft',exhaust:'Abluft'})[f.fan_role]||'Lüfter';box.append(role);const live=document.createElement('p'),note=document.createElement('p');live.id='fan'+n;live.className='device-status';note.id='fanReason'+n;note.className='sub';box.append(title,live,note);const usage=document.createElement('p');usage.id='fanUsage'+n;usage.className='sub';usage.hidden=true;box.append(usage);if(f.mode==='automatic'){const hint=document.createElement('p');hint.className='notice';hint.textContent=automationInfo(f);box.append(hint);diagnosticShell(box,'FAN'+n);automationPreviewPanel(box,4+n,f,{connection:'pwm'});}else if(f.plan?.enabled){const summary=document.createElement('p');summary.textContent=planText(f,{connection:'pwm',timed:false});const next=document.createElement('p');next.id='fan'+n+'_next';next.className='notice';box.append(summary,next);}else{const panel=operatingPanel(box),input=percentSlider(panel,'fanvalue'+n,d['fan'+n]?.target_pct||0);panel.open=true;const set=button(panel,'Übernehmen',()=>send({cmd:'set_fan_manual',fan:n,percent:Number(input.value)}),true);set.dataset.fan=n;button(panel,'Stopp',()=>send({cmd:'set_fan_manual',fan:n,percent:0}));}button(box,'Betriebsart / Zeitplan bearbeiten',()=>{startWizard('FAN'+n);});appendDeviceRow(el('fans'),box);}}
  for(let n=1;n<=2;n++){const config=d.fan_ports?.[n-1],f=d['fan'+n];if(!config?.enabled)continue;
   const usage=f.commanded_usage_since_boot,usageText=el('fanUsage'+n);
   usageText.hidden=!Number.isSafeInteger(usage?.on_ms)||usage.on_ms<0||!Number.isSafeInteger(usage.starts)||usage.starts<0;
   if(!usageText.hidden)usageText.textContent='PWM seit Neustart · '+historyDuration(Math.floor(usage.on_ms/1000))+' aktiv · '+usage.starts+(usage.starts===1?' Start':' Starts');
-  el('fan'+n).textContent=f.current_pct+' %';el('fanReason'+n).textContent=config.override_remaining_s&&!f.tacho_fault?overrideText(config.override_remaining_s):f.tacho_fault?'Drehzahlfehler – Anschluss prüfen':d.rest_mode.enabled?'Betrieb pausiert':config.mode==='automatic'?automationText(config):config.plan?.enabled?'Zeitplan · '+(d.time_synced?'aktiv':'warte auf Uhrzeit'):'Manuelle Bedienung';if(config.mode==='automatic')renderDiagnostics(config,'FAN'+n,{connection:'pwm'},f.current_pct);if(config.mode!=='automatic'&&config.plan?.enabled)el('fan'+n+'_next').textContent=nextPlanAction(d,config,{connection:'0_10v',timed:false});}
+  el('fan'+n).textContent=(Number.isFinite(f.current_pct)?'PWM '+f.current_pct+' %':'PWM unbekannt')+(Number.isFinite(f.rpm)?' · '+f.rpm+' U/min':'');el('fanReason'+n).textContent=config.override_remaining_s&&!f.tacho_fault?overrideText(config.override_remaining_s):f.tacho_fault?'Drehzahlfehler – Anschluss prüfen':d.rest_mode.enabled?'Betrieb pausiert':config.mode==='automatic'?automationText(config):config.plan?.enabled?'Zeitplan · '+(d.time_synced?'aktiv':'warte auf Uhrzeit'):'Manuelle Bedienung';if(config.mode==='automatic')renderDiagnostics(config,'FAN'+n,{connection:'pwm'},f.current_pct);if(config.mode!=='automatic'&&config.plan?.enabled)el('fan'+n+'_next').textContent=nextPlanAction(d,config,{connection:'0_10v',timed:false});}
 }
 function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentRevision!==d.equipment_revision))buildEquipmentEditor(d);const signature=JSON.stringify(d.equipment.map(e=>[e.id,e.name,e.profile,e.output,e.max_runtime_ms,e.max_daily_runtime_ms,e.plan,e.mode,e.automation,e.fan_role]));if(el('equipment').dataset.signature!==signature){el('equipment').replaceChildren();el('equipment').dataset.signature=signature;
  for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile),box=document.createElement('article'),label=document.createElement('h3'),live=document.createElement('p'),reason=document.createElement('p');box.className='card';label.textContent=e.name;live.id=e.id+'_live';live.className='device-status';reason.id=e.id+'_reason';reason.className='sub';const commandLabel=document.createElement('span');commandLabel.className='sub';commandLabel.textContent='Ausgangsbefehl';box.append(label,commandLabel,live,reason);if(e.max_daily_runtime_ms){const budget=document.createElement('p');budget.className='sub';budget.id=e.id+'_budget';box.append(budget);}const override=document.createElement('p');override.id=e.id+'_override';override.className='sub';override.hidden=true;box.append(override);if(e.fan_role){const role=document.createElement('p');role.className='sub';role.textContent=({circulation:'Umluft',intake:'Zuluft',exhaust:'Abluft'})[e.fan_role]||'Lüfter';box.append(role);}if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const history=document.createElement('p');history.id=e.id+'_history';history.className='notice';box.append(history);}const panel=operatingPanel(box),actions=document.createElement('div');if(p.id.startsWith('fan_'))panel.open=true;actions.className='actions';let start;
- if(e.mode==='automatic'){panel.remove();const note=document.createElement('p');note.className='notice';note.textContent=automationInfo(e);box.append(note);diagnosticShell(box,e.id);automationPreviewPanel(box,Number(e.id.slice(3))-1,e,p);button(actions,'Betriebsart bearbeiten',()=>{startWizard(e.output);});box.append(actions);el('equipment').append(box);continue;}
- if(e.plan?.enabled){const summary=document.createElement('p');summary.className='sub';summary.textContent=planText(e,p);box.append(summary);const next=document.createElement('p');next.id=e.id+'_next';next.className='notice';box.append(next);button(actions,'Zeitplan bearbeiten',()=>{startWizard(e.output);});panel.remove();box.append(actions);el('equipment').append(box);continue;}
+ if(e.mode==='automatic'){panel.remove();const note=document.createElement('p');note.className='notice';note.textContent=automationInfo(e);box.append(note);diagnosticShell(box,e.id);automationPreviewPanel(box,Number(e.id.slice(3))-1,e,p);button(actions,'Betriebsart bearbeiten',()=>{startWizard(e.output);});box.append(actions);appendDeviceRow(el('equipment'),box);continue;}
+ if(e.plan?.enabled){const summary=document.createElement('p');summary.className='sub';summary.textContent=planText(e,p);box.append(summary);const next=document.createElement('p');next.id=e.id+'_next';next.className='notice';box.append(next);button(actions,'Zeitplan bearbeiten',()=>{startWizard(e.output);});panel.remove();box.append(actions);appendDeviceRow(el('equipment'),box);continue;}
  if(p.timed){const input=numberField(panel,e.id+'_duration','Laufzeit / Sekunden',Math.min(1000,e.max_runtime_ms)/1000,.001,e.max_runtime_ms/1000,.001);start=button(actions,'Für diese Zeit starten',()=>send({cmd:'run_device',id:e.id,runtime_ms:Math.round(Number(input.value)*1000),event_id:eventId()}),true);}
  else if(p.connection==='0_10v'){const input=p.id==='fan_0_10v'?percentSlider(panel,e.id+'_percent',e.requested_percent||0):numberField(panel,e.id+'_percent',p.id==='light_0_10v'?'Helligkeit / %':'Leistung / %',0,0,100);start=button(actions,'Übernehmen',()=>send({cmd:'set_device',id:e.id,percent:Number(input.value)}),true);}
  else start=button(actions,'Einschalten',()=>send({cmd:'set_device',id:e.id,state:true}),true);
- start.dataset.device=e.id;button(actions,'Stopp',()=>send({cmd:'stop_device',id:e.id}));panel.append(actions);const info=document.createElement('p');info.className='sub';info.textContent=e.output+(p.timed?' · maximal '+e.max_runtime_ms/1000+' s':'');panel.append(info);el('equipment').append(box);}}
+ start.dataset.device=e.id;button(actions,'Stopp',()=>send({cmd:'stop_device',id:e.id}));panel.append(actions);const info=document.createElement('p');info.className='sub';info.textContent=e.output+(p.timed?' · maximal '+e.max_runtime_ms/1000+' s':'');panel.append(info);appendDeviceRow(el('equipment'),box);}}
  for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile);const budget=el(e.id+'_budget');if(budget){budget.textContent=!e.runtime_budget_ready?'Tageslimit: Speicher nicht verfügbar':!Number.isFinite(e.runtime_budget_remaining_ms)?'Tageslimit: gültige Uhrzeit erforderlich':'Heute verfügbar (UTC): '+(e.runtime_budget_remaining_ms/1000).toLocaleString('de-DE')+' s von '+(e.max_daily_runtime_ms/1000).toLocaleString('de-DE')+' s';}const override=el(e.id+'_override');override.hidden=!e.override_remaining_s;override.textContent=e.override_remaining_s?overrideText(e.override_remaining_s):'';if(e.mode==='automatic')renderDiagnostics(e,e.id,p,e.applied_percent);if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const r=e.last_run,labels={RESERVED:'Start gespeichert, Ausführung noch nicht bestätigt',STARTED:'Ausgang angesteuert',COMPLETED:'Ansteuerung regulär beendet',INTERRUPTED:'Ansteuerung unterbrochen',INTERRUPTED_UNKNOWN:'Neustart: Abschluss unklar; wird nicht wiederholt',START_FAILED:'Start abgelehnt',SKIPPED:'Nicht gestartet: Termin außerhalb der Nachholfrist',LEGACY_UNKNOWN:'Alter Lauf: Ausführung nicht nachgewiesen'};let text='Noch kein automatischer Lauf erfasst.';if(r&&r.state!=='NONE'){const year=Math.floor(r.scheduled_date_key/1000),day=r.scheduled_date_key%1000,date=new Date(Date.UTC(year,0,day+1)).toLocaleDateString('de-DE',{timeZone:'UTC'});text='Letzter automatischer Impuls · '+date+' '+timeText(r.scheduled_minute)+' · '+(r.durable===false?'Speicherfehler: Abschluss unklar':labels[r.state]||'Status unklar')+'.';}el(e.id+'_history').textContent=text+' Wasserfluss wird nicht gemessen.';}if(e.plan?.enabled)el(e.id+'_next').textContent=nextPlanAction(d,e,p);el(e.id+'_live').textContent=!Number.isFinite(e.applied_percent)?'Unbekannt':e.applied_percent>0?(p.connection==='0_10v'?e.applied_percent+' %':'Ein'):'Aus';el(e.id+'_reason').textContent=equipmentReason(d,e);}}
 pollStatus();setInterval(pollStatus,3000);
 </script></div></div></main></body></html>

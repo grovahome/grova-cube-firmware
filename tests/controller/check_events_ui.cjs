@@ -27,7 +27,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
-  await page.locator('#eventHistory summary').click();
+  await page.click('#nav-history');await page.locator('#eventHistory summary').click();
   d.event_log={volatile:true,capacity:64,count:4,total:70,overwritten:66,events:[
    {sequence:70,type:'ABOVE_MAXIMUM',category:'automation',severity:'warning',limit:25,epoch_s:d.epoch_s,uptime_ms:9000,device:'FAN1',name:'Klima <script>bad</script>',priority:1,source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',value:26.5},
    {sequence:69,type:'FALLBACK_REQUIRED',category:'automation',severity:'warning',epoch_s:null,uptime_ms:8000,device:'FAN1',name:'Klima',percent:35,value:null},

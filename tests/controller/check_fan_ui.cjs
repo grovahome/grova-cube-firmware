@@ -31,7 +31,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   const manage=async id=>{await page.locator('#nav-manage').click();if(!await page.locator('#connectorSelect').isVisible())await page.locator('#bulkEquipment').click();await page.locator('#connectorSelect').selectOption(id);};
   const save=async()=>{await page.locator('#saveEquipment').click();await idle();};
-  const overview=async()=>{await page.locator('#nav-overview').click();await idle();};
+  const overview=async()=>{await page.locator('#nav-overview').click();await idle();const closed=page.locator('.device-row:not([open])>summary');while(await closed.count())await closed.first().click();};
   await manage('FAN1');await page.locator('#port_FAN1_active').check();
   await page.locator('#port_FAN1_name').fill('Umluft');
   await page.locator('#port_FAN1_mode').selectOption('scheduled');
