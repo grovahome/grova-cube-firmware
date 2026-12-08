@@ -719,6 +719,13 @@ the same boot and both pinned sensors. The memory floors passed. There were
 The firmware status send-failure counter advanced by 47 during sampling.
 The maximum status gap was 210 s (limit 45 s). Route cadence failed.
 
+Replay with the current recorder reports the minimum and maximum received bytes
+for each route's measured short bodies. Both were 8,632 for all 46 status
+failures. They fell in 24 same-boot intervals with matching firmware failure
+increments. In 19 intervals the recorded write could also be matched by response
+count and advertised length. Those sends took 250,082–251,317 µs against a
+250 ms budget. The .279 image had no socket-reason field.
+
 Before the follow-up, the three configuration scopes were backed up and checked.
 Board 2 accepted the offline-qualified .310 and then the newer dashboard image
 already on Board 1. Both use the same firmware version string. The follow-up
@@ -736,6 +743,12 @@ temperature series. Status requests alternate identity and deflate. Replay
 requires retained sample ages and zero selected-series send failures. The
 300-second route limit is exactly one nominal rotation with the additional
 route. Check observed jitter separately when interpreting failures.
+
+Over the first 840 s of each run (half-open elapsed-time window), all 28 status
+reads succeeded on each build. The .279 identity replies ranged from 15,583 to
+17,065 bytes. On .310 the 14 identity replies ranged from 16,118 to 17,815 bytes
+and the 14 deflate replies from 4,494 to 4,791 bytes. The first .279 failure
+was at 1,290 s. This initial comparison establishes wire sizes only.
 
 ### Board 2 sensor soak
 

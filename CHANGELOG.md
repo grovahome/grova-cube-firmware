@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Bench replay reports the observed byte range for truncated HTTP bodies per route.
+
 - Founder .311 warns when a saved redundancy source has a different serial number at the same connector.
 
 - Founder .291 can check a selected equipment or named-sensor backup against the running controller before the operator chooses to restore it.

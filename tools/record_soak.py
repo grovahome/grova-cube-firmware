@@ -692,10 +692,18 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     def count_client_failure(route, row, reason):
         status = row.get("status")
         if reason == "body_length":
-            totals = body_length_failures.setdefault(route, {"count": 0, "measured": 0, "max_shortfall_bytes": None})
+            totals = body_length_failures.setdefault(route, {
+                "count": 0, "measured": 0, "max_shortfall_bytes": None,
+                "min_received_bytes": None, "max_received_bytes": None,
+            })
             totals["count"] += 1
             expected, received = row.get("advertised_bytes"), row.get("received_bytes")
             if type(expected) is int and type(received) is int and 0 <= received < expected:
+                if totals["measured"] == 0:
+                    totals["min_received_bytes"] = totals["max_received_bytes"] = received
+                else:
+                    totals["min_received_bytes"] = min(totals["min_received_bytes"], received)
+                    totals["max_received_bytes"] = max(totals["max_received_bytes"], received)
                 totals["measured"] += 1
                 totals["max_shortfall_bytes"] = max(totals["max_shortfall_bytes"] or 0, expected - received)
         client_failed_reads[route] += 1

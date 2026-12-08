@@ -1417,9 +1417,12 @@ class RecordSoakTest(unittest.TestCase):
         ])
         report = record_soak.summarize_rows(start, rows)
         self.assertEqual(report["http_body_length_failures"], {
-            "status": {"count": 4, "measured": 2, "max_shortfall_bytes": 70},
-            "snapshot/signals": {"count": 1, "measured": 0, "max_shortfall_bytes": None},
-            "history/live": {"count": 1, "measured": 1, "max_shortfall_bytes": 90},
+            "status": {"count": 4, "measured": 2, "max_shortfall_bytes": 70,
+                       "min_received_bytes": 20, "max_received_bytes": 60},
+            "snapshot/signals": {"count": 1, "measured": 0, "max_shortfall_bytes": None,
+                       "min_received_bytes": None, "max_received_bytes": None},
+            "history/live": {"count": 1, "measured": 1, "max_shortfall_bytes": 90,
+                       "min_received_bytes": 0, "max_received_bytes": 0},
         })
         self.assertFalse(report["status_checks_passed"])
         self.assertFalse(report["workload_checks_passed"])
