@@ -228,6 +228,48 @@ class ActuationHistoryTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ages"):
                 record()
 
+    def test_boot_provenance_survives_migration_restart_and_conflicting_replay(self):
+        now = 1700001000
+        history = snapshot()
+        board, boot = "grova-core-001122334455", "01" * 8
+        keys = [(SENSOR, QUANTITY)]
+        with tempfile.TemporaryDirectory() as directory:
+            archive, src = Path(directory) / "v2.sqlite", Path(directory) / "sample.json"
+            with closing(sqlite3.connect(archive)) as db, db:
+                db.executescript("""
+                    PRAGMA application_id=0x47524831;
+                    PRAGMA user_version=2;
+                    CREATE TABLE settings(id INTEGER PRIMARY KEY,controller TEXT NOT NULL,days INTEGER NOT NULL);
+                    INSERT INTO settings VALUES(1,'board',2);
+                    CREATE TABLE points(epoch INTEGER,source TEXT,signal TEXT,unit TEXT,kind TEXT,uptime INTEGER,
+                        value REAL,sample_age_ms INTEGER, PRIMARY KEY(epoch,source,signal)) WITHOUT ROWID;
+                """)
+                db.execute("INSERT INTO points VALUES(?,?,?,?,?,?,?,?)",
+                           (now-60, SENSOR, QUANTITY, "C", "sensor", 1000, 18, 40))
+
+            def export():
+                output = io.StringIO()
+                export_window(archive, keys, None, None, now, output)
+                return [json.loads(line) for line in output.getvalue().splitlines()]
+
+            def store():
+                src.write_text(json.dumps(history), encoding="utf-8")
+                return ingest(archive, src, "board", keys, now)
+
+            self.assertEqual(export()[0]["sample_age_ms"], 40)
+            history["samples"][0]["epoch_s"] = now
+            history["capture"] = {"cube_id": board, "boot_session_id": boot}
+            self.assertEqual(store()["inserted"], 1)
+            before = export()
+            self.assertNotIn("boot_session_id", before[0])
+            self.assertEqual((before[1]["cube_id"], before[1]["boot_session_id"]), (board, boot))
+            self.assertEqual(store()["existing"], 1)
+            for wrong in ({"boot_session_id": "02" * 8}, {"cube_id": "grova-core-001122334456"}):
+                history["capture"] = {"cube_id": board, "boot_session_id": boot, **wrong}
+                with self.assertRaisesRegex(ValueError, "Conflicting controller or boot"):
+                    store()
+                self.assertEqual(export(), before)
+
     def test_archive_interrupted_import_rolls_back_after_reopen(self):
         now = 1700001000
         history = snapshot()

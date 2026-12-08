@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Preserved physical controller and boot identity for identified points in the SQLite history archive and JSON Lines exports.
+
 - Added opt-in Founder Home Assistant MQTT discovery provisioning for five read-only environmental sensors per cube.
 
 - Founder .317 can show raw and filtered latest history values for the selected median width.

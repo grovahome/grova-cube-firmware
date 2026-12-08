@@ -421,6 +421,14 @@ The start is inclusive and the end exclusive. Export enforces the saved
 retention window at read time even if no prune has run. An interrupted import
 or full database rolls back the complete transaction, including its expiry.
 
+Archive format 3 saves the controller ID and boot session with every new point
+from an identified snapshot. JSON Lines exports include both fields for those
+points. Importing an overlapping point attributed to another board or boot
+aborts the transaction. A previously unidentified point keeps its unknown origin.
+Version 1 and 2 archives remain readable and upgrade on the next successful import.
+On 8 December Board 1 supplied 120 identified SHT4x temperature points with
+measured sensor ages. A second pull recognized all 120 as existing.
+
 ### Estimated use of a variable load
 
 For an installed fan or 0–10 V load, supply the rate measured at each command
