@@ -56,6 +56,14 @@ class CompareSoakTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "recorded identity for cube_id"):
                 compare_status_windows(path, path, 5)
             write([*rows, {**error, "elapsed_s": 5}])
+            for requirements, diagnostic in (
+                    ({"min_valid_sensors": 2}, "inventory minimum"),
+                    ({"required_sensor_sources": ["missing"]}, "sensor source"),
+                    ({"require_zero_analog_setpoints": True}, "analog setpoints")):
+                write([{**start, **requirements}, *rows[1:], {**error, "elapsed_s": 5}])
+                with self.assertRaisesRegex(ValueError, diagnostic):
+                    compare_status_windows(path, path, 5)
+            write([*rows, {**error, "elapsed_s": 5}])
             pinned = Path(directory) / "pinned.jsonl"
             pin = "a1" * 32
             snapshot = {"type": "snapshot_request", "route": "equipment_configuration",

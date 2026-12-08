@@ -360,6 +360,23 @@ class RecordSoakTest(unittest.TestCase):
             with self.subTest(header=header), self.assertRaisesRegex(ValueError, "Invalid recorded identity"):
                 record_soak.summarize_rows({**start, header: False}, [sample])
 
+    def test_replay_keeps_recorded_source_floor_and_analog_requirements(self):
+        start = {"duration_s": 1, "interval_s": 1, "firmware": "test", "min_valid_sensors": 2,
+                 "required_sensor_sources": ["primary"], "require_zero_analog_setpoints": True}
+        sample = {"type": "sample", "healthy": True, "elapsed_s": 0,
+                  "valid_sensor_count": 1, "valid_sensor_sources": ["secondary"]}
+        report = record_soak.summarize_rows(start, [sample], ["secondary"])
+        self.assertFalse(report["required_sensor_source_checks"]["primary"]["passed"])
+        self.assertTrue(report["required_sensor_source_checks"]["secondary"]["passed"])
+        checks = record_soak.bench_fixture_checks(report, {"min_valid_sensors": 0})
+        self.assertFalse(checks["inventory_floors_passed"])
+        self.assertEqual(checks["inventory_floor_checks"]["valid_sensor_count"]["required_minimum"], 2)
+        self.assertFalse(checks["analog_setpoint_check"]["passed"])
+        for invalid in ({"min_valid_sensors": False}, {"require_zero_analog_setpoints": 1},
+                        {"required_sensor_sources": "primary"}, {"required_sensor_sources": [None]}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "Invalid"):
+                record_soak.summarize_rows({**start, **invalid}, [sample])
+
     def test_inventory_counts_all_five_auxiliary_and_two_enabled_pwm_slots(self):
         automatic = {"mode": "automatic", "automation": {"rules": [{}] * 6}}
         status = {**PAUSED_STATUS, "equipment_settings_ok": True, "uptime_s": 100,

@@ -4,17 +4,24 @@ import argparse
 import json
 from pathlib import Path
 
-from record_soak import INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, SHA256_HEX, UINT32_MAX, summarize
+from record_soak import INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, SHA256_HEX, UINT32_MAX, bench_fixture_checks, summarize
 
 
-def require_recorded_identity(report):
+def require_recorded_fixture(report):
     for field, check in report["controller_identity_checks"].items():
         if not check["passed"]:
             raise ValueError(f"Capture does not match the recorded identity for {field}")
+    if not all(check["passed"] for check in report["required_sensor_source_checks"].values()):
+        raise ValueError("Missing recorded sensor source during capture")
+    checks = bench_fixture_checks(report)
+    if not checks.get("inventory_floors_passed", True):
+        raise ValueError("Capture falls below recorded inventory minimum")
+    if not checks.get("analog_setpoint_check", {}).get("passed", True):
+        raise ValueError("Capture lacks recorded zero analog setpoints")
 
 
 def require_comparable_run(report):
-    require_recorded_identity(report)
+    require_recorded_fixture(report)
     samples = report["samples"]
     uptime = report["controller_uptime"]
     if report["changed_fixture_fields"]:
@@ -121,7 +128,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None):
     fixture = None
     for label, path in (("before", before), ("after", after)):
         report = summarize(path, window_s=seconds)
-        require_recorded_identity(report)
+        require_recorded_fixture(report)
         samples = report["samples"]
         uptime = report["controller_uptime"]
         sensors = report["valid_sensor_inventory"]

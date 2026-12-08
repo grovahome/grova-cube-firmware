@@ -782,7 +782,7 @@ captures the window comparator requires matching content observed inside both
 windows. A missing or failed configuration read prevents that comparison.
 Replay automatically applies identity expectations saved in the capture header
 to every successful status sample. Additional command-line identity pins may be
-supplied for older logs. A conflicting override is an error.
+supplied for older logs. A conflicting override is an error. Recorded sensor source requirements, minimum counts and the zero analog setpoint requirement also apply to replay and comparison. Extra replay requirements can tighten these checks.
 
 Replay the same initial elapsed window with the following command. Both files
 must contain a record at or beyond the exclusive end. The report keeps failed

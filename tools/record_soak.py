@@ -785,7 +785,18 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     window_size = 5
     memory_windows = {key: ([], deque(maxlen=window_size)) for key in MEMORY_CHANGE_FIELDS}
     observations = Counter()
-    source_observations = dict.fromkeys(required_sensor_sources, 0)
+    recorded_sources = start.get("required_sensor_sources", [])
+    if not isinstance(recorded_sources, list) or any(
+            not isinstance(source, str) or not source or source != source.strip() for source in recorded_sources):
+        raise ValueError("Invalid required sensor sources in recording header")
+    source_observations = dict.fromkeys([*recorded_sources, *required_sensor_sources], 0)
+    zero_analog_required = start.get("require_zero_analog_setpoints", False)
+    if type(zero_analog_required) is not bool:
+        raise ValueError("Invalid zero analog setpoint requirement in recording header")
+    for option in INVENTORY_OPTIONS:
+        value = start.get(option)
+        if value is not None and (type(value) is not int or value < 0):
+            raise ValueError(f"Invalid recorded inventory minimum for {option}")
     first_sensor_sources = None
     source_inventory_samples = 0
     same_sensor_sources = True
@@ -1258,6 +1269,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "paused_output_samples": paused_output_samples,
         "output_command_usage": {port: window.summarize() for port, window in output_usage.items()},
         "zero_analog_setpoint_samples": zero_analog_samples,
+        "require_zero_analog_setpoints": zero_analog_required,
         "uptime_discontinuities": discontinuities,
         "controller_uptime": {
             "first_s": first_uptime, "last_s": last_uptime, "samples_with_evidence": uptime_samples,
@@ -1510,6 +1522,24 @@ def check_inventory_floors(report, floors):
             "passed": observed == report["samples"] and measured is not None and measured >= required,
         }
     return checks
+
+
+def bench_fixture_checks(report, additional_floors=None, require_zero_analog=False):
+    result = {}
+    floors = {option: report[option] for option in INVENTORY_OPTIONS if report[option] is not None}
+    for option, value in (additional_floors or {}).items():
+        floors[option] = max(value, floors.get(option, 0))
+    if floors:
+        checks = check_inventory_floors(report, floors)
+        result["inventory_floor_checks"] = checks
+        result["inventory_floors_passed"] = all(check["passed"] for check in checks.values())
+    if require_zero_analog or report["require_zero_analog_setpoints"]:
+        observed = report["zero_analog_setpoint_samples"]
+        result["analog_setpoint_check"] = {
+            "matching_samples": observed, "required_samples": report["samples"],
+            "passed": observed == report["samples"] and observed > 0,
+        }
+    return result
 
 
 def check_http_unavailable(report):
@@ -1950,18 +1980,12 @@ def main():
                 "passed": observed == report["samples"] and observed > 0,
             }
             required_checks.append(report["paused_output_check"]["passed"])
-        if args.require_zero_analog_setpoints:
-            observed = report["zero_analog_setpoint_samples"]
-            report["analog_setpoint_check"] = {
-                "matching_samples": observed, "required_samples": report["samples"],
-                "passed": observed == report["samples"] and observed > 0,
-            }
-            required_checks.append(report["analog_setpoint_check"]["passed"])
-        if inventory_floors:
-            checks = check_inventory_floors(report, inventory_floors)
-            report["inventory_floor_checks"] = checks
-            report["inventory_floors_passed"] = all(check["passed"] for check in checks.values())
-            required_checks.append(report["inventory_floors_passed"])
+        fixture_checks = bench_fixture_checks(report, inventory_floors, args.require_zero_analog_setpoints)
+        report.update(fixture_checks)
+        if "analog_setpoint_check" in fixture_checks:
+            required_checks.append(fixture_checks["analog_setpoint_check"]["passed"])
+        if "inventory_floors_passed" in fixture_checks:
+            required_checks.append(fixture_checks["inventory_floors_passed"])
         if floors:
             checks = check_memory_floors(report, floors)
             report["memory_floor_checks"] = checks
