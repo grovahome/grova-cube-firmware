@@ -6307,3 +6307,23 @@ The application identifies as `founder-dev.20261208.314` with ELF fingerprint
 `9bc96ee8fad09fd48fd619b41a1068cb52ecceaeb60171639c696357959f3620`.
 The independently verified package is in the local bench cache at
 `.cache/first-flash-314`. Board 2 was recording on .310 during these checks.
+
+## Founder .317 qualification on 8 December 2026
+
+The Founder application, Founder bring-up and V1 targets built. The Founder
+host suite generated a fresh blank status fixture for all twelve Chromium suites,
+which passed. The V1 host runner passed 25 lifecycle and 17 Wi-Fi scenarios.
+Python discovery ran 247 tests with one Windows symlink skip. After the
+equipment digest comparison change, all nine soak comparison tests passed again.
+
+| Verified image | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Founder application | 1,577,536 | `da1befd7c377a92c3c68d330c4ea99855247464205777e82d94dbb49ed22a1d9` |
+| First-flash image | 1,643,072 | `ca27a4756d10af890c5be15bbabceecd16ad5ae23ee705cdac402bdcacff2df0` |
+
+The application identifies as `founder-dev.20261208.317` with ELF fingerprint
+`b1d88548fc26260ef14d33f28341dd1e893fdc1f8a898a397262359b6b9a92ab`.
+The independently verified package is in `.cache/first-flash-317/`. Board 2
+continues its .310 recording. Before the next run use the newest qualified
+application and verify the board identity, accepted OTA slot, Pause, outputs
+and all three configuration digests against preflight.

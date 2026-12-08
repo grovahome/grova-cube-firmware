@@ -26,6 +26,8 @@ Of the 28 P0 items, 16 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **TEST-005 / PERF-003.** Founder .317 passed the three-target build, Founder and V1 host checks, 12 browser suites and independent image/package verification. Python discovery ran 247 tests with one skip. [Verified .317 images](software-validation.md#founder-317-qualification-on-8-december-2026)
+
 - **MQTT-004.** A host tool provisions five read-only Founder sensors per cube. The optional broker ACL separates discovery publication from telemetry access. Verify entity updates and removal in Home Assistant next. [Provisioning](api.md#founder-home-assistant-discovery)
 
 - **SENS-005 · Founder .317.** The history summary computes an optional bounded three- or five-capture trailing median for the selected exact series. The browser shows the raw and filtered latest values. Host tests cover spikes, insufficient samples, exact gap boundaries and uptime wrap. Automatic rule use remains open.
