@@ -31,6 +31,30 @@ class VariableUsageTest(unittest.TestCase):
         self.history["series"][0]["values"] = [75, 75, 75]
         self.assertEqual(estimate_variable(self.history, self.curve)["estimated_volume_ml"], 40 * 60)
 
+    def test_meter_comparison_checks_identity_endpoints_units_and_complete_coverage(self):
+        identity = {"cube_id": "grova-core-001122AABBCC", "boot_session_id": "ab" * 8}
+        self.history["capture"] = identity
+        meter = {**identity, "port": "FAN1", "unit": "Wh", "start_uptime_ms": 2**32 - 20000,
+                 "end_uptime_ms": 40000, "start_reading": 10, "end_reading": 10.5}
+        def compare(record):
+            return estimate_variable(self.history, self.curve, record)["meter_comparison"]
+        self.assertEqual(compare(meter), {"unit": "Wh", "measured": 0.5, "coverage_complete": True,
+                                         "estimated_minus_measured": -0.125})
+        for field, wrong in (("cube_id", None), ("boot_session_id", "00" * 8), ("port", "FAN2"),
+                             ("unit", "mL"), ("end_uptime_ms", 40001), ("start_reading", True),
+                             ("end_reading", 9)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                compare({**meter, field: wrong})
+        self.curve["rate_unit"] = "mL/s"
+        volume = {**meter, "unit": "mL", "end_reading": 10}
+        self.assertEqual(compare(volume)["estimated_minus_measured"], 1350)
+        self.history["series"][0]["values"][-1] = None
+        self.assertEqual(compare(volume), {"unit": "mL", "measured": 0, "coverage_complete": False,
+                                          "estimated_minus_measured": None})
+        del self.history["capture"]
+        with self.assertRaises(ValueError):
+            compare(volume)
+
     def test_board_specific_curve_requires_matching_capture(self):
         self.curve["cube_id"] = "grova-core-001122AABBCC"
         with self.assertRaises(ValueError):

@@ -12,11 +12,11 @@ from record_soak import FOUNDER_ANALOG_OUTPUT_IDS, parse_controller_json
 VARIABLE_PORTS = sorted({"FAN1", "FAN2", *FOUNDER_ANALOG_OUTPUT_IDS})
 
 
-def read_curve(path):
+def read_document(path, label):
     with path.open("rb") as stream:
         raw = stream.read(8193)
     if len(raw) > 8192:
-        raise ValueError("Calibration curve exceeds 8 KiB")
+        raise ValueError(f"{label} exceeds 8 KiB")
     return parse_controller_json(raw.decode("utf-8"))
 
 
@@ -63,13 +63,36 @@ def average_rate(first, last, duties, rates):
     return area / (upper - lower)
 
 
-def estimate(history, curve):
+def compare_meter(history, meter, port, unit, ticks, spans, amount):
+    fields = {"cube_id", "boot_session_id", "port", "unit", "start_uptime_ms", "end_uptime_ms",
+              "start_reading", "end_reading"}
+    if not isinstance(meter, dict) or set(meter) != fields:
+        raise ValueError("Expected a meter reading pair with board, boot, port, unit and capture endpoints")
+    identity = check_capture_identity(history)
+    if not identity or any(meter[key] != value for key, value in identity.items()):
+        raise ValueError("Meter board or boot differs from the history capture")
+    if meter["port"] != port or meter["unit"] != unit:
+        raise ValueError("Meter port or unit differs from the estimate")
+    endpoints = (meter["start_uptime_ms"], meter["end_uptime_ms"])
+    if len(ticks) < 2 or any(type(t) is not int for t in endpoints) or endpoints != (ticks[0], ticks[-1]):
+        raise ValueError("Meter endpoints must match the first and last history capture")
+    start, end = meter["start_reading"], meter["end_reading"]
+    if (type(start) not in (int, float) or type(end) not in (int, float) or
+            not 0 <= start <= end <= 3.4028235e38):
+        raise ValueError("Expected finite nondecreasing cumulative meter readings")
+    measured = end - start
+    complete = spans["covered"] > 0 and spans["covered"] == sum(spans.values())
+    return {"unit": unit, "measured": measured, "coverage_complete": complete,
+            "estimated_minus_measured": amount - measured if complete else None}
+
+
+def estimate(history, curve, meter=None):
     duties, rates = checked_curve(curve)
     if "cube_id" in curve:
         if not isinstance(curve["cube_id"], str):
             raise ValueError("Expected a controller ID in the calibration curve")
         check_capture_identity(history, curve["cube_id"])
-    _, timeline, series = parse_history(history)
+    ticks, timeline, series = parse_history(history)
     row = series.get((curve["port"], "actuation.percent"))
     if not row or row["unit"] != "%" or row["kind"] != "output":
         raise ValueError("Expected the curve's exact output command series in percent")
@@ -89,18 +112,27 @@ def estimate(history, curve):
             integral += average_rate(first, last, duties, rates) * duration / 1000
     energy = curve["rate_unit"] == "W"
     amount = integral / 3600 if energy else integral
-    return {"port": curve["port"], "method": "linear_command_between_samples_and_piecewise_linear_calibration",
+    report = {"port": curve["port"], "method": "linear_command_between_samples_and_piecewise_linear_calibration",
             "span_ms": spans, "calibrated_range_pct": [duties[0], duties[-1]],
             ("estimated_energy_wh" if energy else "estimated_volume_ml"): amount if spans["covered"] else None}
+    if meter is not None:
+        report["meter_comparison"] = compare_meter(history, meter, curve["port"], "Wh" if energy else "mL",
+                                                   ticks, spans, amount)
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path)
     parser.add_argument("curve", type=Path)
+    parser.add_argument("--meter", type=Path, help="Cumulative meter readings at the two history endpoints")
     args = parser.parse_args()
     try:
-        print(json.dumps(estimate(read_history(args.snapshot), read_curve(args.curve)), indent=2, allow_nan=False))
+        meter = read_document(args.meter, "Meter record") if args.meter else None
+        if args.meter and not isinstance(meter, dict):
+            raise ValueError("Expected a meter record object")
+        report = estimate(read_history(args.snapshot), read_document(args.curve, "Calibration curve"), meter)
+        print(json.dumps(report, indent=2, allow_nan=False))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

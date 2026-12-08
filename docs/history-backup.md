@@ -419,6 +419,25 @@ have separate uncovered durations. An entirely uncovered series yields a null
 estimate. Short changes between captures cannot be reconstructed from history.
 For fixed-rate switched loads, use the command-counter method above.
 
+#### Compare with cumulative meter readings
+
+Pass `--meter meter.json` with an identified snapshot when an independent
+meter measured the selected load throughout that capture period. Record both
+cumulative readings at the first and last capture. Use Wh with a W curve or
+mL with an mL/s curve. For example, this fixture spans an uptime rollover:
+
+```json
+{"cube_id":"grova-core-001122AABBCC","boot_session_id":"abababababababab","port":"FAN1","unit":"Wh",
+ "start_uptime_ms":4294947296,"end_uptime_ms":40000,"start_reading":10,"end_reading":10.5}
+```
+
+The output identifies the measured difference separately. With complete
+command and calibration coverage it also reports the signed estimate minus
+the measurement in the same unit. Uncovered intervals suppress that difference.
+A different board, boot, port, unit or endpoint, or a decreasing meter reading,
+fails the comparison. Physical synchronization and load isolation are bench
+prerequisites.
+
 ### Identify the source of a live snapshot
 
 Founder .296 can include its controller and boot IDs in a fresh live-history
