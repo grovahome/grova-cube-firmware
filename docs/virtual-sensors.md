@@ -318,3 +318,10 @@ replacement count, an ambiguous duplicate serial, a missing endpoint, or a boot
 change prevents identity acceptance. This matches the controller's observed
 inventory and replacement counters. It cannot detect a replacement that the
 sensor driver never observed.
+
+When a checked policy is explicitly saved in the Founder browser, it records
+available descriptor serials for the two selected sources. Opening the panel
+again compares them with the inventory for the current board and boot. A changed
+serial shows the source and both serial numbers. An absent pinned source is
+reported as unverifiable. Older selections still load with their original
+settings. Checking the inventory leaves the saved selection and outputs alone.

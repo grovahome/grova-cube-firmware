@@ -43,7 +43,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(mode==='limit-reference')reading.raw_value=85;
     const serial_hex=mode==='swapped-reference'?'abcdef01':'00000001';
     return route.fulfill({json:{version:1,cube_id:d.cube_id,boot_session_id:d.boot_session_id,max_sample_age_ms:10000,
-     items:[{source:'SHT4x@ch2/0x44',serial_hex,reference_readings:[reading]}]}});
+     items:[{source:'SHT4x@ch0/0x44',serial_hex:mode==='policy-swap'?'00000022':'00000011'},{source:'SHT4x@ch2/0x44',serial_hex,reference_readings:[reading]}]}});
    }
    if(req.url().endsWith('/api/v1/dashboard/layout'))return route.fulfill({json:sharedLayout});
    if(req.url().endsWith('/api/v1/status')){
@@ -196,6 +196,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.getByRole('button',{name:'Quellenauswahl prüfen'}).click();
   await page.waitForFunction(()=>el('redundancyResult').textContent.includes('Ersatzquelle · SHT4x@ch1/0x44'));
   await page.locator('#rememberRedundancy').click();
+  await page.waitForFunction(()=>el('redundancyStorage').textContent.includes('im Browser gespeichert'));
   const changes=page.locator('#redundancyChanges li'),checkSources=page.getByRole('button',{name:'Quellenauswahl prüfen'});
   mode='preview-primary';
   await checkSources.click();
@@ -212,7 +213,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.cube_id='grova-core-alternate';await refreshFixture();
   assert.equal(await page.locator('#redundancyPrimary').inputValue(),'');
   assert.equal(await changes.count(),0);
-  d.cube_id=policyBoard;await refreshFixture();
+  mode='policy-swap';d.cube_id=policyBoard;await refreshFixture();
+  await page.waitForFunction(()=>el('redundancyIdentity').textContent.includes('gespeichert 00000011, aktuell 00000022'));
+  mode='';
   assert.equal(await page.locator('#redundancyPrimary').inputValue(),'SHT4x@ch0/0x44');
   assert.equal(await page.locator('#redundancySpread').inputValue(),'2');
   assert(await page.locator('#rememberRedundancy').isDisabled());

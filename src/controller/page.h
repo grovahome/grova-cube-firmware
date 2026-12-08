@@ -296,7 +296,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <div class="actions" id="wizardActions" hidden><button id="wizardCancel" onclick="cancelWizard()">Abbrechen</button><button id="wizardBack" onclick="advanceWizard(-1)">Zurück</button><button id="wizardRemove" onclick="removeWizardDevice()" hidden>Gerät entfernen</button><button id="wizardNext" class="primary" onclick="advanceWizard(1)">Weiter</button></div>
 </section></section>
 <section id="view-sensors" aria-label="Sensoren" tabindex="-1" hidden><div class="heading"><div><h2>Sensoren</h2><p class="sub">Unterstützte I²C-Sensoren erkennt der Core automatisch.</p></div></div><section class="card" id="sensorCard"><h3>Angeschlossene Sensoren</h3><p class="sub" id="sensorConnectionNotice" role="status" hidden></p><div class="stack" id="sensorList"></div></section>
-<details class="card" id="sensorRedundancy" ontoggle="if(this.open)refreshRedundancySources()"><summary>Quellenredundanz prüfen</summary>
+<details class="card" id="sensorRedundancy" ontoggle="if(this.open){refreshRedundancySources();checkSavedSerials();}"><summary>Quellenredundanz prüfen</summary>
 <form onsubmit="event.preventDefault();previewRedundancy()" oninput="clearRedundancyResult()">
 <label>Messgröße<select id="redundancySignal" onchange="refreshRedundancySources()">
 <option value="climate.temperature_c">Temperatur (°C)</option><option value="climate.humidity_pct">Luftfeuchte (%)</option>
@@ -311,6 +311,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button id="rememberRedundancy" disabled onclick="rememberRedundancy()">Auswahl für diesen Core im Browser speichern</button>
 <button id="forgetRedundancy" disabled onclick="forgetRedundancy()">Gespeicherte Auswahl löschen</button>
 <p id="redundancyStorage" role="status"></p>
+<p id="redundancyIdentity" role="status"></p>
 <ol id="redundancyChanges" aria-label="Beobachtete Änderungen bei manueller Prüfung"></ol></details>
 <details class="card" id="sensorReference" ontoggle="toggleSensorReference()"><summary>Sensor mit Referenzmessung vergleichen</summary>
 <form id="sensorReferenceForm" onsubmit="event.preventDefault();compareSelectedSensorReference()" oninput="invalidateSensorComparison()">
@@ -895,8 +896,37 @@ function clearRedundancyResult(){
  el('redundancyChanges').replaceChildren();
 }
 function redundancyKey(board){return 'grova.redundancy.preview.v1:'+board;}
+let savedRedundancy=null,serialCheck=0;
+async function redundancySerials(board,boot,sources){
+ const {response,data}=await apiRequest('/api/v1/sensors/descriptors',{cache:'no-store'});
+ if(!response.ok||data?.version!==1||data.cube_id!==board||data.boot_session_id!==boot||!Array.isArray(data.items))
+  throw Error('Seriennummern nicht verfügbar.');
+ return sources.map(source=>{
+  const rows=data.items.filter(d=>d?.source===source);
+  const serial=rows.length===1?rows[0].serial_hex:null;
+  return typeof serial==='string'&&/^(?:[0-9a-f]{8}|[0-9a-f]{12})$/i.test(serial)?serial.toUpperCase():null;
+ });
+}
+async function checkSavedSerials(){
+ const request=++serialCheck,saved=savedRedundancy,label=el('redundancyIdentity');
+ label.textContent='';
+ if(!el('sensorRedundancy').open||!saved?.serials?.some(Boolean))return;
+ const board=state?.cube_id,boot=state?.boot_session_id;
+ const current=()=>request===serialCheck&&connected&&state?.cube_id===board&&state?.boot_session_id===boot;
+ if(!connected)return;
+ try{
+  const now=await redundancySerials(board,boot,saved.sources);
+  if(!current())return;
+  label.textContent=saved.sources.map((source,i)=>{
+   if(!saved.serials[i])return '';
+   if(!now[i])return source+' · Seriennummer derzeit nicht prüfbar.';
+   return now[i]===saved.serials[i]?'':source+' · Sensor ausgetauscht (gespeichert '+saved.serials[i]+', aktuell '+now[i]+').';
+  }).filter(Boolean).join(' ');
+ }catch(e){if(current())label.textContent='Gespeicherte Seriennummern derzeit nicht prüfbar.';}
+}
 function loadRedundancy(board){
  const controls=['redundancySignal','redundancyPrimary','redundancyFallback','redundancyQuorum','redundancySpread'];
+ savedRedundancy=null;++serialCheck;el('redundancyIdentity').textContent='';
  let values=['climate.temperature_c','','',1,''],saved=false;
  try{
   const p=JSON.parse(localStorage.getItem(redundancyKey(board)));
@@ -905,6 +935,8 @@ function loadRedundancy(board){
      p.sources.every(s=>typeof s==='string'&&s.length>0&&s.length<40)&&
      [1,2].includes(p.quorum)&&Number.isFinite(p.max_spread)&&p.max_spread>=0){
    values=[p.signal,...p.sources,p.quorum,p.max_spread];saved=true;
+   if(Array.isArray(p.serials)&&p.serials.length===2&&p.serials.every(v=>v===null||
+      (typeof v==='string'&&/^(?:[0-9A-F]{8}|[0-9A-F]{12})$/.test(v))))savedRedundancy=p;
   }
  }catch(e){}
  controls.forEach((id,i)=>el(id).value=values[i]);
@@ -912,10 +944,21 @@ function loadRedundancy(board){
  el('redundancyStorage').textContent=saved?'Gespeicherte Auswahl für diesen Core geladen.':'';
  clearRedundancyResult();
 }
-function rememberRedundancy(){
+async function rememberRedundancy(){
  if(!connected||!confirmedRedundancy||confirmedRedundancy.board!==state?.cube_id)return;
+ const confirmed=confirmedRedundancy,boot=state.boot_session_id;
+ let serials;
+ try{serials=await redundancySerials(confirmed.board,boot,confirmed.policy.sources);}
+ catch(e){
+  if(confirmed===confirmedRedundancy)el('redundancyStorage').textContent='Speichern fehlgeschlagen · Seriennummern nicht verfügbar.';
+  return;
+ }
+ if(!connected||confirmed!==confirmedRedundancy||boot!==state.boot_session_id)return;
+ const saved={...confirmed.policy,serials:serials.map((serial,i)=>serial||
+  savedRedundancy?.serials[savedRedundancy.sources.indexOf(confirmed.policy.sources[i])]||null)};
  try{
-  localStorage.setItem(redundancyKey(state.cube_id),JSON.stringify(confirmedRedundancy.policy));
+  localStorage.setItem(redundancyKey(state.cube_id),JSON.stringify(saved));
+  savedRedundancy=saved;checkSavedSerials();
   el('forgetRedundancy').disabled=false;el('redundancyStorage').textContent='Auswahl für diesen Core im Browser gespeichert.';
  }catch(e){el('redundancyStorage').textContent='Browserspeicher nicht verfügbar.';}
 }
@@ -923,6 +966,7 @@ function forgetRedundancy(){
  if(!state?.cube_id)return;
  try{
   localStorage.removeItem(redundancyKey(state.cube_id));
+  savedRedundancy=null;checkSavedSerials();
   el('forgetRedundancy').disabled=true;el('redundancyStorage').textContent='Gespeicherte Auswahl gelöscht.';
  }catch(e){el('redundancyStorage').textContent='Browserspeicher nicht verfügbar.';}
 }
@@ -936,6 +980,7 @@ function noteRedundancy(decision){
  list.prepend(row);if(list.childElementCount>12)list.lastElementChild.remove();
 }
 function interruptRedundancy(){
+ ++serialCheck;el('redundancyIdentity').textContent='';
  ++redundancyRequest;confirmedRedundancy=null;el('rememberRedundancy').disabled=true;
  if(el('redundancyChanges').childElementCount){
   noteRedundancy(null);el('redundancyResult').textContent='Messreihe unterbrochen.';
@@ -1708,6 +1753,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  const historyConfigChanged=state?.equipment_revision!==d.equipment_revision||
   state?.equipment_settings_ok!==d.equipment_settings_ok;
  state=d;connected=true;refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
+ if(restarted||!wasConnected)checkSavedSerials();
  syncClimateScore();
  if(profileSave&&profileSave===pendingProfileSave){
   pendingProfileSave=null;

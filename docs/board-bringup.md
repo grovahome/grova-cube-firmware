@@ -715,7 +715,9 @@ Both capture and replay exited 1. Local replay of the final JSONL matched the
 server result for duration, errors, samples, maximum gap and workload cadence.
 All 2,835 valid status samples were healthy, paused, with zero analog setpoints,
 the same boot and both pinned sensors. The memory floors passed. There were
-46 errors and a maximum status gap of 210 s (limit 45 s). Route cadence failed.
+46 truncated HTTP status bodies. Every one delivered exactly 8,632 bytes.
+The firmware status send-failure counter advanced by 47 during sampling.
+The maximum status gap was 210 s (limit 45 s). Route cadence failed.
 
 Before the follow-up, the three configuration scopes were backed up and checked.
 Board 2 accepted the offline-qualified .310 and then the newer dashboard image
