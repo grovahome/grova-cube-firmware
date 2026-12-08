@@ -35,7 +35,7 @@ been exceeded. Collect the final raw log, report and result after **9 December
 `tools/compare_soak.py --status-window-s 6000` and the two raw logs.
 
 For the separate qualification, back up configuration and update Board 2 to
-the latest qualified application. Compare the verified image, accepted slot,
+the latest qualified application (currently [Founder .319](software-validation.md#founder-319-qualification-on-8-december-2026), OTA file `.cache/first-flash-319/firmware.bin`). Compare the verified image, accepted slot,
 boot, Pause, zero outputs and the three configuration scopes before starting
 the ten-route rotation at 27 s with the unchanged 300 s limit.
 [Board 2 procedure and evidence](board-bringup.md#board-2-december-8-workload)

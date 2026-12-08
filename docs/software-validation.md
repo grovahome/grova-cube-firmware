@@ -6373,3 +6373,21 @@ The application identifies as `founder-dev.20261208.318`, ELF
 `fe63758bd01da08711bf4dd4dd96051782c8a3120ea4b6b8b90cd2be14c4604e`.
 The verified package is in `.cache/first-flash-318/`. Use the standalone
 `firmware.bin` for OTA. Board 2 is still recording the .310 comparison.
+
+## Founder .319 qualification on 8 December 2026
+
+Firmware source commit `2f5e96b` passed all three PlatformIO builds, Founder
+host checks, 25 V1 lifecycle and 17 Wi-Fi scenarios. All twelve Chromium suites
+passed with the .319 blank fixture. Python discovery ran 263 tests with one
+Windows symlink skip. The production route returned identity only when requested.
+The forecast comparison rejected unknown or mismatched origins in strict mode.
+
+| Verified image | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Founder application | 1,578,224 | `635ebe0f8307d9b2e0f4611a4869e1c4bd6ca7ede6bbe32b260f53e279fd29e5` |
+| First-flash image | 1,643,760 | `533c919048ec2c4a9da94c15cf347c162c8df69c06757b2ff04cd7e9660f6520` |
+
+The verified package is in `.cache/first-flash-319/`. The OTA application is
+`firmware.bin` with ELF fingerprint
+`eb489e62453271cc684cfca3f974141ede6090384164b6a5456992e4301638fe`.
+Board 2 continues its detached .310 measurement.
