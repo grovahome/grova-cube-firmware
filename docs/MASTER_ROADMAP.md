@@ -26,6 +26,8 @@ Of the 28 P0 items, 16 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **SENS-006 / TEST-004 · Board 1, 8 December.** Seven mixed SHT4x/SCD41 previews preserved both serials. Four selected the primary, three withheld selection because the captures were more than two seconds apart. No physical disconnect was performed. [Observed skew ranges and remaining test](board-bringup.md#board-1-mixed-source-policy-timing-on-8-december)
+
 - **SENS-004 · Founder .315.** A serial-bound SCD4x CO₂ reference comparison uses cached ppm and timing evidence. The browser fixture paired 525 ppm with 550 ppm and previewed 605 ppm on a later 580 ppm reading. Physical reference verification needs a simultaneous independent CO₂ reading. [Procedure](virtual-sensors.md#compare-a-co₂-reading-with-a-reference-meter)
 
 - **TEST-005 / PERF-003 · 8 December.** Founder .314 passed three builds, host and browser tests, Python discovery and offline package verification. [Image hashes and test scope](software-validation.md#founder-314-qualification-on-8-december-2026) Board 2 completed its first .310 comparison hour with 120 of 120 successful status reads versus 119 of 120 on .279. [First-hour evidence](board-bringup.md#board-2-december-8-workload)

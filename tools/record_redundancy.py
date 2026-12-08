@@ -103,11 +103,15 @@ def decision(reply, fixture):
             valid.append(row)
     if type(reply.get("valid_sources")) is not int or reply["valid_sources"] != len(valid):
         raise ValueError("Invalid source count")
+    ages = [row["age_ms"] for row in valid]
+    skew = max(ages) - min(ages) if ages else None
+    if "sample_skew_ms" in reply and (type(reply["sample_skew_ms"]) is not int or reply["sample_skew_ms"] != skew):
+        raise ValueError("Reported sample skew differs from observed source ages")
     state = reply.get("state")
     selected = None
     if len(valid) < policy["quorum"]:
         expected = "below_quorum"
-    elif max(row["age_ms"] for row in valid) - min(row["age_ms"] for row in valid) > 2000:
+    elif skew > 2000:
         expected = "sample_skew"
     else:
         if not finite(reply.get("spread")) or reply["spread"] < 0:
@@ -123,13 +127,14 @@ def decision(reply, fixture):
             expected = "primary" if selected == policy["sources"][0] else "fallback"
     if state != expected or reply.get("selected_source") != selected or (selected and not finite(reply.get("value"))):
         raise ValueError("Decision inconsistent with observations")
-    return reply["boot_session_id"], state, selected
+    return reply["boot_session_id"], state, selected, skew if len(valid) >= 2 else None
 
 
 def replay(lines):
     fixture = parse_controller_json(next(lines, ""))
     validate_fixture(fixture)
     report = {"fixture": fixture, "observations": 0, "unavailable": 0, "states": {}, "events": []}
+    report["fresh_source_skew_ms_by_state"] = {}
     cycle_start = None
     report["failover_recoveries"] = []
     previous = last_boot = None
@@ -161,7 +166,12 @@ def replay(lines):
             report["events"].append(dict(event, kind="unavailable", error=row["error"]))
             previous = cycle_start = None
             continue
-        boot, state, source = decision(row.get("preview"), fixture)
+        boot, state, source, skew = decision(row.get("preview"), fixture)
+        if skew is not None:
+            group = report["fresh_source_skew_ms_by_state"].setdefault(state, {"count": 0, "min": skew, "max": skew})
+            group["count"] += 1
+            group["min"] = min(group["min"], skew)
+            group["max"] = max(group["max"], skew)
         observed_boots.add(boot)
         event.update(boot_session_id=boot, state=state, selected_source=source)
         if last_boot is not None and boot != last_boot:

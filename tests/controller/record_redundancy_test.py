@@ -47,6 +47,22 @@ def replay(*replies, gap_at=None):
 
 
 class BenchTest(unittest.TestCase):
+    def test_source_skew_preserves_boundary_and_omits_single_source_decisions(self):
+        primary = preview("primary")
+        primary["observations"][1]["age_ms"] += 2000
+        primary.pop("sample_skew_ms")  # Older capture with only the source ages.
+        rejected = copy.deepcopy(primary)
+        rejected["observations"][1]["age_ms"] += 1
+        rejected.update(state="sample_skew", sample_skew_ms=2001)
+        del rejected["selected_source"], rejected["value"]
+        result = replay(primary, rejected, preview("primary"), preview("fallback"), None)
+        self.assertEqual(result["fresh_source_skew_ms_by_state"], {
+            "primary": {"count": 2, "min": 0, "max": 2000},
+            "sample_skew": {"count": 1, "min": 2001, "max": 2001}})
+        for value in (2000, None, True):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "reported|Reported"):
+                replay({**rejected, "sample_skew_ms": value})
+
     def test_count_only_uninterrupted_cycles(self):
         p, f, q = map(preview, ("primary", "fallback", "below_quorum"))
         report = replay(p, f, f, p, q, None, f, p)

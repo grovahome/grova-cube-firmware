@@ -708,6 +708,22 @@ tachometer reached 1,107 RPM without a tachometer fault. FAN1 and all
 other outputs stayed at zero. After the stop command and coast-down,
 FAN2 reported 0 RPM with Pause active.
 
+### Board 1 mixed-source policy timing on 8 December
+
+Seven read-only temperature previews over 30 seconds used the SHT4x on channel
+2 as primary and the SCD41 on channel 3 as fallback. The fixture used quorum 1
+and a maximum temperature spread of 3 °C. The serials and replacement counters
+matched before and after on boot `a00ed3fb7a3bfa4c`. Four previews selected the
+primary with source age differences of 116–1,275 ms. Three withheld a selection
+with differences of 2,436–2,861 ms, exceeding the 2,000 ms policy limit. Both
+sources had valid readings in all seven observations. No request failed.
+
+The recorder replay now derives per-state skew ranges from two or more fresh
+source ages and checks the reported skew when present. The fixture remains
+connected. Physical fallback and recovery require someone at the bench to
+disconnect and reconnect the selected source. The local raw recording is
+`.cache/board1-mixed-20261208.jsonl`.
+
 ### Board 2 December 8 workload
 
 The .279 recorder finished at 05:14:47 UTC on 8 December after 86,400.13 s.

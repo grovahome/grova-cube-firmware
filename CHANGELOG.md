@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Redundancy replay reports the observed range of fresh source age differences for each decision state.
+
 - Founder .315 compares serial-identified SCD4x CO₂ readings with a reference meter in the browser.
 
 - Founder .314 offers a reference check for a recent isolated sensor value and lets the operator acknowledge it in History.
