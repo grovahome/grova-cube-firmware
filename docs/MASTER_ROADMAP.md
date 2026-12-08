@@ -5,7 +5,7 @@
 ### Status summary on 8 December 2026
 
 **65 of 116 items (56.0%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **100 of 116 items (86.2%)** have at least a partial
+Each row counts once. **101 of 116 items (87.1%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
 
@@ -13,8 +13,8 @@ or bench acceptance still open.
 | --- | ---: | ---: |
 | Hardware validated | 3 | 2.6% |
 | Software tested | 62 | 53.4% |
-| Partially implemented | 35 | 30.2% |
-| Not started | 16 | 13.8% |
+| Partially implemented | 36 | 31.0% |
+| Not started | 15 | 12.9% |
 
 **19 of 116 items (16.4%) have reached their final listed validation milestone.**
 These are the three hardware-validated items and sixteen software-tested items with
@@ -25,6 +25,8 @@ Of the 28 P0 items, 16 have reached software-tested status and
 12 are partially implemented. Board 2 completed the .248 and .279 24-hour recordings. Both failed workload coverage and read-success criteria. The uptime acceptance stands.
 
 ### Current checkpoint and recent changes
+
+- **AI-001.** A read-only archive analysis computes the prior-week reference for one exact temperature source. Three complete daily blocks are needed. The fresh Board 1 archive correctly withheld the reference. [Sampling and weighting](history-backup.md#temperature-reference-for-the-same-utc-half-hour)
 
 - **INS-007.** On Board 1 two prospective five-minute temperature estimates were checked against later readings of the same physical source. The estimates were 0.0274 C and 0.0522 C below the corresponding observations. [Conditions, timing and persistence baseline](software-validation.md#prospective-board-1-temperature-estimates-on-8-december-2026)
 
@@ -840,7 +842,7 @@ matched the live capture values. A seven-day hardware run remains open.
 
 | ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| AI-001 | P3 | Not started · N · A, S | No learning models. | INS-005, HIST-002 | bounded local moving averages/regression with confidence score | Model updates only with sufficient representative data | replay, drift, bias and memory bounds | Controlled training datasets |
+| AI-001 | P3 | Partially implemented · N · A, S | The host computes an evidence-gated temperature reference for the same UTC half-hour over seven previous days. Output includes eligible-day coverage and the observed range. On-device updates and representative multi-day validation remain open. | INS-005, HIST-002 | bounded local moving averages/regression with confidence score | Model updates only with sufficient representative data | replay, drift, bias and memory bounds | Controlled training datasets |
 | AI-002 | P3 | Not started · N · A, S | No adaptive suggestions. | AI-001, INS-009 | read-only parameter proposals with review history | Suggestions are explained and require explicit acceptance | low confidence, conflicting suggestions, state drift | Validate advice experimentally |
 | AI-003 | P3 | Not started · N · A, H, S | No predictive control. | AI-001, AI-002, CORE-002, CORE-003 | explicit opt-in, bounded demand using existing controller and rollback | Fallback under degraded model and immutable safety limits | stability, extreme extrapolation, disabled control | Supervised long-run on qualified hardware |
 

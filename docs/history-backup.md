@@ -536,3 +536,21 @@ changed capture. Each side needs at least three usable sensor values. Missing
 output evidence, gaps over 60 seconds and other output changes in the window
 suppress the difference. The result describes an observation in retained RAM
 history. Physical cause and effect requires a controlled measurement.
+
+### Temperature reference for the same UTC half-hour
+
+Run `python tools/temperature_baseline.py board.sqlite --cube-id grova-core-001122334455 --source SHT4x@ch2/0x44`
+on a format 3 history archive. Optionally select a historical evaluation time
+with `--at-epoch`. The tool reads the preceding seven UTC days at the same
+half-hour of day. The current day's data is excluded. The archive's current
+retention limit applies even when replaying an earlier evaluation.
+
+Only dated temperature measurements with controller, boot, physical source and
+sensor-age evidence count. The sensor age places each reading into its original
+30-second slot. Each of six five-minute bins needs at least eight distinct
+slots. Each slot, bin and qualifying day receives equal weight at its level.
+The reference is the mean of at least three qualifying daily blocks. The
+report includes their range and a coverage score (qualified days divided by
+seven). With insufficient history it returns a null reference and the
+individual day counts. The range describes observed variation across days.
+The score measures data coverage. Neither is a prediction interval.
