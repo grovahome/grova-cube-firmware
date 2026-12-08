@@ -1028,7 +1028,7 @@ function selectedReferenceKey(){
  if(!selection||!referenceSnapshot||referenceSnapshot.cube_id!==state?.cube_id)return '';
  return 'grova.sensor-reference.v1:'+JSON.stringify([referenceSnapshot.cube_id,...JSON.parse(selection)]);
 }
-function referenceRange(unit){return unit==='°C'?[-40,85]:[0,100];}
+function referenceRange(unit){return unit==='ppm'?[0,65535]:unit==='°C'?[-40,85]:[0,100];}
 function recordedReference(){
  const key=selectedReferenceKey();
  if(!key)return null;
@@ -1080,7 +1080,7 @@ function toggleSensorReference(){
  if(el('sensorReference').open)loadSensorReferences();else clearSensorReferences();
 }
 function referenceUnit(signal){
- return signal==='climate.temperature_c'?'°C':signal==='climate.humidity_pct'?'%':null;
+ return signal==='climate.co2_ppm'?'ppm':signal==='climate.temperature_c'?'°C':signal==='climate.humidity_pct'?'%':null;
 }
 async function readSensorReferences(request){
  const board=state?.cube_id,boot=state?.boot_session_id,started=performance.now();
@@ -1110,7 +1110,7 @@ async function loadSensorReferences(){
    }
   }
   gateSensorReferences();
-  el('sensorReferenceResult').textContent=select.length?'':'Kein unterstützter SHT4x erkannt.';
+  el('sensorReferenceResult').textContent=select.length?'':'Kein Sensor mit Referenzmesswerten erkannt.';
  }catch(error){if(request===referenceRequest)el('sensorReferenceResult').textContent=error.message;}
 }
 async function compareSelectedSensorReference(){await assessSensorReference(false);}

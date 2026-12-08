@@ -43,7 +43,9 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(mode==='limit-reference')reading.raw_value=85;
     const serial_hex=mode==='swapped-reference'?'abcdef01':'00000001';
     return route.fulfill({json:{version:1,cube_id:d.cube_id,boot_session_id:d.boot_session_id,max_sample_age_ms:10000,
-     items:[{source:'SHT4x@ch0/0x44',serial_hex:mode==='policy-swap'?'00000022':'00000011'},{source:'SHT4x@ch2/0x44',serial_hex,reference_readings:[reading]}]}});
+     items:[{source:'SHT4x@ch0/0x44',serial_hex:mode==='policy-swap'?'00000022':'00000011'},{source:'SHT4x@ch2/0x44',serial_hex,reference_readings:[reading]},
+      {source:'SCD41@ch3/0x62',serial_hex:'00000000007B',reference_readings:[{...reading,
+       signal:'climate.co2_ppm',raw_value:mode==='co2-next'?580:525}]}]}});
    }
    if(req.url().endsWith('/api/v1/dashboard/layout'))return route.fulfill({json:sharedLayout});
    if(req.url().endsWith('/api/v1/status?compression=deflate')){
@@ -255,6 +257,16 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#sensorReferenceValue').fill('86');
   await page.locator('#compareSensorReference').click();
   assert.match(await page.locator('#sensorReferenceResult').innerText(),/außerhalb/);
+  mode='';
+  await page.locator('#sensorReferenceChannel').selectOption(JSON.stringify(['SCD41@ch3/0x62','00000000007B','climate.co2_ppm']));
+  await page.locator('#sensorReferenceValue').fill('550');
+  await page.locator('#compareSensorReference').click();
+  await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('Offset 25 ppm'));
+  await page.locator('#rememberSensorReference').click();
+  mode='co2-next';
+  await page.locator('#readCorrectedSensor').click();
+  await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('Vorschau 605 ppm'));
+  mode='';
   await page.locator('#sensorReference summary').click();
   assert.equal(packets.length,referenceWrites);
   await warnings.getByRole('button',{name:'Zur Systemdiagnose'}).press('Enter');

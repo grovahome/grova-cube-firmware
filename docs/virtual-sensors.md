@@ -170,6 +170,17 @@ be negative. If either location is unavailable, the rule uses its configured
 fallback. Remove dependent rules before changing the comparison reference
 or its assigned sources, including through backup restore.
 
+## Compare a CO₂ reading with a reference meter
+
+From Sensors, select the SCD4x serial and ppm channel in the reference
+comparison. Enter the simultaneous meter reading. Founder .315 checks the
+controller, boot, source, serial and sample age before showing the proposed
+difference. Saving it in the browser enables a corrected preview on the same
+board, connector and serial. The ppm input is bounded by the unsigned 16-bit
+representation of the raw signal. It does not specify meter or sensor accuracy.
+Calibration commands, automation inputs and the raw sensor readings are
+unaffected by this browser preview.
+
 ## Compare CO₂ readings
 
 Open a named virtual climate sensor and enable **CO₂ vergleichen**. Select

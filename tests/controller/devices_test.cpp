@@ -116,6 +116,7 @@ int main() {
   assert(identified.indexOf("00000000\",\"replacements_since_boot\":0") >= 0);
   assert(identified.indexOf("\"cube_id\":\"cube\",\"boot_session_id\":\"boot\"") >= 0);
   assert(identified.indexOf("\"reference_readings\":[{\"signal\":\"climate.temperature_c\",\"quality\":\"OK\"") >= 0);
+  assert(identified.indexOf("\"signal\":\"climate.co2_ppm\",\"quality\":\"OK\",\"raw_value\":525") >= 0);
   assert(Wire.shtReads == reads && Wire.scdPolls == polls);
   Wire.scdFailPoll = true;
   for (unsigned i = 0; i < 6 && Wire.scdPollFailures < 2; ++i) advance(500);
@@ -130,6 +131,7 @@ int main() {
   identified = "";
   assert(founderDevices::descriptorJson(identified, "cube", "boot"));
   assert(identified.indexOf("0123456789AB\",\"replacements_since_boot\":1") >= 0);
+  assert(identified.indexOf("\"signal\":\"climate.co2_ppm\",\"quality\":\"MISSING\",\"raw_value\":null") >= 0);
   assert(founderDevices::readInstance(co2Ref).quality == grovaSignal::Quality::Missing);
   Wire.scdDataReady = true;
   advance(2500);
