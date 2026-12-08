@@ -70,6 +70,7 @@ void evaluate(const Policy& policy, JsonDocument& reply) {
   reply["cube_id"] = deviceId();
   reply["signal"] = signalRegistry_name(policy.signal);
   reply["quorum"] = policy.quorum;
+  reply["max_sample_skew_ms"] = founderVirtualClimate::MaxInputSkewMs;
   reply["valid_sources"] = valid;
   reply["boot_session_id"] = bootSession();
   const double spread = double(high) - low;

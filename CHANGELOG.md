@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .316 shows the observed sample time difference and controller limit in the two-source preview.
+
 - Redundancy replay reports the observed range of fresh source age differences for each decision state.
 
 - Founder .315 compares serial-identified SCD4x CO₂ readings with a reference meter in the browser.

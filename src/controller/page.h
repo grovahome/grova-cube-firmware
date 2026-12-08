@@ -998,6 +998,20 @@ function refreshRedundancySources(){
   if(device.source&&device.signals?.some(s=>s.id===signal))list.append(new Option(device.source));
  }
 }
+function redundancyTimingText(data,policy){
+ const rows=data.observations;
+ if(data.quorum!==policy.quorum||!Array.isArray(rows)||rows.length!==policy.sources.length||
+    !rows.every((row,i)=>row?.source===policy.sources[i]&&['OK','MISSING','STALE','INVALID'].includes(row.quality)))
+  throw Error('Antwort passt nicht zur gewählten Quellenreihenfolge oder Mindestanzahl.');
+ const fresh=rows.filter(row=>row.quality==='OK');
+ if(fresh.length!==data.valid_sources||fresh.some(row=>!isUint32(row.age_ms)||row.age_ms>=10000||!Number.isFinite(row.value)))
+  throw Error('Unvollständige Zeitangaben der Quellen.');
+ if(fresh.length<2)return '';
+ const skew=Math.max(...fresh.map(row=>row.age_ms))-Math.min(...fresh.map(row=>row.age_ms));
+ if(data.sample_skew_ms!==skew)throw Error('Messzeitabstand passt nicht zum Alter der Quellen.');
+ const limit=isUint32(data.max_sample_skew_ms)?' (Grenze '+measure(data.max_sample_skew_ms,'ms')+')':'';
+ return ' · Messzeitabstand '+measure(skew,'ms')+limit;
+}
 async function previewRedundancy(){
  const result=el('redundancyResult'),request=++redundancyRequest,board=state?.cube_id,boot=state?.boot_session_id;
  const sources=[el('redundancyPrimary').value.trim(),el('redundancyFallback').value.trim()];
@@ -1015,9 +1029,10 @@ async function previewRedundancy(){
    disagreement:'Abweichung zu groß',sample_skew:'Messzeiten liegen zu weit auseinander'};
   if(!response.ok||data?.cube_id!==board||data.boot_session_id!==boot||data.signal!==policy.signal||!Object.hasOwn(labels,data.state))
    throw Error('Quellen und Messgröße konnten nicht geprüft werden.');
+  const timing=redundancyTimingText(data,policy);
   result.textContent=labels[data.state]+(data.selected_source?' · '+data.selected_source+' · Wert '+measure(data.value):'')+
    ' · gültig '+data.valid_sources+' von '+sources.length+
-   (Number.isFinite(data.spread)?' · Abweichung '+measure(data.spread):'');
+   (Number.isFinite(data.spread)?' · Abweichung '+measure(data.spread):'')+timing;
   confirmedRedundancy={board,policy};el('rememberRedundancy').disabled=false;
   noteRedundancy(labels[data.state]+(data.selected_source?' · '+data.selected_source:''));
  }catch(error){if(current()){result.textContent=error.message;noteRedundancy(null);}}

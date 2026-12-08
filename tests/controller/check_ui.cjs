@@ -32,9 +32,14 @@ const {chromium}=require(args['--playwright']||'playwright');
     const policy=req.postDataJSON();
     assert.deepEqual(policy,{signal:'climate.temperature_c',sources:['SHT4x@ch0/0x44','SHT4x@ch1/0x44'],quorum:1,max_spread:2});
     if(mode==='preview-unavailable')return route.fulfill({status:503,json:{}});
-    const primary=mode==='preview-primary';
+    const primary=mode==='preview-primary',skew=mode==='preview-skew'||mode==='wrong-skew';
+    const observations=policy.sources.map((source,i)=>i||primary||skew?{source,quality:'OK',age_ms:i&&skew?2861:0,value:20}:
+     {source,quality:'MISSING'});
+    if(mode==='wrong-sources')observations.reverse();
     return route.fulfill({json:{cube_id:d.cube_id,boot_session_id:d.boot_session_id,signal:policy.signal,
-     state:primary?'primary':'fallback',selected_source:policy.sources[primary?0:1],value:20,valid_sources:1,spread:0}});
+     quorum:policy.quorum,observations,sample_skew_ms:mode==='wrong-skew'?100:skew?2861:0,max_sample_skew_ms:2000,
+     state:skew?'sample_skew':primary?'primary':'fallback',selected_source:skew?null:policy.sources[primary?0:1],
+     value:20,valid_sources:primary||skew?2:1,spread:0}});
    }
    if(req.url().endsWith('/api/v1/sensors/descriptors')){
     const reading={signal:'climate.temperature_c',quality:'OK',raw_value:21.5,sampled_at_ms:99000,age_ms:42};
@@ -211,6 +216,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   await checkSources.click();
   await page.waitForFunction(()=>el('redundancyChanges').firstChild?.textContent.includes('Erste Beobachtung · Ersatzquelle'));
   assert.equal(await changes.count(),4);
+  mode='preview-skew';await checkSources.click();
+  await page.waitForFunction(()=>el('redundancyResult').textContent.includes('Messzeitabstand'));
+  assert.match(await page.locator('#redundancyResult').innerText(),/2\.861 ms.*Grenze 2\.000 ms/);
+  for(const [variant,reason] of [['wrong-sources','Quellenreihenfolge'],['wrong-skew','Alter der Quellen']]){
+   mode=variant;
+   await checkSources.click();
+   await page.waitForFunction(text=>el('redundancyResult').textContent.includes(text),reason);
+   assert(await page.locator('#rememberRedundancy').isDisabled());
+  }
   const policyBoard=d.cube_id;
   d.cube_id='grova-core-alternate';await refreshFixture();
   assert.equal(await page.locator('#redundancyPrimary').inputValue(),'');

@@ -295,6 +295,12 @@ page session. Editing the policy or changing controller/boot clears the list.
 A failed check breaks continuity. Saving or deleting the selection writes only
 to the browser. An observed change is dated at the time of the check.
 
+With two fresh sources, the browser shows the difference between their sample
+ages and the controller's reported timing limit. A response must echo the
+requested source order and quorum. Inconsistent times or sources withhold
+the preview and prevent saving it. The .316 controller includes
+`max_sample_skew_ms` in the read-only reply.
+
 ### Recording physical failover
 
 Founder .302 also returns the controller ID in each preview. On a separate
