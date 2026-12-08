@@ -141,6 +141,22 @@ class Recorder {
     }
     return true;
   }
+  float trailingMedian(const Series& selected, unsigned width) const {
+    if ((width != 3 && width != 5) || count < width) return NAN;
+    float values[5];
+    uint32_t previous = 0;
+    for (unsigned n = 0; n < width; ++n) {
+      const unsigned index = position(count - width + n);
+      values[n] = selected.values[index];
+      const uint32_t tick = stamps[index].uptime;
+      const uint32_t gap = tick - previous;
+      if (!isfinite(values[n]) || (n && (!gap || gap > MaxCaptureGapMs))) return NAN;
+      previous = tick;
+    }
+    std::sort(values, values + width);
+    return values[width / 2];
+  }
+
   Summary summarize(const Series& selected, uint32_t window) const {
     Summary result;
     result.expected = window / IntervalMs;

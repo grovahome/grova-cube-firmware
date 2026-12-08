@@ -78,6 +78,8 @@ const {chromium}=require(args['--playwright']||'playwright');
      trend_per_minute:windowReady&&windowCurrent&&minutes>1?-.25:null,current:windowCurrent,
      median:windowReady?24.5:null,standard_deviation:windowReady?.7:null,
      latest_uptime_ms:summaryTick,
+     ...(params.has('filter_samples')?{trailing_filter:{samples:Number(params.get('filter_samples')),
+       raw:26,median:params.get('filter_samples')==='3'?25:null}}:{}),
      ...(minutes===5&&params.get('signal')==='climate.temperature_c'?{
       temperature_estimate:{ahead_s:300,value:windowReady&&windowCurrent?27:null}}:{}),
      ...(params.has('spike_delta')?{spikes:{checked:minutes>1?6:0,count:minutes>1?1:0,
@@ -222,6 +224,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(median,[null,null,22,null,null,null,25]);
   const filter=page.getByLabel('Messreihe glätten');
   await filter.selectOption('3');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Median der letzten 3 Punkte 25 °C'));
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/letzter Rohwert 26 °C/);
+
   assert.match(await page.locator('#trendSummary').innerText(),/Median aus 3 Messpunkten/);
   await filter.selectOption('5');
   assert.match(await page.locator('#trendSummary').innerText(),/Median aus 5 Messpunkten/);

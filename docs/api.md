@@ -954,6 +954,12 @@ When found, `latest` contains the first new-state capture's
 `uptime_ms`, `direction`, `before_lux` and `after_lux`.
 
 
+On .317 an optional `filter_samples=3` or `filter_samples=5` adds
+`trailing_filter` with the requested sample count, latest raw capture and
+trailing median. The filter width counts captures independently of the summary
+window in minutes. The controller returns null for unavailable values and
+rejects other nonempty widths with HTTP 400.
+
 `GET /api/v1/history/summary?source=<source>&signal=<signal>&minutes=15`
 returns a summary for one retained series. Use the exact source and signal
 from the history response. Valid windows are 1, 5, 15, 30 or 60 minutes. The

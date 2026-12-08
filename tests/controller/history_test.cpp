@@ -151,7 +151,33 @@ static void checkSummaryReferenceVectors() {
   assert(std::isnan(sparse.median) && std::isnan(sparse.standardDeviation));
 }
 
+static void checkTrailingMedian() {
+  Recorder history;
+  history.begin();
+  uint32_t tick = UINT32_MAX - 40000;
+  for (const float value : {1.f, 99.f, 2.f, 4.f, 3.f}) {
+    assert(history.start(tick, 0));
+    history.put("source", 0, value);
+    if (history.count < 5) assert(std::isnan(history.trailingMedian(history.series[0], 5)));
+    tick += IntervalMs;
+  }
+  assert(history.trailingMedian(history.series[0], 3) == 3);
+  assert(history.trailingMedian(history.series[0], 5) == 3);
+  assert(history.start(tick + MaxCaptureGapMs - IntervalMs, 0));
+  history.put("source", 0, 8);
+  assert(history.trailingMedian(history.series[0], 3) == 4);
+  assert(history.start(history.last + MaxCaptureGapMs + 1, 0));
+  history.put("source", 0, 9);
+  assert(std::isnan(history.trailingMedian(history.series[0], 3)));
+  for (int i = 0; i < 3; ++i) {
+    assert(history.start(history.last + IntervalMs, 0));
+    if (i != 1) history.put("source", 0, 10);
+  }
+  assert(std::isnan(history.trailingMedian(history.series[0], 3)));
+}
+
 int main() {
+  checkTrailingMedian();
   checkSummaryReferenceVectors();
   checkNewSeriesClearsRetainedBuckets();
   checkBucketCapacityCounters();

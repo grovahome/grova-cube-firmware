@@ -621,7 +621,7 @@ static bool parseBound(const String& text, double& bound) {
 
 int summaryJson(const String& source, const String& signal, const String& minutes, const String& lower,
                 const String& upper, String& output, const String& lightThreshold,
-                const String& spikeDelta) {
+                const String& spikeDelta, const String& filterSamples) {
   const bool withTarget = lower.length() || upper.length();
   double low = 0, high = 0;
   double threshold = 0;
@@ -634,7 +634,8 @@ int summaryJson(const String& source, const String& signal, const String& minute
   const bool validTarget = !withTarget || (parseBound(lower, low) && parseBound(upper, high) && low <= high);
   const unsigned window = minutes == "1" ? 1 : minutes == "5" ? 5 : minutes == "15" ? 15
                         : minutes == "30" ? 30 : minutes == "60" ? 60 : 0;
-  if (!window || !validTarget || !validLightThreshold || !validSpikeDelta ||
+  const unsigned filterWidth = filterSamples == "3" ? 3 : filterSamples == "5" ? 5 : 0;
+  if ((filterSamples.length() && !filterWidth) || !window || !validTarget || !validLightThreshold || !validSpikeDelta ||
       !source.length() || source.length() >= sizeof(Series::source) ||
       !signal.length() || signal.length() > 64) {
     output = "{\"error\":\"INVALID_HISTORY_SELECTION\"}";
@@ -675,6 +676,14 @@ int summaryJson(const String& source, const String& signal, const String& minute
       report[field] = nullptr;
     }
   };
+  if (filterWidth) {
+    const float raw = selected->values[history.current];
+    const float filtered = history.trailingMedian(*selected, filterWidth);
+    auto filter = report["trailing_filter"].to<JsonObject>();
+    filter["samples"] = filterWidth;
+    if (current && isfinite(raw)) filter["raw"] = raw; else filter["raw"] = nullptr;
+    if (current && isfinite(filtered)) filter["median"] = filtered; else filter["median"] = nullptr;
+  }
   add("minimum", stats.minimum);
   add("maximum", stats.maximum);
   add("mean", stats.mean);

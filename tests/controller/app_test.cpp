@@ -8243,6 +8243,13 @@ int main(int argc, char** argv) {
   assert(!deserializeJson(lightReport, exposure));
   assert(lightReport["current"] == true && lightReport["samples_valid"] == 10);
   assert(fabs(lightReport["trend_per_minute"].as<double>() - 6) < 0.00001);
+  assert(lightReport["trailing_filter"].isUnbound());
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "", "5") == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["trailing_filter"]["samples"] == 5 && lightReport["trailing_filter"]["raw"] == 147 &&
+         lightReport["trailing_filter"]["median"] == 141);
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "", "4") == 400);
+
   assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "1") == 200);
   assert(!deserializeJson(lightReport, exposure));
   assert(lightReport["spikes"]["minimum_delta"] == 1 && lightReport["spikes"]["checked"] == 6);

@@ -22,6 +22,13 @@ resumes after a full window of contiguous valid measurements. The
 underlying values remain available in the chart, point inspection and
 CSV export.
 
+Founder .317 can return the latest trailing median in the summary response.
+Selecting smoothing in History requests the same width from the controller.
+The summary shows its latest raw capture alongside the three- or five-capture
+median. The filter uses consecutive captures from the retained series. A gap
+over 45 seconds or a missing value withholds the median. A stale latest capture
+withholds both values. The setting affects history presentation only.
+
 The overview offers a lazy-loaded canvas chart via GET /api/v1/history. The chart
 selects a concrete sensor source/measurement or one of the seven physical output
 actuation series. It never silently merges same-address sensors on different mux
