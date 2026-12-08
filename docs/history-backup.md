@@ -362,6 +362,20 @@ samples. It refuses timestamp collisions and preserves the previous output
 file on failure. Room names, display labels and unselected series are omitted.
 [InfluxDB line protocol](https://docs.influxdata.com/influxdb/v2/reference/syntax/line-protocol/)
 
+### Pull identified history into SQLite
+
+For a live archive use the board ID as the controller label. Each explicit
+pull fetches one identified bulk snapshot (up to 384 KiB), verifies its board,
+and imports only the selected series in one transaction. Pass the optional
+`--expect-boot` to constrain a bench run to a single boot. Repeating a pull
+deduplicates overlapping captures. The host must poll often enough to collect
+points before they leave the one-hour RAM history.
+
+```sh
+python tools/archive_history.py configure board.sqlite --controller grova-core-001122334455 --days 7
+python tools/archive_history.py pull board.sqlite http://cube.local --cube-id grova-core-001122334455 --series OUT12_1 actuation.percent
+```
+
 ### Local history retention
 
 ```text

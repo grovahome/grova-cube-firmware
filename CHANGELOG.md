@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- The SQLite history archive can pull selected series directly from a board-identified live snapshot.
+
 - Founder .313 compares live sensor medians before and after an observed output change in the history view.
 
 - Soak comparison supports equal initial status windows from active or completed recordings and retains failed attempts.

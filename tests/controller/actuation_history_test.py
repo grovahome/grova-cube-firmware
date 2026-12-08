@@ -1,5 +1,7 @@
 """Exercise the read-only actuator transition analysis with synthetic live history."""
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 import io
 import json
 from pathlib import Path
@@ -16,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from compare_actuation_history import compare_history
 from export_history_influx import export_history
-from archive_history import configure, export_window, ingest, prune
+from archive_history import configure, export_window, ingest, prune, pull
 from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX
 
 
@@ -72,6 +74,53 @@ class ActuationHistoryTest(unittest.TestCase):
                     export_history(src, out, "board1", [(SENSOR, QUANTITY)])
                 self.assertEqual(out.read_bytes(), b"prior")
             self.assertEqual(set(Path(directory).iterdir()), {src, out})
+
+    def test_live_archive_pull_uses_one_pinned_read_and_rolls_back_failures(self):
+        cube = "grova-core-001122334455"
+        boot = "0123456789abcdef"
+        history = snapshot()
+        history["capture"] = {"cube_id": cube, "boot_session_id": boot}
+        for i, sample in enumerate(history["samples"]):
+            sample["epoch_s"] = 1700000000 + i * 30
+        requests = []
+        class Fixture(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                body = json.dumps(history).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body) + int(self.server.short)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.TemporaryDirectory() as root:
+            server.short = False
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                path = Path(root) / "history.sqlite"
+                origin = f"http://127.0.0.1:{server.server_port}"
+                configure(path, cube, 7, 1700001000)
+                with patch("archive_history.time.time", return_value=1700001000):
+                    def read():
+                        return pull(path, origin, cube, [(SENSOR, QUANTITY)], boot)
+                    self.assertEqual(read()["inserted"], 11)
+                    self.assertEqual(read()["existing"], 11)
+                    history["capture"]["boot_session_id"] = "f" * 16
+                    with self.assertRaisesRegex(ValueError, "identity"):
+                        read()
+                    history["capture"]["boot_session_id"] = boot
+                    server.short = True
+                    with self.assertRaises(ValueError):
+                        read()
+                self.assertEqual(requests, ["/api/v1/history?identity=1"] * 4)
+                with closing(sqlite3.connect(path)) as db:
+                    self.assertEqual(db.execute("SELECT count(*) FROM points").fetchone(), (11,))
+            finally:
+                server.shutdown()
+                thread.join()
 
     def test_archive_replay_persisted_retention_and_conflict_rollback(self):
         now = 1700000000

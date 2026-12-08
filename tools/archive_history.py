@@ -2,13 +2,15 @@
 
 import argparse
 from contextlib import closing
+from http.client import HTTPException
 import json
 from pathlib import Path
 import sqlite3
 import sys
 import time
 
-from compare_actuation_history import check_capture_identity, read_history, selected_dated_series
+from check_ota import IDENTIFIED_HISTORY_PATH, request_json
+from compare_actuation_history import MAX_HISTORY_BYTES, check_capture_identity, read_history, selected_dated_series
 
 
 APPLICATION_ID = 0x47524831  # GRH1
@@ -74,7 +76,16 @@ def prune(path, now):
 
 
 def ingest(path, snapshot, controller, selection, now, *, cube_id=None, boot=None):
-    history = read_history(snapshot)
+    return ingest_history(path, read_history(snapshot), controller, selection, now, cube_id=cube_id, boot=boot)
+
+
+def pull(path, origin, cube_id, selection, boot=None):
+    history = request_json(origin, IDENTIFIED_HISTORY_PATH, MAX_HISTORY_BYTES)
+    counts = ingest_history(path, history, cube_id, selection, int(time.time()), cube_id=cube_id, boot=boot)
+    return {**counts, "cube_id": cube_id, "boot_session_id": history["capture"]["boot_session_id"]}
+
+
+def ingest_history(path, history, controller, selection, now, *, cube_id, boot):
     check_capture_identity(history, cube_id, boot)
     ticks, epochs, selected = selected_dated_series(history, selection)
     counts = {"inserted": 0, "existing": 0, "timing_added": 0, "outside_retention": 0, "undated_samples": epochs.count(None)}
@@ -151,6 +162,12 @@ def main():
     add.add_argument("--expect-cube-id", help="Require this embedded controller identity")
     add.add_argument("--expect-boot", help="Require this embedded boot session")
     add.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
+    live = commands.add_parser("pull", help="Fetch one identified live snapshot and archive the selected series")
+    live.add_argument("archive", type=Path)
+    live.add_argument("origin", help="Controller HTTP origin")
+    live.add_argument("--cube-id", required=True, help="Expected board ID and configured archive label")
+    live.add_argument("--expect-boot", help="Require this embedded boot session")
+    live.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     commands.add_parser("prune", help="Apply the saved retention period").add_argument("archive", type=Path)
     export = commands.add_parser("export", help="Write retained points in a half-open UTC window as JSON Lines")
     export.add_argument("archive", type=Path)
@@ -165,13 +182,15 @@ def main():
             return
         if args.command == "configure":
             report = configure(args.archive, args.controller, args.days, now)
+        elif args.command == "pull":
+            report = pull(args.archive, args.origin, args.cube_id, args.series, args.expect_boot)
         elif args.command == "ingest":
             report = ingest(args.archive, args.snapshot, args.controller, args.series, now,
                             cube_id=args.expect_cube_id, boot=args.expect_boot)
         else:
             report = prune(args.archive, now)
         print(json.dumps(report))
-    except (OSError, ValueError, sqlite3.Error) as error:
+    except (OSError, ValueError, HTTPException, sqlite3.Error) as error:
         parser.exit(1, f"{error}\n")
 
 

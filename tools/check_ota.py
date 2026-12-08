@@ -29,6 +29,7 @@ RESTORE_PREVIEW_PATH = "/api/v1/configuration/restore/preview"
 
 REDUNDANCY_PREVIEW_PATH = "/api/v1/sensors/redundancy/preview"
 SENSOR_DESCRIPTORS_PATH = "/api/v1/sensors/descriptors"
+IDENTIFIED_HISTORY_PATH = "/api/v1/history?identity=1"
 
 
 def request_json(origin, path, max_bytes=STATUS_MAX_BODY, *, preview=None):
@@ -43,7 +44,7 @@ def request_json(origin, path, max_bytes=STATUS_MAX_BODY, *, preview=None):
     source = {STATUS_PATH: "Status", EQUIPMENT_PATH: "Equipment export",
               VIRTUAL_SENSORS_PATH: "Virtual sensor export", DASHBOARD_LAYOUT_PATH: "Dashboard layout",
               RESTORE_PREVIEW_PATH: "Restore preview", REDUNDANCY_PREVIEW_PATH: "Sensor redundancy preview",
-              SENSOR_DESCRIPTORS_PATH: "Sensor descriptors"}[path]
+              SENSOR_DESCRIPTORS_PATH: "Sensor descriptors", IDENTIFIED_HISTORY_PATH: "Live history"}[path]
     started = time.monotonic()
     try:
         if preview is None:
