@@ -26,6 +26,8 @@ Of the 28 P0 items, 16 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **HIST-005 / SENS-001 · 8 December.** Board 1 returned 120 dated SHT4x temperatures on channel 2. A selected-series pull enriched the same 120 archived points with measured ages of 2–2,944 ms. No duplicate points were inserted. [Archive procedure](history-backup.md#pull-identified-history-into-sqlite)
+
 - **INS-008 · 8 December.** Variable-load estimates accept cumulative Wh or mL readings bound to the same board, boot, port and capture endpoints. Partial coverage suppresses the signed difference. Rollover and mismatched records passed offline checks. Physical comparison requires a synchronized reference meter on the fitted load. [Meter record](history-backup.md#compare-with-cumulative-meter-readings)
 
 - **HIST-005 · 8 December.** A host can fetch one board-identified live snapshot directly into the local SQLite archive. Board 1 yielded 120 dated output points; the repeated pull recognized all 120. [Command and retention](history-backup.md#pull-identified-history-into-sqlite)

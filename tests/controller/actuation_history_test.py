@@ -115,7 +115,19 @@ class ActuationHistoryTest(unittest.TestCase):
                     server.short = True
                     with self.assertRaises(ValueError):
                         read()
-                self.assertEqual(requests, ["/api/v1/history?identity=1"] * 4)
+                    server.short = False
+                    with self.assertRaisesRegex(ValueError, "exactly one"):
+                        pull(path, origin, cube, [], sample_ages=True)
+                    self.assertEqual(requests, ["/api/v1/history?identity=1"] * 4)
+                    def read_ages():
+                        return pull(path, origin, cube, [(SENSOR, QUANTITY)], boot, sample_ages=True)
+                    with self.assertRaisesRegex(ValueError, "requested sensor series"):
+                        read_ages()
+                    history["series"] = history["series"][:1]
+                    history["series"][0]["sample_age_ms"] = [75] * 11
+                    self.assertEqual(read_ages()["timing_added"], 11)
+                    self.assertEqual(read_ages()["timing_added"], 0)
+                    self.assertEqual(requests[-1], "/api/v1/history?identity=1&sample_ages=1&source=SHT4x%40ch3%2F0x44&signal=climate.temperature_c")
                 with closing(sqlite3.connect(path)) as db:
                     self.assertEqual(db.execute("SELECT count(*) FROM points").fetchone(), (11,))
             finally:

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- A selected sensor pull can add measured sample ages to existing SQLite history points.
+
 - Variable-load usage reports can compare a fully covered estimate with synchronized cumulative meter readings.
 
 - The SQLite history archive can pull selected series directly from a board-identified live snapshot.

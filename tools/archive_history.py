@@ -79,8 +79,19 @@ def ingest(path, snapshot, controller, selection, now, *, cube_id=None, boot=Non
     return ingest_history(path, read_history(snapshot), controller, selection, now, cube_id=cube_id, boot=boot)
 
 
-def pull(path, origin, cube_id, selection, boot=None):
-    history = request_json(origin, IDENTIFIED_HISTORY_PATH, MAX_HISTORY_BYTES)
+def pull(path, origin, cube_id, selection, boot=None, *, sample_ages=False):
+    if sample_ages:
+        if len(selection) != 1:
+            raise ValueError("Choose exactly one sensor series to pull its measured ages")
+        source, signal = selection[0]
+        history = request_json(origin, IDENTIFIED_HISTORY_PATH, 24 * 1024, history_series=(source, signal))
+        rows = history.get("series") if isinstance(history, dict) else None
+        if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict) or
+                (rows[0].get("source"), rows[0].get("signal"), rows[0].get("kind")) != (source, signal, "sensor") or
+                "sample_age_ms" not in rows[0]):
+            raise ValueError("Expected the requested sensor series with measured ages")
+    else:
+        history = request_json(origin, IDENTIFIED_HISTORY_PATH, MAX_HISTORY_BYTES)
     counts = ingest_history(path, history, cube_id, selection, int(time.time()), cube_id=cube_id, boot=boot)
     return {**counts, "cube_id": cube_id, "boot_session_id": history["capture"]["boot_session_id"]}
 
@@ -166,6 +177,7 @@ def main():
     live.add_argument("archive", type=Path)
     live.add_argument("origin", help="Controller HTTP origin")
     live.add_argument("--cube-id", required=True, help="Expected board ID and configured archive label")
+    live.add_argument("--sample-ages", action="store_true", help="Request measured sample ages for one exact sensor series")
     live.add_argument("--expect-boot", help="Require this embedded boot session")
     live.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     commands.add_parser("prune", help="Apply the saved retention period").add_argument("archive", type=Path)
@@ -183,7 +195,7 @@ def main():
         if args.command == "configure":
             report = configure(args.archive, args.controller, args.days, now)
         elif args.command == "pull":
-            report = pull(args.archive, args.origin, args.cube_id, args.series, args.expect_boot)
+            report = pull(args.archive, args.origin, args.cube_id, args.series, args.expect_boot, sample_ages=args.sample_ages)
         elif args.command == "ingest":
             report = ingest(args.archive, args.snapshot, args.controller, args.series, now,
                             cube_id=args.expect_cube_id, boot=args.expect_boot)

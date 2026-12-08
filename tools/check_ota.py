@@ -5,7 +5,7 @@ from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 from pathlib import Path
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
 
 from configuration_backup import dashboard_layout_digest, virtual_sensor_digest, write_backup
@@ -32,7 +32,7 @@ SENSOR_DESCRIPTORS_PATH = "/api/v1/sensors/descriptors"
 IDENTIFIED_HISTORY_PATH = "/api/v1/history?identity=1"
 
 
-def request_json(origin, path, max_bytes=STATUS_MAX_BODY, *, preview=None):
+def request_json(origin, path, max_bytes=STATUS_MAX_BODY, *, preview=None, history_series=None):
     url = urlsplit(origin)
     if (url.scheme not in ("http", "https") or not url.hostname or
             url.username is not None or url.password is not None or
@@ -48,6 +48,11 @@ def request_json(origin, path, max_bytes=STATUS_MAX_BODY, *, preview=None):
     started = time.monotonic()
     try:
         if preview is None:
+            if history_series is not None:
+                if path != IDENTIFIED_HISTORY_PATH:
+                    raise ValueError("Expected the identified history route")
+                source_id, signal = history_series
+                path += "&" + urlencode({"sample_ages": 1, "source": source_id, "signal": signal})
             connection.request("GET", path)
         else:
             if path not in (RESTORE_PREVIEW_PATH, REDUNDANCY_PREVIEW_PATH):
