@@ -6327,3 +6327,30 @@ The independently verified package is in `.cache/first-flash-317/`. Board 2
 continues its .310 recording. Before the next run use the newest qualified
 application and verify the board identity, accepted OTA slot, Pause, outputs
 and all three configuration digests against preflight.
+
+## Prospective Board 1 temperature estimates on 8 December 2026
+
+Board 1 (.310, boot `a00ed3fb7a3bfa4c`) produced the following five-minute
+estimates before the target measurements were available. Each summary was read
+with its selected physical series history. A second identified history read
+after the horizon provided the measurement. The time offset accounts for the
+reported age of the physical reading. Differences are estimate minus measurement.
+
+| Physical source | Origin uptime (ms) | Origin (C) | Estimate (C) | Later measurement (C) | Difference (C) | Measurement offset (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SHT4x@ch2/0x44 | 41,525,681 | 22.143 | 22.1416 | 22.169 | -0.0274 | -95 |
+| SCD41@ch3/0x62 | 41,555,681 | 22.343 | 22.3498 | 22.402 | -0.0522 | -1,947 |
+
+Holding the initial reading constant would have given differences of -0.026 C
+and -0.059 C respectively. These two nearby windows validate the physical
+comparison path under stable room conditions. They do not establish a general
+accuracy bound or superiority over persistence.
+
+To repeat, save a five-minute `/api/v1/history/summary` and a live history for
+the same source and signal from the same board in the same 30-second capture
+interval. Request `identity=1&sample_ages=1` on both history reads. After five
+minutes save the later history. Run `python tools/check_temperature_estimate.py
+summary.json original.json later.json`. The tool requires the same board,
+boot, series and matching origin reading, handles uptime wrap and accepts a
+physical reading within five seconds of the target. Local evidence is in
+`.cache/board1-ins007/`.

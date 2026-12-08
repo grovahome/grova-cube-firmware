@@ -1,0 +1,76 @@
+"""Compare a saved Founder five-minute estimate with the subsequent sensor measurement."""
+
+import argparse
+import json
+from pathlib import Path
+
+from compare_actuation_history import MAX_SAMPLE_VALUE, check_capture_identity, parse_history, read_history
+
+
+HORIZON_MS = 300_000
+TOLERANCE_MS = 5_000
+
+
+def evaluate(summary, original, later):
+    identity = check_capture_identity(original)
+    if identity is None:
+        raise ValueError("Original history needs controller and boot identity")
+    check_capture_identity(later, identity["cube_id"], identity["boot_session_id"])
+    if (not isinstance(summary, dict) or summary.get("current") is not True or
+            summary.get("signal") != "climate.temperature_c" or summary.get("unit") != "C" or
+            summary.get("window_min") != 5 or not isinstance(summary.get("source"), str)):
+        raise ValueError("Expected a current five-minute air temperature summary")
+    estimate = summary.get("temperature_estimate")
+    if not isinstance(estimate, dict) or estimate.get("ahead_s") != 300:
+        raise ValueError("Expected a five-minute estimate")
+    predicted = estimate.get("value")
+    if type(predicted) not in (float, int) or not -MAX_SAMPLE_VALUE <= predicted <= MAX_SAMPLE_VALUE:
+        raise ValueError("No finite estimate available")
+    key = (summary["source"], summary["signal"])
+    original_ticks, _, original_series = parse_history(original)
+    ticks, timeline, later_series = parse_history(later)
+    tick = summary.get("latest_uptime_ms")
+    if type(tick) is not int or not original_ticks or tick != original_ticks[-1] or tick not in ticks:
+        raise ValueError("The two histories must contain the forecast origin as the original snapshot's last tick")
+    origin = ticks.index(tick)
+    for series in (original_series, later_series):
+        row = series.get(key)
+        if not row or row["kind"] != "sensor" or row["unit"] != "C" or "sample_age_ms" not in row:
+            raise ValueError("Expected the same physical Celsius series with measurement ages")
+    first, second = original_series[key], later_series[key]
+    baseline = first["values"][-1]
+    if (baseline is None or first["sample_age_ms"][-1] is None or baseline != second["values"][origin] or
+            first["sample_age_ms"][-1] != second["sample_age_ms"][origin]):
+        raise ValueError("Forecast origin differs or lacks a physical reading")
+    target = timeline[origin] + HORIZON_MS
+    if timeline[-1] < target:
+        raise ValueError("The later capture has not reached the forecast horizon")
+    matches = []
+    for index in range(origin + 1, len(ticks)):
+        age = second["sample_age_ms"][index]
+        if age is None:
+            continue
+        offset = timeline[index] - age - target
+        if abs(offset) <= TOLERANCE_MS:
+            matches.append((abs(offset), index, offset))
+    if not matches:
+        raise ValueError("No measured temperature within five seconds of the forecast horizon")
+    _, index, offset = min(matches)
+    measured = second["values"][index]
+    return {**identity, "source": key[0], "signal": key[1], "origin_uptime_ms": tick,
+            "horizon_s": HORIZON_MS // 1000, "measurement_offset_ms": offset,
+            "measured_capture_uptime_ms": ticks[index], "sample_age_ms": second["sample_age_ms"][index],
+            "predicted_c": predicted, "measured_c": measured, "prediction_minus_measured_c": predicted - measured,
+            "origin_c": baseline, "persistence_minus_measured_c": baseline - measured}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("summary", "original", "later"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    try:
+        result = evaluate(read_history(args.summary), read_history(args.original), read_history(args.later))
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+    print(json.dumps(result, indent=2, allow_nan=False))

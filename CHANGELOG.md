@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Added a read-only comparison of a saved five-minute temperature estimate and a later physical measurement from the same boot.
+
 - Preserved physical controller and boot identity for identified points in the SQLite history archive and JSON Lines exports.
 
 - Added opt-in Founder Home Assistant MQTT discovery provisioning for five read-only environmental sensors per cube.
