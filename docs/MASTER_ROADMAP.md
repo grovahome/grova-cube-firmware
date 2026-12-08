@@ -26,6 +26,8 @@ Of the 28 P0 items, 16 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
+- **TEST-005 / PERF-003 · 8 December.** Founder .314 passed three builds, host and browser tests, Python discovery and offline package verification. [Image hashes and test scope](software-validation.md#founder-314-qualification-on-8-december-2026) Board 2 completed its first .310 comparison hour with 120 of 120 successful status reads versus 119 of 120 on .279. [First-hour evidence](board-bringup.md#board-2-december-8-workload)
+
 - **INS-009 · Founder .314, partially implemented.** An isolated sensor reading can prompt a source-specific reference check. The live history UI shows the measured departure and selected threshold, suppresses expired or inconsistent evidence and allows local acknowledgement. [Review workflow](history-backup.md#review-an-isolated-sensor-reading)
 
 - **HIST-005 / SENS-001 · 8 December.** Board 1 returned 120 dated SHT4x temperatures on channel 2. A selected-series pull enriched the same 120 archived points with measured ages of 2–2,944 ms. No duplicate points were inserted. [Archive procedure](history-backup.md#pull-identified-history-into-sqlite)

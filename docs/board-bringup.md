@@ -775,6 +775,13 @@ one truncated reply. The .310 recorder had 70 successes, 35 per encoding,
 and zero errors. The maximum sample gaps were 60 s and 30 s respectively.
 The different route schedules and short observation period limit conclusions.
 
+For the first full hour, the same comparator with `--status-window-s 3600`
+counted 119 successes and one short read on .279 versus 120 successes on .310.
+On .310 all 60 identity reads and 60 deflate reads completed. The compressed
+polls delivered 286,559 wire bytes for 1,066,217 decoded bytes. Maximum read
+times were 267 ms for identity and 328 ms for deflate. The measured first hour
+does not establish a full-duration failure rate.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed
