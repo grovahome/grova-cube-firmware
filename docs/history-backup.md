@@ -27,7 +27,11 @@ Selecting smoothing in History requests the same width from the controller.
 The summary shows its latest raw capture alongside the three- or five-capture
 median. The filter uses consecutive captures from the retained series. A gap
 over 45 seconds or a missing value withholds the median. A stale latest capture
-withholds both values. The setting affects history presentation only.
+withholds both values. Founder .318 computes the plotted median using earlier
+retained captures even when they lie to the left of the visible chart. The
+one-minute view can therefore display a five-point median. Point inspection
+shows the original reading and the selected median. The setting affects
+history presentation only.
 
 The overview offers a lazy-loaded canvas chart via GET /api/v1/history. The chart
 selects a concrete sensor source/measurement or one of the seven physical output

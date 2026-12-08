@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Fixed history smoothing at the beginning of the visible time range and included the filtered value in point inspection.
+
 - Added an offline same-time-of-day temperature reference with per-day evidence and explicit archive coverage.
 
 - Added a read-only comparison of a saved five-minute temperature estimate and a later physical measurement from the same boot.
