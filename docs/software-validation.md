@@ -6354,3 +6354,22 @@ summary.json original.json later.json`. The tool requires the same board,
 boot, series and matching origin reading, handles uptime wrap and accepts a
 physical reading within five seconds of the target. Local evidence is in
 `.cache/board1-ins007/`.
+
+## Founder .318 qualification on 8 December 2026
+
+Commit `efe6763` passed all three PlatformIO builds, Founder host checks, the
+25 V1 lifecycle scenarios and 17 Wi-Fi scenarios. All twelve Chromium suites
+passed with the freshly generated .318 blank fixture. Python discovery ran
+259 tests with one Windows symlink skip. The chart regression verified the
+one-minute window across uptime wrap, with three visible five-point medians
+of 23, 24 and 24 C and the matching point-inspection value.
+
+| Verified image | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Founder application | 1,577,824 | `d13efcfccafde4ef00dfb36fde95b00482e9447fe7b22b573a845573478c0761` |
+| First-flash image | 1,643,360 | `0ca2141e52921c51fee27b57a2473334b28a10814a7f1195fd2f448269b301bb` |
+
+The application identifies as `founder-dev.20261208.318`, ELF
+`fe63758bd01da08711bf4dd4dd96051782c8a3120ea4b6b8b90cd2be14c4604e`.
+The verified package is in `.cache/first-flash-318/`. Use the standalone
+`firmware.bin` for OTA. Board 2 is still recording the .310 comparison.

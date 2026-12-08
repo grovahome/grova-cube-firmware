@@ -26,7 +26,7 @@ Of the 28 P0 items, 16 have reached software-tested status and
 
 ### Current checkpoint and recent changes
 
-- **SENS-005 / UI-004 · Founder .318.** The one-minute chart now uses preceding retained samples for its five-point median and shows the filtered and raw values in point inspection. Chromium verified all three plotted medians across a device uptime wrap.
+- **SENS-005 / UI-004 · Founder .318.** The one-minute chart now uses preceding retained samples for its five-point median and shows the filtered and raw values in point inspection. Chromium verified all three plotted medians across a device uptime wrap. The .318 standalone application and first-flash package passed independent verification. [Qualification and hashes](software-validation.md#founder-318-qualification-on-8-december-2026)
 
 - **AI-001.** A read-only archive analysis computes the prior-week reference for one exact temperature source. Three complete daily blocks are needed. The fresh Board 1 archive correctly withheld the reference. [Sampling and weighting](history-backup.md#temperature-reference-for-the-same-utc-half-hour)
 
