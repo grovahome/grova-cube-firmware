@@ -14,6 +14,12 @@ On .294 each negotiated HTTP 200 additionally returns
 buffer_unavailable, codec_error, deadline or wire_limit) and
 `X-GROVA-Encode-Us`. Both describe this response, including identity fallback.
 
+On .312 the Founder dashboard requests compression for its regular status poll.
+The controller also accepts an unweighted list of encodings containing the
+case-insensitive token `deflate`, including ordinary browser offers such as
+`gzip, deflate, br`. Weighted offers keep the identity response. The explicit
+query remains required. Encoder resource and time limits still apply.
+
 
 ## Current Founder ESP32-S3 API
 

@@ -77,7 +77,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(backupUnavailable)return route.fulfill({status:503,json:{message:'Backup unavailable'}});
     return route.fulfill({json:{...backup,configuration:{...backup.configuration,revision:d.equipment_revision}}});
    }
-   if(req.url().endsWith('/api/v1/status')){
+   if(req.url().endsWith('/api/v1/status?compression=deflate')){
     if(statusUnavailable)return route.fulfill({status:503,json:{message:'Status unavailable'}});
     return route.fulfill({json:d});
    }
@@ -314,7 +314,7 @@ const {chromium}=require(args['--playwright']||'playwright');
    const {promise:holdStaleStatus,resolve:releaseStaleStatus}=Promise.withResolvers();
    let staleRefresh;
    if(changed){
-    await page.route('http://grova.test/api/v1/status',async route=>{
+    await page.route(url=>url.pathname==='/api/v1/status',async route=>{
      const snapshot=structuredClone(d);
      markStaleStatusReady();
      await holdStaleStatus;

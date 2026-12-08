@@ -109,7 +109,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      sample_age_ms:s.values.map(v=>v===null?null:123)})):history.series;
     return route.fulfill({json:{...history,series,capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id}}});
    }
-   if(req.url().endsWith('/api/v1/history')){historyRequests++;return route.fulfill({status:historyError?503:200,json:historyError?{error:'unavailable'}:history});}if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
+   if(req.url().endsWith('/api/v1/history')){historyRequests++;return route.fulfill({status:historyError?503:200,json:historyError?{error:'unavailable'}:history});}if(req.url().endsWith('/api/v1/status?compression=deflate'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
     if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;

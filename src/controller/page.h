@@ -1724,7 +1724,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  const visibilityEpoch=statusVisibilityEpoch;
  try{
  const wasConnected=connected;
- const {response:r,data:d}=await apiRequest('/api/v1/status',{cache:'no-store'});
+ const {response:r,data:d}=await apiRequest('/api/v1/status?compression=deflate',{cache:'no-store'});
  if(visibilityEpoch!==statusVisibilityEpoch)return false;
  if(!r.ok)throw Error('Status nicht erreichbar');
  const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s||

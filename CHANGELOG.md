@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .312 requests compressed dashboard status when the browser advertises deflate.
+
 - Bench replay reports the observed byte range for truncated HTTP bodies per route.
 
 - Founder .311 warns when a saved redundancy source has a different serial number at the same connector.

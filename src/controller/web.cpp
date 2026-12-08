@@ -340,6 +340,24 @@ static void sendPostPreview(PreviewRoute route, int (*build)(const String&, Stri
   }, unavailableBody));
 }
 
+// Browsers manage Accept-Encoding themselves. Only opt in for an explicit,
+// unweighted deflate token; leave weighted negotiations on the identity path.
+static bool offersDeflate(const String& header) {
+  if (strchr(header.c_str(), ';')) return false;
+  const char* token = header.c_str();
+  const char* end = token + header.length();
+  while (token < end) {
+    const char* comma = strchr(token, ',');
+    const char* limit = comma ? comma : end;
+    while (token < limit && (*token == ' ' || *token == '\t')) ++token;
+    while (limit > token && (limit[-1] == ' ' || limit[-1] == '\t')) --limit;
+    if (limit - token == 7 && !strncasecmp(token, "deflate", 7)) return true;
+    if (!comma) break;
+    token = comma + 1;
+  }
+  return false;
+}
+
 void begin() {
   wifiWeb_register(server);
   server.on("/", HTTP_GET, []() {
@@ -353,8 +371,7 @@ void begin() {
     if (rejectSetupInterface()) return;
     server.sendHeader("Cache-Control", "no-store");
     const String encoding = server.header("Accept-Encoding");
-    const bool deflate = encoding.length() == 7 && server.arg("compression") == "deflate" &&
-                         !strcasecmp(encoding.c_str(), "deflate");
+    const bool deflate = server.arg("compression") == "deflate" && offersDeflate(encoding);
     const auto response = sendTimedJson([](String& output) {
       output = founderApp::status();
       return output.length() ? 200 : 503;

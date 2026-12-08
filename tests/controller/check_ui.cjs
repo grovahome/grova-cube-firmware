@@ -46,7 +46,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      items:[{source:'SHT4x@ch0/0x44',serial_hex:mode==='policy-swap'?'00000022':'00000011'},{source:'SHT4x@ch2/0x44',serial_hex,reference_readings:[reading]}]}});
    }
    if(req.url().endsWith('/api/v1/dashboard/layout'))return route.fulfill({json:sharedLayout});
-   if(req.url().endsWith('/api/v1/status')){
+   if(req.url().endsWith('/api/v1/status?compression=deflate')){
     ++statusRequests;
     if(mode==='hold-status'){
      const snapshot=structuredClone(d);

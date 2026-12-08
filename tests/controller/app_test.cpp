@@ -829,12 +829,16 @@ static String readLiveHistory() {
 
 static void checkStatusEncoding(WebServer& server) {
   server.arguments["compression"] = "deflate";
-  for (const auto* accept : {"", "deflate;q=0", "gzip"}) {
+  for (const auto* accept : {"", "deflate;q=0", "gzip", "gzip, deflate;q=0", "x-deflate", "deflate2", "*"}) {
     server.requestHeaders["Accept-Encoding"] = accept;
     server.request("/api/v1/status", HTTP_GET);
     assert(server.code == 200 && !server.responseHeaders.count("Content-Encoding") && server.body[0] == '{');
   }
-  server.requestHeaders["Accept-Encoding"] = "DEFLATE";
+  for (const auto* offer : {"DEFLATE", "gzip, deflate", "gzip, \tDeFlAtE  , br"}) {
+    server.requestHeaders["Accept-Encoding"] = offer;
+    server.request("/api/v1/status", HTTP_GET);
+    assert(server.code == 200 && server.responseHeaders.at("Content-Encoding") == "deflate");
+  }
   server.request("/api/status", HTTP_GET);
   assert(server.code == 200 && server.responseHeaders.at("Content-Encoding") == "deflate");
   assert(server.body.length() == 3 && !memcmp(server.body.c_str(), "a\0b", 3));

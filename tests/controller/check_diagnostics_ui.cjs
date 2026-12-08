@@ -12,7 +12,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
   let previewRevision=null,statusOffline=false;
   await page.route('http://grova.test/**',async route=>{
-   const req=route.request();if(req.url().endsWith('/api/v1/status'))return statusOffline?route.abort('connectionfailed'):route.fulfill({json:d});
+   const req=route.request();if(req.url().endsWith('/api/v1/status?compression=deflate'))return statusOffline?route.abort('connectionfailed'):route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/automation/preview?slot=5')){
     assert.equal(req.method(),'GET');
     return route.fulfill({json:{simulation:true,slot:5,equipment_revision:previewRevision??d.equipment_revision,
