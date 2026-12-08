@@ -1,0 +1,100 @@
+"""Reconcile a finished Board 2 PERF-003 capture with its server report and result."""
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from record_soak import parse_controller_json
+
+
+BOARD = "grova-core-7C4FADB7F400"
+HISTORY = ("live", "daily", "weekly", "monthly", "summary")
+SNAPSHOTS = ("events", "signals", "equipment_configuration", "virtual_sensor_configuration")
+
+
+def verify_fields(server, replay, path="report"):
+    if isinstance(server, dict) and isinstance(replay, dict):
+        for key, value in server.items():
+            if key not in replay:
+                raise ValueError(f"Missing replay field {path}.{key}")
+            verify_fields(value, replay[key], f"{path}.{key}")
+    elif isinstance(server, list) and isinstance(replay, list) and len(server) == len(replay):
+        for index, (left, right) in enumerate(zip(server, replay)):
+            verify_fields(left, right, f"{path}[{index}]")
+    elif type(server) is not type(replay) or server != replay:
+        raise ValueError(f"Server and replay disagree at {path}")
+
+
+def reconcile(server, result, replay, replay_exit):
+    if not all(isinstance(doc, dict) for doc in (result, server, replay)):
+        raise ValueError("Expected report and result objects")
+    if replay.get("terminal_record") != "finished" or replay.get("completion_failure") is not None:
+        raise ValueError("Raw capture needs a valid finished record")
+    # A newer reader may add diagnostics. Every original field and every acceptance gate must agree.
+    gates = {key for key in replay if key.endswith(("_check", "_checks", "_passed"))}
+    if gates.difference(server):
+        raise ValueError("Server report is missing acceptance gates: " + ", ".join(sorted(gates.difference(server))))
+    for key in ("terminal_record", "completion_failure", "firmware", "firmware_elf_sha256", "boot_session_id",
+                "cube_id", "samples", "errors", "uptime_discontinuities", "recorded_duration_s",
+                "max_sample_gap_s", "max_workload_route_gaps_s", "history_workload", "snapshot_workload"):
+        if key not in server:
+            raise ValueError(f"Missing server evidence: {key}")
+    verify_fields(server, replay)
+    for key in gates | {"max_workload_route_gaps_s"}:
+        verify_fields(replay[key], server[key], key)
+    recorder_exit = int(bool(replay["errors"] or replay["unhealthy_samples"] or replay["uptime_discontinuities"]))
+    outcome = "FAIL" if recorder_exit or replay_exit else "PASS"
+    verify_fields({"result": outcome, "recorder_exit": recorder_exit, "report_exit": replay_exit}, result, "result")
+    return {"artifacts_agree": True, "qualification": outcome, "firmware": replay["firmware"],
+            "samples": replay["samples"], "status_errors": replay["errors"],
+            "recorded_duration_s": replay["recorded_duration_s"], "recorder_exit": recorder_exit,
+            "report_exit": replay_exit}
+
+
+def audit(directory, selected_series):
+    raw = directory / "perf-003.jsonl"
+    with raw.open(encoding="utf-8") as source:
+        start = parse_controller_json(source.readline())
+    if (not isinstance(start, dict) or start.get("type") != "start" or start.get("expected_cube_id") != BOARD or
+            any(start.get(key) is None for key in ("expected_slot", "expected_boot_session_id",
+                                                   "expected_equipment_revision", "expected_elf_sha256"))):
+        raise ValueError("Expected a pinned Board 2 recording")
+    history = [*HISTORY, *(["sensor_series"] if selected_series else [])]
+    if start.get("history_routes") != history or start.get("snapshot_routes") != list(SNAPSHOTS):
+        raise ValueError("Recording does not match the selected Board 2 route rotation")
+    args = ["--report", str(raw), "--require-completed-recording", "--cube-id", BOARD,
+            "--require-sensor-source", "SCD41@ch2/0x62", "--require-sensor-source", "SHT4x@ch3/0x44",
+            "--min-valid-sensors", "2", "--require-zero-analog-setpoints", "--require-recorded-pause",
+            "--min-recorded-duration-s", "86400", "--max-sample-gap-s", "45", "--max-wall-clock-gap-s", "45",
+            "--max-workload-route-gap-s", "300", "--min-heap-low-water-bytes", "131072",
+            "--min-largest-heap-block-bytes", "98304", "--min-psram-low-water-bytes", "4194304",
+            "--min-largest-psram-block-bytes", "4194304", "--min-loop-stack-low-water-bytes", "1024",
+            "--require-no-http-unavailable"]
+    if selected_series:
+        if start.get("history_series") != ["SHT4x@ch3/0x44", "climate.temperature_c"]:
+            raise ValueError("Unexpected Board 2 physical history series")
+        args.extend(["--alternate-status-encoding", "--require-history-sample-ages",
+                     "--require-no-route-send-failures", "history/sensor_series"])
+    replay = subprocess.run([sys.executable, str(Path(__file__).with_name("record_soak.py")), *args],
+                            capture_output=True, text=True)
+    if replay.returncode not in (0, 1) or not replay.stdout.strip():
+        raise ValueError("Local recorder could not replay the raw capture")
+    return reconcile(parse_controller_json((directory / "report.json").read_text(encoding="utf-8")),
+                     parse_controller_json((directory / "result.json").read_text(encoding="utf-8")),
+                     parse_controller_json(replay.stdout), replay.returncode)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--selected-series", action="store_true",
+                        help="Require the ten-route rotation with alternating status encodings")
+    args = parser.parse_args()
+    try:
+        report = audit(args.directory, args.selected_series)
+    except (ValueError, OSError) as error:
+        parser.exit(2, f"{error}\n")
+    print(json.dumps(report, indent=2))
+    sys.exit(0 if report["qualification"] == "PASS" else 1)

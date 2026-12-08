@@ -726,6 +726,15 @@ disconnect and reconnect the selected source. The local raw recording is
 
 ### Board 2 December 8 workload
 
+After the .310 server job finishes, copy `perf-003.jsonl`, `report.json` and
+`result.json` into one directory. Run `python tools/audit_board2_soak.py DIRECTORY
+--selected-series` (omit the flag for the nine-route .279 baseline). The local
+recorder replays the raw log against the Board 2 acceptance limits. The auditor
+compares the server report and exit codes to that replay. Exit 0 means consistent
+PASS, exit 1 consistent FAIL, and exit 2 missing, incomplete or conflicting
+evidence. Replaying .279 yielded consistent FAIL with 46 errors and 2,835
+successful status reads.
+
 The .279 recorder finished at 05:14:47 UTC on 8 December after 86,400.13 s.
 Both capture and replay exited 1. Local replay of the final JSONL matched the
 server result for duration, errors, samples, maximum gap and workload cadence.
