@@ -499,6 +499,18 @@ sample is valid. Sparse lux history produces no photon estimate. Remove or
 remeasure the reference after changing the light spectrum or sensor position.
 [Light integral units and conversion](https://yardandgarden.extension.iastate.edu/how-to/how-determine-how-much-supplemental-light-provide-indoor-plants)
 
+### Review an isolated sensor reading
+
+When the operator checks for isolated readings in the live History view, Founder
+.314 can suggest checking the selected source against a reference measurement.
+The finding must come from a current summary, be less than five minutes before
+the latest capture and meet the chosen deviation threshold. The panel identifies
+the source and shows the measured departure and threshold in the source unit.
+Marking the hint as read dismisses the latest acknowledged finding in this page
+session. Switching boards or rebooting gives new findings a separate identity.
+Offline, expired and insufficient evidence suppress the hint. Reviewing a finding
+does not change calibration, automation or output settings.
+
 ### Compare a reading across an output change
 
 In History select a live sensor series, open **Messwerte vor und nach einer

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .314 offers a reference check for a recent isolated sensor value and lets the operator acknowledge it in History.
+
 - A selected sensor pull can add measured sample ages to existing SQLite history points.
 
 - Variable-load usage reports can compare a fully covered estimate with synchronized cumulative meter readings.

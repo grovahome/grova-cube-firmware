@@ -206,7 +206,8 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <form onsubmit="event.preventDefault();applyHistorySpikeDelta()">
 <label>Mindestabweichung <span id="trendSpikeUnit"></span><input id="trendSpikeDelta" type="number" step="any"></label>
 <button type="submit">Einzelwerte prüfen</button>
-<p id="trendSpikeResult" class="sub" role="status"></p></form></details>
+<p id="trendSpikeResult" class="sub" role="status"></p></form>
+<div id="spikeReview" hidden><p id="spikeReviewText"></p><button type="button" onclick="acknowledgeSpikeReview()">Hinweis als gelesen markieren</button></div></details>
 <form id="lightThresholdForm" hidden onsubmit="event.preventDefault();applyLightThreshold()">
 <fieldset><legend>Zeit nach Helligkeit</legend>
 <label>Lichtschwelle (lx)<input type="number" id="lightThreshold" min="0" step="any"></label>
@@ -455,6 +456,7 @@ async function apiRequest(url,options={}){
  try{const response=await fetch(url,{...options,signal:controller.signal});const data=await response.json();return {response,data};}finally{clearTimeout(timer);}
 }
 function showOffline(){
+ clearSpikeReview();
  for(const badge of document.querySelectorAll('#deviceLinks b,.device-status'))badge.textContent='Unbekannt';
  for(const note of document.querySelectorAll('#deviceLinks .device-note,.device-status + .sub'))note.textContent='Verbindung unterbrochen';
 const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
@@ -4058,6 +4060,7 @@ function applyLightThreshold(){
 function applyHistorySpikeDelta(){
  const value=el('trendSpikeDelta').value;
  if(value&&(!Number.isFinite(Number(value))||Number(value)<=0)){
+  historySpikeDelta=null;++historySummaryRequest;clearSpikeReview();
   el('trendSpikeResult').textContent='Gib eine Mindestabweichung größer als null ein.';
   return;
  }
@@ -4069,8 +4072,38 @@ function historyDuration(seconds){
  const minutes=Math.floor(seconds/60);
  return minutes+' min '+measure(seconds-minutes*60,'s');
 }
+let activeSpikeReview='',acknowledgedSpikeReview='',spikeReviewTimer=0;
+let lastSpikeKey='',spikeExpiresAt=0;
+function clearSpikeReview(){
+ clearTimeout(spikeReviewTimer);activeSpikeReview='';
+ el('spikeReview').hidden=true;
+}
+function acknowledgeSpikeReview(){
+ acknowledgedSpikeReview=activeSpikeReview;
+ clearSpikeReview();
+}
+function showSpikeReview(series,data,threshold){
+ const latest=data.spikes?.latest;
+ if(data.current!==true||!state?.cube_id||!state.boot_session_id||!isUint32(data.latest_uptime_ms)||
+    !isUint32(latest?.uptime_ms)||!(data.spikes.count>0&&data.spikes.checked>=data.spikes.count)||
+    !Number.isFinite(latest.value)||!Number.isFinite(latest.baseline)||data.unit!==series.unit)return;
+ const deviation=Math.abs(latest.value-latest.baseline);
+ const age=(data.latest_uptime_ms-latest.uptime_ms)>>>0;
+ if(age>=300000||!(threshold>0&&deviation>=threshold))return;
+ const key=JSON.stringify([state.cube_id,state.boot_session_id,seriesKey(series),latest.uptime_ms,latest.value,latest.baseline]);
+ const now=performance.now(),expiresAt=now+300000-age;
+ spikeExpiresAt=key===lastSpikeKey?Math.min(spikeExpiresAt,expiresAt):expiresAt;
+ lastSpikeKey=key;
+ if(key===acknowledgedSpikeReview||now>=spikeExpiresAt)return;
+ activeSpikeReview=key;
+ el('spikeReviewText').textContent=series.source+' · Einzelwert mit einer Referenzmessung prüfen. Beobachtete Abweichung '+
+  measure(deviation,data.unit)+' bei einer Prüfschwelle von '+measure(threshold,data.unit)+'.';
+ el('spikeReview').hidden=false;
+ spikeReviewTimer=setTimeout(clearSpikeReview,spikeExpiresAt-now);
+}
 async function refreshHistorySummary(){
  if(document.hidden)return;
+ clearSpikeReview();
  const serial=++historySummaryRequest,summary=el('trendWindowSummary');
  if(trendHistoryTier())return;
  const selected=el('trendSeries').value;
@@ -4130,6 +4163,7 @@ async function refreshHistorySummary(){
    if(!data.current||!spikes?.checked)spikeResult.textContent='Zu wenig aktuelle Messpunkte für die Einzelwertprüfung.';
    else{
     const latest=spikes.latest;
+    showSpikeReview(series,data,Number(historySpikeDelta));
     spikeResult.textContent=spikes.count+' auffällige Einzelwerte · '+spikes.checked+' geprüft';
     if(latest)spikeResult.textContent+=' · zuletzt vor '+historyDuration(((data.latest_uptime_ms-latest.uptime_ms)>>>0)/1000)
      +' · '+measure(latest.value,data.unit)+' bei erwartetem Wert '+measure(latest.baseline,data.unit);
@@ -4192,6 +4226,7 @@ function trendHistoryTier(){
  return Object.hasOwn(trendTiers,range)?range:null;
 }
 function changeTrendRange(){
+ clearSpikeReview();
  const tier=trendHistoryTier();
  ++trendAggregateRequest;++historySummaryRequest;
  trendAggregate=null;trendAggregateCatalog=null;trendAggregateBusy=false;

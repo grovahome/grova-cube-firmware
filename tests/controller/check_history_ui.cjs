@@ -15,6 +15,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   humidity_source:'SHT4x@ch1/0x44',air_vpd_kpa:1.3,dew_point_c:9.2,absolute_humidity_g_m3:9.1
  }]};
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
+ let summaryTick=60000,spikeValue=31;
  let historyRequests=0,historyError=false,windowReady=false,windowCurrent=true;let history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples:[{uptime_ms:0,epoch_s:null},{uptime_ms:30000,epoch_s:null},{uptime_ms:60000,epoch_s:d.epoch_s}],series:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[24,null,26]},{source:'SHT4x@ch1/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[30,31,32]},{source:'SHT4x@ch0/0x44',signal:'climate.air_vpd_kpa',kind:'sensor',unit:'kPa',values:[1.15,null,1.25]},{source:'FAN1',signal:'actuation.percent',kind:'output',unit:'%',values:[0,40,70]}]};
  history.series.push({source:namedSource,signal:'climate.air_vpd_kpa',kind:'sensor',unit:'kPa',values:[1.25,null,1.3]},
   {source:namedSource,signal:'climate.dew_point_c',kind:'sensor',unit:'C',values:[9,null,9.2]},
@@ -76,11 +77,11 @@ const {chromium}=require(args['--playwright']||'playwright');
      change:windowReady?2:null,rate_per_minute:windowReady?.5:null,change_span_s:windowReady?240:null,
      trend_per_minute:windowReady&&windowCurrent&&minutes>1?-.25:null,current:windowCurrent,
      median:windowReady?24.5:null,standard_deviation:windowReady?.7:null,
-     latest_uptime_ms:60000,
+     latest_uptime_ms:summaryTick,
      ...(minutes===5&&params.get('signal')==='climate.temperature_c'?{
       temperature_estimate:{ahead_s:300,value:windowReady&&windowCurrent?27:null}}:{}),
      ...(params.has('spike_delta')?{spikes:{checked:minutes>1?6:0,count:minutes>1?1:0,
-      latest:minutes>1?{uptime_ms:0,value:31,baseline:24}:null}}:{}),
+      latest:minutes>1?{uptime_ms:0,value:spikeValue,baseline:24}:null}}:{}),
      ...(params.get('signal')==='light.lux'?{light_exposure:{
       lux_hours:params.get('minutes')==='1'?1.5:null,observed_s:30,
       unknown_s:Number(params.get('minutes'))*60-30,
@@ -189,6 +190,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#trendSpikeDelta').fill('2');
   await page.getByRole('button',{name:'Einzelwerte prüfen'}).click();
   await page.waitForFunction(()=>el('trendSpikeResult').textContent.includes('6 geprüft'));
+  const review=page.locator('#spikeReview');
+  assert.match(await review.innerText(),/Referenzmessung prüfen.*7 °C.*2 °C/);
+  summaryTick=300000;await page.evaluate(()=>refreshHistorySummary());
+  assert(await review.isHidden());
+  summaryTick=60000;spikeValue=25;await page.evaluate(()=>refreshHistorySummary());
+  assert(await review.isHidden());
+  spikeValue=31;await page.evaluate(()=>refreshHistorySummary());
+  assert(await review.isVisible());
+  await page.getByRole('button',{name:'Hinweis als gelesen markieren'}).click();
+  await page.evaluate(()=>refreshHistorySummary());
+  assert(await review.isHidden());
   assert.equal(summaryRequests.at(-1).get('spike_delta'),'2');
   assert.match(await page.locator('#trendSpikeResult').innerText(),/31 °C.*24 °C/);
   windowCurrent=false;

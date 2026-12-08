@@ -5,7 +5,7 @@
 ### Status summary on 8 December 2026
 
 **65 of 116 items (56.0%) have reached software testing or hardware validation in the feature matrix.**
-Each row counts once. **98 of 116 items (84.5%)** have at least a partial
+Each row counts once. **99 of 116 items (85.3%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
 
@@ -13,8 +13,8 @@ or bench acceptance still open.
 | --- | ---: | ---: |
 | Hardware validated | 2 | 1.7% |
 | Software tested | 63 | 54.3% |
-| Partially implemented | 33 | 28.4% |
-| Not started | 18 | 15.5% |
+| Partially implemented | 34 | 29.3% |
+| Not started | 17 | 14.7% |
 
 **18 of 116 items (15.5%) have reached their final listed validation milestone.**
 These are the two hardware-validated items and sixteen software-tested items with
@@ -25,6 +25,8 @@ Of the 28 P0 items, 16 have reached software-tested status and
 12 are partially implemented. Board 2 completed the .248 and .279 24-hour recordings. Both failed workload coverage and read-success criteria. The uptime acceptance stands.
 
 ### Current checkpoint and recent changes
+
+- **INS-009 · Founder .314, partially implemented.** An isolated sensor reading can prompt a source-specific reference check. The live history UI shows the measured departure and selected threshold, suppresses expired or inconsistent evidence and allows local acknowledgement. [Review workflow](history-backup.md#review-an-isolated-sensor-reading)
 
 - **HIST-005 / SENS-001 · 8 December.** Board 1 returned 120 dated SHT4x temperatures on channel 2. A selected-series pull enriched the same 120 archived points with measured ages of 2–2,944 ms. No duplicate points were inserted. [Archive procedure](history-backup.md#pull-identified-history-into-sqlite)
 
@@ -814,7 +816,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | INS-006 | P2 | Partially implemented · H | The history summary detects sustained changes around a user-selected illuminance threshold and returns timing, direction and neighboring measurements. Opening and watering patterns remain open. [Validation](software-validation.md#founder-sustained-illuminance-changes) | INS-004, VS-005, HIST-006 | annotated pattern matching with confidence and evidence | Separate observed and inferred events | known scenarios, false positives, missing input | Physical opening/light/watering examples |
 | INS-007 | P2 | Software tested · H | The five-minute air temperature view shows a five-minute linear estimate only when recent captures support a stable, bounded extrapolation. Gaps, stale data, excessive residuals or fast drift suppress it. | INS-001, INS-004 | reuse the recent history fit and bound residual and extrapolation | Forecast suppressed without stable evidence and labelled as estimate | [Host and browser checks](software-validation.md#short-horizon-air-temperature-estimate) cover steady and changing series, spikes, steps, gaps and stale data | Compare predictions against measured trajectory |
 | INS-008 | P2 | Partially implemented · A, S | Offline two-snapshot estimates report watt-hours and millilitres for assigned fixed-rate digital loads. An offline variable-load estimate integrates an explicit rate curve over covered live-history spans. Matched meter records can be compared over a fully covered interval. Site calibration and physical comparison remain open. | VS-006, HIST-003 | optional device ratings, curves and rates; integrate duration with explicit units | Measured and estimated energy/water separate; no PWM-to-power shortcut | unit conversions, missing curves, pulse integration | Compare to power/flow measurements |
-| INS-009 | P2 | Not started · N · A, S | Warnings explain thresholds; no recommendations layer. | INS-004, INS-005, INS-008 | rule-based evidence summaries and user acknowledgement | Traceable suggestions never write configuration implicitly | recommendation evidence, conflicting signals and timeout | Review with supported sample installations |
+| INS-009 | P2 | Partially implemented · A, S | An evidence-qualified reference-check suggestion for isolated sensor readings supports local acknowledgement. Broader recommendation rules and installation review remain open. | INS-004, INS-005, INS-008 | rule-based evidence summaries and user acknowledgement | Traceable suggestions never write configuration implicitly | recommendation evidence, conflicting signals and timeout | Review with supported sample installations |
 
 ### Adaptive intelligence
 
