@@ -618,9 +618,10 @@ class RecordSoakTest(unittest.TestCase):
                 opener.assert_not_called()
                 self.assertFalse(path.exists())
             status = {**PAUSED_STATUS, "uptime_s": 10}
-            _, requests, _ = self.record_responses(path, [status_response(status), mock_response(b"{}"),
+            _, requests, rows = self.record_responses(path, [status_response(status), mock_response(b"{}"),
                 status_response({**status, "uptime_s": 15})], 5, 5, [*routes, "--plan-route-gap-s", "11"])
             self.assertGreater(len(requests), 0)
+            self.assertEqual(rows[0]["planned_route_gap_s"], 11)
 
     def test_report_caps_each_workload_routes_gap_including_both_ends(self):
         start = {"type": "start", "firmware": "test-build", "duration_s": 30, "interval_s": 5,
@@ -659,6 +660,26 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(report["workload_route_gap_checks"][route], {
                         "measured_s": maximum, "required_max_s": 10.0, "passed": expected == 0,
                     })
+
+    def test_recorded_route_gap_remains_in_force_on_replay(self):
+        start = {"type": "start", "firmware": "test", "duration_s": 30, "interval_s": 5,
+                 "history_routes": ["live"], "snapshot_routes": ["events"], "planned_route_gap_s": 12}
+        rows = [start, {"type": "sample", "elapsed_s": 0, "healthy": True}]
+        for second in (5, 15, 25):
+            rows.append({"type": "history_request", "route": "live", "status": 200, "bytes": 10, "elapsed_s": second})
+        rows.extend([{"type": "snapshot_request", "route": "events", "status": 200, "bytes": 10, "elapsed_s": 26},
+                     {"type": "sample", "elapsed_s": 30, "healthy": True}, {"type": "finished", "elapsed_s": 30}])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "planned.jsonl"
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            for options, history_limit in (([], 12), (["--max-workload-route-gap-s", "50"], 12),
+                                           (["--max-workload-route-gap-s", "9", "--history-route", "live"], 9)):
+                with patch.object(sys, "argv", ["record_soak.py", "--report", str(path), *options]), redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(record_soak.main(), 1)
+                checks = json.loads(out.getvalue())["workload_route_gap_checks"]
+                self.assertEqual(checks["history/live"]["required_max_s"], history_limit)
+                self.assertEqual(checks["snapshot/events"]["required_max_s"], history_limit)
+                self.assertFalse(checks["snapshot/events"]["passed"])
 
     def test_interim_report_checks_open_recording_through_its_last_row(self):
         start = {"type": "start", "firmware": "test-build", "duration_s": 30, "interval_s": 5,

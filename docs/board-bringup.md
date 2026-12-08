@@ -767,7 +767,11 @@ will require another run. For a separate ten-route qualification, use a
 27 s status interval (270 s nominal rotation) and pass `--plan-route-gap-s 300`
 at capture and `--max-workload-route-gap-s 300` at replay. The optional planning
 check rejects a nominal rotation at or above the limit before opening the log
-or contacting the board. It cannot predict request failures or actual jitter.
+or contacting the board. New recordings also store the planned limit in the
+start record. Offline replay enforces it for every configured route, including
+the initial and final gaps, even if the operator omits the replay option or
+supplies a looser limit. Historical recordings still need the explicit replay
+limit. The planning check cannot predict request failures or actual jitter.
 
 Over the first 840 s of each run (half-open elapsed-time window), all 28 status
 reads succeeded on each build. The .279 identity replies ranged from 15,583 to

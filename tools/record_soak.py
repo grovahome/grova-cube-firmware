@@ -1208,10 +1208,15 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     healthy_samples = counts["sample"] > 0 and not (errors or unhealthy_samples or discontinuities)
     history_routes = start.get("history_routes", [])
     snapshot_routes = start.get("snapshot_routes", [])
+    planned_gap = start.get("planned_route_gap_s")
+    if planned_gap is not None and (type(planned_gap) not in (int, float) or not 0 < planned_gap < math.inf or
+                                    not (history_routes or snapshot_routes)):
+        raise ValueError("Invalid planned workload gap in recording header")
     missing_history = [route for route in history_routes if route not in workload_size_peaks["history_request"]]
     missing_snapshots = [route for route in snapshot_routes if route not in workload_size_peaks["snapshot_request"]]
     return {
         "firmware": start["firmware"],
+        "planned_route_gap_s": planned_gap,
         "requested_status_encoding": start.get("status_encoding"),
         "alternating_status": {"order_and_measurements_complete": transport_order_ok, "modes": transport_results}
                               if alternating else None,
@@ -1607,6 +1612,17 @@ def check_workload_gaps(report, maximum, history_routes, snapshot_routes):
             measured = report["max_workload_route_gaps_s"].get(key)
             checks[key] = {"measured_s": measured, "required_max_s": maximum,
                            "passed": measured is not None and measured <= maximum}
+    return checks
+
+
+def workload_gap_checks(report, maximum=None, history_routes=None, snapshot_routes=None):
+    planned = report["planned_route_gap_s"]
+    checks = check_workload_gaps(report, planned, None, None) if planned is not None else {}
+    if maximum is not None:
+        extra = check_workload_gaps(report, maximum, history_routes, snapshot_routes)
+        for route, check in extra.items():
+            if route not in checks or maximum < checks[route]["required_max_s"]:
+                checks[route] = check
     return checks
 
 
@@ -2036,8 +2052,8 @@ def main():
                 "passed": measured is not None and 0 <= measured <= limit,
             }
             required_checks.append(report[name]["passed"])
-        if workload_gap_limit is not None:
-            checks = check_workload_gaps(report, workload_gap_limit, args.history_route, args.snapshot_route)
+        if workload_gap_limit is not None or report["planned_route_gap_s"] is not None:
+            checks = workload_gap_checks(report, workload_gap_limit, args.history_route, args.snapshot_route)
             report["workload_route_gap_checks"] = checks
             report["workload_route_gaps_passed"] = bool(checks) and all(check["passed"] for check in checks.values())
             required_checks.append(report["workload_route_gaps_passed"])
@@ -2297,6 +2313,7 @@ def main():
     with recording_output(args.output, started) as record:
         record(type="start", status_encoding=requested_encoding, firmware=args.version, duration_s=args.duration, interval_s=args.interval,
                history_routes=history_routes, history_series=args.history_series, snapshot_routes=snapshot_routes,
+               planned_route_gap_s=args.plan_route_gap_s,
                expected_cube_id=args.cube_id, min_configured_equipment=args.min_configured_equipment,
                min_valid_sensors=args.min_valid_sensors, min_automatic_rules=args.min_automatic_rules,
                required_sensor_sources=required_sources,

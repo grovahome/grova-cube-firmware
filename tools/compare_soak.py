@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from record_soak import INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, SHA256_HEX, UINT32_MAX, bench_fixture_checks, summarize
+from record_soak import INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, SHA256_HEX, UINT32_MAX, bench_fixture_checks, summarize, workload_gap_checks
 
 
 def require_recorded_fixture(report):
@@ -22,6 +22,8 @@ def require_recorded_fixture(report):
 
 def require_comparable_run(report):
     require_recorded_fixture(report)
+    if not all(check["passed"] for check in workload_gap_checks(report).values()):
+        raise ValueError("Capture exceeded a recorded workload route gap")
     samples = report["samples"]
     uptime = report["controller_uptime"]
     if report["changed_fixture_fields"]:
@@ -154,6 +156,8 @@ def compare_status_windows(before, after, seconds, mqtt_state=None):
             "firmware", "firmware_elf_sha256", "boot_session_id", "samples", "errors",
             "max_sample_gap_s", "status_response_peak_bytes", "http_body_length_failures",
             "requested_status_encoding", "alternating_status", "status_short_read_windows")}
+        if report["planned_route_gap_s"] is not None:
+            runs[label]["planned_route_gap_checks"] = workload_gap_checks(report)
         runs[label]["history_routes"] = report["history_workload"]["routes"]
         runs[label]["snapshot_routes"] = report["snapshot_workload"]["routes"]
     return {"elapsed_start_s": 0, "elapsed_end_exclusive_s": seconds, "fixture": fixture, "runs": runs}

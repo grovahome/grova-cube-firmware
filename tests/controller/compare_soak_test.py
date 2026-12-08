@@ -99,6 +99,11 @@ class CompareSoakTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "same verified equipment digest"):
                 compare_reports(before, other)
 
+    def test_completed_comparison_applies_recorded_route_gap(self):
+        before = capture()
+        with self.assertRaisesRegex(ValueError, "recorded workload route gap"):
+            compare_reports({**before, "planned_route_gap_s": 1}, capture("after"))
+
     def test_compares_builds_and_slots_on_one_fixture(self):
         result = compare_reports(capture(), capture("after", "ota_1", "abcdef0123456789", size=86, peak=16))
         self.assertEqual(result["fixture"]["cube_id"], "test-founder")
