@@ -1586,6 +1586,8 @@ def main():
                         help="Limit the largest gap in status coverage, including the start and finish")
     parser.add_argument("--max-wall-clock-gap-s", type=float, metavar="SECONDS",
                         help="Limit gaps between recorder wall-clock timestamps in an offline report")
+    parser.add_argument("--plan-route-gap-s", type=float, metavar="SECONDS",
+                        help="Before capture, require room for timing jitter within the target per-route gap")
     parser.add_argument("--max-workload-route-gap-s", type=float, metavar="SECONDS",
                         help="Limit the largest gap in coverage of each workload route in an offline report")
     parser.add_argument("--require-no-http-unavailable", action="store_true",
@@ -1810,6 +1812,8 @@ def main():
         parser.error("--require-no-mqtt-publish-failures requires --report")
     if args.require_no_mqtt_transport_failures and not args.report:
         parser.error("--require-no-mqtt-transport-failures requires --report")
+    if args.plan_route_gap_s is not None and (args.report or not 0 < args.plan_route_gap_s < math.inf):
+        parser.error("--plan-route-gap-s requires a recording and a finite positive target")
     if args.report:
         if args.origin or args.version or args.output or args.history_series:
             parser.error("--report does not take recording options")
@@ -2191,6 +2195,13 @@ def main():
     workload = [("history_request", route, HISTORY_PATHS[route] + history_queries.get(route, series_query))
                 for route in history_routes]
     workload.extend(("snapshot_request", route, SNAPSHOT_PATHS[route]) for route in snapshot_routes)
+    if args.plan_route_gap_s is not None:
+        if not workload:
+            parser.error("--plan-route-gap-s requires a history or snapshot route")
+        rotation_s = args.interval * len(workload)
+        if rotation_s >= args.plan_route_gap_s:
+            parser.error(f"{len(workload)} routes at {args.interval} s give a nominal {rotation_s} s rotation. "
+                         f"The {args.plan_route_gap_s:g} s target needs a shorter rotation to allow jitter.")
     get = build_opener(NoRedirect()).open
     workload_index = 0
     equipment_digest_observed = False

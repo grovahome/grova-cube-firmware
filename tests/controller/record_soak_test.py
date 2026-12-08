@@ -564,6 +564,25 @@ class RecordSoakTest(unittest.TestCase):
                         "measured_s": measured, "required_max_s": float(limit), "passed": expected == 0,
                     })
 
+    def test_route_plan_leaves_room_for_jitter_before_opening_capture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "planned.jsonl"
+            routes = ["--history-route", "live", "--snapshot-route", "events"]
+            for limit in ("9", "10", "nan"):
+                args = ["record_soak.py", "http://grova.test", "--version", "test-build",
+                        "--interval", "5", "--duration", "30", "--output", str(path),
+                        "--plan-route-gap-s", limit, *routes]
+                with (self.subTest(limit=limit), patch.object(sys, "argv", args),
+                      patch.object(record_soak, "build_opener") as opener, redirect_stderr(io.StringIO()),
+                      self.assertRaises(SystemExit)):
+                    record_soak.main()
+                opener.assert_not_called()
+                self.assertFalse(path.exists())
+            status = {**PAUSED_STATUS, "uptime_s": 10}
+            _, requests, _ = self.record_responses(path, [status_response(status), mock_response(b"{}"),
+                status_response({**status, "uptime_s": 15})], 5, 5, [*routes, "--plan-route-gap-s", "11"])
+            self.assertGreater(len(requests), 0)
+
     def test_report_caps_each_workload_routes_gap_including_both_ends(self):
         start = {"type": "start", "firmware": "test-build", "duration_s": 30, "interval_s": 5,
                  "history_routes": ["live"], "snapshot_routes": ["events"]}

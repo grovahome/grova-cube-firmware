@@ -744,6 +744,15 @@ requires retained sample ages and zero selected-series send failures. The
 300-second route limit is exactly one nominal rotation with the additional
 route. Check observed jitter separately when interpreting failures.
 
+At 1,080.07 s, the first 37 status polls succeeded. The maximum observed route
+intervals were 300.04–300.14 s, exceeding the existing 300 s acceptance limit.
+The .310 run continues as a transport comparison. Full workload qualification
+will require another run. For a separate ten-route qualification, use a
+27 s status interval (270 s nominal rotation) and pass `--plan-route-gap-s 300`
+at capture and `--max-workload-route-gap-s 300` at replay. The optional planning
+check rejects a nominal rotation at or above the limit before opening the log
+or contacting the board. It cannot predict request failures or actual jitter.
+
 Over the first 840 s of each run (half-open elapsed-time window), all 28 status
 reads succeeded on each build. The .279 identity replies ranged from 15,583 to
 17,065 bytes. On .310 the 14 identity replies ranged from 16,118 to 17,815 bytes
