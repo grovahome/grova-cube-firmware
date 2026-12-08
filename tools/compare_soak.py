@@ -30,6 +30,15 @@ def require_comparable_run(report):
         raise ValueError("Both captures need the same valid sensor sources throughout their own samples")
 
 
+def verified_equipment_digest(report):
+    pin = report.get("expected_equipment_sha256")
+    if pin is not None:
+        evidence = report["equipment_digest_evidence"]
+        if not evidence["stable"] or evidence["first"] != pin:
+            raise ValueError("Both captures need the same verified equipment digest")
+    return pin
+
+
 def comparison(before, after):
     return {"before": before, "after": after,
             "delta": after - before if before is not None and after is not None else None}
@@ -57,12 +66,8 @@ def compare_reports(before, after, mqtt_state=None):
             raise ValueError(f"Both captures need MQTT {mqtt_state} in every recorded sample")
     fixture_fields = ("cube_id", "equipment_revision", "interval_s", *INVENTORY_MINIMUMS.values())
     differences = [field for field in fixture_fields if before[field] != after[field]]
-    pins = [report.get("expected_equipment_sha256") for report in (before, after)]
-    if any(pin is not None for pin in pins):
-        for report, pin in zip((before, after), pins):
-            evidence = report["equipment_digest_evidence"]
-            if not evidence["stable"] or evidence["first"] != pin or pin != pins[0]:
-                raise ValueError("Both captures need the same verified equipment digest")
+    if verified_equipment_digest(before) != verified_equipment_digest(after):
+        raise ValueError("Both captures need the same verified equipment digest")
     sensors = before["valid_sensor_inventory"]["first_sources"]
     if sensors != after["valid_sensor_inventory"]["first_sources"]:
         differences.append("valid_sensor_sources")
@@ -125,9 +130,10 @@ def compare_status_windows(before, after, seconds, mqtt_state=None):
         if report["alternating_status"] and not report["alternating_status"]["order_and_measurements_complete"]:
             raise ValueError(f"Incomplete alternating transport evidence in {label} window")
         current = {key: report[key] for key in ("cube_id", "equipment_revision", "interval_s", *INVENTORY_MINIMUMS.values())}
+        current["verified_equipment_sha256"] = verified_equipment_digest(report)
         current["valid_sensor_sources"] = sensors["first_sources"]
         if fixture is not None and current != fixture:
-            raise ValueError("Window fixtures differ in board, revision, interval or inventory")
+            raise ValueError("Window fixtures differ in board, revision, interval, inventory or equipment digest")
         fixture = current
         runs[label] = {key: report[key] for key in (
             "firmware", "firmware_elf_sha256", "boot_session_id", "samples", "errors",

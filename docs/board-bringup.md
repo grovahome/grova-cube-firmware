@@ -775,6 +775,12 @@ reads succeeded on each build. The .279 identity replies ranged from 15,583 to
 and the 14 deflate replies from 4,494 to 4,791 bytes. The first .279 failure
 was at 1,290 s. This initial comparison establishes wire sizes only.
 
+In the first 4,500 s the .310 build returned all 150 status responses, 75 per encoding.
+The .279 build returned 149 of 150. Its short response contained 8,632 bytes.
+Neither capture pinned the equipment digest in its start record. For pinned
+captures the window comparator requires matching content observed inside both
+windows. A missing or failed configuration read prevents that comparison.
+
 Replay the same initial elapsed window with the following command. Both files
 must contain a record at or beyond the exclusive end. The report keeps failed
 status reads, observed transport modes and the route list for each build. It

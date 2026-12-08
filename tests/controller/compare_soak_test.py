@@ -52,6 +52,24 @@ class CompareSoakTest(unittest.TestCase):
             write([*rows, {**error, "elapsed_s": 5}])
             run = compare_status_windows(path, path, 5)["runs"]["before"]
             self.assertEqual((run["samples"], run["errors"], run["max_sample_gap_s"]), (2, 1, 4))
+            pinned = Path(directory) / "pinned.jsonl"
+            pin = "a1" * 32
+            snapshot = {"type": "snapshot_request", "route": "equipment_configuration",
+                        "status": 200, "bytes": 32, "elapsed_s": 2, "equipment_sha256": pin}
+            def write_pinned(reads):
+                pinned_rows = [{**start, "expected_equipment_sha256": pin,
+                                "snapshot_routes": ["equipment_configuration"]},
+                               *rows[1:3], *reads, {**error, "elapsed_s": 5}]
+                pinned.write_text("".join(json.dumps(row) + "\n" for row in pinned_rows), encoding="utf-8")
+            write_pinned([snapshot])
+            self.assertEqual(compare_status_windows(pinned, pinned, 5)["fixture"]["verified_equipment_sha256"], pin)
+            with self.assertRaisesRegex(ValueError, "equipment digest"):
+                compare_status_windows(path, pinned, 5)
+            for reads in ([], [{**snapshot, "equipment_sha256": "b2" * 32}],
+                          [snapshot, {**snapshot, "elapsed_s": 4, "status": 503}]):
+                write_pinned(reads)
+                with self.assertRaisesRegex(ValueError, "verified equipment digest"):
+                    compare_status_windows(pinned, pinned, 5)
             write([*rows, {**sample, "boot_session_id": "0" * 16, "elapsed_s": 4, "uptime_s": 12},
                    {**error, "elapsed_s": 5}])
             with self.assertRaisesRegex(ValueError, "fixture evidence"):
