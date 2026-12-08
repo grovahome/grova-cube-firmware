@@ -117,6 +117,25 @@ class RecordSoakTest(unittest.TestCase):
             next(row for row in rows if row["type"] == "error")["requested_encoding"] = "deflate"
             self.assertFalse(record_soak.summarize_rows(rows[0], rows[1:])["alternating_status"]["order_and_measurements_complete"])
 
+    def test_alternating_pairs_do_not_bridge_errors_reboots_or_missing_intervals(self):
+        pair = record_soak.PairedStatusTiming(30)
+        def read(mode, at, ms, boot="a" * 16, **changes):
+            pair.record(mode, {"type": "sample", "content_encoding": mode, "elapsed_s": at,
+                               "read_ms": ms, "boot_session_id": boot, **changes})
+        for n, (first, last) in enumerate(((100, 80), (90, 110), (88, 88))):
+            read("identity", 60 * n, first)
+            read("deflate", 60 * n + 30, last)
+        read("identity", 180, 60, type="error")
+        read("deflate", 210, 60)
+        read("identity", 240, 60)
+        read("deflate", 286, 60)
+        read("identity", 300, 60)
+        read("deflate", 330, 60, boot="b" * 16)
+        read("identity", 360, 60)
+        self.assertEqual(pair.result(13), {
+            "compared": 3, "skipped": 3, "unpaired_final_attempt": True, "deflate_faster": 1,
+            "equal": 1, "deflate_slower": 1, "deflate_minus_identity_ms": {"min": -20, "max": 20, "mean": 0}})
+
     def test_identity_fallback_drains_body_and_preserves_measured_result(self):
         headers = {"X-GROVA-Status-Encoding": "deadline", "X-GROVA-Encode-Us": "25342",
                    "Content-Length": "7"}

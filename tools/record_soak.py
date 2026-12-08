@@ -562,6 +562,43 @@ class CountWindow:
                 "decreased": self.decreased, "delta": delta}
 
 
+class PairedStatusTiming:
+    def __init__(self, interval):
+        self.max_gap = 1.5 * interval
+        self.first = None
+        self.pairs = self.skipped = self.faster = self.equal = self.slower = self.total = 0
+        self.minimum = self.maximum = None
+
+    def record(self, expected, row):
+        elapsed = row.get("elapsed_s")
+        latency = row.get("read_ms")
+        boot = row.get("boot_session_id")
+        eligible = (row["type"] == "sample" and row.get("content_encoding") == expected and
+                    type(latency) is int and latency >= 0 and type(elapsed) in (int, float) and
+                    0 <= elapsed < math.inf and isinstance(boot, str) and BOOT_SESSION_HEX.fullmatch(boot))
+        if expected == "identity":
+            self.first = (elapsed, latency, boot) if eligible else None
+            return
+        if eligible and self.first and self.first[2] == boot and 0 < elapsed - self.first[0] <= self.max_gap:
+            delta = latency - self.first[1]
+            self.pairs += 1
+            self.total += delta
+            self.minimum = delta if self.minimum is None else min(self.minimum, delta)
+            self.maximum = delta if self.maximum is None else max(self.maximum, delta)
+            self.faster += delta < 0
+            self.equal += delta == 0
+            self.slower += delta > 0
+        else:
+            self.skipped += 1
+        self.first = None
+
+    def result(self, attempts):
+        return {"compared": self.pairs, "skipped": self.skipped, "unpaired_final_attempt": bool(attempts % 2),
+                "deflate_faster": self.faster, "equal": self.equal, "deflate_slower": self.slower,
+                "deflate_minus_identity_ms": {"min": self.minimum, "max": self.maximum,
+                                              "mean": round(self.total / self.pairs, 2) if self.pairs else None}}
+
+
 class GapWindow:
     def __init__(self):
         self.last = self.peak = self.samples = 0
@@ -769,6 +806,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     status_read_peak = status_size_peak = None
     transfer_samples = Counter()
     alternating = start.get("status_encoding") == "alternating"
+    paired_timing = PairedStatusTiming(interval) if alternating else None
     transport_order_ok, transport_attempts = True, 0
     transport_results = {name: {"attempts": 0, "samples": 0, "failures": 0, "short_bodies": 0,
                                 "wire_bytes": 0, "decoded_bytes": 0, "read_ms_sum": 0, "read_ms_max": None}
@@ -855,6 +893,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         if alternating and kind in ("sample", "error"):
             mode = row.get("content_encoding" if kind == "sample" else "requested_encoding")
             expected = ("identity", "deflate")[transport_attempts % 2]
+            paired_timing.record(expected, row)
             transport_attempts += 1
             if mode != expected or not has_read_time:
                 transport_order_ok = False
@@ -1218,7 +1257,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "firmware": start["firmware"],
         "planned_route_gap_s": planned_gap,
         "requested_status_encoding": start.get("status_encoding"),
-        "alternating_status": {"order_and_measurements_complete": transport_order_ok, "modes": transport_results}
+        "alternating_status": {"order_and_measurements_complete": transport_order_ok, "modes": transport_results,
+                               "paired_read_timing": paired_timing.result(transport_attempts)}
                               if alternating else None,
         "expected_equipment_sha256": start.get("expected_equipment_sha256"),
         "equipment_digest_evidence": {"reads": equipment_digest_reads, "observed": equipment_digest_observations,

@@ -837,6 +837,16 @@ polls delivered 286,559 wire bytes for 1,066,217 decoded bytes. Maximum read
 times were 267 ms for identity and 328 ms for deflate. The measured first hour
 does not establish a full-duration failure rate.
 
+In the first 90 minutes .310 returned 180 of 180 status polls, versus 179 of
+180 on .279. The .310 recorder made 90 adjacent identity/deflate pairs with
+no pair omitted. Deflate finished sooner in 30 pairs, equally fast in three,
+and slower in 57. The mean deflate-minus-identity client read time was
++5.26 ms (range -99 to +109 ms). Deflate transferred 430,749 bytes for
+1,601,642 decoded bytes. Pairing uses the same boot and drops failed, misordered
+or missing adjacent reads (maximum separation 1.5 sampling intervals). The
+recorder alternates in a fixed order, so these observations include other
+differences between consecutive polls. Replay with `--status-window-s 5400`.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed
