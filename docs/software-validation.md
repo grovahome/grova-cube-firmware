@@ -6268,3 +6268,16 @@ Board 2 continued its separate .279 workload.
 The application embeds `founder-dev.20261207.310` and ELF fingerprint
 `1b147f06336e297c73888391f1a95f218b4691d0048fb969946eff04271b0420`.
 The standalone image check and package manifest verification both passed.
+
+## Founder .312 dashboard status transport
+
+The complete Founder host runner exercised both status aliases, a browser list
+with deflate between other tokens, mixed case, whitespace, unsupported offers,
+weighted offers and encoder fallback. All twelve mocked Chromium suites passed.
+A loopback HTTP server served the production page and compressed a 9,556-byte
+status fixture to 2,444 bytes. Chromium and WebKit each advertised an unweighted
+deflate token, requested the compression query and rendered the decoded board
+identity. The Founder S3 application built and passed standalone image checks
+(1,569,360 bytes, SHA-256
+`693485be0e457ddfa10a2121a87383722a01f3c3d526130c6faa91c1510fb614`).
+The detached Board 2 transport experiment uses the preceding dashboard build.
