@@ -307,6 +307,34 @@ archive.ingest(Path(sys.argv[2]), Path(sys.argv[3]), "board", [(sys.argv[4], sys
             with closing(sqlite3.connect(archive)) as db:
                 self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
 
+    def test_invalid_saved_retention_preserves_existing_samples(self):
+        now = 1700001000
+        history = snapshot()
+        history["samples"][0]["epoch_s"] = now - 10
+        keys = [(SENSOR, QUANTITY)]
+        with tempfile.TemporaryDirectory() as directory:
+            archive, src = Path(directory) / "archive.sqlite", Path(directory) / "snapshot.json"
+            src.write_text(json.dumps(history), encoding="utf-8")
+            configure(archive, "board", 1, now)
+            self.assertEqual(ingest(archive, src, "board", keys, now)["inserted"], 1)
+            with closing(sqlite3.connect(archive)) as db:
+                for invalid in (0, -1, 367, 0.5, "invalid"):
+                    with self.subTest(days=invalid):
+                        with db:
+                            db.execute("UPDATE settings SET days=?", (invalid,))
+                        before = db.execute("SELECT * FROM points").fetchall()
+                        with self.assertRaisesRegex(ValueError, "Retention"):
+                            prune(archive, now)
+                        with self.assertRaisesRegex(ValueError, "Retention"):
+                            ingest(archive, src, "board", keys, now)
+                        output = io.StringIO()
+                        with self.assertRaisesRegex(ValueError, "Retention"):
+                            export_window(archive, keys, None, None, now, output)
+                        self.assertEqual(output.getvalue(), "")
+                        self.assertEqual(db.execute("SELECT * FROM points").fetchall(), before)
+                self.assertEqual(configure(archive, "board", 2, now)["expired_points"], 0)
+                self.assertEqual(ingest(archive, src, "board", keys, now)["existing"], 1)
+
     def test_archive_full_rolls_back_whole_import(self):
         now = 1700001000
         history = snapshot()

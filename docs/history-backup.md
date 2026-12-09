@@ -430,7 +430,11 @@ numeric value. Undated samples are counted separately. Replaying overlapping
 snapshots is idempotent. Conflicts roll back the entire import and its expiry.
 A smaller configured window takes effect immediately. Expired rows free pages
 for reuse inside the SQLite file. A standalone prune applies expiry during
-periods without imports. Recording and retention use host storage.
+periods without imports. Each reader and writer checks that the stored retention
+is an integer between 1 and 366 days. An invalid setting stops import, prune
+and export before any samples change or leave the archive. Use `configure`
+with the original controller label and the intended retention to repair it.
+Recording and retention use host storage.
 
 Read retained points as JSON Lines using a read-only SQLite connection:
 

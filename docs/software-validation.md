@@ -1,5 +1,9 @@
 # Software validation
 
+## Invalid SQLite history retention
+
+On 9 December the offline archive tests reopened a populated database with five malformed retention values (0, −1, 367, 0.5 and text). Prune and ingest refused each archive without removing its sample, and export produced no bytes. Explicitly configuring two days with the original controller label restored access and replay deduplicated the original sample. All 17 actuation/history tests and eight temperature baseline/review tests passed. The archive suite also covers abrupt process exit and a full SQLite database. Physical controller flash persistence remains open.
+
 ## Founder .328 task-count diagnostics
 
 System and the diagnostics download read the FreeRTOS task count from the current status sample. Edge verified a count of 17 in both places. Missing, zero, negative, fractional, string and overflowing values were omitted. The Founder host suite, embedded JavaScript check and all 13 browser suites passed, including two simultaneous clients loading the compiled dashboard. The isolated Founder-S3 build produced a 1,819,520-byte application with embedded version `founder-dev.20261209.328` and verified SHA-256 `cebaf24f6aa431f6559dd47b0ae38c2105cd99c494ce4a3f8b52aae5938697a6`. Board 1's archived .248 startup status contains `reset_reason: SOFTWARE` and resource readings. It predates the task count. Comparing all three on an S3 remains open.

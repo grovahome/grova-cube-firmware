@@ -24,21 +24,32 @@ def archive_version(db):
     return db.execute("PRAGMA user_version").fetchone()[0]
 
 
-def archive_settings(db):
+def validate_controller(controller):
+    if not isinstance(controller, str) or not controller or not controller.isprintable() or len(controller.encode()) > 128:
+        raise ValueError("Invalid controller label")
+
+
+def validate_retention(days):
+    if type(days) is not int or not 1 <= days <= 366:
+        raise ValueError("Retention must be between 1 and 366 whole days")
+
+
+def archive_settings(db, *, replacement_days=None):
     if (db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID or
             archive_version(db) not in (1, 2, VERSION)):
         raise ValueError("Expected a supported GROVA history archive")
     row = db.execute("SELECT controller, days FROM settings WHERE id=1").fetchone()
     if row is None:
         raise ValueError("Missing archive settings")
-    return row
+    validate_controller(row[0])
+    days = row[1] if replacement_days is None else replacement_days
+    validate_retention(days)
+    return row[0], days
 
 
 def configure(path, controller, days, now):
-    if not controller or not controller.isprintable() or len(controller.encode()) > 128:
-        raise ValueError("Invalid controller label")
-    if not 1 <= days <= 366:
-        raise ValueError("Retention must be between 1 and 366 days")
+    validate_controller(controller)
+    validate_retention(days)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("PRAGMA application_id").fetchone()[0] and not db.execute(
@@ -52,7 +63,7 @@ def configure(path, controller, days, now):
                        f"{AGE_COLUMN}, cube_id TEXT, boot_session_id TEXT, PRIMARY KEY(epoch, source, signal)) WITHOUT ROWID")
             db.execute("INSERT INTO settings VALUES(1,?,?)", (controller, days))
         else:
-            original, _ = archive_settings(db)
+            original, _ = archive_settings(db, replacement_days=days)
             if controller != original:
                 raise ValueError("Controller label differs from the archive")
             db.execute("UPDATE settings SET days=? WHERE id=1", (days,))
