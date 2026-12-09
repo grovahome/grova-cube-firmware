@@ -1,5 +1,25 @@
 # Software validation
 
+## Concurrent Founder API reads on Board 1
+
+On 9 December an offline replay of `parallel.jsonl` from the
+[5 December .248 run](board-bringup.md#perf-002-fix-and-hardware-acceptance-on-founder-248)
+checked all 21 numbered groups. In every group the latest start preceded
+the earliest completion, using monotonic start times and measured request
+durations. All 63 responses returned HTTP 200 and a nonempty body.
+The Board 1 boot was `9d2a5d1d34a5eccf`.
+
+| Concurrent request | Reads | Peak elapsed |
+| --- | ---: | ---: |
+| Status | 21 | 188.39 ms |
+| History (live, daily, weekly, monthly, summary) | 21 | 110.71 ms |
+| Snapshot (events, signals, equipment or virtual-sensor configuration) | 21 | 126.44 ms |
+
+Each read met the 1,000 ms limit. The current Founder host suite passed the
+v1 compatibility fixture and alias and bounded-response cases. All five HTTP
+route documentation tests passed. This closes API-001 for the measured
+three-client read workload. Long-run workload coverage has its own PERF-003 gate.
+
 ## Interrupted schedule release record on the host
 
 On 9 December the Founder host suite saved a released schedule using the

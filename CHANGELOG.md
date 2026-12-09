@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Confirmed API-001 concurrent-read latency from the archived three-client Board 1 workload.
+
 - Expanded cold-start regression coverage for interrupted and corrupt schedule release records (CFG-001).
 
 - Added verified stable and beta OTA catalog bundles and a manually dispatched packaging workflow.
