@@ -2083,6 +2083,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(Number.isFinite(d.minimum_free_heap)){
   row(el('system'),'Niedrigster freier Heap seit Start',measure(d.minimum_free_heap/1024,'KiB'));
  }
+ if(isUint32(d.task_count)&&d.task_count>0)row(el('system'),'FreeRTOS-Tasks',d.task_count);
  if(Number.isFinite(d.minimum_free_loop_stack)){
   row(el('system'),'Kleinster freier Stack der Hauptschleife',measure(d.minimum_free_loop_stack,'B'));
  }
@@ -3560,6 +3561,7 @@ function downloadDiagnostics(){
   'flash_bytes','psram_bytes','free_psram','minimum_free_psram','largest_free_psram_block',
   'missing_virtual_rule_references','unsupported_physical_rule_references'];
  for(const key of counters)if(counter(state[key]))snapshot[key]=state[key];
+ if(isUint32(state.task_count)&&state.task_count>0)snapshot.task_count=state.task_count;
  if(isUint32(state.status_http_send_failures))snapshot.status_http_send_failures=state.status_http_send_failures;
  const writeFailure=statusWriteFailure(state.last_status_write_failure);
  if(writeFailure)snapshot.last_status_write_failure=writeFailure;

@@ -1281,7 +1281,9 @@ This array contains up to six codes, in priority order: `OTA_BOOT`,
 A healthy controller reports an empty array and `warning:"OK"`. Optional
 device presence and optional settings have their own status fields.
 `task_count` reports the current number of FreeRTOS tasks. No task names
-or stack contents are included.
+or stack contents are included. From Founder .328, System and the 4 KiB
+diagnostics download include this count when it is a positive uint32.
+Snapshots from older builds can omit the field.
 
 `GET /api/v1/status` also reports `settings_checks` booleans for application,
 equipment, pause, clock, fan and Wi-Fi configuration. These are the existing

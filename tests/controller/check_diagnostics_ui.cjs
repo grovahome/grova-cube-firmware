@@ -273,6 +273,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   await refreshFixture();
   assert.doesNotMatch(await system.textContent(),/OTA-Hostname/);
   delete d.ota_hostname;
+  for(const count of [17,0,-1,1.5,'17',4294967296,null,undefined]){
+   d.task_count=count;
+   await refreshFixture();
+   const label=system.getByText('FreeRTOS-Tasks',{exact:true});
+   assert.equal(await label.count(),count===17?1:0);
+   if(count===17)assert.equal(await label.locator('..').textContent(),'FreeRTOS-Tasks17');
+   const snapshot=await diagnosticSnapshot();
+   assert.equal(snapshot.task_count,count===17?17:undefined);
+  }
   const httpStatusFailures=/Unvollständige HTTP-Statussendungen seit Start/;
   delete d.status_http_send_failures;
   await refreshFixture();
