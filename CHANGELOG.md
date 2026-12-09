@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .333 builds the external MQTT section of the Signals response one input at a time (PERF-001).
+
 - Founder .332 checks the integrity of the stored climate source selection. Existing source pairs migrate when changed (CFG-001).
 
 - Added an opt-in climate target scope to configuration capture, offline verification and read-only target comparison (CFG-002).

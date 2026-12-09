@@ -1,5 +1,9 @@
 # Software validation
 
+## External signal rows on Founder .333
+
+The Founder signals endpoint serialized all four configured MQTT inputs with the same fields, order, timestamp and quality as the full MQTT status serializer. The fixture combined a valid zero reading with missing samples and verified that later rows did not inherit its timestamp. A failed append on the fourth row produced HTTP 503 with the documented error. The next GET recovered all four rows. The implementation reuses one temporary JSON document across inputs. These checks do not measure S3 heap or fragmentation. The five route checks passed. The isolated Founder-S3 build verified at 1,819,648 bytes (SHA-256 `506806c7980cc19e9ac32fed3b589d62fd25f41a44f43480d3d79388c0d8c427`).
+
 ## Checked climate source selection on Founder .332
 
 The Founder host suite loaded the 84-byte version-1 selection, confirmed the same pair without writing, and migrated it on a changed selection. A rejected write preserved the original pair. The suite flipped one bit in each of the 88 bytes of a version-2 fixed pair, including the channel IDs, and truncated the record to the old length. Each damaged record failed the optional settings check on reload. All 88 single-byte cases selected automatic pairing and preserved the stored evidence. The five HTTP route checks passed. The isolated Founder-S3 build produced a verified 1,819,520-byte application (SHA-256 `73c6921a798cb27d109968df2fe54bd1746361f1c3229bb70f3d33968216d307`). Physical interruption during NVS writes remains open.

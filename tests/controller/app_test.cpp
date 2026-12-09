@@ -3578,7 +3578,7 @@ int main(int argc, char** argv) {
     assert(sample["error"] == "SIGNAL_NOT_FOUND");
     auto& inputs = founderMqttInputs::bank();
     JsonDocument bindings;
-    assert(!deserializeJson(bindings, R"([{"id":"room","signal":"climate.humidity_pct"}])"));
+    assert(!deserializeJson(bindings, R"([{"id":"room","signal":"climate.humidity_pct"},{"id":"two","signal":"light.lux"},{"id":"three","signal":"climate.temperature_c"},{"id":"fourth","signal":"climate.co2_ppm"}])"));
     assert(inputs.parse(bindings.as<JsonVariantConst>()));
     constexpr char payload[] = R"({"v":1,"epoch_s":100,"unit":"%","value":0})";
     assert(inputs.accept(0, payload, sizeof(payload)-1, 100, nowMs));
@@ -3590,6 +3590,21 @@ int main(int argc, char** argv) {
     server.request("/api/v1/signals", HTTP_GET);
     assert(server.code == 200 && !deserializeJson(sample, server.body));
     assert(sample["mqtt_inputs"][0]["source"] == "mqtt/room" && sample["mqtt_inputs"][0]["value"] == 0);
+    JsonDocument expected;
+    founderMqttInputs::appendReadings(expected.to<JsonArray>(), nowMs);
+    assert(sample["mqtt_inputs"].size() == founderMqttInputs::Capacity);
+    assert(sample["mqtt_inputs"].as<JsonArrayConst>() == expected.as<JsonArrayConst>());
+    assert(sample["mqtt_inputs"][3]["quality"] == "MISSING" && sample["mqtt_inputs"][3]["sample_epoch_s"].isUnbound());
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char prefix[] = R"({"id":"fourth")";
+      return size >= sizeof(prefix) - 1 && !memcmp(data, prefix, sizeof(prefix) - 1);
+    };
+    server.request("/api/v1/signals", HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503 && !deserializeJson(sample, server.body) && sample["error"] == "SIGNALS_UNAVAILABLE");
+    server.request("/api/v1/signals", HTTP_GET);
+    assert(server.code == 200 && !deserializeJson(sample, server.body));
+    assert(sample["mqtt_inputs"].as<JsonArrayConst>() == expected.as<JsonArrayConst>());
     server.arguments = {{"source", climate}};
     server.request("/api/v1/signals", HTTP_GET);
     assert(server.code == 400 && !deserializeJson(sample, server.body) && sample["error"] == "SIGNAL_QUERY");

@@ -990,10 +990,15 @@ bool signalsStatus(String& output) {
   if (!snapshot.concat('{') || !founderDevices::appendJson(snapshot, now) ||
       !snapshot.concat(",\"virtual_sensors\":") ||
       !founderVirtualSensors::appendTelemetry(snapshot, now)) return false;
-  if (founderMqttInputs::bank().count) {
-    JsonDocument external;
-    founderMqttInputs::appendReadings(external["mqtt_inputs"].to<JsonArray>(), now);
-    if (!snapshot.concat(',') || !founderJson::appendObject(snapshot, external, founderJson::ObjectLayout::Members)) return false;
+  const auto& inputs = founderMqttInputs::bank();
+  if (inputs.count) {
+    if (!snapshot.concat(",\"mqtt_inputs\":[")) return false;
+    JsonDocument reading;
+    for (unsigned i = 0; i < inputs.count; ++i) {
+      founderMqttInputs::appendReading(reading.to<JsonObject>(), inputs.entries[i], now);
+      if ((i && !snapshot.concat(',')) || !founderJson::appendObject(snapshot, reading)) return false;
+    }
+    if (!snapshot.concat(']')) return false;
   }
   if (!snapshot.concat('}')) return false;
   output = std::move(snapshot);

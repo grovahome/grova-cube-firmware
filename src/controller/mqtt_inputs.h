@@ -136,22 +136,23 @@ inline Bank& bank() {
   return instance;
 }
 
+inline void appendReading(JsonObject row, const Input& entry, uint32_t now) {
+  const auto sample = Bank::sample(entry, now);
+  row["id"] = entry.source + sizeof(Prefix) - 1;
+  row["source"] = entry.source;
+  row["signal"] = signalRegistry_name(entry.signal);
+  row["unit"] = signalRegistry_unit(entry.signal);
+  row["quality"] = grovaSignal::label(sample.quality);
+  if (sample.quality == grovaSignal::Quality::Valid) {
+    row["value"] = sample.value;
+    row["sample_epoch_s"] = entry.epoch;
+    row["age_upper_bound_ms"] = sample.ageMs;
+  } else row["value"] = nullptr;
+}
+
 inline void appendReadings(JsonArray rows, uint32_t now) {
   const auto& inputs = bank();
-  for (unsigned i = 0; i < inputs.count; ++i) {
-    const auto& entry = inputs.entries[i];
-    const auto sample = inputs.sample(entry, now);
-    auto row = rows.add<JsonObject>();
-    row["id"] = entry.source + sizeof(Prefix) - 1;
-    row["source"] = entry.source;
-    row["signal"] = signalRegistry_name(entry.signal);
-    row["unit"] = signalRegistry_unit(entry.signal);
-    row["quality"] = grovaSignal::label(sample.quality);
-    if (sample.quality == grovaSignal::Quality::Valid) {
-      row["value"] = sample.value;
-      row["sample_epoch_s"] = entry.epoch;
-      row["age_upper_bound_ms"] = sample.ageMs;
-    } else row["value"] = nullptr;
-  }
+  for (unsigned i = 0; i < inputs.count; ++i)
+    appendReading(rows.add<JsonObject>(), inputs.entries[i], now);
 }
 }  // namespace founderMqttInputs
