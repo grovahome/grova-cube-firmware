@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .330 supports configured MQTT measurement sources in portable profile role previews (SENS-001 and PROF-001).
+
 - Added direct offline OTA ZIP selection with channel, downgrade and signature checks (OTA-002).
 
 - Added pinned-key verification and detached signatures to offline OTA channel bundles (OTA-002 and SEC-004).

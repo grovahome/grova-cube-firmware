@@ -543,8 +543,10 @@ response contains `equipment_revision` and `missing_required_candidates`.
 An empty candidate list for an optional role does not set that flag.
 Both previews return 503 when the shared candidate report exceeds 12 KiB.
 The binding preview always returns complete candidate lists on success.
-Both previews derive source quality from the physical and named sensor
-caches at a single observation time. A physically present air VPD source
+Both previews derive source quality from the physical, named and configured
+MQTT input caches at a single observation time. From Founder .330 a matching
+MQTT role candidate carries its exact `mqtt/<id>` source and current quality.
+A removed binding ceases to be a candidate at import preview. A physically present air VPD source
 without a usable reading retains the `UNAVAILABLE` label.
 The binding preview also checks portable rule ranges, references and
 pulse settings. Local equipment validation occurs in the import preview

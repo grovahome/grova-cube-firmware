@@ -6402,6 +6402,51 @@ int main(int argc, char** argv) {
     assert(restMode_isEnabled() && founderEquipment::localRevision() == importRevision);
     assert(statusJson()["fan_ports"][0]["mode"].as<std::string>() == "manual");
 
+    {
+      const auto originalStore = testNvs::data;
+      auto& inputs = founderMqttInputs::bank();
+      JsonDocument definitions;
+      assert(!deserializeJson(definitions, R"([{"id":"room","signal":"climate.temperature_c"},
+                                             {"id":"humid","signal":"climate.humidity_pct"}])"));
+      assert(inputs.parse(definitions.as<JsonVariantConst>()));
+      String package;
+      serializeJson(import["profile"], package);
+      const auto checkQuality = [&](const char* quality) {
+        String body;
+        JsonDocument response;
+        assert(founderProfile::previewBindings(package, body) == 200 && !deserializeJson(response, body));
+        unsigned found = 0;
+        for (JsonObjectConst candidate : response["sensor_roles"]["air"]["candidates"].as<JsonArrayConst>()) {
+          assert(candidate["source"] != "mqtt/humid");
+          if (candidate["source"] == "mqtt/room") {
+            assert(candidate["quality"] == quality);
+            ++found;
+          }
+        }
+        assert(found == 1);
+      };
+      checkQuality("MISSING");
+      constexpr char measurement[] = R"({"v":1,"epoch_s":100,"unit":"C","value":0})";
+      assert(inputs.accept(0, measurement, sizeof(measurement) - 1, 100, nowMs));
+      checkQuality("OK");
+      JsonDocument selected = import;
+      selected["sensor_bindings"]["air"] = "mqtt/room";
+      String selectedBody;
+      serializeJson(selected, selectedBody);
+      String draft;
+      assert(founderProfile::previewImport(selectedBody, draft) == 200);
+      JsonDocument result;
+      assert(!deserializeJson(result, draft));
+      assert(result["configuration"]["fan_ports"][0]["automation"]["rules"][0]["source"] == "mqtt/room");
+      const auto savedNow = nowMs;
+      nowMs += founderAutomation::InputMaxAgeMs;
+      checkQuality("STALE");
+      nowMs = savedNow;
+      inputs = {};
+      assert(founderProfile::previewImport(selectedBody, draft) == 400);
+      assert(testNvs::data == originalStore && restMode_isEnabled());
+    }
+
     String beforeImport;
     assert(founderEquipment::backup(beforeImport));
     auto portable = import["profile"].as<JsonObject>();

@@ -8,6 +8,7 @@
 #include "controller/devices.h"
 #include "controller/equipment.h"
 #include "controller/json_response.h"
+#include "controller/mqtt_inputs.h"
 #include "controller/strict_json.h"
 #include "controller/virtual_sensors.h"
 
@@ -352,6 +353,7 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
     const char* quantity = role["quantity"];
     CandidateRows candidates{choices, candidateBytesRemaining};
     if (!founderDevices::visitSourceQuality(quantity, now, appendSourceCandidate, &candidates) ||
+        !founderMqttInputs::bank().visitSourceQuality(quantity, now, appendSourceCandidate, &candidates) ||
         !founderVirtualSensors::visitSourceQuality(quantity, now, appendSourceCandidate, &candidates)) {
       return failure(output, 503, "Profile binding preview unavailable");
     }

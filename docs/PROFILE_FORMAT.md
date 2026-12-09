@@ -194,7 +194,9 @@ local file import and binding preview. Search and downloads work offline.
 The [binding preview API](api.md#profile-role-candidates) identifies
 recognized sources and assigned devices that fit each declared role. It
 allows **Anwendungsprofil prüfen** in Settings to show available choices
-and let users try role mappings. These selections remain in the browser.
+and let users try role mappings. Configured MQTT inputs are eligible for a
+role with the same quantity. An operator can review the current quality
+and select the exact local source. These selections remain in the browser.
 Both controller previews require one to eight nonempty safety notes with
 at most 400 Unicode code points each, encoded as valid UTF-8.
 Both also require a lowercase profile ID of up to 48 characters and a

@@ -85,6 +85,16 @@ class Bank {
     return out;
   }
 
+  bool visitSourceQuality(const char* quantity, uint32_t now, founderDevices::SourceQualityVisitor visitor,
+                          void* context) const {
+    for (unsigned i = 0; i < count; ++i) {
+      const auto& entry = entries[i];
+      if (strcmp(quantity, signalRegistry_name(entry.signal))) continue;
+      if (!visitor(context, entry.source, grovaSignal::label(sample(entry, now).quality))) return false;
+    }
+    return true;
+  }
+
   void expire(uint32_t epoch, uint32_t now) {
     for (unsigned i = 0; i < count; ++i) {
       auto& entry = entries[i];
