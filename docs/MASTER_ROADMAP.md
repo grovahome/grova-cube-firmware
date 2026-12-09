@@ -11,14 +11,14 @@ or bench acceptance still open.
 
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
-| Hardware validated | 3 | 2.6% |
-| Software tested | 76 | 65.5% |
+| Hardware validated | 4 | 3.4% |
+| Software tested | 75 | 64.7% |
 | Partially implemented | 35 | 30.2% |
 | Not started | 2 | 1.7% |
 
-**22 of 116 items (19.0%) have reached their final listed validation milestone.**
-These are the three hardware-validated items and nineteen software-tested items with
-no separate bench check. The other 57 software-tested items carry the **H**
+**23 of 116 items (19.8%) have reached their final listed validation milestone.**
+These are the four hardware-validated items and nineteen software-tested items with
+no separate bench check. The other 56 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 16 have reached software-tested status and
@@ -897,7 +897,7 @@ matched the live capture values. A seven-day hardware run remains open.
 
 | ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| UI-001 | P1 | Software tested · H | The compact overview links to source history. Exact age and port are available in Sensors. It keeps cards for previously seen invalid signals, labels cached readings on disconnect, and links to the matching recorded series. Cards show a five-minute change and chart when recent history is continuous. [Browser acceptance](software-validation.md#founder-dashboard-cards-and-chart-acceptance) covers phone, tablet and desktop widths. The series links passed a live ESP32 browser check. Shared layout storage is tracked under UI-002. | SENS-001, UI-012 | page.h responsive cards and shared trend metadata | Two cards per row when readable; status and age visible at phone width | phone/tablet/desktop, stale/offline | Real phone performance |
+| UI-001 | P1 | Hardware validated | The compact overview links to source history. Exact age and port are available in Sensors. It keeps cards for previously seen invalid signals, labels cached readings on disconnect, and links to the matching recorded series. Cards show a five-minute change and chart when recent history is continuous. [Browser acceptance](software-validation.md#founder-dashboard-cards-and-chart-acceptance) covers phone, tablet and desktop widths. The series links passed a live ESP32 browser check. Shared layout storage is tracked under UI-002. | SENS-001, UI-012 | page.h responsive cards and shared trend metadata | Two cards per row when readable; status and age visible at phone width | phone/tablet/desktop, stale/offline | Board 1 .310 overview tested on the owner’s iPhone on 8 December. [Scope and browser regression](core-ui-abnahme.md#nachtrag-zur-mobilen-übersicht) |
 | UI-002 | P2 | Software tested · H | Measurement cards can be shown, hidden and reordered with controller-specific browser preferences and mobile-friendly buttons. Cards can use the default width or span the full row and can follow the automatic source or a specific physical sensor. Named virtual quantities and exact physical sources can be added independently, including multiple sources of the same quantity. The Sensors view can toggle those cards directly and the card picker supports search. A versioned controller record supports explicit save and load across browsers, with revision checks and local preferences retained. [Validation](software-validation.md#founder-shared-dashboard-layout) | UI-003, CFG-001 | bounded versioned layout store with accessible reorder controls | Persist layout; missing widget graceful; mobile reorder works without drag | reload, migration, mobile reorder | Controller memory/latency |
 | UI-003 | P2 | Partially implemented · A, H | The layout editor registers climate and schedule widgets by stable ID and uses the existing renderers and layout storage. Schema 2 profiles can propose either widget. Browser tests verified explicit application, unknown IDs and protection of the operation banner. Other widget types and maximum-count performance remain open. | SENS-001, VS-008 | common widget descriptors for metrics, trends, schedule, profiles, alerts, resources and zones | Validated widgets consume shared data; no duplicate computation | renderer, unknown widget, profile preset | Performance at maximum widget count |
 | UI-004 | P1 | Software tested · H | The sensor page shows exact locations, readings, age, quality and history links. It retains configured sources and their dependencies during a disconnect. The named sensor editor lists dependent sensors and exact affected rule quantities before removal. [Browser acceptance](software-validation.md#founder-sensor-dependency-acceptance) covers same-address ports, missing sensors and blocked deletion. Calibration is tracked under SENS-004. | SENS-001, SENS-004, VS-003 | sensor UI over instance resolver and reverse dependencies | Per-source age/status and affected rule references visible before deletion | same-address ports, missing sensor, impact preview | Real hot-plug/status check |

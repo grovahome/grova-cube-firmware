@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Recorded the completed UI-001 mobile overview acceptance on Board 1 and the owner’s iPhone.
+
 - Added opt-in controller and boot identity to history summaries and verification for prospective temperature comparisons.
 
 - Fixed history smoothing at the beginning of the visible time range and included the filtered value in point inspection.

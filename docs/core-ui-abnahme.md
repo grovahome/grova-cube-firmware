@@ -38,3 +38,18 @@ Vor und nach OTA meldete der Controller Pause, alle sieben Ausgänge aus und bei
 Ein Browser rief die Seite über das lokale Netz direkt vom Board ab. Der HTML-Inhalt entsprach bytegenau dem Checkout. Bei 390 × 844 Pixeln ließen sich alle fünf Bereiche ohne horizontalen Überlauf öffnen. Die Übersicht zeigte 22,5 °C, 44,4 % Luftfeuchtigkeit, 678 ppm CO₂ und 11,1 lx, jeweils passend zur Statusantwort beim Abruf. Der Browser verwendete ausschließlich GET-Anfragen.
 
 Offen bleibt die Sicht- und Touchprüfung in Safari auf einem physischen iPhone einschließlich Sicherheitsabstand.
+
+
+## Nachtrag zur mobilen Übersicht
+
+Am 8. Dezember prüfte der Besitzer die aktualisierte Übersicht von Board 1
+(.310) auf seinem iPhone und meldete keine Probleme. Zusammen mit dem
+dokumentierten Board-Abruf und den responsiven Browsertests schließt diese
+qualitative Praxisprüfung UI-001 ab. Für das iPhone liegen keine gemessenen
+Ladezeiten vor. Gerätesteuerung unter Last und Screenreader-Bedienung haben
+eigene Abnahmekriterien.
+
+Am 9. Dezember bestand `check_core_layout.cjs` erneut in Edge mit
+`blank-roadmap-1209.json` bei 320, 390, 820 und 1440 Pixeln. Geprüft wurden
+Status, Verlauf, fehlende und veraltete Daten, Verbindungsverlust sowie
+Navigation und Detailansicht ohne Schreibzugriffe.
