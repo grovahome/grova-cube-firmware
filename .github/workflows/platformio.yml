@@ -109,6 +109,10 @@ jobs:
 
       - name: Verify MQTT permissions, TLS and external readings on loopback
         run: |
+          # The unprivileged container compiler reads these two PlatformIO libraries.
+          deps=.pio/libdeps/grova_founder_s3
+          chmod a+x .pio .pio/libdeps "$deps" "$deps/ArduinoJson" "$deps/PubSubClient"
+          chmod -R a+rX "$deps/ArduinoJson/src" "$deps/PubSubClient/src"
           docker run --rm --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
             --workdir /workspace python:3.11-slim-bookworm sh -ec '
               apt-get update -qq
