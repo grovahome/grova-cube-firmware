@@ -15,6 +15,7 @@ unsigned long millis() { return now; }
 int main() {
   ESP.mac = 0x112233AABBCCULL;
   wifiOTA_begin();
+  assert(!WiFi.modemSleep);
   restMode_begin();
   assert(!wifiOTA_otaReady());
   assert(wifiOTA_signalStrengthDbm() == 0);

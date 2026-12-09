@@ -938,6 +938,36 @@ route. The shorter interval provides cadence margin only. Check response
 completion and stack reserve independently before committing to another full
 24-hour qualification. A clean pretest leaves that qualification open.
 
+#### Founder .327 pretest plan
+
+The .310 report recorded a last write reason of `deadline` in all 18
+short-status windows. Concurrent requests prevent attributing each counter
+increment to the recorder. One hypothesis is that station modem sleep delays
+TCP acknowledgements. Founder .327 disables modem sleep before station startup
+to test that hypothesis. This trades radio power for potential latency margin.
+The 250 ms write budget still bounds the control loop's synchronous HTTP send.
+The loop task receives 10 KiB of stack (previously 8 KiB), using an additional
+2 KiB of internal RAM. Measure both stack and heap floors under load.
+
+The Founder S3 build and both native test runners passed locally. The verified
+application is 1,819,264 bytes with SHA-256
+`d1f52fa9955e91e8bcc592b5c75b7391c8c19d1b81c2bd63b6d259177be2d878`.
+Its embedded version is `founder-dev.20261209.327` and its embedded ELF digest
+matches the linked ELF, SHA-256
+`26fe4f865f34405776b8dd8e9d4b665c8b965c282b4896830af5ee92e408fb51`.
+
+For the first physical check, verify the exact .327 image and configuration
+receipts, then plan 2,100 s with the same ten routes and alternating encodings.
+Use `--interval 27 --plan-route-gap-s 300`. Replay the finished pretest with
+a 2,100 s duration requirement and the existing health, identity, HTTP,
+memory and gap checks. Inspect both encodings, the first stack drop and the
+minimum over the entire window. Require complete responses, both status gaps
+at most 45 s, each route at most 300 s, and at least 1,024 bytes of free loop
+stack. If a short reply recurs, compare the client byte count, write phase
+and socket diagnostics in the same window. If stack remains low, localize the
+drop by route before increasing the allocation again. Passing this screen
+only qualifies the candidate for a separate 86,400 s acceptance run.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed

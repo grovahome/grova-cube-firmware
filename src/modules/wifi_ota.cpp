@@ -152,6 +152,10 @@ void wifiOTA_begin() {
   error = ""; state = "starting"; ipText = setupIpText = "-";
   storageReady = settings.begin("grova-wifi", false);
   const bool storageReadable = storageReady;
+#if defined(GROVA_FOUNDER_APP)
+  // Configure STA before startup so ACK reception need not wait for a modem wake.
+  WiFi.setSleep(false);
+#endif
   WiFi.persistent(false); // Only validated credential blobs own persistence.
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);

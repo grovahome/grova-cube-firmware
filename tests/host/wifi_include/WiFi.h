@@ -13,6 +13,8 @@ struct FakeWiFi {
   std::function<void()> beginHook;
   bool ap = false, apFailure = false, gotIp = true, stationModeFails = false;
   std::string target, targetPassword;
+  bool modemSleep = true;
+  void setSleep(bool enabled) { modemSleep = enabled; }
   void persistent(bool) {}
   void mode(int requested) { if (requested != WIFI_STA || !stationModeFails) currentMode = requested; }
   int getMode() { return currentMode; }

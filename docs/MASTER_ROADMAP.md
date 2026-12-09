@@ -34,7 +34,7 @@ poll. Its longest status gap was 60 s (limit 45 s). All ten routes exceeded
 300 s, led by live history at 689.97 s. Loop-stack reserve fell to 540 bytes
 (floor 1,024). Boot, both sensors and Pause were stable in all valid samples.
 
-Plan a 30–35 minute pretest with the next verified image, ten routes at 27 s
+Plan a 35-minute pretest with the Founder .327 candidate, ten routes at 27 s
 and alternating status encodings. Check early loop-stack usage and incomplete
 HTTP sends independently of cadence. A full 24-hour run is still required.
 [Board 2 procedure and evidence](board-bringup.md#board-2-december-8-workload)

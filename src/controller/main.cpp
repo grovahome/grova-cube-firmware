@@ -17,6 +17,9 @@
 #include "modules/signal_registry.h"
 #include "modules/time_sync.h"
 #include "modules/wifi_ota.h"
+// Board 2 reached 540 bytes free with the original 8 KiB loop stack.
+SET_LOOP_TASK_STACK_SIZE(10 * 1024)
+
 extern "C" bool verifyRollbackLater() {
   return true;  // The Founder application confirms only after local initialization.
 }
