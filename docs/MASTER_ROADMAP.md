@@ -37,8 +37,11 @@ poll. Its longest status gap was 60 s (limit 45 s). All ten routes exceeded
 Board 2 accepted .327 and passed its 35-minute pretest on 9 December.
 The independent audit confirmed 79/79 status polls and 78/78 route reads,
 zero truncated responses and a 2,588-byte minimum loop-stack reserve.
-The largest route gap was 270.03 s. Next is a separate 24-hour qualification
-on this verified image with the same 27 s cadence and ten routes.
+The largest route gap was 270.03 s. The 24-hour qualification on the same verified image and boot started
+on 9 December at 09:40:37 UTC (run `board2-perf003-20261209-327`). It uses
+ten routes at 27 s and alternating status encodings. Planned finish is
+10 December at 09:40:37 UTC. After the recorder finishes, reconcile the
+three final artifacts with `tools/audit_board2_soak.py DIRECTORY --selected-series`.
 [Board 2 procedure and evidence](board-bringup.md#board-2-december-8-workload)
 
 ### Current checkpoint and recent changes
