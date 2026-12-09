@@ -1,5 +1,9 @@
 # Software validation
 
+## First-flash package pinned to the selected application
+
+The .336 first-flash package (1,886,224 bytes, SHA-256 `360923fa971bce9ce779819d03082ca6962a38eedb34475ce2c965c9d9c31cd8`) passed verification with the independently measured .336 application SHA-256. The intact .335 package failed the same pin. The CLI accepted uppercase hex and rejected incorrect, short, non-hex and whitespace-padded values. Of 54 package tests, 53 passed and the Windows symlink test skipped.
+
 ## Nested equipment fields in configuration archives
 
 Thirteen saved Board 1 equipment exports passed the nested field checks, including the four-device .251 fixture. The host suite injected an unexpected field at nine positions in equipment, fan, plan, slot, interval, automation, condition, rule and curve records. It also rejected an object in a numeric field and oversized lists of devices, fans, slots, rules, curve points and condition nodes. Capture stopped before fetching another scope or replacing the existing archive. Offline verification also rejected the modified equipment after its manifest digest was recomputed. The 36 capture/checker and four update-comparison tests passed. The field checks cover archive content; controller preview still owns semantic compatibility.

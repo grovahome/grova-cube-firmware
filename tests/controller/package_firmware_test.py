@@ -203,6 +203,18 @@ class PackageFirmwareTest(unittest.TestCase):
                 package_firmware.create_package(self.package, self.package)
         self.assertEqual(path.read_bytes(), marker)
 
+    def test_package_can_be_pinned_to_an_independent_application_digest(self):
+        raw = json.dumps(self.manifest)
+        digest = hashlib.sha256((self.package / "firmware.bin").read_bytes()).hexdigest()
+        correct = self.verify_manifest(raw, "--expect-application-sha256", digest.upper())
+        self.assertEqual(correct.returncode, 0, correct.stderr)
+        for expected, error in (("ab" * 32, "differs from the expected"), (digest[:-1], "64-digit"),
+                                ("x" * 64, "64-digit"), (digest + " ", "64-digit")):
+            rejected = self.verify_manifest(raw, "--expect-application-sha256", expected)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn(error, rejected.stderr)
+            self.assertEqual(rejected.stdout, "")
+
     def test_rejects_wrong_target(self):
         self.manifest["environment"] = "grova_core_v1"
         result = self.verify()

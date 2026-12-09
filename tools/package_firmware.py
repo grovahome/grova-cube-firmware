@@ -1,6 +1,6 @@
 """Build, package or verify the first-flash S3 image on the host."""
 from pathlib import Path
-import argparse, hashlib, json, os, shutil, struct, subprocess, sys
+import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys
 from datetime import datetime, timezone
 from stat import S_ISREG
 from tempfile import TemporaryDirectory
@@ -190,7 +190,9 @@ def parse_manifest(raw):
         raise ValueError("Manifest nesting exceeds the JSON parser limit") from error
 
 
-def verify_package(directory, *, signature=None, publisher_key=None):
+def verify_package(directory, *, signature=None, publisher_key=None, expected_application_sha256=None):
+    if expected_application_sha256 is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", expected_application_sha256):
+        raise ValueError("Expected a 64-digit hexadecimal application SHA-256")
     raw = read_manifest_bytes(package_file(directory, "manifest.json"))
     signature_verified = verify_manifest_signature(raw, signature, publisher_key, FIRST_FLASH_SIGNATURE_NAMESPACE)
     manifest = parse_manifest(raw)
@@ -213,6 +215,8 @@ def verify_package(directory, *, signature=None, publisher_key=None):
             directory, entry, filename, COMPONENT_OFFSETS[filename])
     merged = verify_artifact(directory, manifest.get("factory_image"), FACTORY_NAME, 0)
     application = verified_components["firmware.bin"]
+    if expected_application_sha256 is not None and hashlib.sha256(application).hexdigest() != expected_application_sha256.lower():
+        raise ValueError("Packaged firmware.bin differs from the expected application SHA-256")
     offset = COMPONENT_OFFSETS["firmware.bin"]
     if merged[offset:offset + len(application)] != application:
         raise ValueError("Merged application differs from firmware.bin at its declared offset")
@@ -313,6 +317,7 @@ def main():
     parser.add_argument("--platformio-home", type=Path, default=Path.home() / ".platformio")
     parser.add_argument("--output-dir", type=Path, help="Destination for the package (default: dist/core-s3)")
     parser.add_argument("--verify", type=Path, metavar="DIRECTORY", help="Verify an existing first-flash package")
+    parser.add_argument("--expect-application-sha256", help="With --verify, require the independently selected firmware.bin digest")
     parser.add_argument("--signature", type=Path, help="Detached OpenSSH signature for the package manifest")
     parser.add_argument("--publisher-key", type=Path, help="Trusted OpenSSH Ed25519 publisher public key")
     args = parser.parse_args()
@@ -320,9 +325,12 @@ def main():
         parser.error("--verify cannot be combined with --skip-build or --output-dir")
     if not args.verify and (args.signature is not None or args.publisher_key is not None):
         parser.error("Package signature options require --verify")
+    if not args.verify and args.expect_application_sha256 is not None:
+        parser.error("--expect-application-sha256 requires --verify")
     try:
         if args.verify:
-            signed = verify_package(args.verify, signature=args.signature, publisher_key=args.publisher_key)
+            signed = verify_package(args.verify, signature=args.signature, publisher_key=args.publisher_key,
+                                    expected_application_sha256=args.expect_application_sha256)
             print(f"Verified Founder S3 package: {args.verify}")
             if signed:
                 print("Verified package manifest signature against the trusted publisher key")

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- First-flash verification can require the independent SHA-256 of the intended application (OTA-001).
+
 - Configuration capture and offline verification check nested equipment, fan, schedule and automation fields before accepting them into an archive (CFG-002).
 
 - Founder .336 validates equipment backup metadata in both preview and restoration before changing the operating mode (CORE-006, CFG-002).
