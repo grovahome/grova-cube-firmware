@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .331 verifies persisted climate targets and preserves legacy settings until the next explicit save (CFG-001).
+
 - Founder .330 supports configured MQTT measurement sources in portable profile role previews (SENS-001 and PROF-001).
 
 - Added direct offline OTA ZIP selection with channel, downgrade and signature checks (OTA-002).

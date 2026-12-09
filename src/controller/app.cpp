@@ -25,6 +25,7 @@
 #include "controller/history.h"
 #include "controller/json_response.h"
 #include "controller/strict_json.h"
+#include "controller/storage_checksum.h"
 #include "controller/i2c_bus.h"
 #include "controller/network.h"
 #include "controller/mqtt_inputs.h"
@@ -51,6 +52,11 @@ struct Targets {
   uint32_t version = 1;
   float temperature = 23, humidity = 65;
 };
+struct CheckedTargets {
+  Targets values;
+  uint32_t checksum;
+};
+static_assert(sizeof(Targets) == 12 && sizeof(CheckedTargets) == 16, "Founder target record layout");
 static Targets targets;
 struct ClimateInputs {
   uint32_t version = 1;
@@ -377,7 +383,7 @@ void finishBootAcceptance() {
 }
 
 static bool validTargets(const Targets& t) {
-  return t.version == 1 && isfinite(t.temperature) && isfinite(t.humidity) &&
+  return isfinite(t.temperature) && isfinite(t.humidity) &&
          t.temperature >= -20 && t.temperature <= 60 && t.humidity >= 0 && t.humidity <= 100;
 }
 void settingsBegin() {
@@ -436,11 +442,14 @@ void settingsBegin() {
   targets = Targets{};
   targetsOk = true;
   if (settingsReady && prefs.isKey("targets")) {
-    Targets stored;
-    targetsOk = prefs.getBytesLength("targets") == sizeof(stored) &&
-        prefs.getBytes("targets", &stored, sizeof(stored)) == sizeof(stored) &&
-        validTargets(stored);
-    if (targetsOk) targets = stored;
+    CheckedTargets stored{};
+    const auto length = prefs.getBytesLength("targets");
+    const bool legacy = length == sizeof(Targets);
+    targetsOk = (legacy || length == sizeof(stored)) &&
+        prefs.getBytes("targets", &stored, length) == length &&
+        stored.values.version == (legacy ? 1U : 2U) && validTargets(stored.values) &&
+        (legacy || stored.checksum == founderStorage::bytesChecksum(&stored.values, sizeof(stored.values)));
+    if (targetsOk) targets = stored.values;
   }
 }
 const char* deviceId() {
@@ -1300,8 +1309,10 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     next.temperature = j["temperature_c"];
     next.humidity = j["humidity_pct"];
     if (!validTargets(next)) return result(response, false, "Rejected: check Rest, range or storage", "COMMAND_VALIDATION");
+    next.version = 2;
+    const CheckedTargets stored{next, founderStorage::bytesChecksum(&next, sizeof(next))};
     ok = applicationSettingsReady() &&
-         prefs.putBytes("targets", &next, sizeof(next)) == sizeof(next);
+         prefs.putBytes("targets", &stored, sizeof(stored)) == sizeof(stored);
     if (ok) {
       targets = next;
       targetsOk = true;

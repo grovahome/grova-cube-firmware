@@ -2524,6 +2524,37 @@ int main(int argc, char** argv) {
     assert(reloaded["optional_settings_checks"]["climate_inputs"] == true);
     assert(reloaded["optional_settings_checks"]["targets"] == true);
     assert(reloaded["targets"]["temperature_c"] == 24);
+    const char* targetKey = "founder-app/targets";
+    const auto checked = testNvs::data.at(targetKey);
+    assert(checked.size() == 16 && checked.front() == 2);
+    for (size_t offset = 0; offset < checked.size(); ++offset) {
+      auto damaged = checked;
+      damaged[offset] ^= 1;
+      testNvs::data[targetKey] = damaged;
+      founderApp::settingsBegin();
+      const auto invalid = statusJson();
+      assert(invalid["optional_settings_checks"]["targets"] == false);
+      assert(invalid["targets"]["temperature_c"] == 23 && invalid["targets"]["humidity_pct"] == 65);
+      assert(testNvs::data.at(targetKey) == damaged);
+    }
+    auto legacy = checked;
+    legacy.resize(12);
+    testNvs::data[targetKey] = legacy;  // Truncating a checked record cannot turn it into version 1.
+    founderApp::settingsBegin();
+    assert(statusJson()["optional_settings_checks"]["targets"] == false);
+    legacy[0] = 1;
+    testNvs::data[targetKey] = legacy;
+    founderApp::settingsBegin();
+    const auto migrated = statusJson();
+    assert(migrated["optional_settings_checks"]["targets"] == true);
+    assert(migrated["targets"]["temperature_c"] == 24 && migrated["targets"]["humidity_pct"] == 60);
+    assert(testNvs::data.at(targetKey) == legacy);
+    testNvs::failKey = targetKey;
+    assert(!run(R"({"cmd":"set_targets","temperature_c":25,"humidity_pct":61})"));
+    assert(testNvs::data.at(targetKey) == legacy && statusJson()["targets"]["temperature_c"] == 24);
+    testNvs::failKey.clear();
+    assert(run(R"({"cmd":"set_targets","temperature_c":24,"humidity_pct":60})"));
+    assert(testNvs::data.at(targetKey) == checked);
     std::cout << "Founder optional startup checks isolate and repair corrupt display preferences\n";
     return 0;
   }

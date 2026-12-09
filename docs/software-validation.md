@@ -1,5 +1,9 @@
 # Software validation
 
+## Checked climate targets on Founder .331
+
+The Founder host suite loaded the original 12-byte target record without a write. An explicit save upgraded it to 16 bytes. A failed upgrade preserved the original bytes and active targets. Each of 16 one-bit changes in the new record and truncation to the legacy length produced the default 23 °C and 65% targets and a failed optional target check. Startup preserved the damaged bytes for diagnosis. The shared host suite passed 25 lifecycle and 17 Wi-Fi scenarios. The isolated Founder-S3 application built and verified (1,819,872 bytes, SHA-256 `0c898d644992ece1ae35d50c5e5f502e2156cb47a50de15a092145780d0b80e9`). Physical interruption during NVS updates remains open.
+
 ## MQTT inputs in portable profile previews
 
 Founder .330 offered a configured MQTT temperature source with `MISSING`, `OK` (a fresh zero) and `STALE` at successive preview times. A humidity input never appeared for that role. Import preview translated the selected input into a draft rule bound to `mqtt/room`; removing the binding rejected the same request. Pause and simulated NVS contents stayed unchanged. The full Founder host suite, 19 portable profile tests, four examples, catalog digests and the mocked backup/import browser suite passed. The isolated Founder-S3 build and standalone image verification passed (1,819,680 bytes, SHA-256 `50ad5c4412439e7f544c35fb03610138a0128c626bc2618cb1f639d4c4ba0504`). Physical installation and loss checks remain open.

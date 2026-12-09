@@ -1303,7 +1303,12 @@ defaults and pass. A present record that fails length, read or value
 validation uses defaults and reports false. These checks are independent
 of `settings_ok`. A successful save repairs the affected record and
 clears its warning. System and the diagnostics export use only these two
-fields from the optional group.
+fields from the optional group. From Founder .331, saving climate targets writes a
+16-byte version-2 NVS record with a checksum over the version and both values.
+Startup reads the existing 12-byte version-1 record without writing it. A failed
+save retains the previous values. Older firmware uses its default targets when
+it encounters a version-2 record; review both targets before releasing schedules
+after a downgrade.
 The Founder `set_mqtt_config` command validates the decoded host,
 user and password as complete text. Their byte limits are 128, 64
 and 128 respectively. Embedded zero bytes and ASCII control bytes

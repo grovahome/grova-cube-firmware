@@ -20,6 +20,7 @@
 #include "controller/outputs.h"
 #include "controller/schedule_policy.h"
 #include "controller/strict_json.h"
+#include "controller/storage_checksum.h"
 #include "modules/fan.h"
 #include "modules/rest_mode.h"
 #include "modules/time_sync.h"
@@ -260,16 +261,8 @@ struct PlanLedger {
 static PlanLedger planLedger;
 static bool plansOk = true, activeRuns[Count] = {};
 static uint32_t activeAt[Count] = {};
-static uint32_t bytesChecksum(const void* ptr, size_t length) {
-  uint32_t h = 2166136261UL;
-  const auto* b = static_cast<const uint8_t*>(ptr);
-  for (size_t n = 0; n < length; ++n) {
-    h = (h ^ b[n]) * 16777619UL;
-  }
-  return h;
-}
 static uint32_t planChecksum(const PlanLedger& l) {
-  return bytesChecksum(&l, offsetof(PlanLedger, checksum));
+  return founderStorage::bytesChecksum(&l, offsetof(PlanLedger, checksum));
 }
 // Charge the physical switch port so reordering equipment slots cannot refill it.
 struct PumpBudget {
@@ -287,7 +280,7 @@ static bool usesBudget(const Device (&rows)[Count]) {
   return false;
 }
 static bool saveBudget(PumpBudget next) {
-  next.checksum = bytesChecksum(&next, offsetof(PumpBudget, checksum));
+  next.checksum = founderStorage::bytesChecksum(&next, offsetof(PumpBudget, checksum));
   if (settings.putBytes("pump-budget", &next, sizeof(next)) != sizeof(next)) {
     budgetReady = false;
     return false;
@@ -313,7 +306,7 @@ static bool loadBudget() {
     return false;
   }
   budgetReady = length == sizeof(pumpBudget) && pumpBudget.version == 1 &&
-      pumpBudget.checksum == bytesChecksum(&pumpBudget, offsetof(PumpBudget, checksum));
+      pumpBudget.checksum == founderStorage::bytesChecksum(&pumpBudget, offsetof(PumpBudget, checksum));
   return true;
 }
 bool pumpBudgetRepairNeeded() {
@@ -771,7 +764,7 @@ void begin() {
       LegacyPlanLedger old;
       plansOk = settings.getBytes("plan-ledger", &old, sizeof(old)) == sizeof(old) &&
                 old.schema == 1 &&
-                old.checksum == bytesChecksum(&old, offsetof(LegacyPlanLedger, checksum));
+                old.checksum == founderStorage::bytesChecksum(&old, offsetof(LegacyPlanLedger, checksum));
       if (plansOk) {
         for (unsigned i = 0; i < Count; ++i) {
           planLedger.token[i] = old.token[i];
