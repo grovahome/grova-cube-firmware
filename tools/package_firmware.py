@@ -21,6 +21,8 @@ FACTORY_NAME = "grova-core-s3-first-flash.bin"
 FOUNDER_BOOTLOADER_FLASH_PARAMS = b"\x02\x4f"  # DIO, 16 MiB, 80 MHz
 FOUNDER_FLASH_BYTES = 16 * 1024 * 1024
 OTA_DATA_BYTES = 0x2000
+# Unmodified tools/partitions/boot_app0.bin from the pinned espressif32@6.13.0 framework.
+FOUNDER_INITIAL_OTA_DATA_SHA256 = "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
 PARTITION_TABLE_SECTOR_END = COMPONENT_OFFSETS["partitions.bin"] + 0x1000
 PARTITION_ENTRY = struct.Struct("<HBBII16s4x")
 PARTITION_CHECKSUM_MARKER = b"\xeb\xeb" + b"\xff" * 14
@@ -224,6 +226,8 @@ def verify_package(directory, *, signature=None, publisher_key=None):
         raise ValueError("boot_app0.bin must occupy exactly two OTA data sectors")
     if merged[boot_app_offset:boot_app_offset + len(boot_app)] != boot_app:
         raise ValueError("Merged boot_app0.bin differs from its standalone file")
+    if hashlib.sha256(boot_app).hexdigest() != FOUNDER_INITIAL_OTA_DATA_SHA256:
+        raise ValueError("Unexpected initial Founder OTA boot selection in boot_app0.bin")
     verify_merged_bootloader(verified_components["bootloader.bin"], merged)
     verify_partition_layout(table, offset, len(application), boot_app_offset)
     verify_erased_gaps(merged, verified_components)

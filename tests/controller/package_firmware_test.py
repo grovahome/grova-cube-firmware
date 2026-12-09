@@ -9,6 +9,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from unittest.mock import patch
 from zipfile import ZipFile
 
@@ -105,7 +106,9 @@ class PackageFirmwareTest(unittest.TestCase):
         if name == "partitions.bin":
             data = partition_table()
         if name == "boot_app0.bin":
-            data = data.ljust(0x2000, b"\xff")
+            selector = (1).to_bytes(4, "little")
+            record = selector.ljust(28, b"\xff") + struct.pack("<I", zlib.crc32(selector, 0xffffffff))
+            data = record.ljust(4096, b"\xff") + bytes(4).ljust(4096, b"\xff")
         if name == FACTORY_IMAGE:
             data = b""
             for component, component_offset in sorted(PARTS.items(), key=lambda part: int(part[1], 16)):
@@ -509,6 +512,25 @@ class PackageFirmwareTest(unittest.TestCase):
                 result = self.verify()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Founder nvs settings partition", result.stderr)
+
+    def test_rejects_changed_initial_ota_selection_even_with_matching_artifacts(self):
+        component = self.package / "boot_app0.bin"
+        original = component.read_bytes()
+        entry = next(row for row in self.manifest["components"] if row["file"] == component.name)
+        factory = self.package / FACTORY_IMAGE
+        offset = int(PARTS[component.name], 16)
+        for index in (0, 28, 4096, 4096 + 28, len(original) - 1):
+            data = bytearray(original)
+            data[index] ^= 1
+            component.write_bytes(data)
+            entry["sha256"] = hashlib.sha256(data).hexdigest()
+            merged = bytearray(factory.read_bytes())
+            merged[offset:offset + len(data)] = data
+            factory.write_bytes(merged)
+            self.manifest["factory_image"]["sha256"] = hashlib.sha256(merged).hexdigest()
+            result = self.verify()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("initial Founder OTA boot selection", result.stderr)
 
     def test_rejects_truncated_ota_data_component(self):
         boot_file = self.package / "boot_app0.bin"

@@ -1,5 +1,9 @@
 # Software validation
 
+## First-flash OTA boot initializer
+
+The offline verifier matched the saved .319 package and the installed pinned framework's boot_app0.bin to SHA-256 `f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0`. Five modified packages changed bytes in the two OTA selection sectors or their padding. The component, merged image and manifest hashes were made consistent in each case. All five failed the initializer check. Of 51 package tests, 50 passed and the Windows symlink test skipped. The 35 OTA checker/backup tests passed.
+
 ## Founder dual-slot package check
 
 Four synthetic first-flash packages added a non-overlapping factory, ota_2, ota_15 or test application beyond the required ota_0 and ota_1 slots. Each had a recomputed partition checksum, matching merged image and updated manifest digests. The verifier rejected all four. The saved Founder .319 first-flash package passed the same CLI check. Of 50 package tests, 49 passed and the Windows symlink case skipped. The 35 OTA checker and backup tests passed. Recovery after interruption still requires the bench.
