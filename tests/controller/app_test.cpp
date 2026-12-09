@@ -29,6 +29,7 @@
 #include "controller/event_log_policy.h"
 #include "controller/history.h"
 #include "controller/mqtt_inputs.h"
+#include "controller/storage_checksum.h"
 #include "controller/json_response.h"
 #include "controller/profile_bindings.h"
 #include "controller/network.h"
@@ -1932,6 +1933,31 @@ int main(int argc, char** argv) {
     for (unsigned n = 0; n < 3; ++n) {
       assert(words[1 + n * 2] == testEpoch / 86400 && words[2 + n * 2] == 86400000);
     }
+    for (unsigned field = 1; field <= 6; ++field) {
+      const uint32_t tomorrow = testEpoch / 86400 + 1;
+      uint32_t invalid[8];
+      memcpy(invalid, words, sizeof(invalid));
+      // Keep a valid future reservation on a different physical port.
+      const unsigned other = 1 + 2 * (((field - 1) / 2 + 1) % 3);
+      invalid[other] = tomorrow;
+      invalid[field] = field % 2 ? UINT32_MAX / 86400 + 1 : 86400001;
+      invalid[7] = founderStorage::bytesChecksum(invalid, 7 * sizeof(uint32_t));
+      auto& record = testNvs::data["founder-devices/pump-budget"];
+      memcpy(record.data(), invalid, sizeof(invalid));
+      const auto before = record;
+      founderEquipment::begin();
+      assert(founderEquipment::pumpBudgetRepairNeeded() && record == before);
+      assert(repair() && restMode_isEnabled() && founderOutputs::applied(1) == 0);
+      uint32_t recovered[8];
+      memcpy(recovered, record.data(), sizeof(recovered));
+      for (unsigned day = 1; day < 7; day += 2) {
+        assert(recovered[day] == (day == other ? tomorrow : testEpoch / 86400));
+        assert(recovered[day + 1] == 86400000);
+      }
+      founderEquipment::begin();
+      assert(!founderEquipment::pumpBudgetRepairNeeded());
+    }
+    testNvs::data["founder-devices/pump-budget"] = repairedRecord;
     founderEquipment::begin();
     assert(repair() && testNvs::data.at("founder-devices/pump-budget") == repairedRecord);
     testNvs::data["founder-devices/pump-budget"].back() ^= 1;

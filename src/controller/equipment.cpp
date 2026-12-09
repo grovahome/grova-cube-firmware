@@ -28,6 +28,7 @@
 namespace founderEquipment {
 static constexpr unsigned MaxConfigurationSchema = 7;
 static constexpr uint32_t DayMs = 86400000;
+static constexpr uint32_t LastBudgetDay = UINT32_MAX / 86400;
 
 static uint32_t startupRemaining(uint32_t lockMs) {
   if (!lockMs) return 0;
@@ -305,8 +306,16 @@ static bool loadBudget() {
     budgetReady = false;
     return false;
   }
-  budgetReady = length == sizeof(pumpBudget) && pumpBudget.version == 1 &&
-      pumpBudget.checksum == founderStorage::bytesChecksum(&pumpBudget, offsetof(PumpBudget, checksum));
+  if (length != sizeof(pumpBudget) || pumpBudget.version != 1 ||
+      pumpBudget.checksum != founderStorage::bytesChecksum(&pumpBudget, offsetof(PumpBudget, checksum))) {
+    pumpBudget = {};  // Repair cannot rely on any dates from a partial or unchecked record.
+    budgetReady = false;
+    return true;
+  }
+  budgetReady = true;
+  for (const auto& port : pumpBudget.ports) {
+    if (port.day > LastBudgetDay || port.reservedMs > DayMs) budgetReady = false;
+  }
   return true;
 }
 bool pumpBudgetRepairNeeded() {
@@ -334,9 +343,10 @@ bool repairPumpBudget(JsonVariantConst expectedRevision, uint32_t epoch, String&
     message = "Stored pump reservations recovered";
     return true;
   }
-  PumpBudget replacement;
+  PumpBudget replacement = pumpBudget;
+  const uint32_t today = epoch / 86400;
   for (auto& port : replacement.ports) {
-    port.day = epoch / 86400;
+    if (port.day < today || port.day > LastBudgetDay) port.day = today;
     port.reservedMs = DayMs;
   }
   if (!saveBudget(replacement)) {

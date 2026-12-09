@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .335 detects impossible pump reservation days and durations and keeps later port reservations exhausted through repair (CORE-003).
+
 - Offline release selection can compare a catalog or distribution bundle against a saved Founder preflight receipt (OTA-002).
 
 - Founder .334 rejects unknown virtual sensor backup fields before either preview or restoration (CORE-006, CFG-002).

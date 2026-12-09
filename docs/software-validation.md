@@ -1,5 +1,9 @@
 # Software validation
 
+## Pump reservation value bounds on Founder .335
+
+The host injected six correctly checksummed records, one impossible date and one reservation over 86,400,000 ms for each of the three ports. Reload flagged each ledger and preserved the original NVS bytes. Local paused repair exhausted each budget and retained a later valid date on another port. Reload accepted the repaired record. The full Founder host suite and five HTTP route regressions passed. The Founder-S3 build and standalone image check passed (1,820,320 bytes, SHA-256 `2f2d169d8d8e00acd82b1034ae0208ed13ec60563a9f986c5823d5d30773afe4`). Physical cutoff and interrupted NVS writes still require bench measurements.
+
 ## Offline release selection from a saved boot
 
 The selector compared the existing Board 1 .251 preflight receipt (boot `3a585e02d0b44dc4`) with the local .334 beta bundle and reported an upgrade for the specified cube. This replay used the archived observation and performed no installation. The CLI accepted a matching same-version ELF from a manifest and from a ZIP. Both paths rejected a different same-version ELF, another cube, absent boot identity, non-boolean Pause, a downgrade and an unapproved channel switch. Of 49 package tests, 48 passed and the Windows filesystem symlink test skipped. All 35 OTA checker and backup tests passed. Hosted release publication and production trust remain open.

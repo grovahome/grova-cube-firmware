@@ -5,11 +5,13 @@
 When the pump budget cannot be read, the device overview offers
 **Laufzeitkonto reparieren**. Pause operation and check controller time first.
 The local `repair_pump_budget` command requires the current equipment revision.
-If the existing ledger can be read again, the controller keeps its original
-reservations. For a missing or corrupt ledger, the controller reserves the
-full 86,400,000 ms on each physical switch port for the current UTC day.
-Pumps with a daily limit can run again on the following UTC day after the
-normal operating interlocks permit it. A read or write failure keeps the
+If the existing ledger is valid after rereading it, the controller keeps its original
+reservations. For a missing or corrupt ledger it reserves the full 86,400,000 ms
+on each physical switch port. Founder .335 rejects a reserved duration greater than
+one day or a UTC day outside the 32-bit epoch range, even with a matching checksum.
+Repair exhausts the current UTC day on each port. When the checked record shows
+a later representable reservation day for a port, repair exhausts that later day
+on that port. Its allowance returns after the reserved day and the usual interlocks. A read or write failure keeps the
 budget unavailable. Founder .329 preserves larger records and any record with
 a complete newer version tag, including short records. A key whose length
 cannot be determined also stays intact. No equipment configuration or plan ledger is rewritten.
