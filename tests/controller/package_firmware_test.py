@@ -590,6 +590,42 @@ class OtaReleaseManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No stable release"):
             self.verify()
 
+    def test_offline_cli_uses_the_pinned_controller_receipt(self):
+        folder = self.manifest_path.parent
+        board = "grova-core-001122AABBCC"
+        image = folder / "stable.bin"
+        image.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.0\x00"))
+        create_catalog(self.manifest_path, {"stable": image})
+        bundle = folder / "release.zip"
+        create_catalog(bundle, {"stable": image}, bundle=True)
+        receipt = folder / "installed.json"
+        observation = {"cube_id": board, "hardware_profile": "grova_founder_s3", "boot_session_id": "12" * 8,
+                       "firmware_elf_sha256": verify_ota_image_data(image.read_bytes(), image.name)["firmware_elf_sha256"],
+                       "firmware_version": "v1.2.0", "paused": True, "ota_ready": True, "all_outputs_off": True,
+                       "unrelated": "private"}
+        def select(record, *options, zipped=False):
+            receipt.write_text(json.dumps(record), encoding="utf-8")
+            location = [str(bundle), "--bundle"] if zipped else [str(self.manifest_path)]
+            return subprocess.run([sys.executable, str(ROOT / "tools/select_ota_release.py"), *location,
+                                   "--installed-receipt", str(receipt), *options], capture_output=True, text=True)
+        for zipped in (False, True):
+            result = select(observation, "--board-id", board, zipped=zipped)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("private", result.stdout)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["transition"], "current")
+            self.assertEqual(report["installed_observation"]["boot_session_id"], "12" * 8)
+            for changed in ({"firmware_elf_sha256": "ab"*32}, {"boot_session_id": None}, {"paused": 1},
+                            {"firmware_version": "v1.2.1"}, {"firmware_version": "founder-dev.20261209.334"},
+                            {"cube_id": "grova-core-111111111111"}):
+                bad = select({**observation, **changed}, "--board-id", board, zipped=zipped)
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertEqual(bad.stdout, "")
+        self.assertNotEqual(select(observation).returncode, 0)
+        self.assertNotEqual(select(observation, "--board-id", board, "--installed-version", "v1.1.0").returncode, 0)
+        upgrade = select({**observation, "firmware_version": "v1.1.0"}, "--board-id", board)
+        self.assertEqual(json.loads(upgrade.stdout)["transition"], "upgrade")
+
     def test_cross_channel_and_older_selection_policy(self):
         self.assertEqual(self.verify(installed="v1.1.9")["transition"], "upgrade")
         self.assertEqual(self.verify(installed="v1.2.0")["transition"], "current")

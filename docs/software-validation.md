@@ -1,5 +1,9 @@
 # Software validation
 
+## Offline release selection from a saved boot
+
+The selector compared the existing Board 1 .251 preflight receipt (boot `3a585e02d0b44dc4`) with the local .334 beta bundle and reported an upgrade for the specified cube. This replay used the archived observation and performed no installation. The CLI accepted a matching same-version ELF from a manifest and from a ZIP. Both paths rejected a different same-version ELF, another cube, absent boot identity, non-boolean Pause, a downgrade and an unapproved channel switch. Of 49 package tests, 48 passed and the Windows filesystem symlink test skipped. All 35 OTA checker and backup tests passed. Hosted release publication and production trust remain open.
+
 ## Virtual sensor restore fields on Founder .334
 
 One extra field at each of the export root, sensor row and CO₂ comparison levels caused the read-only preview to return HTTP 400 and the restore command to reject the backup with unchanged NVS bytes. The original export then restored and reloaded. The full Founder host suite passed, including the existing margin, leaf, reference, CO₂ and drying backup scenarios and both profile routes. Five HTTP route, 35 capture/checker and four update-comparison tests passed. The Chromium backup suite used the .334 host fixture. The isolated Founder-S3 build and standalone image check passed (1,820,192 bytes, SHA-256 `81505e4cabe285b53aae924605c00ee474feb36c88f525afde648eb688eecb6f`). Interrupted physical storage remains open.

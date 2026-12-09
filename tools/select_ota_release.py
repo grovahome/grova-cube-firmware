@@ -27,6 +27,23 @@ def release_version(version):
     raise ValueError("Invalid Founder release version")
 
 
+def installed_from_receipt(path, board_id):
+    if not board_id or not re.fullmatch(r"grova-core-[0-9A-Fa-f]{12}", board_id):
+        raise ValueError("A Founder --board-id is required with the installed receipt")
+    record = parse_manifest(read_manifest_bytes(path))
+    if (not isinstance(record, dict) or record.get("cube_id") != board_id or
+            record.get("hardware_profile") != TARGET["environment"] or
+            not all(record.get(flag) is True for flag in ("ota_ready", "paused", "all_outputs_off"))):
+        raise ValueError("Expected an OTA preflight receipt for the selected Founder")
+    boot, elf = record.get("boot_session_id"), record.get("firmware_elf_sha256")
+    if (not isinstance(boot, str) or not re.fullmatch(r"[0-9a-f]{16}", boot) or
+            not isinstance(elf, str) or not re.fullmatch(r"[0-9a-f]{64}", elf) or elf == "0" * 64):
+        raise ValueError("Preflight receipt requires a boot ID and ELF fingerprint")
+    version = record.get("firmware_version")
+    release_version(version)
+    return {"cube_id": board_id, "boot_session_id": boot, "firmware_version": version, "firmware_elf_sha256": elf}
+
+
 def select_entry(raw, channel, installed, allow_switch):
     manifest = parse_manifest(raw)
     if (not isinstance(manifest, dict) or set(manifest) != {"format", "version", "target", "channels"} or
@@ -129,22 +146,36 @@ def main():
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--bundle", action="store_true", help="Read a distribution ZIP directly")
     parser.add_argument("--channel", choices=CHANNELS, default="stable")
-    parser.add_argument("--installed-version")
+    installed = parser.add_mutually_exclusive_group()
+    installed.add_argument("--installed-version")
+    installed.add_argument("--installed-receipt", type=Path, help="Use the installed version and ELF from a saved check_ota.py receipt")
+    parser.add_argument("--board-id", help="Expected Founder ID for --installed-receipt")
     parser.add_argument("--allow-channel-switch", action="store_true")
     parser.add_argument("--require-embedded-version", action="store_true")
     parser.add_argument("--signature", type=Path, help="Detached OpenSSH signature for the release catalog")
     parser.add_argument("--publisher-key", type=Path, help="Trusted OpenSSH Ed25519 publisher public key")
     args = parser.parse_args()
     try:
+        observed = None
+        version = args.installed_version
+        if args.installed_receipt:
+            observed = installed_from_receipt(args.installed_receipt, args.board_id)
+            version = observed["firmware_version"]
+        elif args.board_id is not None:
+            raise ValueError("--board-id requires --installed-receipt")
         if args.bundle:
             if args.signature:
                 raise ValueError("Use the signature inside the distribution ZIP with --publisher-key")
-            report = verify_release_bundle(args.manifest, args.channel, args.installed_version, args.allow_channel_switch,
+            report = verify_release_bundle(args.manifest, args.channel, version, args.allow_channel_switch,
                                            publisher_key=args.publisher_key)
         else:
-            report = verify_release_manifest(args.manifest, args.channel, args.installed_version, args.allow_channel_switch,
-                                             require_embedded_version=args.require_embedded_version,
+            report = verify_release_manifest(args.manifest, args.channel, version, args.allow_channel_switch,
+                                             require_embedded_version=args.require_embedded_version or observed is not None,
                                              signature=args.signature, publisher_key=args.publisher_key)
+        if observed:
+            if report["transition"] == "current" and report["firmware_elf_sha256"] != observed["firmware_elf_sha256"]:
+                raise ValueError("Same release version has a different ELF fingerprint from the installed receipt")
+            report["installed_observation"] = observed
     except (BadZipFile, OSError, ValueError, RuntimeError, zlib.error) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))
