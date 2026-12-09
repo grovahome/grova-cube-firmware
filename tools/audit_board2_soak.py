@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from firmware_image import verify_ota_image
 from record_soak import parse_controller_json
 
 
@@ -44,7 +45,8 @@ def reconcile(server, result, replay, replay_exit):
     verify_fields(server, replay)
     for key in gates | {"max_workload_route_gaps_s"}:
         verify_fields(replay[key], server[key], key)
-    recorder_exit = int(bool(replay["errors"] or replay["unhealthy_samples"] or replay["uptime_discontinuities"]))
+    workload_errors = replay["history_workload"]["errors"] + replay["snapshot_workload"]["errors"]
+    recorder_exit = int(bool(workload_errors or replay["errors"] or replay["unhealthy_samples"] or replay["uptime_discontinuities"]))
     outcome = "FAIL" if recorder_exit or replay_exit else "PASS"
     verify_fields({"result": outcome, "recorder_exit": recorder_exit, "report_exit": replay_exit}, result, "result")
     return {"artifacts_agree": True, "qualification": outcome, "firmware": replay["firmware"],
@@ -53,7 +55,16 @@ def reconcile(server, result, replay, replay_exit):
             "report_exit": replay_exit}
 
 
-def audit(directory, selected_series):
+def verify_pretest(start, image):
+    if not image.get("firmware_version") or start.get("firmware") != image["firmware_version"] or (
+            start.get("expected_elf_sha256") != image["firmware_elf_sha256"]):
+        raise ValueError("Pretest firmware version or ELF does not match the selected image")
+    verify_fields({"duration_s": 2100, "interval_s": 27, "status_encoding": "alternating"}, start, "start")
+    if start.get("planned_route_gap_s") != 300 or not start.get("expected_equipment_sha256"):
+        raise ValueError("Pretest requires the planned 300 s route limit and pinned equipment digest")
+
+
+def audit(directory, selected_series, pretest_image=None):
     raw = directory / "perf-003.jsonl"
     with raw.open(encoding="utf-8") as source:
         start = parse_controller_json(source.readline())
@@ -61,13 +72,17 @@ def audit(directory, selected_series):
             any(start.get(key) is None for key in ("expected_slot", "expected_boot_session_id",
                                                    "expected_equipment_revision", "expected_elf_sha256"))):
         raise ValueError("Expected a pinned Board 2 recording")
+    if pretest_image is not None:
+        verify_pretest(start, verify_ota_image(pretest_image))
+        selected_series = True
     history = [*HISTORY, *(["sensor_series"] if selected_series else [])]
     if start.get("history_routes") != history or start.get("snapshot_routes") != list(SNAPSHOTS):
         raise ValueError("Recording does not match the selected Board 2 route rotation")
+    duration = "2100" if pretest_image is not None else "86400"
     args = ["--report", str(raw), "--require-completed-recording", "--cube-id", BOARD,
             "--require-sensor-source", "SCD41@ch2/0x62", "--require-sensor-source", "SHT4x@ch3/0x44",
             "--min-valid-sensors", "2", "--require-zero-analog-setpoints", "--require-recorded-pause",
-            "--min-recorded-duration-s", "86400", "--max-sample-gap-s", "45", "--max-wall-clock-gap-s", "45",
+            "--min-recorded-duration-s", duration, "--max-sample-gap-s", "45", "--max-wall-clock-gap-s", "45",
             "--max-workload-route-gap-s", "300", "--min-heap-low-water-bytes", "131072",
             "--min-largest-heap-block-bytes", "98304", "--min-psram-low-water-bytes", "4194304",
             "--min-largest-psram-block-bytes", "4194304", "--min-loop-stack-low-water-bytes", "1024",
@@ -81,9 +96,12 @@ def audit(directory, selected_series):
                             capture_output=True, text=True)
     if replay.returncode not in (0, 1) or not replay.stdout.strip():
         raise ValueError("Local recorder could not replay the raw capture")
-    return reconcile(parse_controller_json((directory / "report.json").read_text(encoding="utf-8")),
-                     parse_controller_json((directory / "result.json").read_text(encoding="utf-8")),
-                     parse_controller_json(replay.stdout), replay.returncode)
+    result = reconcile(parse_controller_json((directory / "report.json").read_text(encoding="utf-8")),
+                       parse_controller_json((directory / "result.json").read_text(encoding="utf-8")),
+                       parse_controller_json(replay.stdout), replay.returncode)
+    if pretest_image is not None:
+        result["pretest"] = result.pop("qualification")
+    return result
 
 
 if __name__ == "__main__":
@@ -91,10 +109,12 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("--selected-series", action="store_true",
                         help="Require the ten-route rotation with alternating status encodings")
+    parser.add_argument("--pretest-image", type=Path, metavar="FIRMWARE.BIN",
+                        help="Audit a 35-minute ten-route pretest against this verified application")
     args = parser.parse_args()
     try:
-        report = audit(args.directory, args.selected_series)
+        report = audit(args.directory, args.selected_series, args.pretest_image)
     except (ValueError, OSError) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2))
-    sys.exit(0 if report["qualification"] == "PASS" else 1)
+    sys.exit(0 if report.get("pretest", report.get("qualification")) == "PASS" else 1)

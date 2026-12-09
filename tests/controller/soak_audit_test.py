@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from audit_board2_soak import reconcile
+from audit_board2_soak import reconcile, verify_pretest
 
 
 class SoakAuditTest(unittest.TestCase):
@@ -15,7 +15,7 @@ class SoakAuditTest(unittest.TestCase):
                        "cube_id": "grova-core-7C4FADB7F400", "samples": 2881, "errors": 0,
                        "uptime_discontinuities": 0, "unhealthy_samples": 0, "recorded_duration_s": 86400.1,
                        "max_sample_gap_s": 30.1, "max_workload_route_gaps_s": {"history/live": 270.1},
-                       "history_workload": {"routes": ["live"]}, "snapshot_workload": {"routes": []},
+                       "history_workload": {"routes": ["live"], "errors": 0}, "snapshot_workload": {"routes": [], "errors": 0},
                        "workload_route_gap_checks": {"history/live": {"passed": True}}}
         self.result = {"result": "PASS", "report_exit": 0, "recorder_exit": 0}
 
@@ -30,6 +30,23 @@ class SoakAuditTest(unittest.TestCase):
         replay["errors"] = 0
         result["recorder_exit"] = 0
         self.assertEqual(reconcile(replay, result, replay, 1)["qualification"], "FAIL")
+
+    def test_history_failure_without_status_failure(self):
+        self.replay["history_workload"]["errors"] = 1
+        result = {"result": "FAIL", "report_exit": 1, "recorder_exit": 1}
+        self.assertEqual(reconcile(self.replay, result, self.replay, 1)["qualification"], "FAIL")
+
+    def test_pretest_contract(self):
+        image = {"firmware_version": ".327", "firmware_elf_sha256": "a" * 64}
+        start = {"firmware": ".327", "expected_elf_sha256": "a" * 64, "duration_s": 2100,
+                 "interval_s": 27, "status_encoding": "alternating", "planned_route_gap_s": 300.0,
+                 "expected_equipment_sha256": "b" * 64}
+        verify_pretest(start, image)
+        for key, wrong in (("firmware", ".310"), ("expected_elf_sha256", "c" * 64), ("duration_s", 86400),
+                           ("interval_s", 30), ("status_encoding", "identity"), ("planned_route_gap_s", None),
+                           ("expected_equipment_sha256", None)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify_pretest({**start, key: wrong}, image)
 
     def test_mutated_missing_or_partial_evidence(self):
         for field, wrong in (("samples", 2000), ("errors", False), ("workload_route_gap_checks", {}),

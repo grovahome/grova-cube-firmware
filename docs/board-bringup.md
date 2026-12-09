@@ -968,6 +968,18 @@ and socket diagnostics in the same window. If stack remains low, localize the
 drop by route before increasing the allocation again. Passing this screen
 only qualifies the candidate for a separate 86,400 s acceptance run.
 
+Copy the three final pretest artifacts together and reconcile them offline:
+
+```sh
+python tools/audit_board2_soak.py DIRECTORY --pretest-image firmware.bin
+```
+
+Use the verified application from the postflight check. This mode checks the
+recorded version and ELF against the image, the 35-minute schedule, alternating
+encodings, the ten routes and the equipment digest pin. Exit 0 indicates a
+passing pretest, exit 1 a consistent failure and exit 2 an evidence problem.
+The ordinary selected-series audit retains the 24-hour duration floor.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed
