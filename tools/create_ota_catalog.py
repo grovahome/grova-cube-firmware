@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from firmware_image import read_ota_image, verify_ota_image_data
@@ -46,9 +48,9 @@ def create_catalog(output, applications, *, bundle=False, signature=None, publis
     if signature is not None:
         signed = read_signature(signature)
         verify_signature_bytes(payload, signed, publisher_key, OTA_SIGNATURE_NAMESPACE)
-    stream = output.open("xb")
-    try:
-        with stream:
+    with TemporaryDirectory(prefix=".grova-catalog-", dir=directory) as temporary:
+        staged = Path(temporary) / "catalog"
+        with staged.open("xb") as stream:
             if bundle:
                 with ZipFile(stream, "w") as archive:
                     archive.writestr("releases.json", payload)
@@ -58,9 +60,11 @@ def create_catalog(output, applications, *, bundle=False, signature=None, publis
                         archive.writestr(filename, data)
             else:
                 stream.write(payload)
-    except OSError:
-        output.unlink(missing_ok=True)
-        raise
+        # Both operations publish a complete file and fail if a competing producer won.
+        if os.name == "nt":
+            staged.rename(output)
+        else:
+            os.link(staged, output)
 
 
 def main():

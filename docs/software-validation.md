@@ -1,5 +1,9 @@
 # Software validation
 
+## Interrupted local OTA bundle publication
+
+A Windows subprocess exited after flushing the first ZIP member. The final name remained available for a successful retry. In a separate case another writer claimed that name during ZIP assembly. Its bytes survived the losing publisher's error and the orderly failure cleaned its staging directory. The actual .336 beta ZIP selected the expected application SHA-256 against Board 1's archived .251 observation. Of 56 package tests, 55 passed and the Windows symlink test skipped. All 36 capture/checker tests passed. These checks cover process interruption on the local filesystem. POSIX publication uses a no-replace hard link and was not exercised by this Windows run.
+
 ## First-flash package pinned to the selected application
 
 The .336 first-flash package (1,886,224 bytes, SHA-256 `360923fa971bce9ce779819d03082ca6962a38eedb34475ce2c965c9d9c31cd8`) passed verification with the independently measured .336 application SHA-256. The intact .335 package failed the same pin. The CLI accepted uppercase hex and rejected incorrect, short, non-hex and whitespace-padded values. Of 54 package tests, 53 passed and the Windows symlink test skipped.

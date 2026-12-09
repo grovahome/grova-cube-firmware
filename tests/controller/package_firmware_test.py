@@ -739,6 +739,46 @@ class OtaReleaseManifestTest(unittest.TestCase):
             create_catalog(self.manifest_path, images)
         self.assertEqual(self.manifest_path.read_bytes(), existing)
 
+    def test_interrupted_catalog_writer_leaves_final_name_available(self):
+        folder = self.manifest_path.parent
+        image = folder / "app.bin"
+        image.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.0\x00"))
+        bundle = folder / "interrupted.zip"
+        child = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import create_ota_catalog as catalog
+original = catalog.ZipFile.writestr
+def stop_after_first_member(archive, *args, **kwargs):
+    original(archive, *args, **kwargs)
+    archive.fp.flush()
+    os._exit(17)
+catalog.ZipFile.writestr = stop_after_first_member
+catalog.create_catalog(Path(sys.argv[2]), {"stable": Path(sys.argv[3])}, bundle=True)
+"""
+        result = subprocess.run([sys.executable, "-c", child, str(ROOT / "tools"), str(bundle), str(image)])
+        self.assertEqual(result.returncode, 17)
+        self.assertFalse(bundle.exists())
+        create_catalog(bundle, {"stable": image}, bundle=True)
+        self.assertEqual(verify_release_bundle(bundle)["version"], "v1.2.0")
+
+    def test_competing_catalog_writer_preserves_the_first_publication(self):
+        folder = self.manifest_path.parent
+        image = folder / "app.bin"
+        image.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.0\x00"))
+        bundle = folder / "release.zip"
+        original = ZipFile.writestr
+        def competing_write(archive, name, data):
+            if name == "stable.bin":
+                self.assertFalse(bundle.exists())
+                bundle.write_bytes(b"first publication")
+            original(archive, name, data)
+        with patch.object(ZipFile, "writestr", competing_write), self.assertRaises(FileExistsError):
+            create_catalog(bundle, {"stable": image}, bundle=True)
+        self.assertEqual(bundle.read_bytes(), b"first publication")
+        self.assertFalse(list(folder.glob(".grova-catalog-*")))
+
     def test_distribution_cli_round_trip_for_each_workflow_channel(self):
         folder = self.manifest_path.parent
         image = folder / "firmware.bin"

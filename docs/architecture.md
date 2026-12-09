@@ -152,7 +152,7 @@ from the artifact's embedded version and SHA-256 and creates a new file.
 For local distribution, add `--bundle` and use a new ZIP path as the
 output. Input images may come from separate build directories. For example,
 `python tools/create_ota_catalog.py channels.zip --bundle --beta .pio/build/grova_founder_s3/firmware.bin`
-packages the verified bytes as `beta.bin` alongside `releases.json`.
+packages the verified bytes as `beta.bin` alongside `releases.json`. The producer stages and closes the complete file before publishing the final name. An existing destination wins. Windows uses a same-filesystem rename. On POSIX the destination filesystem must support hard links. An abrupt process exit can leave a private staging directory beside the destination.
 Read the ZIP directly with `python tools/select_ota_release.py channels.zip --bundle --channel beta --installed-version founder-dev.20261209.328`. For signed bundles add `--publisher-key trusted-publisher.pub`. Both local manifests and bundles also accept `--installed-receipt preflight.json --board-id grova-core-7C4FADB7F060` in place of the typed installed version. The selector compares the saved boot observation, requires an embedded release version, and checks the ELF fingerprint when the versions compare equal. A saved receipt only describes the boot on which it was captured. The selector requires the embedded image version, validates the channel members and returns a receipt for the selected image. A beta-only bundle still requires explicit beta selection. The manual
 **Package Founder OTA catalog** workflow builds the selected ref and
 runs the recipient's selector on the finished ZIP for the requested channel before

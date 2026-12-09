@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA catalog and ZIP creation publish the closed file under its final name without replacing a competing publication (OTA-002).
+
 - First-flash verification can require the independent SHA-256 of the intended application (OTA-001).
 
 - Configuration capture and offline verification check nested equipment, fan, schedule and automation fields before accepting them into an archive (CFG-002).
