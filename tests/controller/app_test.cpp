@@ -5311,6 +5311,32 @@ int main(int argc, char** argv) {
     assert(state["virtual_climate"]["input_mode"].as<std::string>() == "fixed");
     assert(state["virtual_climate"]["quality"].as<std::string>() == "OK");
     assert(state["virtual_climate"]["source"].isNull());
+    auto& record = testNvs::data["founder-app/climate-inputs"];
+    const auto checked = record;
+    assert(checked.size() == 88 && checked.front() == 2);
+    for (size_t i = 0; i < checked.size(); ++i) {
+      record = checked;
+      record[i] ^= 1;
+      const auto damaged = record;
+      founderApp::settingsBegin();
+      state = statusJson();
+      assert(state["optional_settings_checks"]["climate_inputs"] == false);
+      assert(state["virtual_climate"]["input_mode"] == "auto" && record == damaged);
+    }
+    record = checked;
+    record.resize(84);
+    founderApp::settingsBegin();
+    assert(statusJson()["optional_settings_checks"]["climate_inputs"] == false);
+    record.front() = 1;
+    const auto legacy = record;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_climate"]["input_mode"] == "fixed");
+    assert(run(fixed) && record == legacy);
+    testNvs::failKey = "founder-app/climate-inputs";
+    assert(!run(autoInputs) && record == legacy);
+    testNvs::failKey = "";
+    assert(run(autoInputs) && record.size() == 88 && record.front() == 2);
+    assert(run(fixed) && record == checked);
     testNvs::failKey = "founder-app/climate-inputs";
     assert(!run(autoInputs));
     assert(run(fixed));  // An unchanged pair needs no write.

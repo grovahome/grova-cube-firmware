@@ -1309,6 +1309,12 @@ Startup reads the existing 12-byte version-1 record without writing it. A failed
 save retains the previous values. Older firmware uses its default targets when
 it encounters a version-2 record; review both targets before releasing schedules
 after a downgrade.
+From Founder .332 a changed climate source selection writes an 88-byte version-2
+record. Its checksum covers the version and both source IDs. Reading an existing
+84-byte version-1 selection or confirming an unchanged pair leaves it intact.
+A corrupt selection falls back to automatic pairing and reports `climate_inputs`
+as false. Firmware through .331 also falls back to automatic pairing on a v2
+record. Review the source pair after downgrading.
 The Founder `set_mqtt_config` command validates the decoded host,
 user and password as complete text. Their byte limits are 128, 64
 and 128 respectively. Embedded zero bytes and ASCII control bytes

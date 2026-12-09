@@ -63,12 +63,14 @@ struct ClimateInputs {
   char temperature[40] = {};
   char humidity[40] = {};
 };
+struct CheckedClimateInputs {
+  ClimateInputs values;
+  uint32_t checksum;
+};
+static_assert(sizeof(ClimateInputs) == 84 && sizeof(CheckedClimateInputs) == 88, "Founder climate input layout");
 static ClimateInputs climateInputs;
 
 static bool climateInputsValid(const ClimateInputs& stored) {
-  if (stored.version != 1) {
-    return false;
-  }
   const size_t temperatureLength = strnlen(stored.temperature, sizeof(stored.temperature));
   const size_t humidityLength = strnlen(stored.humidity, sizeof(stored.humidity));
   return (!temperatureLength && !humidityLength) ||
@@ -401,11 +403,14 @@ void settingsBegin() {
   climateInputs = ClimateInputs{};
   climateInputsOk = true;
   if (settingsReady && prefs.isKey("climate-inputs")) {
-    ClimateInputs stored;
-    climateInputsOk = prefs.getBytesLength("climate-inputs") == sizeof(stored) &&
-        prefs.getBytes("climate-inputs", &stored, sizeof(stored)) == sizeof(stored) &&
-        climateInputsValid(stored);
-    if (climateInputsOk) climateInputs = stored;
+    CheckedClimateInputs stored{};
+    const auto length = prefs.getBytesLength("climate-inputs");
+    const bool legacy = length == sizeof(ClimateInputs);
+    climateInputsOk = (legacy || length == sizeof(stored)) &&
+        prefs.getBytes("climate-inputs", &stored, length) == length &&
+        stored.values.version == (legacy ? 1u : 2u) && climateInputsValid(stored.values) &&
+        (legacy || stored.checksum == founderStorage::bytesChecksum(&stored.values, sizeof(stored.values)));
+    if (climateInputsOk) climateInputs = stored.values;
   }
   if (settingsReady && prefs.isKey("operation")) {
     uint32_t record[10] = {};
@@ -1296,8 +1301,10 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
         !strcmp(next.humidity, climateInputs.humidity)) {
       return result(response, true, "Climate inputs unchanged");
     }
+    next.version = 2;
+    const CheckedClimateInputs stored{next, founderStorage::bytesChecksum(&next, sizeof(next))};
     if (!applicationSettingsReady() ||
-        prefs.putBytes("climate-inputs", &next, sizeof(next)) != sizeof(next)) {
+        prefs.putBytes("climate-inputs", &stored, sizeof(stored)) != sizeof(stored)) {
       return result(response, false, "Could not save climate inputs", "SETTINGS_STORAGE");
     }
     climateInputs = next;

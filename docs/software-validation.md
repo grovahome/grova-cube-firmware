@@ -1,5 +1,9 @@
 # Software validation
 
+## Checked climate source selection on Founder .332
+
+The Founder host suite loaded the 84-byte version-1 selection, confirmed the same pair without writing, and migrated it on a changed selection. A rejected write preserved the original pair. The suite flipped one bit in each of the 88 bytes of a version-2 fixed pair, including the channel IDs, and truncated the record to the old length. Each damaged record failed the optional settings check on reload. All 88 single-byte cases selected automatic pairing and preserved the stored evidence. The five HTTP route checks passed. The isolated Founder-S3 build produced a verified 1,819,520-byte application (SHA-256 `73c6921a798cb27d109968df2fe54bd1746361f1c3229bb70f3d33968216d307`). Physical interruption during NVS writes remains open.
+
 ## Climate target backup and preview
 
 Two loopback HTTP endpoints exercised capture, archive verification and preview through their CLIs, with and without the optional timezone. The source's 24.5 °C and 0% targets were compared with the simulated target's 23 °C and 65%. Both used the same controller identity. Each capture made five reads; preview used two status reads and two read-only scope previews. The tests also rejected incorrect types, an unsupported field, out-of-range targets, unavailable settings, a changed target during capture and an altered archive digest. The 34 OTA checker/backup tests and four offline update-comparison tests passed, including format 1 and 2 regressions. Physical cross-board acceptance and coordinated restoration remain open.
