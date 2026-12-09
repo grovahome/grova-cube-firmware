@@ -980,6 +980,29 @@ encodings, the ten routes and the equipment digest pin. Exit 0 indicates a
 passing pretest, exit 1 a consistent failure and exit 2 an evidence problem.
 The ordinary selected-series audit retains the 24-hour duration floor.
 
+#### Founder .327 pretest result on 9 December 2026
+
+**PASS for the 35-minute pretest.** Board 2 accepted the verified candidate
+in the alternate slot after a three-scope backup. The new boot, application
+and ELF fingerprints, healthy Pause state, zero outputs and configuration
+digests passed postflight. The recorder ran from 09:03:02 to 09:38:03 UTC
+for 2,100.06 s. All three private artifact copies matched their server SHA-256.
+The independent pretest audit, capture and server report each exited 0.
+
+All 79 status polls completed (40 identity, 39 deflate). All 78 rotating
+requests completed (48 history, 30 snapshot), with zero truncated bodies.
+The largest status gap was 27.00 s elapsed and 27.02 s by wall clock (limit
+45 s). Monthly history had the largest route gap at 270.03 s (limit 300 s).
+The minimum loop-stack reserve was 2,588 bytes, 1,564 above the floor. All
+memory floors passed. All samples showed the same boot, both required sensors,
+healthy Pause, outputs off and zero analog setpoints.
+
+In the first 35 minutes of .310 the stack had already reached 540 bytes;
+both builds completed their status reads in this short window. The pretest
+validates early stack margin and route cadence. Rare HTTP failures and the
+effect of disabling modem sleep still need full-duration evidence. The next
+bench milestone is a separate 24-hour run on the verified .327 configuration.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed
