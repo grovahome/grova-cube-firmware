@@ -1,5 +1,9 @@
 # Software validation
 
+## Signed Founder OTA distribution bundle
+
+The local builder packaged the .329 application with a detached catalog signature verified against a temporary Ed25519 test key. After extraction, an independent CLI invocation required the embedded beta version and verified both the signature and image digest `e04f9717ab51c6b136d96a32aeb69b486ff011bd754126cee24af7d53c526757`. A stable-channel fixture rejected a changed application under the earlier signature before creating an output ZIP. Of 47 package tests, 46 passed and Windows skipped the symbolic-link case due to missing privileges. All 33 OTA receipt tests passed. Production publisher identity, hosted distribution and device-side enforcement remain open.
+
 ## Runtime diagnostics in the bench receipt
 
 The opt-in reset-cause check passed with a simulated status, dashboard export and final status. The receipt retained the later task count and heap reading. Changed or missing boot identity, missing ELF, incorrect reset cause and missing or malformed measurements prevented a receipt. All 33 OTA checker tests and three update-comparison tests passed. Offline replay of Board 1’s archived .248 status (boot `9d2a5d1d34a5eccf`) accepted the existing identity checks and withheld the new receipt because `task_count` was missing. An observed same-boot S3 diagnostic comparison remains open.

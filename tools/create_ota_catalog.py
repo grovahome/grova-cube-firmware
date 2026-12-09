@@ -3,15 +3,19 @@
 import argparse
 import json
 from pathlib import Path
-
 from zipfile import ZipFile
 
 from firmware_image import read_ota_image, verify_ota_image_data
+from manifest_signature import OTA_SIGNATURE_NAMESPACE, read_signature, verify_signature_bytes
 from package_firmware import TARGET
 from select_ota_release import CHANNELS, RELEASE_FILENAME, release_version
 
 
-def create_catalog(output, applications, *, bundle=False):
+def create_catalog(output, applications, *, bundle=False, signature=None, publisher_key=None):
+    if (signature is None) != (publisher_key is None):
+        raise ValueError("Supply both the catalog signature and trusted publisher key")
+    if signature is not None and not bundle:
+        raise ValueError("Use --bundle to package a signed catalog")
     if not applications or applications.keys() - set(CHANNELS):
         raise ValueError("Provide a stable or beta application")
     directory = output.parent.resolve()
@@ -38,12 +42,18 @@ def create_catalog(output, applications, *, bundle=False):
     manifest = {"format": "grova-founder-ota-catalog", "version": 1, "target": TARGET, "channels": channels}
     # A new catalog never replaces a prior catalog or invalidates its signature.
     payload = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+    signed = None
+    if signature is not None:
+        signed = read_signature(signature)
+        verify_signature_bytes(payload, signed, publisher_key, OTA_SIGNATURE_NAMESPACE)
     stream = output.open("xb")
     try:
         with stream:
             if bundle:
                 with ZipFile(stream, "w") as archive:
                     archive.writestr("releases.json", payload)
+                    if signed is not None:
+                        archive.writestr("releases.json.sig", signed)
                     for filename, data in images.items():
                         archive.writestr(filename, data)
             else:
@@ -59,10 +69,13 @@ def main():
     parser.add_argument("--bundle", action="store_true", help="Create a ZIP with the catalog and verified applications")
     parser.add_argument("--stable", type=Path, help="Verify and include the stable application")
     parser.add_argument("--beta", type=Path, help="Verify and include the beta application")
+    parser.add_argument("--signature", type=Path, help="Detached signature of the exact bundle catalog")
+    parser.add_argument("--publisher-key", type=Path, help="Trusted OpenSSH Ed25519 publisher public key")
     args = parser.parse_args()
     applications = {channel: getattr(args, channel) for channel in CHANNELS if getattr(args, channel) is not None}
     try:
-        create_catalog(args.output, applications, bundle=args.bundle)
+        create_catalog(args.output, applications, bundle=args.bundle, signature=args.signature,
+                       publisher_key=args.publisher_key)
     except (OSError, ValueError, RuntimeError) as error:
         parser.error(str(error))
     print(f"Created Founder OTA catalog: {args.output}")

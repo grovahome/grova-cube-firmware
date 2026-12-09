@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Added pinned-key verification and detached signatures to offline OTA channel bundles (OTA-002 and SEC-004).
+
 - Added opt-in reset-cause and same-boot resource evidence to the read-only bench checker (DIAG-001).
 
 - Founder .329 preserves unreadable and newer-format short pump budget records during paused repair (CORE-003 and CFG-003).

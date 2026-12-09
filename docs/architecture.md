@@ -177,6 +177,15 @@ public key through a trusted channel separate from the catalog. OpenSSH
 verifies the signature in the `founder-ota@grovahome` namespace, and
 the selector then checks the catalog label, target and application digest.
 The receipt records whether signature verification was performed.
+
+For a signed distribution ZIP, name the staged applications `stable.bin` or
+`beta.bin`, create `releases.json` with the catalog builder, and obtain an
+OpenSSH signature over that file in the OTA namespace. Run the builder again
+with the same channel inputs, a new ZIP path, `--bundle`,
+`--signature releases.json.sig` and `--publisher-key trusted-publisher.pub`.
+The builder verifies the exact catalog against the supplied key before opening
+the ZIP. The ZIP includes the verified signature as `releases.json.sig`.
+Recipients supply their independently trusted key to the selector.
 [OpenSSH signature verification](https://man.openbsd.org/ssh-keygen#Y_verify)
 
 | Path | Development use and checks |

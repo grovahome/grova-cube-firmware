@@ -14,12 +14,25 @@ MAX_PUBLIC_KEY_BYTES = 1024
 MAX_SIGNATURE_BYTES = 4096
 
 
+def read_signature(signature):
+    with signature.open("rb") as source:
+        signed = source.read(MAX_SIGNATURE_BYTES + 1)
+    if not signed or len(signed) > MAX_SIGNATURE_BYTES:
+        raise ValueError("Invalid release manifest signature size")
+    return signed
+
+
 def verify_manifest_signature(payload, signature, publisher_key, namespace):
     if (signature is None) != (publisher_key is None):
         raise ValueError("Supply both the release signature and the trusted publisher key")
     if signature is None:
         return False
 
+    verify_signature_bytes(payload, read_signature(signature), publisher_key, namespace)
+    return True
+
+
+def verify_signature_bytes(payload, signed, publisher_key, namespace):
     with publisher_key.open("rb") as source:
         key = source.read(MAX_PUBLIC_KEY_BYTES + 1)
     lines = key.strip().splitlines()
@@ -27,10 +40,6 @@ def verify_manifest_signature(payload, signature, publisher_key, namespace):
     if (len(key) > MAX_PUBLIC_KEY_BYTES or len(fields) < 2 or fields[0] != b"ssh-ed25519" or
             not re.fullmatch(rb"[A-Za-z0-9+/]{68}", fields[1])):
         raise ValueError("Expected a single OpenSSH Ed25519 publisher public key")
-    with signature.open("rb") as source:
-        signed = source.read(MAX_SIGNATURE_BYTES + 1)
-    if not signed or len(signed) > MAX_SIGNATURE_BYTES:
-        raise ValueError("Invalid release manifest signature size")
     executable = shutil.which("ssh-keygen")
     if (not executable or not Path(executable).is_absolute() or
             Path(executable).parent.resolve() == Path.cwd().resolve()):
@@ -50,4 +59,3 @@ def verify_manifest_signature(payload, signature, publisher_key, namespace):
             raise RuntimeError("Manifest signature verification timed out") from error
     if result.returncode != 0:
         raise ValueError("Release manifest signature does not match the trusted publisher key and namespace")
-    return True

@@ -700,6 +700,35 @@ class OtaReleaseManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Supply both"):
             self.verify(signature=signature)
 
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "OpenSSH needed to test a signed release bundle")
+    def test_bundle_carries_the_verified_signature_and_matching_bytes(self):
+        folder = self.manifest_path.parent
+        publisher = folder / "publisher"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(publisher)], check=True)
+        key = publisher.with_suffix(".pub")
+        stable = folder / "stable.bin"
+        stable.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.0\x00"))
+        images = {"stable": stable}
+        create_catalog(self.manifest_path, images)
+        signature = folder / "releases.json.sig"
+        signed = subprocess.check_output(["ssh-keygen", "-Y", "sign", "-f", str(publisher),
+                                          "-n", OTA_SIGNATURE_NAMESPACE], input=self.manifest_path.read_bytes())
+        signature.write_bytes(signed)
+        output = folder / "signed.zip"
+        create_catalog(output, images, bundle=True, signature=signature, publisher_key=key)
+        unpacked = folder / "unpacked"
+        with ZipFile(output) as archive:
+            self.assertCountEqual(archive.namelist(), ["releases.json", "releases.json.sig", "stable.bin"])
+            archive.extractall(unpacked)
+        self.assertEqual((unpacked / "releases.json.sig").read_bytes(), signed)
+        report = verify_release_manifest(unpacked / "releases.json", signature=unpacked / "releases.json.sig",
+                                         publisher_key=key, require_embedded_version=True)
+        self.assertTrue(report["catalog_signature_verified"])
+        stable.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.1\x00"))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            create_catalog(folder / "changed.zip", images, bundle=True, signature=signature, publisher_key=key)
+        self.assertFalse((folder / "changed.zip").exists())
+
     def test_rejects_wrong_target_version_artifact_and_digest(self):
         target = self.manifest["target"]
         self.manifest["target"] = {**target, "chip": "esp32"}
