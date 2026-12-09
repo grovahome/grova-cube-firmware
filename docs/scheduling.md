@@ -10,8 +10,9 @@ reservations. For a missing or corrupt ledger, the controller reserves the
 full 86,400,000 ms on each physical switch port for the current UTC day.
 Pumps with a daily limit can run again on the following UTC day after the
 normal operating interlocks permit it. A read or write failure keeps the
-budget unavailable; a larger record or a full-size record with a newer
-version is preserved. No equipment configuration or plan ledger is rewritten.
+budget unavailable. Founder .329 preserves larger records and any record with
+a complete newer version tag, including short records. A key whose length
+cannot be determined also stays intact. No equipment configuration or plan ledger is rewritten.
 
 ### Next regular action
 

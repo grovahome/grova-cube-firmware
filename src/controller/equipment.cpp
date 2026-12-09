@@ -304,9 +304,11 @@ static bool loadBudget() {
     return storage;
   }
   const auto length = settings.getBytesLength("pump-budget");
-  if (length > sizeof(pumpBudget) ||
-      (length == sizeof(pumpBudget) && (settings.getBytes("pump-budget", &pumpBudget, length) != length ||
-                                       pumpBudget.version > 1))) {
+  // A short record can still carry a complete version tag. Read its bytes
+  // before authorizing repair so a newer format or failed read stays intact.
+  if (length == 0 || length > sizeof(pumpBudget) ||
+      settings.getBytes("pump-budget", &pumpBudget, length) != length ||
+      (length >= sizeof(pumpBudget.version) && pumpBudget.version > 1)) {
     budgetReady = false;
     return false;
   }

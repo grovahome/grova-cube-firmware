@@ -1887,13 +1887,29 @@ int main(int argc, char** argv) {
     assert(!pulse("missing", 1) && founderOutputs::applied(1) == 0);
     assert(founderApp::setRest(true));
     const auto missing = testNvs::data;
-    for (const auto size : {32U, 48U}) {
+    for (const auto size : {4U, 17U, 31U, 32U, 48U}) {
       auto& newer = testNvs::data["founder-devices/pump-budget"];
       newer.assign(size, 0);
       newer[0] = 2;
       const auto future = testNvs::data;
       founderEquipment::begin();
       assert(!repair() && testNvs::data == future);
+    }
+    testNvs::data["founder-devices/pump-budget"].clear();
+    const auto unknownLength = testNvs::data;
+    founderEquipment::begin();
+    assert(!repair() && testNvs::data == unknownLength);
+    for (const auto size : {1U, 3U, 4U, 31U}) {
+      auto& shortRecord = testNvs::data["founder-devices/pump-budget"];
+      shortRecord.assign(size, 0);
+      shortRecord[0] = 1;
+      const auto unreadable = testNvs::data;
+      testNvs::failReadKey = "founder-devices/pump-budget";
+      founderEquipment::begin();
+      assert(!repair() && testNvs::data == unreadable);
+      testNvs::failReadKey = "";
+      assert(repair() && restMode_isEnabled() && founderOutputs::applied(1) == 0);
+      assert(statusJson()["equipment"][0]["runtime_budget_remaining_ms"] == 0);
     }
     testNvs::data = missing;
     founderEquipment::begin();

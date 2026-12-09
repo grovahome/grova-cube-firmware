@@ -1,5 +1,9 @@
 # Software validation
 
+## Short pump budget records on Founder .329
+
+The native Founder suite exercised repair with a newer version tag at lengths 4, 17, 31, 32 and 48 bytes. Every repair was refused and the NVS snapshot stayed byte-identical. An existing key with a zero length also stayed intact. Read failures at lengths 1, 3, 4 and 31 preserved the data. After reads recovered, explicit paused repair reserved the day and left the simulated pump off. The isolated Founder-S3 build passed and its standalone image verified as `.329` (1,819,520 bytes, SHA-256 `e04f9717ab51c6b136d96a32aeb69b486ff011bd754126cee24af7d53c526757`). Physical flash interruption and cutoff under load remain open.
+
 ## Bounded host history database
 
 The 9 December host suite reopened a page-limited archive twice. Both imports reached `SQLITE_FULL`, preserved the byte ceiling and left zero partial points. Changing retention alone preserved the limit. Removing the limit allowed the batch to commit and repeat imports deduplicated it. A smaller-than-current ceiling left the earlier retention untouched. A separate CLI check made a temporary SQLite backup of Board 1's format-3 temperature archive, configured a 1,024 KiB ceiling, and exported all 120 points byte-identically after reopening. All 18 history/actuation and eight temperature tests passed. This result covers host database pages only. Controller PSRAM under sustained load and physical flash wear remain open.

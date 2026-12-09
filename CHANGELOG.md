@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .329 preserves unreadable and newer-format short pump budget records during paused repair (CORE-003 and CFG-003).
+
 - Added a persistent size limit for the host history database (HIST-004 and HIST-005).
 
 - Protected stored history against invalid host retention settings and preserved explicit repair using the configured controller label (HIST-005).
