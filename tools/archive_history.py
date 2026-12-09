@@ -14,7 +14,8 @@ from compare_actuation_history import MAX_HISTORY_BYTES, check_capture_identity,
 
 
 APPLICATION_ID = 0x47524831  # GRH1
-VERSION = 3
+POINTS_VERSION = 3
+SIZE_LIMIT_VERSION = 4
 AGE_COLUMN = ("sample_age_ms INTEGER CHECK(sample_age_ms IS NULL OR "
               "(kind='sensor' AND value IS NOT NULL AND typeof(sample_age_ms)='integer' "
               "AND sample_age_ms BETWEEN 0 AND 9999))")
@@ -36,7 +37,7 @@ def validate_retention(days):
 
 def archive_settings(db, *, replacement_days=None):
     if (db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID or
-            archive_version(db) not in (1, 2, VERSION)):
+            archive_version(db) not in (1, 2, POINTS_VERSION, SIZE_LIMIT_VERSION)):
         raise ValueError("Expected a supported GROVA history archive")
     row = db.execute("SELECT controller, days FROM settings WHERE id=1").fetchone()
     if row is None:
@@ -47,7 +48,39 @@ def archive_settings(db, *, replacement_days=None):
     return row[0], days
 
 
-def configure(path, controller, days, now):
+def migrate_points(db):
+    version = archive_version(db)
+    if version == 1:
+        db.execute(f"ALTER TABLE points ADD COLUMN {AGE_COLUMN}")
+    if version < POINTS_VERSION:
+        db.execute("ALTER TABLE points ADD COLUMN cube_id TEXT")
+        db.execute("ALTER TABLE points ADD COLUMN boot_session_id TEXT")
+        db.execute(f"PRAGMA user_version={POINTS_VERSION}")
+
+
+def apply_page_limit(db, max_kib):
+    if type(max_kib) is not int or not 0 <= max_kib < 2**63:
+        raise ValueError("Archive size limit must be a nonnegative SQLite integer in KiB")
+    if max_kib:
+        page_size = db.execute("PRAGMA page_size").fetchone()[0]
+        pages = max_kib * 1024 // page_size
+        if pages < db.execute("PRAGMA page_count").fetchone()[0]:
+            raise ValueError("Archive already exceeds the requested database size")
+        if pages < db.execute("PRAGMA max_page_count").fetchone()[0]:
+            actual = db.execute(f"PRAGMA max_page_count={pages}").fetchone()[0]
+            if actual > pages:
+                raise ValueError("SQLite could not enforce the requested database size")
+
+
+def apply_saved_limit(db):
+    if archive_version(db) == SIZE_LIMIT_VERSION:
+        max_kib, = db.execute("SELECT max_kib FROM settings WHERE id=1").fetchone()
+        apply_page_limit(db, max_kib)
+        return max_kib
+    return None
+
+
+def configure(path, controller, days, now, *, max_kib=None):
     validate_controller(controller)
     validate_retention(days)
     with closing(sqlite3.connect(path)) as db, db:
@@ -55,7 +88,7 @@ def configure(path, controller, days, now):
         if not db.execute("PRAGMA application_id").fetchone()[0] and not db.execute(
                 "SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() and not db.execute("PRAGMA user_version").fetchone()[0]:
             db.execute(f"PRAGMA application_id={APPLICATION_ID}")
-            db.execute(f"PRAGMA user_version={VERSION}")
+            db.execute(f"PRAGMA user_version={POINTS_VERSION}")
             db.execute("CREATE TABLE settings(id INTEGER PRIMARY KEY CHECK(id=1),controller TEXT NOT NULL,"
                        "days INTEGER NOT NULL)")
             db.execute("CREATE TABLE points(epoch INTEGER NOT NULL,source TEXT NOT NULL,signal TEXT NOT NULL,"
@@ -66,9 +99,21 @@ def configure(path, controller, days, now):
             original, _ = archive_settings(db, replacement_days=days)
             if controller != original:
                 raise ValueError("Controller label differs from the archive")
-            db.execute("UPDATE settings SET days=? WHERE id=1", (days,))
+        if max_kib is None:
+            max_kib = apply_saved_limit(db)
+        else:
+            apply_page_limit(db, max_kib)
+            if archive_version(db) < SIZE_LIMIT_VERSION:
+                migrate_points(db)
+                db.execute("ALTER TABLE settings ADD COLUMN max_kib INTEGER NOT NULL DEFAULT 0")
+                db.execute(f"PRAGMA user_version={SIZE_LIMIT_VERSION}")
+            db.execute("UPDATE settings SET max_kib=? WHERE id=1", (max_kib,))
+        db.execute("UPDATE settings SET days=? WHERE id=1", (days,))
         removed = expire(db, days, now)
-    return {"controller": controller, "retention_days": days, "expired_points": removed}
+    report = {"controller": controller, "retention_days": days, "expired_points": removed}
+    if max_kib is not None:
+        report["max_kib"] = max_kib
+    return report
 
 
 def expire(db, days, now):
@@ -83,6 +128,7 @@ def prune(path, now):
     with closing(open_existing(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         controller, days = archive_settings(db)
+        apply_saved_limit(db)
         return {"controller": controller, "retention_days": days, "expired_points": expire(db, days, now)}
 
 
@@ -117,13 +163,8 @@ def ingest_history(path, history, controller, selection, now, *, cube_id, boot):
         label, days = archive_settings(db)
         if label != controller:
             raise ValueError("Controller label differs from the archive")
-        version = archive_version(db)
-        if version == 1:
-            db.execute(f"ALTER TABLE points ADD COLUMN {AGE_COLUMN}")
-        if version < 3:
-            db.execute("ALTER TABLE points ADD COLUMN cube_id TEXT")
-            db.execute("ALTER TABLE points ADD COLUMN boot_session_id TEXT")
-            db.execute(f"PRAGMA user_version={VERSION}")
+        apply_saved_limit(db)
+        migrate_points(db)
         counts["expired_points"] = expire(db, days, now)
         for row in selected:
             ages = row.get("sample_age_ms", [None] * len(ticks))
@@ -190,6 +231,7 @@ def main():
     setup.add_argument("archive", type=Path)
     setup.add_argument("--controller", required=True)
     setup.add_argument("--days", type=int, required=True)
+    setup.add_argument("--max-kib", type=int, help="Limit the SQLite database file in KiB (0 removes the limit)")
     add = commands.add_parser("ingest", help="Import selected series from a saved live snapshot")
     add.add_argument("archive", type=Path)
     add.add_argument("snapshot", type=Path)
@@ -217,7 +259,7 @@ def main():
             export_window(args.archive, args.series, args.from_epoch, args.until_epoch, now, sys.stdout)
             return
         if args.command == "configure":
-            report = configure(args.archive, args.controller, args.days, now)
+            report = configure(args.archive, args.controller, args.days, now, max_kib=args.max_kib)
         elif args.command == "pull":
             report = pull(args.archive, args.origin, args.cube_id, args.series, args.expect_boot, sample_ages=args.sample_ages)
         elif args.command == "ingest":

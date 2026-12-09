@@ -1,5 +1,9 @@
 # Software validation
 
+## Bounded host history database
+
+The 9 December host suite reopened a page-limited archive twice. Both imports reached `SQLITE_FULL`, preserved the byte ceiling and left zero partial points. Changing retention alone preserved the limit. Removing the limit allowed the batch to commit and repeat imports deduplicated it. A smaller-than-current ceiling left the earlier retention untouched. A separate CLI check made a temporary SQLite backup of Board 1's format-3 temperature archive, configured a 1,024 KiB ceiling, and exported all 120 points byte-identically after reopening. All 18 history/actuation and eight temperature tests passed. This result covers host database pages only. Controller PSRAM under sustained load and physical flash wear remain open.
+
 ## Invalid SQLite history retention
 
 On 9 December the offline archive tests reopened a populated database with five malformed retention values (0, −1, 367, 0.5 and text). Prune and ingest refused each archive without removing its sample, and export produced no bytes. Explicitly configuring two days with the original controller label restored access and replay deduplicated the original sample. All 17 actuation/history tests and eight temperature baseline/review tests passed. The archive suite also covers abrupt process exit and a full SQLite database. Physical controller flash persistence remains open.

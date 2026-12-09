@@ -436,6 +436,8 @@ and export before any samples change or leave the archive. Use `configure`
 with the original controller label and the intended retention to repair it.
 Recording and retention use host storage.
 
+To bound the main SQLite file to 16 MiB, run `python tools/archive_history.py configure board1.sqlite --controller board1 --days 30 --max-kib 16384`. The tool saves the limit in archive format 4 and reapplies it under the write lock on every import, prune and configuration change. Older tools that support only formats 1–3 refuse this archive. Omitting the option preserves a saved limit. Passing `0` clears it. A limit smaller than the current file is rejected. A full database rolls back the import and its expiry. Increase the limit or prune expired points before retrying. SQLite journal files and exported files need separate disk space.
+
 Read retained points as JSON Lines using a read-only SQLite connection:
 
 ```text

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Added a persistent size limit for the host history database (HIST-004 and HIST-005).
+
 - Protected stored history against invalid host retention settings and preserved explicit repair using the configured controller label (HIST-005).
 
 - Founder .328 exposes the FreeRTOS task count in System and the diagnostics download (DIAG-001).

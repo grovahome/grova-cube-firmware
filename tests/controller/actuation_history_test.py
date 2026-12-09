@@ -335,6 +335,36 @@ archive.ingest(Path(sys.argv[2]), Path(sys.argv[3]), "board", [(sys.argv[4], sys
                 self.assertEqual(configure(archive, "board", 2, now)["expired_points"], 0)
                 self.assertEqual(ingest(archive, src, "board", keys, now)["existing"], 1)
 
+    def test_saved_database_size_limit_and_atomic_retry(self):
+        now = 1700001000
+        history = snapshot()
+        for i, sample in enumerate(history["samples"]):
+            sample["epoch_s"] = now - 300 + i * 30
+        selection = [(row["source"], row["signal"]) for row in history["series"]]
+        with tempfile.TemporaryDirectory() as directory:
+            src, archive = Path(directory) / "sample.json", Path(directory) / "archive.sqlite"
+            src.write_text(json.dumps(history), encoding="utf-8")
+            configure(archive, "board", 2, now)
+            ceiling = archive.stat().st_size // 1024
+            with self.assertRaisesRegex(ValueError, "exceeds"):
+                configure(archive, "board", 1, now, max_kib=ceiling - 1)
+            self.assertEqual(prune(archive, now)["retention_days"], 2)
+            self.assertEqual(configure(archive, "board", 1, now, max_kib=ceiling)["max_kib"], ceiling)
+            self.assertEqual(configure(archive, "board", 2, now)["max_kib"], ceiling)
+            for _ in range(2):
+                with self.assertRaises(sqlite3.OperationalError) as error:
+                    ingest(archive, src, "board", selection, now)
+                self.assertEqual(error.exception.sqlite_errorcode, sqlite3.SQLITE_FULL)
+                self.assertLessEqual(archive.stat().st_size, ceiling * 1024)
+                with closing(sqlite3.connect(archive)) as db:
+                    self.assertEqual(db.execute("SELECT count(*) FROM points").fetchone(), (0,))
+            configure(archive, "board", 2, now, max_kib=0)
+            result = ingest(archive, src, "board", selection, now)
+            self.assertGreater(result["inserted"], 0)
+            self.assertEqual(ingest(archive, src, "board", selection, now)["existing"], result["inserted"])
+            configure(archive, "board", 2, now, max_kib=archive.stat().st_size // 1024 + 8)
+            self.assertEqual(ingest(archive, src, "board", selection, now)["existing"], result["inserted"])
+
     def test_archive_full_rolls_back_whole_import(self):
         now = 1700001000
         history = snapshot()
