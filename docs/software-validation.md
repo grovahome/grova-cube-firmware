@@ -1,5 +1,9 @@
 # Software validation
 
+## Configuration archive identity and equipment metadata
+
+On the host, offline verification accepted synchronized 32-bit equipment timestamps, null and omitted timestamps, the legacy undeclared schema and supported schema endpoints 1 and 7. Boolean, nested, negative or oversized timestamps failed before preview initiated a request. Invalid schema values failed with the configuration digest recomputed; an invalid Founder ID failed even when the registry and digest agreed. The 35 capture/checker and four update-comparison tests passed.
+
 ## Virtual sensor backup field validation
 
 The capture and offline verification tools checked the field sets for all six virtual sensor export versions. Cases covered margin, measured and estimated leaf VPD, comparison references, CO₂ and both drying pressure modes. Unknown fields, nested objects in scalar slots, mismatched source tokens, duplicate IDs, oversized names and excess rows were rejected. A simulated capture with an unexpected password field left the previous archive byte-identical. Offline verification also rejected that field with a matching recomputed manifest digest. All 35 capture/checker and four update-comparison tests passed. Cross-board restore remains open.

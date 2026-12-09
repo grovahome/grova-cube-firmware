@@ -59,20 +59,20 @@ def virtual_source_id(value):
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9@/]{1,39}", value) is not None
 
 
-def virtual_uint32(value):
+def unsigned_32(value):
     return type(value) is int and 0 <= value <= UINT32_MAX
 
 
 def valid_virtual_option(field, value):
     if field == "comparison_reference_id":
-        return virtual_uint32(value) and value > 0
+        return unsigned_32(value) and value > 0
     if not isinstance(value, dict):
         return False
     if field == "margin":
         return (set(value) == {"surface_temperature_source", "surface_signal", "dew_point_source_id", "dew_point_signal"}
                 and virtual_source_id(value["surface_temperature_source"])
                 and value["surface_signal"] == "climate.temperature_c" and value["dew_point_signal"] == "climate.dew_point_c"
-                and virtual_uint32(value["dew_point_source_id"]) and value["dew_point_source_id"] > 0)
+                and unsigned_32(value["dew_point_source_id"]) and value["dew_point_source_id"] > 0)
     if field == "leaf_vpd":
         if value.get("mode") == "estimated":
             return (set(value) == {"mode", "offset_k"} and type(value["offset_k"]) in (float, int)
@@ -98,7 +98,7 @@ def valid_virtual_item(item, backup):
     for field in item.keys() - required:
         if introduced.get(field, 7) > backup["version"] or not valid_virtual_option(field, item[field]):
             return False
-    if not all(virtual_uint32(item[key]) for key in ("id", "token_high", "token_low")) or not 0 < item["id"] < backup["next_id"]:
+    if not all(unsigned_32(item[key]) for key in ("id", "token_high", "token_low")) or not 0 < item["id"] < backup["next_id"]:
         return False
     token = (f'{item["token_high"]:08X}{item["token_low"]:08X}'
              if item["token_high"] or item["token_low"] else backup["controller"])
@@ -184,6 +184,7 @@ def read_verified_backup(path):
                 manifest["format"] != "grova-configuration-backup"):
             raise ValueError("Unexpected configuration backup manifest")
         if (not all(isinstance(manifest[key], str) and 0 < len(manifest[key]) <= 128 for key in IDENTITY_FIELDS) or
+                not re.fullmatch(r"grova-core-[0-9A-Fa-f]{12}", manifest["cube_id"]) or
                 not BOOT_SESSION_HEX.fullmatch(manifest["boot_session_id"]) or
                 not all(isinstance(manifest[key], str) and SHA256_HEX.fullmatch(manifest[key])
                         for key in (*DIGEST_FIELDS, "firmware_elf_sha256")) or
@@ -204,9 +205,14 @@ def read_verified_backup(path):
         equipment_fields = {"format", "version", "hardware_profile", "firmware_version", "created_at_s", "configuration"}
         if (not isinstance(equipment, dict) or equipment.keys() - equipment_fields or
                 not isinstance(equipment.get("configuration"), dict) or
-                equipment["configuration"].keys() - {"schema", "revision", "equipment", "fan_ports"} or
-                not isinstance(virtual, dict) or set(virtual) != {"format", "version", "controller", "next_id", "items"}):
+                equipment["configuration"].keys() - {"schema", "revision", "equipment", "fan_ports"}):
             raise ValueError("Unexpected fields in a configuration backup scope")
+        created = equipment.get("created_at_s")
+        if created is not None and not unsigned_32(created):
+            raise ValueError("Invalid equipment export timestamp")
+        config = equipment["configuration"]
+        if "schema" in config and (type(config["schema"]) is not int or not 1 <= config["schema"] <= 7):
+            raise ValueError("Unsupported equipment configuration schema")
         layout = None
         if revision:
             backup = read_document(archive, DASHBOARD, 12288)

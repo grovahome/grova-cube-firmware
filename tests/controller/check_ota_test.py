@@ -754,7 +754,33 @@ class CheckOtaTest(unittest.TestCase):
                                                 virtual=unexpected, expect_followup=False)
             self.assertNotEqual(invalid, 0)
             self.assertEqual((stdout, path.read_bytes()), ("", saved))
-            for updates in ({bundles.VIRTUAL: json.dumps(unexpected),
+            for created in (None, 0, 2**32 - 1, True, -1, 2**32, {"password": "private"}):
+                with ZipFile(path, "w") as archive:
+                    for name, data in {**members, bundles.EQUIPMENT: json.dumps({**equipment, "created_at_s": created})}.items():
+                        archive.writestr(name, data)
+                if created is None or (type(created) is int and 0 <= created < 2**32):
+                    self.assertEqual(bundles.verify(path), manifest)
+                else:
+                    with patch.object(preflight, "get_status") as get_status, self.assertRaisesRegex(ValueError, "timestamp"):
+                        preflight.preview_configuration(path, "http://unused.test")
+                    get_status.assert_not_called()
+            for schema in (1, 7, True, None, 0, 8, {"password": "private"}):
+                config = {**equipment["configuration"], "schema": schema}
+                meta = {**manifest, "equipment_sha256": bundles.json_digest(config)}
+                with ZipFile(path, "w") as archive:
+                    for name, data in {**members, bundles.MANIFEST: json.dumps(meta),
+                                       bundles.EQUIPMENT: json.dumps({**equipment, "configuration": config})}.items():
+                        archive.writestr(name, data)
+                if type(schema) is int and 1 <= schema <= 7:
+                    self.assertEqual(bundles.verify(path), meta)
+                else:
+                    with self.assertRaisesRegex(ValueError, "schema"):
+                        bundles.verify(path)
+            unknown_cube = {**registry, "controller": "private-zone", "items": []}
+            for updates in ({bundles.MANIFEST: json.dumps({**manifest, "cube_id": "private-zone",
+                                                           "virtual_sensors_sha256": bundles.json_digest(unknown_cube)}),
+                             bundles.VIRTUAL: json.dumps(unknown_cube)},
+                            {bundles.VIRTUAL: json.dumps(unexpected),
                              bundles.MANIFEST: json.dumps({**manifest, "virtual_sensors_sha256": bundles.json_digest(unexpected)})},
                             {bundles.MANIFEST: json.dumps({**manifest, "schedule_timezone": "Asia/Tokyo"})},
                             {bundles.MANIFEST: json.dumps({**manifest, "schedule_timezone": "unknown"})},

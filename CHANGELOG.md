@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Configuration archive verification checks the Founder controller ID and equipment timestamp and schema before preview (CFG-002).
+
 - Configuration capture and offline verification reject unexpected fields in named virtual sensor exports across format versions 1–6 (CFG-002).
 
 - Founder .333 builds the external MQTT section of the Signals response one input at a time (PERF-001).
