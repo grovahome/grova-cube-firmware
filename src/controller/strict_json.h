@@ -2,8 +2,18 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <initializer_list>
 
 namespace founderJson {
+inline bool allowedKeys(JsonObjectConst object, std::initializer_list<const char*> keys) {
+  for (const auto item : object) {
+    bool allowed = false;
+    for (const char* key : keys) allowed |= item.key() == key;
+    if (!allowed) return false;
+  }
+  return true;
+}
+
 namespace strictDetail {
 inline bool jsonWhitespace(char byte) {
   return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n';

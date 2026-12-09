@@ -3969,6 +3969,23 @@ int main(int argc, char** argv) {
     assert(founderVirtualSensors::backup(exported));
     assert(!deserializeJson(backup, exported) && backup["version"] == 5);
     assert(backup["items"][0]["co2_comparison"]["reference_source"] == reference);
+    const auto prior = testNvs::data;
+    for (unsigned level = 0; level < 3; ++level) {
+      JsonDocument request;
+      request["expected_revision"] = 2;
+      request["backup"].set(backup);
+      auto object = request["backup"].as<JsonObject>();
+      if (level) object = object["items"][0].as<JsonObject>();
+      if (level == 2) object = object["co2_comparison"].as<JsonObject>();
+      object["unexpected"] = true;
+      String previewBody, reply, commandBody;
+      serializeJson(request, previewBody);
+      assert(founderApp::previewRestore(previewBody, reply) == 400);
+      request["cmd"] = "restore_virtual_sensors";
+      serializeJson(request, commandBody);
+      assert(!run(commandBody.c_str()));
+      assert(testNvs::data == prior);
+    }
     restore["cmd"] = "restore_virtual_sensors";
     restore["expected_revision"] = 2;
     restore["backup"].set(backup.as<JsonObject>());

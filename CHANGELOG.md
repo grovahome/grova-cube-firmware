@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .334 rejects unknown virtual sensor backup fields before either preview or restoration (CORE-006, CFG-002).
+
 - The offline history export can select a single recorded controller and boot, including in archives with older unidentified points (HIST-005).
 
 - Configuration archive verification checks the Founder controller ID and equipment timestamp and schema before preview (CFG-002).

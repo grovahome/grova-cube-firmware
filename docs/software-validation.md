@@ -1,5 +1,9 @@
 # Software validation
 
+## Virtual sensor restore fields on Founder .334
+
+One extra field at each of the export root, sensor row and CO₂ comparison levels caused the read-only preview to return HTTP 400 and the restore command to reject the backup with unchanged NVS bytes. The original export then restored and reloaded. The full Founder host suite passed, including the existing margin, leaf, reference, CO₂ and drying backup scenarios and both profile routes. Five HTTP route, 35 capture/checker and four update-comparison tests passed. The Chromium backup suite used the .334 host fixture. The isolated Founder-S3 build and standalone image check passed (1,820,192 bytes, SHA-256 `81505e4cabe285b53aae924605c00ee474feb36c88f525afde648eb688eecb6f`). Interrupted physical storage remains open.
+
 ## History export by controller and boot
 
 A read-only export of the saved Board 1 temperature archive returned 120 SHT4x values for its recorded controller and boot and zero for another boot. A host migration fixture isolated two controllers with the same boot string, two boots of the same controller and an older unidentified point. An unchanged version-2 archive returned no rows with an identity filter. All 18 actuation/history, eight temperature baseline and ten history pattern tests passed. Controller retention and flash qualification remain open.

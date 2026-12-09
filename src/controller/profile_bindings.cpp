@@ -1,7 +1,6 @@
 #include "controller/profile_bindings.h"
 
 #include <ArduinoJson.h>
-#include <initializer_list>
 
 #include "firmware_info.h"
 
@@ -42,14 +41,7 @@ int failure(String& output, int code, const char* text, const char* identifier =
   return 503;
 }
 
-bool allowedKeys(JsonObjectConst object, std::initializer_list<const char*> keys) {
-  for (const auto item : object) {
-    bool allowed = false;
-    for (const char* key : keys) allowed |= item.key() == key;
-    if (!allowed) return false;
-  }
-  return true;
-}
+using founderJson::allowedKeys;
 
 bool asciiLower(char c) { return c >= 'a' && c <= 'z'; }
 

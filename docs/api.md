@@ -831,7 +831,7 @@ reference them.
 `grova-virtual-climate` backup. Restore it using `POST /api/v1/control` with
 `cmd: "restore_virtual_sensors"`, the current virtual settings revision as
 `expected_revision`, and the exported file as `backup`. Validation precedes
-durable Pause. A definition referenced by a rule must retain its source and
+durable Pause. From Founder .334, preview and restore also reject unknown fields in the backup, its sensor rows and their nested settings. A definition referenced by a rule must retain its source and
 physical inputs. See [backup and recovery](history-backup.md#virtual-climate-sensor-backup).
 
 Founder .277 accepts the local command `reset_virtual_sensors` with the current

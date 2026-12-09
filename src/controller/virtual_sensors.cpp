@@ -7,6 +7,7 @@
 
 #include "controller/equipment.h"
 #include "controller/json_response.h"
+#include "controller/strict_json.h"
 #include "controller/virtual_climate.h"
 
 namespace founderVirtualSensors {
@@ -1092,7 +1093,7 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
   const auto document = request["backup"].as<JsonObjectConst>();
   const auto items = document["items"].as<JsonArrayConst>();
   if (!storage || !revision.is<uint32_t>() || revision.as<uint32_t>() != settings.revision ||
-      settings.revision == UINT32_MAX || document["format"] != "grova-virtual-climate" ||
+      settings.revision == UINT32_MAX || document.size() != 5 || document["format"] != "grova-virtual-climate" ||
       !document["version"].is<unsigned>() ||
       document["version"].as<unsigned>() < 1 || document["version"].as<unsigned>() > 6 ||
       document["controller"] != boardSuffix || !document["next_id"].is<uint32_t>() ||
@@ -1115,7 +1116,10 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
     auto& reference = next.references[slot];
     auto& co2 = next.co2[slot];
     auto& drying = next.drying[slot++];
-    if (!item["id"].is<uint32_t>() || !item["id"].as<uint32_t>() ||
+    if (!founderJson::allowedKeys(item, {"id", "name", "temperature_source", "humidity_source", "source",
+                                      "token_high", "token_low", "margin", "leaf_vpd", "comparison_reference_id",
+                                      "co2_comparison", "drying_potential"}) ||
+        !item["id"].is<uint32_t>() || !item["id"].as<uint32_t>() ||
         item["id"].as<uint32_t>() >= savedNextId ||
         !item["token_high"].is<uint32_t>() || !item["token_low"].is<uint32_t>() ||
         !copyText(item["name"].as<JsonString>(), entry.name, sizeof(entry.name)) ||
@@ -1131,12 +1135,12 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
     char key[founderDevices::SourceIdBytes];
     formatKey(key, entry.id, token);
     if (!item["margin"].isUnbound() &&
-        (document["version"].as<unsigned>() < 2 || !readMargin(item["margin"].as<JsonObjectConst>(), margin))) {
+        (document["version"].as<unsigned>() < 2 || item["margin"].size() != 4 || !readMargin(item["margin"].as<JsonObjectConst>(), margin))) {
       message = "Invalid dew point margin in virtual backup";
       return false;
     }
     if (!item["leaf_vpd"].isUnbound() &&
-        (document["version"].as<unsigned>() < 3 || !readLeaf(item["leaf_vpd"].as<JsonObjectConst>(), leaf))) {
+        (document["version"].as<unsigned>() < 3 || item["leaf_vpd"].size() != (item["leaf_vpd"]["mode"] == "estimated" ? 2u : 3u) || !readLeaf(item["leaf_vpd"].as<JsonObjectConst>(), leaf))) {
       message = "Invalid leaf VPD source in virtual backup";
       return false;
     }
@@ -1149,12 +1153,12 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
       reference = item["comparison_reference_id"];
     }
     if (!item["co2_comparison"].isUnbound() &&
-        (document["version"].as<unsigned>() < 5 || !readCo2(item["co2_comparison"].as<JsonObjectConst>(), co2))) {
+        (document["version"].as<unsigned>() < 5 || item["co2_comparison"].size() != 2 || !readCo2(item["co2_comparison"].as<JsonObjectConst>(), co2))) {
       message = "Invalid CO2 comparison in virtual backup";
       return false;
     }
     if (!item["drying_potential"].isUnbound() &&
-        (document["version"].as<unsigned>() < 6 ||
+        (document["version"].as<unsigned>() < 6 || item["drying_potential"].size() != (item["drying_potential"]["pressure_mode"] == "standard" ? 1u : 3u) ||
          !readDrying(item["drying_potential"].as<JsonObjectConst>(), drying))) {
       message = "Invalid drying potential in virtual backup";
       return false;
