@@ -2,6 +2,22 @@
 
 ## Recorded checkpoints
 
+### Board 1 application OTA on 9 December 2026
+
+Board 1 (`grova-core-7C4FADB7F060`) moved from `founder-dev.20261208.325`
+in `ota_1` to `founder-dev.20261209.336` in `ota_0`. A configuration archive
+was saved locally before upload. The Founder S3 application image SHA-256 was
+`43378774524c3fbb20217806564ca00ff02510c7956b74399affee237e14668a`.
+
+After the software reset, `tools/check_ota.py` verified a new boot session,
+the running ELF against the uploaded image, SDK state `valid` and application
+acceptance. Board 1 reported healthy settings, Pause, all outputs off, both
+analog setpoints at 0 V and zero OTA failures. Equipment (revision 31),
+virtual sensor and dashboard layout digests matched the preflight. Climate
+targets and schedule timezone also matched.
+
+### Earlier checkpoints
+
 Both Founder boards were updated via application-only ArduinoOTA on
 3 December 2026 to `founder-dev.20261203.156`. Both report ELF SHA-256
 `5a138e221e9e9b2586de6fad9f703c4f189c4f121288845044057499ab7244ed`,
