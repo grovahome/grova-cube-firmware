@@ -1,5 +1,9 @@
 # Software validation
 
+## Combined signal capacity on Founder .336
+
+Two existing full configurations included five devices, two fans, a full event log, eight named virtual sensors and four MQTT humidity inputs. Each external input used an 18-character ID and a fresh reading, including a valid zero. The host exercised the production Signals route and compared all four rows with the production MQTT reading serializer. Both Signals bodies were 6,880 bytes. The local status responses were 52,633 and 57,682 bytes. Virtual telemetry was 6,119 bytes and the compact MQTT status responses were 4,624 and 4,625 bytes. A simulated append failure one byte before the complete Signals length yielded HTTP 503. The next request recovered the complete original JSON. These are host response sizes. S3 low-water marks and fragmentation still require measurements.
+
 ## Interrupted local OTA bundle publication
 
 A Windows subprocess exited after flushing the first ZIP member. The final name remained available for a successful retry. In a separate case another writer claimed that name during ZIP assembly. Its bytes survived the losing publisher's error and the orderly failure cleaned its staging directory. The actual .336 beta ZIP selected the expected application SHA-256 against Board 1's archived .251 observation. Of 56 package tests, 55 passed and the Windows symlink test skipped. All 36 capture/checker tests passed. These checks cover process interruption on the local filesystem. POSIX publication uses a no-replace hard link and was not exercised by this Windows run.

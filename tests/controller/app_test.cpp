@@ -285,7 +285,10 @@ bool configure(JsonObjectConst) {
   return true;
 }
 void appendStatus(JsonObject j, bool includeBrokerDetails) {
-  if (includeBrokerDetails) j["host"] = "bench-broker.example";
+  if (includeBrokerDetails) {
+    j["host"] = "bench-broker.example";
+    if (founderMqttInputs::bank().count) founderMqttInputs::appendReadings(j["inputs"].to<JsonArray>(), millis());
+  }
   j["connected"] = connected();
 }
 }  // namespace founderNetwork
@@ -617,6 +620,18 @@ static void checkStatusCapacity(bool complex) {
     serializeJson(sensor, body);
     assert(run(body.c_str()));
   }
+  auto& external = founderMqttInputs::bank();
+  JsonDocument bindings;
+  for (unsigned i = 0; i < founderMqttInputs::Capacity; ++i) {
+    auto row = bindings.add<JsonObject>();
+    row["id"] = std::string(17, 'a') + std::to_string(i);
+    row["signal"] = "climate.humidity_pct";
+  }
+  assert(external.parse(bindings.as<JsonArrayConst>()));
+  for (unsigned i = 0; i < external.count; ++i) {
+    const std::string payload = "{\"v\":1,\"epoch_s\":100,\"unit\":\"%\",\"value\":" + std::to_string(i) + "}";
+    assert(external.accept(i, payload.c_str(), payload.size(), 100, millis()));
+  }
   server.request("/api/v1/status", HTTP_GET);
   const size_t combinedBytes = server.body.length();
   JsonDocument combined, published;
@@ -631,6 +646,21 @@ static void checkStatusCapacity(bool complex) {
   JsonDocument signals;
   assert(server.code == 200 && !deserializeJson(signals, server.body));
   assert(signals["virtual_sensors"]["items"] == published["items"]);
+  const size_t signalBytes = server.body.length();
+  const auto readings = signals["mqtt_inputs"].as<JsonArrayConst>();
+  assert(readings.size() == founderMqttInputs::Capacity && readings == combined["mqtt"]["inputs"].as<JsonArrayConst>());
+  testString::appendLimit = signalBytes - 1;
+  server.request("/api/v1/signals", HTTP_GET);
+  testString::appendLimit = testString::NoLimit;
+  assert(server.code == 503 && server.body == R"({"message":"Signal snapshot unavailable","error":"SIGNALS_UNAVAILABLE"})");
+  server.request("/api/v1/signals", HTTP_GET);
+  JsonDocument recoveredSignals;
+  assert(server.code == 200 && !deserializeJson(recoveredSignals, server.body));
+  assert(recoveredSignals.as<JsonObjectConst>() == signals.as<JsonObjectConst>());
+  for (unsigned i = 0; i < readings.size(); ++i) {
+    assert(readings[i]["value"] == i && readings[i]["quality"] == "OK" && readings[i]["sample_epoch_s"] == 100);
+    assert(readings[i]["source"] == external.entries[i].source);
+  }
   for (unsigned i = 0; i < 8; ++i) {
     const auto item = combined["virtual_sensors"]["items"][i];
     assert(!item["air_vpd_kpa"].isNull() && item["source"] == published["items"][i]["source"]);
@@ -640,7 +670,7 @@ static void checkStatusCapacity(bool complex) {
   assert(mqttBudget.compact && bounded.length() <= mqttBudget.maxBytes && !deserializeJson(summary, bounded));
   assert(summary["mqtt_status_compact"] == true && summary["rest_mode"]["enabled"] == true);
   std::cout << "Combined capacity: " << combinedBytes << " status bytes, " << telemetry.length()
-            << " virtual telemetry bytes, " << bounded.length() << " compact MQTT bytes\n";
+            << " virtual telemetry bytes, " << signalBytes << " signal snapshot bytes, " << bounded.length() << " compact MQTT bytes\n";
 }
 
 static void saveNvs(const char* path) {

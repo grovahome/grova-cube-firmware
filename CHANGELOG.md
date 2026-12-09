@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-001 host coverage combines maximum virtual and external input counts with full equipment and events, and checks recovery from a truncated Signals build.
+
 - OTA catalog and ZIP creation publish the closed file under its final name without replacing a competing publication (OTA-002).
 
 - First-flash verification can require the independent SHA-256 of the intended application (OTA-001).
