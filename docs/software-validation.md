@@ -1,5 +1,9 @@
 # Software validation
 
+## Direct OTA bundle selection
+
+The ZIP selector verified the .329 application directly from a beta-only bundle, reported an upgrade from .328 and wrote no files. Default stable selection refused that bundle. The package suite compared signed and unsigned receipts with the loose-file selector, checked channel switching and downgrades, and rejected missing, extra, duplicated, oversized and mismatched members. Signed ZIPs required an independent publisher key. Of 48 package tests, 47 passed and the Windows symbolic-link case skipped. All 33 OTA status checks passed. The check verifies the selected artifact locally.
+
 ## Signed Founder OTA distribution bundle
 
 The local builder packaged the .329 application with a detached catalog signature verified against a temporary Ed25519 test key. After extraction, an independent CLI invocation required the embedded beta version and verified both the signature and image digest `e04f9717ab51c6b136d96a32aeb69b486ff011bd754126cee24af7d53c526757`. A stable-channel fixture rejected a changed application under the earlier signature before creating an output ZIP. Of 47 package tests, 46 passed and Windows skipped the symbolic-link case due to missing privileges. All 33 OTA receipt tests passed. Production publisher identity, hosted distribution and device-side enforcement remain open.

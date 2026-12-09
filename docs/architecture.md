@@ -153,7 +153,7 @@ For local distribution, add `--bundle` and use a new ZIP path as the
 output. Input images may come from separate build directories. For example,
 `python tools/create_ota_catalog.py channels.zip --bundle --beta .pio/build/grova_founder_s3/firmware.bin`
 packages the verified bytes as `beta.bin` alongside `releases.json`.
-Extract the bundle to a new directory before selection. The manual
+Read the ZIP directly with `python tools/select_ota_release.py channels.zip --bundle --channel beta --installed-version founder-dev.20261209.328`. For signed bundles add `--publisher-key trusted-publisher.pub`. The selector requires the embedded image version, validates the channel members and returns a receipt for the selected image. A beta-only bundle still requires explicit beta selection. The manual
 **Package Founder OTA catalog** workflow builds the selected ref and
 attaches this unsigned ZIP to the workflow run only if the embedded version
 matches the requested channel. A production publisher must establish trust

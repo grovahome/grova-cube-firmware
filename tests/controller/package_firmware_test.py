@@ -19,7 +19,7 @@ import package_firmware
 from create_ota_catalog import create_catalog
 from firmware_image import verify_ota_image_data
 from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, OTA_SIGNATURE_NAMESPACE
-from select_ota_release import verify_release_manifest
+from select_ota_release import verify_release_bundle, verify_release_manifest
 
 PARTS = {
     "bootloader.bin": "0x0",
@@ -653,6 +653,14 @@ class OtaReleaseManifestTest(unittest.TestCase):
         for name, image in images.items():
             report = verify_release_manifest(unpacked / "releases.json", name, require_embedded_version=True)
             self.assertEqual(report["application_sha256"], hashlib.sha256(image.read_bytes()).hexdigest())
+            self.assertEqual(verify_release_bundle(bundle, name), report)
+        with self.assertRaisesRegex(ValueError, "older"):
+            verify_release_bundle(bundle, installed="v1.2.4")
+        with self.assertRaisesRegex(ValueError, "channel-switch"):
+            verify_release_bundle(bundle, "beta", installed="v1.2.3")
+        self.assertEqual(verify_release_bundle(bundle, "beta", "v1.2.3", True)["transition"], "channel_switch")
+        with self.assertRaisesRegex(ValueError, "trusted publisher key"):
+            verify_release_bundle(bundle, publisher_key=folder / "unused.pub")
 
     def test_catalog_writer_rejects_unknown_versions_and_artifacts_outside_catalog_directory(self):
         folder = self.manifest_path.parent
@@ -665,6 +673,31 @@ class OtaReleaseManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "alongside the output"):
             create_catalog(self.manifest_path, {"beta": folder / "other" / "beta.bin"})
         self.assertFalse(self.manifest_path.exists())
+
+    def test_bundle_rejects_missing_extra_oversized_and_mismatched_members(self):
+        import warnings
+        folder = self.manifest_path.parent
+        path = folder / "repacked.zip"
+        data = application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.0\x00")
+        stable = folder / "stable.bin"
+        stable.write_bytes(data)
+        create_catalog(self.manifest_path, {"stable": stable})
+        manifest = ("releases.json", self.manifest_path.read_bytes())
+        binary = ("stable.bin", data)
+        for members, reason in [
+            ([binary], "Catalog missing"), ([manifest], "channels"),
+            ([manifest, binary, ("beta.bin", data)], "channels"),
+            ([manifest, binary, ("nested/file", b"x")], "member"),
+            ([manifest, manifest, binary], "duplicate"),
+            ([("releases.json", b"x" * 16385), binary], "member"),
+            ([manifest, ("stable.bin", application_image(9))], "SHA-256")]:
+            with self.subTest(reason=reason), warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="Duplicate name", category=UserWarning)
+                with ZipFile(path, "w") as archive:
+                    for name, payload in members:
+                        archive.writestr(name, payload)
+                with self.assertRaisesRegex(ValueError, reason):
+                    verify_release_bundle(path)
 
     def test_rejects_invalid_or_repeated_embedded_versions(self):
         prefix = b"\x1eGROVA-FOUNDER-S3:"
@@ -724,6 +757,9 @@ class OtaReleaseManifestTest(unittest.TestCase):
         report = verify_release_manifest(unpacked / "releases.json", signature=unpacked / "releases.json.sig",
                                          publisher_key=key, require_embedded_version=True)
         self.assertTrue(report["catalog_signature_verified"])
+        self.assertEqual(verify_release_bundle(output, publisher_key=key), report)
+        with self.assertRaisesRegex(ValueError, "trusted publisher key"):
+            verify_release_bundle(output)
         stable.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:v1.2.1\x00"))
         with self.assertRaisesRegex(ValueError, "does not match"):
             create_catalog(folder / "changed.zip", images, bundle=True, signature=signature, publisher_key=key)
