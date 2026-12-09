@@ -1,5 +1,19 @@
 # Software validation
 
+## Founder OTA channel bundle
+
+On 9 December the local publisher packaged the existing .327 Founder application
+in a beta-only ZIP. After extraction the selector verified the embedded version,
+reported an upgrade from .326 and returned SHA-256
+`d1f52fa9955e91e8bcc592b5c75b7391c8c19d1b81c2bd63b6d259177be2d878`
+for the 1,819,264-byte image. Default stable selection exited 2 because the
+catalog had no stable entry. The package suite passed 45 tests with one skip.
+The two-channel fixture packaged separate builds named `firmware.bin`,
+reopened both, checked both hashes, refused a mislabeled build and preserved
+an existing ZIP. All 32 OTA status checks passed. The GitHub workflow was
+not dispatched. Production distribution and device-side channel enforcement
+remain open under OTA-002 and its security prerequisites.
+
 ## Founder .326 software checkpoint
 
 The Founder S3, Core V1 and S3 bring-up PlatformIO environments compiled on

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Added verified stable and beta OTA catalog bundles and a manually dispatched packaging workflow.
+
 - Recorded the completed UI-001 mobile overview acceptance on Board 1 and the owner’s iPhone.
 
 - Added opt-in controller and boot identity to history summaries and verification for prospective temperature comparisons.

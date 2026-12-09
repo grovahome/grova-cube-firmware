@@ -149,6 +149,16 @@ the manifest. Create a catalog from verified images with
 `python tools/create_ota_catalog.py releases.json --stable stable.bin --beta beta.bin`.
 Include only the channels being published. The builder derives each entry
 from the artifact's embedded version and SHA-256 and creates a new file.
+For local distribution, add `--bundle` and use a new ZIP path as the
+output. Input images may come from separate build directories. For example,
+`python tools/create_ota_catalog.py channels.zip --bundle --beta .pio/build/grova_founder_s3/firmware.bin`
+packages the verified bytes as `beta.bin` alongside `releases.json`.
+Extract the bundle to a new directory before selection. The manual
+**Package Founder OTA catalog** workflow builds the selected ref and
+attaches this unsigned ZIP to the workflow run only if the embedded version
+matches the requested channel. A production publisher must establish trust
+in the catalog separately.
+
 Inspect the selected artifact with
 `python tools/select_ota_release.py releases.json --installed-version v1.2.0`.
 Stable is the default. Specify `--channel beta` for beta and

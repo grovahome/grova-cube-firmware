@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -628,6 +629,30 @@ class OtaReleaseManifestTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             create_catalog(self.manifest_path, images)
         self.assertEqual(self.manifest_path.read_bytes(), existing)
+
+    def test_channel_bundle_round_trip_from_separate_builds(self):
+        folder = self.manifest_path.parent
+        bundle = folder / "channels.zip"
+        images = {}
+        for name, version in (("stable", "v1.2.3"), ("beta", "founder-dev.20261209.327")):
+            build = folder / ("build-" + name)
+            build.mkdir()
+            image = build / "firmware.bin"
+            image.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:" + version.encode() + b"\x00"))
+            images[name] = image
+        with self.assertRaisesRegex(ValueError, "stable channel"):
+            create_catalog(bundle, {"stable": images["beta"]}, bundle=True)
+        self.assertFalse(bundle.exists())
+        create_catalog(bundle, images, bundle=True)
+        with self.assertRaises(FileExistsError):
+            create_catalog(bundle, images, bundle=True)
+        with ZipFile(bundle) as archive:
+            self.assertCountEqual(archive.namelist(), ["releases.json", "stable.bin", "beta.bin"])
+            unpacked = folder / "unpacked"
+            archive.extractall(unpacked)
+        for name, image in images.items():
+            report = verify_release_manifest(unpacked / "releases.json", name, require_embedded_version=True)
+            self.assertEqual(report["application_sha256"], hashlib.sha256(image.read_bytes()).hexdigest())
 
     def test_catalog_writer_rejects_unknown_versions_and_artifacts_outside_catalog_directory(self):
         folder = self.manifest_path.parent
