@@ -23,6 +23,9 @@ from firmware_image import verify_ota_image
 
 
 BOARD = "grova-core-001122AABBCC"
+VIRTUAL_ITEM = {"id": 1, "name": "private-zone", "temperature_source": "SHT4x@ch0/0x44",
+                "humidity_source": "SHT4x@ch1/0x44", "source": "virtual/001122AABBCC/1",
+                "token_high": 0, "token_low": 0}
 ELF_SHA256 = "a1" * 32
 STATUS = {
     "cube_id": BOARD,
@@ -698,7 +701,7 @@ class CheckOtaTest(unittest.TestCase):
     def test_configuration_archive_publishes_only_complete_scopes(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "virtual_sensors": {"settings_ok": True, "revision": 4}}
         registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
-                    "next_id": 2, "items": [{"id": 1, "name": "private-zone"}]}
+                    "next_id": 2, "items": [VIRTUAL_ITEM]}
         equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
                      "firmware_version": STATUS["firmware_version"], "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
         cards = {key: [] for key in ("hidden", "order", "wide", "sources", "sourceCards")}
@@ -746,7 +749,14 @@ class CheckOtaTest(unittest.TestCase):
             self.assertEqual(list(path.parent.iterdir()), [path])
             with ZipFile(path) as archive:
                 members = {name: archive.read(name) for name in archive.namelist()}
-            for updates in ({bundles.MANIFEST: json.dumps({**manifest, "schedule_timezone": "Asia/Tokyo"})},
+            unexpected = {**registry, "items": [{**VIRTUAL_ITEM, "wifi_password": "private"}]}
+            invalid, stdout, _ = self.run_check(status, "--configuration-backup", str(path), equipment=equipment,
+                                                virtual=unexpected, expect_followup=False)
+            self.assertNotEqual(invalid, 0)
+            self.assertEqual((stdout, path.read_bytes()), ("", saved))
+            for updates in ({bundles.VIRTUAL: json.dumps(unexpected),
+                             bundles.MANIFEST: json.dumps({**manifest, "virtual_sensors_sha256": bundles.json_digest(unexpected)})},
+                            {bundles.MANIFEST: json.dumps({**manifest, "schedule_timezone": "Asia/Tokyo"})},
                             {bundles.MANIFEST: json.dumps({**manifest, "schedule_timezone": "unknown"})},
                             {bundles.VIRTUAL: json.dumps({**registry, "next_id": 3})}, {"extra": "unexpected"},
                             {bundles.EQUIPMENT: json.dumps({**equipment, "network": {"password": "private"}})},
@@ -757,12 +767,44 @@ class CheckOtaTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     bundles.verify(path)
 
+    def test_virtual_backup_fields_follow_the_firmware_export_versions(self):
+        base = {"format": "grova-virtual-climate", "controller": BOARD.removeprefix("grova-core-"),
+                "next_id": 2, "items": [VIRTUAL_ITEM], "version": 1}
+        temp = VIRTUAL_ITEM["temperature_source"]
+        options = ((2, "margin", {"surface_temperature_source": temp, "surface_signal": "climate.temperature_c",
+                                  "dew_point_source_id": 1, "dew_point_signal": "climate.dew_point_c"}),
+                   (3, "leaf_vpd", {"mode": "estimated", "offset_k": -2.5}),
+                   (3, "leaf_vpd", {"mode": "measured", "temperature_source": temp, "temperature_signal": "climate.temperature_c"}),
+                   (4, "comparison_reference_id", 2),
+                   (5, "co2_comparison", {"source": temp, "reference_source": "SCD41@ch2/0x62"}),
+                   (6, "drying_potential", {"pressure_mode": "standard"}),
+                   (6, "drying_potential", {"pressure_mode": "measured", "pressure_source": temp, "reference_pressure_source": "BME280@ch1/0x76"}))
+        for version, field, option in options:
+            with self.subTest(version=version, option=option):
+                item = {**VIRTUAL_ITEM, field: option}
+                record = {**base, "version": version, "items": [item]}
+                self.assertEqual(bundles.virtual_sensor_digest(record, BOARD), bundles.json_digest(record))
+                with self.assertRaises(ValueError):
+                    bundles.virtual_sensor_digest({**record, "version": version - 1}, BOARD)
+                extra = {**option, "password": "private"} if isinstance(option, dict) else {"password": "private"}
+                with self.assertRaises(ValueError):
+                    bundles.virtual_sensor_digest({**record, "items": [{**item, field: extra}]}, BOARD)
+        token = {**VIRTUAL_ITEM, "token_low": 15, "source": "virtual/000000000000000F/1"}
+        self.assertTrue(bundles.virtual_sensor_digest({**base, "items": [token]}, BOARD))
+        for record in ({**base, "password": "private"}, {**base, "items": [VIRTUAL_ITEM] * 9},
+                       {**base, "items": [VIRTUAL_ITEM, VIRTUAL_ITEM]},
+                       *({**base, "items": [{**VIRTUAL_ITEM, **change}]} for change in
+                         ({"token_low": True}, {"source": "virtual/other/1"}, {"token_low": 1},
+                          {"name": {"password": "private"}}, {"name": "ü" * 20}, {"password": "private"}))):
+            with self.assertRaises(ValueError):
+                bundles.virtual_sensor_digest(record, BOARD)
+
     def test_virtual_snapshot_is_pinned_and_compared_without_exposing_content(self):
         expected = {"settings_ok": True, "revision": 4}
         status = {**STATUS, "virtual_sensors": expected, "boot_session_id": "1234567890abcdef"}
         virtual = {"format": "grova-virtual-climate", "version": 1,
                    "controller": BOARD.removeprefix("grova-core-"), "next_id": 2,
-                   "items": [{"id": 1, "name": "private-zone"}]}
+                   "items": [VIRTUAL_ITEM]}
         equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
                      "firmware_version": STATUS["firmware_version"],
                      "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}

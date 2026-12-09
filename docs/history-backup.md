@@ -329,6 +329,8 @@ target's available choices. To restore a different supported zone, use the
 existing timezone selector in System while paused. Include `--schedule-timezone`
 in any subsequent status receipt used for comparison with that backup.
 
+Capture and offline verification check the named virtual sensor export against the fields for its format version (1 through 6). Unknown fields in the export, sensor rows or nested options stop the operation. A rejected capture preserves the previous ZIP.
+
 To retain climate targets, add `--climate-targets` to the capture. Archive
 format 3 stores the two active values (°C and % RH) and their digest. The
 timezone remains optional. Both status reads must report valid target settings

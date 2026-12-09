@@ -55,13 +55,72 @@ def read_climate_targets(status):
     return validate_climate_targets(status.get("targets"))
 
 
+def virtual_source_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9@/]{1,39}", value) is not None
+
+
+def virtual_uint32(value):
+    return type(value) is int and 0 <= value <= UINT32_MAX
+
+
+def valid_virtual_option(field, value):
+    if field == "comparison_reference_id":
+        return virtual_uint32(value) and value > 0
+    if not isinstance(value, dict):
+        return False
+    if field == "margin":
+        return (set(value) == {"surface_temperature_source", "surface_signal", "dew_point_source_id", "dew_point_signal"}
+                and virtual_source_id(value["surface_temperature_source"])
+                and value["surface_signal"] == "climate.temperature_c" and value["dew_point_signal"] == "climate.dew_point_c"
+                and virtual_uint32(value["dew_point_source_id"]) and value["dew_point_source_id"] > 0)
+    if field == "leaf_vpd":
+        if value.get("mode") == "estimated":
+            return (set(value) == {"mode", "offset_k"} and type(value["offset_k"]) in (float, int)
+                    and -100 <= value["offset_k"] <= 100)
+        return (set(value) == {"mode", "temperature_source", "temperature_signal"} and value["mode"] == "measured"
+                and virtual_source_id(value["temperature_source"]) and value["temperature_signal"] == "climate.temperature_c")
+    if field == "co2_comparison":
+        return set(value) == {"source", "reference_source"} and all(virtual_source_id(source) for source in value.values())
+    if field == "drying_potential":
+        if value.get("pressure_mode") == "standard":
+            return set(value) == {"pressure_mode"}
+        return (set(value) == {"pressure_mode", "pressure_source", "reference_pressure_source"}
+                and value["pressure_mode"] == "measured" and virtual_source_id(value["pressure_source"])
+                and virtual_source_id(value["reference_pressure_source"]))
+    return False
+
+
+def valid_virtual_item(item, backup):
+    required = {"id", "name", "temperature_source", "humidity_source", "source", "token_high", "token_low"}
+    introduced = {"margin": 2, "leaf_vpd": 3, "comparison_reference_id": 4, "co2_comparison": 5, "drying_potential": 6}
+    if not isinstance(item, dict) or not required.issubset(item):
+        return False
+    for field in item.keys() - required:
+        if introduced.get(field, 7) > backup["version"] or not valid_virtual_option(field, item[field]):
+            return False
+    if not all(virtual_uint32(item[key]) for key in ("id", "token_high", "token_low")) or not 0 < item["id"] < backup["next_id"]:
+        return False
+    token = (f'{item["token_high"]:08X}{item["token_low"]:08X}'
+             if item["token_high"] or item["token_low"] else backup["controller"])
+    name = item["name"]
+    return (item["source"] == f'virtual/{token}/{item["id"]}'
+            and all(virtual_source_id(item[key]) and not item[key].startswith("virtual/") for key in ("temperature_source", "humidity_source"))
+            and isinstance(name, str) and 0 < len(name.encode("utf-8")) < 40 and name == name.strip(" ")
+            and all(ord(char) >= 32 and ord(char) != 127 for char in name))
+
+
 def virtual_sensor_digest(backup, board_id):
-    if (not isinstance(backup, dict) or backup.get("format") != "grova-virtual-climate" or
+    if (not isinstance(backup, dict) or set(backup) != {"format", "version", "controller", "next_id", "items"} or
+            backup.get("format") != "grova-virtual-climate" or
             type(backup.get("version")) is not int or not 1 <= backup["version"] <= 6 or
             backup.get("controller") != board_id.removeprefix("grova-core-") or
             type(backup.get("next_id")) is not int or not 0 < backup["next_id"] < 2**32 or
             not isinstance(backup.get("items"), list)):
         raise ValueError("Expected the virtual sensor export for this Founder controller")
+    items = backup["items"]
+    if (len(items) > 8 or not all(valid_virtual_item(item, backup) for item in items) or
+            len({item["id"] for item in items}) != len(items)):
+        raise ValueError("Invalid fields or identity in virtual sensor backup")
     return json_digest(backup)
 
 

@@ -1,5 +1,9 @@
 # Software validation
 
+## Virtual sensor backup field validation
+
+The capture and offline verification tools checked the field sets for all six virtual sensor export versions. Cases covered margin, measured and estimated leaf VPD, comparison references, CO₂ and both drying pressure modes. Unknown fields, nested objects in scalar slots, mismatched source tokens, duplicate IDs, oversized names and excess rows were rejected. A simulated capture with an unexpected password field left the previous archive byte-identical. Offline verification also rejected that field with a matching recomputed manifest digest. All 35 capture/checker and four update-comparison tests passed. Cross-board restore remains open.
+
 ## External signal rows on Founder .333
 
 The Founder signals endpoint serialized all four configured MQTT inputs with the same fields, order, timestamp and quality as the full MQTT status serializer. The fixture combined a valid zero reading with missing samples and verified that later rows did not inherit its timestamp. A failed append on the fourth row produced HTTP 503 with the documented error. The next GET recovered all four rows. The implementation reuses one temporary JSON document across inputs. These checks do not measure S3 heap or fragmentation. The five route checks passed. The isolated Founder-S3 build verified at 1,819,648 bytes (SHA-256 `506806c7980cc19e9ac32fed3b589d62fd25f41a44f43480d3d79388c0d8c427`).

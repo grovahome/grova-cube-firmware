@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Configuration capture and offline verification reject unexpected fields in named virtual sensor exports across format versions 1–6 (CFG-002).
+
 - Founder .333 builds the external MQTT section of the Signals response one input at a time (PERF-001).
 
 - Founder .332 checks the integrity of the stored climate source selection. Existing source pairs migrate when changed (CFG-001).
