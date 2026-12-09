@@ -1,6 +1,6 @@
 """Build, package or verify the first-flash S3 image on the host."""
 from pathlib import Path
-import argparse, hashlib, json, shutil, struct, subprocess, sys
+import argparse, hashlib, json, os, shutil, struct, subprocess, sys
 from datetime import datetime, timezone
 from stat import S_ISREG
 from tempfile import TemporaryDirectory
@@ -262,7 +262,8 @@ def assemble_package(package, packages):
     source_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     source_dirty = bool(subprocess.check_output(
         ["git", "status", "--porcelain", "--untracked-files=normal"], cwd=ROOT, text=True).strip())
-    build = ROOT / ".pio/build" / ENV
+    build_root = Path(os.environ.get("PLATFORMIO_BUILD_DIR") or ".pio/build").expanduser()
+    build = ROOT / build_root / ENV
     for name in COMPONENT_OFFSETS:
         source = (packages / "framework-arduinoespressif32/tools/partitions" / name
                   if name == "boot_app0.bin" else build / name)

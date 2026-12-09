@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder first-flash package assembly reads the build tree selected by `PLATFORMIO_BUILD_DIR` (OTA-001).
+
 - Founder first-flash packages verify both boot-selection sectors against the pinned framework initializer (OTA-001).
 
 - First-flash verification enforces the Founder's two application slots, including when all package hashes agree (OTA-001).

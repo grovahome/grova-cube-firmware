@@ -1,5 +1,9 @@
 # Software validation
 
+## Packaging the selected PlatformIO build directory
+
+The package CLI assembled Founder .335 from the isolated build tree, and a separate CLI invocation verified the package. The merged image was 1,885,856 bytes (SHA-256 `e4993cc31ea4aa7cd8c52bcf2092d8e9ad3154c7b0ddc2849af9f6942832a79c`). Its standalone application matched the .335 build fingerprint. Tests covered absolute and relative overrides, a missing selected tree and the default tree. Of 52 package tests, 51 passed and the Windows symlink test skipped. This was local packaging and verification only.
+
 ## First-flash OTA boot initializer
 
 The offline verifier matched the saved .319 package and the installed pinned framework's boot_app0.bin to SHA-256 `f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0`. Five modified packages changed bytes in the two OTA selection sectors or their padding. The component, merged image and manifest hashes were made consistent in each case. All five failed the initializer check. Of 51 package tests, 50 passed and the Windows symlink test skipped. The 35 OTA checker/backup tests passed.

@@ -206,6 +206,8 @@ The signature covers the exact `manifest.json` bytes under the
 `founder-first-flash@grovahome` namespace. The verifier checks it before
 reading the image files. The manifest and each image must be regular
 files in the package directory.
+The packager reads build components from the Founder environment under `PLATFORMIO_BUILD_DIR` when it is set. A relative build root is resolved from the project directory. `--skip-build` uses the same location. A missing component in that directory stops packaging.
+
 The first-flash verifier checks that the Founder partition table contains
 one `nvs` settings partition with data type 1, subtype 2, offset 0x9000
 and size 0x5000, matching the layout used by Preferences. The only supported application partitions in this package are `ota_0` and `ota_1`. An extra factory, test or OTA application slot fails verification even when the table and its checksums are internally consistent. The verifier also pins the two-sector OTA initializer shipped by the configured `espressif32@6.13.0` toolchain. Review this digest when upgrading the toolchain.

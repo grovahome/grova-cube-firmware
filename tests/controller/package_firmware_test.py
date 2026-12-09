@@ -158,6 +158,36 @@ class PackageFirmwareTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("does not match the trusted publisher", result.stderr)
 
+    def test_assembly_uses_the_build_root_selected_by_platformio(self):
+        root = self.package / "project"
+        packages = self.package / "packages"
+        vendor = packages / "framework-arduinoespressif32/tools/partitions"
+        vendor.mkdir(parents=True)
+        shutil.copyfile(self.package / "boot_app0.bin", vendor / "boot_app0.bin")
+        for directory in (root / ".pio/build", root / "isolated build"):
+            (directory / package_firmware.ENV).mkdir(parents=True)
+            for name in PARTS.keys() - {"boot_app0.bin"}:
+                shutil.copyfile(self.package / name, directory / package_firmware.ENV / name)
+        (root / ".pio/build" / package_firmware.ENV / "firmware.bin").write_bytes(b"stale")
+        for index, selected in enumerate(("isolated build", str(root / "isolated build"), "missing build", "")):
+            with self.subTest(selected=selected):
+                stage = self.package / f"staged-{index}"
+                stage.mkdir()
+                with (patch.object(package_firmware, "ROOT", root),
+                      patch.dict(package_firmware.os.environ, {"PLATFORMIO_BUILD_DIR": selected}),
+                      patch.object(package_firmware.subprocess, "check_output", return_value=""),
+                      patch.object(package_firmware.subprocess, "run",
+                                   side_effect=lambda *args, **kwargs: shutil.copyfile(self.package / FACTORY_IMAGE, stage / FACTORY_IMAGE))):
+                    if selected == "missing build":
+                        with self.assertRaisesRegex(ValueError, "Missing build component"):
+                            package_firmware.assemble_package(stage, packages)
+                    elif not selected:
+                        with self.assertRaisesRegex(ValueError, "image header"):
+                            package_firmware.assemble_package(stage, packages)
+                    else:
+                        package_firmware.assemble_package(stage, packages)
+                        self.assertEqual((stage / "firmware.bin").read_bytes(), (self.package / "firmware.bin").read_bytes())
+
     def test_rejected_staging_preserves_the_existing_package(self):
         marker = b"existing package"
         path = self.package / "manifest.json"
