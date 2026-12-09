@@ -47,6 +47,12 @@ void begin() {
 void configuration(uint32_t revision) {
   recorder.configuration(revision, millis(), epoch());
 }
+void observeExclusiveDemand(unsigned slot, const char* name, const founderAutomation::Config& config,
+                            const founderAutomation::Decision& decision, uint32_t epoch) {
+  if (config.demandPolicy == founderAutomation::DemandPolicy::Exclusive && decision.evaluated) {
+    recorder.normalConflict(slot, name, !strcmp(decision.reason, "NORMAL_CONFLICT"), decision.evaluatedAt, epoch);
+  }
+}
 void operation(bool paused) {
   recorder.operation(paused, millis(), epoch());
 }
@@ -79,6 +85,8 @@ static void fillEvent(JsonObject row, const Event& e) {
       {"FALLBACK_ENDED", "automation", false},
       {"OVERRIDE_ACTIVE", "operation", false},
       {"OVERRIDE_ENDED", "operation", false},
+      {"NORMAL_CONFLICT", "automation", true},
+      {"NORMAL_CONFLICT_ENDED", "automation", false},
   };
   static_assert(sizeof(kinds) / sizeof(*kinds) == unsigned(Type::Count),
                 "Every event type needs a category");

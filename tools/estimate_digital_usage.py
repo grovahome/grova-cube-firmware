@@ -1,9 +1,11 @@
 """Estimate fixed-rate digital-load use between two Founder status captures."""
 
 import argparse
+from contextlib import closing
 import json
 import math
 import re
+import sqlite3
 from pathlib import Path
 
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS,
@@ -47,12 +49,15 @@ def observed_port(status, port):
     return (device_id, owners[0]["profile"]), usage
 
 
-def estimate(before, after, port, watts=None, millilitres_per_second=None):
+def validate_rates(port, watts, millilitres_per_second):
     if port not in DIGITAL or (watts is None and millilitres_per_second is None):
         raise ValueError("Choose a digital port and supply at least one fixed rate")
     for rate in (watts, millilitres_per_second):
         if rate is not None and (type(rate) not in (int, float) or not math.isfinite(rate) or rate <= 0):
             raise ValueError("Fixed rates must be finite and positive")
+
+
+def observed_window(before, after, port):
     first_owner, first = observed_port(before, port)
     last_owner, last = observed_port(after, port)
     for field, pattern in (("boot_session_id", BOOT_SESSION_HEX), ("firmware_elf_sha256", SHA256_HEX),
@@ -73,8 +78,11 @@ def estimate(before, after, port, watts=None, millilitres_per_second=None):
     if (not 0 <= on_ms <= (elapsed + 1) * 1000 or starts < 0 or
             any(usage["on_ms"] > (uptime + 1) * 1000 for usage, uptime in zip((first, last), times))):
         raise ValueError("Counter change is inconsistent with the observation window")
-    report = {"output": port, "device_id": first_owner[0], "elapsed_uptime_s": elapsed,
-              "commanded_on_ms": on_ms, "commanded_starts": starts}
+    return first_owner, first, last, times
+
+
+def with_estimates(report, watts, millilitres_per_second):
+    on_ms = report["commanded_on_ms"]
     if watts is not None:
         report.update(fixed_power_w=watts, estimated_energy_wh=watts * (on_ms / 3_600_000))
     if millilitres_per_second is not None:
@@ -85,6 +93,66 @@ def estimate(before, after, port, watts=None, millilitres_per_second=None):
     return report
 
 
+
+def record_window(path, before, port, owner, first, last, times, watts, flow):
+    # A ledger describes one unchanged assignment. Uptime is comparable only within one boot.
+    binding = (before["cube_id"], port, *owner, before["firmware_elf_sha256"], before["equipment_revision"])
+    boot = before["boot_session_id"]
+    start, end = times
+    values = (end, first["on_ms"], first["starts"], last["on_ms"], last["starts"])
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        ledger_id = 0x47525531
+        actual_id = db.execute("PRAGMA application_id").fetchone()[0]
+        if actual_id != ledger_id:
+            if actual_id or db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+                raise ValueError("Expected a Founder output usage ledger")
+            db.execute(f"PRAGMA application_id={ledger_id}")
+            db.execute("CREATE TABLE binding(cube TEXT, port TEXT, device TEXT, profile TEXT, elf TEXT, revision INTEGER)")
+            db.execute("INSERT INTO binding VALUES(?,?,?,?,?,?)", binding)
+            db.execute("""CREATE TABLE windows(boot TEXT, start_s INTEGER, end_s INTEGER,
+                first_ms INTEGER, first_starts INTEGER, last_ms INTEGER, last_starts INTEGER,
+                PRIMARY KEY(boot,start_s))""")
+        if db.execute("SELECT * FROM binding").fetchone() != binding:
+            raise ValueError("The output assignment, controller, firmware or equipment revision differs")
+        prior = db.execute("""SELECT end_s,first_ms,first_starts,last_ms,last_starts FROM windows
+            WHERE boot=? AND start_s=?""", (boot, start)).fetchone()
+        if prior is not None and prior != values:
+            raise ValueError("Different observations for a previously recorded window")
+        if prior is None:
+            left = db.execute("""SELECT end_s,last_ms,last_starts FROM windows
+                WHERE boot=? AND start_s<? ORDER BY start_s DESC LIMIT 1""", (boot, start)).fetchone()
+            right = db.execute("""SELECT start_s,first_ms,first_starts FROM windows
+                WHERE boot=? AND start_s>? ORDER BY start_s LIMIT 1""", (boot, start)).fetchone()
+            beginning = (start, first["on_ms"], first["starts"])
+            ending = (end, last["on_ms"], last["starts"])
+            for a, b in ((left, beginning), (ending, right)):
+                if a is None or b is None:
+                    continue
+                gap = b[0] - a[0]
+                if (gap < 0 or (gap == 0 and a != b) or b[2] < a[2] or
+                        not 0 <= b[1] - a[1] <= (gap + 1) * 1000):
+                    raise ValueError("Overlapping windows or inconsistent counter boundaries")
+            db.execute("INSERT INTO windows VALUES(?,?,?,?,?,?,?)", (boot, start, *values))
+        windows, boots, seconds, on_ms, starts = db.execute("""SELECT COUNT(*),COUNT(DISTINCT boot),
+            SUM(end_s-start_s),SUM(last_ms-first_ms),SUM(last_starts-first_starts) FROM windows""").fetchone()
+        totals = dict(windows=windows, observed_boots=boots, observed_uptime_s=seconds,
+                      commanded_on_ms=on_ms, commanded_starts=starts)
+        return with_estimates(totals, watts, flow)
+
+
+def estimate(before, after, port, watts=None, millilitres_per_second=None, *, ledger=None):
+    validate_rates(port, watts, millilitres_per_second)
+    owner, first, last, times = observed_window(before, after, port)
+    report = with_estimates(dict(output=port, device_id=owner[0], elapsed_uptime_s=times[1] - times[0],
+                                 commanded_on_ms=last["on_ms"] - first["on_ms"],
+                                 commanded_starts=last["starts"] - first["starts"]), watts, millilitres_per_second)
+    if ledger is not None:
+        report["recorded_windows"] = record_window(ledger, before, port, owner, first, last, times,
+                                                  watts, millilitres_per_second)
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
@@ -92,10 +160,11 @@ def main():
     parser.add_argument("--output", required=True, choices=DIGITAL)
     parser.add_argument("--watts", type=float)
     parser.add_argument("--ml-per-second", type=float)
+    parser.add_argument("--ledger", type=Path, help="Accumulate observed, nonoverlapping windows in a local SQLite file")
     args = parser.parse_args()
     try:
-        report = estimate(read_status(args.before), read_status(args.after), args.output, args.watts, args.ml_per_second)
-    except (OSError, ValueError, RecursionError, OverflowError) as error:
+        report = estimate(read_status(args.before), read_status(args.after), args.output, args.watts, args.ml_per_second, ledger=args.ledger)
+    except (OSError, ValueError, RecursionError, OverflowError, sqlite3.Error) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(report, indent=2))
 

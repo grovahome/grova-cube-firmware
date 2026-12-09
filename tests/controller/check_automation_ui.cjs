@@ -21,7 +21,9 @@ const {chromium}=require(args['--playwright']||'playwright');
     previews.push(draft);
     if(draft.condition&&!draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      automation_status:{reason:'TARGET_CONTROL',demand_percent:42,winning_rule:0},
-     condition:{result:'FALSE',gated_demand_percent:0,target_operands:draft.condition?.right_target_rule!==undefined?[{
+     condition:{result:'FALSE',gated_demand_percent:0,window_means:draft.condition?.op==='mean_above'?[{
+      source:'SHT4x@ch0/0x44',reason:'available',samples:3,value:22}]:undefined,medians:draft.condition?.median_samples?[{
+      source:'SHT4x@ch0/0x44',reason:'available',samples_required:3,value:22,raw_value:30}]:undefined,target_operands:draft.condition?.right_target_rule!==undefined?[{
       node:0,right_target_rule:0,target:25,offset:2,comparison_value:27}]:undefined,trends:draft.condition?.op==='trend_below'?[{
       node:0,source:'SHT4x@ch0/0x44',reason:'available',samples:11,per_minute:-1.5}]:undefined,historical_operands:draft.condition?.lookback_minutes?[{
       node:0,source:'SHT4x@ch0/0x44',reason:'available',value:16,target_uptime_ms:1000,sampled_at_ms:4294966296}]:undefined,calendar_preview:{inputs:'fixed',until_epoch_s:1800000300,next_epoch_s:1800000000,result:'TRUE'},nodes:['FALSE','TRUE','UNKNOWN','UNKNOWN']}}});
@@ -198,6 +200,9 @@ const {chromium}=require(args['--playwright']||'playwright');
    [{input:55,percent:15},{input:70,percent:40},{input:85,percent:100}]);
   assert.equal(d.fan_ports[0].automation.rules[0].curve_hysteresis,.5);
   assert.equal(d.fan_ports[0].automation.rules[0].curve_slew_pct_s,8);assert.equal(d.fan_ports[0].fan_role,'exhaust');assert.equal(d.fan_ports[0].automation.rules[0].source,'SHT4x@ch1/0x44');assert.equal(d.fan_ports[0].automation.rules[0].above_percent,70);assert.equal(d.fan_ports[0].automation.fallback_percent,35);
+  await page.locator('#port_FAN1_demand_policy').selectOption('exclusive');
+  await save();
+  assert.equal(d.fan_ports[0].automation.demand_policy,'exclusive');
   const writesBeforePreview=packets.length;
   await page.evaluate(()=>startWizard('FAN1'));
   await page.locator('#wizardNext').click();
@@ -233,7 +238,18 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#wizardReview').getByRole('button',{name:'Entwurf simulieren'}).click();
   await page.waitForFunction(()=>document.querySelector('#wizardReview [role=status]')?.textContent.includes('11 Messwerte'));
   assert.deepEqual(previews.at(-1).condition,{op:'trend_below',rule:0,minutes:5,per_minute:-1});
+  await operators.first().selectOption('mean_above');
+  await conditions.getByLabel('Mittelungsfenster').selectOption('1');
+  await conditions.getByLabel('Grenzwert für das Zeitmittel').fill('21');
+  await page.locator('#wizardReview').getByRole('button',{name:'Entwurf simulieren'}).click();
+  await page.waitForFunction(()=>document.querySelector('#wizardReview [role=status]')?.textContent.includes('Zeitmittel · SHT4x'));
+  assert.deepEqual(previews.at(-1).condition,{op:'mean_above',rule:0,minutes:1,value:21});
   await operators.first().selectOption('gt');
+  await conditions.getByLabel('Messwert für den Vergleich').selectOption('3');
+  await conditions.getByLabel('Vergleichswert',{exact:true}).fill('25');
+  await page.locator('#wizardReview').getByRole('button',{name:'Entwurf simulieren'}).click();
+  await page.waitForFunction(()=>document.querySelector('#wizardReview [role=status]')?.textContent.includes('Rohwert 30'));
+  assert.deepEqual(previews.at(-1).condition,{op:'gt',rule:0,value:25,median_samples:3});
   await conditions.getByLabel('Vergleichen mit').selectOption('target');
   await conditions.getByLabel('Offset zum Sollwert').fill('2');
   await page.locator('#wizardReview').getByRole('button',{name:'Entwurf simulieren'}).click();
@@ -317,7 +333,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#wizardNext').click();
   await idle();
   assert(!d.fan_ports[0].automation.condition);
-  await page.reload();await idle();await manage('FAN1');assert.equal(await rules.nth(1).locator('.rule-target').inputValue(),'25');assert.equal(await page.locator('#port_FAN1_role').inputValue(),'exhaust');assert.equal(await page.locator('#port_FAN1_demand_policy').inputValue(),'lowest');assert.equal(await rules.nth(0).locator('.curve-point').count(),3);
+  await page.reload();await idle();await manage('FAN1');assert.equal(await rules.nth(1).locator('.rule-target').inputValue(),'25');assert.equal(await page.locator('#port_FAN1_role').inputValue(),'exhaust');assert.equal(await page.locator('#port_FAN1_demand_policy').inputValue(),'exclusive');assert.equal(await rules.nth(0).locator('.curve-point').count(),3);
   assert.equal(await clockLoss.isChecked(),true);
   d.devices=[];await page.evaluate(()=>refresh());assert.equal(await rules.nth(1).locator('.rule-target').inputValue(),'25');assert((await rules.nth(0).locator('.rule-source option:checked').innerText()).includes('Nicht verbunden'));await save();assert.equal(d.fan_ports[0].automation.rules.length,2);
   d.devices=[{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]}];await page.evaluate(()=>refresh());assert(!(await rules.nth(0).locator('.rule-source option:checked').innerText()).includes('Nicht verbunden'));assert.equal(await rules.nth(0).locator('.rule-target').inputValue(),'65');

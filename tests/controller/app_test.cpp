@@ -28,6 +28,7 @@
 #include "controller/event_log.h"
 #include "controller/event_log_policy.h"
 #include "controller/history.h"
+#include "controller/mqtt_inputs.h"
 #include "controller/json_response.h"
 #include "controller/profile_bindings.h"
 #include "controller/network.h"
@@ -220,6 +221,11 @@ RootScanStatus rootScanStatus() {
 }
 void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
   simulatedTimerOffsetUs += historyCaptureCostUs;
+  const auto& inputs = founderMqttInputs::bank();
+  for (unsigned i = 0; i < inputs.count; ++i) {
+    const auto& entry = inputs.entries[i];
+    visitor(entry.source, entry.signal, inputs.sample(entry, now));
+  }
   if (replaySensorSkew >= 0) {
     const auto age = uint32_t(replaySensorSkew);
     visitor("SHT4x@ch0/0x44", SIGNAL_CLIMATE_TEMPERATURE_C, {replayTemperature, now, 0, grovaSignal::Quality::Valid});
@@ -269,6 +275,7 @@ bool visitSourceQuality(const char* quantity, uint32_t, SourceQualityVisitor vis
 }
 }  // namespace founderDevices
 namespace founderNetwork {
+bool configureInputs(JsonVariantConst, JsonVariantConst) { return true; }
 static bool brokerConnected = false;
 bool connected() {
   return brokerConnected;
@@ -702,6 +709,8 @@ bool knowsInstance(SignalRef ref) {
   return ref.source && value.valid && !strcmp(value.source, ref.source);
 }
 SignalSample readInstance(SignalRef ref, uint32_t now) {
+  const auto& inputs = founderMqttInputs::bank();
+  if (const auto* input = inputs.find(ref)) return inputs.sample(*input, now);
   if (isSecondClimate(ref) || isSecondCo2(ref)) {
     SignalSample sample;
     const bool co2 = ref.quantity == SIGNAL_CLIMATE_CO2_PPM;
@@ -828,6 +837,7 @@ static String readLiveHistory() {
 }
 
 static void checkStatusEncoding(WebServer& server) {
+  const unsigned reserved = testExternalBlocks, previousLimit = testExternalBlockLimit;
   server.arguments["compression"] = "deflate";
   for (const auto* accept : {"", "deflate;q=0", "gzip", "gzip, deflate;q=0", "x-deflate", "deflate2", "*"}) {
     server.requestHeaders["Accept-Encoding"] = accept;
@@ -849,15 +859,15 @@ static void checkStatusEncoding(WebServer& server) {
   assert(server.responseHeaders.at("X-GROVA-Status-Encoding") == "codec_error");
   testDeflateStalled = false;
   for (unsigned limit : {0U, 1U}) {
-    testExternalBlockLimit = limit;
+    testExternalBlockLimit = reserved + limit;
     server.request("/api/v1/status", HTTP_GET);
-    assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{' && !testExternalBlocks);
+    assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{' && testExternalBlocks == reserved);
     assert(server.responseHeaders.at("X-GROVA-Status-Encoding") == (limit ? "buffer_unavailable" : "workspace_unavailable"));
   }
-  testExternalBlockLimit = 2;
+  testExternalBlockLimit = reserved + 2;
   testEncoderChunkUs = 26000;
   server.request("/api/v1/status", HTTP_GET);
-  assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{' && !testExternalBlocks);
+  assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{' && testExternalBlocks == reserved);
   assert(server.responseHeaders.at("X-GROVA-Status-Encoding") == "deadline" &&
          server.responseHeaders.at("X-GROVA-Encode-Us") == "26000");
   testEncoderChunkUs = 0;
@@ -866,7 +876,8 @@ static void checkStatusEncoding(WebServer& server) {
   assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{');
   assert(!server.responseHeaders.count("X-GROVA-Status-Encoding"));
   server.requestHeaders.erase("Accept-Encoding");
-  assert(testExternalBlocks == 0);
+  assert(testExternalBlocks == reserved);
+  testExternalBlockLimit = previousLimit;
 }
 
 static void checkStatusHttpTiming(WebServer& server) {
@@ -1519,6 +1530,101 @@ static void checkBackupHttpWriteFailures(WebServer& server) {
 
 int main(int argc, char** argv) {
   const char* mode = argc > 1 ? argv[1] : "";
+  if (!strcmp(mode, "--dashboard-transfer")) {
+    assert(argc == 4);
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    webSetupNetwork = false;
+    const auto fetch = [&](const char* offer) {
+      server.requestHeaders["Accept-Encoding"] = offer;
+      server.request("/", HTTP_GET);
+      assert(server.code == 200 && server.usedSendP && server.responseHeaders.at("Vary") == "Accept-Encoding");
+    };
+    for (const char* offer : {"", "br", "*", "gzip;q=0", "x-gzip2", "gzip, br;q=0.5"}) {
+      fetch(offer);
+      assert(!server.responseHeaders.count("Content-Encoding") && strstr(server.body.c_str(), "<!doctype html>"));
+    }
+    const auto baseline = server.body.length();
+    assert(std::ofstream(argv[2], std::ios::binary).write(server.body.c_str(), baseline));
+    for (const char* offer : {"gzip", "br, GZip, deflate"}) {
+      fetch(offer);
+      assert(server.responseHeaders.at("Content-Encoding") == "gzip" && server.body.length() < baseline);
+    }
+    assert(std::ofstream(argv[3], std::ios::binary).write(server.body.c_str(), server.body.length()));
+    webSetupNetwork = true;
+    server.request("/", HTTP_GET);
+    assert(!server.usedSendP && !server.responseHeaders.count("Content-Encoding"));
+    return 0;
+  }
+  if (!strcmp(mode, "--weekly-temperature-reference")) {
+    founderHistory::begin();
+    constexpr uint32_t epoch = 1800000017, start = UINT32_MAX - 45000;
+    const char* source = "reference-probe";
+    const auto read = [&]() {
+      String bytes;
+      assert(founderHistory::weeklyJson(source, "climate.temperature_c", bytes) == 200);
+      JsonDocument report;
+      assert(!deserializeJson(report, bytes));
+      return report;
+    };
+    for (unsigned day = 0; day <= 7; ++day) {
+      for (unsigned n = 0; n < 60; ++n) {
+        const unsigned seconds = day * 86400 + n * 30;
+        nowMs = uint32_t(start + seconds * 1000U);
+        testEpoch = epoch + seconds + (day == 3 ? 120 : 0);
+        const bool valid = n < (day == 1 ? 48U : day == 2 ? 47U : 60U);
+        signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, valid ? float((day + 1) * 10) : NAN, source);
+        founderHistory::loop();
+        if (n) continue;
+        auto report = read();
+        const auto ref = report["temperature_reference"];
+        assert(ref["days_expected"] == 6 && ref["days_required"] == 3 && ref["samples_required_per_day"] == 48);
+        assert(ref["interval_start_epoch_s"] == testEpoch);
+        if (day == 4) assert(ref["reason"] == "insufficient_days" && ref["qualified_days"] == 2 && ref["reference_c"].isNull());
+        if (day == 5) assert(ref["reason"] == "available" && ref["qualified_days"] == 3 && ref["coverage_score"] == .5 &&
+                             fabs(ref["reference_c"].as<double>() - 80.0 / 3) < .00001);
+        if (day == 7) assert(ref["qualified_days"] == 4 && ref["reference_c"] == 50);
+      }
+    }
+    clockReady = false;
+    assert(read()["temperature_reference"]["reason"] == "clock_unavailable");
+    clockReady = true;
+    testEpoch += 300;
+    assert(read()["temperature_reference"]["reference_c"].isNull());
+    founderHistory::begin();
+    String bytes;
+    assert(founderHistory::weeklyJson(source, "climate.temperature_c", bytes) == 404);
+    std::cout << "Weekly temperature reference: coverage threshold, clock jumps, source reset, ring eviction and uptime wrap passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-allocation-failures")) {
+    for (unsigned limit = 0; limit <= 4; ++limit) {
+      testExternalBlockLimit = limit;
+      founderHistory::begin();
+      JsonDocument report;
+      founderHistory::appendStorageFootprint(report.to<JsonObject>());
+      unsigned expectedCount = 0;
+      for (const char* key : {"daily_bytes", "weekly_bytes", "monthly_bytes", "sample_ages_bytes"}) {
+        assert((report[key].as<unsigned>() > 0) == (expectedCount < limit));
+        ++expectedCount;
+      }
+      assert(testExternalBlocks == limit);
+      String body;
+      assert(founderHistory::liveJson(body) == 200);
+      unsigned tierIndex = 0;
+      for (auto json : {founderHistory::dailyJson, founderHistory::weeklyJson, founderHistory::monthlyJson}) {
+        const bool available = limit > tierIndex++;
+        assert(json("", "", body) == 200);
+        JsonDocument catalog;
+        assert(!deserializeJson(catalog, body) && catalog["available"] == available);
+        assert(json("missing", "climate.temperature_c", body) == (available ? 404 : 503));
+      }
+      founderHistory::begin();
+      assert(testExternalBlocks == limit);
+    }
+    std::cout << "History allocation: live RAM and each available tier survive simulated PSRAM exhaustion\n";
+    return 0;
+  }
   const bool sensorSave = !strcmp(mode, "--bound-sensor-save");
   const bool failRevocationIntent = !strcmp(mode, "--bound-sensor-fail-intent");
   const bool failRevocationRest = !strcmp(mode, "--bound-sensor-fail-rest");
@@ -1858,6 +1964,62 @@ int main(int argc, char** argv) {
     std::cout << "Rapid software restarts revoke saved release; stable control and cold boot reset the count\n";
     return 0;
   }
+  if (!strcmp(mode, "--history-recipe-capacity")) {
+    founderHistory::begin();
+    founderDevices::historyCapacityFixture = true;
+    for (unsigned i = 0; i < 120; ++i) {
+      founderHistory::loop();
+      nowMs += 30000;
+    }
+    // The binary tree has 31 nodes. Its named reference brings the plan to 32.
+    std::string tree = R"({"source":"history-probe-56-00000000000000000000","signal":"climate.temperature_c"})";
+    for (unsigned i = 0; i < 4; ++i) tree = R"({"op":"mean","args":[)" + tree + "," + tree + "]}";
+    std::string request = R"({"schema":1,"definitions":{"tree":)" + tree +
+                          R"(,"result":{"ref":"tree"}},"result":"result"})";
+    request.resize(founderHistory::MaxRecipeRequestBytes, ' ');
+    const String body(request.c_str());
+    String reply;
+    const auto preview = [&]() {
+      return founderHistory::recipeJson(body, reply, founderApp::deviceId(), founderApp::bootSession());
+    };
+    assert(preview() == 200 && reply.length() < 8192);
+    JsonDocument report;
+    assert(!deserializeJson(report, reply) && report["values"].size() == 120 && report["uptimes_ms"].size() == 120);
+    for (const auto v : report["values"].as<JsonArrayConst>()) assert(v.as<double>() < -3.4e38);
+    const auto bytes = reply.length();
+    testString::appendLimit = bytes - 1;
+    assert(preview() == 503 && reply == founderHistory::HistoryMemoryError);
+    testString::appendLimit = testString::NoLimit;
+    assert(preview() == 200 && reply.length() == bytes);
+    std::cout << "Founder recipe capacity: 32 nodes, 120 captures, " << bytes << " response bytes; OOM recovery passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-recipe")) {
+    founderHistory::begin();
+    founderWeb::begin();
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    for (auto temperature : {24.0f, 0.0f, 21.0f}) {
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, temperature, "climate-probe");
+      founderHistory::loop();
+      nowMs += 30000;
+    }
+    founderHistory::loop();
+    String history;
+    assert(founderHistory::liveJson(history, founderApp::deviceId(), founderApp::bootSession()) == 200);
+    std::cout << history.c_str() << '\n';
+    std::string line;
+    while (std::getline(std::cin, line)) {
+      server.setRequestBody(line.c_str());
+      server.request("/api/v1/history/recipe", HTTP_POST);
+      assert(server.responseHeaders.at("Cache-Control") == "no-store");
+      std::cout << server.code << ' ' << server.body.c_str() << '\n';
+    }
+    assert(stored == testNvs::data && writes == outputDriverWrites);
+    return 0;
+  }
   if (!strcmp(mode, "--climate-score")) {
     constexpr char Path[] = "/api/v1/history/climate-score";
     constexpr char Request[] = R"({"window_min":1,"components":[{"source":"climate-probe","signal":"climate.temperature_c","lower":24,"upper":24,"weight":3},{"source":"climate-probe","signal":"climate.humidity_pct","lower":50,"upper":60,"weight":1}]})";
@@ -1970,6 +2132,77 @@ int main(int argc, char** argv) {
     std::cout << "Founder status aliases and climate preview share the physical freshness boundary\n";
     return 0;
   }
+  if (!strcmp(mode, "--history-median-condition")) {
+    founderHistory::begin();
+    founderAutomation::Config config{};
+    config.count = 1;
+    config.rules[0].signal = SIGNAL_CLIMATE_TEMPERATURE_C;
+    strcpy(config.rules[0].source, "SHT4x@ch0/0x44");
+    JsonDocument expression;
+    assert(!deserializeJson(expression, R"({"op":"gt","rule":0,"median_samples":3,"value":25})"));
+    auto parse = [&] { return founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition); };
+    assert(parse());
+    founderAutomation::Decision decision{};
+    auto verdict = [&](float raw, bool valid=true, bool timed=true) {
+      decision.evaluatedAt = uint32_t(nowMs);
+      decision.rules[0].input = {raw, valid, 0, timed};
+      JsonDocument report;
+      founderAutomation::ConditionTrace trace;
+      trace.evidenceOwner = report.to<JsonObject>();
+      founderAutomation::applyConfiguredCondition(config, decision, {}, &trace);
+      return report;
+    };
+    founderDevices::replaySensorSkew = 0;
+    nowMs = UINT32_MAX - 65000;
+    for (float v : {20.f,20.f,100.f}) {
+      nowMs = uint32_t(nowMs + 30000);
+      founderDevices::replayTemperature = v;
+      founderHistory::loop();
+    }
+    auto report = verdict(100);
+    const auto evidence = report["medians"][0];
+    assert(evidence["value"] == 20 && evidence["raw_value"] == 100 && evidence["reason"] == "available");
+    assert(decision.conditionResult == founderAutomation::ConditionResult::False);
+    const auto spikeAt = uint32_t(nowMs);
+    // A raw safety action and the configured missing-input fallback retain precedence.
+    decision.winner = 0;
+    decision.rules[0].action = 100;
+    decision.percent = 100;
+    verdict(100);
+    assert(decision.percent == 100);
+    decision.rules[0].action = -1;
+    decision.missingMask = 1;
+    decision.percent = 65;
+    assert(verdict(0,false)["medians"][0]["reason"] == "left_unavailable" && decision.percent == 65);
+    decision.missingMask = 0;
+    expression["median_samples"] = 5;
+    assert(parse());
+    assert(verdict(100)["medians"][0]["reason"] == "window_incomplete");
+    for (unsigned i=0; i<2; ++i) {
+      nowMs = uint32_t(nowMs + 30000);
+      founderHistory::loop();
+    }
+    assert(verdict(100)["medians"][0]["value"] == 100);
+    assert(decision.conditionResult == founderAutomation::ConditionResult::True);
+    assert(verdict(100,true,false)["medians"][0]["reason"] == "left_unavailable");
+    assert(founderHistory::measuredMedian(config.rules[0].source, "climate.temperature_c", spikeAt, 3).value == 20);
+    assert(founderHistory::measuredMedian("missing", "climate.temperature_c", nowMs, 3).available == false);
+    nowMs = uint32_t(nowMs + 45001);
+    assert(verdict(100)["medians"][0]["reason"] == "too_old");
+    founderHistory::loop();
+    assert(verdict(100)["medians"][0]["reason"] == "sample_gap");
+    JsonDocument canonical;
+    founderAutomation::appendCondition(canonical.to<JsonObject>(), config.condition);
+    assert(canonical.as<JsonObjectConst>() == expression.as<JsonObjectConst>());
+    for (int width : {0, 1, 4, 6}) { expression["median_samples"] = width; assert(!parse()); }
+    expression["median_samples"] = 3;
+    expression["right_rule"] = 0;
+    assert(!parse());
+    founderHistory::begin();
+    assert(!founderHistory::measuredMedian(config.rules[0].source, "climate.temperature_c", nowMs, 3).available);
+    std::cout << "Median rule guard: spike, step, stale input, gaps, wrap, reset and raw safety precedence passed\n";
+    return 0;
+  }
   if (!strcmp(mode, "--history-trend-condition")) {
     founderHistory::begin();
     founderAutomation::Config config{};
@@ -2053,6 +2286,40 @@ int main(int argc, char** argv) {
     assert(verdict()["trends"][0]["reason"] == "window_incomplete");
     expression["minutes"] = 2;
     assert(!founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    founderHistory::begin();
+    nowMs = UINT32_MAX - 45000;
+    assert(!deserializeJson(expression, R"({"op":"mean_above","rule":0,"minutes":1,"value":26})"));
+    for (auto offset : {0U, 30000U, 70000U}) {
+      nowMs = uint32_t(UINT32_MAX - 45000 + offset);
+      founderDevices::replayTemperature = offset ? 30.f : 0.f;
+      founderHistory::loop();
+      auto evidence = verdict();
+      if (offset < 70000) assert(evidence["window_means"][0]["reason"] == "window_incomplete");
+      else {
+        assert(live.conditionResult == founderAutomation::ConditionResult::True);
+        assert(evidence["window_means"][0]["samples"] == 3);
+        assert(fabs(evidence["window_means"][0]["value"].as<double>() - 1600.0 / 60) < .00001);
+      }
+    }
+    expression["op"] = "mean_below";
+    expression["value"] = 27;
+    verdict();
+    assert(live.conditionResult == founderAutomation::ConditionResult::True);
+    founderAutomation::appendCondition(canonical.to<JsonObject>(), config.condition);
+    assert(canonical.as<JsonObjectConst>() == expression.as<JsonObjectConst>());
+    founderHistory::appendAutomationReplay(report["replay"].to<JsonObject>(), config, true, 5, config.condition);
+    assert(report["replay"]["frames"][0]["condition_result"] == "UNKNOWN");
+    assert(report["replay"]["frames"][2]["condition_result"] == "TRUE");
+    expression["value"] = 26;
+    verdict();
+    assert(live.conditionResult == founderAutomation::ConditionResult::False);
+    nowMs = uint32_t(nowMs + 45001);
+    assert(verdict()["window_means"][0]["reason"] == "too_old");
+    founderHistory::loop();
+    assert(verdict()["window_means"][0]["reason"] == "sample_gap");
+    expression["minutes"] = 2;
+    assert(!founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    std::cout << "Measured time means: clipped unequal intervals, warmup, gaps, wrap, replay and round trip passed\n";
     std::cout << "Saved trend predicates: measured rate, replay, thresholds, gaps and wrap passed\n";
     return 0;
   }
@@ -2838,9 +3105,17 @@ int main(int argc, char** argv) {
       assert(restMode_isEnabled() && manualFans[0] == 0 && manualFans[1] == 0);
       return 0;
     }
+    JsonDocument contractProfile;
+    const bool separateZoneRules = profileContract && !deserializeJson(contractProfile, body) &&
+        contractProfile["automation"]["reserve_fan"]["rules"][0]["sensor_role"] == "south_temperature";
     if (profileContract) {
-      assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":true,"name":"Bench fan","mode":"manual"},{"enabled":false,"name":"Unused","mode":"manual"}]})"));
+      assert(run(separateZoneRules
+          ? R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":true,"name":"North","mode":"manual"},{"enabled":true,"name":"South","mode":"manual"}]})"
+          : R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":true,"name":"Bench fan","mode":"manual"},{"enabled":false,"name":"Unused","mode":"manual"}]})"));
       founderDevices::signalCatalog = R"("devices":[{"source":"SHT4x@ch0/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]}])";
+    }
+    if (separateZoneRules) {
+      founderDevices::signalCatalog = R"("devices":[{"source":"SHT4x@ch0/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]},{"source":"SHT4x@ch1/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]}])";
     }
     const auto stored = testNvs::data;
     const auto revision = founderEquipment::localRevision();
@@ -2861,6 +3136,8 @@ int main(int argc, char** argv) {
     if (expectedBindingStatus == 200) {
       assert(response["sensor_roles"].is<JsonObjectConst>() && response["device_roles"].is<JsonObjectConst>());
     }
+    const bool twoZones = expectedBindingStatus == 200 && response["device_roles"]["reserve_fan"]["zone"] == "south";
+    if (twoZones) assert(response["device_roles"]["exhaust_fan"]["zone"] == "north");
     if (profileContract) {
       char suffix[180];
       snprintf(suffix, sizeof(suffix), R"(,"sensor_bindings":{"air_temperature":"SHT4x@ch0/0x44"},"device_bindings":{"exhaust_fan":5},"expected_revision":%lu})",
@@ -2878,6 +3155,35 @@ int main(int argc, char** argv) {
       assert(!deserializeJson(response, server.body));
       assert(response["configuration"].is<JsonObjectConst>() == (expectedImportStatus == 200));
       if (expectedImportStatus == 200) assert(response["configuration"]["start_plans"] == false);
+      if (twoZones) {
+        assert(response["changes"][0]["zone"] == "north");
+        JsonDocument sameSlot;
+        assert(!deserializeJson(sameSlot, request));
+        sameSlot["device_bindings"]["reserve_fan"] = 5;
+        request = "";
+        serializeJson(sameSlot, request);
+        server.setRequestBody(request);
+        server.request("/api/v1/profiles/import/preview", HTTP_POST);
+        assert(server.code == 400);
+        if (separateZoneRules) {
+          sameSlot["device_bindings"]["reserve_fan"] = 6;
+          sameSlot["sensor_bindings"]["south_temperature"] = "SHT4x@ch1/0x44";
+          request = "";
+          serializeJson(sameSlot, request);
+          server.setRequestBody(request);
+          server.request("/api/v1/profiles/import/preview", HTTP_POST);
+          assert(server.code == 200 && !deserializeJson(response, server.body));
+          assert(response["changes"].size() == 2);
+          const auto fans = response["configuration"]["fan_ports"];
+          for (auto change : response["changes"].as<JsonArrayConst>()) {
+            const bool north = change["role"] == "exhaust_fan";
+            assert(change["zone"] == (north ? "north" : "south") && change["slot"] == (north ? 5 : 6));
+            const auto rule = fans[north ? 0 : 1]["automation"]["rules"][0];
+            assert(rule["target"] == (north ? 25 : 19));
+            assert(rule["source"] == (north ? "SHT4x@ch0/0x44" : "SHT4x@ch1/0x44"));
+          }
+        }
+      }
     }
     assert(founderEquipment::localRevision() == revision && testNvs::data == stored);
     assert(restMode_isEnabled());
@@ -2956,6 +3262,19 @@ int main(int argc, char** argv) {
     assert(server.code == 200 && !deserializeJson(report, server.body) && report["version"] == 1);
     assert(report["internal_8bit"]["largest_block_bytes"] == 12000 && report["internal_8bit"]["free_bytes"] == 16000);
     assert(report["psram_8bit"]["largest_block_bytes"] == 50000 && report["psram_8bit"]["free_blocks"] == 4);
+    founderHistory::begin();
+    server.request("/api/v1/diagnostics/memory", HTTP_GET);
+    assert(server.code == 200 && server.body.length() <= 512 && !deserializeJson(report, server.body));
+    const auto storage = report["history_storage"];
+    unsigned allocated = 0;
+    for (const char* key : {"sample_ages_bytes", "daily_bytes", "weekly_bytes", "monthly_bytes"}) {
+      assert(storage[key].is<unsigned>() && storage[key].as<unsigned>() > 0);
+      allocated += storage[key].as<unsigned>();
+    }
+    assert(storage["live_ring_bytes"].as<unsigned>() > 0 && storage["psram_budget_bytes"] == allocated);
+    std::cout << "History fixed storage (host ABI): live ring " << storage["live_ring_bytes"].as<unsigned>()
+              << " bytes, PSRAM objects " << allocated << " bytes\n";
+
     assert(stored == testNvs::data && outputDriverWrites == writes);
     return 0;
   }
@@ -3205,9 +3524,35 @@ int main(int argc, char** argv) {
     assert(sample["quality"] == "STALE" && sample["value"].isNull());
     read(climate, "made.up", 404);
     assert(sample["error"] == "SIGNAL_NOT_FOUND");
+    auto& inputs = founderMqttInputs::bank();
+    JsonDocument bindings;
+    assert(!deserializeJson(bindings, R"([{"id":"room","signal":"climate.humidity_pct"}])"));
+    assert(inputs.parse(bindings.as<JsonVariantConst>()));
+    constexpr char payload[] = R"({"v":1,"epoch_s":100,"unit":"%","value":0})";
+    assert(inputs.accept(0, payload, sizeof(payload)-1, 100, nowMs));
+    read("mqtt/room", "climate.humidity_pct");
+    assert(sample["value"] == 0 && sample["quality"] == "OK" && sample["age_upper_bound_ms"] == 1000);
+    assert(sample["sample_epoch_s"] == 100);
+    assert(sample["age_ms"].isNull() && sample["sampled_at_ms"].isNull());
+    server.arguments.clear();
+    server.request("/api/v1/signals", HTTP_GET);
+    assert(server.code == 200 && !deserializeJson(sample, server.body));
+    assert(sample["mqtt_inputs"][0]["source"] == "mqtt/room" && sample["mqtt_inputs"][0]["value"] == 0);
     server.arguments = {{"source", climate}};
     server.request("/api/v1/signals", HTTP_GET);
     assert(server.code == 400 && !deserializeJson(sample, server.body) && sample["error"] == "SIGNAL_QUERY");
+    founderHistory::begin();
+    founderHistory::loop();
+    nowMs += 30000;
+    founderHistory::loop();
+    server.arguments = {{"source", "mqtt/room"}, {"signal", "climate.humidity_pct"}, {"sample_ages", "1"}};
+    server.request("/api/v1/history", HTTP_GET);
+    assert(server.code == 200 && !deserializeJson(sample, server.body));
+    auto series = sample["series"][0];
+    assert(series["source"] == "mqtt/room" && series["values"].size() == 2);
+    assert(series["values"][0].is<float>() && series["values"][0] == 0 && series["values"][1].isNull());
+    assert(series["sample_age_ms"].size() == 2 && series["sample_age_ms"][0].isNull() &&
+           series["sample_age_ms"][1].isNull());
     assert(testNvs::data == before && restMode_isEnabled());
     return 0;
   }
@@ -4877,12 +5222,26 @@ int main(int argc, char** argv) {
     assert(fabsf(climate["wet_bulb_estimated_c"].as<float>() - 13.699342f) < 0.0001f);
     assert(fabsf(founderApp::climatePreviewValues().vpdKpa - 1.16672f) < 0.00005f);
     assert(climate["sampled_at_ms"].as<unsigned>() == nowMs);
+    const uint32_t originalSample = nowMs;
+    nowMs += 7999;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 0, "SHT4x@ch0/0x44");
+    state = statusJson();
+    assert(state["virtual_climate"]["sampled_at_ms"] == originalSample);
+    assert(state["virtual_climate"]["age_ms"] == 7999);
+    assert(fabsf(founderApp::climatePreviewValues().vpdKpa - 1.16672f) < 0.00005f);
+    ++nowMs;
     state = statusJson();
     assert(state["virtual_climate"]["absolute_humidity_g_m3"].is<float>() &&
            state["virtual_climate"]["absolute_humidity_g_m3"].as<float>() == 0);
     assert(state["virtual_climate"]["dew_point_c"].isNull());
     assert(state["virtual_climate"]["wet_bulb_estimated_c"].isNull());
+    nowMs += 100;
+    signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    state = statusJson();
+    assert(state["virtual_climate"]["quality"] == "MISSING" && state["virtual_climate"]["air_vpd_kpa"].isNull());
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    assert(fabsf(founderApp::climatePreviewValues().vpdKpa - 1.16672f) < 0.00005f);
     nowMs += 10000;
     state = statusJson();
     assert(state["virtual_climate"]["quality"].as<std::string>() == "STALE");
@@ -5093,6 +5452,52 @@ int main(int argc, char** argv) {
       "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}}})";
     bool loading = !strcmp(argv[1], "--auto-load");
     const bool clockLoss = !strcmp(mode, "--auto-clock-loss");
+    if (!strcmp(mode, "--auto-exclusive-events")) {
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      auto pump = config["equipment"][0]["automation"].as<JsonObject>();
+      auto fan = config["fan_ports"][0]["automation"].as<JsonObject>();
+      pump["demand_policy"] = "exclusive";
+      fan["demand_policy"] = "exclusive";
+      pump["rules"].as<JsonArray>().add(fan["rules"][0].as<JsonObjectConst>());
+      fan["rules"].as<JsonArray>().add(pump["rules"][0].as<JsonObjectConst>());
+      String request;
+      serializeJson(config, request);
+      assert(run(request.c_str()));
+      nowMs = 600000;
+      minuteOfDay = 540;
+      const auto tick = [&](float temperature) {
+        nowMs += 10;
+        signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, temperature, "test-sensor");
+        signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
+        founderApp::loop();
+      };
+      tick(24);
+      assert(manualFans[0] == 100 && founderOutputs::applied(1) == 100);
+      assert(statusJson()["equipment"][0]["last_run"]["state"] == "STARTED");
+      tick(26);
+      assert(manualFans[0] == 0 && founderOutputs::applied(1) == 0);
+      auto blocked = statusJson();
+      assert(blocked["equipment"][0]["last_run"]["state"] == "INTERRUPTED");
+      assert(blocked["fan_ports"][0]["automation_status"]["reason"] == "NORMAL_CONFLICT");
+      assert(blocked["equipment"][0]["automation_status"]["winning_rule"] == -1);
+      tick(26);
+      tick(24);
+      assert(manualFans[0] == 100 && founderOutputs::applied(1) == 0);
+      tick(24);
+      auto recovered = statusJson();
+      for (const char* device : {"FAN1", "dev1"}) {
+        unsigned warnings = 0, endings = 0;
+        for (const auto event : recovered["event_log"]["events"].as<JsonArrayConst>()) {
+          if (event["device"] != device) continue;
+          if (event["type"] == "NORMAL_CONFLICT") { ++warnings; assert(event["severity"] == "warning"); }
+          if (event["type"] == "NORMAL_CONFLICT_ENDED") { ++endings; assert(event["severity"] == "info"); }
+        }
+        assert(warnings == 1 && endings == 1);
+      }
+      std::cout << "Exclusive demand: PWM recovery, interrupted timed output, cooldown and paired events passed\n";
+      return 0;
+    }
     if (!strcmp(mode, "--auto-curve-outputs")) {
       JsonDocument config;
       assert(!deserializeJson(config, cfg));
@@ -5516,6 +5921,23 @@ int main(int argc, char** argv) {
     JsonDocument tieJson;
     founderAutomation::appendDecision(tieJson.to<JsonObject>(), tie, tieConfig);
     assert(tieJson["automation_status"]["rules"][1]["decision"].as<std::string>() == "SAME_DEMAND");
+    {
+      auto exclusive = tieConfig;
+      exclusive.demandPolicy = founderAutomation::DemandPolicy::Exclusive;
+      founderAutomation::State state;
+      exclusive.rules[0].delaySeconds = exclusive.rules[1].delaySeconds = 0;
+      auto conflict = founderAutomation::evaluate(exclusive, state, millis(), true,
+          [](unsigned, const char*) { return founderAutomation::Reading{26, true, 0}; });
+      JsonDocument diagnostic;
+      founderAutomation::appendDecision(diagnostic.to<JsonObject>(), conflict, exclusive);
+      auto status = diagnostic["automation_status"];
+      assert(status["demand_policy"] == "exclusive" && status["reason"] == "NORMAL_CONFLICT");
+      assert(status["winning_rule"] == -1 && status["demand_percent"] == 0);
+      for (auto row : status["rules"].as<JsonArray>()) {
+        assert(row["decision"] == "NORMAL_CONFLICT" && row["normal_demand_percent"].as<unsigned>() > 0);
+        assert(!row["selected"].as<bool>());
+      }
+    }
     const auto truth = [&](const char* json) {
       JsonDocument expression;
       assert(!deserializeJson(expression, json));
@@ -6580,7 +7002,7 @@ int main(int argc, char** argv) {
            simulated["historical_operands"][0]["target_uptime_ms"].isUnbound());
     assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
     JsonDocument savedTrend;
-    assert(!deserializeJson(savedTrend, R"({"op":"and","args":[{"op":"trend_below","rule":0,"minutes":15,"per_minute":-0.5},{"op":"gt","rule":0,"right_target_rule":0,"offset":2}]})"));
+    assert(!deserializeJson(savedTrend, R"({"op":"and","args":[{"op":"trend_below","rule":0,"minutes":15,"per_minute":-0.5},{"op":"gt","rule":0,"right_target_rule":0,"offset":2},{"op":"gt","rule":0,"value":25,"median_samples":3},{"op":"mean_below","rule":0,"minutes":5,"value":25}]})"));
     fan["condition"].set(savedTrend.as<JsonObjectConst>());
     request = "";
     serializeJson(advanced, request);
@@ -6592,6 +7014,8 @@ int main(int argc, char** argv) {
     checkSavedPreview(5, 200);
     assert(!deserializeJson(simulated, preview.c_str()));
     assert(simulated["trends"].size() == 1 && simulated["trends"][0]["reason"] == "left_unavailable");
+    assert(simulated["medians"][0]["reason"] == "left_unavailable" && simulated["medians"][0]["samples_required"] == 3);
+    assert(simulated["window_means"][0]["reason"] == "left_unavailable");
     fan["condition"].set(gate.as<JsonObjectConst>());
     const auto revisionBeforeInvalidTree = founderEquipment::localRevision();
     const auto savedBeforeInvalidTree = testNvs::data;
@@ -6612,6 +7036,16 @@ int main(int argc, char** argv) {
     assert(!deserializeJson(exported, backup.c_str()));
     assert(exported["configuration"]["schema"].as<unsigned>() == 3);
     assert(exported["configuration"]["fan_ports"][0]["automation"]["demand_policy"].as<std::string>() == "priority");
+    fan["demand_policy"] = "exclusive";
+    request = "";
+    serializeJson(advanced, request);
+    assert(run(request.c_str()));
+    assert(founderEquipment::backup(backup));
+    assert(!deserializeJson(exported, backup.c_str()));
+    assert(exported["configuration"]["fan_ports"][0]["automation"]["demand_policy"] == "exclusive");
+    assert(founderAutomation::parse(exported["configuration"]["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
+    assert(reloaded.demandPolicy == founderAutomation::DemandPolicy::Exclusive);
+    fan["demand_policy"] = "priority";
     auto points = fan["rules"][0]["curve"].to<JsonArray>();
     auto left = points.add<JsonObject>();
     left["input"] = 20;
@@ -8203,6 +8637,7 @@ int main(int argc, char** argv) {
   JsonDocument lightReport;
   assert(!deserializeJson(lightReport, exposure));
   assert(lightReport["light_exposure"]["lux_hours"].isNull());
+  assert(lightReport["light_exposure"]["latest_lux"] == 120);
   nowMs += 30000;
   signalRegistry_publish(SIGNAL_LIGHT_LUX, 240, "light-probe");
   founderHistory::loop();
@@ -8211,6 +8646,7 @@ int main(int argc, char** argv) {
   assert(lightReport["light_exposure"]["observed_s"] == 30);
   assert(lightReport["light_exposure"]["unknown_s"] == 30);
   assert(lightReport["light_exposure"]["lux_hours"] == 1.5);
+  assert(lightReport["light_exposure"]["latest_lux"] == 240);
   assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "100", "200", exposure, "180") == 200);
   assert(!deserializeJson(lightReport, exposure));
   assert(lightReport["light_exposure"]["threshold_lux"] == 180);
@@ -8225,8 +8661,19 @@ int main(int argc, char** argv) {
   assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure) == 200);
   assert(!deserializeJson(lightReport, exposure));
   assert(lightReport["current"] == false && lightReport["light_exposure"]["lux_hours"].isNull());
+  assert(lightReport["light_exposure"]["latest_lux"].isNull());
   assert(lightReport["light_exposure"]["observed_s"] == 0);
   assert(lightReport["light_exposure"]["unknown_s"] == 60);
+  for (const float raw : {0.f, NAN, -1.f}) {
+    nowMs += 30000;
+    signalRegistry_publish(SIGNAL_LIGHT_LUX, raw, "light-probe");
+    founderHistory::loop();
+    assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure) == 200);
+    assert(!deserializeJson(lightReport, exposure));
+    auto latest = lightReport["light_exposure"]["latest_lux"];
+    if (raw == 0) assert(latest.is<float>() && latest == 0);
+    else assert(!latest.isUnbound() && latest.isNull());
+  }
   founderHistory::begin();
   for (const float lux : {120.f, 130.f, 230.f, 240.f}) {
     nowMs += SampleMs;

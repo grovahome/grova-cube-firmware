@@ -1,6 +1,6 @@
 # Portable application profiles
 
-Schema version 1 has a host validator and tested examples. Founder supports
+The host validator supports schema versions 1 and 2. The four bundled examples use version 1. Founder supports
 role preview and paused import for the simple automation format.
 
 ## Existing exchange format
@@ -30,14 +30,61 @@ whether a mapping is required. Rules refer to these roles. The local
 controller owns deployment-specific bindings. Pin numbers, physical
 assignments, network identities and credentials have no fields in this format.
 
-Schema 1 covers simple automatic rules. Advanced expressions, phase
-transitions, virtual-sensor definitions and dashboard presets remain
-future extensions.
+## Portable profile schema 2
 
-The importer supports schema 1. It rejects unknown older and newer
-schema versions before preparing a draft. A future schema revision
-needs an explicit version-specific migration and tests against
-schema 1 before import compatibility changes.
+Schema 2 requires at least one of `overview`, `phases` and `zones`. To convert
+a schema 1 profile, keep its roles, rules and metadata, set `schema_version`
+to `2`, and add the desired section. An overview preset specifies one or both
+boolean visibility choices, for example:
+
+```json
+"overview": {"widget.climate": true, "widget.schedule": false}
+```
+
+This example shows **Berechnetes Raumklima** and hides **Nächste Aktion**.
+Any omitted widget keeps its current setting. Both Founder preview routes
+validate the preset. In System, review the proposed visibility changes and
+choose **Profilansicht in diesem Browser übernehmen** to save them for this
+controller in this browser. Choosing a file alone only previews the preset.
+The existing layout dialog supports manual edits and explicit sharing.
+Equipment import and release have their own controls.
+
+A schema 1 file retains its original behavior. Importers limited to schema 1
+reject schema 2. Other version numbers, unknown widget IDs, empty presets and
+non-boolean choices fail validation.
+
+A zone plan assigns each declared device role to exactly one of up to seven
+zones. A zone ID follows the profile ID grammar. Each zone declares its
+device roles and the sensor roles its rules may read. Multiple zones may
+explicitly include the same sensor. The import preview rejects two device
+roles bound to the same physical slot. The binding and change previews name
+the zone of each device. Applying a reviewed draft uses the existing local
+equipment rules. Zone declarations belong to the portable profile.
+
+```json
+"zones": {
+  "north": {"devices": ["north_fan"], "sensors": ["north_temperature"]},
+  "south": {"devices": ["south_fan"], "sensors": ["south_temperature"]}
+}
+```
+
+A phase plan lists one to sixteen distinct IDs in order. Each ID follows
+the profile ID grammar. The minimum active time per phase is an integer from
+0 to 31,622,400 seconds. For example:
+
+```json
+"phases": [
+  {"id": "observation", "minimum_active_s": 3600},
+  {"id": "review", "minimum_active_s": 0}
+]
+```
+
+System previews the ordered plan. To start a private journal from that
+revision, run `python tools/cycle_journal.py start cycle.sqlite --title
+"Trial" --epoch 1796688000 --phase-profile profile.json` on one line. The
+host validates the complete portable profile and pins its ID, version and
+exact file digest. The journal owns the manual cursor. Portable automatic
+phase actions and virtual-sensor definitions remain open.
 
 ## Example profiles
 
@@ -107,6 +154,28 @@ under a new version.
 lists every profile in the managed folders exactly once, verifies the
 digest and metadata, and runs the portable schema and semantic
 validation on each package. The validation also runs in CI.
+
+### Optional community download page
+
+After the author has agreed to distribution and the package has passed the
+catalog review above, select the exact revisions for the download page.
+From the repository root, pass each approved catalog SHA-256 separately:
+
+```sh
+python tools/profile_hub.py profile-library.html --approve 18a6a636f1e94e72bd8191efb542387890a62fd1bbc14f46ce3d899b9bfc5f95
+```
+
+The tool uses the same Python dependencies as the catalog validator. Choose
+a new output filename in an existing directory on a filesystem supporting
+hard links. The command checks the catalog, embeds the selected original
+JSON bytes and writes one HTML file. Each updated revision needs its own
+approved digest. Keep the author's consent with the submission review.
+
+Open the page directly in a browser or serve the file from a static host.
+Search by name, ID or version. Enter a target firmware string to show
+exact matches and profiles without a firmware restriction. Review the
+safety notes and digest, download the revision, then use the existing
+local file import and binding preview. Search and downloads work offline.
 
 ## Validation and activation contract
 

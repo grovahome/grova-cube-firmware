@@ -55,7 +55,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     }
     return route.fulfill({json:{equipment_revision:d.equipment_revision,sensor_roles:{
      air_temperature:{required:true,candidates:[{source:'SHT4x@ch0/0x44',quality:'OK'}]}
-    },device_roles:{exhaust_fan:{required:true,candidates:compatibleProfile?[{slot:5,name:'Abluft'}]:[]}}}});
+    },device_roles:{exhaust_fan:{required:true,zone:req.postDataJSON().zones?'north':undefined,candidates:compatibleProfile?[{slot:5,name:'Abluft'}]:[]}}}});
    }
    if(req.url().endsWith('/api/v1/profiles/import/preview')){
     assert.equal(req.method(),'POST');
@@ -120,7 +120,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   const profileFile=page.locator('#applicationProfileFile');
   const profileInput=(name,buffer)=>({name,mimeType:'application/json',buffer});
   const unicodeName='Lüftung \uFFFD \u{1f331}';
-  const validUtf8=Buffer.from(JSON.stringify({...profileFixture,name:unicodeName}));
+  const validUtf8=Buffer.from(JSON.stringify({...profileFixture,name:unicodeName,schema_version:2,overview:{"widget.schedule":false},phases:[{id:"observe",minimum_active_s:60}],zones:{north:{devices:["exhaust_fan"],sensors:["air_temperature"]}}}));
   const invalidUtf8=Buffer.from(validUtf8);
   const multibyteOffset=invalidUtf8.indexOf(Buffer.from('ü'));
   assert(multibyteOffset>=0);
@@ -137,6 +137,16 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>el('applicationProfileStatus').textContent.includes('ohne passenden Kandidaten'));
   assert(await page.getByRole('heading',{name:unicodeName,exact:true}).isVisible());
   assert(await page.locator('#profile-role-exhaust_fan').isDisabled());
+  assert(await page.getByLabel(/Zone north/).isVisible());
+  assert(await page.getByRole('listitem').filter({hasText:'observe · mindestens 60 s aktive Zeit'}).isVisible());
+  const applyView=page.getByRole('button',{name:'Profilansicht in diesem Browser übernehmen'});
+  assert.equal(await page.evaluate(()=>hiddenOverviewSignals.has('widget.schedule')),false);
+  await applyView.click();
+  assert.equal(await page.evaluate(()=>hiddenOverviewSignals.has('widget.schedule')),true);
+  assert.equal(await page.evaluate(()=>hiddenOverviewSignals.has('widget.climate')),false);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem(dashboardCardsStorageKey(state.cube_id)))
+    .hidden.includes('widget.schedule')),true);
+
   assert.equal(packets.length,0);
   assert.equal(catalogRequests,0);
   await page.getByText('Profilbibliothek auf dem Core',{exact:true}).click();

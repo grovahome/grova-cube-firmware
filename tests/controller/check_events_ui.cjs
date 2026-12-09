@@ -27,15 +27,48 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
-  await page.click('#nav-history');await page.locator('#eventHistory summary').click();
+  await page.click('#nav-history');
+  assert.equal(await page.locator('#eventList').evaluate(list=>list.childNodes.length),0);
   d.event_log={volatile:true,capacity:64,count:4,total:70,overwritten:66,events:[
    {sequence:70,type:'ABOVE_MAXIMUM',category:'automation',severity:'warning',limit:25,epoch_s:d.epoch_s,uptime_ms:9000,device:'FAN1',name:'Klima <script>bad</script>',priority:1,source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',value:26.5},
    {sequence:69,type:'FALLBACK_REQUIRED',category:'automation',severity:'warning',epoch_s:null,uptime_ms:8000,device:'FAN1',name:'Klima',percent:35,value:null},
    {sequence:68,type:'BOOT',category:'system',severity:'warning',reset_reason:'TASK_WATCHDOG',epoch_s:null,uptime_ms:0,value:null},
    {sequence:67,type:'CONFIGURATION_SAVED',category:'configuration',severity:'info',epoch_s:null,uptime_ms:0,value:null}
   ]};
-  await page.evaluate(()=>refresh());assert.equal(await page.locator('#eventList>div').count(),4);const text=await page.locator('#eventList').innerText();assert(text.includes('Grenze: 25 °C'));assert(text.includes('Task-Watchdog'));assert(text.includes('26,5 °C')&&text.includes('Uhrzeit unbekannt')&&text.includes('Ersatzverhalten erforderlich'));assert(text.includes('<script>bad</script>'));assert.equal(await page.locator('#eventList script').count(),0);assert((await page.locator('#eventMeta').innerText()).includes('66 ältere'));
+  await page.evaluate(()=>refresh());
+  assert.equal(await page.locator('#eventList').evaluate(list=>list.childNodes.length),0);
+  await page.locator('#eventHistory summary').click();
+  await page.waitForFunction(()=>document.querySelector('#eventList').childElementCount===4);
+  await page.click('#nav-overview');
+  assert.equal(await page.locator('#eventList').evaluate(list=>list.childNodes.length),0);
+  await page.evaluate(()=>refresh());
+  await page.click('#nav-history');
+  assert.equal(await page.locator('#eventList>div').count(),4);const text=await page.locator('#eventList').innerText();assert(text.includes('Grenze: 25 °C'));assert(text.includes('Task-Watchdog'));assert(text.includes('26,5 °C')&&text.includes('Uhrzeit unbekannt')&&text.includes('Ersatzverhalten erforderlich'));assert(text.includes('<script>bad</script>'));assert.equal(await page.locator('#eventList script').count(),0);assert((await page.locator('#eventMeta').innerText()).includes('66 ältere'));
+  const language=page.locator('#eventLanguage');
+  assert(await page.evaluate(()=>['types','signals','resets'].every(table=>
+   JSON.stringify(Object.keys(eventLanguages.de[table]).sort())===JSON.stringify(Object.keys(eventLanguages.en[table]).sort()))));
+  await language.selectOption('en');
+  assert.equal(await page.locator('#eventHistory').getAttribute('lang'),'en');
+  assert.equal(await page.locator('#downloadEvents').innerText(),'Download log');
+  assert.equal(await page.locator('#eventCategory option:checked').innerText(),'All categories');
+  assert.equal(await page.locator('#view-history h2').innerText(),'Verlauf');
+  const english=await page.locator('#eventList').innerText();
+  for(const text of ['Warning · Above maximum','26.5 °C','Limit: 25 °C','Time unknown','Task watchdog','66 older entries replaced']){
+   assert((english+' '+await page.locator('#eventMeta').innerText()).includes(text),text);
+  }
+  assert.equal(await page.locator('#eventList script').count(),0);
+  assert.equal(await page.evaluate(()=>eventText({type:'NEW_EVENT',reset_reason:'NEW_RESET'},eventLanguages.en)),
+   'NEW_EVENT · Unknown (NEW_RESET)');
+  await page.reload();
+  await page.waitForFunction(()=>state?.event_log?.count===4);
+  assert.equal(await language.inputValue(),'en');
+  await page.click('#nav-history');
+  if(!await page.locator('#eventHistory').evaluate(panel=>panel.open))await page.locator('#eventHistory summary').click();
+  await page.getByRole('checkbox',{name:'Warnings only'}).check();
+  await language.selectOption('de');
   const warningsOnly=page.getByRole('checkbox',{name:'Nur Warnungen'});
+  assert(await warningsOnly.isChecked());
+  await warningsOnly.uncheck();
   await warningsOnly.focus();
   await page.keyboard.press('Space');
   assert.equal(await page.locator('#eventList>div').count(),3);
@@ -76,6 +109,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.locator('#eventList>div').count(),1);
   assert(!(await page.locator('#eventList').innerText()).includes('Klima'));
   await page.evaluate(()=>showOffline());assert((await page.locator('#eventMeta').innerText()).includes('Letzter empfangener'));assert.equal(packets.length,0);
+  await language.selectOption('en');
+  assert.match(await page.locator('#eventMeta').innerText(),/Board offline/);
+  await page.evaluate(()=>setEventLanguage('unsupported'));
+  assert.equal(await language.inputValue(),'de');
+  assert.equal(packets.length,0);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('Event UI passed: bounded history display, escaped device text, unknown time, JSON download, reboot replacement, offline and mobile; no control writes');
  }finally{await browser.close();}

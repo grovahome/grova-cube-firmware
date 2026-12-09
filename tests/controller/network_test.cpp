@@ -10,9 +10,27 @@
 
 #include "controller/app.h"
 #include "controller/network.h"
+#include "controller/mqtt_inputs.h"
+#include "controller/mqtt_tls.h"
 #include "controller/virtual_sensors.h"
 
 static uint32_t uptime = 0;
+static unsigned long fixtureEpoch = 1796731200;
+unsigned long getEpochSeconds() { return fixtureEpoch; }
+namespace founderNetwork {
+// This fixture checks configuration and failed TLS handshakes. Certificate and wire
+// checks use the production TLS implementation against a separate broker.
+struct BrokerTls::Session {};
+BrokerTls::BrokerTls() = default;
+BrokerTls::~BrokerTls() = default;
+bool BrokerTls::validAuthority(const char* ca) { return !strcmp(ca, "fixture authority"); }
+TlsResult BrokerTls::connect(int, const char*, const char*, uint32_t) {
+  uptime += 81;
+  return TlsResult::Trust;
+}
+int BrokerTls::read(uint8_t*, size_t) { assert(false); return -1; }
+int BrokerTls::write(const uint8_t*, size_t) { assert(false); return -1; }
+}
 static bool wifiConnected = true;
 static bool snapshotReady = true;
 static std::string snapshotBody = R"({"version":1,"items":[]})";
@@ -189,6 +207,120 @@ static std::vector<byte> publishFrame(const std::string& payload, byte header = 
   return frame;
 }
 
+static void testExternalInputs(JsonDocument& config) {
+  struct Case { const char* signal; const char* unit; int low, high; };
+  const Case cases[] = {{"climate.temperature_c", "C", -80, 150}, {"climate.humidity_pct", "%", 0, 100},
+                        {"climate.pressure_hpa", "hPa", 100, 1300}, {"climate.co2_ppm", "ppm", 0, 1000000},
+                        {"light.lux", "lx", 0, 200000}};
+  for (const auto& c : cases) {
+    founderMqttInputs::Bank bank;
+    JsonDocument bindings, packet;
+    auto row = bindings.to<JsonArray>().add<JsonObject>();
+    row["id"] = "check";
+    row["signal"] = c.signal;
+    assert(bank.parse(bindings.as<JsonVariantConst>()));
+    packet["v"] = 1;
+    packet["unit"] = c.unit;
+    uint32_t epoch = 1000;
+    const auto receive = [&](int value) {
+      packet["epoch_s"] = ++epoch;
+      packet["value"] = value;
+      std::string wire;
+      serializeJson(packet, wire);
+      return bank.accept(0, wire.c_str(), wire.size(), epoch, 120);
+    };
+    assert(receive(c.low) && receive(c.high) && !receive(c.low - 1) && !receive(c.high + 1));
+    packet["unit"] = "other";
+    assert(!receive(c.low));
+  }
+  JsonDocument full;
+  auto slots = full.to<JsonArray>();
+  for (const char* id : {"north", "south", "east", "west"}) {
+    auto row = slots.add<JsonObject>();
+    row["id"] = id;
+    row["signal"] = "climate.humidity_pct";
+  }
+  assert(founderNetwork::configureInputs(full.as<JsonVariantConst>()));
+  auto overflow = slots.add<JsonObject>();
+  overflow["id"] = "center";
+  overflow["signal"] = "light.lux";
+  const auto savedInputs = testNvs::data;
+  assert(!founderNetwork::configureInputs(full.as<JsonVariantConst>()));
+  assert(testNvs::data == savedInputs);
+  founderNetwork::begin();
+  const auto restored = networkStatus();
+  assert(restored["inputs"].size() == 4 && restored["inputs"][3]["id"] == "west");
+  JsonDocument list;
+  assert(!deserializeJson(list, R"([{"id":"room","signal":"climate.humidity_pct"}])"));
+  assert(founderNetwork::configureInputs(list.as<JsonVariantConst>()));
+  JsonDocument bindings = list, empty;
+  empty.to<JsonArray>();
+  assert(!founderNetwork::configureInputs(empty.as<JsonVariantConst>(), empty.as<JsonVariantConst>()));
+  auto& inputs = founderMqttInputs::bank();
+  assert(inputs.count == 1);
+  const auto& entry = inputs.entries[0];
+  assert(!strcmp(entry.source, "mqtt/room"));
+  assert(!deserializeJson(list, R"([{"id":"room","signal":"climate.humidity_pct"},{"id":"room","signal":"light.lux"}])"));
+  assert(!founderNetwork::configureInputs(list.as<JsonVariantConst>()) && inputs.count == 1);
+  assert(!deserializeJson(list, "[]"));
+  testNvs::failWrites = true;
+  assert(!founderNetwork::configureInputs(list.as<JsonVariantConst>()) && inputs.count == 1);
+  testNvs::failWrites = false;
+  founderNetwork::begin();
+  assert(networkStatus()["inputs"][0]["id"] == "room");
+  uptime = UINT32_MAX - 2000;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  founderNetwork::loop();
+  founderNetwork::loop();
+  const std::string topic = "grova/v1/cubes/grova-core-test/input/room";
+  assert(!testMqtt::subscriptions.empty() && testMqtt::subscriptions.back() == topic);
+  const auto send = [&](const std::string& payload, uint8_t header = 0x30, std::string destination = "") {
+    const auto frame = publishFrame(payload, header, destination.empty() ? topic : destination);
+    testMqtt::inbound.insert(testMqtt::inbound.end(), frame.begin(), frame.end());
+    for (unsigned i = 0; i < 12 && !testMqtt::inbound.empty(); ++i) founderNetwork::loop();
+    assert(testMqtt::inbound.empty());
+  };
+  const auto payload = [](uint32_t when, const char* value) {
+    return std::string("{\"v\":1,\"unit\":\"%\",\"epoch_s\":") + std::to_string(when) + ",\"value\":" + value + "}";
+  };
+  auto body = payload(fixtureEpoch, "0");
+  send(body, 0x31);
+  send(body, 0x30, topic + "2");
+  send(payload(fixtureEpoch + 1, "50"));
+  send(payload(fixtureEpoch - 9, "50"));
+  send(payload(fixtureEpoch, "101"));
+  send(payload(fixtureEpoch, "false"));
+  send(body + std::string(257, ' '));
+  send(body.substr(0, body.size()-1) + ",\"v\":1}");
+  assert(entry.quality == grovaSignal::Quality::Missing && networkStatus()["input_drops"] == 8);
+  send(body);
+  assert(entry.quality == grovaSignal::Quality::Valid && entry.value == 0 && inputs.sample(entry, uptime).ageMs == 1000);
+  const auto stops = testMqtt::transportStops;
+  assert(founderNetwork::configureInputs(bindings.as<JsonVariantConst>(), bindings.as<JsonVariantConst>()));
+  assert(entry.quality == grovaSignal::Quality::Valid && testMqtt::transportStops == stops);
+  send(payload(fixtureEpoch, "99"));
+  assert(entry.value == 0 && networkStatus()["input_drops"] == 9);
+  uptime += 8999;
+  founderNetwork::loop();
+  assert(inputs.sample(entry, uptime).quality == grovaSignal::Quality::Valid);
+  ++uptime;
+  founderNetwork::loop();
+  assert(entry.quality == grovaSignal::Quality::Stale);
+  ++fixtureEpoch;
+  send(payload(fixtureEpoch, "45"));
+  assert(entry.quality == grovaSignal::Quality::Valid);
+  wifiConnected = false;
+  founderNetwork::loop();
+  assert(entry.quality == grovaSignal::Quality::Missing && !founderNetwork::connected() && receivedCommands.empty());
+  assert(networkStatus(false)["inputs"].isUnbound());
+  assert(founderNetwork::configureInputs(list.as<JsonVariantConst>()) && inputs.count == 0);
+  testNvs::data["founder-mqtt/inputs"] = {'{'};
+  founderNetwork::begin();
+  assert(networkStatus()["inputs_ok"] == false && networkStatus()["settings_ok"] == false && inputs.count == 0);
+  assert(founderNetwork::configureInputs(empty.as<JsonVariantConst>()));
+  assert(networkStatus()["settings_ok"] == true);
+}
+
 static void testReceiveBudget(JsonDocument& config) {
   uptime = UINT32_MAX - 500;
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
@@ -317,7 +449,7 @@ static void testBrokerTcpDial(JsonDocument& config) {
   founderNetwork::loop();
   assert(!founderNetwork::connected() && testMqtt::connectCalls == 3);
   assert(networkStatus()["tcp_connect_failures"] == 2);
-  uptime += 29999;
+  uptime += 59999;
   founderNetwork::loop();
   assert(!testTasks::pending);
   ++uptime;
@@ -329,6 +461,110 @@ static void testBrokerTcpDial(JsonDocument& config) {
   assert(founderNetwork::connected() && testMqtt::connectCalls == 4);
   assert(testMqtt::tcpPort == 1885 && networkStatus()["max_tcp_connect_ms"] == 750);
   std::cout << "Founder TCP and MQTT handshake off-loop, stale session discard and retry passed\n";
+}
+
+static void testTlsConfig(JsonDocument& config) {
+  config["tls"] = true;
+  assert(!founderNetwork::configure(config.as<JsonObjectConst>()));
+  config["tls_ca"] = "fixture authority";
+  for (const char* invalidHost : {"127.0.0.1", "-broker.lan", "broker..lan", "broker.lan.", "mqtts://broker"}) {
+    config["host"] = invalidHost;
+    assert(!founderNetwork::configure(config.as<JsonObjectConst>()));
+  }
+  config["host"] = "broker.lan";
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  const auto saved = testNvs::data.at("founder-mqtt/config");
+  assert(networkStatus()["tls"] == true && networkStatus()["tls_ca"].isUnbound());
+  assert(networkStatus(false)["tls"].isUnbound());
+  config.remove("tls_ca");
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(saved == testNvs::data.at("founder-mqtt/config"));
+  config["host"] = "";
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(networkStatus()["tls"] == true && networkStatus()["configured"] == false);
+  config["host"] = "broker.lan";
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  config.remove("tls");
+  assert(!founderNetwork::configure(config.as<JsonObjectConst>()));  // Legacy form cannot downgrade TLS.
+  config["tls"] = true;
+  config["tls_ca"] = "not a CA";
+  assert(!founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(saved == testNvs::data.at("founder-mqtt/config"));
+  fixtureEpoch = 0;
+  founderNetwork::loop();
+  assert(testMqtt::connectCalls == 0 && networkStatus()["tls_clock_ready"] == false);
+  assert(testDns::queries == 0 && networkStatus()["retry_remaining_ms"].isUnbound());
+  fixtureEpoch = 1796731200;
+  founderNetwork::loop();
+  assert(testMqtt::connectCalls == 0 && networkStatus()["tls_failures"] == 1);
+  assert(networkStatus()["tls_last_error"] == "CERTIFICATE_TRUST");
+  assert(networkStatus()["last_tls_handshake_ms"] == 81 && networkStatus()["max_tls_handshake_ms"] == 81);
+  assert(networkStatus()["last_connect_ms"].isUnbound());
+  config["tls"] = false;
+  config.remove("tls_ca");
+  testNvs::failWrites = true;
+  assert(!founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(networkStatus()["tls"] == true);
+  testNvs::failWrites = false;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(networkStatus()["tls"] == false);
+  testNvs::data["founder-mqtt/config"] = saved;
+  founderNetwork::begin();
+  assert(networkStatus()["tls"] == true && networkStatus()["settings_ok"] == true);
+  testNvs::data["founder-mqtt/config"].pop_back();
+  founderNetwork::begin();
+  assert(networkStatus()["settings_ok"] == false && networkStatus()["configured"] == false);
+  founderNetwork::loop();
+  assert(testMqtt::connectCalls == 0);
+}
+
+static void testReconnectBackoff(JsonDocument& config) {
+  uptime = UINT32_MAX - 15000;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  testMqtt::connectSucceeds = false;
+  founderNetwork::loop();
+  auto waitForAttempt = [](uint32_t delay) {
+    const auto before = testMqtt::connectCalls;
+    uptime += delay - 1;
+    founderNetwork::loop();
+    assert(testMqtt::connectCalls == before);
+    ++uptime;
+    founderNetwork::loop();
+    assert(testMqtt::connectCalls == before + 1);
+  };
+  for (uint32_t delay : {30000, 60000, 120000, 240000, 300000}) {
+    assert(networkStatus()["retry_remaining_ms"] == delay);
+    assert(networkStatus(false)["retry_remaining_ms"].isUnbound());
+    waitForAttempt(delay);
+  }
+  assert(testMqtt::published.empty());
+  testMqtt::connectSucceeds = true;
+  testMqtt::subscribeSucceeds = false;
+  waitForAttempt(300000);
+  assert(!founderNetwork::connected());
+  testMqtt::subscribeSucceeds = true;
+  statusBody = R"({"sequence":42})";
+  snapshotBody = R"({"sample":99})";
+  waitForAttempt(300000);
+  assert(founderNetwork::connected());
+  assert(networkStatus()["retry_remaining_ms"].isUnbound());
+  founderNetwork::loop();
+  founderNetwork::loop();
+  const auto& packets = testMqtt::published;
+  assert(packets.size() == 3 && packets[0].payload == "online" && packets[0].retained);
+  assert(packets[1].payload == statusBody && !packets[1].retained);
+  assert(packets[2].payload == snapshotBody && !packets[2].retained);
+
+  testMqtt::connected = false;
+  testMqtt::connectSucceeds = false;
+  waitForAttempt(30000);
+  waitForAttempt(30000);  // First failure after a fully established session.
+  config["host"] = "replacement";
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  const auto before = testMqtt::connectCalls;
+  founderNetwork::loop();
+  assert(testMqtt::connectCalls == before + 1);
+  waitForAttempt(30000);
 }
 
 static void testWriteBudget(JsonDocument& config) {
@@ -372,6 +608,29 @@ static void testWriteBudget(JsonDocument& config) {
   assert(testMqtt::transport->write(uint8_t('e')) == 0);
   assert(uptime == failedAt && !founderNetwork::connected());
   assert(networkStatus()["transport_write_failures"] == 2);
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  testSocket::onSend = nullptr;
+  founderNetwork::loop();
+  assert(founderNetwork::connected());
+  uptime = UINT32_MAX - 50;
+  testSocket::onSend = [](size_t length) {
+    if (length == 1) {
+      uptime += 75;
+      return 1;
+    }
+    errno = EAGAIN;
+    return -1;
+  };
+  testMqtt::onService = [] {
+    const uint8_t two[] = {1, 2};
+    assert(testMqtt::transport->write(uint8_t(1)) == 1);
+    assert(testMqtt::transport->write(two, sizeof(two)) == 0);
+  };
+  const uint32_t passStarted = uptime;
+  founderNetwork::loop();
+  assert(uptime - passStarted == 100 && !founderNetwork::connected());
+  assert(networkStatus()["transport_write_failures"] == 3);
+  testMqtt::onService = nullptr;
   std::cout << "Founder MQTT socket writes: partial writes, backpressure budget and recovery passed\n";
 }
 
@@ -517,6 +776,18 @@ int main(int argc, char** argv) {
     assert(!founderNetwork::connected() && status()["transport_write_failures"] == 1);
     return 0;
   }
+  if (scenario == "reconnect-backoff") {
+    testReconnectBackoff(config);
+    return 0;
+  }
+  if (scenario == "tls-config") {
+    testTlsConfig(config);
+    return 0;
+  }
+  if (scenario == "external-inputs") {
+    testExternalInputs(config);
+    return 0;
+  }
   if (scenario == "configuration-text") {
     testConfigurationText(config);
     return 0;
@@ -551,6 +822,8 @@ int main(int argc, char** argv) {
   founderNetwork::loop();
   assert(packets.size() == 3);
   assert(packets[0].topic == "grova/v1/cubes/grova-core-test/availability" && packets[0].retained);
+  assert(testMqtt::willTopic == packets[0].topic && testMqtt::willPayload == "offline");
+  assert(testMqtt::willQos == 1 && testMqtt::willRetained && testMqtt::subscriptionQos == 0);
   assert(packets[1].topic == "grova/v1/cubes/grova-core-test/telemetry" && !packets[1].retained);
   assert(packets[2].topic == "grova/v1/cubes/grova-core-test/virtual-signals" && !packets[2].retained);
   assert(packets[2].payload == R"({"version":1,"items":[]})");
@@ -565,10 +838,12 @@ int main(int argc, char** argv) {
   founderNetwork::loop();
   assert(packets.size() == 4);
   uptime = 20000;
+  const auto beforeWifiLoss = testMqtt::transportStops;
   snapshotReady = true;
   wifiConnected = false;
   founderNetwork::loop();
   assert(!founderNetwork::connected() && packets.size() == 4);
+  assert(testMqtt::transportStops == beforeWifiLoss + 1);
   wifiConnected = true;
   uptime = 30000;
   founderNetwork::loop();
@@ -638,6 +913,7 @@ int main(int argc, char** argv) {
   founderNetwork::loop();
   wifiConnected = true;
   const auto beforeSetupFailures = packets.size();
+  const auto stopsBeforeSetup = testMqtt::transportStops;
   const auto beforeSessionCount = status()["session_count"].as<uint32_t>();
   assert(beforeSessionCount > 0);
   testMqtt::onConnect = nullptr;
@@ -645,24 +921,24 @@ int main(int argc, char** argv) {
   testMqtt::subscribeSucceeds = false;
   uptime = 150125;
   founderNetwork::loop();
-  assert(!founderNetwork::connected() && testMqtt::transportStops == 1);
+  assert(!founderNetwork::connected() && testMqtt::transportStops == stopsBeforeSetup + 1);
   assert(status()["session_setup_failures"] == 1 && status()["session_count"] == beforeSessionCount &&
          packets.size() == beforeSetupFailures);
   testMqtt::subscribeSucceeds = true;
   testMqtt::publishSucceeds = false;
   uptime = 180124;
   founderNetwork::loop();
-  assert(testMqtt::transportStops == 1 && packets.size() == beforeSetupFailures);
+  assert(testMqtt::transportStops == stopsBeforeSetup + 1 && packets.size() == beforeSetupFailures);
   uptime = 180125;
   founderNetwork::loop();
-  assert(!founderNetwork::connected() && testMqtt::transportStops == 2);
+  assert(!founderNetwork::connected() && testMqtt::transportStops == stopsBeforeSetup + 2);
   assert(status()["session_setup_failures"] == 2 && status()["session_count"] == beforeSessionCount &&
          packets.size() == beforeSetupFailures);
   testMqtt::publishSucceeds = true;
   testMqtt::onService = nullptr;
-  uptime = 210125;
+  uptime = 240125;
   founderNetwork::loop();
-  assert(founderNetwork::connected() && testMqtt::transportStops == 2);
+  assert(founderNetwork::connected() && testMqtt::transportStops == stopsBeforeSetup + 2);
   assert(packets.size() == beforeSetupFailures + 2);
   founderNetwork::loop();
   assert(status()["session_setup_failures"] == 2 && status()["session_count"] == beforeSessionCount + 1 &&
@@ -738,15 +1014,15 @@ int main(int argc, char** argv) {
   deliver(command);
   testString::rejectConcat = nullptr;
   assert(packets.size() == beforeAckFailures && status()["command_ack_failures"] == 1);
-  assert(founderNetwork::connected() && testMqtt::transportStops == 2);
+  assert(founderNetwork::connected() && testMqtt::transportStops == stopsBeforeSetup + 2);
   testMqtt::publishSucceeds = false;
   deliver(command);
   assert(packets.size() == beforeAckFailures && status()["command_ack_failures"] == 2);
-  assert(!founderNetwork::connected() && testMqtt::transportStops == 3);
+  assert(!founderNetwork::connected() && testMqtt::transportStops == stopsBeforeSetup + 3);
   testMqtt::publishSucceeds = true;
   const auto statusPacketLimit = testMqtt::bufferBytes - MQTT_MAX_HEADER_SIZE - 2 - packets[1].topic.size();
   statusBody.resize(statusPacketLimit, ' ');
-  uptime = 240125;
+  uptime += 30000;
   const auto beforeBoundary = packets.size();
   simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
   statusBuildDelayUs = 80;
@@ -789,7 +1065,7 @@ int main(int argc, char** argv) {
   testMqtt::publishSucceeds = false;
   uptime += 10000;
   founderNetwork::loop();
-  assert(!founderNetwork::connected() && testMqtt::transportStops == 4);
+  assert(!founderNetwork::connected() && testMqtt::transportStops == stopsBeforeSetup + 4);
   assert(packets.size() == afterBoundary + 1 && status()["telemetry_publish_failures"] == 1);
   assert(status()["telemetry_build_failures"] == 1 && status()["telemetry_oversize_skips"] == 1);
   const auto failedReport = status();

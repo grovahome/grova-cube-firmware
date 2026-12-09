@@ -20,6 +20,8 @@ enum class Type : uint8_t {
   FallbackEnded,
   OverrideActive,
   OverrideEnded,
+  NormalConflict,
+  NormalConflictEnded,
   Count
 };
 struct Event {
@@ -40,6 +42,7 @@ struct RuleTrack {
 struct DeviceTrack {
   RuleTrack rules[founderAutomation::MaxRules];
   uint8_t fallback = 0;
+  bool normalConflict = false;
 };
 class Recorder {
  public:
@@ -110,6 +113,11 @@ class Recorder {
     observedOverrides[slot] = state;
     add(active ? Type::OverrideActive : Type::OverrideEnded, now, epoch, slot, name,
         -1, nullptr, nullptr, percent);
+  }
+  void normalConflict(unsigned slot, const char* name, bool active, uint32_t now, uint32_t epoch) {
+    if (slot >= Devices || tracks[slot].normalConflict == active) return;
+    tracks[slot].normalConflict = active;
+    add(active ? Type::NormalConflict : Type::NormalConflictEnded, now, epoch, slot, name);
   }
   void operation(bool paused, uint32_t now, uint32_t epoch) {
     if (!restKnown || rest != paused) {

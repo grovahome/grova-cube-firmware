@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 from record_soak import INVENTORY_MINIMUMS, MEMORY_SAMPLE_MINIMUMS, SHA256_HEX, UINT32_MAX, bench_fixture_checks, summarize, workload_gap_checks
@@ -125,7 +126,9 @@ def compare_reports(before, after, mqtt_state=None):
     }
 
 
-def compare_status_windows(before, after, seconds, mqtt_state=None):
+def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route_gap_s=None):
+    if max_route_gap_s is not None and (type(max_route_gap_s) not in (int, float) or not 0 < max_route_gap_s < math.inf):
+        raise ValueError("The workload route gap limit must be positive and finite")
     runs = {}
     fixture = None
     for label, path in (("before", before), ("after", after)):
@@ -154,10 +157,17 @@ def compare_status_windows(before, after, seconds, mqtt_state=None):
         fixture = current
         runs[label] = {key: report[key] for key in (
             "firmware", "firmware_elf_sha256", "boot_session_id", "samples", "errors",
-            "max_sample_gap_s", "status_response_peak_bytes", "http_body_length_failures",
-            "requested_status_encoding", "alternating_status", "status_short_read_windows")}
+            "max_sample_gap_s", "max_workload_route_gaps_s", "workload_route_gap_windows_s", "status_response_peak_bytes", "http_body_length_failures",
+            "requested_status_encoding", "alternating_status", "status_poll_slots", "status_short_read_windows",
+            "status_short_body_byte_comparison")}
+        runs[label]["memory_minimums"] = {
+            field: {"minimum_bytes": report[field], "samples": count}
+            for field, count in report["memory_metric_sample_counts"].items()
+        }
         if report["planned_route_gap_s"] is not None:
             runs[label]["planned_route_gap_checks"] = workload_gap_checks(report)
+        if max_route_gap_s is not None:
+            runs[label]["workload_route_gap_checks"] = workload_gap_checks(report, max_route_gap_s)
         runs[label]["history_routes"] = report["history_workload"]["routes"]
         runs[label]["snapshot_routes"] = report["snapshot_workload"]["routes"]
     return {"elapsed_start_s": 0, "elapsed_end_exclusive_s": seconds, "fixture": fixture, "runs": runs}
@@ -171,12 +181,17 @@ def main():
                         help="Require the selected MQTT state in every sample of both captures")
     parser.add_argument("--status-window-s", type=int, metavar="SECONDS",
                         help="Describe status results in equal initial elapsed windows, including failed reads")
+    parser.add_argument("--max-workload-route-gap-s", type=float, metavar="SECONDS",
+                        help="Report per-route gaps against this limit in both status windows (retains stricter recorded limits)")
     args = parser.parse_args()
+    if args.max_workload_route_gap_s is not None and args.status_window_s is None:
+        parser.error("--max-workload-route-gap-s requires --status-window-s")
     try:
         if args.status_window_s is None:
             report = compare_reports(summarize(args.before), summarize(args.after), args.mqtt_state)
         else:
-            report = compare_status_windows(args.before, args.after, args.status_window_s, args.mqtt_state)
+            report = compare_status_windows(args.before, args.after, args.status_window_s, args.mqtt_state,
+                                            max_route_gap_s=args.max_workload_route_gap_s)
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2, allow_nan=False))

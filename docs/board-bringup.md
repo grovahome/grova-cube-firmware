@@ -816,7 +816,12 @@ supplied for older logs. A conflicting override is an error. Recorded sensor sou
 
 Replay the same initial elapsed window with the following command. Both files
 must contain a record at or beyond the exclusive end. The report keeps failed
-status reads, observed transport modes and the route list for each build. It
+status reads, observed transport modes and the route list for each build.
+`status_poll_slots` counts a scheduled interval once when it contains a
+successful or failed status poll. It also counts empty intervals and extra
+attempts within an interval. `workload_route_gap_windows_s` identifies
+the elapsed start and end of the first widest gap between successful route
+reads, including the edges of the comparison window. The comparator
 checks the recorded board, equipment revision, inventory, cadence, Pause and
 within-run boot continuity. The ordinary completed-run comparator retains its
 stricter workload and success requirements.
@@ -846,6 +851,47 @@ and slower in 57. The mean deflate-minus-identity client read time was
 or missing adjacent reads (maximum separation 1.5 sampling intervals). The
 recorder alternates in a fixed order, so these observations include other
 differences between consecutive polls. Replay with `--status-window-s 5400`.
+
+For the first **20 hours** (replay with `--status-window-s 72000`),
+.279 completed 2,360 of 2,400 status reads and .310 completed 2,381 of
+2,400. The maximum sample gaps were 210 s and 60 s respectively. Of 1,200
+attempts per encoding on .310, 18 identity responses were short (16 ended
+at 8,632 bytes and two at 5,642 bytes). One deflate request failed with a
+transport error. The two builds used different route rotations.
+
+The offline report compares client bytes received with firmware bytes
+accepted only for a single short read bracketed by one new send failure
+on the same controller and boot. The recorded failure must be in the body
+phase and its requested size must equal the advertised body length.
+Seventeen windows matched, all with shared or unconfirmed request traffic.
+The remaining window had extra send failures. Zero windows met the stricter
+exclusive request-count check. These observations cannot attribute a socket
+failure to an individual client. The 24-hour qualification remains open.
+
+At **22 hours** (`--status-window-s 79200 --max-workload-route-gap-s 300`) each build had exactly one
+status attempt in every 30 s interval. The .310 recorder completed 2,621
+of 2,640 attempts, versus 2,596 of 2,640 for .279. Both .310 encodings had
+1,320 attempts. The failures were the same 18 short identity responses and
+one deflate transport error recorded at 20 hours. Maximum gaps between
+successful samples remained 60 s on .310 and 210 s on .279. Of 1,301
+complete adjacent pairs on .310, deflate was faster in 466, equal in 57 and
+slower in 778.
+
+All ten .310 workload routes exceeded the 300 s limit. Live history had
+the widest gap (689.97 s, from elapsed 34,170.14 to 34,860.11 s). Inside
+it, three status responses and one HTTP 200 live-history response had
+incomplete bodies. Weekly history had a 600.15 s gap with one failed
+weekly request between successful reads. These observations came from
+replaying copies of the recorder logs.
+
+The 1,024-byte loop-stack floor also failed on .310. All 2,621 successful
+status reads included the since-boot stack low-water mark. It was 3,328
+bytes initially, 832 bytes at elapsed 60 s, 556 bytes at 120 s and 540
+bytes at 1,800 s. In the .279 comparison all 2,596 successful reads
+reported 3,328 bytes. This counter records the lowest free stack seen by
+the loop task up to the sample. It cannot identify which operation used
+the stack. The window report includes each memory minimum and its sample
+count under `memory_minimums`.
 
 ### Board 2 sensor soak
 

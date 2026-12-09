@@ -8,6 +8,19 @@ permissions:
   contents: read
 
 jobs:
+  event-webhook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Verify event webhook delivery on loopback
+        run: |
+          python tests/controller/event_webhook_test.py
+          python tests/controller/event_webhook_interop.py
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -48,18 +61,20 @@ jobs:
       - name: Verify same-fixture bench comparison
         run: python tests/controller/compare_soak_test.py
 
-      - name: Verify Founder MQTT permissions on an isolated loopback broker
-        run: |
-          docker run --rm --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
-            --workdir /workspace python:3.11-slim-bookworm sh -ec '
-              apt-get update -qq
-              apt-get install -y --no-install-recommends mosquitto
-              python -m pip install --quiet paho-mqtt==2.1.0
-              runuser -u nobody -- python tests/controller/mqtt_acl_test.py
-            '
-
       - name: Test offline actuator history comparison
         run: python tests/controller/actuation_history_test.py
+
+      - name: Test offline opening and watering patterns
+        run: python tests/controller/history_patterns_test.py
+
+      - name: Test private cycle journal and summary export
+        run: python tests/controller/cycle_journal_test.py
+
+      - name: Test temperature baseline and reference review
+        run: python tests/controller/temperature_baseline_test.py
+
+      - name: Test typed virtual-signal recipes
+        run: python tests/controller/history_recipe_test.py
 
       - name: Test fixed-rate digital usage estimates
         run: python tests/controller/digital_usage_test.py
@@ -76,6 +91,7 @@ jobs:
           python tools/validate_profiles.py
           python tools/validate_profiles.py --catalog
           python tests/controller/profile_format_test.py
+          node tests/controller/check_profile_hub.cjs
 
       - name: Compile pump safety bench tests (no upload or execution)
         run: pio test -e grova_core_v1 -f test_pump_safety --without-uploading --without-testing
@@ -92,6 +108,18 @@ jobs:
       - name: Build Core S3 application
         run: pio run -e grova_founder_s3
 
+      - name: Verify MQTT permissions, TLS and external readings on loopback
+        run: |
+          docker run --rm --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
+            --workdir /workspace python:3.11-slim-bookworm sh -ec '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends mosquitto g++ openssl libmbedtls-dev
+              python -m pip install --quiet paho-mqtt==2.1.0
+              runuser -u nobody -- python tests/controller/mqtt_acl_test.py
+              runuser -u nobody -- python tests/controller/mqtt_tls_interop.py
+              runuser -u nobody -- python tests/controller/mqtt_input_interop.py
+            '
+
       - name: Verify the standalone Founder OTA image
         run: python tools/firmware_image.py .pio/build/grova_founder_s3/firmware.bin --require-embedded-version
 
@@ -103,10 +131,10 @@ jobs:
       - name: Test controller device services and commands on host
         run: |
           mkdir -p .cache/browser
-          python tests/controller/run_tests.py --blank-output .cache/browser/blank.json
+          python tests/controller/run_tests.py --blank-output .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz
 
       - name: Check embedded web JavaScript
         run: python tests/controller/check_web.py
 
       - name: Run hardware-free browser acceptance suites
-        run: npm run test:browser -- --blank .cache/browser/blank.json
+        run: npm run test:browser -- --blank .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz

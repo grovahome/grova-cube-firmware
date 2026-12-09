@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdlib>
+#include <limits>
 #include <cassert>
 enum { MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2, MALLOC_CAP_INTERNAL = 4 };
 struct multi_heap_info_t {
@@ -10,7 +11,7 @@ inline void heap_caps_get_info(multi_heap_info_t* info, unsigned caps) {
   *info = caps & MALLOC_CAP_INTERNAL ? multi_heap_info_t{16000, 12000, 12} : multi_heap_info_t{90000, 50000, 4};
 }
 inline unsigned testExternalBlocks = 0;
-inline unsigned testExternalBlockLimit = 2;
+inline unsigned testExternalBlockLimit = std::numeric_limits<unsigned>::max();
 inline void* heap_caps_malloc(size_t bytes, unsigned caps) {
   assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (testExternalBlocks >= testExternalBlockLimit) return nullptr;

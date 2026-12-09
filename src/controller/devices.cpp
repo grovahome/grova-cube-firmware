@@ -10,6 +10,7 @@
 
 #include "controller/bme280_sensor.h"
 #include "controller/i2c_bus.h"
+#include "controller/mqtt_inputs.h"
 #include "controller/virtual_climate.h"
 #include "modules/json_append.h"
 #include "modules/sensors.h"
@@ -610,6 +611,10 @@ static bool supported(const Device& d, SignalId id) {
 }
 bool supportsReference(SignalRef ref) {
   if (!ref.source) return false;
+  if (!strncmp(ref.source, founderMqttInputs::Prefix, sizeof(founderMqttInputs::Prefix) - 1)) {
+    const auto* id = ref.source + sizeof(founderMqttInputs::Prefix) - 1;
+    return founderMqttInputs::validId(id, strlen(id)) && founderMqttInputs::limits(ref.quantity);
+  }
   const char* lane = strchr(ref.source, '@');
   if (!lane) return false;
 
@@ -646,6 +651,11 @@ static SignalSample readMeasurement(const Device& device, SignalId quantity, uin
 }
 
 void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
+  const auto& inputs = founderMqttInputs::bank();
+  for (unsigned i = 0; i < inputs.count; ++i) {
+    const auto& input = inputs.entries[i];
+    visitor(input.source, input.signal, inputs.sample(input, now));
+  }
   for (const auto& d : devices) {
     if (!d.present || !*d.source) {
       continue;
@@ -672,10 +682,12 @@ static const Device* findSignal(SignalRef ref) {
 }
 
 bool knowsInstance(SignalRef ref) {
-  return findSignal(ref) != nullptr;
+  return findSignal(ref) != nullptr || founderMqttInputs::bank().find(ref);
 }
 
 SignalSample readInstance(SignalRef ref, uint32_t now) {
+  const auto& inputs = founderMqttInputs::bank();
+  if (const auto* input = inputs.find(ref)) return inputs.sample(*input, now);
   const auto* device = findSignal(ref);
   return device ? readMeasurement(*device, ref.quantity, now) : SignalSample{};
 }
@@ -714,7 +726,7 @@ void forEachAirVpd(uint32_t now, AirVpdVisitor visitor) {
 
 founderAutomation::Reading readSignal(SignalId id, const char* source) {
   const auto sample = readInstance({source, id});
-  return {sample.value, sample.quality == grovaSignal::Quality::Valid, sample.ageMs};
+  return {sample.value, sample.quality == grovaSignal::Quality::Valid, sample.ageMs, sample.sampleTimeKnown};
 }
 
 bool visitSourceQuality(const char* quantity, uint32_t now, SourceQualityVisitor visitor, void* context) {
@@ -789,7 +801,25 @@ bool descriptorJson(String& output, const char* cubeId, const char* boot) {
     json += ']';
     json += '}';
   }
-  json += "]}";
+  json += ']';
+  const auto& inputs = founderMqttInputs::bank();
+  if (inputs.count) {
+    json += ",\"mqtt_inputs\":[";
+    for (unsigned i = 0; i < inputs.count; ++i) {
+      const auto& input = inputs.entries[i];
+      const auto* range = founderMqttInputs::limits(input.signal);
+      if (!range) return false;
+      if (i) json += ',';
+      json += "{\"source\":\""; json += input.source;
+      json += "\",\"signal\":\""; json += signalRegistry_name(input.signal);
+      json += "\",\"unit\":\""; json += signalRegistry_unit(input.signal);
+      json += "\",\"minimum\":"; json += range->minimum;
+      json += ",\"maximum\":"; json += range->maximum;
+      json += ",\"timestamp_resolution_ms\":1000}";
+    }
+    json += ']';
+  }
+  json += '}';
   return json.ok();
 }
 

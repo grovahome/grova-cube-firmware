@@ -16,7 +16,7 @@ inline founderDevices::SignalSample pairTiming(const founderDevices::SignalSampl
                                                 const founderDevices::SignalSample& b) {
   using grovaSignal::Quality;
   founderDevices::SignalSample result;
-  if (a.quality == Quality::Missing || b.quality == Quality::Missing) {
+  if (!a.sampleTimeKnown || !b.sampleTimeKnown || a.quality == Quality::Missing || b.quality == Quality::Missing) {
     return result;
   }
   const auto& older = a.ageMs >= b.ageMs ? a : b;
@@ -67,7 +67,7 @@ inline founderDevices::SignalSample dryingPotential(const MoistAirSamples& local
   bool stale = false, invalid = false;
   for (unsigned i = 0; i < inputCount; ++i) {
     const auto& input = *inputs[i];
-    if (input.quality == Quality::Missing) {
+    if (!input.sampleTimeKnown || input.quality == Quality::Missing) {
       return {};
     }
     if (input.ageMs > oldest->ageMs) {

@@ -26,6 +26,10 @@ inline std::vector<Packet> published;
 inline bool connected = false;
 inline bool connectSucceeds = true;
 inline bool subscribeSucceeds = true;
+inline std::vector<std::string> subscriptions;
+inline std::string willTopic, willPayload;
+inline uint8_t willQos = 0, subscriptionQos = 0xff;
+inline bool willRetained = false;
 inline bool publishSucceeds = true;
 inline bool exerciseSocket = false;
 inline std::string publishBuffer;
@@ -109,8 +113,12 @@ class PubSubClient {
   void setSocketTimeout(uint16_t seconds) { testMqtt::protocolTimeoutSeconds = seconds; }
   void setCallback(void (*callback)(char*, byte*, unsigned)) { testMqtt::onMessage = callback; }
   bool connected() const { return testMqtt::connected; }
-  bool connect(const char*, const char*, const char*, const char*, uint8_t, bool, const char*) {
+  bool connect(const char*, const char*, const char*, const char* topic, uint8_t qos, bool retained, const char* payload) {
     ++testMqtt::connectCalls;
+    testMqtt::willTopic = topic;
+    testMqtt::willPayload = payload;
+    testMqtt::willQos = qos;
+    testMqtt::willRetained = retained;
     if (!testMqtt::transport->socketReady &&
         !testMqtt::transport->connect(IPAddress{testMqtt::serverAddress}, testMqtt::serverPort)) return false;
     if (testMqtt::onConnect) testMqtt::onConnect();
@@ -121,7 +129,11 @@ class PubSubClient {
     testMqtt::inbound.clear();
     testMqtt::connected = testMqtt::transport->socketReady = false;
   }
-  bool subscribe(const char*, uint8_t) { return testMqtt::subscribeSucceeds; }
+  bool subscribe(const char* topic, uint8_t qos) {
+    testMqtt::subscriptions.emplace_back(topic);
+    testMqtt::subscriptionQos = qos;
+    return testMqtt::subscribeSucceeds;
+  }
   void loop() {
     if (testMqtt::onService) testMqtt::onService();
     if (!testMqtt::transport->available()) return;

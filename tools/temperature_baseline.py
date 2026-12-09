@@ -52,7 +52,7 @@ def observed_block(db, cube, source, start, retained_from, now):
             "mean_c": fmean(bins) if len(bins) == WINDOW // BIN else None}
 
 
-def baseline(path, cube, source, at, now):
+def day_blocks(path, cube, source, at, now, first_offset, last_offset):
     if not isinstance(cube, str) or not re.fullmatch(r"grova-core-[0-9A-Fa-f]{12}", cube):
         raise ValueError("Expected a physical Founder controller ID")
     if not isinstance(source, str) or not source.strip() or type(at) is not int or not DAYS * DAY <= at <= now:
@@ -63,8 +63,13 @@ def baseline(path, cube, source, at, now):
         _, retention_days = archive_settings(db)
         if archive_version(db) < 3:
             raise ValueError("This reference requires identified archive points from format 3")
-        days = [observed_block(db, cube, source, anchor - d * DAY, now - retention_days * DAY, now)
-                for d in range(DAYS, 0, -1)]
+        return [observed_block(db, cube, source, anchor + d * DAY, now - retention_days * DAY, now)
+                for d in range(first_offset, last_offset + 1)]
+
+
+def baseline(path, cube, source, at, now):
+    days = day_blocks(path, cube, source, at, now, -DAYS, -1)
+    anchor = at - at % WINDOW
     means = [day["mean_c"] for day in days if day["mean_c"] is not None]
     return {"cube_id": cube, "source": source, "signal": "climate.temperature_c", "unit": "C",
             "evaluation_epoch": at, "utc_block_start_epoch": anchor, "prior_days": days,
@@ -73,17 +78,49 @@ def baseline(path, cube, source, at, now):
             "qualified_day_mean_range_c": [min(means), max(means)] if len(means) >= MIN_DAYS else None}
 
 
+def evaluate(path, cube, source, at, now, count):
+    """Score each completed block using only the preceding seven calendar days."""
+    if type(count) is not int or not 1 <= count <= 31:
+        raise ValueError("Choose between 1 and 31 completed daily blocks")
+    if type(at) is not int or at - at % WINDOW + WINDOW > now:
+        raise ValueError("The last evaluation block must be complete")
+    blocks = day_blocks(path, cube, source, at, now, 1 - count - DAYS, 0)
+    results, errors = [], []
+    for i in range(DAYS, len(blocks)):
+        prior = [day["mean_c"] for day in blocks[i-DAYS:i] if day["mean_c"] is not None]
+        reference = fmean(prior) if len(prior) >= MIN_DAYS else None
+        observed = blocks[i]["mean_c"]
+        error = None
+        if observed is not None and reference is not None:
+            error = reference - observed
+            errors.append(error)
+        results.append(dict(start_epoch=blocks[i]["start_epoch"], training_days=len(prior),
+                            reference_c=reference, observed_c=observed, error_c=error,
+                            observed_slots=blocks[i]["observed_slots"], qualified_bins=blocks[i]["qualified_bins"]))
+    return dict(cube_id=cube, source=source, signal="climate.temperature_c", unit="C",
+                requested_days=count, scored_days=len(errors), daily_blocks=results,
+                mean_error_c=fmean(errors) if errors else None,
+                mean_absolute_error_c=fmean(map(abs, errors)) if errors else None,
+                max_absolute_error_c=max(map(abs, errors)) if errors else None)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--cube-id", required=True)
     parser.add_argument("--source", required=True)
     parser.add_argument("--at-epoch", type=int, help="Evaluation time in UTC epoch seconds (default now)")
+    parser.add_argument("--evaluate-days", type=int, metavar="N",
+                        help="Score N daily blocks ending at the selected half-hour (default last complete block)")
     args = parser.parse_args()
     now = int(time.time())
     try:
-        result = baseline(args.archive, args.cube_id, args.source,
-                          args.at_epoch if args.at_epoch is not None else now, now)
+        at = args.at_epoch
+        if args.evaluate_days is None:
+            result = baseline(args.archive, args.cube_id, args.source, at if at is not None else now, now)
+        else:
+            result = evaluate(args.archive, args.cube_id, args.source, at if at is not None else now - WINDOW,
+                              now, args.evaluate_days)
     except (OSError, ValueError, sqlite3.Error) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2, allow_nan=False))

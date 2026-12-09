@@ -2,7 +2,9 @@
 
 import argparse
 from bisect import bisect_left
+import hashlib
 import json
+import math
 from pathlib import Path
 
 from compare_actuation_history import SAMPLE_INTERVAL_MS, check_capture_identity, parse_history, read_history
@@ -63,7 +65,7 @@ def average_rate(first, last, duties, rates):
     return area / (upper - lower)
 
 
-def compare_meter(history, meter, port, unit, ticks, spans, amount):
+def meter_delta(history, meter, port, unit, ticks):
     fields = {"cube_id", "boot_session_id", "port", "unit", "start_uptime_ms", "end_uptime_ms",
               "start_reading", "end_reading"}
     if not isinstance(meter, dict) or set(meter) != fields:
@@ -80,13 +82,45 @@ def compare_meter(history, meter, port, unit, ticks, spans, amount):
     if (type(start) not in (int, float) or type(end) not in (int, float) or
             not 0 <= start <= end <= 3.4028235e38):
         raise ValueError("Expected finite nondecreasing cumulative meter readings")
-    measured = end - start
+    return end - start
+
+
+def compare_meter(history, meter, port, unit, ticks, spans, amount):
+    measured = meter_delta(history, meter, port, unit, ticks)
     complete = spans["covered"] > 0 and spans["covered"] == sum(spans.values())
     return {"unit": unit, "measured": measured, "coverage_complete": complete,
             "estimated_minus_measured": amount - measured if complete else None}
 
 
-def estimate(history, curve, meter=None):
+def review_meter(comparison, meter, curve, ticks, commands, amount, tolerance, acknowledged):
+    review = {key: meter[key] for key in ("cube_id", "boot_session_id", "port", "start_uptime_ms", "end_uptime_ms", "unit")}
+    review["absolute_tolerance"] = tolerance
+    difference = comparison["estimated_minus_measured"]
+    if difference is None:
+        review["status"] = "incomplete_coverage"
+    else:
+        # Cumulative readings and the integrated estimate can round on either side of equality.
+        rounding = sum(math.ulp(x) for x in (meter["start_reading"], meter["end_reading"], amount, tolerance)
+                       if isinstance(x, float))
+        if abs(difference) <= tolerance + rounding:
+            review["status"] = "within_tolerance"
+        else:
+            evidence = ["meter-review-v1", meter, curve, ticks, commands, amount, tolerance]
+            encoded = json.dumps(evidence, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+            review["id"] = hashlib.sha256(encoded).hexdigest()
+            review["status"] = "acknowledged" if acknowledged == review["id"] else "review_requested"
+            review["suggestion"] = "Check the meter interval, installed load and calibration curve."
+    if acknowledged is not None and review.get("id") != acknowledged:
+        raise ValueError("Acknowledgement does not match an active suggestion for this evidence")
+    return review
+
+
+def estimate(history, curve, meter=None, *, review_tolerance=None, acknowledge=None):
+    if acknowledge is not None and review_tolerance is None:
+        raise ValueError("Acknowledgement requires a meter review tolerance")
+    if review_tolerance is not None and (meter is None or type(review_tolerance) not in (float, int)
+                                          or not math.isfinite(review_tolerance) or review_tolerance < 0):
+        raise ValueError("A meter review requires a meter record and a finite nonnegative absolute tolerance")
     duties, rates = checked_curve(curve)
     if "cube_id" in curve:
         if not isinstance(curve["cube_id"], str):
@@ -118,6 +152,9 @@ def estimate(history, curve, meter=None):
     if meter is not None:
         report["meter_comparison"] = compare_meter(history, meter, curve["port"], "Wh" if energy else "mL",
                                                    ticks, spans, amount)
+        if review_tolerance is not None:
+            report["meter_review"] = review_meter(report["meter_comparison"], meter, curve, ticks, row["values"],
+                                                  amount, review_tolerance, acknowledge)
     return report
 
 
@@ -126,12 +163,15 @@ def main():
     parser.add_argument("snapshot", type=Path)
     parser.add_argument("curve", type=Path)
     parser.add_argument("--meter", type=Path, help="Cumulative meter readings at the two history endpoints")
+    parser.add_argument("--review-tolerance", type=float, help="Request a review above this absolute difference in Wh or mL")
+    parser.add_argument("--acknowledge", metavar="ID", help="Mark this exact meter finding as reviewed in the output")
     args = parser.parse_args()
     try:
         meter = read_document(args.meter, "Meter record") if args.meter else None
         if args.meter and not isinstance(meter, dict):
             raise ValueError("Expected a meter record object")
-        report = estimate(read_history(args.snapshot), read_document(args.curve, "Calibration curve"), meter)
+        report = estimate(read_history(args.snapshot), read_document(args.curve, "Calibration curve"), meter,
+                          review_tolerance=args.review_tolerance, acknowledge=args.acknowledge)
         print(json.dumps(report, indent=2, allow_nan=False))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")

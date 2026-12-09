@@ -32,7 +32,10 @@ def verify_update(manifest, post, image, board, slot):
     if (boot == manifest["boot_session_id"] and
             any(post[key] != manifest[key] for key in ("firmware_elf_sha256", "firmware_version"))):
         raise ValueError("Changed firmware cannot reuse the preflight boot ID")
-    for key in (*SCOPE_FIELDS, *DIGEST_FIELDS):
+    fields = (*SCOPE_FIELDS, *DIGEST_FIELDS)
+    if "schedule_timezone" in manifest:
+        fields += ("schedule_timezone",)
+    for key in fields:
         if type(post.get(key)) is not type(manifest[key]) or post[key] != manifest[key]:
             raise ValueError(f"Configuration changed across the update at {key}")
     return {"cube_id": board, "boot_session_id": boot, "running_slot": slot,

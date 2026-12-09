@@ -28,6 +28,13 @@ class SoakUpdateTest(unittest.TestCase):
         self.before = dict(self.after)
         self.assertEqual(self.check(self.after)["boot_session_id"], self.after["boot_session_id"])
 
+    def test_extended_backup_requires_timezone_evidence(self):
+        self.before["schedule_timezone"] = "UTC"
+        for post in (self.after, {**self.after, "schedule_timezone": "Europe/Berlin"}):
+            with self.assertRaisesRegex(ValueError, "schedule_timezone"):
+                self.check(post)
+        self.check({**self.after, "schedule_timezone": "UTC"})
+
     def test_partial_or_mismatched_update_is_rejected(self):
         for field, value in [
                 *((key, "0" * 64) for key in DIGEST_FIELDS), *((key, False) for key in SCOPE_FIELDS),

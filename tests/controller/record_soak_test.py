@@ -538,6 +538,48 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(evidence["regions"]["internal_8bit"]["max_bytes_outside_largest_block"], 30)
                     self.assertEqual(report["memory_region_checks"]["internal_8bit"]["passed"], not fail and floor == 70)
 
+    def test_history_allocation_evidence_counts_shortfall_and_older_firmware(self):
+        region = {"free_bytes": 100, "largest_block_bytes": 70, "free_blocks": 4}
+        base = dict(version=1, internal_8bit=region, psram_8bit=region)
+        sizes = dict(live_ring_bytes=128, psram_budget_bytes=40,
+                     **dict.fromkeys(record_soak.HISTORY_ALLOCATIONS, 10))
+        rows = []
+        for i, change in enumerate([{}, {"history_storage": sizes}, {"history_storage": {**sizes, "daily_bytes": 0}}]):
+            evidence = record_soak.probe_workload(lambda *a, **k: status_response({**base, **change}),
+                                                   "unused", measure_memory=True)
+            rows.append(dict(type="snapshot_request", route="memory_blocks", elapsed_s=i, **evidence))
+        report = record_soak.summarize_rows({"firmware": "test", "interval_s": 1, "duration_s": 3}, rows, interim=True)
+        self.assertEqual(report["fixed_history_storage"],
+                         {"samples": 2, "fully_allocated_samples": 1, "max_psram_shortfall_bytes": 10})
+        for invalid in (None, {**sizes, "psram_budget_bytes": 1}, {**sizes, "daily_bytes": True}):
+            result = record_soak.probe_workload(lambda *a, **k: status_response({**base, "history_storage": invalid}),
+                                                 "unused", measure_memory=True)
+            self.assertEqual(result["error"], "invalid_memory_snapshot")
+
+    def test_full_history_storage_gate_requires_every_snapshot(self):
+        region = {"free_bytes": 100, "largest_block_bytes": 70, "free_blocks": 4}
+        base = dict(version=1, internal_8bit=region, psram_8bit=region)
+        sizes = dict(live_ring_bytes=128, psram_budget_bytes=40, **dict.fromkeys(record_soak.HISTORY_ALLOCATIONS, 10))
+        complete = {**base, "history_storage": sizes}
+        with tempfile.TemporaryDirectory() as directory:
+            for index, second in enumerate((complete, base, {**base, "history_storage": {**sizes, "monthly_bytes": 0}}, {})):
+                path = Path(directory) / str(index)
+                responses = [status_response({**PAUSED_STATUS, "uptime_s": 100}), status_response(complete),
+                             status_response({**PAUSED_STATUS, "uptime_s": 105}), status_response(second),
+                             status_response({**PAUSED_STATUS, "uptime_s": 110})]
+                self.record_responses(path, responses, 10, 5, ["--snapshot-route", "memory_blocks"])
+                with patch.object(sys, "argv", ["record_soak.py", "--report", str(path), "--require-full-history-storage"]), redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(record_soak.main(), int(index != 0))
+                check = json.loads(output.getvalue())["history_storage_check"]
+                self.assertEqual(check["passed"], index == 0)
+                self.assertEqual(check["required_reads"], 2)
+            path = Path(directory) / "no-snapshots"
+            self.record_responses(path, [status_response({**PAUSED_STATUS, "uptime_s": t}) for t in (100,105,110)],
+                                  10, 5, [])
+            with patch.object(sys, "argv", ["record_soak.py", "--report", str(path), "--require-full-history-storage"]), redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(record_soak.main(), 1)
+            self.assertEqual(json.loads(output.getvalue())["history_storage_check"]["required_reads"], 0)
+
     def test_snapshot_workload_shares_cadence_and_records_only_size_and_status(self):
         paths = ["/api/v1/history", "/api/v1/events", "/api/v1/signals", "/api/v1/configuration",
                  "/api/v1/virtual-sensors/configuration", "/api/v1/dashboard/layout"]
@@ -676,6 +718,10 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertTrue(report["workload_checks_passed"])
                     self.assertTrue(report["workload_route_gap_checks"]["snapshot/events"]["passed"])
                     route = "history/weekly" if options else "history/live"
+                    if not options:
+                        expected_bounds = {(1, 11, 21): [1, 11], (12, 20, 28): [0, 12],
+                                           (1, 8, 18): [18, 30], (1, 11, None): None}
+                        self.assertEqual(report["workload_route_gap_windows_s"][route], expected_bounds[times])
                     self.assertEqual(report["workload_route_gap_checks"][route], {
                         "measured_s": maximum, "required_max_s": 10.0, "passed": expected == 0,
                     })
@@ -1593,6 +1639,24 @@ class RecordSoakTest(unittest.TestCase):
         self.assertEqual(report["status_short_read_timing"], {"matched_windows": 2, "confirmed_lengths": 1,
                          "at_least_250_ms": 1, "min_last_send_us": 1000, "max_last_send_us": 250553})
 
+    def test_client_and_firmware_short_body_bytes_need_one_identified_write(self):
+        def sample(n, failures, phase="body", requested=100):
+            return dict(type="sample", elapsed_s=n, cube_id="board", boot_session_id="a"*16, healthy=True,
+                        status_http_send_failures=failures,
+                        status_http_timing=dict(response_count=n, last_status=200, last_bytes=100, last_send_us=251000),
+                        last_status_write_failure=dict(phase=phase, reason="deadline", accepted_bytes=60,
+                                                       requested_bytes=requested))
+        def short(received):
+            return dict(type="error", reason="body_length", advertised_bytes=100, received_bytes=received)
+        rows = [sample(0, 0), short(60), sample(2, 1), short(41), sample(4, 2),
+                short(60), sample(6, 3, "header"), short(60), sample(8, 4, requested=101),
+                short(60), short(60), sample(11, 6), short(60), sample(14, 7),
+                short(True), sample(16, 8), short(60), sample(18, 10)]
+        report = record_soak.summarize_rows({"firmware": "test", "interval_s": 1, "duration_s": 30},
+                                             [dict(row, elapsed_s=i) for i, row in enumerate(rows)], interim=True)
+        self.assertEqual(report["status_short_body_byte_comparison"],
+                         {"exclusive": {"equal": 1, "different": 1}, "shared_or_unknown": {"equal": 1, "different": 0}})
+
     def test_rssi_coverage_and_short_read_window(self):
         start = {"firmware": "test", "duration_s": 12, "interval_s": 1}
         baseline = {"type": "sample", "cube_id": "board2", "boot_session_id": "a" * 16,
@@ -2168,6 +2232,29 @@ class RecordSoakTest(unittest.TestCase):
                         self.assertEqual(record_soak.main(), int(bool(failed_checks)))
                     checks = json.loads(stdout.getvalue())["mqtt_checks"]
                     self.assertEqual({field for field, check in checks.items() if not check["passed"]}, failed_checks)
+
+    def test_report_qualifies_tls_sessions_and_handshake_peak(self):
+        measured = {"connected": True, "tls": True, "last_tls_handshake_ms": 30,
+                    "max_tls_handshake_ms": 50, "tls_failures": 0, "tls_ca": "private configuration"}
+        with tempfile.TemporaryDirectory() as directory:
+            for index, (change, peak, throughout) in enumerate((
+                    ({}, 50, True), ({"max_tls_handshake_ms": 51}, 51, True),
+                    ({"connected": False}, 50, False), ({"tls": False}, None, False),
+                    ({"tls": "true"}, None, False), ({"max_tls_handshake_ms": True}, None, True))):
+                with self.subTest(change=change):
+                    path = Path(directory) / f"tls-{index}.jsonl"
+                    statuses = [{**PAUSED_STATUS, "uptime_s": 100 + offset, "mqtt": {**measured, **change}}
+                                for offset in range(2)]
+                    result, _, _ = self.record_statuses(path, statuses)
+                    self.assertEqual(result, 0)
+                    self.assertNotIn("private configuration", path.read_text())
+                    args = ["record_soak.py", "--report", str(path), "--max-mqtt-tls-handshake-ms", "50",
+                            "--require-mqtt-tls-throughout"]
+                    with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(record_soak.main(), int(not (throughout and peak == 50)))
+                    report = json.loads(stdout.getvalue())
+                    self.assertEqual(report["mqtt_tls_handshake_peak_since_boot_ms"], peak)
+                    self.assertEqual(report["mqtt_checks"]["tls_throughout"]["passed"], throughout)
 
     def test_report_requires_mqtt_session_in_every_status_sample(self):
         with tempfile.TemporaryDirectory() as directory:

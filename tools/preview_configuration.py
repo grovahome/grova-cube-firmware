@@ -7,7 +7,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from check_ota import DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES, RESTORE_PREVIEW_PATH, get_status, request_json
-from configuration_backup import dashboard_layout_digest, read_verified_backup
+from configuration_backup import dashboard_layout_digest, read_schedule_timezone, read_verified_backup
 from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX
 
 
@@ -28,7 +28,13 @@ def checkpoint(status, board_id):
 def preview_configuration(archive, origin):
     manifest, equipment, sensors, layout = read_verified_backup(archive)
     board_id = manifest["cube_id"]
-    initial = checkpoint(get_status(origin), board_id)
+    first_status = get_status(origin)
+    initial = checkpoint(first_status, board_id)
+    zone = manifest.get("schedule_timezone")
+    if zone is not None:
+        active_zone = read_schedule_timezone(first_status)
+        if zone not in first_status["schedule_timezones"]:
+            raise ValueError("Archived schedule timezone is unavailable on the target")
     boot, equipment_revision, sensor_revision = initial
     scopes = [("virtual_sensors", sensor_revision, sensors), ("equipment", equipment_revision, equipment)]
     if layout is not None:
@@ -49,10 +55,16 @@ def preview_configuration(archive, origin):
         current = request_json(origin, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES)
         if dashboard_layout_digest(current) != layout_digest:
             raise ValueError("Controller dashboard changed during preview")
-    if checkpoint(get_status(origin), board_id) != initial:
+    last_status = get_status(origin)
+    if zone is not None and (read_schedule_timezone(last_status) != active_zone or zone not in last_status["schedule_timezones"]):
+        raise ValueError("Schedule timezone or available choices changed during preview")
+    if checkpoint(last_status, board_id) != initial:
         raise ValueError("Controller boot or configuration changed during preview")
-    return {"cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
-            "archive_dashboard": "previewed" if layout is not None else "unset"}
+    report = {"cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
+              "archive_dashboard": "previewed" if layout is not None else "unset"}
+    if zone is not None:
+        report["schedule_timezone"] = {"current": active_zone, "archived": zone, "matches": active_zone == zone}
+    return report
 
 
 def main():

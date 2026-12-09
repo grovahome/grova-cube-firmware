@@ -27,6 +27,7 @@
 #include "controller/strict_json.h"
 #include "controller/i2c_bus.h"
 #include "controller/network.h"
+#include "controller/mqtt_inputs.h"
 #include "controller/output_test.h"
 #include "controller/outputs.h"
 #include "controller/rtc.h"
@@ -99,7 +100,7 @@ static constexpr const char* HistoryRouteNames[] = {"live", "daily", "weekly", "
 static_assert(sizeof(HistoryRouteNames) / sizeof(*HistoryRouteNames) == unsigned(HistoryRoute::Count),
               "Each history route needs a name");
 static constexpr const char* PreviewRouteNames[] = {
-  "automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore", "sensor_redundancy"
+  "automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore", "sensor_redundancy", "history_recipe"
 };
 static_assert(sizeof(PreviewRouteNames) / sizeof(*PreviewRouteNames) == unsigned(PreviewRoute::Count),
               "Each preview route needs a name");
@@ -557,6 +558,10 @@ struct ClimatePreview {
 };
 
 static ClimatePreview climatePreview(uint32_t now = millis()) {
+  constexpr uint32_t RefreshMs = 8000;
+  static founderVirtualClimate::Reading held;
+  static ClimateInputs heldSources;
+  static uint32_t refreshedAt = 0;
   ClimatePreview preview;
   if (*climateInputs.temperature) {
     preview.temperatureSource = climateInputs.temperature;
@@ -565,6 +570,7 @@ static ClimatePreview climatePreview(uint32_t now = millis()) {
     const auto temperature = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
     const auto humidity = signalRegistry_read(SIGNAL_CLIMATE_HUMIDITY_PCT);
     if (!temperature.valid || !humidity.valid || strcmp(temperature.source, humidity.source)) {
+      held = {};
       return preview;
     }
     preview.temperatureSource = temperature.source;
@@ -573,7 +579,25 @@ static ClimatePreview climatePreview(uint32_t now = millis()) {
   if (!strcmp(preview.temperatureSource, preview.humiditySource)) {
     preview.commonSource = preview.temperatureSource;
   }
+  if (held.quality == grovaSignal::Quality::Valid && now - refreshedAt < RefreshMs &&
+      now - held.sampledAtMs < founderAutomation::InputMaxAgeMs &&
+      !strcmp(heldSources.temperature, preview.temperatureSource) && !strcmp(heldSources.humidity, preview.humiditySource)) {
+    const auto t = founderDevices::readInstance({preview.temperatureSource, SIGNAL_CLIMATE_TEMPERATURE_C}, now);
+    const auto h = founderDevices::readInstance({preview.humiditySource, SIGNAL_CLIMATE_HUMIDITY_PCT}, now);
+    if (founderVirtualClimate::pairTiming(t, h).quality == grovaSignal::Quality::Valid &&
+        grovaClimate::temperatureSupported(t.value) && h.value >= 0 && h.value <= 100) {
+      preview.reading = held;
+      preview.reading.ageMs = now - held.sampledAtMs;
+      return preview;
+    }
+  }
   preview.reading = founderDevices::readClimatePair(preview.temperatureSource, preview.humiditySource, now);
+  held = preview.reading;
+  if (held.quality == grovaSignal::Quality::Valid) {
+    snprintf(heldSources.temperature, sizeof(heldSources.temperature), "%s", preview.temperatureSource);
+    snprintf(heldSources.humidity, sizeof(heldSources.humidity), "%s", preview.humiditySource);
+    refreshedAt = now;
+  }
   return preview;
 }
 
@@ -932,9 +956,14 @@ int exactSignal(const String& source, const String& quantity, String& output) {
   row["quality"] = grovaSignal::label(sample.quality);
   if (sample.quality == grovaSignal::Quality::Valid) row["value"] = sample.value;
   else row["value"] = nullptr;
-  if (sample.ageMs == UINT32_MAX) {
+  if (!sample.sampleTimeKnown || sample.ageMs == UINT32_MAX) {
     row["sampled_at_ms"] = nullptr;
     row["age_ms"] = nullptr;
+    if (sample.ageMs != UINT32_MAX) {
+      row["age_upper_bound_ms"] = sample.ageMs;
+      const auto* input = founderMqttInputs::bank().find({source.c_str(), static_cast<SignalId>(id)});
+      if (input && sample.quality == grovaSignal::Quality::Valid) row["sample_epoch_s"] = input->epoch;
+    }
   } else {
     row["sampled_at_ms"] = sample.sampledAtMs;
     row["age_ms"] = sample.ageMs;
@@ -946,7 +975,13 @@ bool signalsStatus(String& output) {
   String snapshot;
   if (!snapshot.concat('{') || !founderDevices::appendJson(snapshot, now) ||
       !snapshot.concat(",\"virtual_sensors\":") ||
-      !founderVirtualSensors::appendTelemetry(snapshot, now) || !snapshot.concat('}')) return false;
+      !founderVirtualSensors::appendTelemetry(snapshot, now)) return false;
+  if (founderMqttInputs::bank().count) {
+    JsonDocument external;
+    founderMqttInputs::appendReadings(external["mqtt_inputs"].to<JsonArray>(), now);
+    if (!snapshot.concat(',') || !founderJson::appendObject(snapshot, external, founderJson::ObjectLayout::Members)) return false;
+  }
+  if (!snapshot.concat('}')) return false;
   output = std::move(snapshot);
   return true;
 }
@@ -1311,6 +1346,9 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     return result(response, true, "Manual time set; operation remains paused");
   } else if (!strcmp(cmd, "set_rtc_config") && j["enabled"].is<bool>()) {
     ok = rtc_setEnabled(j["enabled"]);
+  } else if (!strcmp(cmd, "set_mqtt_inputs") && !remote) {
+    ok = founderNetwork::configureInputs(j["inputs"], j["expected_inputs"]);
+    if (!ok) return result(response, false, "Invalid MQTT inputs or storage unavailable", "MQTT_INPUTS");
   } else if (!strcmp(cmd, "set_mqtt_config") && !remote) {
     ok = founderNetwork::configure(j.as<JsonObjectConst>());
     if (!ok) return result(response, false, "Rejected: check Rest, range or storage", "MQTT_CONFIGURATION");

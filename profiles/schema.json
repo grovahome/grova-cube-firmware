@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:grova:application-profile:1",
+  "$id": "urn:grova:application-profile:schemas-1-2",
   "title": "GROVA portable application profile",
   "type": "object",
   "additionalProperties": false,
@@ -9,7 +9,7 @@
       "const": "grova-application-profile"
     },
     "schema_version": {
-      "const": 1
+      "enum": [1, 2]
     },
     "id": {
       "type": "string",
@@ -78,6 +78,44 @@
       },
       "maxProperties": 7
     },
+    "zones": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 7,
+      "propertyNames": {"$ref": "#/properties/id"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["devices", "sensors"],
+        "properties": {
+          "devices": {"type": "array", "minItems": 1, "maxItems": 7, "uniqueItems": true, "items": {"$ref": "#/$defs/role"}},
+          "sensors": {"type": "array", "maxItems": 16, "uniqueItems": true, "items": {"$ref": "#/$defs/role"}}
+        }
+      }
+    },
+    "phases": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["id", "minimum_active_s"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/properties/id"},
+          "minimum_active_s": {"type": "integer", "minimum": 0, "maximum": 31622400}
+        }
+      }
+    },
+    "overview": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "widget.climate": {"type": "boolean"},
+        "widget.schedule": {"type": "boolean"}
+      }
+    },
     "safety_notes": {
       "type": "array",
       "items": {
@@ -104,6 +142,9 @@
     "automation",
     "safety_notes"
   ],
+  "if": {"properties": {"schema_version": {"const": 2}}},
+  "then": {"anyOf": [{"required": ["overview"]}, {"required": ["phases"]}, {"required": ["zones"]}]},
+  "else": {"not": {"anyOf": [{"required": ["overview"]}, {"required": ["phases"]}, {"required": ["zones"]}]}},
   "$defs": {
     "version": {
       "type": "string",

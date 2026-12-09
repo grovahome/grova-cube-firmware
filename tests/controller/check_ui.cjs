@@ -245,6 +245,32 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('Offset 0,75 °C'));
   await page.locator('#rememberSensorReference').click();
   assert.match(await page.locator('#sensorReferenceResult').innerText(),/im Browser gespeichert/);
+  const downloadReference=page.waitForEvent('download');
+  await page.locator('#exportSensorReference').click();
+  const referenceFile=JSON.parse(fs.readFileSync(await (await downloadReference).path(),'utf8'));
+  assert.deepEqual(Object.keys(referenceFile).sort(),['cube_id','format','pair','serial_hex','signal','source','version'].sort());
+  assert.equal(referenceFile.pair.raw,21.5);
+  assert.equal(referenceFile.serial_hex,'00000001');
+  await page.locator('#forgetSensorReference').click();
+  const importFile=page.locator('#importSensorReference');
+  const putFile=payload=>importFile.setInputFiles({name:'reference.json',mimeType:'application/json',
+   buffer:Buffer.isBuffer(payload)?payload:Buffer.from(JSON.stringify(payload))});
+  for(const [bad,message] of [[{...referenceFile,cube_id:'other'},'anderen Core'],
+   [{...referenceFile,serial_hex:'12345678'},'anderen Core'],[{...referenceFile,signal:'climate.humidity_pct'},'anderen Core'],
+   [{...referenceFile,pair:{...referenceFile.pair,raw:86}},'ungültige Felder'],
+   [{...referenceFile,pair:{...referenceFile.pair,extra:true}},'ungültige Felder'],
+   [Buffer.alloc(2049),'2048 Byte'],[Buffer.from([0xff]),'Ungültige Referenzdatei']]){
+   await putFile(bad);await page.waitForFunction(s=>el('sensorReferenceResult').textContent.includes(s),message);
+   assert(await page.locator('#rememberSensorReference').isDisabled());
+  }
+  mode='swapped-reference';await putFile(referenceFile);
+  await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('hat gewechselt'));
+  assert(await page.locator('#readCorrectedSensor').isDisabled());
+  mode='';await putFile(referenceFile);
+  await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('Referenzdatei geprüft'));
+  assert(await page.locator('#readCorrectedSensor').isDisabled());
+  await page.locator('#rememberSensorReference').click();
+  assert(await page.locator('#readCorrectedSensor').isEnabled());
   mode='later-reference';
   await page.locator('#readCorrectedSensor').click();
   await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('korrigierte Vorschau 23,75 °C'));

@@ -1,13 +1,17 @@
 """Test the Founder OTA status check without contacting a controller."""
 
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import hashlib
 import io
 import json
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
+from threading import Thread
 from zipfile import ZipFile
 from unittest.mock import call, patch
 
@@ -539,6 +543,100 @@ class CheckOtaTest(unittest.TestCase):
                                  {"expected_revision": 7, "backup": {"format": "grova-dashboard-layout",
                                                                      "version": 1, "layout": cards}})
 
+    def test_schedule_timezone_preview_tracks_choices_and_current_setting(self):
+        status = {**STATUS, "boot_session_id": "01"*8, "equipment_revision": 1, "virtual_sensors": {"revision": 2},
+                  "schedule_timezones": ["UTC", "Asia/Tokyo"], "schedule_timezone": "UTC"}
+        source = ({"cube_id": BOARD, "schedule_timezone": "Asia/Tokyo"}, {}, {}, None)
+        replies = [dict(valid=True, scope=scope, expected_revision=revision, boot_session_id=status["boot_session_id"])
+                   for scope, revision in (("virtual_sensors", 2), ("equipment", 1))]
+        for initial, last, reason in [(status, status, None),
+                (status, {**status, "schedule_timezone": "Asia/Tokyo"}, "changed"),
+                ({**status, "schedule_timezones": ["UTC"]}, status, "unavailable")]:
+            with (self.subTest(reason=reason), patch.object(preflight, "read_verified_backup", return_value=source),
+                  patch.object(preflight, "get_status", side_effect=[initial, last]),
+                  patch.object(preflight, "request_json", side_effect=replies)):
+                if reason:
+                    with self.assertRaisesRegex(ValueError, reason):
+                        preflight.preview_configuration(None, "http://fixture")
+                else:
+                    r = preflight.preview_configuration(None, "http://fixture")
+                    self.assertEqual(r["schedule_timezone"], dict(current="UTC", archived="Asia/Tokyo", matches=False))
+
+    def test_timezone_archive_cli_roundtrip_on_separate_loopback_origins(self):
+        boot = "1234567890abcdef"
+        status = {**STATUS, "boot_session_id": boot, "schedule_timezone": "Asia/Tokyo",
+                  "schedule_timezones": ["UTC", "Asia/Tokyo"], "virtual_sensors": {"settings_ok": True, "revision": 4}}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": STATUS["hardware_profile"],
+                     "firmware_version": STATUS["firmware_version"],
+                     "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        virtual = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                   "next_id": 1, "items": []}
+        layout = {"version": 1, "revision": 0, "layout": None}
+
+        @contextmanager
+        def endpoint(routes):
+            received = []
+            class Handler(BaseHTTPRequestHandler):
+                def log_message(self, *args):
+                    pass
+
+                def reply(self, data):
+                    if data is None:
+                        self.send_error(404)
+                        return
+                    raw = json.dumps(data).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+
+                def do_GET(self):
+                    received.append(("GET", self.path))
+                    self.reply(routes.get(self.path))
+
+                def do_POST(self):
+                    request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                    received.append(("POST", self.path, request))
+                    scope = {"grova-virtual-climate": "virtual_sensors", "grova-core-equipment": "equipment"}
+                    if self.path != check_ota.RESTORE_PREVIEW_PATH:
+                        self.send_error(404)
+                        return
+                    self.reply({"valid": True, "scope": scope[request["backup"]["format"]],
+                                "expected_revision": request["expected_revision"], "boot_session_id": boot})
+
+            with HTTPServer(("127.0.0.1", 0), Handler) as server:
+                worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
+                worker.start()
+                try:
+                    yield f"http://127.0.0.1:{server.server_port}", received
+                finally:
+                    server.shutdown()
+                    worker.join()
+
+        def cli(script, *args):
+            path = Path(check_ota.__file__).with_name(script)
+            result = subprocess.run([sys.executable, str(path), *args], capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        status_path = check_ota.STATUS_PATH
+        capture_routes = {status_path: status, check_ota.EQUIPMENT_PATH: equipment,
+                          check_ota.VIRTUAL_SENSORS_PATH: virtual, check_ota.DASHBOARD_LAYOUT_PATH: layout}
+        target_status = {**status, "schedule_timezone": "UTC", "equipment_revision": 7}
+        archive = self.image.with_name("timezone.zip")
+        with endpoint(capture_routes) as (source, reads), endpoint({status_path: target_status}) as (target, previews):
+            cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0",
+                "--configuration-backup", str(archive), "--schedule-timezone")
+            manifest = cli("configuration_backup.py", str(archive))
+            self.assertEqual((manifest["version"], manifest["schedule_timezone"]), (2, "Asia/Tokyo"))
+            result = cli("preview_configuration.py", str(archive), target)
+        self.assertEqual(result["schedule_timezone"], {"current": "UTC", "archived": "Asia/Tokyo", "matches": False})
+        self.assertEqual(reads, [("GET", path) for path in [*capture_routes, status_path]])
+        self.assertEqual(previews, [("GET", status_path),
+                                    ("POST", check_ota.RESTORE_PREVIEW_PATH, {"expected_revision": 4, "backup": virtual}),
+                                    ("POST", check_ota.RESTORE_PREVIEW_PATH, {"expected_revision": 7, "backup": equipment}),
+                                    ("GET", status_path)])
+
     def test_configuration_archive_publishes_only_complete_scopes(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "virtual_sensors": {"settings_ok": True, "revision": 4}}
         registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
@@ -565,7 +663,18 @@ class CheckOtaTest(unittest.TestCase):
                     if revision:
                         self.assertEqual(json.loads(archive.read(bundles.DASHBOARD)), {
                             "format": "grova-dashboard-layout", "version": 1, "layout": cards})
+            self.assertEqual(manifest["version"], 1)
+            zoned = {**status, "schedule_timezone": "UTC", "schedule_timezones": ["UTC", "Asia/Tokyo"]}
+            def capture(last):
+                return self.run_check(zoned, "--configuration-backup", str(path), "--schedule-timezone",
+                                      equipment=equipment, virtual=registry, dashboard=record, after_status=last)
+            code, _, error = capture(zoned)
+            self.assertEqual(code, 0, error)
+            manifest = bundles.verify(path)
+            self.assertEqual((manifest["version"], manifest["schedule_timezone"]), (2, "UTC"))
             saved = path.read_bytes()
+            self.assertNotEqual(capture({**zoned, "schedule_timezone": "Asia/Tokyo"})[0], 0)
+            self.assertEqual(path.read_bytes(), saved)
             changed = {**status, "boot_session_id": "abcdef0123456789"}
             result, _, _ = self.run_check(status, "--configuration-backup", str(path), equipment=equipment,
                                           virtual=registry, dashboard=record, after_status=changed)
@@ -579,7 +688,9 @@ class CheckOtaTest(unittest.TestCase):
             self.assertEqual(list(path.parent.iterdir()), [path])
             with ZipFile(path) as archive:
                 members = {name: archive.read(name) for name in archive.namelist()}
-            for updates in ({bundles.VIRTUAL: json.dumps({**registry, "next_id": 3})}, {"extra": "unexpected"},
+            for updates in ({bundles.MANIFEST: json.dumps({**manifest, "schedule_timezone": "Asia/Tokyo"})},
+                            {bundles.MANIFEST: json.dumps({**manifest, "schedule_timezone": "unknown"})},
+                            {bundles.VIRTUAL: json.dumps({**registry, "next_id": 3})}, {"extra": "unexpected"},
                             {bundles.EQUIPMENT: json.dumps({**equipment, "network": {"password": "private"}})},
                             {bundles.EQUIPMENT: "x" * (bundles.EQUIPMENT_EXPORT_MAX + 1)}):
                 with ZipFile(path, "w") as archive:

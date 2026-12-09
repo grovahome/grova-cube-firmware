@@ -3,9 +3,8 @@
 #include <ArduinoJson.h>
 #include <esp_timer.h>
 #include <new>
-#ifdef ARDUINO_ARCH_ESP32
+#include <memory>
 #include <esp_heap_caps.h>
-#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <time.h>
@@ -14,6 +13,7 @@
 #include "controller/device_profiles.h"
 #include "controller/devices.h"
 #include "controller/history_policy.h"
+#include "controller/history_recipe.h"
 #include "controller/history_buckets.h"
 #include "controller/json_response.h"
 #include "controller/outputs.h"
@@ -26,13 +26,14 @@
 namespace founderHistory {
 static Recorder history;
 static CaptureAges* captureAges = nullptr;
-struct TrendCacheEntry {
+struct WindowCacheEntry {
   const Series* series = nullptr;
   unsigned end = 0, minutes = 0;
-  MeasuredTrend result;
+  WindowMetric metric = WindowMetric::Slope;
+  MeasuredWindow result;
 };
-static TrendCacheEntry trendCache[16];
-static unsigned cachedTrends = 0, nextTrend = 0;
+static WindowCacheEntry windowCache[16];
+static unsigned cachedWindows = 0, nextWindow = 0;
 static uint32_t omittedSamplesTotal = 0;
 static uint32_t captureCount = 0, lastCaptureUs = 0, maxCaptureUs = 0;
 static DailyRecorder* daily = nullptr;
@@ -118,12 +119,9 @@ using founderVirtualSensors::Quantity;
 static_assert(FirstVirtualMetric + unsigned(Quantity::Count) <= 256, "History metric must fit in a byte");
 template<class T>
 static T* allocateHistoryStorage() {
-#ifdef ARDUINO_ARCH_ESP32
   void* storage = heap_caps_malloc(sizeof(T), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   return storage ? new (storage) T : nullptr;
-#else
-  return new (std::nothrow) T;
-#endif
+
 }
 template<class Tier>
 static void initTier(Tier*& tier) {
@@ -139,16 +137,17 @@ void begin() {
   initTier(monthly);
   if (!captureAges) captureAges = allocateHistoryStorage<CaptureAges>();
   history.begin(captureAges);
-  cachedTrends = nextTrend = 0;
+  cachedWindows = nextWindow = 0;
 }
 static void collect(const char* source, SignalId signal, const founderDevices::SignalSample& sample) {
-  history.put(source, unsigned(signal), sample.quality == grovaSignal::Quality::Valid ? sample.value : NAN, sample.ageMs);
+  history.put(source, unsigned(signal), sample.quality == grovaSignal::Quality::Valid ? sample.value : NAN,
+              sample.sampleTimeKnown ? sample.ageMs : UINT32_MAX);
 }
 void loop() {
   const auto now = uint32_t(millis());
   if (!history.due(now)) return;
   const auto started = esp_timer_get_time();
-  cachedTrends = nextTrend = 0;
+  cachedWindows = nextWindow = 0;
   history.start(now, isTimeSynced() ? getEpochSeconds() : 0);
   for (unsigned n = 0; n < 5; ++n) {
     history.put(founderEquipment::channels()[n].id, SIGNAL_COUNT + n,
@@ -174,6 +173,15 @@ void loop() {
   maxCaptureUs = std::max(maxCaptureUs, lastCaptureUs);
   if (captureCount != UINT32_MAX) ++captureCount;
 }
+void appendStorageFootprint(JsonObject storage) {
+  storage["live_ring_bytes"] = sizeof(history);
+  storage["psram_budget_bytes"] = sizeof(*daily) + sizeof(*weekly) + sizeof(*monthly) + sizeof(*captureAges);
+  storage["sample_ages_bytes"] = captureAges ? sizeof(*captureAges) : 0;
+  storage["daily_bytes"] = daily ? sizeof(*daily) : 0;
+  storage["weekly_bytes"] = weekly ? sizeof(*weekly) : 0;
+  storage["monthly_bytes"] = monthly ? sizeof(*monthly) : 0;
+}
+
 void appendCaptureTiming(JsonDocument& status) {
   if (!captureCount) return;
   auto timing = status["history_capture_timing"].to<JsonObject>();
@@ -238,15 +246,53 @@ HistoricalReading pastReading(const char* source, const char* signal, uint32_t t
   return result;
 }
 
-static MeasuredTrend fitTrend(const Series& series, unsigned end, unsigned minutes) {
-  MeasuredTrend result;
+HistoricalReading measuredMedian(const char* source, const char* signal, uint32_t at, unsigned width) {
+  HistoricalReading result;
+  result.reason = "window_incomplete";
+  const unsigned end = captureCountAt(at);
+  if ((width != 3 && width != 5) || end < width) return result;
+  const auto* series = sensorSeries(source, signal);
+  if (!series) { result.reason = "source_missing"; return result; }
+  uint32_t previous = 0;
+  for (unsigned n = end - width; n < end; ++n) {
+    const unsigned index = history.position(n);
+    if (!isfinite(series->values[index])) { result.reason = "sample_missing"; return result; }
+    const uint32_t age = history.age(*series, index);
+    if (age == UINT32_MAX) { result.reason = "time_unknown"; return result; }
+    const uint32_t capture = history.stamps[index].uptime;
+    const uint32_t measured = capture - age;
+    if (age >= founderAutomation::InputMaxAgeMs ||
+        (n != end - width && (measured == previous || uint32_t(measured - previous) > MaxCaptureGapMs))) {
+      result.reason = "sample_gap";
+      return result;
+    }
+    previous = measured;
+    result.captureUptime = capture;
+    result.sampleAge = age;
+  }
+  result.hasCapture = true;
+  if (at - previous > MaxCaptureGapMs) { result.reason = "too_old"; return result; }
+  result.value = history.trailingMedian(*series, width, end);
+  result.available = isfinite(result.value);
+  result.reason = result.available ? "available" : "sample_gap";
+  return result;
+}
+
+static MeasuredWindow fitWindow(const Series& series, unsigned end, unsigned minutes, WindowMetric metric) {
+  MeasuredWindow result;
+  const uint32_t duration = minutes * 60000U;
   double sumX = 0, sumY = 0, sumXX = 0, sumXY = 0, lastValue = 0;
+  double area = 0, newerValue = 0;
   for (unsigned n = end; n > 0; --n) {
     const unsigned index = history.position(n - 1);
     const float value = series.values[index];
     const uint32_t age = history.age(series, index);
     if (!isfinite(value) || age == UINT32_MAX) {
       result.reason = isfinite(value) ? "time_unknown" : "sample_missing";
+      return result;
+    }
+    if (metric == WindowMetric::Mean && age >= founderAutomation::InputMaxAgeMs) {
+      result.reason = "too_old";
       return result;
     }
     const uint32_t stamp = history.stamps[index].uptime - age;
@@ -260,19 +306,30 @@ static MeasuredTrend fitTrend(const Series& series, unsigned end, unsigned minut
         result.reason = "sample_gap";
         return result;
       }
+      if (metric == WindowMetric::Mean) {
+        // Clip the oldest segment at the requested window boundary.
+        const uint32_t remaining = duration - (result.lastSample - result.firstSample);
+        const uint32_t included = gap < remaining ? gap : remaining;
+        const double oldestValue = newerValue + (double(value) - newerValue) * included / gap;
+        area += (newerValue + oldestValue) * 0.5 * included;
+      }
     }
+    newerValue = value;
     result.firstSample = stamp;
     ++result.samples;
     const uint32_t span = result.lastSample - stamp;
-    const double x = -double(span) / 60000.0, y = double(value) - lastValue;
-    sumX += x;
-    sumY += y;
-    sumXX += x * x;
-    sumXY += x * y;
-    if (span >= minutes * 60000U) {
+    if (metric == WindowMetric::Slope) {
+      const double x = -double(span) / 60000.0, y = double(value) - lastValue;
+      sumX += x;
+      sumY += y;
+      sumXX += x * x;
+      sumXY += x * y;
+    }
+    if (span >= duration) {
       if (result.samples >= 3) {
         const double count = result.samples;
-        result.perMinute = (sumXY - sumX * sumY / count) / (sumXX - sumX * sumX / count);
+        result.value = metric == WindowMetric::Mean ? area / duration
+            : (sumXY - sumX * sumY / count) / (sumXX - sumX * sumX / count);
         result.reason = "available";
       }
       return result;
@@ -281,8 +338,8 @@ static MeasuredTrend fitTrend(const Series& series, unsigned end, unsigned minut
   return result;
 }
 
-MeasuredTrend measuredTrend(const char* source, const char* signal, uint32_t at, unsigned minutes) {
-  MeasuredTrend missing;
+MeasuredWindow measuredWindow(const char* source, const char* signal, uint32_t at, unsigned minutes, WindowMetric metric) {
+  MeasuredWindow missing;
   if (minutes != 1 && minutes != 5 && minutes != 15) return missing;
   const unsigned end = captureCountAt(at);
   if (!end) return missing;
@@ -293,18 +350,19 @@ MeasuredTrend measuredTrend(const char* source, const char* signal, uint32_t at,
   if (lag > MaxCaptureGapMs) { missing.reason = "too_old"; return missing; }
   const auto age = history.age(*series, index);
   if (age != UINT32_MAX && age > MaxCaptureGapMs - lag) { missing.reason = "too_old"; return missing; }
-  for (unsigned i = 0; i < cachedTrends; ++i) {
-    const auto& entry = trendCache[i];
-    if (entry.series == series && entry.end == end && entry.minutes == minutes) return entry.result;
+  for (unsigned i = 0; i < cachedWindows; ++i) {
+    const auto& entry = windowCache[i];
+    if (entry.series == series && entry.end == end && entry.minutes == minutes && entry.metric == metric) return entry.result;
   }
-  auto& entry = trendCache[nextTrend];
+  auto& entry = windowCache[nextWindow];
   entry.series = series;
   entry.end = end;
   entry.minutes = minutes;
-  entry.result = fitTrend(*series, end, minutes);
-  constexpr unsigned size = sizeof(trendCache) / sizeof(trendCache[0]);
-  nextTrend = (nextTrend + 1) % size;
-  if (cachedTrends < size) ++cachedTrends;
+  entry.metric = metric;
+  entry.result = fitWindow(*series, end, minutes, metric);
+  constexpr unsigned size = sizeof(windowCache) / sizeof(windowCache[0]);
+  nextWindow = (nextWindow + 1) % size;
+  if (cachedWindows < size) ++cachedWindows;
   return entry.result;
 }
 
@@ -473,6 +531,48 @@ static void appendLastMonth(JsonObject report, const BucketRecorder<Count, Inter
   appendCalendarPeriod(report, tier, selected, start, end, now);
 }
 
+// Compare only completed intervals one or more whole UTC days before the current interval.
+template<unsigned Count, uint32_t Interval>
+static void appendTemperatureReference(JsonObject report, const BucketRecorder<Count, Interval>& tier,
+                                       const BucketSeries<Count>& selected, Stamp now) {
+  constexpr unsigned bucketsPerDay = 86400000U / Interval;
+  constexpr unsigned availableDays = (Count - 1) / bucketsPerDay;
+  constexpr unsigned minimumSamples = (Interval / IntervalMs) * 4 / 5;
+  constexpr unsigned minimumDays = 3;
+  report["days_expected"] = availableDays;
+  report["days_required"] = minimumDays;
+  report["samples_required_per_day"] = minimumSamples;
+  report["qualified_days"] = 0;
+  report["coverage_score"] = 0;
+  report["reference_c"] = nullptr;
+  report["reason"] = "clock_unavailable";
+  if (!now.epoch || !tier.count) return;
+  const auto& current = tier.stamps[tier.position(tier.count - 1)];
+  const uint32_t age = now.uptime - current.time.uptime;
+  if (age >= Interval || now.epoch <= age / 1000U || !current.timeConsistent) return;
+  const uint32_t anchor = current.time.epoch;
+  const auto aligned = [](uint32_t a, uint32_t b) { return (a > b ? a - b : b - a) <= 1; };
+  if (!aligned(anchor, now.epoch - age / 1000U)) return;
+  report["interval_start_epoch_s"] = anchor;
+  unsigned days = 0;
+  double total = 0;
+  for (unsigned day = 1; day <= availableDays; ++day) {
+    const unsigned distance = day * bucketsPerDay;
+    if (distance >= tier.count || anchor <= day * 86400U) break;
+    const unsigned pos = tier.position(tier.count - 1 - distance);
+    const auto& stamp = tier.stamps[pos];
+    const auto& values = selected.buckets[pos];
+    if (!stamp.timeConsistent || !aligned(stamp.time.epoch, anchor - day * 86400U) ||
+        values.valid < minimumSamples || values.valid > stamp.captures || !isfinite(values.mean)) continue;
+    total += values.mean;
+    ++days;
+  }
+  report["qualified_days"] = days;
+  report["coverage_score"] = double(days) / availableDays;
+  report["reason"] = days >= minimumDays ? "available" : "insufficient_days";
+  if (days >= minimumDays) report["reference_c"] = total / days;
+}
+
 template<unsigned Count, uint32_t Interval>
 static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
                              const String& source, const String& signal, String& output,
@@ -541,6 +641,12 @@ static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
       summary["mean"] = nullptr;
     }
     if (Interval == WeeklyIntervalMs) {
+      if (selected->metric == SIGNAL_CLIMATE_TEMPERATURE_C) {
+        Stamp now;
+        now.uptime = millis();
+        now.epoch = isTimeSynced() ? getEpochSeconds() : 0;
+        appendTemperatureReference(meta["temperature_reference"].to<JsonObject>(), *tier, *selected, now);
+      }
       auto yesterday = meta["calendar_yesterday"].to<JsonObject>();
       appendYesterday(yesterday, *tier, *selected);
       if (!yesterday.size()) meta["calendar_yesterday"] = nullptr;
@@ -726,6 +832,9 @@ int summaryJson(const String& source, const String& signal, const String& minute
       ? history.dwell(*selected, windowMs, dwellLow, dwellHigh) : RangeDwell{};
   if (light) {
     auto exposure = report["light_exposure"].to<JsonObject>();
+    const float latestLux = selected->values[history.current];
+    if (current && isfinite(latestLux) && latestLux >= 0) exposure["latest_lux"] = latestLux;
+    else exposure["latest_lux"] = nullptr;
     exposure["observed_s"] = dwell.observedMs / 1000.0;
     exposure["unknown_s"] = (windowMs - dwell.observedMs) / 1000.0;
     if (withLightThreshold) {
@@ -770,6 +879,53 @@ int summaryJson(const String& source, const String& signal, const String& minute
     return 503;
   }
   return 200;
+}
+
+int recipeJson(const String& body, String& output, const char* cube, const char* boot) {
+  JsonDocument request;
+  auto recipe = std::unique_ptr<Recipe>(new (std::nothrow) Recipe);
+  if (!recipe) { output = HistoryMemoryError; return 503; }
+  const auto lookup = [](const char* source, const char* signal, const char*& unit) -> const float* {
+    for (const auto& row : history.series) {
+      if (row.used && !strcmp(source, row.source) && !strcmp(signal, metricName(row.metric))) {
+        unit = metricUnit(row.metric);
+        return row.values;
+      }
+    }
+    return nullptr;
+  };
+  if (body.length() > MaxRecipeRequestBytes || !founderJson::readStrictObject(body, request, 18) ||
+      !recipe->compile(request.as<JsonObjectConst>(), lookup)) {
+    output = R"({"error":"INVALID_RECIPE"})";
+    return 400;
+  }
+  JsonDocument report;
+  report["schema"] = 1;
+  report["signal"] = request["result"];
+  report["unit"] = recipe->unit();
+  report["capture"]["cube_id"] = cube;
+  report["capture"]["boot_session_id"] = boot;
+  auto ticks = report["uptimes_ms"].to<JsonArray>();
+  auto values = report["values"].to<JsonArray>();
+  for (unsigned i = 0; i < history.count; ++i) {
+    const auto position = history.position(i);
+    const auto uptime = history.stamps[position].uptime;
+    double value;
+    if (const char* error = recipe->sample(position, value)) {
+      report.clear();
+      report["error"] = error;
+      report["uptime_ms"] = uptime;
+      if (founderJson::writeBoundedObject(output, report, 256)) return 400;
+      output = HistoryMemoryError;
+      return 503;
+    }
+    ticks.add(uptime);
+    if (isfinite(value)) values.add(value);
+    else values.add(nullptr);
+  }
+  if (founderJson::writeBoundedObject(output, report, 8192)) return 200;
+  output = HistoryMemoryError;
+  return 503;
 }
 
 int climateScoreJson(const String& body, String& output) {

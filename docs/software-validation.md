@@ -1,5 +1,35 @@
 # Software validation
 
+## Founder .326 software checkpoint
+
+The Founder S3, Core V1 and S3 bring-up PlatformIO environments compiled on
+9 December 2026. PlatformIO reported 1,818,681 of 6,553,600 flash bytes
+and 130,536 of 327,680 static RAM bytes for the Founder S3. The standalone
+application file was 1,819,040 bytes. Offline image verification found
+`founder-dev.20261209.326` and an embedded ELF fingerprint matching the
+compiled ELF (SHA-256
+`80a426ab2ffef78df0f68c3e815c26764b8beb69ce005a8b8ccbb03dd4d1569c`).
+These figures describe the build. Runtime memory and latency under physical
+sensor and network load still require bench measurements.
+
+The native Founder suite passed, including exclusive pump arbitration and
+recovery, eight days of simulated temperature history, failed PSRAM
+allocations and multi-zone profile preview. A separate host runner passed
+25 lifecycle and 17 Wi-Fi setup scenarios. The four portable examples and
+their catalog digests validated. All 13 Chromium suites passed.
+Two independent browser contexts concurrently loaded the compiled dashboard
+from a loopback HTTP fixture. Each received 102,207 gzip bytes, decoded
+371,221 bytes and read status. The Python controller suite ran 319 tests.
+318 passed and one firmware-package symlink test was skipped because the
+Windows account lacked symlink creation privileges. The event webhook CLI
+also recovered from a refused connection across process restarts and
+delivered warning and recovery events after the real retry delay.
+
+See the [host and browser test commands](../tests/README.md). Physical
+pump behavior, installed sensor calibration, S3 network concurrency and a
+representative multi-day temperature baseline remain open. No firmware was
+installed for this checkpoint.
+
 ## Founder .299 SHT4x reference comparison
 
 The sensor view reads the existing local descriptor endpoint on demand. A
@@ -352,6 +382,46 @@ threshold in the recent history window. The host tests cover upward
 and downward changes, capture gaps, isolated spikes, near-threshold
 noise, missing readings and monotonic time wrap. The browser shows
 the direction, age and readings before and after the latest change.
+
+### Offline opening and watering patterns
+
+Run the following commands on a full exported Founder live-history snapshot.
+Select the installed sensors by their exact source IDs and identify the
+digital output wired to the pump. The example thresholds are in lux, ppm
+and relative-humidity percentage points. Choose values for the installation.
+
+```sh
+python tools/analyze_history_patterns.py watering history.json --pump-output OUT12_1 --humidity-source SHT4x@ch0/0x44 --minimum-rise-pp 3
+python tools/analyze_history_patterns.py opening history.json --light-source BH1750@ch1/0x23 --co2-source SCD41@ch2/0x62 --threshold-lux 100 --minimum-drop-ppm 50
+```
+
+The JSON lists the observed pulse or brightening, its sample uptimes and
+the readings used to assess it. Watering requires two off samples, one
+or more on samples and two off samples. Both later humidity readings
+must exceed both baseline readings by the selected margin. Opening
+requires two dark samples followed by two bright samples, with both
+later CO2 readings below both earlier readings by the selected margin.
+Each inference requires 27–45 seconds between adjacent captures and
+complete, stable readings for every other output in the evidence window.
+If continuing the pre-event humidity rise or CO2 decline at its observed
+rate already explains both later readings, the report flags that prior trend.
+A separate assessment identifies missing evidence or a competing output
+change. The optional capture identity follows the source snapshot.
+The report includes the evidence window in Unix seconds when its wall
+clock agrees with elapsed uptime to within one second at every sample.
+
+Both matches are indirect evidence. A 30-second history can miss short
+pulses or door openings between captures. Air humidity cannot establish
+water delivery, and light and CO2 cannot establish door position.
+Eight synthetic tests cover matching events, threshold equality, isolated
+spikes, missing readings, output changes, timing gaps, truncated pulses
+and uptime wrap. Both CLI modes also ran against the archived 120-sample
+Board 1 .190 actuation reference. With OUT12_1 and SHT4x on channel 3,
+the watering pass saw no complete sampled pulse. At 100 lx and a 50 ppm
+drop, the VEML7700 on channel 2 and SCD41 on channel 1 yielded no opening
+candidate. This checks compatibility with an actual legacy export.
+Physical validation requires independently observed events with
+corresponding captures.
 
 ## Founder sampled calendar-day illuminance exposure
 
@@ -888,6 +958,52 @@ checks historical gaps, later empty buckets and ring wrap. In
 `--first-capture` mode the host benchmark measures a single 64-series capture
 after resetting all tiers. Median elapsed time across seven runs was 132 µs
 on .250 and 100 µs on .251.
+
+## Founder dashboard transfer
+
+The Founder build generates a gzip representation of the operational dashboard.
+Both representations are served directly from program memory. Clients offering
+gzip in an unweighted encoding list receive the compressed representation, and
+the route sends `Vary: Accept-Encoding`. Provisioning serves its existing
+separate page. The host route test decompresses the actual HTTP response and
+compares every byte with the identity response.
+
+Generate a browser fixture and run the concurrent check locally:
+
+```sh
+python tests/controller/run_tests.py --blank-output blank.json --dashboard-gzip dashboard.html.gz
+node tests/controller/check_dashboard_transport.cjs --blank blank.json --dashboard-gzip dashboard.html.gz
+```
+
+Two independent Chromium contexts requested the same compiled dashboard over
+loopback and polled synthetic status. Each navigation reported matching encoded
+and decoded body sizes. The event test also verifies that a closed log builds no
+rows, navigation away releases them and reopening renders the current log.
+Physical WLAN latency, simultaneous S3 requests and output cutoff timing under
+load still require bench measurement.
+
+## Founder fixed history allocation
+
+Record with `--snapshot-route memory_blocks` and evaluate the log using
+`python tools/record_soak.py --report LOG --require-full-history-storage`.
+The gate requires at least one memory read, a complete diagnostic for every
+read, and all four allocated objects adding up to the advertised PSRAM budget
+in every snapshot. Older firmware without the fields cannot pass this gate.
+
+On 9 December 2026 the S3 ELF type sizes were measured with the target
+debugger offline. The live ring occupies 34,528 bytes. The daily, weekly,
+monthly and sample-age objects request 301,528, 351,256, 749,080 and 15,360
+bytes of PSRAM, totalling 1,417,224 bytes before allocator overhead. The
+native test used 34,536 bytes for the live ring under the host ABI.
+
+The host test called the production history allocation path with zero
+through four successful allocations. The live route stayed available.
+Each allocated tier served its catalog. Missing tiers reported
+`available: false` and returned HTTP 503 for a selected series. Repeated
+initialization reused existing blocks. The memory snapshot stayed under
+512 bytes; replay also covered partial and older snapshots. These figures
+measure fixed objects. Response-buffer peaks, allocator fragmentation and
+sustained latency still need target measurements.
 
 ## Founder history capture timing
 
@@ -1474,6 +1590,234 @@ Application image verification matched the embedded ELF SHA-256
 The routine hardware result covers `.172`; see the [board 1 record](board-bringup.md#board-1-routine-hardware-checks).
 
 ## Founder MQTT connection-phase diagnostics
+
+### Founder .320 private-CA TLS acceptance
+
+An isolated loopback Mosquitto accepted the production Founder network
+module and pinned PubSubClient 2.8 compiled for Linux with an ESP socket
+adapter and simulated controller time. Status and virtual readings crossed
+TLS, the retained Will followed transport loss, and renewal of both the
+broker leaf and its key under the same CA succeeded. A different CA,
+wrong DNS name, unavailable clock, expired leaf and future-dated leaf
+prevented MQTT connection. The permanent native TLS regression also
+checks a 24 KiB encrypted round trip, expiry of the CA while the leaf
+is still valid and rejection of leaf certificates and private keys as
+trust anchors. The pinned S3 SDK has built-in certificate date checking
+disabled. The backend adds date flags for every verified chain depth.
+
+Home Assistant 2026.12.1 and a separate Mosquitto 2.0.11 ran on an
+internal Docker network. Home Assistant and both simulated Founders
+verified the broker with the private CA. The existing Discovery tool
+provisioned five sensors per Core. Updating A left B's values and update
+timestamps intact. Provisioning A again preserved the entity count.
+Removing A and restarting both services left A absent from the entity
+registry and state machine. B kept its unique IDs, entity IDs and device
+ID and received five fresh readings.
+
+The Linux transport harness also exercised 32 reconnect cycles, a
+24 KiB encrypted payload and a disconnect during a partial publication.
+The next session delivered a fresh message. AddressSanitizer,
+UndefinedBehaviorSanitizer and leak checks passed in that harness.
+
+Founder host tests cover settings reuse, persistence, rejected downgrades,
+write failure and waiting for time. The Chromium System fixture checks
+the default TLS port, initial CA entry, reuse and private-key rejection.
+ESP32-S3 heap, task stack and maximum control-loop latency during TLS
+negotiation and backpressure still require an instrumented physical run.
+
+Founder .320 recordings can be checked with `python tools/record_soak.py
+--report RECORDING --require-mqtt-tls-throughout --max-mqtt-tls-handshake-ms LIMIT`
+on one command line. Select the limit in milliseconds before the test.
+The first check requires an active TLS MQTT session in every status sample.
+The second compares the largest reported handshake peak since boot to
+the limit. Either check fails when its required evidence is absent.
+Keep this check alongside the existing worker stack, heap and loop limits.
+
+### Founder Core-to-Core sharing
+
+The [relay setup](api.md#share-a-physical-reading-between-two-cores) uses
+the existing Founder telemetry and external-input contracts. The isolated
+Linux test ran two compiled Founder network modules, their exact-source
+resolver and local rule evaluator, a Python relay and Mosquitto on loopback
+with a private CA. The source fixture supplied simulated humidity via the
+Founder publish path. The target received 60%. Disconnecting the source
+and advancing the target's local test clock through expiry left the target
+connected with a 35% rule fallback. Reconnecting the source delivered a
+fresh 82% reading and the rule resumed. The source's own input stayed empty.
+
+Seven broker/relay tests passed on Windows and Linux. They cover ACL
+isolation, conflicting publishers, invalid or duplicate readings, retained
+replay filtering and resubscription after a broker restart. All three Linux
+Founder interoperability scenarios passed. Hardware acceptance still needs
+two boards, a physical sensor and observation of the actual freshness gaps
+at the ten-second telemetry cadence.
+
+### Founder .322 external MQTT readings
+
+A Mosquitto 2.0.11 broker and the production Founder receive, exact-source
+and rule evaluation code ran inside a disposable Linux container on its
+loopback interface. The Founder client used PubSubClient 2.8 and Mbed TLS
+with a private CA. ESP sockets, time and board I/O used host adapters.
+The test sent a retained publication before subscription, valid zero,
+same-timestamp duplicate and fresh humidity values. After measurement
+expiry, Wi-Fi interruption and an actual broker process stop, the
+configured rule used its local fallback of 35%. Restarting the broker and
+sending a new reading restored the expected 0% demand. These were software
+demand decisions. Physical fallback and cutoff latency remain open.
+
+Two concurrent Founder host processes also subscribed on the same broker.
+Both configured the same sensor name under distinct Core credentials.
+Each received its own readings. Interrupting and restoring one client's
+Wi-Fi preserved the other client's readings and rule decisions.
+
+Two Core accounts and two publisher accounts verified the per-input ACL
+on Mosquitto. The host network suite additionally rejected wrong topics,
+future and old timestamps, oversized input, duplicate keys, invalid
+numbers and wrong types. Reconfiguring an identical list preserved the
+subscription and sample. Failed storage and stale expected bindings
+preserved the active list. The test stored four inputs, rejected a fifth
+and restored all four after a simulated restart. After corruption the receiver loaded zero
+bindings. Chromium covered input creation, duplicate rejection, rule
+source selection and removal. The [API and ACL example](api.md#external-mqtt-sensor-inputs)
+gives the exact payload format and supported units.
+
+External readings carry a whole-second publisher timestamp. They supply
+a conservative age bound for ordinary rule freshness. The exact-signal
+API leaves the millisecond sample time unknown. Captured external values
+remain available in history, with null measured sample ages. Operations
+requiring known cross-source sample timing exclude these readings.
+The compiled HTTP history test captured a valid external zero followed
+by an expired reading. It returned values `[0,null]` and measured ages
+`[null,null]`.
+
+### Typed virtual-signal recipes
+
+In Founder .321 open **Verlauf → Eigene Messgröße**. The editor starts
+with the selected series. Edit the JSON and choose **Verlauf auswerten**.
+The result shows the latest retained sample, valid count and extrema.
+The controller evaluates the original in-memory samples. Exported history
+stores three fractional digits, which can affect offline results near zero.
+
+Run `python tools/evaluate_history_recipe.py recipe.json history.json`
+with a saved live-history JSON export. This example computes the temperature
+difference in kelvin above a 20 °C reference for the selected sensor.
+Use the exact source and signal IDs from the export.
+
+```json
+{
+  "schema": 1,
+  "definitions": {
+    "temperature": {"source": "SHT4x@ch3/0x44", "signal": "climate.temperature_c"},
+    "offset": {"op": "difference", "args": [{"ref": "temperature"}, {"value": 20, "unit": "C"}]}
+  },
+  "result": "offset"
+}
+```
+
+The result carries each original uptime, a value or null at each capture,
+the output unit and any recorded controller/boot identity. Supported units
+are `C`, `K`, `%`, `lx`, `ppm`, `hPa`, `kPa`, `g/m³` and dimensionless `1`.
+Binary min, max, mean, difference and ratio require identical units. A
+Celsius difference yields kelvin. Ratios yield a dimensionless value.
+Scale accepts a dimensionless second operand. Ratios and scaling reject
+Celsius inputs. Missing readings propagate as null. A zero divisor in a
+measured pair or an out-of-range result rejects the evaluation.
+
+The reader limits a recipe to 8 KiB, eight named definitions, 32 nodes in
+total and eight levels including expanded references. Every definition is
+validated. Tests cover each operator, referenced depth, cycles, malformed
+JSON, gaps, identity, wrapped uptimes and numeric limits.
+
+The production HTTP preview and the offline tool agreed on acceptance
+and rejection for 203 requests. The comparison checked the result
+metadata and gaps exactly, and numeric values to JSON serialization
+precision. The browser fixture exercised an unknown latest value,
+a genuine zero minimum, a zero-divisor error and the 8192-byte limit.
+The compiled host route evaluated a 32-node recipe against a full ring
+of 64 series and 120 captures. The response was 2633 bytes. A forced
+short response buffer produced HTTP 503 and a subsequent retry succeeded.
+
+### Local cycle journal
+
+A new cycle can optionally track one to sixteen ordered phases. Start with
+a validated `--phase-profile` or specify each phase and minimum active time
+on the command line. For example:
+
+```sh
+python tools/cycle_journal.py start cycle.sqlite --title "Trial" --epoch 100 --phase observe 60 --phase review 0
+python tools/cycle_journal.py phase cycle.sqlite pause --epoch 130 --expected-revision 0
+python tools/cycle_journal.py phase cycle.sqlite resume --epoch 1000 --expected-revision 1
+python tools/cycle_journal.py phase-status cycle.sqlite --epoch 1030
+python tools/cycle_journal.py phase cycle.sqlite next --epoch 1030 --expected-revision 2
+```
+
+At epoch 1030 this example has 60 active seconds. Pause excludes 870 seconds.
+Only an explicit `next` advances one phase; the last phase ends with the
+existing `finish` command. Repeating an identical change with the same
+revision and timestamp returns its original receipt. A competing change or
+a backwards timestamp fails. Private summaries include the plan and cursor
+history. Shared summaries retain the existing anonymous counts and duration.
+CLI regressions cover process restarts, simultaneous changes, a failed
+database write, legacy journals and a phase profile removed after import.
+These are host operations. No controller action is issued.
+
+
+Run the following commands from the repository on the operator's computer.
+Each SQLite file holds one cycle. Use a private local directory on a
+filesystem supporting hard links, such as NTFS or ext4. Times are UTC
+Unix seconds. Supply the time of the observation for a later entry.
+
+```sh
+python tools/cycle_journal.py start cycle.sqlite --title "December pilot" --epoch 1796688000 --cube-id grova-core-001122334455
+python tools/cycle_journal.py observe cycle.sqlite opening --epoch 1796688300 --note "Door opened"
+python tools/cycle_journal.py observe cycle.sqlite watering --epoch 1796688600 --attachment "local/photo.jpg"
+python tools/cycle_journal.py summary cycle.sqlite
+python tools/cycle_journal.py finish cycle.sqlite --epoch 1796774400
+python tools/cycle_journal.py summary cycle.sqlite --share
+```
+
+The private JSON includes the title, times, chronological notes and
+attachment references. The tool stores the reference as text and leaves
+the referenced file with the operator. The share command prints only
+schema version, open/closed state, elapsed seconds for a completed
+cycle and counts by observation kind. The operator chooses whether to
+send that output. CLI regressions cover partial and empty cycles,
+same-time observations, rejected edits to closed cycles, repeat exports,
+foreign files and the exact shared field set. A pilot cycle with
+independently recorded observations is still outstanding.
+
+To compare a saved history with the observations, add `--journal cycle.sqlite`
+to the opening or watering command in `tools/analyze_history_patterns.py`.
+The journal and capture must identify the same Core. For opening, the comparison
+looks after the last dark sample through the first bright sample. For watering,
+it looks after the previous off sample through the first subsequent off sample.
+The report counts matching entries of the same kind as zero, one or multiple.
+It includes the observed time when a single entry belongs to one transition
+window. If a clock rollback places the same observation in two candidate
+windows, both comparisons report `ambiguous_capture_time`. It also flags
+missing clock evidence and windows outside the cycle.
+
+### Reconnect and availability
+
+The reconnect host scenario checks failure cooldowns of 30, 60, 120, 240
+and 300 seconds through uptime wrap. It tests the millisecond before each
+deadline, a failed subscription at the cap, a successful complete session
+and replacement broker settings. The DNS and TCP scenarios cover discarded
+asynchronous results and failures before the MQTT handshake.
+After minutes of simulated outage the first complete session published
+one retained online message, current status and the current virtual
+snapshot. It generated no backlog of missed telemetry intervals.
+In .320, connected service writes share a 100 ms socket budget per pass.
+The host exercised a successful 75 ms write followed by backpressure at
+clock wrap and observed the short write at 100 ms total.
+The Chromium System fixture checks the rounded remaining wait and its
+millisecond diagnostic field. A separate authenticated loopback Mosquitto
+test uses an MQTT 3.1.1 clean session with the Founder's Will and command
+subscription settings. Closing TCP delivered the live offline Will at
+QoS 1. A new reader saw the retained offline value. After reconnect the
+subscriber received only the new non-retained command sentinel, and
+readers received the replacement online value. The C++ host regression
+checks the firmware's Will arguments and raw close on loss of usable Wi-Fi.
 
 Founder `.172` displays DNS, TCP dialing and broker handshake as
 distinct states in System. The diagnostics export and soak recorder

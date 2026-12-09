@@ -47,7 +47,8 @@ const {chromium}=require(args['--playwright']||'playwright');
       :weekly
       ?{window_hours:24,complete_window:true,valid:54,captures:60,minimum:21,maximum:23,mean:22}
       :{window_hours:6,complete_window:false,buckets_available:1,buckets_expected:72};
-    return route.fulfill({json:{...sensor,summary,...(weekly?{calendar_yesterday:calendarReady?
+    return route.fulfill({json:{...sensor,summary,...(weekly?{temperature_reference:{reference_c:calendarReady?21.5:null,reason:calendarReady?'available':'clock_unavailable',
+     qualified_days:calendarReady?3:0,days_expected:6},calendar_yesterday:calendarReady?
       {start_epoch_s:d.epoch_s-86400,samples_valid:calendarSamples,samples_expected:2880,
        minimum:calendarSamples>=1440?20:null,maximum:calendarSamples>=1440?26:null,
        mean:calendarSamples>=1440?23:null,mean_delta:calendarSamples>=1440&&previousSamples>=1500?2:null,
@@ -85,6 +86,7 @@ const {chromium}=require(args['--playwright']||'playwright');
      ...(params.has('spike_delta')?{spikes:{checked:minutes>1?6:0,count:minutes>1?1:0,
       latest:minutes>1?{uptime_ms:0,value:spikeValue,baseline:24}:null}}:{}),
      ...(params.get('signal')==='light.lux'?{light_exposure:{
+      latest_lux:240,
       lux_hours:params.get('minutes')==='1'?1.5:null,observed_s:30,
       unknown_s:Number(params.get('minutes'))*60-30,
       ...(params.has('light_threshold_lux')?{threshold_lux:Number(params.get('light_threshold_lux')),
@@ -93,6 +95,13 @@ const {chromium}=require(args['--playwright']||'playwright');
         {checked:0,count:0}}:{})}}:{}),
      ...(params.has('lower')?{target:{lower:Number(params.get('lower')),upper:Number(params.get('upper')),
       inside_s:120,outside_s:60,unknown_s:120}}:{})}});
+   }
+   if(url.pathname==='/api/v1/history/recipe'){
+    assert.equal(req.method(),'POST');
+    const payload=req.postDataJSON();
+    if(payload.result==='zero')return route.fulfill({status:400,json:{error:'DIVISION_BY_ZERO',uptime_ms:0}});
+    return route.fulfill({json:{schema:1,signal:'messwert',unit:'C',
+     capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id},uptimes_ms:[10,30010,60010],values:[0,21,null]}});
    }
    if(url.pathname==='/api/v1/history/climate-score'){
     assert.equal(req.method(),'POST');
@@ -136,6 +145,20 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('fehlen noch Messpunkte'));
   assert.match(await page.locator('#trendWindowSummary').innerText(),/Trend nicht verfügbar/);
   await page.click('#nav-history');
+  const recipe=page.locator('#historyRecipe'),recipeInput=recipe.locator('textarea');
+  await recipe.locator('summary').click();
+  await page.waitForFunction(()=>el('historyRecipeInput').value.length>0);
+  assert.equal(JSON.parse(await recipeInput.inputValue()).schema,1);
+  await recipe.getByRole('button').click();
+  await page.waitForFunction(()=>el('historyRecipeResult').textContent.includes('2 von 3'));
+  assert.match(await recipe.getByRole('status').innerText(),/Letzter Messpunkt: unbekannt.*Minimum: 0/);
+  await recipeInput.fill('{"result":"zero"}');
+  await recipe.getByRole('button').click();
+  await page.waitForFunction(()=>el('historyRecipeResult').textContent.includes('Division durch null bei 0 ms'));
+  await recipeInput.fill('x'.repeat(8193));
+  await recipe.getByRole('button').click();
+  assert.match(await recipe.getByRole('status').innerText(),/höchstens 8192 Byte/);
+  await recipe.locator('summary').click();
   const climateScore=page.locator('#climateScore'),scoreButton=climateScore.getByRole('button',{name:'Klimabewertung berechnen'});
   await climateScore.locator('summary').click();
   const scoreFields=climateScore.locator('fieldset');
@@ -241,10 +264,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert((await page.locator('#lightThresholdResult').innerText()).includes('darunter 15 s · unbekannt 30 s'));
   assert((await page.locator('#trendWindowSummary').innerText()).includes('beobachtet 30 s · unbekannt 30 s'));
   assert(!(await page.locator('#trendWindowSummary').innerText()).includes('Photonenmenge'));
+  assert(!(await page.locator('#trendWindowSummary').innerText()).includes('geschätzte PPFD'));
   await page.locator('#photonLux').fill('1000');
   await page.locator('#photonPpfd').fill('25');
   await page.getByRole('button',{name:'Referenz im Browser speichern'}).click();
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('0,000135 mol/m²'));
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/240 lx · geschätzte PPFD 6 µmol\/m²\/s/);
+  assert.deepEqual(await page.evaluate(()=>[0,null,-1].map(lux=>calibratedPpfd('VEML7700@ch2/0x10',lux))),[0,null,null]);
+  assert.equal(await page.evaluate(()=>calibratedPpfd('VEML7700@ch1/0x10',240)),null);
   assert.equal(await page.evaluate(()=>photonIntegral('VEML7700@ch1/0x10',1.5)),null);
   await page.getByLabel('Auswertungszeitraum').selectOption('5');
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Zu wenig Lichtmessungen'));
@@ -504,6 +531,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.locator('#historyTier').selectOption('weekly');
   await page.waitForFunction(()=>el('dailyBuckets').innerText.includes('54 / 60')&&!el('dailyHistoryTable').hidden);
   assert((await page.locator('#bucketSummary').innerText()).includes('Mittel 22 °C'));
+  assert.match(await page.locator('#bucketSummary').innerText(),/21,5 °C \(3 von 6 Vortagen\)/);
   assert.match(await page.locator('#calendarYesterday').innerText(),/Gestern.*1700 von 2880.*Mittel 23 °C/);
   assert.match(await page.locator('#calendarComparison').innerText(),/Vorgestern.*1500 von 3000.*Mittel 21 °C.*\+2 °C/);
   assert.equal(await page.evaluate(()=>photonIntegral('VEML7700@ch2/0x10',1.5)),null);

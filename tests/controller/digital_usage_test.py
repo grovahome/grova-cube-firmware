@@ -1,5 +1,6 @@
 import copy
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,131 @@ from estimate_digital_usage import STATUS_MAX_BODY, estimate, read_status
 
 
 from estimate_variable_usage import estimate as estimate_variable
+from calibrate_variable_usage import calibrate
+
+
+class CalibrationTest(unittest.TestCase):
+    def window(self, start, duty, seconds, measured, unit="Wh", boot="ab" * 8):
+        ticks = [(start + offset * 1000) % 2**32 for offset in range(0, seconds + 1, 30)]
+        identity = {"cube_id": "grova-core-001122AABBCC", "boot_session_id": boot}
+        history = {"capture": identity, "interval_s": 30, "volatile": True,
+                   "samples": [{"uptime_ms": t} for t in ticks],
+                   "series": [{"source": "FAN1", "kind": "output", "signal": "actuation.percent",
+                               "unit": "%", "values": [duty] * len(ticks)}]}
+        meter = {**identity, "port": "FAN1", "unit": unit, "start_reading": 1, "end_reading": 1 + measured,
+                 "start_uptime_ms": ticks[0], "end_uptime_ms": ticks[-1]}
+        return history, meter
+
+    def test_cli_weighted_calibration_and_independent_meter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            windows = [self.window(2**32 - 30000, 0, 60, 0), self.window(30000, 100, 30, .25),
+                       self.window(60000, 100, 60, 1.25)]
+            holdout = self.window(120000, 50, 60, .51)
+            args = [sys.executable, str(ROOT / "tools/calibrate_variable_usage.py"), "--port", "FAN1", "--unit", "Wh"]
+            for i, pair in enumerate([*windows, holdout]):
+                paths = [directory / f"{name}-{i}.json" for name in ("history", "meter")]
+                for path, document in zip(paths, pair):
+                    path.write_text(json.dumps(document), encoding="utf-8")
+                if i < len(windows):
+                    args.extend(["--window", *paths])
+            result = subprocess.run(args, capture_output=True, check=True)
+            curve = directory / "curve.json"
+            curve.write_bytes(result.stdout)
+            self.assertEqual(json.loads(result.stdout)["points"], [[0, 0], [100, 60]])
+            result = subprocess.run([sys.executable, str(ROOT / "tools/estimate_variable_usage.py"),
+                                     paths[0], curve, "--meter", paths[1]], capture_output=True, check=True)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["estimated_energy_wh"], .5)
+            self.assertAlmostEqual(report["meter_comparison"]["estimated_minus_measured"], -.01)
+
+    def test_flow_units_and_restarted_controller(self):
+        windows = [self.window(0, 20, 30, 60, "mL"), self.window(0, 80, 60, 360, "mL", "cd" * 8)]
+        curve = calibrate(windows, "FAN1", "mL")
+        self.assertEqual(curve["points"], [[20, 2], [80, 6]])
+        self.assertEqual(curve["rate_unit"], "mL/s")
+        self.assertEqual(curve["cube_id"], windows[0][1]["cube_id"])
+        history, meter = self.window(90000, 50, 30, 120, "mL")
+        self.assertEqual(estimate_variable(history, curve, meter)["meter_comparison"]["estimated_minus_measured"], 0)
+
+    def test_optional_meter_review_and_evidence_bound_acknowledgement(self):
+        history, meter = self.window(0, 20, 30, 30, "mL")
+        curve = {"port": "FAN1", "rate_unit": "mL/s", "points": [[0, 2], [100, 2]]}
+        def review(tolerance=2, ack=None):
+            return estimate_variable(history, curve, meter, review_tolerance=tolerance, acknowledge=ack)["meter_review"]
+        self.assertNotIn("meter_review", estimate_variable(history, curve, meter))
+        finding = review()
+        self.assertEqual(finding["status"], "review_requested")
+        self.assertEqual(finding["unit"], "mL")
+        ack = finding["id"]
+        self.assertEqual(review(ack=ack)["status"], "acknowledged")
+        self.assertEqual(review(30)["status"], "within_tolerance")
+        with self.assertRaises(ValueError):
+            review(3, ack)
+        for field, value in (("start_reading", 0), ("end_reading", 32)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                estimate_variable(history, curve, {**meter, field: value}, review_tolerance=2, acknowledge=ack)
+        with self.assertRaises(ValueError):
+            estimate_variable(history, {**curve, "points": [[0, 2], [80, 2]]}, meter,
+                              review_tolerance=2, acknowledge=ack)
+        history["series"][0]["values"][0] = 21  # Same estimate with different command evidence.
+        with self.assertRaises(ValueError):
+            review(ack=ack)
+        history["series"][0]["values"][0] = None
+        self.assertEqual(review()["status"], "incomplete_coverage")
+        with self.assertRaises(ValueError):
+            review(ack=ack)
+        for tolerance in (-1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                review(tolerance)
+        with self.assertRaises(ValueError):
+            estimate_variable(history, curve, review_tolerance=1)
+
+    def test_meter_review_cli_preserves_inputs_and_handles_decimal_boundary(self):
+        history, meter = self.window(0, 50, 60, .51)
+        curve = {"port": "FAN1", "rate_unit": "W", "points": [[0, 0], [100, 60]]}
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            paths = [directory / name for name in ("history.json", "curve.json", "meter.json")]
+            originals = [json.dumps(document).encode() for document in (history, curve, meter)]
+            for path, data in zip(paths, originals):
+                path.write_bytes(data)
+            cmd = [sys.executable, str(ROOT / "tools/estimate_variable_usage.py"), *paths[:2], "--meter", paths[2]]
+            def run(*args):
+                return subprocess.run([*cmd, *args], capture_output=True)
+            self.assertEqual(json.loads(run("--review-tolerance", ".01").stdout)["meter_review"]["status"],
+                             "within_tolerance")
+            args = ["--review-tolerance", ".005"]
+            result = json.loads(run(*args).stdout)
+            self.assertAlmostEqual(result["meter_comparison"]["estimated_minus_measured"], -.01)
+            finding = result["meter_review"]
+            self.assertEqual(json.loads(run(*args, "--acknowledge", finding["id"]).stdout)["meter_review"]["status"],
+                             "acknowledged")
+            stale = run(*args, "--acknowledge", "wrong")
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertFalse(stale.stdout)
+            self.assertEqual([p.read_bytes() for p in paths], originals)
+
+    def test_rejects_unqualified_windows(self):
+        first = self.window(2**32 - 30000, 0, 60, 0)
+        with self.assertRaises(ValueError):
+            calibrate([first], "FAN1", "Wh")
+        for fault in ("overlap", "missing", "moving", "gap", "port", "unit", "meter_boot", "board", "end", "reset"):
+            history, meter = self.window(0 if fault == "overlap" else 30000, 100, 60, 1)
+            if fault in ("missing", "moving"):
+                history["series"][0]["values"][1] = None if fault == "missing" else 99
+            elif fault == "gap":
+                del history["samples"][1]
+                del history["series"][0]["values"][1]
+            elif fault == "board":
+                history["capture"]["cube_id"] = meter["cube_id"] = "grova-core-001122AABBCD"
+            elif fault != "overlap":
+                field, value = {"port": ("port", "FAN2"), "unit": ("unit", "mL"),
+                                "meter_boot": ("boot_session_id", "cd" * 8), "end": ("end_uptime_ms", 1),
+                                "reset": ("end_reading", 0)}[fault]
+                meter[field] = value
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                calibrate([first, (history, meter)], "FAN1", "Wh")
 
 
 class VariableUsageTest(unittest.TestCase):
@@ -107,6 +233,61 @@ class DigitalUsageTest(unittest.TestCase):
             files[0].write_bytes(b" " * (STATUS_MAX_BODY + 1))
             with self.assertRaises(ValueError):
                 read_status(files[0])
+
+    def test_ledger_retry_restart_and_disjoint_windows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory) / "usage.sqlite"
+            def run(a, b):
+                return estimate(a, b, self.port, 4, .5, ledger=ledger)["recorded_windows"]
+            def snap(time, ms, starts, boot="0" * 16):
+                row = copy.deepcopy(self.before)
+                row.update(uptime_s=time, boot_session_id=boot)
+                row["outputs"][0]["commanded_usage_since_boot"].update(on_ms=ms, starts=starts)
+                return row
+            first = run(self.before, self.after)
+            self.assertEqual(first, run(self.before, self.after))
+            # Insert a later window first, then bridge matching boundaries in reverse arrival order.
+            third = snap(3800, 1823000, 7)
+            end = snap(4000, 1825000, 9)
+            separated = run(third, end)
+            self.assertEqual((separated["windows"], separated["observed_uptime_s"]), (2, 3800))
+            contiguous = run(self.after, third)
+            self.assertEqual(contiguous["observed_uptime_s"], 3900)
+            second_boot = "1" * 16
+            rebooted = run(snap(10, 100, 1, second_boot), snap(20, 350, 2, second_boot))
+            self.assertEqual(rebooted, dict(windows=4, observed_boots=2, observed_uptime_s=3910,
+                             commanded_on_ms=1822250, commanded_starts=9, fixed_power_w=4,
+                             estimated_energy_wh=4 * (1822250 / 3600000), fixed_flow_ml_per_s=.5,
+                             estimated_volume_ml=911.125))
+            for a, b in ((self.before, third), (snap(300, 6000, 2), self.after),
+                         (snap(4000, 1825001, 9), snap(4010, 1825250, 10)),
+                         (snap(10000, 1000, 1), snap(10001, 1050, 2)),
+                         (snap(4001, 1835000, 11), snap(4002, 1835100, 12)),
+                         ({**self.before, "equipment_revision": 2}, {**self.after, "equipment_revision": 2})):
+                with self.assertRaises(ValueError):
+                    run(a, b)
+            self.assertEqual(run(self.before, self.after), rebooted)
+            self.assertNotIn(b"private", ledger.read_bytes())
+
+    def test_ledger_cli_survives_restart_and_ignores_foreign_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            files = [root / name for name in ("a.json", "b.json")]
+            for file, sample in zip(files, (self.before, self.after)):
+                file.write_text(json.dumps(sample))
+            ledger = root / "ledger.sqlite"
+            cmd = [sys.executable, str(ROOT / "tools/estimate_digital_usage.py"), *files,
+                   "--output", self.port, "--watts", "4", "--ledger", ledger]
+            output = subprocess.check_output(cmd)
+            self.assertEqual(subprocess.check_output(cmd), output)
+            self.assertEqual(json.loads(output)["recorded_windows"]["windows"], 1)
+            foreign = root / "foreign.sqlite"
+            db = sqlite3.connect(foreign)
+            db.execute("CREATE TABLE unrelated(value)")
+            db.close()
+            original = foreign.read_bytes()
+            self.assertNotEqual(subprocess.run([*cmd[:-1], foreign], capture_output=True).returncode, 0)
+            self.assertEqual(original, foreign.read_bytes())
 
     def test_inactive_and_subsecond(self):
         for duration in (0, 1, 250):

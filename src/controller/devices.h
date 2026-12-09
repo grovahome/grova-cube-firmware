@@ -29,6 +29,7 @@ struct SignalSample {
   uint32_t sampledAtMs = 0;
   uint32_t ageMs = UINT32_MAX;
   grovaSignal::Quality quality = grovaSignal::Quality::Missing;
+  bool sampleTimeKnown = true;
 };
 
 struct RootScanStatus {

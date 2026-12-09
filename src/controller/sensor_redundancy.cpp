@@ -54,6 +54,11 @@ void evaluate(const Policy& policy, JsonDocument& reply) {
     auto row = observations.add<JsonObject>();
     row["source"] = policy.sources[i];
     row["quality"] = grovaSignal::label(sample.quality);
+    if (!sample.sampleTimeKnown) {
+      if (sample.ageMs != UINT32_MAX) row["age_upper_bound_ms"] = sample.ageMs;
+      row["timing"] = "unknown_sample_time";
+      continue;
+    }
     if (sample.ageMs != UINT32_MAX) row["age_ms"] = sample.ageMs;
     if (sample.quality != grovaSignal::Quality::Valid) continue;
     row["value"] = sample.value;

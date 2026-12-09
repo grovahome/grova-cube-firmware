@@ -156,11 +156,11 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <p class="sub" id="signalConnectionNotice" role="status" hidden>Verbindung unterbrochen. Die Karten zeigen den zuletzt empfangenen Stand.</p>
 <div class="live-heading"><h3>Live-Messwerte</h3><small id="trendPeriod" hidden>Verlauf · 5 Min.</small></div><div class="grid" id="signals"></div>
 <button id="moreSignals" hidden aria-expanded="false" onclick="toggleMoreSignals()">Weitere Messwerte anzeigen</button>
-<section class="card" id="virtualClimate" aria-labelledby="virtualClimateHeading" hidden>
+<section class="card" id="virtualClimate" data-layout-widget="widget.climate" aria-labelledby="virtualClimateHeading" hidden>
 <h3 id="virtualClimateHeading">Berechnetes Raumklima</h3>
 <small>Aus Temperatur und Feuchte</small><small id="climateQuality"></small><div id="virtualClimateValues"></div>
 <details id="climateInputSettings">
-<summary>Messquellen und Berechnung</summary><p class="sub" id="virtualClimateSource"></p><p class="sub">Der Core berechnet diese vier Werte aus den gewählten Messquellen. Die Feuchtkugeltemperatur ist eine Schätzung.</p><div id="climateSourceControls">
+<summary>Messquellen und Berechnung</summary><p class="sub" id="virtualClimateSource"></p><p class="sub">Der Core aktualisiert diese vier Werte alle acht Sekunden. Die Feuchtkugeltemperatur ist eine Schätzung.</p><div id="climateSourceControls">
 <label>Temperatur<select id="climateTemperatureSource" onchange="climateSourceEdited()"></select></label>
 <label>Luftfeuchtigkeit<select id="climateHumiditySource" onchange="climateSourceEdited()"></select></label>
 <div class="actions"><button id="saveClimateSources" onclick="saveClimateInputs('fixed')" disabled>Messquellen übernehmen</button>
@@ -168,11 +168,12 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 </div></details>
 </section>
 <section aria-label="Gerätezustände"><div class="heading"><h3>Geräte</h3><button onclick="showView('manage')">Alle ansehen ›</button></div><div id="pumpBudgetRepairPanel" class="notice" hidden><p>Das Laufzeitkonto der Pumpen ist nicht verfügbar. Für die Reparatur den Betrieb pausieren und die Uhrzeit prüfen.</p><button id="pumpBudgetRepair" type="button" onclick="repairPumpBudget()" disabled>Laufzeitkonto reparieren</button></div><p class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="device-rows"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
-<section class="card next-action" aria-label="Nächste geplante Aktion"><h3>Nächste Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
+<section class="card next-action" data-layout-widget="widget.schedule" aria-label="Nächste geplante Aktion"><h3>Nächste Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
 
 </div></section>
 <dialog id="dashboardSettings" aria-labelledby="editorTitle">
 <div class="heading"><h2 id="editorTitle">Ansicht bearbeiten</h2><button onclick="el('dashboardSettings').close()">Fertig</button></div><p class="sub">Änderungen werden in diesem Browser gespeichert.</p>
+<fieldset><legend>Übersichtsbereiche</legend><div id="dashboardWidgetChoices" class="actions"></div></fieldset>
 <label>Messwertkarten suchen<input type="search" id="dashboardCardSearch" oninput="filterDashboardChoices()"></label>
 <p class="sub" id="dashboardCardSearchEmpty" role="status" hidden>Keine passenden Messwertkarten.</p>
 <div id="dashboardCardChoices"></div>
@@ -185,9 +186,10 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 </div>
 <p class="sub" id="dashboardLayoutStatus" role="status"></p>
 </dialog>
-<section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2>Verlauf</h2></div><details id="eventHistory" class="card"><summary>Ereignisse</summary><p class="sub">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
-<label>Bereich<select id="eventCategory" aria-controls="eventList" onchange="if(state)renderEvents(state)"><option value="all">Alle Bereiche</option><option value="system">System</option><option value="configuration">Konfiguration</option><option value="operation">Betrieb</option><option value="automation">Automatik</option></select></label>
-<label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> Nur Warnungen</label><div id="eventList"></div></details>
+<section id="view-history" aria-label="Verlauf" hidden><div class="heading"><h2>Verlauf</h2></div><details id="eventHistory" class="card" ontoggle="if(state)renderEvents(state)"><summary data-event-en="Events">Ereignisse</summary><p class="sub" data-event-en="The last 64 events since this restart. The log is held in RAM and starts again after every restart.">Die letzten 64 Ereignisse seit diesem Neustart. Im RAM gespeichert, ohne zusätzliche Flash-Schreibzyklen. Nach einem Neustart beginnt das Protokoll neu.</p><p id="eventMeta" class="sub" role="status"></p><button data-event-en="Download log" id="downloadEvents" onclick="downloadEventLog()">Protokoll herunterladen</button>
+<label><span data-event-en="Event log language">Sprache des Ereignisprotokolls</span><select id="eventLanguage" onchange="setEventLanguage(this.value,true)"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select></label>
+<label><span data-event-en="Category">Bereich</span><select id="eventCategory" aria-controls="eventList" onchange="if(state)renderEvents(state)"><option data-event-en="All categories" value="all">Alle Bereiche</option><option data-event-en="System" value="system">System</option><option data-event-en="Configuration" value="configuration">Konfiguration</option><option data-event-en="Operation" value="operation">Betrieb</option><option data-event-en="Automation" value="automation">Automatik</option></select></label>
+<label><input id="eventWarningsOnly" type="checkbox" style="width:auto" aria-controls="eventList" onchange="if(state)renderEvents(state)"> <span data-event-en="Warnings only">Nur Warnungen</span></label><div id="eventList"></div></details>
 <details id="trendHistory" class="card" open><summary>Messwertverlauf</summary><p id="trendResolution" class="sub">Messpunkte alle 30 Sekunden · seit dem letzten Neustart</p><label>Messreihe<select id="trendSeries" onchange="changeTrendSeries()"></select></label><label>Vergleichsreihe<select id="trendCompare" onchange="changeTrendSeries(true)" disabled><option value="">Kein Vergleich</option></select></label><label>Diagrammzeitraum<select id="trendRange" onchange="changeTrendRange()"><option value="60">Letzte Stunde</option><option value="30">Letzte 30 Minuten</option><option value="15">Letzte 15 Minuten</option><option value="5">Letzte 5 Minuten</option><option value="1">Letzte Minute</option><option value="daily">Bis zu 24 Stunden</option><option value="weekly">Bis zu 7 Tage</option><option value="monthly">Bis zu 30 Tage</option></select></label><label id="trendFilterLabel">Messreihe glätten<select id="trendFilter" onchange="drawHistory();refreshHistorySummary()"><option value="0">Aus</option><option value="3">Median aus 3 Messpunkten</option><option value="5">Median aus 5 Messpunkten</option></select></label><p id="trendStatus" class="sub">Warte auf Verbindung …</p><canvas id="trendCanvas" role="img" aria-label="Verlauf der gewählten Messreihe"></canvas><p id="trendSummary" class="sub"></p><p id="trendBand" class="sub" hidden></p><details id="actuationComparison" ontoggle="renderActuationComparison()"><summary>Messwerte vor und nach einer Ausgangsänderung</summary>
 <label>Ausgang<select id="actuationComparisonPort" onchange="renderActuationComparison()"></select></label>
 <p class="sub">Je zwei Minuten vor und nach der letzten Änderung um mindestens zehn Prozentpunkte im gewählten Diagrammzeitraum.</p>
@@ -220,6 +222,12 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="submit">Referenz im Browser speichern</button>
 <button type="button" id="removePhotonCalibration" onclick="savePhotonCalibration(true)">Referenz entfernen</button>
 <p id="photonCalibrationResult" class="sub" role="status"></p></fieldset></form>
+<details id="historyRecipe" ontoggle="if(this.open)openHistoryRecipe()"><summary>Eigene Messgröße</summary>
+<form onsubmit="event.preventDefault();calculateHistoryRecipe()">
+<label>Rechenvorschrift (JSON)<textarea id="historyRecipeInput" rows="7" required spellcheck="false" oninput="clearHistoryRecipe()"></textarea></label>
+<button type="submit">Verlauf auswerten</button>
+<p id="historyRecipeResult" role="status"></p>
+</form></details>
 <details id="climateScore" ontoggle="if(this.open)openClimateScore()"><summary>Klimabewertung</summary>
 <form id="climateScoreForm" onsubmit="event.preventDefault();calculateClimateScore()" oninput="clearClimateScore()">
 <label>Bewertungszeitraum<select id="climateScoreWindow">
@@ -326,6 +334,8 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="button" id="rememberSensorReference" onclick="storeSensorReference()" disabled>Referenz in diesem Browser merken</button>
 <button type="button" id="readCorrectedSensor" onclick="previewCorrectedSensor()" disabled>Wert mit gemerktem Offset prüfen</button>
 <button type="button" id="forgetSensorReference" onclick="removeSensorReference()" disabled>Gemerkte Referenz entfernen</button>
+<button type="button" id="exportSensorReference" onclick="downloadSelectedReference()" disabled>Referenzdatei herunterladen</button>
+<label>Referenzdatei für diesen Sensor prüfen<input type="file" id="importSensorReference" accept=".json,application/json" onchange="previewReferenceFile(this.files[0]);this.value=''" disabled></label>
 <p id="sensorReferenceResult" role="status"></p></form></details>
 <section class="card" id="namedClimatePanel" aria-labelledby="namedClimateHeading" hidden>
 <div class="heading"><h3 id="namedClimateHeading">Virtuelle Klimasensoren</h3>
@@ -419,8 +429,17 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <label>Ausrichtung<select id="displayRotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
 <label>Zeilenoffset<input id="displayOffset" type="number" min="0" max="95" value="80" required></label>
 <button id="saveDisplay" type="submit" disabled>Display speichern</button></form></details></section>
-<section class="card"><details><summary>Erweitert</summary><details><summary>MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label>Benutzer<input id="mqttUser" maxlength="64" autocomplete="username"></label><label>Passwort<input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><button onclick="saveMqtt()">MQTT speichern</button><p class="sub">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
+<section class="card"><details><summary>Erweitert</summary><details><summary>MQTT-Verbindung</summary><label>Broker<input id="mqttHost" maxlength="128" placeholder="IP-Adresse oder Hostname"></label><label>Port<input id="mqttPort" type="number" min="1" max="65535" value="1883"></label><label>Benutzer<input id="mqttUser" maxlength="64" autocomplete="username"></label><label>Passwort<input id="mqttPassword" type="password" maxlength="128" autocomplete="new-password"></label><label><input type="checkbox" id="mqttTls" onchange="mqttTlsChanged(true)"> TLS mit privater CA</label><label id="mqttCaField" hidden>Öffentliches CA-Zertifikat (PEM)<textarea id="mqttCa" maxlength="3072" placeholder="-----BEGIN CERTIFICATE-----"></textarea><small>Bei der ersten TLS-Einrichtung erforderlich. Leer lassen, um die gespeicherte CA weiterzuverwenden.</small></label><button onclick="saveMqtt()">MQTT speichern</button><p class="sub">Optional. Passwort beim Speichern erneut eingeben. Leerer Broker deaktiviert MQTT.</p></details>
 
+<details id="mqttInputs" ontoggle="if(this.open)renderMqttInputs()"><summary>Externe MQTT-Messwerte</summary>
+<ul id="mqttInputList"></ul>
+<form onsubmit="event.preventDefault();saveMqttInput()">
+<label>Eingangskennung<input id="mqttInputId" pattern="[a-z0-9]{1,18}" maxlength="18" required></label>
+<label>Messgröße<select id="mqttInputSignal">
+<option value="climate.temperature_c">Temperatur (°C)</option><option value="climate.humidity_pct">Luftfeuchtigkeit (%)</option>
+<option value="climate.pressure_hpa">Luftdruck (hPa)</option><option value="climate.co2_ppm">CO₂ (ppm)</option>
+<option value="light.lux">Beleuchtungsstärke (lx)</option></select></label>
+<button type="submit">Eingang hinzufügen</button></form></details>
 <details><summary>Diagnose &amp; Ausgangstests</summary><div id="system" tabindex="-1"></div><button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled>Diagnose herunterladen</button><details><summary>Freie Ausgänge testen</summary><p class="notice">Nur ohne schutzbedürftige Last testen. Zugeordnete Anschlüsse sind gesperrt. 0–10 V sind Sollwerte, keine Spannungsmessung.</p><div id="outputs"></div></details><details><summary>Sensor-Rohdaten</summary><pre id="devices"></pre></details></details></details></section></div></section>
 <div id="message" role="status" aria-live="polite"></div>
 <script>
@@ -445,6 +464,7 @@ function showView(view){
   el('nav-'+name).setAttribute('aria-current',name===view?'page':'false');
  }
  if(['overview','history'].includes(view)&&connected)refreshHistory();
+ if(state)renderEvents(state);
  if(view==='history'){drawHistory();refreshDailyHistory();}
 }
 const row=(parent,name,value)=>{const d=document.createElement('div');d.className='row';const a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=value;d.append(a,b);parent.append(d);return d;};
@@ -463,12 +483,13 @@ const wasConnected=connected;connected=false;refreshProfileBindingStatus?.();
  if(wasConnected)interruptRedundancy();
  trendAggregateAt=-Infinity;
  if(wasConnected&&el('climateScore').open){clearClimateScore('Board nicht erreichbar.');syncClimateScore();}
+ if(wasConnected&&el('historyRecipe').open)clearHistoryRecipe('Board nicht erreichbar.');
  if(wasConnected&&['overview','history'].includes(currentView)&&el('trendHistory').open){drawHistory();refreshHistorySummary();}
  const sensorNotice=el('sensorConnectionNotice');
  sensorNotice.textContent=el('sensorList').childElementCount?
   'Verbindung unterbrochen. Messwerte, Alter und Zuordnungen zeigen den zuletzt empfangenen Stand.':
   'Verbindung unterbrochen. Der aktuelle Sensorstatus ist unbekannt.';
- sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;el('nextAction').textContent='Board nicht erreichbar.';el('connection').textContent='Board nicht erreichbar';el('boardHealth').textContent='Offline';el('lockState').textContent='Ausgangszustand unbekannt';delete el('operationState').dataset.paused;el('lockHelp').textContent='Angezeigte Werte sind zuletzt empfangen. Verbindung prüfen.';el('warningPanel').hidden=false;el('warningCount').textContent='(Stand unbekannt)';el('warningStatus').textContent='Warnungsstand unbekannt: Board nicht erreichbar. Angezeigte Diagnosen sind zuletzt empfangen.';el('eventMeta').textContent='Board nicht erreichbar. Letzter empfangener Protokollstand.';el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';gateControls();}
+ sensorNotice.hidden=false;historyFetchedAt=null;updateCardTrends();el('signalConnectionNotice').hidden=el('signals').childElementCount===0;el('nextAction').textContent='Board nicht erreichbar.';el('connection').textContent='Board nicht erreichbar';el('boardHealth').textContent='Offline';el('lockState').textContent='Ausgangszustand unbekannt';delete el('operationState').dataset.paused;el('lockHelp').textContent='Angezeigte Werte sind zuletzt empfangen. Verbindung prüfen.';el('warningPanel').hidden=false;el('warningCount').textContent='(Stand unbekannt)';el('warningStatus').textContent='Warnungsstand unbekannt: Board nicht erreichbar. Angezeigte Diagnosen sind zuletzt empfangen.';el('eventMeta').textContent=eventLanguages[eventLanguage].offline;el('trendStatus').textContent='Board nicht erreichbar. Verlauf zeigt den zuletzt geladenen Stand.';gateControls();}
 function settleEquipment(d){if(!pendingEquipment||busy)return;
  if(d.equipment_revision>pendingEquipment.expected){
   const wasWizard=pendingEquipment.wizard;
@@ -562,7 +583,50 @@ function resumeOperation(){
  dialog.close();
  send(payload);
 }
-function saveMqtt(){send({cmd:'set_mqtt_config',host:el('mqttHost').value,port:Number(el('mqttPort').value),user:el('mqttUser').value,password:el('mqttPassword').value});el('mqttPassword').value='';}
+function mqttTlsChanged(changePort){
+ const secure=el('mqttTls').checked,port=el('mqttPort');
+ el('mqttCaField').hidden=!secure;
+ if(changePort&&port.value===(secure?'1883':'8883'))port.value=secure?'8883':'1883';
+}
+function mqttBindings(){
+ return (state?.mqtt?.inputs||[]).map(({id,signal})=>({id,signal}));
+}
+function renderMqttInputs(){
+ const list=el('mqttInputList'),inputs=state?.mqtt?.inputs||[];
+ const signature=JSON.stringify(inputs.map(({id,signal,unit,value})=>[id,signal,unit,value]));
+ if(list.dataset.signature===signature)return;
+ list.dataset.signature=signature;
+ list.replaceChildren();
+ for(const input of inputs){
+  const item=document.createElement('li'),name=document.createElement('span');
+  name.textContent=input.id+' · '+(signalNames[input.signal]||input.signal)+' · '+
+   (Number.isFinite(input.value)?measure(input.value,input.unit):'kein gültiger Messwert');
+  item.append(name);
+  button(item,'Entfernen',()=>{
+   const expected=mqttBindings();
+   send({cmd:'set_mqtt_inputs',expected_inputs:expected,inputs:expected.filter(row=>row.id!==input.id)});
+  });
+  list.append(item);
+ }
+}
+function saveMqttInput(){
+ const id=el('mqttInputId').value,signal=el('mqttInputSignal').value,expected=mqttBindings();
+ if(expected.length>=4||expected.some(row=>row.id===id)){
+  el('message').textContent='Bis zu vier Eingänge mit verschiedenen Kennungen sind möglich.';return;
+ }
+ send({cmd:'set_mqtt_inputs',expected_inputs:expected,inputs:[...expected,{id,signal}]});
+}
+async function saveMqtt(){
+ const tls=el('mqttTls').checked,ca=el('mqttCa').value.trim();
+ if(tls&&((!ca&&!state?.mqtt?.tls)||(ca&&!/^-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----$/.test(ca)))){
+  el('message').textContent='Ein einzelnes öffentliches CA-Zertifikat im PEM-Format einfügen.';
+  return;
+ }
+ const result=send({cmd:'set_mqtt_config',host:el('mqttHost').value,port:Number(el('mqttPort').value),user:el('mqttUser').value,
+  password:el('mqttPassword').value,tls,...(tls&&ca?{tls_ca:ca}:{})});
+ el('mqttPassword').value='';
+ if(await result)el('mqttCa').value='';
+}
 function updateDisplayOffset(reset){
  const profile=el('displayController').selectedOptions[0],offset=el('displayOffset');
  offset.max=profile.dataset.max;
@@ -579,6 +643,7 @@ function buildControls(d){
  el('displayController').value=(d.display.controller||'SSD1317').toLowerCase();updateDisplayOffset(false);
  el('displayRotation').value=d.display.rotation;el('displayOffset').value=d.display.offset;
  el('mqttHost').value=d.mqtt.host||'';el('mqttPort').value=d.mqtt.port||1883;el('mqttUser').value=d.mqtt.user||'';
+ el('mqttTls').checked=d.mqtt.tls===true;mqttTlsChanged(false);
 }
 function renderNextAction(d){
  const next=d.next_action;
@@ -793,6 +858,30 @@ function filterDashboardChoices(){
  }
  el('dashboardCardSearchEmpty').hidden=found||!terms.length;
 }
+// Only panels registered by the embedded page can become layout controls.
+const overviewWidgets=[...document.querySelectorAll('#view-overview [data-layout-widget]')];
+function renderOverviewWidgets(){
+ const choices=el('dashboardWidgetChoices');
+ if(!choices.childElementCount){
+  for(const panel of overviewWidgets){
+   const label=document.createElement('label'),input=document.createElement('input');
+   input.type='checkbox';input.value=panel.dataset.layoutWidget;
+   input.onchange=()=>{
+    if(input.checked)hiddenOverviewSignals.delete(input.value);
+    else if(hiddenOverviewSignals.size<64)hiddenOverviewSignals.add(input.value);
+    else{input.checked=true;el('dashboardLayoutStatus').textContent='Maximal 64 ausgeblendete Einträge.';return;}
+    saveDashboardCards();
+    renderSensors(state);
+   };
+   label.append(input,' '+panel.querySelector('h3').textContent);
+   choices.append(label);
+  }
+ }
+ for(const [i,panel] of overviewWidgets.entries()){
+  panel.hidden=hiddenOverviewSignals.has(panel.dataset.layoutWidget);
+  choices.children[i].firstElementChild.checked=!panel.hidden;
+ }
+}
 function renderDashboardChoices(signals,devices){
  const choices=el('dashboardCardChoices');
  const available=signals.filter(signal=>signal.exact||seenOverviewSignals.has(signal.id)||
@@ -800,7 +889,8 @@ function renderDashboardChoices(signals,devices){
  const ids=available.map(signal=>signal.id);
  const labels=available.map(signal=>signal.label||signalNames[signal.id]||signal.id);
  const visible=id=>id.includes('|')?visibleSourceCards.has(id):!hiddenOverviewSignals.has(id);
- el('editLayout').hidden=!ids.length;
+ renderOverviewWidgets();
+ el('editLayout').hidden=!ids.length&&!overviewWidgets.length;
  el('resetDashboardCards').disabled=!(hiddenOverviewSignals.size||wideOverviewSignals.size||dashboardCardOrder.length||dashboardCardSources.size||visibleSourceCards.size);
  const sourceOptions=ids.map(id=>{
   const options=devices.filter(device=>device.source&&device.signals?.some(signal=>signal.id===id))
@@ -1044,14 +1134,20 @@ function selectedReferenceKey(){
  return 'grova.sensor-reference.v1:'+JSON.stringify([referenceSnapshot.cube_id,...JSON.parse(selection)]);
 }
 function referenceRange(unit){return unit==='ppm'?[0,65535]:unit==='°C'?[-40,85]:[0,100];}
+function validReferencePair(pair,unit){
+ const [low,high]=referenceRange(unit);
+ return !!unit&&pair?.version===1&&[pair.raw,pair.reference].every(v=>Number.isFinite(v)&&v>=low&&v<=high)&&
+  isUint32(pair.sampled_at_ms)&&typeof pair.boot==='string'&&/^[0-9a-f]{16}$/i.test(pair.boot);
+}
 function recordedReference(){
  const key=selectedReferenceKey();
  if(!key)return null;
  try{
   const saved=JSON.parse(localStorage.getItem(key));
-  const unit=referenceUnit(JSON.parse(el('sensorReferenceChannel').value)[2]),[low,high]=referenceRange(unit);
-  return saved?.version===1&&[saved.raw,saved.reference].every(v=>Number.isFinite(v)&&v>=low&&v<=high)&&
-   isUint32(saved.sampled_at_ms)&&typeof saved.boot==='string'?saved:null;
+  const unit=referenceUnit(JSON.parse(el('sensorReferenceChannel').value)[2]);
+  if(!validReferencePair(saved,unit))return null;
+  const {version,raw,reference,sampled_at_ms,boot}=saved;
+  return {version,raw,reference,sampled_at_ms,boot};
  }catch(e){return null;}
 }
 function gateSensorReferences(){
@@ -1060,6 +1156,8 @@ function gateSensorReferences(){
  el('rememberSensorReference').disabled=!connected||!key||referenceCandidate?.key!==key;
  el('readCorrectedSensor').disabled=!connected||!saved;
  el('forgetSensorReference').disabled=!saved;
+ el('exportSensorReference').disabled=!saved;
+ el('importSensorReference').disabled=!connected||!key;
 }
 function invalidateSensorComparison(){
  if(referenceSnapshot)++referenceRequest;
@@ -1076,6 +1174,45 @@ function storeSensorReference(){
   el('sensorReferenceResult').textContent='Referenz für diesen Sensor im Browser gespeichert.';
  }catch(e){el('sensorReferenceResult').textContent='Referenz konnte im Browser nicht gespeichert werden.';}
  gateSensorReferences();
+}
+function downloadSelectedReference(){
+ const pair=recordedReference();
+ if(!pair)return;
+ const [source,serial_hex,signal]=JSON.parse(el('sensorReferenceChannel').value);
+ downloadJson({format:'grova-sensor-reference',version:1,cube_id:referenceSnapshot.cube_id,source,serial_hex,signal,pair},
+  'grova-sensorreferenz.json',2048);
+}
+async function previewReferenceFile(file){
+ invalidateSensorComparison();
+ const key=selectedReferenceKey(),request=++referenceRequest;
+ if(!file||!key||!connected)return;
+ const [source,serial,signal]=JSON.parse(el('sensorReferenceChannel').value),unit=referenceUnit(signal);
+ const current=()=>request===referenceRequest&&key===selectedReferenceKey()&&connected;
+ const result=el('sensorReferenceResult');
+ try{
+  if(!file.size||file.size>2048)throw Error('Referenzdatei muss zwischen 1 und 2048 Byte enthalten.');
+  const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+  if(!current())return;
+  const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&
+   Object.keys(obj).length===keys.length&&keys.every(key=>Object.hasOwn(obj,key));
+  if(!exact(data,['format','version','cube_id','source','serial_hex','signal','pair'])||
+     data.format!=='grova-sensor-reference'||data.version!==1||
+     !exact(data.pair,['version','raw','reference','sampled_at_ms','boot'])||!validReferencePair(data.pair,unit))
+   throw Error('Referenzdatei enthält ungültige Felder oder Messwerte.');
+  if(data.cube_id!==state.cube_id||data.source!==source||data.serial_hex!==serial||data.signal!==signal)
+   throw Error('Referenz gehört zu einem anderen Core, Sensor oder Messkanal.');
+  const snapshot=await readSensorReferences(request);
+  if(!snapshot||!current())return;
+  if(!snapshot.data.items.some(device=>device.source===source&&device.serial_hex===serial&&
+      device.reference_readings?.some(reading=>reading.signal===signal)))
+   throw Error('Sensor oder Core hat gewechselt. Sensorliste aktualisieren.');
+  referenceCandidate={key,pair:data.pair};
+  result.textContent='Referenzdatei geprüft · Rohwert '+measure(data.pair.raw,unit)+' · Referenz '+
+   measure(data.pair.reference,unit)+' · Zum Übernehmen im Browser merken.';
+  gateSensorReferences();
+ }catch(error){
+  if(current())result.textContent=error instanceof SyntaxError||error instanceof TypeError?'Ungültige Referenzdatei.':error.message;
+ }
 }
 function removeSensorReference(){
  const key=selectedReferenceKey();
@@ -1391,9 +1528,8 @@ async function saveClimateInputs(mode){
  }
 }
 function renderVirtualClimate(climate){
- const panel=el('virtualClimate'),source=el('virtualClimateSource'),values=el('virtualClimateValues');
+ const source=el('virtualClimateSource'),values=el('virtualClimateValues');
  const settings=el('climateSourceControls');
- panel.hidden=false;
  climate=climate||{};
  el('climateQuality').textContent=climate.quality==='STALE'?'Messwert veraltet':climate.quality==='MISSING'?'Kein gültiger Messwert':'';
  settings.hidden=!climate.input_mode;
@@ -1755,6 +1891,8 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   seenOverviewSignals.clear();
   rememberedPhysicalSensors.clear();
   ++historySession;
+  openDiagnoses.clear();
+  clearHistoryRecipe();
   historyData=null;historyFetchedAt=null;historyPointUptime=null;
   el('trendLiveJson').disabled=true;
   clearClimateScore();syncClimateScore();
@@ -1770,9 +1908,12 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   loadHistoryTargets(d.cube_id);
   loadDashboardCards(d.cube_id);
  }
+ const historyEventsChanged=el('trendEvents').open&&['overview','history'].includes(currentView)&&
+  (state?.schedule_timezone!==d.schedule_timezone||JSON.stringify(state?.event_log)!==JSON.stringify(d.event_log));
  const historyConfigChanged=state?.equipment_revision!==d.equipment_revision||
   state?.equipment_settings_ok!==d.equipment_settings_ok;
  state=d;connected=true;refreshProfileBindingStatus?.();el('signalConnectionNotice').hidden=true;el('sensorConnectionNotice').hidden=true;if(!initialized){buildControls(d);initialized=true;}
+ if(el('mqttInputs').open)renderMqttInputs();
  if(restarted||!wasConnected)checkSavedSerials();
  syncClimateScore();
  if(profileSave&&profileSave===pendingProfileSave){
@@ -1792,7 +1933,7 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  renderNextAction(d);renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
  renderFans(d);updateDeviceSummaries(d);renderWarnings(d);
- const historyEventsChanged=renderEvents(d);
+ renderEvents(d);
  el('wifiStatus').textContent=d.wifi_direct?'GROVA-Direktmodus · '+d.ip:d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
  if(d.time_source==='manual')row(el('clock'),'Zeitquelle','Manuell bis zum nächsten NTP-Abgleich oder Neustart');
  el('system').replaceChildren();row(el('system'),'Board-ID',d.cube_id);row(el('system'),'Firmware',d.firmware_version||'Unbekannt');row(el('system'),'Build',(d.firmware_build_date||'')+' '+(d.firmware_build_time||''));row(el('system'),'OTA',d.ota_ready?'Bereit im Heimnetz':'Nicht bereit');row(el('system'),'Softwarestatus',d.warning);row(el('system'),'Ausgangstreiber',d.outputs_ready?'Bereit':'Initialisierung fehlgeschlagen');row(el('system'),'Zeitquelle',d.time_source);row(el('system'),'Batterieumschaltung',d.rtc.backup_configured?'Konfiguriert':'Nicht konfiguriert');
@@ -1811,8 +1952,16 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
   d.mqtt_connected?'Verbunden':d.mqtt?.configured===false?'Deaktiviert':
   mqttTransport?.broker_lookup_pending?'Broker-Adresse wird ermittelt':
   mqttTransport?.tcp_connect_pending?'TCP-Verbindung wird aufgebaut':
-  mqttTransport?.broker_handshake_pending?'Warte auf Broker-Antwort':'Getrennt';
+  d.mqtt?.tls&&d.mqtt.tls_clock_ready===false?'Warte auf gültige Uhrzeit für TLS':
+  d.mqtt?.tls_handshake_pending?'TLS-Verbindung wird geprüft':
+  mqttTransport?.broker_handshake_pending?'Warte auf Broker-Antwort':
+  mqttTransport?.retry_remaining_ms>0?'Getrennt · Neuer Versuch frühestens in '+Math.ceil(mqttTransport.retry_remaining_ms/1000)+' s':'Getrennt';
  row(el('system'),'MQTT',mqttStatus);
+ const tlsErrors={SETUP:'TLS konnte nicht initialisiert werden',TIMEOUT:'Zeitlimit beim TLS-Aufbau',
+  HANDSHAKE:'TLS-Aushandlung fehlgeschlagen',CERTIFICATE_TRUST:'Zertifikatskette nicht vertrauenswürdig',
+  HOSTNAME_MISMATCH:'Brokername passt nicht zum Zertifikat',CERTIFICATE_EXPIRED:'Zertifikat abgelaufen',
+  CERTIFICATE_NOT_YET_VALID:'Zertifikat noch nicht gültig'};
+ if(d.mqtt?.tls&&Object.hasOwn(tlsErrors,d.mqtt.tls_last_error))row(el('system'),'Letzter TLS-Fehler',tlsErrors[d.mqtt.tls_last_error]);
  const mqttTiming=mqttConnectTiming(d.mqtt);
  if(mqttTiming){
   const label=mqttTransport?.max_tcp_connect_ms===undefined?'MQTT-Verbindungsversuch':'MQTT-Broker-Antwort';
@@ -1826,6 +1975,10 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(mqttTransport?.max_tcp_connect_ms!==undefined){
   row(el('system'),'MQTT-TCP-Aufbau (zuletzt / Maximum)',
    measure(mqttTransport.last_tcp_connect_ms,'ms')+' / '+measure(mqttTransport.max_tcp_connect_ms,'ms'));
+ }
+ if(mqttTransport?.max_tls_handshake_ms!==undefined){
+  row(el('system'),'MQTT-TLS-Aufbau (zuletzt / Maximum)',
+   measure(mqttTransport.last_tls_handshake_ms,'ms')+' / '+measure(mqttTransport.max_tls_handshake_ms,'ms'));
  }
  if(mqttTransport?.tcp_connect_failures>0)row(el('system'),'MQTT-TCP-Fehler',mqttTransport.tcp_connect_failures);
  if(mqttTransport?.minimum_free_mqtt_connect_stack!==undefined){
@@ -2131,6 +2284,10 @@ const namedRuleQuantities=[airVpdQuantity,'climate.dew_point_c','climate.wet_bul
  'climate.drying_potential_estimated_g_kg',...vaporPressureQuantities,...leafVpdQuantities];
 function sensorOptions(allowClimateSignals=false){
  const options=new Map();
+ for(const input of state?.mqtt?.inputs||[]){
+  options.set('mqtt/'+input.id+'|'+input.signal,(signalNames[input.signal]||input.signal)+' ['+input.unit+'] · MQTT '+input.id+
+   (Number.isFinite(input.value)?'':' · kein gültiger Wert'));
+ }
  for(const sensor of state?.devices||[]){
   if(!sensor.source)continue;
   const location=sensor.type+' · '+(sensor.channel<0?'Systembus':'I²C '+sensor.channel)+' · 0x'+sensor.address.toString(16);
@@ -2158,7 +2315,7 @@ function makeSensorEditor(parent,id,p,initial={}){
  const hint=document.createElement('p');hint.className='sub';hint.textContent='Zielwert: normale Regelung. Minimum/Maximum: Warnung und optional eine besondere Leistung. Oben stehende Grenzwertaktionen haben Vorrang. Bis zu sechs Messwerte. Die gewählte Strategie kombiniert normale Anforderungen. Kurze Messaussetzer werden mit dem letzten gültigen Wert überbrückt. Ab 10 Sekunden ohne gültigen Messwert folgen Warnung und Ersatzverhalten.';box.append(hint);
  const analog=['0_10v','pwm'].includes(p?.connection),pulse=!!p?.timed;
  const strategy=selectField(box,id+'_demand_policy','Normale Anforderungen kombinieren',[
-  ['highest','Höchste Anforderung'],['lowest','Niedrigste Anforderung (einschließlich Aus)'],['priority','Erste aktive Regel nach Priorität']
+  ['highest','Höchste Anforderung'],['lowest','Niedrigste Anforderung (einschließlich Aus)'],['priority','Erste aktive Regel nach Priorität'],['exclusive','Nur eine aktive Regel (bei Konflikt 0 %)']
  ],initial.demand_policy||'highest');
  strategy.onchange=markEquipmentDirty;
  const fallback=numberField(box,id+'_fallback','Bei fehlendem Messwert: Leistung / %',initial.fallback_percent||0,0,pulse?0:100,analog?1:100);if(pulse){fallback.parentElement.hidden=true;const note=document.createElement('p');note.className='notice';note.textContent='Bei fehlendem Sensor keine Bewässerung. Jede Anforderung löst nur einen begrenzten Impuls aus; danach gilt die gespeicherte Mindestpause. Besteht die Anforderung weiterhin, folgt nach der Pause ein neuer Impuls.';box.append(note);}
@@ -2537,7 +2694,7 @@ function describeWizard(payload){
    const direction=rule.direction==='raise'?'Unterhalb des Zielwerts':'Oberhalb des Zielwerts';
    fields.push(['Regel '+(index+1),signal+' · '+sensor+(rule.curve?' · '+rule.curve.length+' Kennlinienpunkte':' · Ziel '+rule.target+' · '+direction)]);
   }
-  fields.push(['Normale Anforderungen',({highest:'Höchste Anforderung',lowest:'Niedrigste Anforderung',priority:'Erste aktive Regel'})[device.automation.demand_policy||'highest']]);
+  fields.push(['Normale Anforderungen',({highest:'Höchste Anforderung',lowest:'Niedrigste Anforderung',priority:'Erste aktive Regel',exclusive:'Nur eine aktive Regel'})[device.automation.demand_policy||'highest']]);
   fields.push(['Bei Sensorausfall',profile.timed?'Kein Impuls':device.automation.fallback_percent+' %']);
   if(!profile.timed)fields.push(['Bei Uhrausfall',device.continue_on_clock_loss?'Sensorregelung fortsetzen':'Automatik anhalten']);
  }else fields.push(['Steuerung','Manuell']);
@@ -2599,7 +2756,7 @@ function nextPlanAction(d,e,p){
  const next=changes[0],day=next.minute>minute&&next.delta<1440?'heute':'morgen';
  return 'Nächster regulärer Termin: '+day+' '+timeText(next.minute)+' · '+next.label;
 }
-const diagnosticLabels={...pumpBlockReasons,MANUAL_OVERRIDE:'Lokaler Handbetrieb hat Vorrang',NONE:'Keine Sperre',REST:'Betrieb pausiert',SETUP:'WLAN-Einrichtung aktiv',OTA:'Firmwareupdate aktiv',STORAGE:'Speicher prüfen',OUTPUT_INIT:'Ausgangstreiber nicht bereit',WAIT_TIME:'Uhrzeit fehlt',STARTUP_LOCK:'Startsperre nach Neustart',DISABLED:'Anschluss deaktiviert',TACHO_FAULT:'Drehzahlfehler',WAIT_EVALUATION:'Noch nicht ausgewertet',MISSING:'Sensor nicht erreichbar',STALE:'Messwert veraltet',INVALID:'Messwert ungültig',FALLBACK:'Anderer Messwert fehlt – Ersatzverhalten',DELAY:'Zustandswechsel verzögert',SAME_DEMAND:'Gleiche Anforderung – Reihenfolge entscheidet',SELECTED:'Bestimmt die Geräteanforderung',LOWER_PRIORITY:'Grenzwertaktion mit höherer Priorität hat Vorrang',LOWER_DEMAND:'Eine andere Regel fordert mehr Leistung',HIGHER_DEMAND:'Eine andere Regel fordert weniger Leistung',NORMAL_PRIORITY:'Eine frühere aktive Regel hat Vorrang',CONDITION_FALSE:'Zusätzliche Bedingung nicht erfüllt',CONDITION_UNKNOWN:'Zusätzliche Bedingung unbekannt',TARGET_REACHED:'Zielbereich erreicht'};
+const diagnosticLabels={...pumpBlockReasons,MANUAL_OVERRIDE:'Lokaler Handbetrieb hat Vorrang',NONE:'Keine Sperre',REST:'Betrieb pausiert',SETUP:'WLAN-Einrichtung aktiv',OTA:'Firmwareupdate aktiv',STORAGE:'Speicher prüfen',OUTPUT_INIT:'Ausgangstreiber nicht bereit',WAIT_TIME:'Uhrzeit fehlt',STARTUP_LOCK:'Startsperre nach Neustart',DISABLED:'Anschluss deaktiviert',TACHO_FAULT:'Drehzahlfehler',WAIT_EVALUATION:'Noch nicht ausgewertet',MISSING:'Sensor nicht erreichbar',STALE:'Messwert veraltet',INVALID:'Messwert ungültig',FALLBACK:'Anderer Messwert fehlt – Ersatzverhalten',DELAY:'Zustandswechsel verzögert',SAME_DEMAND:'Gleiche Anforderung – Reihenfolge entscheidet',SELECTED:'Bestimmt die Geräteanforderung',LOWER_PRIORITY:'Grenzwertaktion mit höherer Priorität hat Vorrang',LOWER_DEMAND:'Eine andere Regel fordert mehr Leistung',HIGHER_DEMAND:'Eine andere Regel fordert weniger Leistung',NORMAL_PRIORITY:'Eine frühere aktive Regel hat Vorrang',CONDITION_FALSE:'Zusätzliche Bedingung nicht erfüllt',CONDITION_UNKNOWN:'Zusätzliche Bedingung unbekannt',NORMAL_CONFLICT:'Mehrere Regeln fordern gleichzeitig Leistung',TARGET_REACHED:'Zielbereich erreicht'};
 const loopStageLabels={wifi_ota:'WLAN und OTA',sensors:'Sensoren',clock:'Uhrzeit',display_input:'Anzeige und Eingabe',web:'Webserver',serial:'USB-Seriell',mqtt:'MQTT',control:'Regelung'};
 function loopStagePeaks(timing){
  return Object.entries(loopStageLabels).flatMap(([stage,label])=>{
@@ -2637,7 +2794,8 @@ function simulationConditionEditor(parent,rules,clear,initial){
  const comparisons=[['gt','Größer als'],['ge','Größer oder gleich'],['lt','Kleiner als'],
   ['le','Kleiner oder gleich'],['eq','Gleich'],['ne','Ungleich']];
  const leaves=[['above_target','Über dem Sollwert'],['below_target','Unter dem Sollwert'],['time_window','Tägliches Zeitfenster'],['date_range','Datumsbereich'],
-  ['is_valid','Messwert gültig'],['is_invalid','Messwert ungültig'],['trend_above','Trend größer als'],['trend_below','Trend kleiner als'],...comparisons,
+  ['is_valid','Messwert gültig'],['is_invalid','Messwert ungültig'],['trend_above','Trend größer als'],['trend_below','Trend kleiner als'],
+  ['mean_above','Zeitmittel größer als'],['mean_below','Zeitmittel kleiner als'],...comparisons,
   ['within','Innerhalb eines Bereichs'],['outside','Außerhalb eines Bereichs']];
  function buildNode(parent,depth,caption,saved={}){
   const box=document.createElement('fieldset'),legend=document.createElement('legend'),args=document.createElement('div');
@@ -2742,10 +2900,11 @@ function simulationConditionEditor(parent,rules,clear,initial){
     if(!field.value||!field.validity.valid)throw Error('Gib einen gültigen Zahlenwert für die Bedingung ein.');
     return field.valueAsNumber;
    };
-   if(op==='trend_above'||op==='trend_below'){
-    const window=selectField(args,'','Trendfenster',[[1,'1 Minute'],[5,'5 Minuten'],[15,'15 Minuten']],String(original.minutes??5));
-    const rate=numeric(args,'Grenze in Messeinheiten pro Minute',original.per_minute??0);
-    read=()=>({...operand(),minutes:Number(window.value),per_minute:valueOf(rate)});
+   if(['trend_above','trend_below','mean_above','mean_below'].includes(op)){
+    const mean=op.startsWith('mean_'),field=mean?'value':'per_minute';
+    const window=selectField(args,'',mean?'Mittelungsfenster':'Trendfenster',[[1,'1 Minute'],[5,'5 Minuten'],[15,'15 Minuten']],String(original.minutes??5));
+    const limit=numeric(args,mean?'Grenzwert für das Zeitmittel':'Grenze in Messeinheiten pro Minute',original[field]??0);
+    read=()=>({...operand(),minutes:Number(window.value),[field]:valueOf(limit)});
    }else if(op==='within'||op==='outside'){
     const lower=numeric(args,'Untergrenze',original.lower??''),upper=numeric(args,'Obergrenze',original.upper??'');
     read=()=>{
@@ -2762,7 +2921,10 @@ function simulationConditionEditor(parent,rules,clear,initial){
      right.replaceChildren();
      if(mode.value==='constant'){
       const value=numeric(right,'Vergleichswert',operandValue.value??'');
-      read=()=>({...operand(),value:valueOf(value)});
+      const filter=selectField(right,'','Messwert für den Vergleich',[[0,'Aktueller Rohwert'],[3,'Median aus 3 Messpunkten'],
+       [5,'Median aus 5 Messpunkten']],String(operandValue.median_samples??0));
+      filter.onchange=changed;
+      read=()=>({...operand(),value:valueOf(value),...(Number(filter.value)?{median_samples:Number(filter.value)}:{})});
      }else{
       const field=mode.value==='target'?'right_target_rule':'right_rule',initial=operandValue[field];
       const candidates=options.filter(([i])=>(mode.value!=='signal'||i!==input.value||i===String(initial))&&rules[i].signal===rules[input.value].signal);
@@ -2818,7 +2980,9 @@ function simulationConditionEditor(parent,rules,clear,initial){
    const dateText=value=>String(value).replace(/^(\d{4})(\d{2})(\d{2})$/,'$3.$2.$1');
    return 'Vom '+dateText(node.start_date)+' bis '+dateText(node.end_date);
   }
-  const label=ruleLabel(node.rule)+' '+operatorLabels.get(node.op).toLocaleLowerCase('de-DE');
+  const subject=node.median_samples?'Median aus '+node.median_samples+' Messpunkten für '+ruleLabel(node.rule):ruleLabel(node.rule);
+  const label=subject+' '+operatorLabels.get(node.op).toLocaleLowerCase('de-DE');
+  if(node.op==='mean_above'||node.op==='mean_below')return label+' '+measure(node.value)+' über '+node.minutes+' min';
   if(node.op==='trend_above'||node.op==='trend_below')return label+' '+measure(node.per_minute)+' pro Minute über '+node.minutes+' min';
   if(node.op==='within'||node.op==='outside')return label+' von '+measure(node.lower)+' bis '+measure(node.upper);
   if(node.right_rule!==undefined||node.right_target_rule!==undefined)return label+' '+
@@ -2986,13 +3150,23 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
      result.textContent+=' Sollwert von Regel '+(entry.right_target_rule+1)+' · '+measure(entry.target)+
       ' · Vergleichswert mit Offset '+measure(entry.comparison_value)+'.';
    }
-   const trends=(draft.condition?data.condition:data)?.trends;
-   for(const entry of Array.isArray(trends)?trends:[]){
+   const medians=(draft.condition?data.condition:data)?.medians;
+   for(const entry of Array.isArray(medians)?medians:[]){
+    const reasons={window_incomplete:'Zeitfenster noch unvollständig',sample_gap:'Messlücke im Zeitfenster',...historyReasons};
+    const reading=entry.reason==='available'&&Number.isFinite(entry.value)?measure(entry.value):reasons[entry.reason];
+    if(reading)result.textContent+=' Median ('+entry.samples_required+') · '+entry.source+' · '+reading+
+     (Number.isFinite(entry.raw_value)?' · Rohwert '+measure(entry.raw_value):'')+'.';
+   }
+   const evidence=draft.condition?data.condition:data;
+   for(const [series,mean] of [[evidence?.trends,false],[evidence?.window_means,true]]){
+    for(const entry of Array.isArray(series)?series:[]){
     const labels={window_incomplete:'Zeitfenster noch unvollständig',sample_gap:'Messlücke im Zeitfenster',...historyReasons};
-    const reading=entry?.reason==='available'&&Number.isFinite(entry.per_minute)
-     ?measure(entry.per_minute)+' pro Minute':labels[entry?.reason];
-    if(reading&&Number.isInteger(entry?.samples))result.textContent+=' Trend · '+entry.source+' · '+reading+
-     ' ('+entry.samples+' Messwerte).';
+     const value=mean?entry?.value:entry?.per_minute;
+     const reading=entry?.reason==='available'&&Number.isFinite(value)
+      ?measure(value)+(mean?'':' pro Minute'):labels[entry?.reason];
+     if(reading&&Number.isInteger(entry?.samples))result.textContent+=(mean?' Zeitmittel · ':' Trend · ')+entry.source+' · '+reading+
+      ' ('+entry.samples+' Messwerte).';
+    }
    }
    const nodeResults=draft.condition?data.condition?.nodes:data.configured_condition_nodes;
    if(Array.isArray(nodeResults))condition?.showVerdicts(nodeResults);
@@ -3048,8 +3222,27 @@ function renderAutomationReplay(container,report,profile,condition){
   ' mit fehlenden Eingängen'+(condition?' · '+unknown+' mit unbekannter Bedingung':'')+
   '. Simulation im '+report.interval_s+'-Sekunden-Raster.';
 }
-function diagnosticShell(parent,id){const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');details.id='diagnosis_'+id;summary.textContent='Regeldiagnose';content.id='diagnosisContent_'+id;details.append(summary,content);parent.append(details);}
-function renderDiagnostics(e,id,p,applied){const content=el('diagnosisContent_'+id);if(!content)return;content.replaceChildren();const status=e.automation_status||{},block=status.execution_block||'NONE',headline=document.createElement('p');headline.className='notice';headline.textContent=(block!=='NONE'?(diagnosticLabels[block]||block):status.continuing_without_clock===true?'Sensorregelung bei Uhrausfall aktiv':'Aktuelle Regelentscheidung')+' · Ansteuerung: '+demandText(applied,e,p);content.append(headline);
+const openDiagnoses=new Set();
+function diagnosticShell(parent,id){
+ const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
+ details.id='diagnosis_'+id;summary.textContent='Regeldiagnose';content.id='diagnosisContent_'+id;
+ details.open=openDiagnoses.has(id);
+ details.ontoggle=()=>{
+  if(!details.isConnected)return;
+  if(details.open){
+   openDiagnoses.add(id);
+   if(content.latestReading)drawDiagnostics(content,...content.latestReading);
+  }else openDiagnoses.delete(id);
+ };
+ details.append(summary,content);parent.append(details);
+}
+function renderDiagnostics(e,id,p,applied){
+ const content=el('diagnosisContent_'+id);
+ if(!content)return;
+ content.latestReading=[e,p,applied];
+ if(content.parentElement.open)drawDiagnostics(content,e,p,applied);
+}
+function drawDiagnostics(content,e,p,applied){content.replaceChildren();const status=e.automation_status||{},block=status.execution_block||'NONE',headline=document.createElement('p');headline.className='notice';headline.textContent=(block!=='NONE'?(diagnosticLabels[block]||block):status.continuing_without_clock===true?'Sensorregelung bei Uhrausfall aktiv':'Aktuelle Regelentscheidung')+' · Ansteuerung: '+demandText(applied,e,p);content.append(headline);
  row(content,'Geräteanforderung',status.evaluated_age_ms===null||status.evaluated_age_ms===undefined?'Noch nicht ausgewertet':demandText(status.demand_percent,e,p)+(block!=='NONE'?' (letzte Auswertung)':''));
  if(status.cooldown_remaining_s&&!e.remaining_ms)row(content,'Mindestpause','Noch '+status.cooldown_remaining_s+' s');
  if(!status.rules?.length){const hint=document.createElement('p');hint.className='sub';hint.textContent=e.automation?.rules?.length?'Diagnose wird geladen.':'Keine Sensorregeln eingerichtet.';content.append(hint);return;}
@@ -3253,7 +3446,7 @@ const mqttTransportFailureKeys=['broker_lookup_failures','receive_budget_disconn
 const isUint32=value=>Number.isInteger(value)&&value>=0&&value<=0xffffffff;
 const httpDiagnosticRoutes={
  history:['live','daily','weekly','monthly','summary','sensor_series'],
- preview:['automation_saved','automation_draft','profile_bindings','profile_import','climate_score','restore','sensor_redundancy'],
+ preview:['automation_saved','automation_draft','profile_bindings','profile_import','climate_score','restore','sensor_redundancy','history_recipe'],
  snapshot:['events','signals','equipment_configuration','virtual_sensor_configuration','dashboard_layout','memory_blocks','sensor_descriptors']
 };
 const statusWriteReasons={no_socket:'Kein Socket',deadline:'Zeitlimit erreicht',zero_write:'Socket nahm keine Daten an',socket_error:'Socketfehler'};
@@ -3284,10 +3477,11 @@ function timedCutoffDiagnostics(cutoff){
 }
 function mqttTransportDiagnostics(mqtt){
  const values={};
- for(const key of ['broker_lookup_pending','tcp_connect_pending','broker_handshake_pending']){
+ if(isUint32(mqtt?.retry_remaining_ms)&&mqtt.retry_remaining_ms<=300000)values.retry_remaining_ms=mqtt.retry_remaining_ms;
+ for(const key of ['broker_lookup_pending','tcp_connect_pending','broker_handshake_pending','tls_handshake_pending','tls_clock_ready']){
   if(typeof mqtt?.[key]==='boolean')values[key]=mqtt[key];
  }
- for(const phase of ['broker_lookup','tcp_connect']){
+ for(const phase of ['broker_lookup','tcp_connect','tls_handshake']){
   const lastKey='last_'+phase+'_ms',maxKey='max_'+phase+'_ms';
   const last=mqtt?.[lastKey],max=mqtt?.[maxKey];
   if(isUint32(last)&&isUint32(max)&&max>=last){
@@ -3295,7 +3489,7 @@ function mqttTransportDiagnostics(mqtt){
    values[maxKey]=max;
   }
  }
- for(const key of [...mqttTransportFailureKeys,'tcp_connect_failures','minimum_free_mqtt_connect_stack',
+ for(const key of [...mqttTransportFailureKeys,'tcp_connect_failures','tls_failures','minimum_free_mqtt_connect_stack',
   'receive_frame_disconnects','session_count']){
   if(isUint32(mqtt?.[key]))values[key]=mqtt[key];
  }
@@ -3470,7 +3664,7 @@ async function loadProfileCatalog(){
    if(new TextEncoder().encode(entry.profile).byteLength>12288)throw Error();
    const profile=JSON.parse(entry.profile);
    const identity=JSON.stringify([entry.id,entry.version]);
-   if(profile?.format!=='grova-application-profile'||profile.schema_version!==1||
+   if(profile?.format!=='grova-application-profile'||![1,2].includes(profile.schema_version)||
       metadata.some(key=>profile[key]!==entry[key])||identities.has(identity))throw Error();
    identities.add(identity);
    return new Option(entry.name+' · '+entry.version+' · '+entry.license,String(index));
@@ -3513,8 +3707,8 @@ async function previewApplicationProfile(file){
   }catch{throw Error(encodingError);}
   if(raw.startsWith('\uFEFF'))throw Error(encodingError);
   const profile=JSON.parse(raw);
-  if(profile?.format!=='grova-application-profile'||profile.schema_version!==1){
-   throw Error('Wähle eine portable GROVA-Profildatei mit Schema 1.');
+  if(profile?.format!=='grova-application-profile'||![1,2].includes(profile.schema_version)){
+   throw Error('Wähle eine portable GROVA-Profildatei mit Schema 1 oder 2.');
   }
   const controller=state.cube_id;
   const {response,data}=await apiRequest('/api/v1/profiles/bindings/preview',{
@@ -3536,6 +3730,40 @@ function renderProfileBindings(parent,status,profile,report,controller){
  description.textContent=typeof profile.description==='string'?profile.description:'';
  description.className='sub';
  parent.append(title,description);
+ if(profile.phases){
+  const heading=document.createElement('h4'),list=document.createElement('ol');
+  heading.textContent='Phasenplan für das lokale Zyklusjournal';
+  for(const phase of profile.phases){
+   const item=document.createElement('li');
+   item.textContent=phase.id+' · mindestens '+phase.minimum_active_s.toLocaleString('de-DE')+' s aktive Zeit';
+   list.append(item);
+  }
+  parent.append(heading,list);
+ }
+ let applyView;
+ if(profile.overview){
+  const settings=overviewWidgets.filter(panel=>Object.hasOwn(profile.overview,panel.dataset.layoutWidget));
+  const summary=document.createElement('p'),feedback=document.createElement('p');
+  feedback.setAttribute('role','status');
+  summary.textContent=settings.map(panel=>panel.querySelector('h3').textContent+' '+
+   (profile.overview[panel.dataset.layoutWidget]?'einblenden':'ausblenden')).join(' · ');
+  parent.append(summary);
+  applyView=button(parent,'Profilansicht in diesem Browser übernehmen',()=>{
+   if(!connected||state?.cube_id!==controller||state.equipment_revision!==report.equipment_revision)return;
+   const layout=dashboardCardLayout(),hidden=new Set(layout.hidden);
+   for(const panel of settings){
+    const id=panel.dataset.layoutWidget;
+    if(profile.overview[id])hidden.delete(id);else hidden.add(id);
+   }
+   layout.hidden=[...hidden];
+   if(!validDashboardLayout(layout)){feedback.textContent='Das Layout überschreitet die Kartengrenzen.';return;}
+   applyDashboardCards(layout);
+   const stored=saveDashboardCards();
+   renderSensors(state);
+   feedback.textContent=stored?'Profilansicht in diesem Browser gespeichert.':'Profilansicht gilt für diese Sitzung.';
+  });
+  parent.append(feedback);
+ }
  const selections=[];
  const groups=[
   ['Sensorrollen',report.sensor_roles,profile.sensor_roles,true],
@@ -3551,7 +3779,7 @@ function renderProfileBindings(parent,status,profile,report,controller){
    const options=role.candidates.map(candidate=>isSensor
     ?[candidate.source,displaySignalSource(candidate.source)+' · '+(candidate.quality==='OK'?'Aktuell':diagnosticLabels[candidate.quality]||candidate.quality)]
     :[String(candidate.slot),candidate.name]);
-   const select=selectField(section,'profile-role-'+id,label+' · '+(role.required?'Pflicht':'Optional'),
+   const select=selectField(section,'profile-role-'+id,label+(role.zone?' · Zone '+role.zone:'')+' · '+(role.required?'Pflicht':'Optional'),
     [['',options.length?'Auswählen':'Keine passenden Kandidaten'],...options],'');
    select.disabled=!options.length;
    select.onchange=()=>{
@@ -3671,6 +3899,7 @@ function renderProfileBindings(parent,status,profile,report,controller){
  parent.append(review);
  function summarize(){
   validate.disabled=true;
+  if(applyView)applyView.disabled=!connected||state?.cube_id!==controller||state.equipment_revision!==report.equipment_revision;
   if(!connected||state?.cube_id!==controller||state.equipment_revision!==report.equipment_revision){
    review.replaceChildren();
    for(const item of selections)item.select.disabled=true;
@@ -3706,7 +3935,7 @@ function renderProfileChanges(parent,profile,preview,approve){
   const device=change.slot>=5?preview.configuration?.fan_ports?.[change.slot-5]:
    preview.configuration?.equipment?.find(row=>row.id==='dev'+(change.slot+1));
   const item=document.createElement('li'),heading=document.createElement('strong');
-  heading.textContent=change.name+' · '+change.rule_count+' Sensorregeln';
+  heading.textContent=change.name+(change.zone?' · Zone '+change.zone:'')+' · '+change.rule_count+' Sensorregeln';
   item.append(heading);
   const details=document.createElement('ul');
   for(const rule of device?.automation?.rules||[]){
@@ -3896,6 +4125,44 @@ function addClimateScoreComponent(focus=false){
  inputs.append(component);clearClimateScore();syncClimateScore();
  if(focus)select.focus();
 }
+let recipeGeneration=0;
+function clearHistoryRecipe(message=''){
+ recipeGeneration++;
+ el('historyRecipeResult').textContent=message;
+}
+function openHistoryRecipe(){
+ const input=el('historyRecipeInput'),series=selectedHistorySeries()[0]||historyData?.series?.find(s=>s.kind==='sensor');
+ if(!input.value&&series){
+  const {source,signal}=series;
+  input.value=JSON.stringify({schema:1,definitions:{messwert:{source,signal}},result:'messwert'},null,2);
+ }
+}
+async function calculateHistoryRecipe(){
+ const input=el('historyRecipeInput'),result=el('historyRecipeResult'),body=input.value;
+ clearHistoryRecipe();
+ if(!connected){result.textContent='Board nicht erreichbar.';return;}
+ if(new TextEncoder().encode(body).length>8192){result.textContent='Die Rechenvorschrift darf höchstens 8192 Byte belegen.';return;}
+ const generation=recipeGeneration,session=historySession,cube=state?.cube_id,boot=state?.boot_session_id;
+ result.textContent='Verlauf wird ausgewertet …';
+ try{
+  const {response,data}=await apiRequest('/api/v1/history/recipe',{method:'POST',headers:{'Content-Type':'application/json'},body});
+  if(generation!==recipeGeneration||session!==historySession||!connected)return;
+  if(!response.ok){
+   const reasons={DIVISION_BY_ZERO:'Division durch null',NUMERIC_RANGE:'Zahlenbereich überschritten',INVALID_RECIPE:'Rechenvorschrift, Einheit oder Messreihe ungültig'};
+   result.textContent=(reasons[data?.error]||'Auswertung fehlgeschlagen')+
+     (isUint32(data?.uptime_ms)?' bei '+data.uptime_ms+' ms Laufzeit.':'.');return;
+  }
+  if(!cube||!boot||cube!==data?.capture?.cube_id||boot!==data?.capture?.boot_session_id||
+     data.schema!==1||typeof data.signal!=='string'||typeof data.unit!=='string'||
+     !Array.isArray(data.values)||data.values.length>120||!Array.isArray(data.uptimes_ms)||
+     data.uptimes_ms.length!==data.values.length||!data.uptimes_ms.every(isUint32)||
+     !data.values.every(v=>v===null||Number.isFinite(v)))throw Error();
+  const valid=data.values.filter(Number.isFinite),last=data.values.at(-1);
+  result.textContent=data.signal+' · Letzter Messpunkt: '+(Number.isFinite(last)?measure(last,data.unit):'unbekannt')+
+   ' · Gültige Messpunkte: '+valid.length+' von '+data.values.length+
+   (valid.length?' · Minimum: '+measure(Math.min(...valid),data.unit)+' · Maximum: '+measure(Math.max(...valid),data.unit):'');
+ }catch(error){if(generation===recipeGeneration)result.textContent='Auswertung nicht verfügbar.';}
+}
 function openClimateScore(){
  if(!el('climateScoreInputs').childElementCount)addClimateScoreComponent();
  syncClimateScore();
@@ -4061,6 +4328,12 @@ function savePhotonCalibration(clear){
  refreshHistorySummary();
  if(dailyCatalog.find(s=>seriesKey(s)===el('dailySeries').value)?.source===source)loadDailySeries();
 }
+function calibratedPpfd(source,lux){
+ const pair=photonReference(source);
+ if(!pair||!Number.isFinite(lux)||lux<0)return null;
+ const ppfd=lux*(pair[1]/pair[0]);
+ return Number.isFinite(ppfd)?ppfd:null;
+}
 function photonIntegral(source,luxHours){
  const pair=photonReference(source);
  if(!pair||!Number.isFinite(luxHours)||luxHours<0)return null;
@@ -4193,6 +4466,9 @@ async function refreshHistorySummary(){
   }
   const exposure=data.light_exposure;
   if(data.current&&series.signal==='light.lux'&&exposure){
+   const ppfd=calibratedPpfd(series.source,exposure.latest_lux);
+   if(ppfd!==null)coverage+=' · letzter Lichtmesspunkt '+measure(exposure.latest_lux,'lx')+
+    ' · geschätzte PPFD '+ppfd.toLocaleString('de-DE',{maximumSignificantDigits:4})+' µmol/m²/s';
    if(Number.isFinite(exposure.threshold_lux)){
     thresholdResult.textContent='Ab '+measure(exposure.threshold_lux,'lx')+' '+historyDuration(exposure.at_or_above_s)
      +' · darunter '+historyDuration(exposure.below_s)+' · unbekannt '+historyDuration(exposure.unknown_s);
@@ -4723,7 +4999,15 @@ async function loadDailySeries(){
    rows.append(row);
   }
   body.replaceChildren(rows);
-  el('bucketSummary').textContent=bucketSummaryText(data.summary,series.unit);
+  let summaryText=bucketSummaryText(data.summary,series.unit);
+  const reference=data.temperature_reference;
+  if(reference&&el('historyTier').value==='weekly'){
+   const value=Number.isFinite(reference.reference_c)?measure(reference.reference_c,'C'):
+    reference.reason==='clock_unavailable'?'Steuerungsuhr nicht bestätigt':'Noch zu wenige Vergleichstage';
+   summaryText+=' · Referenz für die laufende halbe Stunde: '+value+' ('+
+    reference.qualified_days+' von '+reference.days_expected+' Vortagen)';
+  }
+  el('bucketSummary').textContent=summaryText;
   if(el('historyTier').value==='weekly'&&data.calendar_yesterday!==undefined){
    const day=data.calendar_yesterday;
    el('calendarYesterday').textContent=day?calendarPeriodText('Gestern',day,series.unit,'',series.source)
@@ -4769,39 +5053,105 @@ const resetLabels={POWER_ON:'Einschalten',EXTERNAL:'Externer Reset',SOFTWARE:'So
   PANIC:'Firmware-Absturz',INTERRUPT_WATCHDOG:'Interrupt-Watchdog',TASK_WATCHDOG:'Task-Watchdog',
   WATCHDOG:'Watchdog',DEEP_SLEEP:'Aufwachen aus Tiefschlaf',BROWNOUT:'Versorgungsspannung zu niedrig',
   SDIO:'SDIO-Reset'};
-const eventLabels={OVERRIDE_ACTIVE:'Lokaler Handbetrieb übernommen',OVERRIDE_ENDED:'Lokaler Handbetrieb beendet',BOOT:'Core gestartet – RAM-Protokoll neu begonnen',CONFIGURATION_SAVED:'Geräte und Regeln gespeichert',PAUSED:'Betrieb pausiert',RELEASED:'Betrieb freigegeben',INPUT_LOST:'Messwert nicht verfügbar',INPUT_RECOVERED:'Messwert wieder verfügbar',BELOW_MINIMUM:'Minimum unterschritten',ABOVE_MAXIMUM:'Maximum überschritten',LIMIT_CLEARED:'Vorherige Grenzwertwarnung beendet',FALLBACK_REQUIRED:'Ersatzverhalten erforderlich; Betrieb gesperrt',FALLBACK_ACTIVE:'Ersatzverhalten aktiv',FALLBACK_ENDED:'Ersatzverhalten nicht mehr erforderlich'};
-function eventText(e){let text=eventLabels[e.type]||e.type;if(e.reset_reason)text+=' · '+(resetLabels[e.reset_reason]||'Unbekannt');if(e.input_state)text+=' · '+(diagnosticLabels[e.input_state]||e.input_state);if(e.name)text+=' · '+e.name;if(e.priority)text+=' · Priorität '+e.priority;if(e.source)text+=' · '+(signalNames[e.signal]||e.signal)+' · '+displaySignalSource(e.source);if(e.value!==null&&e.value!==undefined)text+=' · '+measure(e.value,e.unit);if(e.limit!==undefined)text+=' · Grenze: '+measure(e.limit,e.unit);if(e.percent!==undefined)text+=' · '+(e.percent===0?'Aus':e.percent===100?'Ein':e.percent+' %');if(e.revision!==undefined)text+=' · Revision '+e.revision;return text;}
+const eventLabels={NORMAL_CONFLICT:'Mehrere Regeln fordern gleichzeitig Leistung',NORMAL_CONFLICT_ENDED:'Regelkonflikt nicht mehr aktiv',OVERRIDE_ACTIVE:'Lokaler Handbetrieb übernommen',OVERRIDE_ENDED:'Lokaler Handbetrieb beendet',BOOT:'Core gestartet – RAM-Protokoll neu begonnen',CONFIGURATION_SAVED:'Geräte und Regeln gespeichert',PAUSED:'Betrieb pausiert',RELEASED:'Betrieb freigegeben',INPUT_LOST:'Messwert nicht verfügbar',INPUT_RECOVERED:'Messwert wieder verfügbar',BELOW_MINIMUM:'Minimum unterschritten',ABOVE_MAXIMUM:'Maximum überschritten',LIMIT_CLEARED:'Vorherige Grenzwertwarnung beendet',FALLBACK_REQUIRED:'Ersatzverhalten erforderlich; Betrieb gesperrt',FALLBACK_ACTIVE:'Ersatzverhalten aktiv',FALLBACK_ENDED:'Ersatzverhalten nicht mehr erforderlich'};
+const eventEnglish={
+ types:{NORMAL_CONFLICT:'Multiple rules demand output',NORMAL_CONFLICT_ENDED:'Rule conflict no longer active',OVERRIDE_ACTIVE:'Local manual override applied',OVERRIDE_ENDED:'Local manual override ended',BOOT:'Core started – new RAM log',
+  CONFIGURATION_SAVED:'Devices and rules saved',PAUSED:'Operation paused',RELEASED:'Operation released',INPUT_LOST:'Reading unavailable',
+  INPUT_RECOVERED:'Reading available again',BELOW_MINIMUM:'Below minimum',ABOVE_MAXIMUM:'Above maximum',
+  LIMIT_CLEARED:'Limit warning cleared',FALLBACK_REQUIRED:'Fallback required, operation blocked',
+  FALLBACK_ACTIVE:'Fallback active',FALLBACK_ENDED:'Fallback no longer required'},
+ resets:{POWER_ON:'Power on',EXTERNAL:'External reset',SOFTWARE:'Software restart',PANIC:'Firmware crash',
+  INTERRUPT_WATCHDOG:'Interrupt watchdog',TASK_WATCHDOG:'Task watchdog',WATCHDOG:'Watchdog',DEEP_SLEEP:'Wake from deep sleep',
+  BROWNOUT:'Supply voltage too low',SDIO:'SDIO reset'},
+ quality:{VALID:'Valid reading',MISSING:'Sensor unavailable',INVALID:'Invalid reading',STALE:'Reading too old'},
+ signals:{'climate.temperature_c':'Temperature','climate.humidity_pct':'Relative humidity','climate.pressure_hpa':'Air pressure',
+  'climate.co2_ppm':'CO₂','light.lux':'Illuminance','light.uv_index':'UV index',[airVpdQuantity]:'Air VPD',
+  'climate.dew_point_c':'Dew point','climate.wet_bulb_estimated_c':'Estimated wet-bulb temperature',
+  'climate.temperature_difference_k':'Temperature difference','climate.humidity_difference_pp':'Relative humidity difference',
+  'climate.co2_difference_ppm':'CO₂ difference','climate.drying_potential_g_kg':'Drying potential',
+  'climate.drying_potential_estimated_g_kg':'Estimated drying potential','climate.dew_point_margin_k':'Dew-point margin',
+  'climate.leaf_vpd_kpa':'Leaf VPD (measured leaf temperature)','climate.leaf_vpd_estimated_kpa':'Estimated leaf VPD',
+  'climate.saturation_vapor_pressure_kpa':'Saturation vapour pressure','climate.vapor_pressure_kpa':'Vapour pressure',
+  'climate.absolute_humidity_g_m3':'Absolute humidity'}
+};
+const eventLanguages={
+ de:{locale:'de-DE',types:eventLabels,resets:resetLabels,signals:signalNames,quality:diagnosticLabels,
+  priority:'Priorität',limit:'Grenze',on:'Ein',off:'Aus',unknown:'Unbekannt',percentagePoints:'Prozentpunkte',
+  of:' von ',warnings:' Warnungen',entries:' Einträge',older:' ältere Einträge ersetzt',since:'nur seit diesem Neustart',
+  emptyCategory:'Keine Ereignisse im ausgewählten Bereich.',emptyWarnings:'Keine Warnungen im Protokoll.',empty:'Noch keine Ereignisse.',
+  unknownTime:'Uhrzeit unbekannt',sinceStart:'seit Start',warning:'Warnung',offline:'Board nicht erreichbar. Letzter empfangener Protokollstand.'},
+ en:{locale:'en-GB',...eventEnglish,priority:'Priority',limit:'Limit',on:'On',off:'Off',unknown:'Unknown',percentagePoints:'percentage points',
+  of:' of ',warnings:' warnings',entries:' entries',older:' older entries replaced',since:'since this restart',
+  emptyCategory:'No events in the selected category.',emptyWarnings:'No warnings in the log.',empty:'No events yet.',
+  unknownTime:'Time unknown',sinceStart:'since start',warning:'Warning',offline:'Board offline. Showing the last received event log.'}
+};
+let eventLanguage='de';
+function setEventLanguage(language,save=false){
+ eventLanguage=language==='en'?'en':'de';
+ const panel=el('eventHistory');
+ panel.lang=eventLanguage;
+ el('eventLanguage').value=eventLanguage;
+ for(const label of panel.querySelectorAll('[data-event-en]')){
+  if(label.dataset.eventDe===undefined)label.dataset.eventDe=label.textContent;
+  label.textContent=eventLanguage==='en'?label.dataset.eventEn:label.dataset.eventDe;
+ }
+ if(save){try{localStorage.setItem('grova.eventLanguage',eventLanguage);}catch{}}
+ if(state)renderEvents(state);
+}
+function eventMeasure(value,unit,language){
+ const label=unit==='C'?'°C':unit==='pp'?language.percentagePoints:unit;
+ return Number(value).toLocaleString(language.locale,{maximumFractionDigits:2})+(label?' '+label:'');
+}
+function eventText(e,language=eventLanguages.de){
+ const lookup=(table,id,fallback=id)=>Object.hasOwn(table,id)?table[id]:fallback;
+ const parts=[lookup(language.types,e.type)];
+ if(e.reset_reason)parts.push(lookup(language.resets,e.reset_reason,language.unknown+' ('+e.reset_reason+')'));
+ if(e.input_state)parts.push(lookup(language.quality,e.input_state));
+ if(e.name)parts.push(e.name);
+ if(e.priority)parts.push(language.priority+' '+e.priority);
+ if(e.source)parts.push(lookup(language.signals,e.signal),displaySignalSource(e.source));
+ if(e.value!==null&&e.value!==undefined)parts.push(eventMeasure(e.value,e.unit,language));
+ if(e.limit!==undefined)parts.push(language.limit+': '+eventMeasure(e.limit,e.unit,language));
+ if(e.percent!==undefined)parts.push(e.percent===0?language.off:e.percent===100?language.on:eventMeasure(e.percent,'%',language));
+ if(e.revision!==undefined)parts.push('Revision '+e.revision);
+ return parts.join(' · ');
+}
 function renderEvents(d){
- const log=d.event_log||{events:[],count:0,overwritten:0},list=el('eventList');
+ const list=el('eventList');
+ if(currentView!=='history'||!el('eventHistory').open){
+  if(list.hasChildNodes())list.replaceChildren();
+  delete list.dataset.signature;
+  return;
+ }
+ const log=d.event_log||{events:[],count:0,overwritten:0};
+ const language=eventLanguages[eventLanguage];
  const warningsOnly=el('eventWarningsOnly').checked;
  const category=el('eventCategory').value,allCategories=category==='all';
  const events=allCategories&&!warningsOnly?log.events:log.events.filter(e=>
   (allCategories||e.category===category)&&(!warningsOnly||e.severity==='warning'));
  if(connected){
-  const selected=!allCategories?events.length+' von ':warningsOnly?events.length+' Warnungen · ':'';
+  const selected=!allCategories?events.length+language.of:warningsOnly?events.length+language.warnings+' · ':'';
   const meta=selected+
-   log.count+' Einträge'+(log.overwritten?' · '+log.overwritten+' ältere Einträge ersetzt':'')+' · nur seit diesem Neustart';
+   log.count+language.entries+(log.overwritten?' · '+log.overwritten+language.older:'')+' · '+language.since;
   if(el('eventMeta').textContent!==meta)el('eventMeta').textContent=meta;
- }
- const signature=JSON.stringify([log,category,warningsOnly,d.schedule_timezone]);
- if(list.dataset.signature===signature)return false;
+ }else el('eventMeta').textContent=language.offline;
+ const signature=JSON.stringify([log,category,warningsOnly,d.schedule_timezone,eventLanguage]);
+ if(list.dataset.signature===signature)return;
  list.dataset.signature=signature;
  list.replaceChildren();
- if(!events.length)list.textContent=!allCategories?'Keine Ereignisse im ausgewählten Bereich.':
-  warningsOnly?'Keine Warnungen im Protokoll.':'Noch keine Ereignisse.';
+ if(!events.length)list.textContent=!allCategories?language.emptyCategory:warningsOnly?language.emptyWarnings:language.empty;
  for(const e of events){
   const box=document.createElement('div'),date=document.createElement('p'),text=document.createElement('p');
   date.className='sub';
-  date.textContent='#'+e.sequence+' · '+(e.epoch_s?new Date(e.epoch_s*1000).toLocaleString('de-DE',{
+  date.textContent='#'+e.sequence+' · '+(e.epoch_s?new Date(e.epoch_s*1000).toLocaleString(language.locale,{
    timeZone:d.schedule_timezone||'Europe/Berlin'
-  }):'Uhrzeit unbekannt · '+measure(e.uptime_ms/1000,'s')+' seit Start');
-  text.textContent=(e.severity==='warning'?'Warnung · ':'')+eventText(e);
+  }):language.unknownTime+' · '+eventMeasure(e.uptime_ms/1000,'s',language)+' '+language.sinceStart);
+  text.textContent=(e.severity==='warning'?language.warning+' · ':'')+eventText(e,language);
   box.append(date,text);list.append(box);
  }
- return true;
 }
 function downloadEventLog(){if(!state?.event_log)return;const snapshot={cube_id:state.cube_id,firmware_version:state.firmware_version,downloaded_at:new Date().toISOString(),connection_live:connected,...state.event_log};const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='grova-ereignisse.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function automationText(e){const a=e.automation_status||{},rules=e.automation?.rules||[],rule=rules[a.winning_rule];const name=rule?(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source):'';const labels={NOT_CONFIGURED:'Keine Sensorregel eingerichtet',SENSOR_MISSING:'Messwert fehlt / veraltet · Ersatzverhalten',TARGET_REACHED:'Zielbereich erreicht',TARGET_CONTROL:'Zielregelung',CONDITION_FALSE:'Gespeicherte Bedingung nicht erfüllt',CONDITION_UNKNOWN:'Gespeicherte Bedingung unbekannt',BELOW_MINIMUM:'Warnung: unter Minimum',ABOVE_MAXIMUM:'Warnung: über Maximum'};return (a.cooldown_remaining_s&&a.demand_percent&&!e.remaining_ms?'Mindestpause · noch '+a.cooldown_remaining_s+' s · ':'')+(labels[a.reason]||a.reason||'')+(name?' · '+name:'')+(a.warning_mask&& !['BELOW_MINIMUM','ABOVE_MAXIMUM'].includes(a.reason)?' · Grenzwertwarnung':'');}
+function automationText(e){const a=e.automation_status||{},rules=e.automation?.rules||[],rule=rules[a.winning_rule];const name=rule?(signalNames[rule.signal]||rule.signal)+' · '+displaySignalSource(rule.source):'';const labels={NOT_CONFIGURED:'Keine Sensorregel eingerichtet',SENSOR_MISSING:'Messwert fehlt / veraltet · Ersatzverhalten',NORMAL_CONFLICT:'Mehrere Regeln fordern gleichzeitig Leistung',TARGET_REACHED:'Zielbereich erreicht',TARGET_CONTROL:'Zielregelung',CONDITION_FALSE:'Gespeicherte Bedingung nicht erfüllt',CONDITION_UNKNOWN:'Gespeicherte Bedingung unbekannt',BELOW_MINIMUM:'Warnung: unter Minimum',ABOVE_MAXIMUM:'Warnung: über Maximum'};return (a.cooldown_remaining_s&&a.demand_percent&&!e.remaining_ms?'Mindestpause · noch '+a.cooldown_remaining_s+' s · ':'')+(labels[a.reason]||a.reason||'')+(name?' · '+name:'')+(a.warning_mask&& !['BELOW_MINIMUM','ABOVE_MAXIMUM'].includes(a.reason)?' · Grenzwertwarnung':'');}
 function automationInfo(e){if(!e.automation?.rules?.length)return 'Noch keine Sensorregel eingerichtet. Gerät bleibt aus.';return e.automation.rules.map((r,i)=>(i+1)+'. '+(signalNames[r.signal]||r.signal)+' → Ziel '+r.target+(r.minimum!==undefined?' · Min '+r.minimum:'')+(r.maximum!==undefined?' · Max '+r.maximum:'')).join(' / ');}
 function planText(e,p){if(e.plan?.interval){const i=e.plan.interval;return 'Alle '+i.every_minutes+' min ab '+timeText(i.anchor_minute)+' · '+(p.timed?i.runtime_ms/1000+' s':i.duration_minutes+' min'+(['0_10v','pwm'].includes(p.connection)?' · '+i.percent+' %':''));}return 'Täglich · '+(e.plan?.slots||[]).map(s=>timeText(s.start_minute)+(p.timed?' für '+s.runtime_ms/1000+' s':'–'+timeText(s.end_minute)+(['0_10v','pwm'].includes(p.connection)?' · '+s.percent+' %':''))).join(' / ');}
 function percentSlider(parent,id,initial=0){const input=numberField(parent,id,'Leistung / %',initial,0,100),value=document.createElement('output');input.type='range';input.step='1';value.textContent=initial+' %';input.oninput=()=>value.textContent=input.value+' %';input.parentElement.append(value);return input;}
@@ -4836,6 +5186,9 @@ function renderEquipment(d){if(equipmentRevision<0||(!equipmentDirty&&equipmentR
  else start=button(actions,'Einschalten',()=>send({cmd:'set_device',id:e.id,state:true}),true);
  start.dataset.device=e.id;button(actions,'Stopp',()=>send({cmd:'stop_device',id:e.id}));panel.append(actions);const info=document.createElement('p');info.className='sub';info.textContent=e.output+(p.timed?' · maximal '+e.max_runtime_ms/1000+' s':'');panel.append(info);appendDeviceRow(el('equipment'),box);}}
  for(const e of d.equipment){const p=d.device_catalog.find(p=>p.id===e.profile);const budget=el(e.id+'_budget');if(budget){budget.textContent=!e.runtime_budget_ready?'Tageslimit: Speicher nicht verfügbar':!Number.isFinite(e.runtime_budget_remaining_ms)?'Tageslimit: gültige Uhrzeit erforderlich':'Heute verfügbar (UTC): '+(e.runtime_budget_remaining_ms/1000).toLocaleString('de-DE')+' s von '+(e.max_daily_runtime_ms/1000).toLocaleString('de-DE')+' s';}const override=el(e.id+'_override');override.hidden=!e.override_remaining_s;override.textContent=e.override_remaining_s?overrideText(e.override_remaining_s):'';if(e.mode==='automatic')renderDiagnostics(e,e.id,p,e.applied_percent);if(p.timed&&(e.plan?.enabled||e.mode==='automatic')){const r=e.last_run,labels={RESERVED:'Start gespeichert, Ausführung noch nicht bestätigt',STARTED:'Ausgang angesteuert',COMPLETED:'Ansteuerung regulär beendet',INTERRUPTED:'Ansteuerung unterbrochen',INTERRUPTED_UNKNOWN:'Neustart: Abschluss unklar; wird nicht wiederholt',START_FAILED:'Start abgelehnt',SKIPPED:'Nicht gestartet: Termin außerhalb der Nachholfrist',LEGACY_UNKNOWN:'Alter Lauf: Ausführung nicht nachgewiesen'};let text='Noch kein automatischer Lauf erfasst.';if(r&&r.state!=='NONE'){const year=Math.floor(r.scheduled_date_key/1000),day=r.scheduled_date_key%1000,date=new Date(Date.UTC(year,0,day+1)).toLocaleDateString('de-DE',{timeZone:'UTC'});text='Letzter automatischer Impuls · '+date+' '+timeText(r.scheduled_minute)+' · '+(r.durable===false?'Speicherfehler: Abschluss unklar':labels[r.state]||'Status unklar')+'.';}el(e.id+'_history').textContent=text+' Wasserfluss wird nicht gemessen.';}if(e.plan?.enabled)el(e.id+'_next').textContent=nextPlanAction(d,e,p);el(e.id+'_live').textContent=!Number.isFinite(e.applied_percent)?'Unbekannt':e.applied_percent>0?(p.connection==='0_10v'?e.applied_percent+' %':'Ein'):'Aus';el(e.id+'_reason').textContent=equipmentReason(d,e);}}
+let savedEventLanguage;
+try{savedEventLanguage=localStorage.getItem('grova.eventLanguage');}catch{}
+setEventLanguage(savedEventLanguage);
 pollStatus();setInterval(pollStatus,3000);
 </script></div></div></main></body></html>
 )HTML";

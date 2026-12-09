@@ -233,8 +233,8 @@ Install the pinned browser dependency with `npm ci`, then install Chromium with
 `npx playwright install chromium`. Run the browser suites through the shared runner:
 
 ```sh
-python tests/controller/run_tests.py --blank-output blank.json
-npm run test:browser -- --blank blank.json
+python tests/controller/run_tests.py --blank-output blank.json --dashboard-gzip dashboard.html.gz
+npm run test:browser -- --blank blank.json --dashboard-gzip dashboard.html.gz
 ```
 
 CI uses this same runner and generates the fixture under `.cache/browser/`.
@@ -296,6 +296,15 @@ power in watts, flow in millilitres per second, or both.
 ```sh
 python tools/estimate_digital_usage.py before.json after.json --output OUT12_1 --watts 4 --ml-per-second 0.5
 ```
+
+Add `--ledger usage.sqlite` to accumulate observed windows across process and
+controller restarts. Each input pair must come from a single boot. The ledger
+pins the controller, output, equipment ID, profile, revision and firmware.
+Repeating an identical window leaves totals unchanged. Overlaps, conflicting
+counters and changes of assignment are rejected. The summary counts only
+recorded windows. Gaps and downtime add no runtime or starts. The supplied
+fixed rates apply to the entire reported total. Use a new file when replacing
+the physical load or changing its calibration.
 
 The JSON result separates the commanded runtime and starts from estimated Wh
 and mL. Only assigned digital ports qualify. Firmware identity, boot, equipment

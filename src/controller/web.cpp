@@ -24,6 +24,9 @@
 #include "modules/wifi_web.h"
 namespace founderWeb {
 namespace {
+const char DashboardGzip[] PROGMEM =
+#include "grova_dashboard_gzip.inc"
+;
 const char BundledProfileCatalog[] PROGMEM =
 #include "grova_profile_catalog.inc"
 ;
@@ -342,7 +345,8 @@ static void sendPostPreview(PreviewRoute route, int (*build)(const String&, Stri
 
 // Browsers manage Accept-Encoding themselves. Only opt in for an explicit,
 // unweighted deflate token; leave weighted negotiations on the identity path.
-static bool offersDeflate(const String& header) {
+static bool offersEncoding(const String& header, const char* encoding) {
+  const size_t size = strlen(encoding);
   if (strchr(header.c_str(), ';')) return false;
   const char* token = header.c_str();
   const char* end = token + header.length();
@@ -351,7 +355,7 @@ static bool offersDeflate(const String& header) {
     const char* limit = comma ? comma : end;
     while (token < limit && (*token == ' ' || *token == '\t')) ++token;
     while (limit > token && (limit[-1] == ' ' || limit[-1] == '\t')) --limit;
-    if (limit - token == 7 && !strncasecmp(token, "deflate", 7)) return true;
+    if (size_t(limit - token) == size && !strncasecmp(token, encoding, size)) return true;
     if (!comma) break;
     token = comma + 1;
   }
@@ -364,14 +368,20 @@ void begin() {
     if (wifiWeb_setupRequest(server)) {
       wifiWeb_page(server);
     } else {
-      server.send_P(200, "text/html; charset=utf-8", FOUNDER_PAGE);
+      server.sendHeader("Vary", "Accept-Encoding");
+      if (offersEncoding(server.header("Accept-Encoding"), "gzip")) {
+        server.sendHeader("Content-Encoding", "gzip");
+        server.send_P(200, "text/html; charset=utf-8", DashboardGzip, sizeof(DashboardGzip) - 1);
+      } else {
+        server.send_P(200, "text/html; charset=utf-8", FOUNDER_PAGE);
+      }
     }
   });
   auto status = []() {
     if (rejectSetupInterface()) return;
     server.sendHeader("Cache-Control", "no-store");
     const String encoding = server.header("Accept-Encoding");
-    const bool deflate = server.arg("compression") == "deflate" && offersDeflate(encoding);
+    const bool deflate = server.arg("compression") == "deflate" && offersEncoding(encoding, "deflate");
     const auto response = sendTimedJson([](String& output) {
       output = founderApp::status();
       return output.length() ? 200 : 503;
@@ -426,6 +436,11 @@ void begin() {
                     founderHistory::MaxClimateScoreRequestBytes, R"({"error":"CLIMATE_SCORE_SIZE"})",
                     founderHistory::HistoryMemoryError);
   });
+  server.on("/api/v1/history/recipe", HTTP_POST, []() {
+    sendPostPreview(PreviewRoute::HistoryRecipe, [](const String& body, String& output) {
+      return founderHistory::recipeJson(body, output, founderApp::deviceId(), founderApp::bootSession());
+    }, founderHistory::MaxRecipeRequestBytes, R"({"error":"RECIPE_SIZE"})", founderHistory::HistoryMemoryError);
+  });
   server.on("/api/v1/configuration", HTTP_GET, []() {
     sendSnapshot(SnapshotRoute::EquipmentConfig, founderEquipment::backup,
                  R"({"ok":false,"message":"Configuration unavailable","error":"CONFIGURATION_UNAVAILABLE"})");
@@ -451,6 +466,7 @@ void begin() {
       };
       appendRegion("internal_8bit", internal);
       appendRegion("psram_8bit", external);
+      founderHistory::appendStorageFootprint(report["history_storage"].to<JsonObject>());
       return founderJson::writeBoundedObject(output, report, 512);
     }, R"({"error":"MEMORY_SNAPSHOT_UNAVAILABLE","message":"Memory snapshot unavailable"})");
   });

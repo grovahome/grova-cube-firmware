@@ -59,6 +59,7 @@ static bool number(JsonVariantConst v) {
 static const char* demandPolicyName(DemandPolicy policy) {
   switch (policy) {
     case DemandPolicy::Lowest: return "lowest";
+    case DemandPolicy::Exclusive: return "exclusive";
     case DemandPolicy::Priority: return "priority";
     default: return "highest";
   }
@@ -82,6 +83,7 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
     if (!value["demand_policy"].is<const char*>()) return fail();
     const char* policy = value["demand_policy"];
     if (!strcmp(policy, "lowest")) next.demandPolicy = DemandPolicy::Lowest;
+    else if (!strcmp(policy, "exclusive")) next.demandPolicy = DemandPolicy::Exclusive;
     else if (!strcmp(policy, "priority")) next.demandPolicy = DemandPolicy::Priority;
     else if (strcmp(policy, "highest")) return fail();
   }
@@ -334,6 +336,7 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
                            ? "LOWER_PRIORITY"
                        : sample.normalPercent && (d.conditionEvaluated && d.conditionResult != ConditionResult::True)
                            ? d.reason
+                       : sample.normalPercent && !strcmp(d.reason, "NORMAL_CONFLICT") ? d.reason
                        : sample.normalPercent && sample.normalPercent == d.percent ? "SAME_DEMAND"
                        : sample.normalPercent && config.demandPolicy == DemandPolicy::Lowest ? "HIGHER_DEMAND"
                        : sample.normalPercent && config.demandPolicy == DemandPolicy::Priority ? "NORMAL_PRIORITY"
@@ -347,10 +350,14 @@ using Result = ConditionResult;
 
 constexpr const char* conditionOps[] = {
     "gt", "ge", "lt", "le", "eq", "ne", "within", "outside", "is_valid", "is_invalid",
-    "above_target", "below_target", "time_window", "date_range", "trend_above", "trend_below", "and", "or", "not"};
+    "above_target", "below_target", "time_window", "date_range", "trend_above", "trend_below", "mean_above", "mean_below", "and", "or", "not"};
 static_assert(sizeof(conditionOps) / sizeof(conditionOps[0]) == unsigned(Op::Not) + 1,
               "Condition operator names must cover every operator");
 
+bool meanPredicate(Op op) { return op == Op::MeanAbove || op == Op::MeanBelow; }
+bool measuredWindowPredicate(Op op) {
+  return op == Op::TrendAbove || op == Op::TrendBelow || meanPredicate(op);
+}
 unsigned packDate(unsigned date) {
   const unsigned year = date / 10000, month = date / 100 % 100, day = date % 100;
   if (year < 2000 || year > 9999 || !day || day > unsigned(rv3032::monthDays(year, month))) return 0;
@@ -425,15 +432,20 @@ bool parseConditionNode(JsonObjectConst expression, const Config& config, Condit
         }
         if (expression.size() != fields) return false;
       } else {
-        if (expression.size() != 3 || !number(expression["value"])) return false;
+        const auto median = expression["median_samples"];
+        if (!median.isUnbound()) {
+          if (!median.is<unsigned>() || (median != 3 && median != 5)) return false;
+          node.medianSamples = median.as<unsigned>();
+        }
+        if (expression.size() != (node.medianSamples ? 4U : 3U) || !number(expression["value"])) return false;
         node.value = expression["value"];
       }
-    } else if (node.op == Op::TrendAbove || node.op == Op::TrendBelow) {
-      if (expression.size() != 4 || !expression["minutes"].is<unsigned>() || !number(expression["per_minute"])) return false;
+    } else if (measuredWindowPredicate(node.op)) {
+      if (expression.size() != 4 || !expression["minutes"].is<unsigned>() || !number(expression[meanPredicate(node.op) ? "value" : "per_minute"])) return false;
       const unsigned minutes = expression["minutes"];
       if (minutes != 1 && minutes != 5 && minutes != 15) return false;
       node.upper = minutes;
-      node.value = expression["per_minute"];
+      node.value = expression[meanPredicate(node.op) ? "value" : "per_minute"];
       if (!isfinite(node.value)) return false;
     } else if (node.op == Op::Within || node.op == Op::Outside) {
       if (expression.size() != 4 || !number(expression["lower"]) || !number(expression["upper"])) return false;
@@ -477,13 +489,14 @@ void appendConditionNode(JsonObject expression, const Condition& condition, unsi
       if (node.value != 0) expression["offset"] = node.value;
     } else {
       expression["value"] = node.value;
+      if (node.medianSamples) expression["median_samples"] = node.medianSamples;
     }
   } else if (node.op == Op::Within || node.op == Op::Outside) {
     expression["lower"] = node.value;
     expression["upper"] = node.upper;
-  } else if (node.op == Op::TrendAbove || node.op == Op::TrendBelow) {
+  } else if (measuredWindowPredicate(node.op)) {
     expression["minutes"] = unsigned(node.upper);
-    expression["per_minute"] = node.value;
+    expression[meanPredicate(node.op) ? "value" : "per_minute"] = node.value;
   }
 }
 
@@ -535,32 +548,35 @@ Result evaluateNodeValue(const Condition& condition, unsigned index, const Confi
   const auto input = decision.rules[node.rule].input;
   const bool valid = quality(input) == grovaSignal::Quality::Valid;
   if (node.op == Op::Valid || node.op == Op::Invalid) return truth(valid == (node.op == Op::Valid));
-  if (node.op == Op::TrendAbove || node.op == Op::TrendBelow) {
+  if (measuredWindowPredicate(node.op)) {
     const auto& rule = config.rules[node.rule];
-    founderHistory::MeasuredTrend trend;
+    const bool mean = meanPredicate(node.op);
+    const char* field = mean ? "window_means" : "trends";
+    founderHistory::MeasuredWindow window;
     if (valid && input.sampleTimeKnown)
-      trend = founderHistory::measuredTrend(rule.source, quantityName(rule.signal), decision.evaluatedAt, unsigned(node.upper));
-    else trend.reason = "left_unavailable";
+      window = founderHistory::measuredWindow(rule.source, quantityName(rule.signal), decision.evaluatedAt, unsigned(node.upper),
+          mean ? founderHistory::WindowMetric::Mean : founderHistory::WindowMetric::Slope);
+    else window.reason = "left_unavailable";
     if (trace && !trace->evidenceOwner.isNull()) {
-      auto items = trace->evidenceOwner["trends"].as<JsonArray>();
-      if (items.isNull()) items = trace->evidenceOwner["trends"].to<JsonArray>();
+      auto items = trace->evidenceOwner[field].as<JsonArray>();
+      if (items.isNull()) items = trace->evidenceOwner[field].to<JsonArray>();
       auto item = items.add<JsonObject>();
       item["node"] = index;
       item["source"] = rule.source;
       item["signal"] = quantityName(rule.signal);
       item["minutes"] = unsigned(node.upper);
-      item["reason"] = trend.reason;
-      item["samples"] = trend.samples;
-      if (trend.samples) {
-        item["first_sample_ms"] = trend.firstSample;
-        item["last_sample_ms"] = trend.lastSample;
+      item["reason"] = window.reason;
+      item["samples"] = window.samples;
+      if (window.samples) {
+        item["first_sample_ms"] = window.firstSample;
+        item["last_sample_ms"] = window.lastSample;
       }
-      if (isfinite(trend.perMinute)) item["per_minute"] = trend.perMinute;
+      if (isfinite(window.value)) item[mean ? "value" : "per_minute"] = window.value;
     }
-    if (!isfinite(trend.perMinute)) return Result::Unknown;
-    const double delta = trend.perMinute - node.value;
-    const double tolerance = comparisonTolerance(trend.perMinute, node.value);
-    return truth(node.op == Op::TrendAbove ? delta > tolerance : delta < -tolerance);
+    if (!isfinite(window.value)) return Result::Unknown;
+    const double delta = window.value - node.value;
+    const double tolerance = comparisonTolerance(window.value, node.value);
+    return truth((node.op == Op::TrendAbove || node.op == Op::MeanAbove) ? delta > tolerance : delta < -tolerance);
   }
   double right = node.value;
   const bool historical = node.op <= Op::Ne && node.rightRule < MaxRules && node.upper > 0;
@@ -588,8 +604,29 @@ Result evaluateNodeValue(const Condition& condition, unsigned index, const Confi
     if (!reading.available) return Result::Unknown;
     right += reading.value;
   }
+  double value = input.value;
+  if (node.medianSamples) {
+    const auto& rule = config.rules[node.rule];
+    founderHistory::HistoricalReading median;
+    if (valid && input.sampleTimeKnown)
+      median = founderHistory::measuredMedian(rule.source, quantityName(rule.signal), decision.evaluatedAt, node.medianSamples);
+    else median.reason = "left_unavailable";
+    if (trace && !trace->evidenceOwner.isNull()) {
+      auto items = trace->evidenceOwner["medians"].as<JsonArray>();
+      if (items.isNull()) items = trace->evidenceOwner["medians"].to<JsonArray>();
+      auto item = items.add<JsonObject>();
+      item["node"] = index;
+      item["source"] = rule.source;
+      item["signal"] = quantityName(rule.signal);
+      item["samples_required"] = node.medianSamples;
+      item["reason"] = median.reason;
+      if (valid) item["raw_value"] = input.value;
+      if (median.available) item["value"] = median.value;
+    }
+    if (!median.available) return Result::Unknown;
+    value = median.value;
+  }
   if (!valid) return Result::Unknown;
-  const double value = input.value;
 
   if (node.op == Op::AboveTarget) return truth(value > config.rules[node.rule].target);
   if (node.op == Op::BelowTarget) return truth(value < config.rules[node.rule].target);
@@ -755,6 +792,6 @@ founderDevices::SignalSample readSample(unsigned id, const char* source, uint32_
 }
 Reading read(unsigned id, const char* source) {
   const auto sample = readSample(id, source, millis());
-  return {sample.value, sample.quality == grovaSignal::Quality::Valid, sample.ageMs};
+  return {sample.value, sample.quality == grovaSignal::Quality::Valid, sample.ageMs, sample.sampleTimeKnown};
 }
 }  // namespace founderAutomation

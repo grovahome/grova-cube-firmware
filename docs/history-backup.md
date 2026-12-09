@@ -319,6 +319,23 @@ unexpected files, inconsistent revisions and digest mismatches. The hashes
 support consistency checks. Keep the archive private if equipment or sensor
 labels identify the installation.
 
+Add `--schedule-timezone` to the capture command to include the active
+schedule timezone. This creates a version 2 manifest with the zone identifier
+and its digest. The capture checks the zone before and after reading the
+exports. The default capture retains version 1 for older tools. The current
+offline verifier reads both versions. With a version 2 backup, the preview
+command below compares the archived zone with the current setting and the
+target's available choices. To restore a different supported zone, use the
+existing timezone selector in System while paused. Include `--schedule-timezone`
+in any subsequent status receipt used for comparison with that backup.
+
+The loopback regression runs the capture, verification and preview CLIs
+as separate processes. The simulated source reports Asia/Tokyo. A second
+endpoint represents the same Core with UTC and a newer equipment revision.
+The test checks the requests received at both endpoints, including the revision
+in each read-only preview. Run it with
+`python -m unittest discover -s tests/controller -p check_ota_test.py -k timezone_archive_cli`.
+
 Unpack the ZIP locally to use the existing scope-specific restore controls.
 Restore named sensors on their originating controller before equipment that
 references them. The pump reservations, plan execution ledger, operating
@@ -467,6 +484,50 @@ A different board, boot, port, unit or endpoint, or a decreasing meter reading,
 fails the comparison. Physical synchronization and load isolation are bench
 prerequisites.
 
+#### Review an estimate against a meter
+
+Choose an absolute tolerance in the meter's units (Wh or mL). Use an
+independent observation of the installed load. For example:
+
+```sh
+python tools/estimate_variable_usage.py history.json curve.json --meter meter.json --review-tolerance 0.05
+```
+
+The report shows the measured amount, estimate and signed difference.
+With complete coverage, an absolute difference above tolerance produces
+a suggestion to check the meter interval, installed load and curve.
+The comparison allows for floating-point rounding at the boundary.
+Incomplete coverage produces a status without a suggestion.
+
+After reviewing the evidence, repeat the command with
+`--acknowledge ID`, using the ID from `meter_review`. The resulting report
+records the acknowledgement for that Core, boot, port and observation
+window. Changed readings, commands, curve or tolerance require a new
+review. Save the JSON output to retain the acknowledgement. All input
+files are opened for reading and the workflow runs offline.
+
+#### Calibrate a curve from meter observations
+
+For each calibration window, keep the same installed load at one settled
+command percentage. Capture the identified live output history and record
+the isolated load's cumulative meter readings at its endpoints using the
+format above. Select at least two different percentages. Include a zero
+command window if the estimate should cover standby consumption.
+
+```sh
+python tools/calibrate_variable_usage.py --port FAN1 --unit Wh --window low-history.json low-meter.json --window high-history.json high-meter.json > fan-curve.json
+python tools/estimate_variable_usage.py check-history.json fan-curve.json --meter check-meter.json
+```
+
+Use a separate observation for the second command. Calibration converts
+Wh to W or mL to mL/s and pools repeated observations of a percentage by
+total measured consumption divided by total duration. It checks Core,
+boot, port, units and endpoints, rejects overlapping windows within a
+boot and requires continuous coverage under the estimator's 45-second
+gap limit. The output curve is pinned to the Core and port. A change
+between samples is invisible in recorded history. Verify the load and
+steady operating state during collection and recalibrate after replacement.
+
 ### Identify the source of a live snapshot
 
 Founder .296 can include its controller and boot IDs in a fresh live-history
@@ -511,10 +572,14 @@ roll back the entire import.
 Select a `light.lux` series and enter simultaneous readings from the
 installed lux sensor and a PPFD reference meter under the same spectrum.
 The browser stores that pair for the selected controller and source.
+From Founder .323 the window summary also shows the last measured lux and
+its estimated PPFD in µmol/m²/s. For example, a paired reference of 1000 lx
+and 25 µmol/m²/s gives 6 µmol/m²/s at a measured 240 lx. A valid zero
+indicates darkness. An unavailable last reading suppresses this estimate.
 Estimated photon dose in mol/m² is lux-hours × (reference PPFD / reference lux)
 × 0.0036. A partial local day shows dose for the valid measurements only.
 The completed-day view labels the estimate as DLI only when every expected
-sample is valid. Sparse lux history produces no photon estimate. Remove or
+sample is valid. Insufficient coverage suppresses the integrated dose. Remove or
 remeasure the reference after changing the light spectrum or sensor position.
 [Light integral units and conversion](https://yardandgarden.extension.iastate.edu/how-to/how-determine-how-much-supplemental-light-provide-indoor-plants)
 
@@ -558,3 +623,52 @@ report includes their range and a coverage score (qualified days divided by
 seven). With insufficient history it returns a null reference and the
 individual day counts. The range describes observed variation across days.
 The score measures data coverage. Neither is a prediction interval.
+
+#### Evaluate daily temperature references
+
+Add `--evaluate-days 7` to the temperature baseline command to score seven
+completed daily blocks at the same UTC half-hour. Use `--at-epoch` to
+select the last block, or omit it for the most recently completed half-hour.
+Each reference uses only the preceding seven days. The target day's measured
+mean must independently pass the same slot and bin coverage requirements.
+The report includes both means, signed error (reference minus observation)
+and the number of days with paired evidence. Mean bias, mean absolute error
+and maximum absolute error are null when no pairs qualify. The maximum
+evaluation span is 31 days. The archive's present retention still applies.
+
+On the saved one-day Founder archive from 8 December, the 09:30 UTC target
+had all 60 slots but no eligible preceding days, so zero of seven comparisons
+could be scored. In a synthetic warming series, two eligible held-out blocks
+had errors of −4 °C and −7 °C. A third, incomplete block was excluded.
+
+#### Review a proposed temperature reference
+
+The host can propose a Celsius reference for **retrospective comparison**
+of one sensor's mean in the current UTC half-hour. Choose the largest
+acceptable spread between prior daily means for that installation. This
+example allows 1 °C. The proposal requires five qualifying days out of
+seven, including yesterday. A wider spread or missing coverage returns a
+reason without a proposal ID. Today's measurements are excluded.
+
+```sh
+python tools/review_temperature_reference.py preview --archive board.sqlite --cube-id grova-core-001122334455 --source SHT4x@ch2/0x44 --max-spread-c 1 --reviews reviews.sqlite
+```
+
+Review the proposed value, the daily means and their coverage. To accept or
+reject it, rerun that command using `accept` or `reject` in place of
+`preview` and append `--id` followed by the displayed digest. The tool
+recomputes the proposal. A changed evidence summary or expired half-hour
+invalidates the old ID. The first explicit decision for the Core, source
+and UTC block is final in that journal. Repeating it returns the original
+receipt. The journal is created beside the chosen path's temporary staging
+directory using a hard link; use a local filesystem supporting hard links.
+
+```sh
+python tools/review_temperature_reference.py history --reviews reviews.sqlite --cube-id grova-core-001122334455 --source SHT4x@ch2/0x44
+```
+
+For a later comparison, use the accepted receipt's `proposed_value_c` with
+the measured mean for that same UTC block. The tool reads the archive
+locally and writes decisions only to the separate journal. The controlled
+replay proposed 20 °C and the held-out block averaged 20.25 °C. Reference
+suitability at an actual installation still requires observation.

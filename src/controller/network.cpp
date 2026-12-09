@@ -1,4 +1,7 @@
 #include "controller/network.h"
+#include "controller/mqtt_tls.h"
+#include "controller/mqtt_inputs.h"
+#include "modules/time_sync.h"
 
 #include <Preferences.h>
 #include <PubSubClient.h>
@@ -10,6 +13,7 @@
 #include <lwip/sockets.h>
 #include <lwip/tcpip.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstring>
@@ -27,9 +31,16 @@ struct Config {
   char host[129] = {}, user[65] = {}, password[129] = {};
 };
 static Config config;
+static constexpr size_t MaxCaBytes = 3072;
+// Version 2 appends one NUL-terminated PEM to the original settings layout.
+static std::unique_ptr<char[]> tlsRecord;
+static const char* savedAuthority() { return tlsRecord.get() + sizeof(Config); }
 static Preferences prefs;
 static bool ready = false;
 static bool configurationOk = false;
+static bool inputsOk = true;
+static uint32_t inputDrops = 0;
+static char inputPrefix[72] = {};
 static constexpr unsigned MaxCommandPayloadBytes = 4096;
 
 static void incrementCounter(uint32_t& count) {
@@ -57,7 +68,22 @@ class BrokerTransport : public WiFiClient {
 
   void stop() override {
     resetFrame();
+    tls.reset();
     WiFiClient::stop();
+  }
+
+  TlsResult startTls(const char* hostname, const char* ca, uint32_t epoch) {
+    tls.reset(new (std::nothrow) BrokerTls);
+    return tls ? tls->connect(fd(), hostname, ca, epoch) : TlsResult::Setup;
+  }
+
+  int dial(IPAddress address, uint16_t port, int timeoutMs) {
+    tls.reset();
+    return WiFiClient::connect(address, port, timeoutMs);
+  }
+
+  int sendSome(const uint8_t* bytes, size_t length) {
+    return tls ? tls->write(bytes, length) : lwip_send(fd(), bytes, length, MSG_DONTWAIT);
   }
 
   void beginHandshake() {
@@ -74,6 +100,7 @@ class BrokerTransport : public WiFiClient {
   void beginService() {
     receiveResult = ReceiveResult::Ok;
     headerTaken = false;
+    serviceWriteBudgetMs = WriteBudgetMs;
     fillFrame();
     servicing = true;
   }
@@ -89,12 +116,12 @@ class BrokerTransport : public WiFiClient {
       if (uint32_t(millis()) - handshakeStarted >= ReceiveBudgetMs) stop();
       else if (!frameSize || packetSize < frameSize) fillFrame();
     }
-    if (!servicing && !handshaking) return WiFiClient::available();
+    if (!servicing && !handshaking) return tls ? 0 : WiFiClient::available();
     return frameSize == packetSize ? int(frameSize - readOffset) : 0;
   }
 
   int read() override {
-    if (!servicing && !handshaking) return WiFiClient::read();
+    if (!servicing && !handshaking) return tls ? -1 : WiFiClient::read();
     return available() ? packet[readOffset++] : -1;
   }
 
@@ -129,9 +156,10 @@ class BrokerTransport : public WiFiClient {
     const int socket = fd();
     if (socket < 0) return 0;
     const uint32_t started = millis();
+    const uint32_t budget = servicing ? serviceWriteBudgetMs : WriteBudgetMs;
     size_t written = 0;
-    while (written < length && uint32_t(millis()) - started < WriteBudgetMs) {
-      const auto sent = lwip_send(socket, bytes + written, length - written, MSG_DONTWAIT);
+    while (written < length && uint32_t(millis()) - started < budget) {
+      const auto sent = sendSome(bytes + written, length - written);
       if (sent > 0) {
         written += size_t(sent);
       } else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
@@ -140,6 +168,7 @@ class BrokerTransport : public WiFiClient {
         break;
       }
     }
+    if (servicing) serviceWriteBudgetMs -= std::min(budget, uint32_t(millis()) - started);
     if (written != length) {
       countShortWrite();
       stop();
@@ -165,6 +194,17 @@ class BrokerTransport : public WiFiClient {
     stop();
   }
 
+  int readSome(uint8_t* destination, size_t limit) {
+    if (tls) {
+      const int n = tls->read(destination, limit);
+      if (n < 0 && errno != EAGAIN) stop();
+      return n;
+    }
+    int readyBytes = WiFiClient::available();
+    if (readyBytes <= 0) return 0;
+    return WiFiClient::read(destination, std::min(limit, size_t(readyBytes)));
+  }
+
   void fillFrame() {
     if (packetSize && uint32_t(millis()) - packetStarted >= ReceiveBudgetMs) {
       failReceive(ReceiveResult::Deadline);
@@ -174,9 +214,9 @@ class BrokerTransport : public WiFiClient {
 
     size_t budget = ReadBytesPerPass;
     // Assemble the MQTT header first so the bulk read stops at this frame.
-    while (!frameSize && WiFiClient::available() > 0) {
-      const int next = WiFiClient::read();
-      if (next < 0) return;
+    while (!frameSize) {
+      uint8_t next;
+      if (readSome(&next, 1) != 1) return;
       if (!packetSize) packetStarted = millis();
       packet[packetSize++] = uint8_t(next);
       --budget;
@@ -195,12 +235,7 @@ class BrokerTransport : public WiFiClient {
 
     if (!frameSize) return;
     if (packetSize < frameSize) {
-      const int available = WiFiClient::available();
-      if (available <= 0) return;
-      size_t count = frameSize - packetSize;
-      if (count > size_t(available)) count = size_t(available);
-      if (count > budget) count = budget;
-      const int received = WiFiClient::read(packet.get() + packetSize, count);
+      const int received = readSome(packet.get() + packetSize, std::min(frameSize - packetSize, budget));
       if (received > 0) packetSize += size_t(received);
     }
     if (frameSize && packetSize == frameSize && !supportedFrame()) {
@@ -222,8 +257,9 @@ class BrokerTransport : public WiFiClient {
   }
 
   std::unique_ptr<uint8_t[]> packet;
+  std::unique_ptr<BrokerTls> tls;
   size_t packetSize = 0, frameSize = 0, headerSize = 0, readOffset = 0, remainingBytes = 0;
-  uint32_t packetStarted = 0, handshakeStarted = 0;
+  uint32_t packetStarted = 0, handshakeStarted = 0, serviceWriteBudgetMs = 0;
   std::atomic<uint32_t> shortWrites{0};
   bool servicing = false, handshaking = false, headerTaken = false;
   ReceiveResult receiveResult = ReceiveResult::Ok;
@@ -233,12 +269,14 @@ static PubSubClient mqtt(transport);
 static constexpr uint16_t FullPacketBufferBytes = 32768;
 static constexpr unsigned MaxCommandAckBytes = 2048;
 static constexpr uint32_t RetryIntervalMs = 30000;
+static constexpr uint32_t MaxRetryIntervalMs = 300000;
 static constexpr uint32_t TelemetryIntervalMs = 10000;
 static constexpr uint16_t SocketTimeoutSeconds = 1;
 static String base;
 static constexpr char TopicPrefix[] = "grova/v1/cubes/";
 static char commandTopic[64];
 static uint32_t lastAttempt = 0, lastTelemetry = 0;
+static uint32_t failureCooldownMs = 0;
 static bool virtualTelemetryPending = false;
 static struct {
   // The loop owns the request until it queues it. lwIP publishes the result
@@ -249,12 +287,16 @@ static struct {
   bool pending = false, usable = false, measured = false;
   uint32_t started = 0, lastMs = 0, maxMs = 0, failures = 0;
 } brokerLookup;
-enum class DialPhase : uint8_t { Tcp, Handshake, Complete };
+enum class DialPhase : uint8_t { Tcp, Tls, Handshake, Complete };
 static struct {
   // The worker owns both transport and PubSubClient until completion.
   IPAddress address;
   uint16_t port = 0;
   char user[sizeof(Config::user)] = {}, password[sizeof(Config::password)] = {};
+  std::unique_ptr<char[]> authority;
+  uint32_t epoch = 0;
+  uint32_t tlsMs = 0;
+  TlsResult tlsResult = TlsResult::Ok;
   std::atomic<DialPhase> phase{DialPhase::Complete};
   bool pending = false, usable = false, tcpSuccess = false, handshakeSuccess = false, measured = false;
   uint32_t tcpFinishedAt = 0, tcpMs = 0, handshakeMs = 0, lastMs = 0, maxMs = 0, failures = 0;
@@ -263,6 +305,10 @@ static struct {
 static bool connectAttempted = false;
 static uint32_t lastConnectMs = 0, maxConnectMs = 0;
 static uint32_t sessionSetupFailures = 0;
+static uint32_t tlsFailures = 0;
+static TlsResult lastTlsResult = TlsResult::Ok;
+static bool tlsMeasured = false;
+static uint32_t lastTlsMs = 0, maxTlsMs = 0;
 static uint32_t sessionCount = 0;
 static uint32_t commandAckFailures = 0;
 static uint32_t commandFrameDrops = 0;
@@ -303,16 +349,23 @@ static void startBrokerLookup(void*) {
   }
 }
 
+static bool retryAfterFailure() {
+  lastAttempt = millis();
+  failureCooldownMs = failureCooldownMs ? std::min(MaxRetryIntervalMs, failureCooldownMs * 2) : RetryIntervalMs;
+  return false;
+}
+
 static bool resolveBrokerAddress(IPAddress& address) {
   const uint32_t now = millis();
   if (!brokerLookup.pending) {
-    if (!*config.host || now - lastAttempt < RetryIntervalMs) return false;
+    if (!*config.host || now - lastAttempt < std::max(RetryIntervalMs, failureCooldownMs)) return false;
+    if (tlsRecord && !getEpochSeconds()) return false;
     lastAttempt = brokerLookup.started = now;
     strcpy(brokerLookup.host, config.host);
     brokerLookup.complete.store(false, std::memory_order_relaxed);
     if (tcpip_try_callback(startBrokerLookup, nullptr) != ERR_OK) {
       incrementCounter(brokerLookup.failures);
-      return false;
+      return retryAfterFailure();
     }
     brokerLookup.pending = brokerLookup.usable = true;
   }
@@ -326,7 +379,7 @@ static bool resolveBrokerAddress(IPAddress& address) {
   if (brokerLookup.lastMs > brokerLookup.maxMs) brokerLookup.maxMs = brokerLookup.lastMs;
   if (brokerLookup.address == 0) {
     incrementCounter(brokerLookup.failures);
-    return false;
+    return retryAfterFailure();
   }
   address = IPAddress{brokerLookup.address};
   return true;
@@ -334,21 +387,28 @@ static bool resolveBrokerAddress(IPAddress& address) {
 
 static void dialBroker(void*) {
   const uint32_t started = millis();
-  brokerDial.tcpSuccess = transport.WiFiClient::connect(brokerDial.address, brokerDial.port,
-                                                       SocketTimeoutSeconds * 1000) == 1;
+  brokerDial.tcpSuccess = transport.dial(brokerDial.address, brokerDial.port, SocketTimeoutSeconds * 1000) == 1;
   brokerDial.tcpFinishedAt = millis();
   brokerDial.tcpMs = brokerDial.tcpFinishedAt - started;
   brokerDial.handshakeSuccess = false;
-  if (brokerDial.tcpSuccess) {
+  brokerDial.tlsResult = TlsResult::Ok;
+  if (brokerDial.tcpSuccess && brokerDial.authority) {
+    brokerDial.phase.store(DialPhase::Tls, std::memory_order_relaxed);
+    brokerDial.tlsResult = transport.startTls(brokerLookup.host, brokerDial.authority.get(), brokerDial.epoch);
+    brokerDial.tlsMs = uint32_t(millis()) - brokerDial.tcpFinishedAt;
+  }
+  if (brokerDial.tcpSuccess && brokerDial.tlsResult == TlsResult::Ok) {
+    const uint32_t mqttStarted = millis();
     brokerDial.phase.store(DialPhase::Handshake, std::memory_order_relaxed);
     mqtt.setServer(brokerDial.address, brokerDial.port);
     transport.beginHandshake();
     brokerDial.handshakeSuccess = mqtt.connect(founderApp::deviceId(), brokerDial.user, brokerDial.password,
                                                (base + "/availability").c_str(), 1, true, "offline");
     transport.finishHandshake();
-    brokerDial.handshakeMs = uint32_t(millis()) - brokerDial.tcpFinishedAt;
-    if (!brokerDial.handshakeSuccess && transport.fd() >= 0) transport.stop();
+    brokerDial.handshakeMs = uint32_t(millis()) - mqttStarted;
   }
+  if (!brokerDial.handshakeSuccess && transport.fd() >= 0) transport.stop();
+  brokerDial.authority.reset();
   memset(brokerDial.password, 0, sizeof(brokerDial.password));
   brokerDial.freeStackBytes = uxTaskGetStackHighWaterMark(nullptr);
   brokerDial.phase.store(DialPhase::Complete, std::memory_order_release);
@@ -376,13 +436,22 @@ static bool prepareBrokerSession() {
   if (!brokerDial.pending) {
     IPAddress address;
     if (!resolveBrokerAddress(address)) return false;
+    if (tlsRecord) {
+      brokerDial.epoch = getEpochSeconds();
+      if (!brokerDial.epoch) return false;
+      const size_t size = strlen(savedAuthority()) + 1;
+      brokerDial.authority.reset(new (std::nothrow) char[size]);
+      if (!brokerDial.authority) return retryAfterFailure();
+      memcpy(brokerDial.authority.get(), savedAuthority(), size);
+    } else {
+      brokerDial.authority.reset();
+    }
     if (mqtt.getBufferSize() != FullPacketBufferBytes && !mqtt.setBufferSize(FullPacketBufferBytes)) {
-      return false;
+      return retryAfterFailure();
     }
     if (!transport.allocateReceiveBuffer()) {
       mqtt.setBufferSize(MQTT_MAX_PACKET_SIZE);
-      lastAttempt = millis();
-      return false;
+      return retryAfterFailure();
     }
     brokerDial.address = address;
     brokerDial.port = config.port;
@@ -390,11 +459,12 @@ static bool prepareBrokerSession() {
     strcpy(brokerDial.password, config.password);
     brokerDial.phase.store(DialPhase::Tcp, std::memory_order_relaxed);
     brokerDial.pending = brokerDial.usable = true;
-    if (xTaskCreate(dialBroker, "mqtt-connect", 4096, nullptr, 1, nullptr) != pdPASS) {
+    if (xTaskCreate(dialBroker, "mqtt-connect", tlsRecord ? 12288 : 4096, nullptr, 1, nullptr) != pdPASS) {
       brokerDial.pending = brokerDial.usable = false;
+      brokerDial.authority.reset();
       memset(brokerDial.password, 0, sizeof(brokerDial.password));
       incrementCounter(brokerDial.failures);
-      return false;
+      return retryAfterFailure();
     }
   }
   if (brokerDial.phase.load(std::memory_order_acquire) != DialPhase::Complete) return false;
@@ -413,12 +483,23 @@ static bool prepareBrokerSession() {
   }
   if (!brokerDial.tcpSuccess) {
     incrementCounter(brokerDial.failures);
-    return false;
+    return retryAfterFailure();
+  }
+  lastTlsResult = brokerDial.tlsResult;
+  if (tlsRecord) {
+    tlsMeasured = true;
+    lastTlsMs = brokerDial.tlsMs;
+    maxTlsMs = std::max(maxTlsMs, lastTlsMs);
+  }
+  if (lastTlsResult != TlsResult::Ok) {
+    incrementCounter(tlsFailures);
+    return retryAfterFailure();
   }
   connectAttempted = true;
   lastConnectMs = brokerDial.handshakeMs;
   if (lastConnectMs > maxConnectMs) maxConnectMs = lastConnectMs;
-  return brokerDial.handshakeSuccess;
+  if (!brokerDial.handshakeSuccess) return retryAfterFailure();
+  return true;
 }
 
 static SnapshotMetrics* sending = nullptr;
@@ -445,8 +526,7 @@ static void finishSnapshot(bool sent) {
 static void advanceSnapshot() {
   // One nonblocking socket call per loop, with an overall one-second deadline.
   if (transport.fd() >= 0 && esp_timer_get_time() - sendStartUs < 1000000) {
-    const int sent = lwip_send(transport.fd(), transport.snapshotBytes,
-                               transport.snapshotRemaining, MSG_DONTWAIT);
+    const int sent = transport.sendSome(transport.snapshotBytes, transport.snapshotRemaining);
     if (sent > 0) {
       transport.snapshotBytes += sent;
       transport.snapshotRemaining -= size_t(sent);
@@ -514,26 +594,85 @@ static bool text(const char* value, size_t max) {
   }
   return true;
 }
+static bool tlsHostname(const char* host) {
+  size_t label = 0;
+  bool allNumeric = true;
+  for (const char* c = host; *c; ++c) {
+    if (*c == '.') {
+      if (!label || c[-1] == '-') return false;
+      label = 0;
+      continue;
+    }
+    const bool digit = *c >= '0' && *c <= '9';
+    const bool letter = (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z');
+    if ((!digit && !letter && *c != '-') || (!label && *c == '-') || ++label > 63) return false;
+    allNumeric &= digit;
+  }
+  return label && !allNumeric && host[strlen(host)-1] != '-';
+}
+
 void begin() {
   ready = prefs.begin("founder-mqtt", false);
+  founderMqttInputs::Bank inputs;
+  inputsOk = ready;
+  if (ready && prefs.isKey("inputs")) {
+    char stored[512];
+    size_t size = prefs.getBytesLength("inputs");
+    JsonDocument document;
+    inputsOk = size && size <= sizeof(stored) && prefs.getBytes("inputs", stored, size) == size &&
+               founderJson::readStrictObject(stored, size, document, 3) && document.size() == 2 &&
+               document["v"].is<unsigned>() && document["v"].as<unsigned>() == 1 &&
+               inputs.parse(document["inputs"]);
+  }
+  founderMqttInputs::bank() = inputsOk ? inputs : founderMqttInputs::Bank{};
   configurationOk = ready;
   if (ready && prefs.isKey("config")) {
     Config saved;
-    configurationOk = prefs.getBytesLength("config") == sizeof(saved) &&
-        prefs.getBytes("config", &saved, sizeof(saved)) == sizeof(saved) && saved.version == 1 &&
-        saved.port && saved.host[128] == 0 && saved.user[64] == 0 && saved.password[128] == 0 &&
+    const size_t length = prefs.getBytesLength("config");
+    if (length > sizeof(Config) && length <= sizeof(Config) + MaxCaBytes + 1) {
+      tlsRecord.reset(new (std::nothrow) char[length]);
+      configurationOk = tlsRecord && prefs.getBytes("config", tlsRecord.get(), length) == length;
+      if (configurationOk) {
+        memcpy(&saved, tlsRecord.get(), sizeof(saved));
+        const size_t caBytes = length - sizeof(saved);
+        configurationOk = tlsRecord[length-1] == 0 && strlen(savedAuthority()) + 1 == caBytes &&
+            saved.version == 2 && !saved.host[128] && (!*saved.host || tlsHostname(saved.host)) &&
+            BrokerTls::validAuthority(savedAuthority());
+      }
+    } else {
+      tlsRecord.reset();
+      configurationOk = length == sizeof(saved) &&
+          prefs.getBytes("config", &saved, sizeof(saved)) == sizeof(saved) && saved.version == 1;
+    }
+    configurationOk = configurationOk && saved.port && saved.host[128] == 0 && saved.user[64] == 0 && saved.password[128] == 0 &&
         text(saved.host, 128) && text(saved.user, 64);
     if (configurationOk) config = saved;
+    else {
+      config = Config{};
+      tlsRecord.reset();
+    }
   }
   base = TopicPrefix;
   base += founderApp::deviceId();
+  snprintf(inputPrefix, sizeof(inputPrefix), "%s%s/input/", TopicPrefix, founderApp::deviceId());
   const int topicSize = snprintf(commandTopic, sizeof(commandTopic), "%s%s/command",
                                  TopicPrefix, founderApp::deviceId());
   if (topicSize <= 0 || size_t(topicSize) >= sizeof(commandTopic)) commandTopic[0] = 0;
   mqtt.setSocketTimeout(SocketTimeoutSeconds);
   transport.setTimeout(SocketTimeoutSeconds);
   mqtt.setCallback([](char* receivedTopic, byte* bytes, unsigned length) {
-    if (!transport.takeLivePublishHeader() || !receivedTopic || !*commandTopic ||
+    const bool live = transport.takeLivePublishHeader();
+    if (receivedTopic && !strncmp(receivedTopic, inputPrefix, strlen(inputPrefix))) {
+      const auto* id = receivedTopic + strlen(inputPrefix);
+      auto& inputs = founderMqttInputs::bank();
+      for (unsigned i = 0; live && i < inputs.count; ++i) {
+        if (!strcmp(id, inputs.entries[i].source + sizeof(founderMqttInputs::Prefix) - 1) &&
+            inputs.accept(i, reinterpret_cast<const char*>(bytes), length, getEpochSeconds(), millis())) return;
+      }
+      incrementCounter(inputDrops);
+      return;
+    }
+    if (!live || !receivedTopic || !*commandTopic ||
         strcmp(receivedTopic, commandTopic)) {
       incrementCounter(commandFrameDrops);
       return;
@@ -573,6 +712,46 @@ void begin() {
     }
   });
 }
+bool configureInputs(JsonVariantConst list, JsonVariantConst expected) {
+  founderMqttInputs::Bank next;
+  if (!ready || !next.parse(list)) return false;
+  auto& current = founderMqttInputs::bank();
+  if (!expected.isUnbound()) {
+    founderMqttInputs::Bank prior;
+    if (!prior.parse(expected) || !current.sameBindings(prior)) return false;
+  }
+  if (inputsOk && current.sameBindings(next)) return true;
+  for (unsigned i = 0; i < next.count; ++i) {
+    auto& input = next.entries[i];
+    const auto* existing = current.find({input.source, input.signal});
+    if (existing) input.epoch = existing->epoch;
+  }
+  JsonDocument document;
+  document["v"] = 1;
+  document["inputs"] = list;
+  String encoded;
+  if (!founderJson::writeBoundedObject(encoded, document, 512) ||
+      prefs.putBytes("inputs", encoded.c_str(), encoded.length()) != encoded.length()) return false;
+  if (sending) finishSnapshot(false);
+  if (!brokerDial.pending && mqtt.connected()) transport.stop();
+  discardBrokerSession();
+  founderMqttInputs::bank() = next;
+  inputsOk = true;
+  failureCooldownMs = 0;
+  lastAttempt = millis() - RetryIntervalMs;
+  return true;
+}
+
+static bool subscribeInputs() {
+  const auto& inputs = founderMqttInputs::bank();
+  for (unsigned i = 0; i < inputs.count; ++i) {
+    char topic[96];
+    snprintf(topic, sizeof(topic), "%s%s", inputPrefix, inputs.entries[i].source + sizeof(founderMqttInputs::Prefix) - 1);
+    if (!mqtt.subscribe(topic, 0)) return false;
+  }
+  return true;
+}
+
 bool configure(JsonObjectConst j) {
   if (!ready || !j["host"].is<const char*>() || !j["port"].is<unsigned>() ||
       !j["user"].is<const char*>() || !j["password"].is<const char*>()) {
@@ -598,7 +777,30 @@ bool configure(JsonObjectConst j) {
     return false;
   }
   next.port = port;
-  if (prefs.putBytes("config", &next, sizeof(next)) != sizeof(next)) {
+  if ((!j["tls"].isUnbound() || tlsRecord) && !j["tls"].is<bool>()) return false;
+  std::unique_ptr<char[]> nextTls;
+  size_t bytes = sizeof(Config);
+  if (j["tls"].as<bool>()) {
+    if (*next.host && !tlsHostname(next.host)) return false;
+    const char* authority;
+    if (j["tls_ca"].isUnbound() && tlsRecord) {
+      authority = savedAuthority();
+    } else {
+      const auto ca = j["tls_ca"].as<JsonString>();
+      if (ca.isNull() || ca.size() > MaxCaBytes || strlen(ca.c_str()) != ca.size() ||
+          !BrokerTls::validAuthority(ca.c_str())) return false;
+      authority = ca.c_str();
+    }
+    next.version = 2;
+    const size_t caBytes = strlen(authority) + 1;
+    bytes += caBytes;
+    nextTls.reset(new (std::nothrow) char[bytes]);
+    if (!nextTls) return false;
+    memcpy(nextTls.get(), &next, sizeof(next));
+    memcpy(nextTls.get() + sizeof(next), authority, caBytes);
+  } else if (!j["tls_ca"].isUnbound()) return false;
+  const void* record = nextTls ? static_cast<const void*>(nextTls.get()) : &next;
+  if (prefs.putBytes("config", record, bytes) != bytes) {
     return false;
   }
   if (sending) finishSnapshot(false);
@@ -609,20 +811,29 @@ bool configure(JsonObjectConst j) {
     mqtt.disconnect();
   }
   config = next;
+  founderMqttInputs::bank().expire(0, millis());
+  tlsRecord = std::move(nextTls);
+  lastTlsResult = TlsResult::Ok;
   configurationOk = true;
   brokerLookup.usable = false;
   discardBrokerSession();
   trimDisabledBrokerBuffer();
+  failureCooldownMs = 0;
   lastAttempt = millis() - RetryIntervalMs;
   return true;
 }
 void loop() {
+  auto& inputs = founderMqttInputs::bank();
+  if (inputs.count) {
+    const bool online = connected() && wifiOTA_isConnected() && !wifiOTA_requiresSetup() && !wifiOTA_isTesting();
+    inputs.expire(online ? getEpochSeconds() : 0, millis());
+  }
   if (!wifiOTA_isConnected() || wifiOTA_requiresSetup() || wifiOTA_isTesting()) {
     if (sending) finishSnapshot(false);
     brokerLookup.usable = false;
     discardBrokerSession();
     if (!brokerDial.pending && mqtt.connected()) {
-      mqtt.disconnect();
+      transport.stop();  // A clean DISCONNECT would suppress the retained offline Will.
     }
     return;
   }
@@ -633,13 +844,15 @@ void loop() {
   if (!connected()) {
     virtualTelemetryPending = false;
     if (!prepareBrokerSession()) return;
-    if (!*commandTopic || !mqtt.subscribe(commandTopic, 0) ||
+    if (!*commandTopic || !mqtt.subscribe(commandTopic, 0) || !subscribeInputs() ||
         !mqtt.publish((base + "/availability").c_str(), "online", true)) {
       incrementCounter(sessionSetupFailures);
       transport.stop();  // Leave the broker's offline Will armed.
+      retryAfterFailure();
       return;
     }
     incrementCounter(sessionCount);
+    failureCooldownMs = 0;
     lastTelemetry = millis() - TelemetryIntervalMs;
   }
   if (!mqtt.connected()) return;
@@ -653,6 +866,7 @@ void loop() {
   lastServiceUs = uint32_t(esp_timer_get_time() - serviceStarted);
   if (lastServiceUs > maxServiceUs) maxServiceUs = lastServiceUs;
   if (!mqtt.connected()) {
+    inputs.expire(0, millis());
     virtualTelemetryPending = false;
     return;
   }
@@ -674,9 +888,26 @@ void appendStatus(JsonObject j, bool includeBrokerDetails) {
     j["host"] = config.host;
     j["port"] = config.port;
     j["user"] = config.user;
+    j["tls"] = bool(tlsRecord);
+    j["inputs_ok"] = inputsOk;
+    j["input_drops"] = inputDrops;
+    if (founderMqttInputs::bank().count) founderMqttInputs::appendReadings(j["inputs"].to<JsonArray>(), millis());
+    if (tlsRecord) {
+      j["tls_clock_ready"] = getEpochSeconds() != 0;
+      j["tls_failures"] = tlsFailures;
+      if (tlsMeasured) {
+        j["last_tls_handshake_ms"] = lastTlsMs;
+        j["max_tls_handshake_ms"] = maxTlsMs;
+      }
+      if (lastTlsResult != TlsResult::Ok) j["tls_last_error"] = tlsErrorName(lastTlsResult);
+    }
+    if (failureCooldownMs && !brokerDial.pending && !brokerLookup.pending) {
+      const uint32_t elapsed = uint32_t(millis()) - lastAttempt;
+      j["retry_remaining_ms"] = elapsed < failureCooldownMs ? failureCooldownMs - elapsed : 0;
+    }
   }
   j["configured"] = *config.host != 0;
-  j["settings_ok"] = configurationOk;
+  j["settings_ok"] = configurationOk && inputsOk;
   j["connected"] = connected();
   j["session_count"] = sessionCount;
   j["command_ack_failures"] = commandAckFailures;
@@ -700,6 +931,7 @@ void appendStatus(JsonObject j, bool includeBrokerDetails) {
     const auto phase = brokerDial.phase.load(std::memory_order_relaxed);
     const bool active = brokerDial.pending && brokerDial.usable;
     j["tcp_connect_pending"] = active && phase == DialPhase::Tcp;
+    if (includeBrokerDetails && tlsRecord) j["tls_handshake_pending"] = active && phase == DialPhase::Tls;
     j["broker_handshake_pending"] = active && phase == DialPhase::Handshake;
     j["tcp_connect_failures"] = brokerDial.failures;
     if (brokerDial.measured) {

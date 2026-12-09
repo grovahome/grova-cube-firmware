@@ -52,6 +52,13 @@ class CompareSoakTest(unittest.TestCase):
             write([*rows, {**error, "elapsed_s": 5}])
             run = compare_status_windows(path, path, 5)["runs"]["before"]
             self.assertEqual((run["samples"], run["errors"], run["max_sample_gap_s"]), (2, 1, 4))
+            self.assertEqual(run["memory_minimums"]["loop_stack_low_water_min_bytes"], {"minimum_bytes": None, "samples": 0})
+            self.assertEqual(run["status_poll_slots"], {"scheduled": 5, "observed": 3, "missing": 2, "repeated_attempts": 0})
+            # Five attempts can occupy just three slots. An attempt at the window boundary belongs to the next window.
+            write([*rows, {**error, "elapsed_s": 3.1}, {**error, "elapsed_s": 3.9}, {**error, "elapsed_s": 5}])
+            repeated = compare_status_windows(path, path, 5)["runs"]["before"]
+            self.assertEqual(repeated["samples"] + repeated["errors"], 5)
+            self.assertEqual(repeated["status_poll_slots"], {"scheduled": 5, "observed": 3, "missing": 2, "repeated_attempts": 2})
             write([{**start, "expected_cube_id": "other-board"}, *rows[1:], {**error, "elapsed_s": 5}])
             with self.assertRaisesRegex(ValueError, "recorded identity for cube_id"):
                 compare_status_windows(path, path, 5)
@@ -75,6 +82,14 @@ class CompareSoakTest(unittest.TestCase):
                 pinned.write_text("".join(json.dumps(row) + "\n" for row in pinned_rows), encoding="utf-8")
             write_pinned([snapshot])
             self.assertEqual(compare_status_windows(pinned, pinned, 5)["fixture"]["verified_equipment_sha256"], pin)
+            def gap_check(limit):
+                report = compare_status_windows(pinned, pinned, 5, max_route_gap_s=limit)
+                return report["runs"]["after"]["workload_route_gap_checks"]["snapshot/equipment_configuration"]
+            self.assertEqual(gap_check(3), {"measured_s": 3, "required_max_s": 3, "passed": True})
+            self.assertFalse(gap_check(2)["passed"])
+            for invalid in (0, -1, float("nan"), float("inf")):
+                with self.assertRaisesRegex(ValueError, "positive and finite"):
+                    gap_check(invalid)
             with self.assertRaisesRegex(ValueError, "equipment digest"):
                 compare_status_windows(path, pinned, 5)
             for reads in ([], [{**snapshot, "equipment_sha256": "b2" * 32}],

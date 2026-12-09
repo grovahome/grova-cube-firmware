@@ -1,15 +1,19 @@
 """Verify evidence gating, UTC boundaries and equal weighting of archived temperature."""
 
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 from archive_history import configure
-from temperature_baseline import baseline, DAY, WINDOW
+from temperature_baseline import baseline, evaluate, DAY, WINDOW
+from review_temperature_reference import decide, history, proposal
 
 
 CUBE = "grova-core-001122334455"
@@ -78,6 +82,110 @@ class TemperatureBaselineTest(unittest.TestCase):
         self.assertIsNone(self.read()["reference_c"])
         with self.assertRaises(ValueError):
             self.read(NOW + 1)
+
+    def test_daily_evaluation_uses_only_prior_qualified_blocks(self):
+        def score(count=3):
+            return evaluate(self.path, CUBE, SOURCE, NOW, NOW + WINDOW, count)
+        for day, temperature in [(6, 18), (5, 20), (4, 22), (2, 24), (0, 28)]:
+            self.put(day, range(0, WINDOW, 30), temperature)
+        self.put(1, range(0, 300, 30), 100)
+        report = score()
+        first, missing, last = report["daily_blocks"]
+        self.assertEqual((first["training_days"], first["reference_c"], first["error_c"]), (3, 20, -4))
+        self.assertEqual((missing["observed_c"], missing["error_c"], missing["qualified_bins"]), (None, None, 1))
+        self.assertEqual((last["reference_c"], last["observed_c"], last["error_c"]), (21, 28, -7))
+        self.assertEqual((report["scored_days"], report["mean_error_c"], report["mean_absolute_error_c"],
+                          report["max_absolute_error_c"]), (2, -5.5, 5.5, 7))
+        configure(self.path, "fixture", 1, NOW + WINDOW)
+        self.assertEqual(score()["scored_days"], 0)
+        self.assertIsNone(score()["mean_error_c"])
+
+    def test_daily_evaluation_rejects_incomplete_or_unbounded_requests(self):
+        for at, count in [(NOW, 1), (NOW - DAY, 0), (NOW - DAY, 32)]:
+            with self.subTest(at=at, count=count), self.assertRaises(ValueError):
+                evaluate(self.path, CUBE, SOURCE, at, NOW + 1, count)
+
+    def test_proposal_gates_and_stale_evidence(self):
+        offsets = range(0, WINDOW, 30)
+        reviews = self.path.with_name("reviews.sqlite")
+        def preview(spread=1.0):
+            return proposal(self.path, CUBE, SOURCE, spread, NOW)
+        for day in range(2, 6):
+            self.put(day, offsets, 22)
+        self.assertEqual(preview()["status"], "insufficient_days")
+        self.put(6, offsets, 22)
+        self.assertEqual(preview()["status"], "missing_previous_day")
+        self.put(1, offsets, 24)
+        self.assertEqual(preview()["status"], "conflicting_days")
+        ready = preview(2)
+        self.assertEqual(ready["status"], "proposed")
+        self.put(7, offsets, 23)
+        changed = preview(2)
+        with self.assertRaises(ValueError):
+            decide(reviews, changed, ready["id"], "accept", lambda: NOW)
+        with self.assertRaises(ValueError):
+            decide(reviews, changed, changed["id"], "accept", lambda: NOW + WINDOW)
+        self.assertEqual(history(reviews, CUBE, SOURCE), [])
+
+    def test_concurrent_conflicting_reviews_and_independent_check(self):
+        for day in range(1, 8):
+            self.put(day, range(0, WINDOW, 30), 20)
+        self.put(0, range(0, WINDOW, 30), 20.25)
+        result = proposal(self.path, CUBE, SOURCE, 1, NOW + 60)
+        self.assertEqual(result["proposed_value_c"], 20)
+        reviews = self.path.with_name("reviews.sqlite")
+        def attempt(action):
+            try:
+                return decide(reviews, result, result["id"], action, lambda: NOW + 60)["decision"]
+            except ValueError as error:
+                self.assertIn("different decision", str(error))
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(attempt, ("accept", "reject")))
+        self.assertEqual(outcomes.count(None), 1)
+        records = history(reviews, CUBE, SOURCE)
+        self.assertEqual(len(records), 1)
+        self.assertIn(records[0]["decision"], outcomes)
+        # The next day's baseline exposes the independently held-out block as its latest prior day.
+        observed = baseline(self.path, CUBE, SOURCE, NOW + DAY, NOW + DAY)["prior_days"][-1]["mean_c"]
+        self.assertEqual(observed - result["proposed_value_c"], .25)
+
+    def test_review_cli_is_offline_replayable_and_scoped(self):
+        for day in range(1, 8):
+            self.put(day, range(0, WINDOW, 30), 19 + day / 4)
+        reviews = self.path.with_name("review.sqlite")
+        original = self.path.read_bytes()
+        script = Path(__file__).resolve().parents[2] / "tools/review_temperature_reference.py"
+        # Keep all CLI processes in one deterministic UTC half-hour.
+        bootstrap = ("import runpy,sys,time;time.time=lambda:" + str(NOW + 60) +
+                     ";sys.path.insert(0,sys.argv.pop(1));runpy.run_path(sys.argv.pop(1),run_name='__main__')")
+        def cli(action, *options, ok=True):
+            args = [sys.executable, "-c", bootstrap, str(script.parent), str(script), action,
+                    "--cube-id", CUBE, "--source", SOURCE]
+            if action != "history":
+                args.extend(["--archive", str(self.path), "--max-spread-c", "2"])
+            result = subprocess.run([*args, *options], capture_output=True)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return json.loads(result.stdout) if ok else None
+        item = cli("preview")
+        self.assertEqual(item["proposed_value_c"], 20)
+        journal = ["--reviews", str(reviews)]
+        self.assertEqual(cli("history", *journal), [])
+        self.assertFalse(reviews.exists())
+        cli("accept", *journal, "--id", "outdated", ok=False)
+        self.assertFalse(reviews.exists())
+        receipt = cli("accept", *journal, "--id", item["id"])
+        self.assertEqual(receipt["decision"], "accept")
+        self.assertEqual(cli("accept", *journal, "--id", item["id"]), receipt)
+        self.assertEqual(cli("preview", *journal)["status"], "already_reviewed")
+        cli("reject", *journal, "--id", item["id"], ok=False)
+        self.assertEqual(cli("history", *journal), [receipt])
+        self.assertEqual(history(reviews, OTHER, SOURCE), [])
+        self.assertEqual(history(reviews, CUBE, "other"), [])
+        rejected = cli("reject", "--reviews", str(self.path.with_name("other.sqlite")), "--id", item["id"])
+        self.assertEqual(rejected["decision"], "reject")
+        cli("reject", "--reviews", str(self.path), "--id", item["id"], ok=False)
+        self.assertEqual(self.path.read_bytes(), original)
 
 
 if __name__ == "__main__":

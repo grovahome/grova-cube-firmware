@@ -32,7 +32,7 @@ HISTORY_PATHS = {
     "sensor_series": "/api/v1/history",
 }
 HISTORY_ROUTES = tuple(HISTORY_PATHS)
-PREVIEW_ROUTES = ("automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore", "sensor_redundancy")
+PREVIEW_ROUTES = ("automation_saved", "automation_draft", "profile_bindings", "profile_import", "climate_score", "restore", "sensor_redundancy", "history_recipe")
 SNAPSHOT_PATHS = {
     "events": "/api/v1/events",
     "signals": "/api/v1/signals",
@@ -70,7 +70,10 @@ MQTT_LOOKUP_FIELDS = ("last_broker_lookup_ms", "max_broker_lookup_ms", "broker_l
 MQTT_TCP_FIELDS = ("last_tcp_connect_ms", "max_tcp_connect_ms", "tcp_connect_failures",
                    "minimum_free_mqtt_connect_stack")
 MQTT_TCP_FLAGS = ("tcp_connect_pending", "broker_handshake_pending")
+MQTT_TLS_FIELDS = ("last_tls_handshake_ms", "max_tls_handshake_ms", "tls_failures")
 MQTT_WORKER_LIMITS = (
+    ("--max-mqtt-tls-handshake-ms", "mqtt_tls_handshake_peak_since_boot_ms", "MILLISECONDS",
+     "Cap the observed private-CA TLS handshake peak"),
     ("--max-mqtt-tcp-connect-ms", "mqtt_tcp_connect_peak_since_boot_ms", "MILLISECONDS",
      "Cap the observed MQTT TCP dial peak"),
     ("--max-mqtt-handshake-ms", "mqtt_connect_peak_since_boot_ms", "MILLISECONDS",
@@ -272,6 +275,18 @@ def memory_regions(document):
     return regions
 
 
+HISTORY_ALLOCATIONS = ("sample_ages_bytes", "daily_bytes", "weekly_bytes", "monthly_bytes")
+
+
+def history_storage(value):
+    fields = (*HISTORY_ALLOCATIONS, "psram_budget_bytes", "live_ring_bytes")
+    sizes = uint32_fields(value, fields)
+    if (len(sizes) != len(fields) or not sizes["live_ring_bytes"] or not sizes["psram_budget_bytes"] or
+            sum(sizes[key] for key in HISTORY_ALLOCATIONS) > sizes["psram_budget_bytes"]):
+        raise ValueError("Invalid fixed history storage measurements")
+    return sizes
+
+
 def sensor_series_evidence(raw, fixture):
     cube, boot, source, signal = fixture
     data = parse_controller_json(raw.decode("utf-8"))
@@ -323,10 +338,14 @@ def probe_workload(get, url, *, equipment_fixture=None, measure_memory=False, se
             if measure_memory:
                 raw = b"".join(bounded_chunks(response, 512, started))
                 try:
-                    regions = memory_regions(parse_controller_json(raw.decode("utf-8")))
+                    document = parse_controller_json(raw.decode("utf-8"))
+                    regions = memory_regions(document)
+                    evidence = {"memory_regions": regions}
+                    if "history_storage" in document:
+                        evidence["history_storage"] = history_storage(document["history_storage"])
                 except ValueError:
                     return {"status": status, "error": "invalid_memory_snapshot"}
-                return {"status": status, "bytes": len(raw), "memory_regions": regions}
+                return {"status": status, "bytes": len(raw), **evidence}
             if equipment_fixture is not None:
                 revision, version, expected = equipment_fixture
                 raw = b"".join(bounded_chunks(response, EQUIPMENT_EXPORT_MAX, started))
@@ -392,6 +411,20 @@ def compare_last_write(summary, before, after, short_reads, advertised):
     summary["at_least_250_ms"] += elapsed >= 250_000
     for key, combine in (("min_last_send_us", min), ("max_last_send_us", max)):
         summary[key] = elapsed if summary[key] is None else combine(summary[key], elapsed)
+
+
+def compare_short_body(counts, before, after, advertised, received):
+    detail = status_write_failure(after.get("last_status_write_failure"))
+    if (type(advertised) is not int or type(received) is not int or not 0 <= received < advertised or
+            not detail or detail.get("phase") != "body" or detail["requested_bytes"] != advertised):
+        return
+    # The sticky failure detail survives other successful clients. Count an exclusive
+    # window separately only when the response counters also exclude intervening requests.
+    old = uint32_fields(before.get("status_http_timing"), ("response_count",))
+    new = uint32_fields(after.get("status_http_timing"), ("response_count",))
+    exclusive = (old and new and new["response_count"] < UINT32_MAX and new["response_count"] - old["response_count"] == 2)
+    group = counts["exclusive" if exclusive else "shared_or_unknown"]
+    group["equal" if detail["accepted_bytes"] == received else "different"] += 1
 
 
 def status_failure_delta(before, after):
@@ -601,25 +634,32 @@ class PairedStatusTiming:
 
 class GapWindow:
     def __init__(self):
-        self.last = self.peak = self.samples = 0
+        self.last = self.samples = 0
+        self.widest = (0, 0)
         self.valid = True
 
     def record(self, elapsed):
         if type(elapsed) not in (int, float) or not self.last <= elapsed < math.inf:
             self.valid = False
             return
-        self.peak = max(self.peak, elapsed - self.last)
+        if elapsed - self.last > self.widest[1] - self.widest[0]:
+            self.widest = (self.last, elapsed)
         self.last = elapsed
         self.samples += 1
 
-    def maximum(self, finish, minimum_samples=1):
+    def bounds(self, finish, minimum_samples=1):
         if not self.valid or self.samples < minimum_samples:
             return None
-        if finish is None:
-            return round(self.peak, 2)
-        if type(finish) not in (int, float) or not self.last <= finish < math.inf:
-            return None
-        return round(max(self.peak, finish - self.last), 2)
+        if finish is not None:
+            if type(finish) not in (int, float) or not self.last <= finish < math.inf:
+                return None
+            if finish - self.last > self.widest[1] - self.widest[0]:
+                return self.last, finish
+        return self.widest
+
+    def maximum(self, finish, minimum_samples=1):
+        bounds = self.bounds(finish, minimum_samples)
+        return round(bounds[1] - bounds[0], 2) if bounds is not None else None
 
 
 def parse_timestamp(value):
@@ -742,6 +782,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     counts = Counter()
     last = start
     latest_observation_s = 0
+    previous_status_slot = None
+    observed_status_slots = repeated_status_attempts = 0
     first_sample = last_sample = None
     changed_fixture_fields = set()
     first_uptime = last_uptime = uptime_boot = None
@@ -765,7 +807,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
 
     body_length_failures = {}
     pending_short_reads = pending_status_errors = 0
-    advertised_last = None
+    advertised_last = received_last = None
+    body_counts = {key: {"equal": 0, "different": 0} for key in ("exclusive", "shared_or_unknown")}
     write_timings = {"matched_windows": 0, "confirmed_lengths": 0, "at_least_250_ms": 0,
                      "min_last_send_us": None, "max_last_send_us": None}
     rssi_samples = 0
@@ -812,6 +855,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                                 "wire_bytes": 0, "decoded_bytes": 0, "read_ms_sum": 0, "read_ms_max": None}
                          for name in ("identity", "deflate")}
     block_reads = block_snapshots = 0
+    storage_samples = full_storage_samples = 0
+    max_storage_shortfall = None
     block_extrema = {}
     encoding_attempts = Counter()
     encode_us_peak = None
@@ -843,6 +888,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     mqtt_connect_peak = mqtt_service_peak = cutoff_lag_peak = loop_peak = None
     mqtt_lookup_peak = None
     mqtt_tcp_peak = mqtt_connect_stack_min = None
+    mqtt_tls_peak = None
+    mqtt_tls_connected_samples = 0
     mqtt_connected_samples = mqtt_disconnected_samples = 0
     mqtt_lookup_pending_samples = 0
     mqtt_connect_pending_samples = Counter()
@@ -890,6 +937,14 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             latest_observation_s = max(latest_observation_s, elapsed)
         read_ms = row.get("read_ms")
         has_read_time = type(read_ms) is int and read_ms >= 0
+        if window_end_s is not None and kind in ("sample", "error"):
+            # elapsed_prefix validates order and bounds before we see these rows.
+            slot = int(elapsed // interval)
+            if slot == previous_status_slot:
+                repeated_status_attempts += 1
+            else:
+                observed_status_slots += 1
+                previous_status_slot = slot
         if alternating and kind in ("sample", "error"):
             mode = row.get("content_encoding" if kind == "sample" else "requested_encoding")
             expected = ("identity", "deflate")[transport_attempts % 2]
@@ -924,6 +979,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             if row.get("reason") == "body_length":
                 pending_short_reads += 1
                 advertised_last = row.get("advertised_bytes")
+                received_last = row.get("received_bytes")
         if kind in workload_routes:
             route = row.get("route")
             size = row.get("bytes")
@@ -937,6 +993,12 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     regions = {}
                 if regions:
                     block_snapshots += 1
+                if regions and "history_storage" in row:
+                    sizes = history_storage(row["history_storage"])
+                    missing = sizes["psram_budget_bytes"] - sum(sizes[key] for key in HISTORY_ALLOCATIONS)
+                    storage_samples += 1
+                    full_storage_samples += int(missing == 0 and all(sizes[key] for key in HISTORY_ALLOCATIONS))
+                    max_storage_shortfall = max(max_storage_shortfall or 0, missing)
                 for name, region in regions.items():
                     current = block_extrema.setdefault(name, {})
                     free, largest = region["free_bytes"], region["largest_block_bytes"]
@@ -1006,6 +1068,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             else:
                 if pending_status_errors == pending_short_reads == delta:
                     compare_last_write(write_timings, last_sample, row, delta, advertised_last)
+                    if delta == 1:
+                        compare_short_body(body_counts, last_sample, row, advertised_last, received_last)
                 before_rssi = wifi_rssi(last_sample.get("wifi_rssi_dbm"))
                 if before_rssi is not None and rssi is not None:
                     bracketed_rssi_windows += 1
@@ -1020,7 +1084,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     reasons = short_read_windows["last_write_reasons"]
                     reasons[detail["reason"]] = reasons.get(detail["reason"], 0) + 1
         pending_short_reads = pending_status_errors = 0
-        advertised_last = None
+        advertised_last = received_last = None
         last_sample = row
         usage = row.get("output_command_usage")
         if isinstance(usage, dict):
@@ -1073,6 +1137,12 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     last_levels[key] = value
         mqtt_connected_samples += row.get("mqtt_connected") is True
         mqtt_disconnected_samples += row.get("mqtt_connected") is False
+        tls = row.get("mqtt_tls")
+        if isinstance(tls, dict) and tls.get("enabled") is True:
+            mqtt_tls_connected_samples += row.get("mqtt_connected") is True
+            tls_max = uint32_fields(tls, MQTT_TLS_FIELDS).get("max_tls_handshake_ms")
+            if tls_max is not None:
+                mqtt_tls_peak = tls_max if mqtt_tls_peak is None else max(mqtt_tls_peak, tls_max)
         mqtt_connect = uint32_fields(row, ("mqtt_max_connect_ms",)).get("mqtt_max_connect_ms")
         if mqtt_connect is not None:
             mqtt_connect_peak = mqtt_connect if mqtt_connect_peak is None else max(mqtt_connect_peak, mqtt_connect)
@@ -1247,6 +1317,12 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     healthy_samples = counts["sample"] > 0 and not (errors or unhealthy_samples or discontinuities)
     history_routes = start.get("history_routes", [])
     snapshot_routes = start.get("snapshot_routes", [])
+    status_poll_slots = None
+    if window_end_s is not None:
+        scheduled_slots = (window_end_s + interval - 1) // interval
+        status_poll_slots = {"scheduled": scheduled_slots, "observed": observed_status_slots,
+                             "missing": scheduled_slots - observed_status_slots,
+                             "repeated_attempts": repeated_status_attempts}
     planned_gap = start.get("planned_route_gap_s")
     if planned_gap is not None and (type(planned_gap) not in (int, float) or not 0 < planned_gap < math.inf or
                                     not (history_routes or snapshot_routes)):
@@ -1256,6 +1332,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     return {
         "firmware": start["firmware"],
         "planned_route_gap_s": planned_gap,
+        **({"status_poll_slots": status_poll_slots} if status_poll_slots is not None else {}),
         "requested_status_encoding": start.get("status_encoding"),
         "alternating_status": {"order_and_measurements_complete": transport_order_ok, "modes": transport_results,
                                "paired_read_timing": paired_timing.result(transport_attempts)}
@@ -1323,6 +1400,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "max_sample_gap_s": status_gaps.maximum(coverage_end, minimum_samples=2),
         "max_wall_clock_gap_s": max_wall_gap,
         "status_read_peak_ms": status_read_peak,
+        "fixed_history_storage": {"samples": storage_samples, "fully_allocated_samples": full_storage_samples,
+                                  "max_psram_shortfall_bytes": max_storage_shortfall},
         "byte_addressable_memory": {"reads": block_reads, "snapshots": block_snapshots, "regions": block_extrema},
         "status_encoder": {"attempts_by_outcome": dict(encoding_attempts), "peak_us": encode_us_peak},
         "status_transfer": {"samples_by_encoding": dict(transfer_samples), "wire_bytes": wire_total,
@@ -1334,6 +1413,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                         "latest_short_read_window_with_rssi": last_rssi_pair},
         "http_body_length_failures": body_length_failures,
         "status_short_read_timing": write_timings,
+        "status_short_body_byte_comparison": body_counts,
         "status_short_read_windows": {
             **short_read_windows, "unbracketed_short_reads": short_read_windows["unbracketed_short_reads"] + pending_short_reads
         },
@@ -1385,6 +1465,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "mqtt_broker_lookup_pending_samples": mqtt_lookup_pending_samples,
         "mqtt_broker_lookup_counts": mqtt_lookup_counts.summarize(),
         "mqtt_tcp_connect_peak_since_boot_ms": mqtt_tcp_peak,
+        "mqtt_tls_handshake_peak_since_boot_ms": mqtt_tls_peak,
+        "mqtt_tls_connected_samples": mqtt_tls_connected_samples,
         "minimum_free_mqtt_connect_stack_bytes": mqtt_connect_stack_min,
         "mqtt_tcp_pending_samples": mqtt_connect_pending_samples["tcp_connect_pending"],
         "mqtt_handshake_pending_samples": mqtt_connect_pending_samples["broker_handshake_pending"],
@@ -1418,6 +1500,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "preview_http_counts": {route: window.summarize() for route, window in route_counts["preview"].items()},
         "snapshot_http_counts": {route: window.summarize() for route, window in route_counts["snapshot"].items()},
         "workload_checks_passed": not (missing_history or missing_snapshots or any(workload_errors.values())),
+        "workload_route_gap_windows_s": {
+            f"{kind.removesuffix('_request')}/{route}": window.bounds(coverage_end)
+            for kind, routes in workload_gaps.items() for route, window in routes.items()
+        },
         "max_workload_route_gaps_s": {
             f"{kind.removesuffix('_request')}/{route}": window.maximum(coverage_end)
             for kind, routes in workload_gaps.items() for route, window in routes.items()
@@ -1740,6 +1826,8 @@ def main():
                         metavar=("ROUTE", "METRIC", "LIMIT"),
                         help="Limit a firmware build_us, send_us or bytes peak since boot, or a client "
                              "read_ms peak during recording, on status, history/ROUTE or snapshot/ROUTE")
+    parser.add_argument("--require-full-history-storage", action="store_true",
+                        help="Require all four PSRAM history allocations on every memory snapshot (report)")
     parser.add_argument("--min-region-block", nargs=2, action="append", default=[], metavar=("REGION", "BYTES"),
                         help="Require a largest byte-addressable block floor on every memory snapshot (report)")
     parser.add_argument("--max-memory-drop-bytes", nargs=2, action="append", default=[],
@@ -1764,6 +1852,8 @@ def main():
                         help="Require this much controller uptime growth in one boot with complete sample evidence")
     parser.add_argument("--require-mqtt-connected", action="store_true",
                         help="Require at least one status with an active MQTT session in an offline report")
+    parser.add_argument("--require-mqtt-tls-throughout", action="store_true",
+                        help="Require TLS and an active MQTT connection in every status sample")
     parser.add_argument("--require-mqtt-connected-throughout", action="store_true",
                         help="Require an active MQTT session in every recorded status sample")
     parser.add_argument("--require-no-mqtt-reconnects", action="store_true",
@@ -1872,6 +1962,8 @@ def main():
     loop_limit = args.max_loop_us
     if loop_limit is not None and (not args.report or not 0 <= loop_limit < UINT32_MAX):
         parser.error("Loop latency requires --report and an unsigned microsecond limit below saturation")
+    if args.require_full_history_storage and not args.report:
+        parser.error("--require-full-history-storage requires --report")
     region_floors = {}
     for region, raw_limit in args.min_region_block:
         if not args.report or region not in MEMORY_REGIONS or region in region_floors:
@@ -1940,6 +2032,8 @@ def main():
             publish_limits[kind] = limit
     if args.require_mqtt_connected and not args.report:
         parser.error("--require-mqtt-connected requires --report")
+    if args.require_mqtt_tls_throughout and not args.report:
+        parser.error("--require-mqtt-tls-throughout requires --report")
     if args.require_mqtt_connected_throughout and not args.report:
         parser.error("--require-mqtt-connected-throughout requires --report")
     if args.require_no_mqtt_reconnects and not args.report:
@@ -2004,6 +2098,12 @@ def main():
                 "passed": age is not None and 0 <= age <= interim_age_limit,
             }
             required_checks.append(report["interim_age_check"]["passed"])
+        if args.require_full_history_storage:
+            reads = report["byte_addressable_memory"]["reads"]
+            sizes = report["fixed_history_storage"]
+            passed = reads > 0 and reads == sizes["samples"] == sizes["fully_allocated_samples"]
+            report["history_storage_check"] = {"required_reads": reads, **sizes, "passed": passed}
+            required_checks.append(passed)
         if region_floors:
             memory = report["byte_addressable_memory"]
             checks = {}
@@ -2273,6 +2373,10 @@ def main():
         if args.require_mqtt_connected:
             observed = report["mqtt_connected_samples"]
             mqtt_checks["connected"] = {"samples_connected": observed, "passed": observed > 0}
+        if args.require_mqtt_tls_throughout:
+            observed = report["mqtt_tls_connected_samples"]
+            mqtt_checks["tls_throughout"] = {"samples_tls_connected": observed, "samples": report["samples"],
+                                            "passed": observed > 0 and observed == report["samples"]}
         if args.require_mqtt_connected_throughout:
             observed = report["mqtt_connected_samples"]
             sampled = report["samples"]
@@ -2475,6 +2579,11 @@ def main():
                 if type(mqtt_status.get("broker_lookup_pending")) is bool:
                     broker_lookup["broker_lookup_pending"] = mqtt_status["broker_lookup_pending"]
                 tcp_connect = uint32_fields(mqtt_status, MQTT_TCP_FIELDS)
+                tls = None
+                if type(mqtt_status.get("tls")) is bool:
+                    tls = {"enabled": mqtt_status["tls"]}
+                    if tls["enabled"]:
+                        tls.update(uint32_fields(mqtt_status, MQTT_TLS_FIELDS))
                 for flag in MQTT_TCP_FLAGS:
                     if type(mqtt_status.get(flag)) is bool:
                         tcp_connect[flag] = mqtt_status[flag]
@@ -2506,6 +2615,7 @@ def main():
                        mqtt_session_count=uint32_fields(mqtt_status, ("session_count",)).get("session_count"),
                        mqtt_broker_lookup=broker_lookup or None,
                        mqtt_tcp_connect=tcp_connect or None,
+                       mqtt_tls=tls,
                        mqtt_last_service_us=mqtt_status.get("last_service_us"),
                        mqtt_max_service_us=mqtt_status.get("max_service_us"),
                        mqtt_service_counts=uint32_fields(mqtt_status, MQTT_SERVICE_COUNT_FIELDS) or None,

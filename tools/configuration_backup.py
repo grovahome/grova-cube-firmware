@@ -1,4 +1,4 @@
-"""Verify a local three-scope Founder configuration backup."""
+"""Verify a local Founder configuration backup."""
 
 import argparse
 import json
@@ -18,6 +18,24 @@ DASHBOARD = "grova-dashboard-layout.json"
 SCOPE_FIELDS = ("equipment_revision", "virtual_sensors_revision", "dashboard_layout_revision")
 DIGEST_FIELDS = ("equipment_sha256", "virtual_sensors_sha256", "dashboard_layout_sha256")
 IDENTITY_FIELDS = ("cube_id", "boot_session_id", "firmware_version", "firmware_elf_sha256")
+
+
+def timezone_digest(zone):
+    # These IDs are the bounded schedule settings supported by this backup format.
+    if zone not in ("UTC", "Europe/Berlin", "Europe/London", "America/New_York", "Asia/Tokyo"):
+        raise ValueError("Unsupported schedule timezone in the configuration backup")
+    return json_digest({"schedule_timezone": zone})
+
+
+def read_schedule_timezone(status):
+    if not isinstance(status, dict):
+        raise ValueError("Expected Founder status with schedule timezone settings")
+    zone = status.get("schedule_timezone")
+    timezone_digest(zone)
+    available = status.get("schedule_timezones")
+    if not isinstance(available, list) or zone not in available:
+        raise ValueError("Active schedule timezone must be available on the controller")
+    return zone
 
 
 def virtual_sensor_digest(backup, board_id):
@@ -79,9 +97,13 @@ def read_verified_backup(path):
             raise ValueError("Missing or duplicate archive member")
         manifest = read_document(archive, MANIFEST, 4096)
         fields = {"format", "version", *IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS}
-        if (not isinstance(manifest, dict) or manifest.keys() != fields or
-                manifest["format"] != "grova-configuration-backup" or
-                type(manifest["version"]) is not int or manifest["version"] != 1):
+        version = manifest.get("version") if isinstance(manifest, dict) else None
+        if type(version) is not int or version not in (1, 2):
+            raise ValueError("Unexpected configuration backup manifest")
+        if version == 2:
+            fields.update(("schedule_timezone", "schedule_timezone_sha256"))
+        if (manifest.keys() != fields or
+                manifest["format"] != "grova-configuration-backup"):
             raise ValueError("Unexpected configuration backup manifest")
         if (not all(isinstance(manifest[key], str) and 0 < len(manifest[key]) <= 128 for key in IDENTITY_FIELDS) or
                 not BOOT_SESSION_HEX.fullmatch(manifest["boot_session_id"]) or
@@ -89,6 +111,8 @@ def read_verified_backup(path):
                         for key in (*DIGEST_FIELDS, "firmware_elf_sha256")) or
                 not all(type(manifest[key]) is int and 0 <= manifest[key] <= UINT32_MAX for key in SCOPE_FIELDS)):
             raise ValueError("Invalid configuration backup identity, digest or revision")
+        if version == 2 and timezone_digest(manifest["schedule_timezone"]) != manifest["schedule_timezone_sha256"]:
+            raise ValueError("Schedule timezone digest mismatch")
         names = {MANIFEST, EQUIPMENT, VIRTUAL}
         revision = manifest["dashboard_layout_revision"]
         if revision:
@@ -130,6 +154,9 @@ def write_backup(path, receipt, equipment, virtual, dashboard):
         raise ValueError("Backup requires a complete controller identity and all three scopes")
     manifest = {"format": "grova-configuration-backup", "version": 1}
     manifest.update((key, receipt[key]) for key in (*IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS))
+    if "schedule_timezone" in receipt:
+        zone = receipt["schedule_timezone"]
+        manifest.update(version=2, schedule_timezone=zone, schedule_timezone_sha256=timezone_digest(zone))
     documents = {MANIFEST: manifest, EQUIPMENT: equipment, VIRTUAL: virtual}
     if dashboard["revision"]:
         documents[DASHBOARD] = {"format": "grova-dashboard-layout", "version": 1, "layout": dashboard["layout"]}

@@ -1,0 +1,232 @@
+"""Keep a private, local journal for one Founder cycle per SQLite file."""
+
+import argparse
+from contextlib import closing
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import tempfile
+
+
+KINDS = ("opening", "watering", "note")
+JOURNAL_ID = 0x47524A31
+
+
+def initialize(path, title, start, cube_id=None, phases=(), profile=None):
+    if not title.strip() or len(title) > 160 or not 0 <= start <= 2**63 - 1:
+        raise ValueError("Supply a cycle title and a nonnegative start epoch")
+    if cube_id is not None and not re.fullmatch(r"grova-core-[0-9a-fA-F]{12}", cube_id):
+        raise ValueError("Expected a Founder cube ID")
+    if len(phases) > 16 or len({name for name, _ in phases}) != len(phases):
+        raise ValueError("Use at most 16 distinct phase names")
+    for name, duration in phases:
+        if not name.strip() or not name.isprintable() or len(name) > 80 or type(duration) is not int or not 0 <= duration <= 366*86400:
+            raise ValueError("Each phase needs a name and a minimum active duration of 0 to 366 days")
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        candidate = Path(directory) / "cycle.sqlite"
+        os.close(os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        with closing(sqlite3.connect(candidate)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(f"PRAGMA application_id={JOURNAL_ID}")
+            db.execute("CREATE TABLE cycle(id INTEGER PRIMARY KEY CHECK(id=1), "
+                       "title TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER, cube_id TEXT)")
+            db.execute("INSERT INTO cycle VALUES(1,?,?,NULL,?)", (title, start, cube_id))
+            db.execute("CREATE TABLE observations(id INTEGER PRIMARY KEY, epoch INTEGER NOT NULL, "
+                       "kind TEXT NOT NULL, note TEXT NOT NULL, attachment TEXT)")
+            if phases:
+                db.execute("CREATE TABLE phases(position INTEGER PRIMARY KEY, name TEXT NOT NULL, minimum_s INTEGER NOT NULL)")
+                db.executemany("INSERT INTO phases VALUES(?,?,?)",
+                               [(i, name, duration) for i, (name, duration) in enumerate(phases, 1)])
+                db.execute("CREATE TABLE phase_changes(revision INTEGER PRIMARY KEY, epoch INTEGER NOT NULL, "
+                           "action TEXT NOT NULL, position INTEGER NOT NULL, active_s INTEGER NOT NULL, paused INTEGER NOT NULL)")
+                if profile is not None:
+                    db.execute("CREATE TABLE phase_profile(id TEXT NOT NULL, version TEXT NOT NULL, sha256 TEXT NOT NULL)")
+                    db.execute("INSERT INTO phase_profile VALUES(?,?,?)", profile)
+                db.execute("INSERT INTO phase_changes VALUES(0,?,'start',1,0,0)", (start,))
+        # Publish only the complete journal, without replacing an existing destination.
+        os.link(candidate, path)
+
+
+def connect(path, *, write=False):
+    mode = "rw" if write else "ro"
+    db = sqlite3.connect(path.resolve().as_uri() + "?mode=" + mode, uri=True)
+    try:
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        if db.execute("PRAGMA application_id").fetchone()[0] != JOURNAL_ID:
+            raise ValueError("Expected a GROVA cycle journal")
+    except BaseException:
+        db.close()
+        raise
+    return db
+
+
+def observe(path, epoch, kind, note, attachment=None):
+    if kind not in KINDS or len(note) > 2048 or (attachment is not None and len(attachment) > 1024):
+        raise ValueError("Invalid observation kind or text length")
+    if kind == "note" and not note.strip():
+        raise ValueError("Supply the text for this note")
+    with closing(connect(path, write=True)) as db, db:
+        start, end = db.execute("SELECT start,end FROM cycle WHERE id=1").fetchone()
+        if end is not None or epoch < start:
+            raise ValueError("The observation must belong to an open cycle")
+        db.execute("INSERT INTO observations(epoch,kind,note,attachment) VALUES(?,?,?,?)",
+                   (epoch, kind, note, attachment))
+
+
+def load_phase_plan(path):
+    from validate_profiles import decode_profile, profile_validator, read_profile_bytes, validate_profile
+    try:
+        from jsonschema import ValidationError
+    except ImportError as error:
+        raise ValueError("Profile plan import requires the jsonschema dependency used by validate_profiles.py") from error
+    raw = read_profile_bytes(path)
+    try:
+        profile = decode_profile(raw)
+        validate_profile(profile, profile_validator())
+    except (ValidationError, ValueError) as error:
+        raise ValueError("Invalid portable phase profile") from error
+    if not profile.get("phases"):
+        raise ValueError("Select a schema 2 profile with a phase plan")
+    return ([(phase["id"], int(phase["minimum_active_s"])) for phase in profile["phases"]],
+            (profile["id"], profile["version"], hashlib.sha256(raw).hexdigest()))
+
+
+def has_phases(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='phases'").fetchone() is not None
+
+
+def phase_state(db, at=None):
+    if not has_phases(db):
+        raise ValueError("This journal has no phase plan")
+    rev, epoch, pos, active, paused, name, minimum = db.execute(
+        "SELECT revision,epoch,p.position,active_s,paused,name,minimum_s FROM phase_changes c "
+        "JOIN phases p ON p.position=c.position ORDER BY revision DESC LIMIT 1").fetchone()
+    end, = db.execute("SELECT end FROM cycle WHERE id=1").fetchone()
+    if at is None:
+        at = end if end is not None else epoch
+    if at < epoch or (end is not None and at < end):
+        raise ValueError("Phase status requires a time at or after the latest recorded change")
+    at = end if end is not None else at
+    active += 0 if paused else at - epoch
+    return dict(revision=rev, position=pos, name=name, minimum_active_s=minimum, active_s=active,
+                state="closed" if end is not None else "paused" if paused else "running", as_of_epoch_s=at)
+
+
+def change_phase(path, action, epoch, expected):
+    if action not in ("pause", "resume", "next") or not 0 <= expected < 2**63 - 1 or not 0 <= epoch < 2**63:
+        raise ValueError("Invalid phase action, time or expected revision")
+    with closing(connect(path, write=True)) as db, db:
+        if not has_phases(db):
+            raise ValueError("This journal has no phase plan")
+        prior = db.execute("SELECT action,epoch FROM phase_changes WHERE revision=?", (expected + 1,)).fetchone()
+        if prior == (action, epoch):
+            return {"revision": expected + 1, "action": action, "epoch_s": epoch}
+        state = phase_state(db, epoch)
+        if state["state"] == "closed" or expected != state["revision"]:
+            raise ValueError("Phase revision changed or cycle closed")
+        pos, active = state["position"], state["active_s"]
+        paused = state["state"] == "paused"
+        if action == "next":
+            if paused or active < state["minimum_active_s"]:
+                raise ValueError("Resume the phase and meet its minimum active duration first")
+            if not db.execute("SELECT 1 FROM phases WHERE position=?", (pos + 1,)).fetchone():
+                raise ValueError("Already in the last phase; finish the cycle explicitly")
+            pos, active = pos + 1, 0
+        elif (action == "pause") == paused:
+            raise ValueError("Phase is already in the requested state")
+        db.execute("INSERT INTO phase_changes VALUES(?,?,?,?,?,?)",
+                   (expected + 1, epoch, action, pos, active, int(action == "pause")))
+        return {"revision": expected + 1, "action": action, "epoch_s": epoch}
+
+
+def finish(path, epoch):
+    with closing(connect(path, write=True)) as db, db:
+        start, end = db.execute("SELECT start,end FROM cycle WHERE id=1").fetchone()
+        latest, = db.execute("SELECT max(epoch) FROM observations").fetchone()
+        if has_phases(db):
+            phase_state(db, epoch)
+        if end is not None or epoch < max(start, latest or start):
+            raise ValueError("The end must close an open cycle after all observations")
+        db.execute("UPDATE cycle SET end=? WHERE id=1", (epoch,))
+
+
+def summary(path, *, share=False):
+    with closing(connect(path)) as db:
+        title, start, end, cube = db.execute("SELECT title,start,end,cube_id FROM cycle WHERE id=1").fetchone()
+        counts = dict.fromkeys(KINDS, 0)
+        for kind, count in db.execute("SELECT kind,count(*) FROM observations GROUP BY kind"):
+            if kind not in counts:
+                raise ValueError("Unsupported observation kind in journal")
+            counts[kind] = count
+        result = {"schema": 1, "state": "open" if end is None else "closed",
+                  "duration_s": None if end is None else end - start, "counts": counts}
+        if not share:
+            result.update(title=title, start_epoch_s=start, end_epoch_s=end)
+            if has_phases(db):
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='phase_profile'").fetchone():
+                    row = db.execute("SELECT id,version,sha256 FROM phase_profile").fetchone()
+                    result["phase_profile"] = dict(zip(("id", "version", "sha256"), row))
+                result["phase_state"] = phase_state(db)
+                result["phase_plan"] = [dict(position=i, name=name, minimum_active_s=duration) for i, name, duration
+                                        in db.execute("SELECT position,name,minimum_s FROM phases ORDER BY position")]
+                result["phase_changes"] = [dict(revision=r, epoch_s=t, action=a, position=i) for r, t, a, i
+                                           in db.execute("SELECT revision,epoch,action,position FROM phase_changes ORDER BY revision")]
+            if cube is not None:
+                result["cube_id"] = cube
+            rows = db.execute("SELECT epoch,kind,note,attachment FROM observations ORDER BY epoch,id")
+            result["observations"] = [dict(zip(("epoch_s", "kind", "note", "attachment"), row)) for row in rows]
+        return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    start = commands.add_parser("start")
+    add = commands.add_parser("observe")
+    end = commands.add_parser("finish")
+    export = commands.add_parser("summary")
+    phase = commands.add_parser("phase", help="Explicitly change the phase cursor in this local journal")
+    phase.add_argument("--expected-revision", type=int, required=True)
+    current = commands.add_parser("phase-status", help="Inspect the phase at a specified UTC epoch")
+    for cmd in (start, add, end, export, current, phase):
+        cmd.add_argument("journal", type=Path)
+    phase.add_argument("action", choices=("next", "pause", "resume"))
+    start.add_argument("--title", required=True)
+    start.add_argument("--cube-id", help="Pin this cycle to one controller for history comparisons")
+    plan = start.add_mutually_exclusive_group()
+    plan.add_argument("--phase-profile", type=Path, help="Copy a validated portable phase plan into the new journal")
+    plan.add_argument("--phase", action="append", nargs=2, metavar=("NAME", "MINIMUM_SECONDS"), default=[])
+    for cmd in (start, add, end, phase, current):
+        cmd.add_argument("--epoch", type=int, required=True, help="UTC time in Unix seconds")
+    add.add_argument("kind", choices=KINDS)
+    add.add_argument("--note", default="")
+    add.add_argument("--attachment", help="Private reference only, recorded verbatim")
+    export.add_argument("--share", action="store_true", help="Output only cycle state, duration and counts")
+    args = parser.parse_args()
+    try:
+        if args.command == "start":
+            if args.phase_profile is not None:
+                phases, profile = load_phase_plan(args.phase_profile)
+            else:
+                phases, profile = [(name, int(duration)) for name, duration in args.phase], None
+            initialize(args.journal, args.title, args.epoch, args.cube_id, phases, profile)
+        elif args.command == "observe":
+            observe(args.journal, args.epoch, args.kind, args.note, args.attachment)
+        elif args.command == "phase-status":
+            with closing(connect(args.journal)) as db:
+                print(json.dumps(phase_state(db, args.epoch)))
+        elif args.command == "phase":
+            print(json.dumps(change_phase(args.journal, args.action, args.epoch, args.expected_revision)))
+        elif args.command == "finish":
+            finish(args.journal, args.epoch)
+        else:
+            print(json.dumps(summary(args.journal, share=args.share), ensure_ascii=True))
+    except (OSError, ValueError, OverflowError, sqlite3.Error) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

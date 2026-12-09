@@ -57,9 +57,25 @@ def validate_profile(profile, validator, firmware_version=None):
     if (firmware_version is not None and "minimum_firmware_version" in profile and
             profile["minimum_firmware_version"] != firmware_version):
         raise ValueError("Profile firmware requirement does not match the target")
+    phases = profile.get("phases", [])
+    if len({phase["id"] for phase in phases}) != len(phases):
+        raise ValueError("Phase IDs must be distinct")
     sensors, devices = profile["sensor_roles"], profile["device_roles"]
     if sensors.keys() & devices.keys():
         raise ValueError("Sensor and device role IDs must be distinct")
+    if "zones" in profile:
+        assigned = set()
+        for zone in profile["zones"].values():
+            members, inputs = set(zone["devices"]), set(zone["sensors"])
+            if members & assigned or members - devices.keys() or inputs - sensors.keys():
+                raise ValueError("Unknown zone member or device role assigned more than once")
+            assigned.update(members)
+            for member in members:
+                for rule in profile["automation"].get(member, {}).get("rules", []):
+                    if rule["sensor_role"] not in inputs:
+                        raise ValueError("Rule uses a sensor role outside the device zone")
+        if assigned != devices.keys():
+            raise ValueError("Every device role needs one owner zone")
     for device_role, automation in profile["automation"].items():
         if device_role not in devices:
             raise ValueError(f"Unknown device role: {device_role}")

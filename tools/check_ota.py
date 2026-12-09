@@ -8,7 +8,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
 
-from configuration_backup import dashboard_layout_digest, virtual_sensor_digest, write_backup
+from configuration_backup import dashboard_layout_digest, read_schedule_timezone, virtual_sensor_digest, write_backup
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
@@ -199,7 +199,7 @@ def main():
     parser.add_argument("--after-ota-failure-count", type=int, metavar="COUNT",
                         help="Require more OTA failures than in the preflight of the same boot")
     parser.add_argument("--configuration-backup", type=Path, metavar="FILE.zip",
-                        help="Atomically save all three checked configuration scopes as a local ZIP")
+                        help="Atomically save the checked configuration scopes as a local ZIP")
     equipment = parser.add_mutually_exclusive_group()
     equipment.add_argument("--equipment", action="store_true", help="Read and hash the equipment export")
     equipment.add_argument("--expect-equipment-sha256", help="Compare the equipment export to a prior check")
@@ -211,6 +211,8 @@ def main():
     dashboard = parser.add_mutually_exclusive_group()
     dashboard.add_argument("--dashboard-layout", action="store_true", help="Read and hash the shared dashboard layout")
     dashboard.add_argument("--expect-dashboard-layout-sha256", help="Compare the shared dashboard layout to a prior check")
+    parser.add_argument("--schedule-timezone", action="store_true",
+                        help="Check the active schedule timezone and include it in any configuration backup")
     args = parser.parse_args()
     if not args.board_id.strip():
         parser.error("--board-id must be nonempty")
@@ -256,13 +258,16 @@ def main():
         embedded_version = application.get("firmware_version") if application else None
 
         def checkpoint():
-            status = check_status(get_status(args.origin), args.board_id, args.revision, expected_elf,
+            snapshot = get_status(args.origin)
+            status = check_status(snapshot, args.board_id, args.revision, expected_elf,
                                   expected_slot=args.expect_slot, expected_boot_session=args.expect_boot_session,
                                   previous_boot_session=args.previous_boot_session,
                                   require_accepted=args.require_accepted, require_healthy=args.require_healthy,
                                   require_virtual_settings=read_virtual, expected_ota_error=args.expect_ota_error,
                                   after_ota_failure_count=args.after_ota_failure_count,
                                   require_zero_analog_setpoints=args.require_zero_analog_setpoints)
+            if args.schedule_timezone:
+                status["schedule_timezone"] = read_schedule_timezone(snapshot)
             if embedded_version is not None and status["firmware_version"] != embedded_version:
                 raise ValueError("Running firmware version does not match the OTA image")
             return status

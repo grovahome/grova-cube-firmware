@@ -49,13 +49,14 @@ struct Rule {
   CurvePoint curve[MaxCurvePoints];
 };
 enum class ConditionOp : uint8_t {
-  Gt, Ge, Lt, Le, Eq, Ne, Within, Outside, Valid, Invalid, AboveTarget, BelowTarget, TimeWindow, DateRange, TrendAbove, TrendBelow, And, Or, Not
+  Gt, Ge, Lt, Le, Eq, Ne, Within, Outside, Valid, Invalid, AboveTarget, BelowTarget, TimeWindow, DateRange, TrendAbove, TrendBelow, MeanAbove, MeanBelow, And, Or, Not
 };
 enum class ConditionResult : uint8_t { False, True, Unknown };
 struct ConditionNode {
   ConditionOp op{};
   uint8_t rule = 0, rightRule = MaxRules, end = 0, weekdays = 127;
   bool rightTarget = false;
+  uint8_t medianSamples = 0;
   float value = 0, upper = 0;
 };
 struct Condition {
@@ -71,7 +72,7 @@ inline bool conditionRequiresCalendar(const Condition& condition) {
   }
   return false;
 }
-enum class DemandPolicy : uint8_t { Highest, Lowest, Priority };
+enum class DemandPolicy : uint8_t { Highest, Lowest, Priority, Exclusive };
 struct Config {
   uint8_t count = 0, fallbackPercent = 0;
   uint16_t pulseMs = 1000;
@@ -222,6 +223,7 @@ Decision evaluate(const Config& c, State& state, uint32_t now, bool analog, Read
   }
   result.reason = "TARGET_REACHED";
   int overrideWinner = -1;
+  unsigned activeNormalRules = 0;
   for (unsigned n = 0; n < c.count; ++n) {
     const auto& r = c.rules[n];
     auto& s = state.rules[n];
@@ -261,7 +263,8 @@ Decision evaluate(const Config& c, State& state, uint32_t now, bool analog, Read
       s.curveUpdatedAt = now;
       demand = unsigned(lroundf(s.curveOutput));
     } else if (s.zone && deviation > 0) {
-      demand = analog ? unsigned(fminf(100, fmaxf(1, ceilf(deviation / r.band * 100)))) : 100;
+      const double percent = 100.0 * deviation / r.band;
+      demand = analog ? unsigned(fmin(100, fmax(1, ceil(percent)))) : 100;
     }
     auto& diagnostic = result.rules[n];
     diagnostic.normalPercent = demand;
@@ -284,6 +287,10 @@ Decision evaluate(const Config& c, State& state, uint32_t now, bool analog, Read
     switch (c.demandPolicy) {
       case DemandPolicy::Highest: select = demand > result.percent; break;
       case DemandPolicy::Lowest: select = result.winner < 0 || demand < result.percent; break;
+      case DemandPolicy::Exclusive:
+        if (demand) ++activeNormalRules;
+        select = demand && activeNormalRules == 1;
+        break;
       case DemandPolicy::Priority: select = result.winner < 0 && demand > 0; break;
     }
     if (select) {
@@ -291,6 +298,11 @@ Decision evaluate(const Config& c, State& state, uint32_t now, bool analog, Read
       result.winner = n;
       result.reason = demand ? "TARGET_CONTROL" : "TARGET_REACHED";
     }
+  }
+  if (overrideWinner < 0 && activeNormalRules > 1) {
+    result.percent = 0;
+    result.winner = -1;
+    result.reason = "NORMAL_CONFLICT";
   }
   return result;
 }

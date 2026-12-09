@@ -6,8 +6,8 @@ const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const options = {};
 for (let i = 0; i < args.length; i += 2) {
-  if (!['--blank', '--browser', '--playwright'].includes(args[i]) || !args[i + 1]) {
-    console.error('Usage: npm run test:browser -- --blank PATH [--browser PATH] [--playwright PATH]');
+  if (!['--blank', '--browser', '--playwright', '--dashboard-gzip'].includes(args[i]) || !args[i + 1]) {
+    console.error('Usage: npm run test:browser -- --blank PATH [--browser PATH] [--playwright PATH] [--dashboard-gzip PATH]');
     process.exit(1);
   }
   options[args[i]] = path.resolve(args[i + 1]);
@@ -22,6 +22,7 @@ const suites = [
   'check_history_ui.cjs', 'check_schedule_ui.cjs',
   'check_core_layout.cjs', 'check_device_wizard_ui.cjs', 'check_wifi_wizard_ui.cjs',
 ];
+if (options['--dashboard-gzip']) suites.push('check_dashboard_transport.cjs');
 const forwarded = Object.entries(options).flat();
 for (const suite of suites) {
   console.log(`\nBrowser suite: ${suite}`);

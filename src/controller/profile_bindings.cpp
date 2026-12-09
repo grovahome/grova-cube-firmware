@@ -194,17 +194,96 @@ bool appendSourceCandidate(void* context, const char* source, const char* qualit
   if (!row["source"].set(source) || !row["quality"].set(quality)) return false;
   return chargeCandidate(row, candidates.bytesRemaining);
 }
+bool containsRole(JsonArrayConst roles, JsonString id) {
+  for (const auto role : roles) {
+    if (role.as<JsonString>() == id) return true;
+  }
+  return false;
+}
+
+bool validMembers(JsonArrayConst members, JsonObjectConst declared) {
+  if (members.isNull() || members.size() > declared.size()) return false;
+  for (size_t i = 0; i < members.size(); ++i) {
+    const auto id = members[i].as<JsonString>();
+    if (!roleId(id) || declared[id].isNull()) return false;
+    for (size_t j = 0; j < i; ++j) {
+      if (members[j].as<JsonString>() == id) return false;
+    }
+  }
+  return true;
+}
+
+bool validZones(JsonObjectConst profile) {
+  const auto zones = profile["zones"].as<JsonObjectConst>();
+  const auto devices = profile["device_roles"].as<JsonObjectConst>();
+  if (!zones.size() || zones.size() > devices.size()) return false;
+  for (const auto zone : zones) {
+    const auto members = zone.value()["devices"].as<JsonArrayConst>();
+    const auto inputs = zone.value()["sensors"].as<JsonArrayConst>();
+    if (!validProfileId(zone.key()) || !zone.value().is<JsonObjectConst>() || zone.value().size() != 2 ||
+        !members.size() || !validMembers(members, devices) ||
+        !validMembers(inputs, profile["sensor_roles"].as<JsonObjectConst>())) return false;
+    for (const auto member : members) {
+      const auto rules = profile["automation"][member.as<JsonString>()]["rules"].as<JsonArrayConst>();
+      for (const auto rule : rules) {
+        if (!containsRole(inputs, rule["sensor_role"].as<JsonString>())) return false;
+      }
+    }
+  }
+  for (const auto device : devices) {
+    unsigned owners = 0;
+    for (const auto zone : zones) {
+      if (containsRole(zone.value()["devices"].as<JsonArrayConst>(), device.key())) ++owners;
+    }
+    if (owners != 1) return false;
+  }
+  return true;
+}
+
 int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String& output) {
   if (profile["format"] != "grova-application-profile" ||
-      !integerInRange(profile["schema_version"], 1, 1) ||
+      !integerInRange(profile["schema_version"], 1, 2) ||
       !profile["sensor_roles"].is<JsonObjectConst>() || !profile["device_roles"].is<JsonObjectConst>()) {
     return failure(output, 400, "Invalid portable profile role declarations");
   }
   if (!allowedKeys(profile, {"format", "schema_version", "id", "name",
         "description", "category", "author", "license", "version", "minimum_firmware_version",
-        "sensor_roles", "device_roles", "automation", "safety_notes"}) ||
+        "sensor_roles", "device_roles", "automation", "safety_notes", "overview", "phases", "zones"}) ||
       !profile["automation"].is<JsonObjectConst>() || profile["automation"].size() > founderEquipment::LocalDeviceCount) {
     return failure(output, 400, "Unsupported profile fields or automation shape");
+  }
+  const auto overview = profile["overview"];
+  const auto phases = profile["phases"];
+  const auto zones = profile["zones"];
+  const bool hasExtension = !overview.isUnbound() || !phases.isUnbound() || !zones.isUnbound();
+  if (hasExtension != (profile["schema_version"].as<unsigned>() == 2)) {
+    return failure(output, 400, "Profile schema and extension declarations do not match");
+  }
+  if (!overview.isUnbound()) {
+    const auto widgets = overview.as<JsonObjectConst>();
+    if (!widgets.size() || !allowedKeys(widgets, {"widget.climate", "widget.schedule"})) {
+      return failure(output, 400, "Unknown or missing overview widgets");
+    }
+    for (const auto widget : widgets) {
+      if (!widget.value().is<bool>()) return failure(output, 400, "Expected boolean widget visibility");
+    }
+  }
+  if (!phases.isUnbound()) {
+    const auto plan = phases.as<JsonArrayConst>();
+    if (!plan.size() || plan.size() > 16) return failure(output, 400, "Expected 1 to 16 phases");
+    const char* ids[16];
+    unsigned used = 0;
+    for (const auto phase : plan) {
+      if (!phase.is<JsonObjectConst>() || phase.size() != 2 || !validProfileId(phase["id"].as<JsonString>()) ||
+          !integerInRange(phase["minimum_active_s"], 0, 366U * 86400U)) {
+        return failure(output, 400, "Invalid phase ID or minimum active duration");
+      }
+      const char* id = phase["id"];
+      for (unsigned i = 0; i < used; ++i) {
+        if (!strcmp(ids[i], id)) return failure(output, 400, "Duplicate phase ID");
+      }
+      ids[used++] = id;
+    }
   }
   if (!validProfileId(profile["id"].as<JsonString>()) ||
       !validProfileVersion(profile["version"].as<JsonString>())) {
@@ -255,6 +334,7 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
   if (const char* error = portableAutomationError(profile)) {
     return failure(output, 400, error);
   }
+  if (!zones.isUnbound() && !validZones(profile)) return failure(output, 400, "Invalid zone membership or rule scope");
   if (sensors.size()) founderVirtualSensors::loop();
   const uint32_t now = millis();
   result["equipment_revision"] = founderEquipment::localRevision();
@@ -282,6 +362,9 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
     auto row = deviceResults[item.key()].to<JsonObject>();
     row["required"] = role["required"];
     row["capability"] = role["capability"];
+    for (const auto zone : zones.as<JsonObjectConst>()) {
+      if (containsRole(zone.value()["devices"].as<JsonArrayConst>(), item.key())) row["zone"] = zone.key();
+    }
     auto choices = row["candidates"].to<JsonArray>();
     for (unsigned slot = 0; slot < founderEquipment::LocalDeviceCount; ++slot) {
       founderEquipment::LocalDevice device{};
@@ -429,6 +512,9 @@ int previewImport(const String& body, String& output) {
     }
     auto change = changes.add<JsonObject>();
     change["role"] = item.key();
+    for (const auto zone : profile["zones"].as<JsonObjectConst>()) {
+      if (containsRole(zone.value()["devices"].as<JsonArrayConst>(), item.key())) change["zone"] = zone.key();
+    }
     change["slot"] = slot;
     change["name"] = row["name"];
     change["rule_count"] = rules.size();

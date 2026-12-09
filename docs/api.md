@@ -44,6 +44,7 @@ and `event_log.events`. Timing counters may advance between reads.
 | `GET /api/v1/history/daily`, `GET /api/v1/history/weekly`, `GET /api/v1/history/monthly` | Aggregate catalogs and per-series history. |
 | `GET /api/v1/history/summary` | Statistics for a selected series and recent window. |
 | `POST /api/v1/history/climate-score` | Read-only weighted time-in-range score for selected climate series. |
+| `POST /api/v1/history/recipe` | Evaluate a schema-1 typed expression over the retained RAM history. |
 | `GET /api/v1/configuration` | Credential-free equipment backup. |
 | `POST /api/v1/configuration/restore/preview` | Validate an equipment, named-sensor or shared dashboard backup against the current controller configuration. |
 | `POST /api/v1/sensors/redundancy/preview` | Evaluate an ordered sensor list, minimum quorum and maximum disagreement against current physical samples. |
@@ -384,6 +385,32 @@ available by its frame time. Current simulations include per-node `trends`
 with source, quantity, sample count, measured span and rate or reason.
 Synthetic draft values never contribute points to a measured trend.
 
+The predicates `mean_above` and `mean_below` take `rule`, `minutes` (1, 5
+or 15) and a finite `value` in the signal's native unit. They integrate
+linearly between measured samples, clipping the oldest segment exactly at
+the window boundary. The window ends at the newest retained measurement.
+At least three samples, full window coverage, known sample ages below 10 s
+and capture and sample gaps of at most 45 s are required. The endpoint
+freshness and current-input checks follow the trend rules above. Preview
+reports the mean or a reason in `window_means`. Historical replay uses the
+evidence available at each frame.
+
+For a numeric comparison with a constant, add `"median_samples": 3` or
+`5` to compare the trailing median of the rule's exact source. Omit it to
+use the current raw measurement. The current input must be valid with known
+sample time. All retained values need known ages below the input stale
+threshold, ordered measurement times and contiguous captures (at most 45 s
+apart). The newest measurement must be within 45 s of evaluation. Missing
+evidence returns unknown. Replay ends the median window at the frame being
+evaluated. Preview evidence in `medians` gives the requested width and
+filtered value or reason, alongside the raw value when available.
+
+The median gates normal demand. Existing raw limit actions and the
+missing-input fallback keep their priority. At the nominal 30 s cadence,
+a sustained step needs two new captures for a three-sample window and three
+for a five-sample window once the window is full. This delay must be
+considered when qualifying a particular sensor and load.
+
 From .308, a numeric comparator can select `right_target_rule` instead of
 `right_rule` or a constant. The selected rule must have the same quantity.
 Its configured target and optional signed offset supply the comparison
@@ -436,8 +463,18 @@ rejected. A missing local date yields unknown. In the wizard select
 **Datumsbereich** and enter the first and last days.
 
 Automatic configurations accept `automation.demand_policy`: `highest`
-(default), `lowest` (including zero), or `priority` (the first nonzero
-normal demand in rule order). Ties follow rule order. Missing input and
+(default), `lowest` (including zero), `priority` (first nonzero normal
+demand in rule order), or `exclusive` (exactly one nonzero normal demand).
+With `exclusive`, two or more active rules produce zero normal demand,
+`winning_rule: -1` and `NORMAL_CONFLICT`, even if the percentages match.
+The individual rules retain their requested percentages in diagnostics.
+This decision applies to one device. Zero demand prevents a new automatic
+pulse and interrupts an active automatic pulse. The existing cooldown governs
+the next start. The live evaluator logs `NORMAL_CONFLICT` once when the normal
+conflict becomes active, and `NORMAL_CONFLICT_ENDED` on the first later
+evaluation with another decision. Simulations leave the event log untouched.
+Portable profile automation defaults accept highest, lowest and priority.
+Other ties follow rule order. Missing input and
 explicit limit actions retain precedence. A non-default policy upgrades
 stored configurations to schema 3 so earlier firmware rejects the file
 instead of silently assuming highest demand.
@@ -492,13 +529,14 @@ syntax, and paired Unicode surrogates.
 They accept only JSON whitespace after the closing brace and reject duplicate
 keys throughout the request. The binding preview validates
 the allowed top-level fields, automation object shape, role declarations,
-schema 1 profile ID and version, and the required
+profile ID, version and the required
 profile text fields. Both previews return 400 if the optional
 `minimum_firmware_version` fails to match the running firmware version
 exactly. Candidate construction starts only after this check. Both
 previews require one to eight valid UTF-8 safety notes,
 each containing 1 to 400 Unicode code points. Invalid notes return 400
-from either profile preview. The binding preview returns matching
+from either profile preview. Schema 2 additionally requires a validated
+[overview preset or phase plan](PROFILE_FORMAT.md#portable-profile-schema-2). The binding preview returns matching
 detected sensor sources (with quality) and existing equipment slots by
 declared capability. The
 response contains `equipment_revision` and `missing_required_candidates`.
@@ -579,7 +617,47 @@ dashboard can show warnings only and its JSON download contains the
 full retained event log.
 From `.242`, events also include `category` with the values
 `system`, `configuration`, `operation` and `automation`.
-The dashboard can combine category and severity filters.
+The dashboard can combine category and severity filters. Under History, the
+event log has its own German/English selector. It stores the choice in that
+browser and formats event values and dates in the selected locale using the
+Core's schedule timezone. Unknown event codes remain visible. The downloaded
+JSON retains the original machine-readable identifiers and numeric values.
+
+### Optional host event webhook
+
+On a gateway, set `GROVA_EVENT_WEBHOOK` to the intended receiver URL and run
+the following once per polling interval (for example every 15 seconds):
+
+```sh
+python tools/founder_event_webhook.py http://CONTROLLER CUBE_ID ./founder-events.sqlite
+```
+
+The first successful status read establishes a baseline. Subsequent polls
+batch new warnings and the recovery events `INPUT_RECOVERED`, `LIMIT_CLEARED`
+`FALLBACK_ENDED` and `NORMAL_CONFLICT_ENDED` in sequence order. Use `--device dev1` to select a port
+or `--warnings-only` to omit recoveries. Keep a separate state file per
+controller, destination and filter. The webhook receives controller and boot
+IDs, sequence numbers, event types, severity and available device, priority
+and timing fields. Device IDs and numeric fields are validated before delivery.
+An unfamiliar warning type is sent as `UNKNOWN_EVENT` so its label stays local.
+A gap beyond the 64 retained events appears as
+`omitted_sequences`, counting all missed events before filtering.
+
+The gateway sends at most one batch per minute per subscription. HTTP 2xx
+acknowledges the batch. Other results retry after 60, 120 and 240 seconds.
+After four unsuccessful attempts, the next eligible poll reports
+`unacknowledged` and releases the batch. Monitor nonzero exit codes for
+failed delivery or invalid input. Restarts preserve pending deliveries.
+A receiver that deduplicates the `Idempotency-Key` can suppress repeats
+after a lost response. The gateway follows no redirects. A long outage
+can outlast the controller's volatile ring or span an unobserved boot.
+
+Run `python tests/controller/event_webhook_test.py` for the loopback
+HTTP acceptance with synthetic Founder status and an isolated receiver.
+Run `python tests/controller/event_webhook_interop.py` for the two-minute
+CLI drill. It stops a separate loopback receiver, starts a fresh gateway
+process for each poll, restores the receiver and verifies one warning
+followed by one recovery across two real cooldown windows.
 
 ### Shared dashboard layout
 
@@ -658,6 +736,14 @@ keep their original age and sample time but report a null `value` and
 `valid: false`. The inventory lists currently detected devices. An absent
 source may leave the inventory while existing rule bindings still reference it.
 
+The sensor comparison panel can download a saved browser reference. In another
+browser, select the same Core, sensor serial and signal, then choose the file.
+The dashboard checks the current descriptor and previews the raw and reference
+values. Choose **Referenz in diesem Browser merken** to store the pair locally.
+The same Core may have restarted since the original capture. A changed serial,
+another channel, an unsupported field, an out-of-range value or a file over
+2 KiB fails validation.
+
 ### Virtual climate preview
 
 `GET /api/v1/status` includes `virtual_climate` with the exact `source`,
@@ -669,6 +755,11 @@ when its value is unavailable. `OK` describes the input pair and does not
 guarantee a finite dew point. `input_mode` is either `auto` or `fixed`.
 Read the two exact assignments from `temperature_source` and `humidity_source`.
 The legacy preview field `source` is populated when both use the same sensor.
+From Founder .325 the dashboard and OLED share an eight-second refresh interval
+for this preview. The first valid pair and a newly selected source pair are
+shown immediately. Held values retain their original `sampled_at_ms` and
+their age advances. The preview checks input quality at each request and
+refreshes early if the held sample reaches its freshness limit.
 
 Local clients can submit a fixed pair or return to automatic mode through
 `POST /api/v1/control`.
@@ -936,6 +1027,20 @@ limit stored series to 64, with cumulative dropped observations in
 Invalid selection parameters return 400, a missing series 404 and an
 unavailable recorder 503 on a series query.
 
+For a selected temperature series the weekly route also returns
+`temperature_reference`. The anchor is the beginning of the current retained
+30-minute interval. Up to six previous days can still hold the matching
+interval. Each must have at least 48 valid captures out of 60 expected and
+its UTC start must match the anchor minus whole days to within one second.
+At least three days qualify before their equally weighted means produce
+`reference_c`. The response includes the qualified-day count, coverage
+score (count divided by six) and reason. An unconfirmed current clock or a
+restart with insufficient history withholds the reference. The calculation
+uses at most six existing bucket lookups and allocates no new history tier.
+It describes capture coverage and cannot identify a sensor replaced at the
+same source. The host archive method additionally checks measured sample
+ages and coverage within each five-minute bin.
+
 ### History window summary
 
 For `light.lux`, the summary adds `light_exposure` with `observed_s`,
@@ -943,6 +1048,10 @@ For `light.lux`, the summary adds `light_exposure` with `observed_s`,
 using linear interpolation and excludes gaps without extrapolation.
 It is null when less than half the requested window is covered or the
 recorder is stale. This measures illuminance exposure in lx·h.
+Founder .323 also returns `light_exposure.latest_lux`, the last capture
+for that exact source in lx. Darkness gives zero. Missing, negative or
+nonfinite readings and a stale recorder give null. A valid latest capture
+can be available before enough samples exist for an exposure integral.
 With the optional `light_threshold_lux` parameter, the same object also
 reports `threshold_lux`, `at_or_above_s`, and `below_s`. Equality counts
 toward the upper category. The threshold must be finite and nonnegative and
@@ -987,6 +1096,14 @@ window start. The change span is the elapsed time between those two points.
 The rate expresses that same signed change per minute using the measured
 elapsed time. Unavailable results are null. Invalid selections return 400,
 and series absent from the retained history return 404.
+
+`POST /api/v1/history/recipe` accepts a JSON recipe up to 8192 bytes.
+It returns the result name, unit, controller/boot identity, capture uptimes
+and derived values in chronological order. An unavailable input sample yields
+null. Unknown sources, malformed expressions and incompatible units return
+HTTP 400. A zero divisor or out-of-range calculation returns HTTP 400 with
+the affected uptime. Oversized bodies return HTTP 413. The read-only preview
+uses the same schema as the [offline evaluator](software-validation.md#typed-virtual-signal-recipes).
 
 `POST /api/v1/history/climate-score` evaluates one to three distinct
 retained climate series over the same recent window. Send a JSON object
@@ -1123,6 +1240,16 @@ since boot and the largest contiguous free block. The fields are omitted
 when `psram_bytes` is zero. The System view and diagnostics download include
 the measurements when available.
 
+The optional `history_storage` object on `GET /api/v1/diagnostics/memory`
+reports the fixed live ring size and requested PSRAM object budget in bytes.
+The sample-age, daily, weekly and monthly fields each give the size of the
+allocated object, or zero if unavailable. Allocator bookkeeping, JSON
+response buffers, trend caches and other subsystems are outside these
+counts. Record the `memory_blocks` snapshot route to compare the reserved
+object bytes against the budget over time. Earlier recordings have no
+allocation evidence. The replay reports the number of measured and fully
+allocated snapshots and the largest observed shortfall.
+
 The System view can download `grova-diagnose.json` from the current status
 snapshot. The file uses the `grova-diagnostics` format (version 1) and has a 4,096-byte
 UTF-8 limit. It contains selected firmware and hardware metadata, health
@@ -1208,6 +1335,15 @@ or lookup failures since boot. After a result is used by the loop,
 the time from submitting the lookup to collecting the result, including
 completed failures. The bench recorder tracks the lookup peak, the
 number of samples reporting a pending lookup and the failure count delta.
+When session establishment fails repeatedly, the controller waits 30, 60,
+120, 240 and then 300 seconds between attempts. The cooldown starts when
+the loop observes each failure. A successful subscription and availability
+announcement reset it. Saving broker settings starts a fresh attempt.
+While waiting after a failure, local status includes
+`mqtt.retry_remaining_ms`. Zero means the timer has elapsed. A reconnect
+also requires a usable Wi-Fi connection and an idle connection worker.
+The System view rounds a positive wait up to seconds. Its diagnostics
+export keeps the sampled milliseconds.
 Since `.170`, `mqtt.tcp_connect_pending` indicates a TCP dial in
 progress. `mqtt.tcp_connect_failures` counts worker launch and
 connection failures since boot. `mqtt.last_tcp_connect_ms` and
@@ -1242,7 +1378,8 @@ recorder reports its increase independently of receive deadlines.
 `mqtt.transport_write_failures` counts incomplete socket writes
 since boot in `.160` and later. The transport retries temporary
 socket backpressure within one 100 ms budget per write and closes
-the connection if any bytes remain unsent. The recorder reports the
+the connection if any bytes remain unsent. In .320, writes made during
+the same connected MQTT service pass share that 100 ms budget. The recorder reports the
 observed counter increase independently of telemetry publish failures.
 Since `.161`, System displays an active broker lookup, the last and
 maximum lookup durations, and the lookup, receive and write failure
@@ -1251,8 +1388,9 @@ subset of these fields in `mqtt_transport`. The broker address and
 credentials are excluded.
 `mqtt.session_setup_failures` counts failed writes of the command
 subscription or retained online message after connecting. The controller
-closes that connection without sending MQTT DISCONNECT and retries at
-the normal interval. This leaves the broker's offline Will armed.
+closes that connection without sending MQTT DISCONNECT and applies the
+failure cooldown. Leaving usable Wi-Fi also closes the transport directly.
+In both cases the broker can publish the retained offline Will.
 From Founder `.237`, `mqtt.session_count` counts sessions since boot
 that finished the command subscription and retained online write.
 System and the diagnostics download expose the same count. An increase
@@ -1266,6 +1404,205 @@ before payload validation when a PUBLISH is marked retained or its
 header cannot be verified. Such frames generate no acknowledgment.
 Founder .255 also counts and drops a PUBLISH sent to any topic other
 than this controller's exact command topic.
+
+#### External MQTT sensor inputs
+
+In Founder .322, open **System → Erweitert → Externe MQTT-Messwerte**.
+Choose a measurement and an input ID of 1–18 lowercase ASCII letters or
+digits. Each Core accepts up to four distinct IDs. The source selector
+in an automation rule shows each configured source as `mqtt/ID`.
+The same source and measurement identify its series in live history.
+The Core accepts readings only for exact locally configured input topics.
+
+For example, add the input `room` for relative humidity and generate the
+ACL for the test Core:
+
+```sh
+python tools/founder_mqtt_acl.py grova-core-001122334455 --input grova-core-001122334455 room
+```
+
+The publisher account `input-grova-core-001122334455-room` can write
+to `grova/v1/cubes/grova-core-001122334455/input/room`. The Core account
+can read that topic. Send a non-retained MQTT publication with a UTF-8
+JSON body of at most 256 bytes. Set `epoch_s` to the actual measurement
+time in whole UTC Unix seconds. Example shape:
+
+```json
+{"v":1,"epoch_s":1796731200,"unit":"%","value":47.5}
+```
+
+| Measurement | Unit | Inclusive input range |
+| --- | --- | --- |
+| `climate.temperature_c` | `C` | −80 to 150 |
+| `climate.humidity_pct` | `%` | 0 to 100 |
+| `climate.pressure_hpa` | `hPa` | 100 to 1300 |
+| `climate.co2_ppm` | `ppm` | 0 to 1000000 |
+| `light.lux` | `lx` | 0 to 200000 |
+
+The receiver requires valid controller time, matching units, a finite
+in-range number, and an advancing timestamp for that input. It adds
+one second of uncertainty to the difference between the two whole-second
+timestamps. A sample must be younger than ten seconds after this allowance.
+New readings for the same input can therefore arrive at most once per UTC
+second. Replayed retained messages, timestamps in the future and malformed
+packets leave the previous measurement and its expiry unchanged. On broker
+loss the input becomes unavailable and rules using it apply their configured
+fallback. Reconnection requires a fresh publication. Local MQTT status
+reports configured inputs, values, conservative ages and rejected packet count.
+
+`GET /api/v1/signals` includes configured external sources in `mqtt_inputs`.
+The exact-source query returns the original `sample_epoch_s` and
+`age_upper_bound_ms` for a valid external reading. The exact millisecond
+fields are null. The sensor descriptors endpoint lists each external
+binding, unit, inclusive limits and timestamp resolution under
+`mqtt_inputs`. Its physical serial inventory remains in `items`.
+
+The local control command accepts the full replacement list:
+
+```json
+{"cmd":"set_mqtt_inputs","expected_inputs":[],"inputs":[{"id":"room","signal":"climate.humidity_pct"}]}
+```
+
+`expected_inputs` checks the prior bindings when supplied. Send an empty
+`inputs` list to remove all bindings. A repeat of the active bindings
+preserves the current session and its sample timestamps.
+
+#### Discover and bind an external sensor node
+
+A sensor gateway with Python and `paho-mqtt==2.1.0` can publish readings
+from a local sampler through the existing Founder input contract. Use a
+stable, device-specific 12-digit uppercase hexadecimal hardware ID supplied
+by the sampler. Each hardware ID and quantity has its own input ID. Run one
+adapter process per quantity. The four-input limit includes node, shared
+and manually configured inputs together.
+
+```sh
+python tools/founder_sensor_node.py describe grova-core-001122334455 001122AA55FF climate.humidity_pct
+python tools/founder_mqtt_acl.py grova-core-001122334455 --node grova-core-001122334455 001122AA55FF climate.humidity_pct
+```
+
+Provision the generated account `node-grova-core-001122334455-n001122aa55ffh`
+with a dedicated password. Set `GROVA_NODE_PASSWORD` for the adapter and
+configure the Core input `n001122aa55ffh` for `climate.humidity_pct`.
+The gateway requires MQTT 5, a synchronized UTC clock, the broker's
+certificate name and its trusted CA certificate.
+
+```sh
+python tools/founder_sensor_node.py run grova-core-001122334455 001122AA55FF climate.humidity_pct --host broker.example.lan --ca private-ca.pem
+```
+
+Pipe the sampler's UTF-8 JSON lines to this process. Each line includes
+the sampler identity, signal, quality, unit, original measurement time and
+value. For example (replace the timestamp with the measurement's UTC second):
+
+```json
+{"v":1,"node_id":"001122AA55FF","signal":"climate.humidity_pct","quality":"OK","epoch_s":1796731200,"unit":"%","value":47.5}
+```
+
+The adapter announces the capability on
+`grova/v1/cubes/<cube>/nodes/<input_id>/descriptor` after each successful
+connection. An operator or observer account can subscribe to
+`grova/v1/cubes/<cube>/nodes/+/descriptor` to discover authorized nodes.
+The retained descriptor lists protocol version, node, input, quantity,
+unit, range, topic, minimum send interval and timeout. Its presence describes
+a capability. Use the Core's input quality to determine availability.
+
+Only matching, valid readings with advancing timestamps are sent, at most
+once every two seconds per running adapter. A reading nine or more seconds
+old is discarded. Samples are sent with QoS 0 and retain disabled. On loss
+of fresh readings, the Core's ten-second expiry and local rule fallback
+apply. A replacement hardware ID has a different topic and requires an
+explicit binding. For decommissioning, stop the running adapter, run the
+same command with `withdraw` in place of `run`, then remove the binding
+and broker account. Withdrawal clears the retained descriptor.
+
+#### Share a physical reading between two Cores
+
+The optional Python relay forwards one physical signal from the source
+Core's MQTT telemetry to a locally configured input on the target Core.
+It runs on a LAN host with Python and `paho-mqtt==2.1.0`. Both Cores
+and the relay need synchronized clocks and a connection to the same broker.
+Use the actual Core IDs and the physical source string from the source
+Core's `signals` array.
+
+For example, configure the target input `room` as `climate.humidity_pct`
+and include the route when generating the broker ACL:
+
+```sh
+python tools/founder_mqtt_acl.py grova-core-001122334455 grova-core-AABBCCDDEEFF --share grova-core-001122334455 grova-core-AABBCCDDEEFF room
+```
+
+The relay account in this example is `share-grova-core-AABBCCDDEEFF-room`.
+Provision its own broker password and supply it to the process through
+`GROVA_SHARE_PASSWORD`. Keep one relay process per shared input. Its
+account may read the configured source's telemetry and write to the
+selected target input. Start it with the broker's certificate name and CA:
+
+```sh
+python tools/founder_share_input.py grova-core-001122334455 grova-core-AABBCCDDEEFF room SHT4x@ch0/0x44 climate.humidity_pct --host broker.example.lan --ca private-ca.pem
+```
+
+The relay requires a valid reading with the selected physical source,
+quantity and unit. It subtracts the sample age from the source clock,
+rounds toward the older second and sends each advancing timestamp at
+most once per process. The target also rejects duplicate timestamps.
+Reconnect uses a clean session. Retained snapshots received when subscribing
+are ignored. The target's ten-second expiry and local fallback still apply.
+The source publishes telemetry every ten seconds, so even a healthy
+connection can leave a freshness gap between updates. Use this route
+for rules that tolerate the configured fallback between readings.
+
+#### Use shared readings in local automation
+
+Generate the ACL from the complete route list for one broker. For a
+reading that feeds a rule, declare the route using `--automation-share`:
+
+```sh
+python tools/founder_mqtt_acl.py grova-core-001122334455 grova-core-AABBCCDDEEFF --automation-share grova-core-001122334455 grova-core-AABBCCDDEEFF room
+```
+
+This generates the existing restricted relay account. Start the relay as
+described above. On the receiving Core, bind the rule to `mqtt/room` and
+choose its demand policy, limits and missing-input fallback locally.
+The relay can deliver a measurement to that input. The receiving Core
+selects the output demand when multiple rules disagree.
+
+With an automation route present, the generator checks **all** declared
+Core-to-Core routes, including ordinary shares, and refuses a directed
+cycle before printing the ACL. Include every route in one invocation so
+indirect return paths across three or more Cores are visible. The check
+covers the supplied plan; it does not inspect an independently edited
+broker configuration or detect physical feedback through the installation.
+Install a newly generated ACL only after checking the command succeeded.
+
+In Founder .320, open **System → Erweitert → MQTT-Verbindung**. Enter
+the broker's DNS name as it appears on its server certificate, choose
+**TLS mit privater CA** and paste the public CA certificate in PEM format.
+The switch changes the default port from 1883 to 8883. Enter a custom port
+if needed. The broker administrator keeps the signing key offline and
+installs the server certificate, its intermediates and its key at the broker.
+The Founder uses the existing MQTT username and password inside TLS.
+
+For the local `set_mqtt_config` command, add `"tls":true` and `tls_ca`
+alongside the usual broker fields. One PEM CA certificate of at most
+3072 bytes is accepted. Once configured, omit `tls_ca` to reuse it.
+To replace the CA, supply a new certificate in the same settings write.
+The controller persists the endpoint, credentials and CA in a single
+settings record. Renewing the server certificate and key under the same
+CA and DNS name requires no controller change. An empty host disables
+MQTT and can retain the CA. Selecting plaintext explicitly saves
+`"tls":false`. Existing plaintext configurations remain readable.
+
+The controller waits for valid controller time. The connection worker
+requires TLS 1.2 or later, a trusted chain with valid dates and a
+matching DNS name before transmitting the MQTT CONNECT packet. TLS
+failures close the socket and follow the reconnect cooldown. Local
+status includes `mqtt.tls`, and for TLS settings also reports
+`tls_clock_ready`, `tls_handshake_pending` and `tls_failures`. A failed
+TLS attempt reports its category in `tls_last_error`. After a measured
+attempt, `last_tls_handshake_ms` and `max_tls_handshake_ms` report the
+most recent and longest TLS handshake durations in milliseconds. The
+public CA and the MQTT password are omitted from status.
 
 For a Mosquitto deployment, generate a candidate ACL with
 `python tools/founder_mqtt_acl.py grova-core-001122334455`, substituting

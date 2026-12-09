@@ -89,6 +89,38 @@ int main() {
   d = evaluate(c, s, 2001, true, read);
   assert(d.percent == 90 && d.winner == 1);
   Config combined = c;
+  {
+    Config exclusive = c;
+    exclusive.demandPolicy = DemandPolicy::Exclusive;
+    exclusive.rules[0].delaySeconds = exclusive.rules[1].delaySeconds = 0;
+    exclusive.fallbackPercent = 40;
+    State current;
+    auto check = [&](unsigned percent, int winner, const char* reason) {
+      const auto result = evaluate(exclusive, current, 2001, true, read);
+      assert(result.percent == percent && result.winner == winner && !strcmp(result.reason, reason));
+      return result;
+    };
+    auto unequal = check(0, -1, "NORMAL_CONFLICT");
+    assert(unequal.rules[0].normalPercent == 50 && unequal.rules[1].normalPercent == 90);
+    hum = 70;
+    check(0, -1, "NORMAL_CONFLICT");  // Equal demands still come from two rules.
+    temp = 24;
+    check(50, 1, "TARGET_CONTROL");
+    hum = 65;
+    check(0, -1, "TARGET_REACHED");
+    temp = 26;
+    check(50, 0, "TARGET_CONTROL");
+    hum = 80;
+    check(100, 1, "ABOVE_MAXIMUM");
+    temp = 35;
+    check(0, 0, "ABOVE_MAXIMUM");  // Rule order for simultaneous limit actions.
+    missing = true;
+    check(40, 0, "SENSOR_MISSING");
+    missing = false;
+    hum = 74;
+    temp = 26;
+    check(0, -1, "NORMAL_CONFLICT");
+  }
   combined.demandPolicy = DemandPolicy::Lowest;
   State combinedState = s;
   assert(evaluate(combined, combinedState, 2001, true, read).percent == 50);

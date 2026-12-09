@@ -27,6 +27,13 @@ const {chromium}=require(args['--playwright']||'playwright');
       d.settings_ok=true;d.settings_checks.application=true;
      }
     }
+    if(p.cmd==='set_mqtt_config'){
+     Object.assign(d.mqtt,{host:p.host,port:p.port,user:p.user,tls:p.tls});
+    }
+    if(p.cmd==='set_mqtt_inputs'){
+     assert.deepEqual(p.expected_inputs,(d.mqtt.inputs||[]).map(({id,signal})=>({id,signal})));
+     d.mqtt.inputs=p.inputs.map(input=>({...input,unit:'%',value:0,age_ms:1000}));
+    }
     if(p.cmd==='set_schedule_timezone')d.schedule_timezone=p.timezone;
     if(p.cmd==='set_manual_time'){
      assert(d.rest_mode.enabled&&d.manual_time_available);
@@ -81,6 +88,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.equal(await page.locator('#warningPanel').isVisible(),true);assert.equal(await page.locator('#warningList>div').count(),2);
   const ruleWarning=page.locator('#warningList').getByRole('button',{name:'Zur Regeldiagnose',exact:true}).first();
+  assert.equal(await page.locator('#diagnosisContent_FAN1 > *').count(),0);
+  await refreshFixture();
+  assert.equal(await page.locator('#diagnosisContent_FAN1 > *').count(),0);
   await ruleWarning.press('Enter');
   const diagnosis=page.locator('#diagnosis_FAN1');
   const diagnosisSummary=diagnosis.locator('summary');
@@ -98,6 +108,14 @@ const {chromium}=require(args['--playwright']||'playwright');
   await refreshFixture();
   assert.match(await sensors.nth(1).textContent(),/27 °C/);
   const panel=page.locator('#diagnosisContent_FAN1');let text=await panel.innerText();assert(text.includes('32 °C')&&text.includes('1,2 s')&&text.includes('60 %')&&text.includes('100 %'));assert(text.includes('höherer Priorität'));
+  await diagnosisSummary.click();
+  const originalValue=d.fan_ports[0].automation_status.rules[0].value;
+  d.fan_ports[0].automation_status.rules[0].value=33;
+  await refreshFixture();
+  assert(!(await panel.textContent()).includes('33 °C'));
+  await diagnosisSummary.click();
+  await panel.getByText('33 °C',{exact:true}).waitFor();
+  d.fan_ports[0].automation_status.rules[0].value=originalValue;
   await refreshFixture();assert.equal(await page.locator('#diagnosis_FAN1').getAttribute('open'),'');
   // Measured limit violation during debounce is visible without claiming the action is active.
   const status=d.fan_ports[0].automation_status;status.rules[0].active_limit='NONE';status.rules[0].pending_ms=3000;status.rules[0].decision='DELAY';status.rules[0].selected=false;await refreshFixture();assert((await page.locator('#warningList').innerText()).includes('noch nicht aktiv'));assert((await panel.innerText()).includes('noch 3 s'));
@@ -400,6 +418,15 @@ const {chromium}=require(args['--playwright']||'playwright');
    last_broker_lookup_ms:0,max_broker_lookup_ms:7000,last_tcp_connect_ms:38,max_tcp_connect_ms:132,
    broker_lookup_failures:2,receive_budget_disconnects:0,transport_write_failures:1,tcp_connect_failures:3,
    minimum_free_mqtt_connect_stack:904,receive_frame_disconnects:2,session_count:4});
+  Object.assign(d.mqtt,{broker_handshake_pending:false,retry_remaining_ms:59001});
+  await refreshFixture();
+  assert.match(await system.textContent(),/Neuer Versuch frühestens in 60 s/);
+  assert.equal((await diagnosticSnapshot()).mqtt_transport.retry_remaining_ms,59001);
+  d.mqtt.retry_remaining_ms=300001;
+  await refreshFixture();
+  assert.doesNotMatch(await system.textContent(),/Neuer Versuch frühestens/);
+  assert.equal((await diagnosticSnapshot()).mqtt_transport.retry_remaining_ms,undefined);
+  delete d.mqtt.retry_remaining_ms;
   for(const key of ['tcp_connect_pending','broker_handshake_pending','last_tcp_connect_ms','max_tcp_connect_ms',
    'tcp_connect_failures','minimum_free_mqtt_connect_stack'])delete d.mqtt[key];
   delete d.mqtt.last_connect_ms;
@@ -627,6 +654,50 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(packets.length,packetCount);
   page.once('dialog',dialog=>dialog.accept());await saveZone.click();await idle();
   assert.deepEqual(packets.slice(packetCount),[{cmd:'set_schedule_timezone',timezone:'UTC',boot_session_id:d.boot_session_id}]);
+  await page.evaluate(()=>{
+   showView('settings');
+   for(let n=el('mqttTls').parentElement;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true;
+  });
+  const saveBroker=page.getByRole('button',{name:'MQTT speichern'}),ca=page.locator('#mqttCa');
+  await page.locator('#mqttPort').fill('1883');
+  await page.locator('#mqttTls').check();
+  assert.equal(await page.locator('#mqttPort').inputValue(),'8883');
+  const beforeBroker=packets.length;
+  await saveBroker.click();
+  assert.equal(packets.length,beforeBroker);
+  await ca.fill('-----BEGIN PRIVATE KEY-----');
+  await saveBroker.click();
+  assert.equal(packets.length,beforeBroker);
+  const pem='-----BEGIN CERTIFICATE-----\nY2E=\n-----END CERTIFICATE-----';
+  await ca.fill(pem);await page.locator('#mqttHost').fill('broker.test');
+  await saveBroker.click();await idle();
+  assert.equal(packets.at(-1).tls_ca,pem);
+  assert.equal(packets.at(-1).tls,true);
+  assert.equal(await ca.inputValue(),'');
+  await saveBroker.click();await idle();
+  assert.equal(packets.length,beforeBroker+2);
+  assert.equal(packets.at(-1).tls_ca,undefined);
+  const inputPanel=page.locator('#mqttInputs');
+  await inputPanel.locator('summary').click();
+  await inputPanel.locator('#mqttInputId').fill('room');
+  await inputPanel.locator('#mqttInputSignal').selectOption('climate.humidity_pct');
+  await inputPanel.getByRole('button',{name:'Eingang hinzufügen'}).click();await idle();
+  await inputPanel.getByRole('button',{name:'Entfernen'}).waitFor();
+  assert.match(await inputPanel.locator('li').innerText(),/room.*0 %/);
+  assert(await page.evaluate(()=>sensorOptions().some(([id])=>id==='mqtt/room|climate.humidity_pct')));
+  const afterInput=packets.length;
+  await inputPanel.getByRole('button',{name:'Eingang hinzufügen'}).click();
+  assert.equal(packets.length,afterInput);
+  await inputPanel.getByRole('button',{name:'Entfernen'}).click();await idle();
+  assert.deepEqual(packets.at(-1).inputs,[]);
+  Object.assign(d.mqtt,{tls_clock_ready:false,tls_last_error:'HOSTNAME_MISMATCH',configured:true,
+   last_tls_handshake_ms:84,max_tls_handshake_ms:131,tls_failures:1});
+  d.mqtt_connected=false;
+  await refreshFixture();
+  assert.match(await system.textContent(),/Warte auf gültige Uhrzeit für TLS/);
+  assert.match(await system.textContent(),/Brokername passt nicht zum Zertifikat/);
+  assert.match(await system.textContent(),/MQTT-TLS-Aufbau \(zuletzt \/ Maximum\)84 ms \/ 131 ms/);
+  assert.equal((await diagnosticSnapshot()).mqtt_transport.tls_failures,1);
   assert.equal(await zoneSelect.inputValue(),'UTC');
   assert.deepEqual(errors,[]);console.log('Diagnostics UI passed: values, rules, recovery, offline, mobile and confirmed browser time in Pause');
  }finally{await browser.close();}

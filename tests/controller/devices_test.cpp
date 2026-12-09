@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "controller/i2c_bus.h"
+#include "controller/mqtt_inputs.h"
 #include "controller/virtual_climate.h"
 #include "modules/signal_registry.h"
 static unsigned long nowMs = 100, millisStep = 0;
@@ -41,7 +42,104 @@ static void advance(unsigned ms) {
     nowMs += 5;
   }
 }
+static void testSharedRuleInputs() {
+  auto& inputs = founderMqttInputs::bank();
+  JsonDocument bindings;
+  assert(!deserializeJson(bindings, R"([{"id":"north","signal":"climate.humidity_pct"},{"id":"south","signal":"climate.humidity_pct"}])"));
+  assert(inputs.parse(bindings.as<JsonVariantConst>()));
+  founderAutomation::Config rules;
+  rules.count = 2;
+  rules.fallbackPercent = 35;
+  for (unsigned i = 0; i < rules.count; ++i) {
+    auto& rule = rules.rules[i];
+    strcpy(rule.source, inputs.entries[i].source);
+    rule.signal = SIGNAL_CLIMATE_HUMIDITY_PCT;
+    rule.target = 50;
+    rule.band = 10;
+    rule.delaySeconds = 0;
+  }
+  const auto savedNow = nowMs;
+  uint32_t epoch = 100000;
+  const auto receive = [&](unsigned slot, uint32_t measured, unsigned value) {
+    char packet[100];
+    int length = snprintf(packet, sizeof(packet), R"({"v":1,"unit":"%%","epoch_s":%u,"value":%u})", measured, value);
+    return inputs.accept(slot, packet, length, epoch, nowMs);
+  };
+  founderAutomation::State state{};
+  const auto decide = [&]() {
+    return founderAutomation::evaluate(rules, state, nowMs, true, [](unsigned id, const char* source) {
+      return founderDevices::readSignal(static_cast<SignalId>(id), source);
+    });
+  };
+  assert(receive(0, epoch, 80) && receive(1, epoch, 52));
+  auto decision = decide();
+  assert(decision.percent == 100 && decision.winner == 0);
+  rules.demandPolicy = founderAutomation::DemandPolicy::Lowest;
+  decision = decide();
+  assert(decision.percent == 20 && decision.winner == 1);
+  rules.demandPolicy = founderAutomation::DemandPolicy::Highest;
+  rules.rules[1].hasMaximum = true;
+  rules.rules[1].maximum = 51;
+  rules.rules[1].abovePercent = 0;
+  decision = decide();
+  assert(decision.percent == 0 && decision.winner == 1 && !strcmp(decision.reason, "ABOVE_MAXIMUM"));
+  rules.rules[1].hasMaximum = false;
+  nowMs += 8000;
+  epoch += 8;
+  assert(receive(1, epoch, 52));
+  nowMs += 1000;
+  ++epoch;
+  inputs.expire(epoch, nowMs);
+  decision = decide();
+  assert(decision.percent == 35 && decision.missingMask == 1);
+  assert(!receive(0, epoch - 9, 80) && decide().percent == 35);
+  assert(receive(0, epoch, 53));
+  decision = decide();
+  assert(decision.percent == 30 && decision.winner == 0 && decision.missingMask == 0);
+  inputs = founderMqttInputs::Bank{};
+  nowMs = savedNow;
+}
+
 int main() {
+  testSharedRuleInputs();
+  auto& inputs = founderMqttInputs::bank();
+  JsonDocument settings;
+  assert(!deserializeJson(settings, R"([{"id":"room","signal":"climate.humidity_pct"}])"));
+  assert(inputs.parse(settings.as<JsonVariantConst>()));
+  const founderDevices::SignalRef external{"mqtt/room", SIGNAL_CLIMATE_HUMIDITY_PCT};
+  assert(founderDevices::supportsReference(external) && founderDevices::knowsInstance(external));
+  String externalInventory;
+  assert(founderDevices::descriptorJson(externalInventory, "core", "boot"));
+  JsonDocument descriptor;
+  assert(!deserializeJson(descriptor, externalInventory.c_str()));
+  auto remote = descriptor["mqtt_inputs"][0].as<JsonObjectConst>();
+  assert(remote["source"] == "mqtt/room" && remote["minimum"] == 0 && remote["maximum"] == 100 &&
+         remote["timestamp_resolution_ms"] == 1000 && remote["serial_hex"].isUnbound());
+  assert(!founderDevices::knowsInstance({"mqtt/room", SIGNAL_CLIMATE_TEMPERATURE_C}));
+  founderAutomation::Config rules;
+  rules.count = 1;
+  rules.fallbackPercent = 35;
+  auto& rule = rules.rules[0];
+  strcpy(rule.source, external.source);
+  rule.signal = external.quantity;
+  rule.target = 50;
+  rule.band = 10;
+  founderAutomation::State ruleState{};
+  const auto decision = [&]() {
+    return founderAutomation::evaluate(rules, ruleState, nowMs, true, [](unsigned id, const char* source) {
+      return founderDevices::readSignal(static_cast<SignalId>(id), source);
+    });
+  };
+  assert(decision().percent == 35 && decision().missingMask);
+  constexpr char payload[] = R"({"v":1,"unit":"%","epoch_s":100000,"value":50})";
+  assert(inputs.accept(0, payload, sizeof(payload)-1, 100000, nowMs));
+  assert(!founderDevices::readSignal(external.quantity, external.source).sampleTimeKnown);
+  assert(founderVirtualClimate::pairTiming(founderDevices::readInstance(external), founderDevices::readInstance(external)).quality ==
+         grovaSignal::Quality::Missing);
+  assert(!decision().missingMask && decision().percent == 0);
+  inputs.expire(0, nowMs);
+  assert(decision().missingMask && decision().percent == 35);
+  inputs = founderMqttInputs::Bank{};
   using founderDevices::supportsReference;
   assert(supportsReference({"SHT4x@ch7/0x44", SIGNAL_CLIMATE_HUMIDITY_PCT}));
   assert(supportsReference({"BME280@root0/0x76", SIGNAL_CLIMATE_HUMIDITY_PCT}));

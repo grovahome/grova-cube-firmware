@@ -1631,6 +1631,7 @@ void loop(const founderClock::CalendarTime& calendar) {
         fanDecision[n] = founderAutomation::evaluate(fan.automation, fanAutomationState[n],
                                                      millis(), true, founderAutomation::read);
         founderAutomation::applyConfiguredCondition(fan.automation, fanDecision[n], localTime);
+        founderEvents::observeExclusiveDemand(Count + n, fan.name, fan.automation, fanDecision[n], calendar.epoch);
         value = allowed || clockLossArmed[Count + n] ? fanDecision[n].percent : 0;
       } else {
         value = fan.plan.enabled
@@ -1692,6 +1693,7 @@ void loop(const founderClock::CalendarTime& calendar) {
           founderAutomation::evaluate(d.automation, deviceAutomationState[i], millis(),
                                       d.profile->analog, founderAutomation::read);
       founderAutomation::applyConfiguredCondition(d.automation, deviceDecision[i], localTime);
+      founderEvents::observeExclusiveDemand(i, d.name, d.automation, deviceDecision[i], calendar.epoch);
       sensorDemand = deviceDecision[i].percent;
       if (d.profile->timed && !sensorDemand) {
         drive(i, 0);

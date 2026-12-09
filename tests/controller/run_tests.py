@@ -1,8 +1,8 @@
 """Exercise production Founder drivers with a deterministic bus and GPIO adapter."""
 from pathlib import Path
-import argparse,subprocess,sys,tempfile
+import argparse,gzip,subprocess,sys,tempfile
 from profile_contract_cases import profile_cases
-p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_argument('--zig',action='store_true');p.add_argument('--status-output',type=Path);p.add_argument('--blank-output',type=Path);p.add_argument('--boot-frames',type=Path);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--compiler',default='g++');p.add_argument('--zig',action='store_true');p.add_argument('--status-output',type=Path);p.add_argument('--blank-output',type=Path);p.add_argument('--dashboard-gzip',type=Path);p.add_argument('--boot-frames',type=Path);a=p.parse_args()
 root=Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     history_binary=Path(temp)/'history_tests.exe'
@@ -75,11 +75,20 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
 
     api_binary=Path(temp)/'founder_app_tests.exe'
     api_command=[a.compiler]+(['c++'] if a.zig else [])
-    subprocess.run([sys.executable, 'tools/embed_profile_catalog.py', temp], cwd=root, check=True)
+    for generator in ('embed_profile_catalog.py', 'embed_dashboard.py'):
+        subprocess.run([sys.executable, str(root / 'tools' / generator), temp], cwd=root, check=True)
     api_command += ['-I', temp]
     api_command += ['-DGROVA_FOUNDER_APP=1', 'src/controller/dashboard_layout.cpp', 'src/controller/output_test.cpp']
     api_command+=['-std=c++17','-Wall','-Wextra','-DARDUINOJSON_ENABLE_ARDUINO_STRING=1','-DARDUINOJSON_ENABLE_ARDUINO_STREAM=0','-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0','-DARDUINOJSON_ENABLE_PROGMEM=0','-Itests/controller/include','-Itests/host/include','-Isrc','-Iinclude','-I.pio/libdeps/grova_founder_s3/ArduinoJson/src','tests/controller/app_test.cpp','-Itests/host/wifi_include','src/controller/app.cpp','src/controller/sensor_redundancy.cpp','src/controller/virtual_sensors.cpp','src/controller/equipment.cpp','src/controller/automation.cpp','src/controller/event_log.cpp','src/controller/history.cpp','src/controller/web.cpp','src/controller/profile_bindings.cpp','src/controller/outputs.cpp','src/controller/timed_digital.cpp','src/modules/rest_mode.cpp','src/modules/signal_registry.cpp','-o',str(api_binary)]
     subprocess.run(api_command,cwd=root,check=True)
+    identity, compressed = (Path(temp) / name for name in ("dashboard.html", "dashboard.html.gz"))
+    subprocess.run([str(api_binary), '--dashboard-transfer', str(identity), str(compressed)], cwd=root, check=True)
+    if gzip.decompress(compressed.read_bytes()) != identity.read_bytes():
+        raise ValueError("The compressed HTTP response differs from the uncompressed dashboard")
+    if a.dashboard_gzip:
+        a.dashboard_gzip.parent.mkdir(parents=True, exist_ok=True)
+        a.dashboard_gzip.write_bytes(compressed.read_bytes())
+    print(f"Dashboard HTTP body: {identity.stat().st_size} bytes identity, {compressed.stat().st_size} bytes gzip", flush=True)
     subprocess.run([str(api_binary), '--status-reservation'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-capacity'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-capacity-complex'], cwd=root, check=True)
@@ -105,8 +114,13 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), mode], cwd=root, check=True)
     subprocess.run([str(api_binary), '--read-send-budget'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--climate-score'], cwd=root, check=True)
+    subprocess.run([sys.executable, 'tests/controller/compare_recipe_api.py', str(api_binary)], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--history-median-condition'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--weekly-temperature-reference'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--history-allocation-failures'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--history-recipe-capacity'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-json-shape'], cwd=root, check=True)
-    for mode in ('--auto-simple-safety', '--auto-advanced-safety', '--auto-curve-outputs', '--auto-override-diagnostics'):
+    for mode in ('--auto-simple-safety', '--auto-advanced-safety', '--auto-curve-outputs', '--auto-exclusive-events', '--auto-override-diagnostics'):
         subprocess.run([str(api_binary), mode], cwd=root, check=True)
     subprocess.run([str(api_binary), '--exact-signal'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--api-v1-contract'], cwd=root, check=True)
@@ -166,6 +180,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
 
     device_binary=Path(temp)/'founder_device_tests.exe'
     device_command=[a.compiler]+(['c++'] if a.zig else [])
+    device_command+=['-I.pio/libdeps/grova_founder_s3/ArduinoJson/src']
     device_command+=['-std=c++17','-Wall','-Wextra','-Itests/controller/include','-Isrc','-Iinclude','tests/controller/devices_test.cpp','src/controller/devices.cpp','src/controller/i2c_bus.cpp','src/modules/signal_registry.cpp','-o',str(device_binary)]
     subprocess.run(device_command,cwd=root,check=True)
     subprocess.run([str(device_binary)],cwd=root,check=True)
@@ -189,10 +204,10 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
                    '-DARDUINOJSON_ENABLE_ARDUINO_PRINT=0', '-DARDUINOJSON_ENABLE_PROGMEM=0',
                    '-Itests/host/include', '-Itests/controller/include', '-Itests/host/wifi_include',
                    '-Isrc', '-Iinclude', '-I.pio/libdeps/grova_founder_s3/ArduinoJson/src',
-                   'tests/controller/network_test.cpp', 'src/controller/network.cpp', '-o', str(network_binary)],
+                   'tests/controller/network_test.cpp', 'src/controller/network.cpp', 'src/modules/signal_registry.cpp', '-o', str(network_binary)],
                    cwd=root, check=True)
     subprocess.run([str(network_binary)], cwd=root, check=True)
     for scenario in ("corrupt", "unavailable", "dns", "tcp-dial", "receive-budget", "write-budget",
-                     "configuration-text", "virtual-telemetry", "snapshot-backpressure",
+                     "configuration-text", "reconnect-backoff", "tls-config", "external-inputs", "virtual-telemetry", "snapshot-backpressure",
                      "snapshot-wifi-loss", "snapshot-broker-change"):
         subprocess.run([str(network_binary), scenario], cwd=root, check=True)
