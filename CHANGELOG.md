@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- The manual OTA packaging workflow verifies the final ZIP for the requested channel before artifact upload (OTA-002).
+
 - Founder first-flash package assembly reads the build tree selected by `PLATFORMIO_BUILD_DIR` (OTA-001).
 
 - Founder first-flash packages verify both boot-selection sectors against the pinned framework initializer (OTA-001).

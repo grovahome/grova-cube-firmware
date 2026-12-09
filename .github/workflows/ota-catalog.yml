@@ -28,7 +28,9 @@ jobs:
       - name: Package the verified application
         env:
           CHANNEL: ${{ inputs.channel }}
-        run: python tools/create_ota_catalog.py channels.zip --bundle "--$CHANNEL" .pio/build/grova_founder_s3/firmware.bin
+        run: |
+          python tools/create_ota_catalog.py channels.zip --bundle "--$CHANNEL" .pio/build/grova_founder_s3/firmware.bin
+          python tools/select_ota_release.py channels.zip --bundle --channel "$CHANNEL"
       - uses: actions/upload-artifact@v4
         with:
           name: founder-ota-${{ inputs.channel }}

@@ -727,6 +727,20 @@ class OtaReleaseManifestTest(unittest.TestCase):
             create_catalog(self.manifest_path, images)
         self.assertEqual(self.manifest_path.read_bytes(), existing)
 
+    def test_distribution_cli_round_trip_for_each_workflow_channel(self):
+        folder = self.manifest_path.parent
+        image = folder / "firmware.bin"
+        for channel, other, version in (("stable", "beta", "v1.2.0"), ("beta", "stable", "founder-dev.20261209.335")):
+            with self.subTest(channel=channel):
+                image.write_bytes(application_image(9, b"\x1eGROVA-FOUNDER-S3:" + version.encode() + b"\x00"))
+                bundle = folder / f"{channel}.zip"
+                subprocess.run([sys.executable, str(ROOT / "tools/create_ota_catalog.py"), str(bundle), "--bundle",
+                                "--" + channel, str(image)], capture_output=True, check=True)
+                select = [sys.executable, str(ROOT / "tools/select_ota_release.py"), str(bundle), "--bundle", "--channel"]
+                verified = subprocess.run([*select, channel], capture_output=True, text=True, check=True)
+                self.assertEqual(json.loads(verified.stdout)["application_sha256"], hashlib.sha256(image.read_bytes()).hexdigest())
+                self.assertNotEqual(subprocess.run([*select, other], capture_output=True).returncode, 0)
+
     def test_channel_bundle_round_trip_from_separate_builds(self):
         folder = self.manifest_path.parent
         bundle = folder / "channels.zip"

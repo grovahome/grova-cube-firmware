@@ -1,5 +1,9 @@
 # Software validation
 
+## Offline release workflow round trip
+
+The manual distribution workflow now invokes the same verifier a recipient uses on the final ZIP before its existing artifact-upload step. Local subprocess tests ran both CLI commands for synthetic stable and beta builds. Each selected image matched its original SHA-256 and the other channel was unavailable. The actual isolated .335 build produced a beta ZIP whose selected application SHA-256 was `2f2d169d8d8e00acd82b1034ae0208ed13ec60563a9f986c5823d5d30773afe4`. Of 53 package tests, 52 passed and the Windows symlink test skipped. The hosted workflow was not dispatched.
+
 ## Packaging the selected PlatformIO build directory
 
 The package CLI assembled Founder .335 from the isolated build tree, and a separate CLI invocation verified the package. The merged image was 1,885,856 bytes (SHA-256 `e4993cc31ea4aa7cd8c52bcf2092d8e9ad3154c7b0ddc2849af9f6942832a79c`). Its standalone application matched the .335 build fingerprint. Tests covered absolute and relative overrides, a missing selected tree and the default tree. Of 52 package tests, 51 passed and the Windows symlink test skipped. This was local packaging and verification only.
