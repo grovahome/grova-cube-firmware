@@ -10,7 +10,8 @@ import sys
 import time
 
 from check_ota import IDENTIFIED_HISTORY_PATH, request_json
-from compare_actuation_history import MAX_HISTORY_BYTES, check_capture_identity, read_history, selected_dated_series
+from record_soak import BOOT_SESSION_HEX
+from compare_actuation_history import CUBE_ID, MAX_HISTORY_BYTES, check_capture_identity, read_history, selected_dated_series
 
 
 APPLICATION_ID = 0x47524831  # GRH1
@@ -199,7 +200,11 @@ def ingest_history(path, history, controller, selection, now, *, cube_id, boot):
     return counts
 
 
-def export_window(path, selection, start, end, now, stream):
+def export_window(path, selection, start, end, now, stream, *, cube_id=None, boot=None):
+    if cube_id is not None and not CUBE_ID.fullmatch(cube_id):
+        raise ValueError("Invalid export controller identity")
+    if boot is not None and (cube_id is None or not BOOT_SESSION_HEX.fullmatch(boot)):
+        raise ValueError("Select a controller identity and a valid boot session")
     keys = list(dict.fromkeys(tuple(pair) for pair in selection))
     if not keys or start is not None and end is not None and start >= end:
         raise ValueError("Select a series and a nonempty half-open time interval")
@@ -211,9 +216,19 @@ def export_window(path, selection, start, end, now, stream):
         version = archive_version(db)
         age_column = "sample_age_ms" if version >= 2 else "NULL"
         provenance = "cube_id,boot_session_id" if version >= 3 else "NULL,NULL"
+        if cube_id is not None and version < POINTS_VERSION:
+            return  # Legacy archives contain no identified samples.
+        filters = "source=? AND signal=? AND epoch>=? AND epoch<?"
+        identity = []
+        if cube_id is not None:
+            filters += " AND cube_id=?"
+            identity.append(cube_id)
+        if boot is not None:
+            filters += " AND boot_session_id=?"
+            identity.append(boot)
         for source, signal in keys:
-            points = db.execute(f"SELECT epoch,uptime,kind,unit,value,{age_column},{provenance} FROM points WHERE source=? AND signal=? "
-                                "AND epoch>=? AND epoch<? ORDER BY epoch", (source, signal, first, stop))
+            points = db.execute(f"SELECT epoch,uptime,kind,unit,value,{age_column},{provenance} FROM points "
+                                f"WHERE {filters} ORDER BY epoch", (source, signal, first, stop, *identity))
             for epoch, uptime, kind, unit, value, age, cube_id, boot in points:
                 record = {"controller": controller, "source": source, "signal": signal, "kind": kind,
                           "unit": unit, "epoch_s": epoch, "uptime_ms": uptime, "value": value}
@@ -250,13 +265,16 @@ def main():
     export = commands.add_parser("export", help="Write retained points in a half-open UTC window as JSON Lines")
     export.add_argument("archive", type=Path)
     export.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
+    export.add_argument("--cube-id", help="Select only points with this embedded controller ID")
+    export.add_argument("--boot", help="Within --cube-id, select only points from this boot")
     export.add_argument("--from-epoch", type=int, help="Inclusive UTC epoch in seconds")
     export.add_argument("--until-epoch", type=int, help="Exclusive UTC epoch in seconds")
     args = parser.parse_args()
     now = int(time.time())
     try:
         if args.command == "export":
-            export_window(args.archive, args.series, args.from_epoch, args.until_epoch, now, sys.stdout)
+            export_window(args.archive, args.series, args.from_epoch, args.until_epoch, now, sys.stdout,
+                          cube_id=args.cube_id, boot=args.boot)
             return
         if args.command == "configure":
             report = configure(args.archive, args.controller, args.days, now, max_kib=args.max_kib)

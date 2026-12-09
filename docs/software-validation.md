@@ -1,5 +1,9 @@
 # Software validation
 
+## History export by controller and boot
+
+A read-only export of the saved Board 1 temperature archive returned 120 SHT4x values for its recorded controller and boot and zero for another boot. A host migration fixture isolated two controllers with the same boot string, two boots of the same controller and an older unidentified point. An unchanged version-2 archive returned no rows with an identity filter. All 18 actuation/history, eight temperature baseline and ten history pattern tests passed. Controller retention and flash qualification remain open.
+
 ## Configuration archive identity and equipment metadata
 
 On the host, offline verification accepted synchronized 32-bit equipment timestamps, null and omitted timestamps, the legacy undeclared schema and supported schema endpoints 1 and 7. Boolean, nested, negative or oversized timestamps failed before preview initiated a request. Invalid schema values failed with the configuration digest recomputed; an invalid Founder ID failed even when the registry and digest agreed. The 35 capture/checker and four update-comparison tests passed.

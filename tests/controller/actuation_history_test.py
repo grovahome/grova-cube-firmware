@@ -247,9 +247,9 @@ class ActuationHistoryTest(unittest.TestCase):
                 db.execute("INSERT INTO points VALUES(?,?,?,?,?,?,?,?)",
                            (now-60, SENSOR, QUANTITY, "C", "sensor", 1000, 18, 40))
 
-            def export():
+            def export(**identity):
                 output = io.StringIO()
-                export_window(archive, keys, None, None, now, output)
+                export_window(archive, keys, None, None, now, output, **identity)
                 return [json.loads(line) for line in output.getvalue().splitlines()]
 
             def store():
@@ -257,6 +257,13 @@ class ActuationHistoryTest(unittest.TestCase):
                 return ingest(archive, src, "board", keys, now)
 
             self.assertEqual(export()[0]["sample_age_ms"], 40)
+            self.assertEqual(export(cube_id=board), [])
+            with self.assertRaisesRegex(ValueError, "controller identity"):
+                export(boot=boot)
+            with self.assertRaisesRegex(ValueError, "controller identity"):
+                export(cube_id="board")
+            with self.assertRaisesRegex(ValueError, "boot session"):
+                export(cube_id=board, boot="old")
             history["samples"][0]["epoch_s"] = now
             history["capture"] = {"cube_id": board, "boot_session_id": boot}
             self.assertEqual(store()["inserted"], 1)
@@ -269,6 +276,16 @@ class ActuationHistoryTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Conflicting controller or boot"):
                     store()
                 self.assertEqual(export(), before)
+            history["samples"][0]["epoch_s"] = now - 10
+            history["capture"] = {"cube_id": board, "boot_session_id": "02" * 8}
+            self.assertEqual(store()["inserted"], 1)
+            history["samples"][0]["epoch_s"] = now - 5
+            history["capture"] = {"cube_id": "grova-core-001122334456", "boot_session_id": boot}
+            self.assertEqual(store()["inserted"], 1)
+            self.assertEqual(len(export()), 4)
+            self.assertEqual([p["epoch_s"] for p in export(cube_id=board)], [now - 10, now])
+            self.assertEqual(export(cube_id=board, boot=boot), [before[1]])
+            self.assertEqual(export(cube_id=board, boot="03" * 8), [])
 
     def test_archive_interrupted_import_rolls_back_after_reopen(self):
         now = 1700001000
