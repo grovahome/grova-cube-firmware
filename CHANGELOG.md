@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Added opt-in reset-cause and same-boot resource evidence to the read-only bench checker (DIAG-001).
+
 - Founder .329 preserves unreadable and newer-format short pump budget records during paused repair (CORE-003 and CFG-003).
 
 - Added a persistent size limit for the host history database (HIST-004 and HIST-005).

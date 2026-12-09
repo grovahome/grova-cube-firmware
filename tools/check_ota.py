@@ -177,6 +177,24 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
     return report
 
 
+RESET_REASONS = ("POWER_ON", "EXTERNAL", "SOFTWARE", "PANIC", "INTERRUPT_WATCHDOG",
+                 "TASK_WATCHDOG", "WATCHDOG", "DEEP_SLEEP", "BROWNOUT", "SDIO", "UNKNOWN")
+
+
+def runtime_diagnostics(snapshot, expected_reset):
+    if snapshot.get("reset_reason") != expected_reset:
+        raise ValueError("Reset reason does not match the expected cause")
+    if not snapshot.get("boot_session_id") or not snapshot.get("firmware_elf_sha256"):
+        raise ValueError("Runtime diagnostics require a boot session and ELF fingerprint")
+    measured = {"reset_reason": expected_reset}
+    for key in ("task_count", "free_heap", "minimum_free_heap", "minimum_free_loop_stack"):
+        value = snapshot.get(key)
+        if type(value) is not int or not 0 <= value < 2**32 or (key == "task_count" and value == 0):
+            raise ValueError(f"Invalid runtime diagnostic: {key}")
+        measured[key] = value
+    return measured
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", help="Controller HTTP origin")
@@ -193,6 +211,8 @@ def main():
                         help="Verify both analog ports report zero volts in every status check")
     parser.add_argument("--require-healthy", action="store_true",
                         help="Require healthy operation and valid settings in status")
+    parser.add_argument("--expect-reset-reason", choices=RESET_REASONS,
+                        help="Verify the reset cause and record task count, heap and loop stack for this boot")
     parser.add_argument("--require-accepted", action="store_true",
                         help="Require application acceptance and valid SDK boot state")
     parser.add_argument("--expect-ota-error", choices=OTA_ERRORS, help="Require the reported last OTA error phase")
@@ -270,9 +290,10 @@ def main():
                 status["schedule_timezone"] = read_schedule_timezone(snapshot)
             if embedded_version is not None and status["firmware_version"] != embedded_version:
                 raise ValueError("Running firmware version does not match the OTA image")
-            return status
+            metrics = runtime_diagnostics(snapshot, args.expect_reset_reason) if args.expect_reset_reason else None
+            return status, metrics
 
-        report = checkpoint()
+        report, metrics = checkpoint()
         digests = {}
         if args.configuration_backup and args.configuration_backup.suffix.lower() != ".zip":
             raise ValueError("Configuration backup destination must end in .zip")
@@ -298,8 +319,12 @@ def main():
             if expected_dashboard and digest != expected_dashboard:
                 raise ValueError("Dashboard layout SHA-256 does not match")
             digests.update(dashboard_layout_revision=layout["revision"], dashboard_layout_sha256=digest)
-        if digests and checkpoint() != report:
-            raise ValueError("Controller identity, configuration or boot session changed while reading the exports")
+        if digests:
+            final, metrics = checkpoint()
+            if final != report:
+                raise ValueError("Controller identity, configuration or boot session changed while reading the exports")
+        if metrics is not None:
+            report["runtime_diagnostics"] = metrics
         report.update(digests)
         if args.configuration_backup:
             write_backup(args.configuration_backup, report, backup, virtual_backup, layout)

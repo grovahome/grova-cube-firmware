@@ -1,5 +1,9 @@
 # Software validation
 
+## Runtime diagnostics in the bench receipt
+
+The opt-in reset-cause check passed with a simulated status, dashboard export and final status. The receipt retained the later task count and heap reading. Changed or missing boot identity, missing ELF, incorrect reset cause and missing or malformed measurements prevented a receipt. All 33 OTA checker tests and three update-comparison tests passed. Offline replay of Board 1’s archived .248 status (boot `9d2a5d1d34a5eccf`) accepted the existing identity checks and withheld the new receipt because `task_count` was missing. An observed same-boot S3 diagnostic comparison remains open.
+
 ## Short pump budget records on Founder .329
 
 The native Founder suite exercised repair with a newer version tag at lengths 4, 17, 31, 32 and 48 bytes. Every repair was refused and the NVS snapshot stayed byte-identical. An existing key with a zero length also stayed intact. Read failures at lengths 1, 3, 4 and 31 preserved the data. After reads recovered, explicit paused repair reserved the day and left the simulated pump off. The isolated Founder-S3 build passed and its standalone image verified as `.329` (1,819,520 bytes, SHA-256 `e04f9717ab51c6b136d96a32aeb69b486ff011bd754126cee24af7d53c526757`). Physical flash interruption and cutoff under load remain open.

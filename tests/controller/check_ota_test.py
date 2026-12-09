@@ -109,6 +109,27 @@ class CheckOtaTest(unittest.TestCase):
                 connection.assert_not_called()
             return result, stdout.getvalue(), stderr.getvalue()
 
+    def test_runtime_diagnostics_receipt_checks_both_status_samples(self):
+        runtime = dict(reset_reason="SOFTWARE", task_count=16, free_heap=100000,
+                       minimum_free_heap=90000, minimum_free_loop_stack=2100)
+        status = {**STATUS, "boot_session_id": "ab" * 8, **runtime}
+        layout = {"version": 1, "revision": 0, "layout": None}
+        options = ("--expect-reset-reason", "SOFTWARE", "--dashboard-layout")
+        final = {**status, "task_count": 17, "free_heap": 95000}
+        result, output, error = self.run_check(status, *options, dashboard=layout, after_status=final)
+        self.assertEqual((result, error), (0, ""))
+        self.assertEqual(json.loads(output)["runtime_diagnostics"], {**runtime, "task_count": 17, "free_heap": 95000})
+        for key, value in (("boot_session_id", None), ("boot_session_id", "ac" * 8),
+                           ("firmware_elf_sha256", None), ("task_count", True), ("task_count", 0),
+                           ("free_heap", -1), ("minimum_free_heap", 2**32),
+                           ("minimum_free_loop_stack", None), ("reset_reason", "WATCHDOG")):
+            with self.subTest(key=key, value=value):
+                after = {**final, key: value}
+                if value is None:
+                    del after[key]
+                result, output, _ = self.run_check(status, *options, dashboard=layout, after_status=after)
+                self.assertEqual((result, output), (2, ""))
+
     def test_application_option_checks_embedded_version_and_elf(self):
         self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:founder-dev.test\x00"))
         result, output, error = self.run_check(STATUS, "--application", str(self.image))
