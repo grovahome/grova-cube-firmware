@@ -1,5 +1,18 @@
 # Software validation
 
+## Interrupted schedule release record on the host
+
+On 9 December the Founder host suite saved a released schedule using the
+production command. Each subsequent process booted from the same snapshot
+with one change to its 40-byte operation record. All 40 shorter prefixes
+(including the lengths of the older formats), one extra trailing byte and a
+single-bit change at each of the 40 byte positions held Pause with no pending
+schedule resume. All five auxiliary ports stayed at zero after the loop.
+A release request failed until an explicit Pause repaired the record. The
+existing valid legacy-record and unchanged-release restart cases also passed.
+The shared host runner passed 25 lifecycle and 17 Wi-Fi scenarios.
+CFG-001 still needs physical interruption during persistence and upgrade.
+
 ## Founder OTA channel bundle
 
 On 9 December the local publisher packaged the existing .327 Founder application

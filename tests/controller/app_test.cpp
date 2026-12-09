@@ -1638,13 +1638,14 @@ int main(int argc, char** argv) {
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
   const bool changedPlan = !strcmp(mode, "--plan-changed-content-load");
   const bool truncatedIntent = !strcmp(mode, "--plan-truncated-intent-load");
+  const bool flippedIntent = !strcmp(mode, "--plan-flipped-intent-load");
   const bool legacyRevision = !strcmp(mode, "--plan-legacy-revision-load");
   const bool otaBootTest = strncmp(mode, "--ota-boot-", 11) == 0;
   if (argc > 2 &&
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
-       sensorLoad || changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
+       sensorLoad || changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
@@ -1679,7 +1680,7 @@ int main(int argc, char** argv) {
     bytes.assign(replaced.begin(), replaced.end());
   }
   if (!strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
-      truncatedIntent || legacyRevision || legacyTimezone || legacyFingerprint || !strcmp(mode, "--plan-legacy-intent-load")) {
+      truncatedIntent || flippedIntent || legacyRevision || legacyTimezone || legacyFingerprint || !strcmp(mode, "--plan-legacy-intent-load")) {
     auto& intent = testNvs::data.at("founder-app/operation");
     assert(intent.size() == 10 * sizeof(uint32_t));
     if (legacyTimezone) {
@@ -1695,7 +1696,11 @@ int main(int argc, char** argv) {
       memcpy(intent.data(), legacy, sizeof(legacy));
       intent.resize((legacyRevision ? 4 : 2) * sizeof(uint32_t));
     } else if (truncatedIntent) {
-      intent.resize(4 * sizeof(uint32_t));
+      assert(argc == 4);
+      intent.resize(std::stoul(argv[3]));
+    } else if (flippedIntent) {
+      assert(argc == 4);
+      intent.at(std::stoul(argv[3])) ^= 1;
     } else {
       intent[8] ^= 1;
       if (!strcmp(mode, "--plan-revision-load")) intent[12] ^= 1;
@@ -7149,7 +7154,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (argc > 1 && !strncmp(argv[1], "--plan-", 7)) {
-    if (changedPlan || changedZone || truncatedIntent || !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load")) {
+    if (changedPlan || changedZone || truncatedIntent || flippedIntent || !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load")) {
       founderApp::loop();
       assert(restMode_isEnabled() && !statusJson()["schedule_resume_pending"].as<bool>());
       for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);

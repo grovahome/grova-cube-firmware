@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Expanded cold-start regression coverage for interrupted and corrupt schedule release records (CFG-001).
+
 - Added verified stable and beta OTA catalog bundles and a manually dispatched packaging workflow.
 
 - Recorded the completed UI-001 mobile overview acceptance on Board 1 and the owner’s iPhone.
