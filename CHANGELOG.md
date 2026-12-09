@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- First-flash verification enforces the Founder's two application slots, including when all package hashes agree (OTA-001).
+
 - SQLite history exports release the archive read lock before writing to the consumer. Selections over 64 KiB use a temporary host file (HIST-004).
 
 - Founder .335 detects impossible pump reservation days and durations and keeps later port reservations exhausted through repair (CORE-003).

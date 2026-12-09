@@ -458,6 +458,15 @@ class PackageFirmwareTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("overlaps the bootloader or partition table area", result.stderr)
 
+    def test_rejects_additional_applications_in_the_dual_slot_package(self):
+        for subtype in (0x00, 0x12, 0x1f, 0x20):
+            with self.subTest(subtype=subtype):
+                table = partition_table(after=(app_partition(0xc90000, 0x10000, subtype),))
+                self.replace_partition_table(table)
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("exactly the ota_0 and ota_1", result.stderr)
+
     def test_rejects_invalid_secondary_ota_slot(self):
         for slots, error in (
             ((), "one secondary ota_1"),

@@ -88,6 +88,8 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
             raise ValueError(f"Partition at {offset:#x} overlaps the bootloader or partition table area")
         if label.partition(b"\x00")[0] == b"nvs":
             nvs_partitions.append((kind, subtype, offset, size))
+        if kind == 0x00 and subtype not in (0x10, 0x11):
+            raise ValueError("Founder requires exactly the ota_0 and ota_1 application slots")
         if (kind, subtype) == (0x00, 0x10):
             if ota0 is not None:
                 raise ValueError("Duplicate ota_0 partition")

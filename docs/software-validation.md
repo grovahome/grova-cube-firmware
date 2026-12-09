@@ -1,5 +1,9 @@
 # Software validation
 
+## Founder dual-slot package check
+
+Four synthetic first-flash packages added a non-overlapping factory, ota_2, ota_15 or test application beyond the required ota_0 and ota_1 slots. Each had a recomputed partition checksum, matching merged image and updated manifest digests. The verifier rejected all four. The saved Founder .319 first-flash package passed the same CLI check. Of 50 package tests, 49 passed and the Windows symlink case skipped. The 35 OTA checker and backup tests passed. Recovery after interruption still requires the bench.
+
 ## SQLite history export with a slow consumer
 
 A 1,000-row snapshot exceeded the 64 KiB in-memory spool threshold. A second SQLite connection with zero lock wait deleted the rows when the consumer received its first chunk. The consumer still received all 1,000 original timestamps in order. A read-only replay of the Board 1 temperature archive produced the same 120 JSON Lines as the preceding exporter (SHA-256 `e8f4deffb872c2ca7bd82abcd989b8bcdaf354de0149f4d0b1d7a1dfe4828894`, UTF-8 with LF). The 19 actuation/history, eight baseline and ten history-pattern tests passed. The host temporary file is separate from the archive size limit.
