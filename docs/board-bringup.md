@@ -893,6 +893,51 @@ the loop task up to the sample. It cannot identify which operation used
 the stack. The window report includes each memory minimum and its sample
 count under `memory_minimums`.
 
+#### Final PERF-003 audit on 9 December 2026
+
+**Consistent FAIL.** The dashboard .310 image matched the recorded ELF, slot and
+boot pins. The recorder had exited and the raw log ended with a finished record
+at 08:36:12 UTC on 9 December, 86,400.09 s after the 8 December start. SHA-256
+matched the server for each of the three private copies. The selected-series
+audit returned 1. Raw replay, server report and result agreed (capture and
+report both exited 1).
+
+| Full .310 capture | Successful status reads | Failed status reads | Truncated status bodies |
+| --- | ---: | ---: | ---: |
+| Identity | 1,423 | 18 | 18 |
+| Deflate | 1,439 | 1 | 0 |
+| Total | 2,862 | 19 | 18 |
+
+Sixteen identity bodies ended at 8,632 bytes and two at 5,642 bytes. The deflate
+failure was a transport error. The recorder counted 21 failures across all
+requests, including one truncated live-history reply and one failed weekly-history
+request. All 2,862 valid status samples showed the same boot, both required
+sensors, healthy state, Pause, zero output duties and zero analog setpoints.
+There were no recorded uptime discontinuities.
+
+For the same half-open 24-hour window on both builds, replay with
+`--status-window-s 86400 --max-workload-route-gap-s 300`. Both had 2,880
+attempts. Successful status reads increased from 2,834 on .279 to 2,861 on
+.310, short status bodies fell from 46 to 18, and the longest elapsed status
+gap fell from 210 s to 60 s (limit 45 s). Each full recording includes one
+additional successful poll at the endpoint. The 22-hour comparison above is
+interim. Deflate used 7,016,615 wire bytes for 25,860,267 decoded bytes on its
+successful reads. The rotation changed from nine routes on .279 to ten on .310
+with the selected temperature series, so the comparison cannot isolate a
+compression effect.
+
+The full .310 wall-clock status gap reached 60.46 s (limit 45 s). All ten
+routes exceeded 300 s, with live history at 689.97 s and weekly history at
+600.15 s. The minimum loop-stack reserve was 540 bytes, 484 below the
+1,024-byte floor. The low-water mark does not identify the operation responsible.
+
+Plan a 30–35 minute pretest on the next verified image. Verify the image pins,
+exercise the ten-route rotation at 27 s (270 s nominal), alternate the status
+encodings, and inspect the early stack drop and client/server send evidence by
+route. The shorter interval provides cadence margin only. Check response
+completion and stack reserve independently before committing to another full
+24-hour qualification. A clean pretest leaves that qualification open.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed
