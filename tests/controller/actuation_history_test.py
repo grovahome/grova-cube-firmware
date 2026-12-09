@@ -324,6 +324,32 @@ archive.ingest(Path(sys.argv[2]), Path(sys.argv[3]), "board", [(sys.argv[4], sys
             with closing(sqlite3.connect(archive)) as db:
                 self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
 
+    def test_slow_export_releases_read_lock_before_delivery(self):
+        now = 1700001000
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "history.sqlite"
+            configure(archive, "board", 2, now)
+            rows = [(now - 1000 + i, SENSOR, QUANTITY, "C", "sensor", i, 18, None, None, None)
+                    for i in range(1000)]
+            with closing(sqlite3.connect(archive)) as db, db:
+                db.executemany("INSERT INTO points VALUES(?,?,?,?,?,?,?,?,?,?)", rows)
+
+            class Consumer(io.StringIO):
+                def write(self, text):
+                    if not self.tell():
+                        # A second process could prune as soon as the first bytes reach the pipe.
+                        with closing(sqlite3.connect(archive, timeout=0)) as writer, writer:
+                            writer.execute("DELETE FROM points")
+                    return super().write(text)
+
+            output = Consumer()
+            export_window(archive, [(SENSOR, QUANTITY)], None, None, now, output)
+            self.assertGreater(len(output.getvalue()), 64 * 1024)
+            self.assertEqual([json.loads(line)["epoch_s"] for line in output.getvalue().splitlines()],
+                             [row[0] for row in rows])
+            with closing(sqlite3.connect(archive)) as reader:
+                self.assertEqual(reader.execute("SELECT count(*) FROM points").fetchone(), (0,))
+
     def test_invalid_saved_retention_preserves_existing_samples(self):
         now = 1700001000
         history = snapshot()

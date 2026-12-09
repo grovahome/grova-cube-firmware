@@ -6,6 +6,8 @@ from http.client import HTTPException
 import json
 from pathlib import Path
 import sqlite3
+from shutil import copyfileobj
+from tempfile import SpooledTemporaryFile
 import sys
 import time
 
@@ -208,6 +210,14 @@ def export_window(path, selection, start, end, now, stream, *, cube_id=None, boo
     keys = list(dict.fromkeys(tuple(pair) for pair in selection))
     if not keys or start is not None and end is not None and start >= end:
         raise ValueError("Select a series and a nonempty half-open time interval")
+    # Keep a consistent snapshot while allowing imports to commit during slow output.
+    with SpooledTemporaryFile(mode="w+", encoding="utf-8", newline="\n", max_size=64 * 1024) as pending:
+        write_export_snapshot(path, keys, start, end, now, pending, cube_id, boot)
+        pending.seek(0)
+        copyfileobj(pending, stream, length=16 * 1024)
+
+
+def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
         controller, days = archive_settings(db)

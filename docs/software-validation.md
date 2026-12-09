@@ -1,5 +1,9 @@
 # Software validation
 
+## SQLite history export with a slow consumer
+
+A 1,000-row snapshot exceeded the 64 KiB in-memory spool threshold. A second SQLite connection with zero lock wait deleted the rows when the consumer received its first chunk. The consumer still received all 1,000 original timestamps in order. A read-only replay of the Board 1 temperature archive produced the same 120 JSON Lines as the preceding exporter (SHA-256 `e8f4deffb872c2ca7bd82abcd989b8bcdaf354de0149f4d0b1d7a1dfe4828894`, UTF-8 with LF). The 19 actuation/history, eight baseline and ten history-pattern tests passed. The host temporary file is separate from the archive size limit.
+
 ## Pump reservation value bounds on Founder .335
 
 The host injected six correctly checksummed records, one impossible date and one reservation over 86,400,000 ms for each of the three ports. Reload flagged each ledger and preserved the original NVS bytes. Local paused repair exhausted each budget and retained a later valid date on another port. Reload accepted the repaired record. The full Founder host suite and five HTTP route regressions passed. The Founder-S3 build and standalone image check passed (1,820,320 bytes, SHA-256 `2f2d169d8d8e00acd82b1034ae0208ed13ec60563a9f986c5823d5d30773afe4`). Physical cutoff and interrupted NVS writes still require bench measurements.
