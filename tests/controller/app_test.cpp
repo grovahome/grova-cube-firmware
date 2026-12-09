@@ -5485,6 +5485,34 @@ int main(int argc, char** argv) {
       serializeJson(req, text);
       return run(text.c_str(), remote);
     };
+    JsonDocument legacyMetadata;
+    legacyMetadata["expected_revision"] = 1;
+    auto originalBackup = legacyMetadata["backup"].to<JsonObject>();
+    originalBackup.set(b.as<JsonObjectConst>());
+    originalBackup.remove("created_at_s");
+    originalBackup.remove("firmware_version");
+    String legacyBody, legacyReply;
+    serializeJson(legacyMetadata, legacyBody);
+    assert(founderApp::previewRestore(legacyBody, legacyReply) == 200);
+    for (unsigned fault = 0; fault < 5; ++fault) {
+      req["backup"].set(b.as<JsonObject>());
+      auto damaged = req["backup"].as<JsonObject>();
+      switch (fault) {
+        case 0: damaged["extra"] = true; break;
+        case 1: damaged["configuration"]["extra"] = true; break;
+        case 2: damaged["created_at_s"] = -1; break;
+        case 3: damaged["firmware_version"].to<JsonObject>()["extra"] = true; break;
+        case 4: damaged["configuration"]["revision"] = "1"; break;
+      }
+      JsonDocument preview;
+      preview["expected_revision"] = 1;
+      preview["backup"].set(damaged);
+      String body, response;
+      serializeJson(preview, body);
+      assert(founderApp::previewRestore(body, response) == 400 && !send());
+      assert(before == testNvs::data && !restMode_isEnabled() && founderOutputs::applied(3) == 60);
+    }
+    req["backup"].set(b.as<JsonObject>());
     req["backup"]["hardware_profile"] = "wrong-board";
     assert(!send());
     assert(before == testNvs::data && !restMode_isEnabled());

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .336 validates equipment backup metadata in both preview and restoration before changing the operating mode (CORE-006, CFG-002).
+
 - The manual OTA packaging workflow verifies the final ZIP for the requested channel before artifact upload (OTA-002).
 
 - Founder first-flash package assembly reads the build tree selected by `PLATFORMIO_BUILD_DIR` (OTA-001).

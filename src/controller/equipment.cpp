@@ -990,7 +990,13 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
       b["format"].as<JsonString>() != "grova-core-equipment" ||
       !b["version"].is<unsigned>() || b["version"].as<unsigned>() != 1 ||
       b["hardware_profile"].as<JsonString>() != GROVA_BOARD_PROFILE_ID ||
+      !founderJson::allowedKeys(b.as<JsonObjectConst>(), {"format", "version", "hardware_profile", "firmware_version",
+                                                         "created_at_s", "configuration"}) ||
+      (!b["created_at_s"].isNull() && !b["created_at_s"].is<uint32_t>()) ||
+      (!b["firmware_version"].isUnbound() && !completeText(b["firmware_version"])) ||
       !c.is<JsonObjectConst>() ||
+      !founderJson::allowedKeys(c.as<JsonObjectConst>(), {"schema", "revision", "equipment", "fan_ports", "start_plans"}) ||
+      (!c["revision"].isUnbound() && !c["revision"].is<uint32_t>()) ||
       !supportedConfigurationSchema(c["schema"]) ||
       !c["fan_ports"].is<JsonArrayConst>()) {
     message = "Invalid backup format, version or hardware profile";

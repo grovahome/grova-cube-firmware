@@ -1,5 +1,9 @@
 # Software validation
 
+## Equipment backup metadata on Founder .336
+
+Host tests exercised extra fields at the export and configuration root, a negative creation timestamp, a non-text firmware version and a string revision. Preview returned 400 and restore rejected each request while retaining the same simulated 60% output, operating mode and NVS bytes. A backup without optional source firmware and timestamp still passed preview. An existing compatibility test confirmed that the legacy start_plans hint is ignored and a successful restore pauses the system. The final Founder host run, five HTTP route tests, 35 capture/checker tests, four update comparisons and the Chromium backup suite passed. The verified Founder-S3 application measured 1,820,688 bytes (SHA-256 `43378774524c3fbb20217806564ca00ff02510c7956b74399affee237e14668a`). Physical storage interruption and cross-board restoration remain open.
+
 ## Offline release workflow round trip
 
 The manual distribution workflow now invokes the same verifier a recipient uses on the final ZIP before its existing artifact-upload step. Local subprocess tests ran both CLI commands for synthetic stable and beta builds. Each selected image matched its original SHA-256 and the other channel was unavailable. The actual isolated .335 build produced a beta ZIP whose selected application SHA-256 was `2f2d169d8d8e00acd82b1034ae0208ed13ec60563a9f986c5823d5d30773afe4`. Of 53 package tests, 52 passed and the Windows symlink test skipped. The hosted workflow was not dispatched.

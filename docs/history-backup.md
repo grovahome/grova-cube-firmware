@@ -233,7 +233,7 @@ measurements are empty fields. The filename identifies the selected period.
 ## Equipment backup
 
 GET /api/v1/configuration exports JSON format grova-core-equipment, version 1,
-hardware_profile and a schema-1 equipment configuration. Device/port assignment,
+hardware_profile and an equipment configuration using the schema required by its settings (1 through 7). Device/port assignment,
 mode, fan function, plans, sensor rules and device protection settings are included.
 WLAN/MQTT credentials, instantaneous output/manual demand, operation intent, time
 history, event history and watering/command journals are excluded. Pulse creation
@@ -250,7 +250,7 @@ canonical stored configuration remains bounded to 12 KiB.
 
 The backend first dry-validates the complete configuration using the production
 profile/voltage/assignment/plan/rule/protection parser, without NVS writes or output
-changes. The backup format and hardware profile must match in full. Equipment
+changes. The backup format and hardware profile must match in full. From Founder .336, unknown fields at the file or configuration root fail validation. The existing restore path still ignores a legacy `start_plans` hint and stays paused after a successful restore. Optional firmware and creation-time metadata may be absent. A declared source revision must be an unsigned 32-bit integer. Equipment
 identifiers and names containing embedded zero bytes are rejected during
 validation. It then durably pauses through the existing operation contract and saves
 the configuration. Imported start_plans or operation fields cannot release outputs.
