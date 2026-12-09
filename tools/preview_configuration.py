@@ -7,7 +7,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from check_ota import DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES, RESTORE_PREVIEW_PATH, get_status, request_json
-from configuration_backup import dashboard_layout_digest, read_schedule_timezone, read_verified_backup
+from configuration_backup import dashboard_layout_digest, read_climate_targets, read_schedule_timezone, read_verified_backup
 from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX
 
 
@@ -30,6 +30,9 @@ def preview_configuration(archive, origin):
     board_id = manifest["cube_id"]
     first_status = get_status(origin)
     initial = checkpoint(first_status, board_id)
+    archived_targets = manifest.get("climate_targets")
+    if archived_targets is not None:
+        current_targets = read_climate_targets(first_status)
     zone = manifest.get("schedule_timezone")
     if zone is not None:
         active_zone = read_schedule_timezone(first_status)
@@ -58,10 +61,15 @@ def preview_configuration(archive, origin):
     last_status = get_status(origin)
     if zone is not None and (read_schedule_timezone(last_status) != active_zone or zone not in last_status["schedule_timezones"]):
         raise ValueError("Schedule timezone or available choices changed during preview")
+    if archived_targets is not None and read_climate_targets(last_status) != current_targets:
+        raise ValueError("Climate targets changed during preview")
     if checkpoint(last_status, board_id) != initial:
         raise ValueError("Controller boot or configuration changed during preview")
     report = {"cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
               "archive_dashboard": "previewed" if layout is not None else "unset"}
+    if archived_targets is not None:
+        report["climate_targets"] = {"current": current_targets, "archived": archived_targets,
+                                    "matches": archived_targets == current_targets}
     if zone is not None:
         report["schedule_timezone"] = {"current": active_zone, "archived": zone, "matches": active_zone == zone}
     return report

@@ -8,7 +8,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
 
-from configuration_backup import dashboard_layout_digest, read_schedule_timezone, virtual_sensor_digest, write_backup
+from configuration_backup import dashboard_layout_digest, read_climate_targets, read_schedule_timezone, virtual_sensor_digest, write_backup
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
@@ -233,6 +233,7 @@ def main():
     dashboard.add_argument("--expect-dashboard-layout-sha256", help="Compare the shared dashboard layout to a prior check")
     parser.add_argument("--schedule-timezone", action="store_true",
                         help="Check the active schedule timezone and include it in any configuration backup")
+    parser.add_argument("--climate-targets", action="store_true", help="Check and include the two active climate targets")
     args = parser.parse_args()
     if not args.board_id.strip():
         parser.error("--board-id must be nonempty")
@@ -286,6 +287,8 @@ def main():
                                   require_virtual_settings=read_virtual, expected_ota_error=args.expect_ota_error,
                                   after_ota_failure_count=args.after_ota_failure_count,
                                   require_zero_analog_setpoints=args.require_zero_analog_setpoints)
+            if args.climate_targets:
+                status["climate_targets"] = read_climate_targets(snapshot)
             if args.schedule_timezone:
                 status["schedule_timezone"] = read_schedule_timezone(snapshot)
             if embedded_version is not None and status["firmware_version"] != embedded_version:

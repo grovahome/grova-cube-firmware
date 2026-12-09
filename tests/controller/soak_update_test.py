@@ -35,6 +35,14 @@ class SoakUpdateTest(unittest.TestCase):
                 self.check(post)
         self.check({**self.after, "schedule_timezone": "UTC"})
 
+    def test_optional_climate_targets_must_survive_update(self):
+        targets = {"temperature_c": 25, "humidity_pct": 0}
+        self.before["climate_targets"] = targets
+        self.check({**self.after, "climate_targets": targets})
+        for bad in (None, {**targets, "humidity_pct": False}, {**targets, "temperature_c": 24}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.check({**self.after, "climate_targets": bad})
+
     def test_partial_or_mismatched_update_is_rejected(self):
         for field, value in [
                 *((key, "0" * 64) for key in DIGEST_FIELDS), *((key, False) for key in SCOPE_FIELDS),

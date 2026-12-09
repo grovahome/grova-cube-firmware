@@ -38,6 +38,23 @@ def read_schedule_timezone(status):
     return zone
 
 
+def validate_climate_targets(targets):
+    if not isinstance(targets, dict) or set(targets) != {"temperature_c", "humidity_pct"}:
+        raise ValueError("Expected the two climate targets")
+    for key, minimum, maximum in (("temperature_c", -20, 60), ("humidity_pct", 0, 100)):
+        value = targets[key]
+        if type(value) not in (int, float) or not minimum <= value <= maximum:
+            raise ValueError(f"Invalid climate target: {key}")
+    return targets
+
+
+def read_climate_targets(status):
+    checks = status.get("optional_settings_checks")
+    if not isinstance(checks, dict) or checks.get("targets") is not True:
+        raise ValueError("Climate target settings are unavailable")
+    return validate_climate_targets(status.get("targets"))
+
+
 def virtual_sensor_digest(backup, board_id):
     if (not isinstance(backup, dict) or backup.get("format") != "grova-virtual-climate" or
             type(backup.get("version")) is not int or not 1 <= backup["version"] <= 6 or
@@ -98,9 +115,11 @@ def read_verified_backup(path):
         manifest = read_document(archive, MANIFEST, 4096)
         fields = {"format", "version", *IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS}
         version = manifest.get("version") if isinstance(manifest, dict) else None
-        if type(version) is not int or version not in (1, 2):
+        if type(version) is not int or version not in (1, 2, 3):
             raise ValueError("Unexpected configuration backup manifest")
-        if version == 2:
+        if version == 3:
+            fields.update(("climate_targets", "climate_targets_sha256"))
+        if version == 2 or (version == 3 and "schedule_timezone" in manifest):
             fields.update(("schedule_timezone", "schedule_timezone_sha256"))
         if (manifest.keys() != fields or
                 manifest["format"] != "grova-configuration-backup"):
@@ -111,7 +130,9 @@ def read_verified_backup(path):
                         for key in (*DIGEST_FIELDS, "firmware_elf_sha256")) or
                 not all(type(manifest[key]) is int and 0 <= manifest[key] <= UINT32_MAX for key in SCOPE_FIELDS)):
             raise ValueError("Invalid configuration backup identity, digest or revision")
-        if version == 2 and timezone_digest(manifest["schedule_timezone"]) != manifest["schedule_timezone_sha256"]:
+        if version == 3 and json_digest(validate_climate_targets(manifest["climate_targets"])) != manifest["climate_targets_sha256"]:
+            raise ValueError("Climate target digest mismatch")
+        if "schedule_timezone" in manifest and timezone_digest(manifest["schedule_timezone"]) != manifest["schedule_timezone_sha256"]:
             raise ValueError("Schedule timezone digest mismatch")
         names = {MANIFEST, EQUIPMENT, VIRTUAL}
         revision = manifest["dashboard_layout_revision"]
@@ -157,6 +178,9 @@ def write_backup(path, receipt, equipment, virtual, dashboard):
     if "schedule_timezone" in receipt:
         zone = receipt["schedule_timezone"]
         manifest.update(version=2, schedule_timezone=zone, schedule_timezone_sha256=timezone_digest(zone))
+    if "climate_targets" in receipt:
+        targets = validate_climate_targets(receipt["climate_targets"])
+        manifest.update(version=3, climate_targets=targets, climate_targets_sha256=json_digest(targets))
     documents = {MANIFEST: manifest, EQUIPMENT: equipment, VIRTUAL: virtual}
     if dashboard["revision"]:
         documents[DASHBOARD] = {"format": "grova-dashboard-layout", "version": 1, "layout": dashboard["layout"]}

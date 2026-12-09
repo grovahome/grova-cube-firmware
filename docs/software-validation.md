@@ -1,5 +1,9 @@
 # Software validation
 
+## Climate target backup and preview
+
+Two loopback HTTP endpoints exercised capture, archive verification and preview through their CLIs, with and without the optional timezone. The source's 24.5 °C and 0% targets were compared with the simulated target's 23 °C and 65%. Both used the same controller identity. Each capture made five reads; preview used two status reads and two read-only scope previews. The tests also rejected incorrect types, an unsupported field, out-of-range targets, unavailable settings, a changed target during capture and an altered archive digest. The 34 OTA checker/backup tests and four offline update-comparison tests passed, including format 1 and 2 regressions. Physical cross-board acceptance and coordinated restoration remain open.
+
 ## Checked climate targets on Founder .331
 
 The Founder host suite loaded the original 12-byte target record without a write. An explicit save upgraded it to 16 bytes. A failed upgrade preserved the original bytes and active targets. Each of 16 one-bit changes in the new record and truncation to the legacy length produced the default 23 °C and 65% targets and a failed optional target check. Startup preserved the damaged bytes for diagnosis. The shared host suite passed 25 lifecycle and 17 Wi-Fi scenarios. The isolated Founder-S3 application built and verified (1,819,872 bytes, SHA-256 `0c898d644992ece1ae35d50c5e5f502e2156cb47a50de15a092145780d0b80e9`). Physical interruption during NVS updates remains open.

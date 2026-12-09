@@ -323,11 +323,19 @@ Add `--schedule-timezone` to the capture command to include the active
 schedule timezone. This creates a version 2 manifest with the zone identifier
 and its digest. The capture checks the zone before and after reading the
 exports. The default capture retains version 1 for older tools. The current
-offline verifier reads both versions. With a version 2 backup, the preview
+offline verifier reads versions 1, 2 and 3. With a version 2 backup, the preview
 command below compares the archived zone with the current setting and the
 target's available choices. To restore a different supported zone, use the
 existing timezone selector in System while paused. Include `--schedule-timezone`
 in any subsequent status receipt used for comparison with that backup.
+
+To retain climate targets, add `--climate-targets` to the capture. Archive
+format 3 stores the two active values (°C and % RH) and their digest. The
+timezone remains optional. Both status reads must report valid target settings
+and the same values. The offline archive verifier checks names, ranges and
+digest. The preview reports the archived and target values and whether they
+match. It leaves the target settings untouched. For an update comparison,
+include `--climate-targets` in the later receipt as well.
 
 The loopback regression runs the capture, verification and preview CLIs
 as separate processes. The simulated source reports Asia/Tokyo. A second

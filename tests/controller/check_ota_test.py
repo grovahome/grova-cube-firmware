@@ -658,6 +658,43 @@ class CheckOtaTest(unittest.TestCase):
                                     ("POST", check_ota.RESTORE_PREVIEW_PATH, {"expected_revision": 7, "backup": equipment}),
                                     ("GET", status_path)])
 
+        targets = {"temperature_c": 24.5, "humidity_pct": 0}
+        current = {"temperature_c": 23, "humidity_pct": 65}
+        capture_routes[status_path] = {**status, "targets": targets, "optional_settings_checks": {"targets": True}}
+        target_status.update(targets=current, optional_settings_checks={"targets": True})
+        for options in ([], ["--schedule-timezone"]):
+            with endpoint(capture_routes) as (source, reads), endpoint({status_path: target_status}) as (target, previews):
+                cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0", "--configuration-backup",
+                    str(archive), "--climate-targets", *options)
+                manifest = cli("configuration_backup.py", str(archive))
+                self.assertEqual((manifest["version"], manifest["climate_targets"]), (3, targets))
+                self.assertEqual("schedule_timezone" in manifest, bool(options))
+                report = cli("preview_configuration.py", str(archive), target)
+                self.assertEqual(report["climate_targets"], dict(current=current, archived=targets, matches=False))
+                self.assertEqual(len(reads), 5)
+                self.assertEqual(len(previews), 4)
+        with ZipFile(archive) as bundle:
+            members = {name: bundle.read(name) for name in bundle.namelist()}
+        manifest["climate_targets"]["humidity_pct"] = 1
+        with ZipFile(archive, "w") as bundle:
+            for name, data in members.items():
+                bundle.writestr(name, json.dumps(manifest) if name == bundles.MANIFEST else data)
+        with self.assertRaisesRegex(ValueError, "Climate target digest"):
+            bundles.verify(archive)
+
+    def test_climate_target_scope_checks_types_and_readiness(self):
+        targets = {"humidity_pct": 0, "temperature_c": -20}
+        first = {**STATUS, "targets": targets, "optional_settings_checks": {"targets": True}}
+        self.assertEqual(self.run_check(first, "--climate-targets")[0], 0)
+        for invalid in ({"optional_settings_checks": {"targets": False}}, {"optional_settings_checks": {}},
+                        {"targets": {**targets, "other": 1}}, {"targets": {**targets, "humidity_pct": True}},
+                        {"targets": {**targets, "temperature_c": 61}}):
+            self.assertEqual(self.run_check({**first, **invalid}, "--climate-targets")[0], 2)
+        changed = {**first, "targets": {**targets, "temperature_c": 24}}
+        result, output, _ = self.run_check(first, "--climate-targets", "--dashboard-layout",
+                                          dashboard={"version": 1, "revision": 0, "layout": None}, after_status=changed)
+        self.assertEqual((result, output), (2, ""))
+
     def test_configuration_archive_publishes_only_complete_scopes(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "virtual_sensors": {"settings_ok": True, "revision": 4}}
         registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
