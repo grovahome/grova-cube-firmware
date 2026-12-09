@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Configuration capture and offline verification check nested equipment, fan, schedule and automation fields before accepting them into an archive (CFG-002).
+
 - Founder .336 validates equipment backup metadata in both preview and restoration before changing the operating mode (CORE-006, CFG-002).
 
 - The manual OTA packaging workflow verifies the final ZIP for the requested channel before artifact upload (OTA-002).

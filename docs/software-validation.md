@@ -1,5 +1,9 @@
 # Software validation
 
+## Nested equipment fields in configuration archives
+
+Thirteen saved Board 1 equipment exports passed the nested field checks, including the four-device .251 fixture. The host suite injected an unexpected field at nine positions in equipment, fan, plan, slot, interval, automation, condition, rule and curve records. It also rejected an object in a numeric field and oversized lists of devices, fans, slots, rules, curve points and condition nodes. Capture stopped before fetching another scope or replacing the existing archive. Offline verification also rejected the modified equipment after its manifest digest was recomputed. The 36 capture/checker and four update-comparison tests passed. The field checks cover archive content; controller preview still owns semantic compatibility.
+
 ## Equipment backup metadata on Founder .336
 
 Host tests exercised extra fields at the export and configuration root, a negative creation timestamp, a non-text firmware version and a string revision. Preview returned 400 and restore rejected each request while retaining the same simulated 60% output, operating mode and NVS bytes. A backup without optional source firmware and timestamp still passed preview. An existing compatibility test confirmed that the legacy start_plans hint is ignored and a successful restore pauses the system. The final Founder host run, five HTTP route tests, 35 capture/checker tests, four update comparisons and the Chromium backup suite passed. The verified Founder-S3 application measured 1,820,688 bytes (SHA-256 `43378774524c3fbb20217806564ca00ff02510c7956b74399affee237e14668a`). Physical storage interruption and cross-board restoration remain open.

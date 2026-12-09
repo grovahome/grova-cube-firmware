@@ -8,7 +8,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
 
-from configuration_backup import dashboard_layout_digest, read_climate_targets, read_schedule_timezone, virtual_sensor_digest, write_backup
+from configuration_backup import dashboard_layout_digest, read_climate_targets, read_schedule_timezone, validate_equipment_export, virtual_sensor_digest, write_backup
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
@@ -302,6 +302,8 @@ def main():
             raise ValueError("Configuration backup destination must end in .zip")
         if args.configuration_backup or args.equipment or expected_equipment or expected_content:
             backup = request_json(args.origin, EQUIPMENT_PATH, BACKUP_MAX_BYTES)
+            if args.configuration_backup:
+                validate_equipment_export(backup)
             digest = equipment_digest(backup, args.revision, report["firmware_version"])
             if expected_equipment and digest != expected_equipment:
                 raise ValueError("Equipment configuration SHA-256 does not match")

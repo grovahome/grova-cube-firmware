@@ -749,6 +749,12 @@ class CheckOtaTest(unittest.TestCase):
             self.assertEqual(list(path.parent.iterdir()), [path])
             with ZipFile(path) as archive:
                 members = {name: archive.read(name) for name in archive.namelist()}
+            bad_config = {**equipment["configuration"], "fan_ports": [{"plan": {"slots": [{"private_field": "private"}]}}]}
+            bad_equipment = {**equipment, "configuration": bad_config}
+            failed, stdout, _ = self.run_check(status, "--configuration-backup", str(path), equipment=bad_equipment,
+                                               expect_followup=False)
+            self.assertNotEqual(failed, 0)
+            self.assertEqual((stdout, path.read_bytes()), ("", saved))
             unexpected = {**registry, "items": [{**VIRTUAL_ITEM, "wifi_password": "private"}]}
             invalid, stdout, _ = self.run_check(status, "--configuration-backup", str(path), equipment=equipment,
                                                 virtual=unexpected, expect_followup=False)
@@ -777,7 +783,9 @@ class CheckOtaTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "schema"):
                         bundles.verify(path)
             unknown_cube = {**registry, "controller": "private-zone", "items": []}
-            for updates in ({bundles.MANIFEST: json.dumps({**manifest, "cube_id": "private-zone",
+            for updates in ({bundles.EQUIPMENT: json.dumps(bad_equipment),
+                             bundles.MANIFEST: json.dumps({**manifest, "equipment_sha256": bundles.json_digest(bad_config)})},
+                            {bundles.MANIFEST: json.dumps({**manifest, "cube_id": "private-zone",
                                                            "virtual_sensors_sha256": bundles.json_digest(unknown_cube)}),
                              bundles.VIRTUAL: json.dumps(unknown_cube)},
                             {bundles.VIRTUAL: json.dumps(unexpected),
@@ -792,6 +800,36 @@ class CheckOtaTest(unittest.TestCase):
                         archive.writestr(name, data)
                 with self.assertRaises(ValueError):
                     bundles.verify(path)
+
+    def test_equipment_export_nested_fields_and_bounds(self):
+        condition = {"op": "gt", "rule": 0, "value": 24}
+        row = {"id": "dev1", "mode": "automatic", "max_daily_runtime_ms": 1000,
+               "plan": {"enabled": True, "slots": [{"start_minute": 5, "runtime_ms": 10}],
+                        "interval": {"anchor_minute": 20, "every_minutes": 60, "runtime_ms": 10}},
+               "automation": {"condition": {"op": "and", "args": [condition, condition]},
+                              "rules": [{"signal": "climate.temperature_c", "target": 24,
+                                         "curve": [{"input": 25, "percent": 10}]}]}}
+        config = {"equipment": [row], "fan_ports": [{"enabled": False, "fan_role": "exhaust"}]}
+        bundles.validate_equipment_rows(config)
+        for path in (("equipment", 0), ("fan_ports", 0), ("equipment", 0, "plan"),
+                     ("equipment", 0, "plan", "slots", 0), ("equipment", 0, "plan", "interval"),
+                     ("equipment", 0, "automation"), ("equipment", 0, "automation", "condition", "args", 1),
+                     ("equipment", 0, "automation", "rules", 0), ("equipment", 0, "automation", "rules", 0, "curve", 0)):
+            changed = json.loads(json.dumps(config))
+            item = changed
+            for key in path:
+                item = item[key]
+            item["unexpected"] = "private"
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                bundles.validate_equipment_rows(changed)
+        for invalid in ({"equipment": [{}]*6}, {"fan_ports": [{}]*3},
+                        {"equipment": [{"power_voltage": {"private": True}}]},
+                        {"equipment": [{"plan": {"slots": [{}]*9}}]},
+                        {"fan_ports": [{"automation": {"rules": [{}]*7}}]},
+                        {"equipment": [{"automation": {"rules": [{"curve": [{}]*7}]}}]},
+                        {"equipment": [{"automation": {"condition": {"op": "or", "args": [condition]*15}}}]}):
+            with self.assertRaises(ValueError):
+                bundles.validate_equipment_rows(invalid)
 
     def test_virtual_backup_fields_follow_the_firmware_export_versions(self):
         base = {"format": "grova-virtual-climate", "controller": BOARD.removeprefix("grova-core-"),

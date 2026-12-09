@@ -329,6 +329,8 @@ target's available choices. To restore a different supported zone, use the
 existing timezone selector in System while paused. Include `--schedule-timezone`
 in any subsequent status receipt used for comparison with that backup.
 
+Equipment capture and archive verification check the nested fields and list limits for fan ports, devices, plans, intervals, slots, rules, conditions and curves. The controller preview then checks the actual assignments, references and operating limits for its hardware.
+
 The archive verifier expects a Founder cube ID with twelve hexadecimal digits. Equipment exports may omit their creation timestamp or use null when the clock is unavailable. A present timestamp must be an unsigned 32-bit integer. When a configuration declares a schema, the verifier accepts firmware schema versions 1 through 7.
 
 Capture and offline verification check the named virtual sensor export against the fields for its format version (1 through 6). Unknown fields in the export, sensor rows or nested options stop the operation. A rejected capture preserves the previous ZIP.

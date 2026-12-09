@@ -8,6 +8,7 @@ import re
 from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
+from equipment_backup_fields import validate_equipment_rows
 from record_soak import (BOOT_SESSION_HEX, EQUIPMENT_EXPORT_MAX, SHA256_HEX, UINT32_MAX,
                          equipment_digest, json_digest, parse_controller_json)
 
@@ -164,6 +165,21 @@ def read_document(archive, name, limit):
     return parse_controller_json(raw.decode("utf-8"))
 
 
+def validate_equipment_export(equipment):
+    equipment_fields = {"format", "version", "hardware_profile", "firmware_version", "created_at_s", "configuration"}
+    if (not isinstance(equipment, dict) or equipment.keys() - equipment_fields or
+            not isinstance(equipment.get("configuration"), dict) or
+            equipment["configuration"].keys() - {"schema", "revision", "equipment", "fan_ports"}):
+        raise ValueError("Unexpected fields in a configuration backup scope")
+    created = equipment.get("created_at_s")
+    if created is not None and not unsigned_32(created):
+        raise ValueError("Invalid equipment export timestamp")
+    config = equipment["configuration"]
+    if "schema" in config and (type(config["schema"]) is not int or not 1 <= config["schema"] <= 7):
+        raise ValueError("Unsupported equipment configuration schema")
+    validate_equipment_rows(config)
+
+
 def read_verified_backup(path):
     if path.stat().st_size > 64 * 1024:
         raise ValueError("Configuration archive exceeds 64 KiB")
@@ -202,17 +218,7 @@ def read_verified_backup(path):
             raise ValueError("Configuration backup scopes differ from the manifest")
         equipment = read_document(archive, EQUIPMENT, EQUIPMENT_EXPORT_MAX)
         virtual = read_document(archive, VIRTUAL, EQUIPMENT_EXPORT_MAX)
-        equipment_fields = {"format", "version", "hardware_profile", "firmware_version", "created_at_s", "configuration"}
-        if (not isinstance(equipment, dict) or equipment.keys() - equipment_fields or
-                not isinstance(equipment.get("configuration"), dict) or
-                equipment["configuration"].keys() - {"schema", "revision", "equipment", "fan_ports"}):
-            raise ValueError("Unexpected fields in a configuration backup scope")
-        created = equipment.get("created_at_s")
-        if created is not None and not unsigned_32(created):
-            raise ValueError("Invalid equipment export timestamp")
-        config = equipment["configuration"]
-        if "schema" in config and (type(config["schema"]) is not int or not 1 <= config["schema"] <= 7):
-            raise ValueError("Unsupported equipment configuration schema")
+        validate_equipment_export(equipment)
         layout = None
         if revision:
             backup = read_document(archive, DASHBOARD, 12288)
