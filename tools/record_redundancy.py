@@ -97,6 +97,12 @@ def decision(reply, fixture):
     for row in rows:
         if row.get("quality") not in ("MISSING", "INVALID", "STALE", "OK"):
             raise ValueError("Missing source quality")
+        if "timing" in row or "age_upper_bound_ms" in row:
+            bound = row.get("age_upper_bound_ms")
+            if (row.get("timing") != "unknown_sample_time" or "age_ms" in row or "value" in row or
+                    ("age_upper_bound_ms" in row and (type(bound) is not int or not 0 <= bound < 0xffffffff))):
+                raise ValueError("Inconsistent source timing evidence")
+            continue
         if row["quality"] == "OK":
             if not finite(row.get("value")) or type(row.get("age_ms")) is not int or not 0 <= row["age_ms"] < 10000:
                 raise ValueError("Invalid fresh observation")
@@ -153,6 +159,7 @@ def replay(lines):
     validate_fixture(fixture)
     report = {"fixture": fixture, "observations": 0, "unavailable": 0, "states": {}, "events": []}
     report["fresh_source_skew_ms_by_state"] = {}
+    report["fallback_skips_by_source"] = {}
     cycle_start = None
     report["failover_recoveries"] = []
     previous = last_boot = None
@@ -186,6 +193,13 @@ def replay(lines):
             previous = cycle_start = None
             continue
         boot, state, source, skew = decision(row.get("preview"), fixture)
+        if state == "fallback":
+            for observation in row["preview"]["observations"]:
+                if observation["source"] == source:
+                    break
+                reasons = report["fallback_skips_by_source"].setdefault(observation["source"], {})
+                reason = observation.get("timing", observation["quality"])
+                reasons[reason] = reasons.get(reason, 0) + 1
         if skew is not None:
             group = report["fresh_source_skew_ms_by_state"].setdefault(state, {"count": 0, "min": skew, "max": skew})
             group["count"] += 1

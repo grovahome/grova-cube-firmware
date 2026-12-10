@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SENS-006 failover replay reports why higher-priority sources were skipped and recognises the controller's unknown-sample-time observations.
+
 - SENS-006 redundancy replay reports the recorded times of the primary and fallback observations on both sides of a recovery.
 
 - OTA-002 release selection can pin a channel in a plain catalog or ZIP to the SHA-256 of the selected application build.

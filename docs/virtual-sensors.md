@@ -330,6 +330,12 @@ primary. With one fallback observation its two timestamps coincide. These
 times locate the observations in the capture. Physical disconnection,
 reconnection and controller switching latency require separate measurements.
 
+For each fallback decision, `fallback_skips_by_source` counts why the
+higher-priority sources were skipped. It uses their recorded quality or
+`unknown_sample_time` when the controller could only bound the age. An age
+upper bound alone cannot establish a fresh measurement. Requests without
+a usable preview contribute no source-level diagnosis.
+
 Replay compares the selected value with the observation for the first eligible
 source and checks the reported spread against the fresh source values, allowing
 for their JSON rounding. A single fresh source must have zero spread. A blocked

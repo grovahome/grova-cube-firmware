@@ -47,6 +47,28 @@ def replay(*replies, gap_at=None):
 
 
 class BenchTest(unittest.TestCase):
+    def test_fallback_distinguishes_skipped_sources_and_unknown_sample_time(self):
+        third = "SHT4x@ch2/0x44"
+        fixture = {**FIXTURE, "policy": {**FIXTURE["policy"], "sources": [*SOURCES, third]}}
+        fallback = preview("fallback")
+        fallback["observations"] = [
+            {"source": SOURCES[0], "quality": "STALE", "age_ms": 11000},
+            {"source": SOURCES[1], "quality": "OK", "timing": "unknown_sample_time", "age_upper_bound_ms": 200},
+            {**fallback["observations"][1], "source": third}]
+        fallback["selected_source"] = third
+        rows = [fixture, {"sequence": 1, "elapsed_s": 0, "preview": fallback},
+                {"sequence": 2, "elapsed_s": 5, "error": "timeout"},
+                {"sequence": 3, "elapsed_s": 10, "preview": fallback}]
+        report = recorder.replay(iter(map(json.dumps, rows)))
+        self.assertEqual(report["fallback_skips_by_source"], {
+            SOURCES[0]: {"STALE": 2}, SOURCES[1]: {"unknown_sample_time": 2}})
+        for invalid in ({"age_ms": 100}, {"value": 20}, {"age_upper_bound_ms": True},
+                        {"age_upper_bound_ms": 0xffffffff}, {"timing": "other"}):
+            bad = copy.deepcopy(fallback)
+            bad["observations"][1].update(invalid)
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "timing"):
+                recorder.decision(bad, fixture)
+
     def test_source_skew_preserves_boundary_and_omits_single_source_decisions(self):
         primary = preview("primary")
         primary["observations"][1]["age_ms"] += 2000
