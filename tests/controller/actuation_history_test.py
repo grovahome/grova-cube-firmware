@@ -366,6 +366,47 @@ archive.ingest(Path(sys.argv[2]), Path(sys.argv[3]), "board", [(sys.argv[4], sys
             with closing(sqlite3.connect(archive)) as db:
                 self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
 
+    def test_interrupted_retention_change_preserves_schema_settings_and_points(self):
+        now = 1700001000
+        key = (SENSOR, QUANTITY)
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "history.sqlite"
+            src = Path(directory) / "samples.json"
+            configure(archive, "board", 2, now)
+            history = snapshot()
+            for i, sample in enumerate(history["samples"]):
+                sample["epoch_s"] = now - 86401 + i * 30
+            src.write_text(json.dumps(history), encoding="utf-8")
+            self.assertEqual(ingest(archive, src, "board", [key], now)["inserted"], 11)
+            # Exit after expiry and schema migration have executed, before commit.
+            child = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import archive_history as archive
+expire = archive.expire
+def interrupt(db, days, now):
+    removed = expire(db, days, now)
+    settings = db.execute("SELECT days,max_kib FROM settings").fetchone()
+    if (removed, settings, db.in_transaction, archive.archive_version(db)) != (1, (1, 256), True, 4):
+        raise RuntimeError("Unexpected state before process termination")
+    os._exit(17)
+archive.expire = interrupt
+archive.configure(Path(sys.argv[2]), "board", 1, int(sys.argv[3]), max_kib=256)
+"""
+            result = subprocess.run([sys.executable, "-c", child, str(ROOT / "tools"), str(archive), str(now)],
+                                    capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 17, result.stderr)
+            with closing(sqlite3.connect(archive)) as db:
+                self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (3,))
+                self.assertEqual(db.execute("SELECT * FROM settings").fetchone(), (1, "board", 2))
+            self.assertEqual(ingest(archive, src, "board", [key], now)["existing"], 11)
+            self.assertEqual(configure(archive, "board", 1, now, max_kib=256),
+                             {"controller": "board", "retention_days": 1, "expired_points": 1, "max_kib": 256})
+            retry = ingest(archive, src, "board", [key], now)
+            self.assertEqual((retry["outside_retention"], retry["existing"], retry["inserted"]), (1, 10, 0))
+
     def test_slow_export_releases_read_lock_before_delivery(self):
         now = 1700001000
         with tempfile.TemporaryDirectory() as directory:

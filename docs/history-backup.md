@@ -511,6 +511,10 @@ The exporter stages one consistent result before delivering JSON Lines. Results 
 The start is inclusive and the end exclusive. Export enforces the saved
 retention window at read time even if no prune has run. An interrupted import
 or full database rolls back the complete transaction, including its expiry.
+Changing retention and setting the first size ceiling also use one transaction.
+A host test stopped the process after it migrated a version 3 archive and
+expired an old point. Reopening recovered the original schema, retention
+and all 11 points. Retrying the change kept the ten points within retention.
 
 Archive format 3 saves the controller ID and boot session with every new point
 from an identified snapshot. JSON Lines exports include both fields for those

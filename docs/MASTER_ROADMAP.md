@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **HIST-004 / HIST-005 · Interrupted retention change.** A host process stopped after a version 3 SQLite archive gained a page budget and expired one point, before commit. Reopening passed SQLite integrity checking and recovered the original schema, two-day retention and all 11 samples. Retrying applied the one-day retention and ceiling together. All 21 actuation/history tests passed. Physical storage power-loss and wear checks remain open.
+
 - **PERF-003 · Firmware counters around failed workload reads.** The offline reporter grouped .327's two failed history reads into one same-boot window per route. Neither window showed an additional firmware response or send failure. The cause of the client errors remains open. All 118 recorder tests, ten comparator tests and six auditor tests passed. The selected-series auditor reproduced the 24-hour FAIL. [Counter evidence and limits](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 - **PERF-003 · Selected history series in elapsed-window comparisons.** The comparator reports the source and signal selected by each recorder. The first 2,100 seconds of the .327 pretest and the 24-hour recording both selected `SHT4x@ch3/0x44` temperature and had 78 successful status reads, zero status errors and a 27 s maximum elapsed status gap. The full 24-hour qualification failed. All ten comparator tests passed, including different signals requested through the same route.
