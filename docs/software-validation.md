@@ -1,5 +1,20 @@
 # Software validation
 
+## Founder .344 aggregate count bounds
+
+The live recorder admits one capture every 30 seconds at most. A series
+contributes one value per capture. Five-minute, half-hour and hourly buckets
+can therefore hold at most 10, 60 and 120 valid values, respectively. A
+compile-time check requires the ceiling of bucket duration divided by capture
+interval to fit the stored 8-bit count. Summary counts remain 32-bit.
+
+The S3 ELF reports 246,232 bytes for daily history, 286,744 for weekly
+history, 610,840 for monthly history and 15,360 for sample ages. Together
+they request 1,159,176 bytes before allocator overhead, 86,016 fewer than
+.343. The host test filled three consecutive hourly buckets across uptime
+wrap, checked 120 values in each, a count of 360 in the combined summary
+and one value in the new hour. The complete Founder host suite passed.
+
 ## Founder .343 aggregate history storage
 
 The S3 ELF reports the following fixed PSRAM requests in bytes. Each tier

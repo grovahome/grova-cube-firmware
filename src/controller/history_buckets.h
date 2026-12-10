@@ -31,7 +31,7 @@ struct BucketSeries {
   bool used;
   struct Statistics { float minimum, maximum, mean; };
   Statistics statistics[BucketCount];
-  uint16_t validCounts[BucketCount];
+  uint8_t validCounts[BucketCount];
 
   BucketValues bucketAt(unsigned slot) const {
     const uint16_t valid = validCounts[slot];
@@ -59,6 +59,9 @@ inline void accumulateBucket(BucketSummary& summary, double& total, const Bucket
 
 template<unsigned BucketCount, uint32_t BucketIntervalMs>
 class BucketRecorder {
+  // Captures are at least IntervalMs apart and each series contributes once per capture.
+  static_assert(BucketIntervalMs > 0 && 1 + (BucketIntervalMs - 1) / IntervalMs <= UINT8_MAX,
+                "Valid samples in one bucket must fit in a byte");
  public:
   BucketStamp stamps[BucketCount];
   BucketSeries<BucketCount> series[MaxSeries];
@@ -224,9 +227,9 @@ class BucketRecorder {
 
 using DailyRecorder = BucketRecorder<DailyCapacity, DailyIntervalMs>;
 using MonthlyRecorder = BucketRecorder<MonthlyCapacity, MonthlyIntervalMs>;
-static_assert(sizeof(MonthlyRecorder) <= 642 * 1024, "Monthly history PSRAM budget");
+static_assert(sizeof(MonthlyRecorder) <= 597 * 1024, "Monthly history PSRAM budget");
 using WeeklyRecorder = BucketRecorder<WeeklyCapacity, WeeklyIntervalMs>;
-static_assert(sizeof(DailyRecorder) <= 260 * 1024, "Daily history PSRAM budget");
-static_assert(sizeof(WeeklyRecorder) <= 302 * 1024, "Weekly history PSRAM budget");
+static_assert(sizeof(DailyRecorder) <= 241 * 1024, "Daily history PSRAM budget");
+static_assert(sizeof(WeeklyRecorder) <= 281 * 1024, "Weekly history PSRAM budget");
 
 }  // namespace founderHistory

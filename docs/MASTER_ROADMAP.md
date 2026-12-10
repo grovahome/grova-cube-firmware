@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **HIST-004 / PERF-001 · Founder .344.** The 30-second capture interval bounds each hourly series count at 120. Byte counts save another 84 KiB in the S3 history allocation. The complete Founder host suite verified three full hours, a 360-value summary and uptime wrap. The S3 image verified. Physical PSRAM fragmentation and capture latency remain open. [Count bounds and target sizes](software-validation.md#founder-344-aggregate-count-bounds)
+
 - **HIST-004 / PERF-001 · Founder .343.** Moving the aggregate series counts into their own arrays reduced measured S3 history PSRAM requests from 1,417,224 to 1,245,192 bytes at the same retention and precision. The Founder host suite, aligned and reversed capture benchmarks, S3 build and image check passed. Physical fragmentation and capture latency remain open. [Target allocation sizes](software-validation.md#founder-343-aggregate-history-storage)
 
 - **HIST-005 · Multi-series SQLite export.** With 32 series and 1,000 timestamps each, selecting 16 series across 800 timestamps produced 12,800 byte-identical JSON Lines records. The export used approximately 473,800 SQLite VM instructions versus 1,792,200 before (SQLite 3.50.4, sampled every 100 instructions). Tests checked requested order, duplicate and absent selections, boot and time filters, null values and identical SQLite file contents after export. All 22 actuation/history and eight temperature-baseline tests passed. This measures host database work.

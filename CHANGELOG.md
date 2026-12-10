@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .344 saves another 84 KiB of history PSRAM using byte-sized per-bucket counts bounded by the recorder cadence (HIST-004).
+
 - Founder .343 saves 168 KiB of fixed history PSRAM while retaining the full daily, weekly and monthly aggregates (HIST-004).
 
 - HIST-005 host archive export scans the time range once for a multi-series selection while preserving series and timestamp order.

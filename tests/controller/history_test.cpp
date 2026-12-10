@@ -89,6 +89,29 @@ static void checkBucketSeriesIdentity() {
   assert(!tier.series[3].used && tier.omitted == 0);
 }
 
+static void checkFullHourlyBucketCounts() {
+  Recorder live;
+  BucketRecorder<4, MonthlyIntervalMs> tier{};
+  live.begin();
+  constexpr unsigned perHour = MonthlyIntervalMs / IntervalMs;
+  static_assert(perHour == 120, "Monthly retention uses thirty-second captures");
+  for (unsigned n = 0; n <= 3 * perHour; ++n) {
+    const uint32_t now = UINT32_MAX - IntervalMs + n * IntervalMs;
+    assert(live.start(now, 0));
+    assert(live.put("probe", 0, 99));
+    assert(live.put("probe", 0, float(n / perHour)));
+    tier.capture(live);
+    assert(!live.start(now + IntervalMs - 1, 0));
+  }
+  for (unsigned hour = 0; hour < 3; ++hour) {
+    const auto values = tier.series[0].bucketAt(tier.position(hour));
+    assert(values.valid == perHour && values.mean == hour);
+  }
+  const auto summary = tier.summarizeCompleted(tier.series[0], 3);
+  assert(summary.valid == 360 && summary.captures == 360 && summary.mean == 1);
+  assert(tier.series[0].bucketAt(tier.position(3)).valid == 1);
+}
+
 static void checkNewSeriesClearsRetainedBuckets() {
   Recorder live;
   BucketRecorder<5, IntervalMs> tier{};
@@ -181,6 +204,7 @@ int main() {
   checkTrailingMedian();
   checkSummaryReferenceVectors();
   checkNewSeriesClearsRetainedBuckets();
+  checkFullHourlyBucketCounts();
   checkBucketCapacityCounters();
   checkBucketSeriesIdentity();
   Recorder h;
