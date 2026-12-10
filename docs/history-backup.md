@@ -490,6 +490,13 @@ sample ticks are included when available. Missing values produce no line.
 An offline replay of the identified Board 1 SHT4x archive matched all 120
 values, timestamps, measurement ages and identities against its JSON Lines export.
 
+On 10 December 2026 a disposable InfluxDB 1.8.10 instance bound to loopback
+accepted the same export twice via `/write?db=grova&precision=ns`. Both writes
+returned HTTP 204. Querying `SELECT * FROM grova_history ORDER BY time` with
+`epoch=ns` returned exactly 120 points. Every timestamp, value, tag, uptime,
+sample age, sample tick, controller ID and boot ID matched the SQLite JSON
+Lines export for boot `a00ed3fb7a3bfa4c`. This check used the saved archive.
+
 The exporter stages one consistent result before delivering JSON Lines. Results larger than 64 KiB spill to a temporary file on the host. The SQLite read lock is released before delivery, so a slow pipe or disconnected consumer cannot hold up subsequent archive writes. Allow temporary space for the selected export.
 
 The start is inclusive and the end exclusive. Export enforces the saved
