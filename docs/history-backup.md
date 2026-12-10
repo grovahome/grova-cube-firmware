@@ -423,6 +423,12 @@ Save **Live-Verlauf als JSON** and choose the source and signal to export.
 The controller tag identifies this snapshot in a multi-board database.
 Repeat `--series` for additional channels.
 
+To include the recorded controller and boot IDs as string fields on every
+point, use an identified snapshot and add `--include-identity`.
+`--expect-cube-id` and `--expect-boot` can check the input independently
+of whether the output includes those IDs. The default exports the chosen
+controller label only.
+
 ```text
 python tools/export_history_influx.py grova-verlauf-live.json founder.lp --controller board1 --series OUT12_1 actuation.percent
 ```

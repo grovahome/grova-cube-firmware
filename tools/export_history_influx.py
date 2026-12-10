@@ -33,11 +33,13 @@ def point_line(prefix, value, tick, epoch, age, capture=None):
     return f"{prefix} {fields} {epoch * 1_000_000_000}\n"
 
 
-def export_history(source, destination, controller, selection, *, cube_id=None, boot=None):
+def export_history(source, destination, controller, selection, *, cube_id=None, boot=None, include_identity=False):
     if destination.resolve() == source.resolve():
         raise ValueError("Export needs a separate output file")
     history = read_history(source)
-    check_capture_identity(history, cube_id, boot)
+    capture = check_capture_identity(history, cube_id, boot)
+    if include_identity and capture is None:
+        raise ValueError("Including controller and boot identity requires an identified snapshot")
     ticks, epochs, selected = selected_dated_series(history, selection)
     counters = {"series": len(selected), "written_points": 0, "undated_samples": epochs.count(None),
                 "missing_values_at_dated_samples": 0}
@@ -55,7 +57,7 @@ def export_history(source, destination, controller, selection, *, cube_id=None, 
                     if value is None:
                         counters["missing_values_at_dated_samples"] += 1
                         continue
-                    stream.write(point_line(prefix, value, tick, epoch, age))
+                    stream.write(point_line(prefix, value, tick, epoch, age, capture if include_identity else None))
                     counters["written_points"] += 1
         if not counters["written_points"]:
             raise ValueError("No timestamped numeric points in selected series")
@@ -73,11 +75,13 @@ def main():
     parser.add_argument("--controller", required=True, help="Controller tag for this snapshot")
     parser.add_argument("--expect-cube-id", help="Require this embedded controller identity")
     parser.add_argument("--expect-boot", help="Require this embedded boot session")
+    parser.add_argument("--include-identity", action="store_true", help="Write verified controller and boot IDs as point fields")
     parser.add_argument("--series", nargs=2, metavar=("SOURCE", "SIGNAL"), action="append", required=True)
     args = parser.parse_args()
     try:
         print(json.dumps(export_history(args.snapshot, args.output, args.controller, args.series,
-                                        cube_id=args.expect_cube_id, boot=args.expect_boot)))
+                                        cube_id=args.expect_cube_id, boot=args.expect_boot,
+                                        include_identity=args.include_identity)))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

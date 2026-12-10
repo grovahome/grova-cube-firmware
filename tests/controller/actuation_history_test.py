@@ -131,6 +131,26 @@ class ActuationHistoryTest(unittest.TestCase):
             self.assertIn("value=-1.25", lines[1])
             self.assertNotIn(OUTPUT, out.read_text())
 
+    def test_direct_export_requires_explicit_identity_disclosure(self):
+        history = snapshot()
+        history["samples"][0]["epoch_s"] = 1700000000
+        cube, boot = "grova-core-001122334455", "0123456789abcdef"
+        with tempfile.TemporaryDirectory() as directory:
+            src, out = Path(directory) / "history.json", Path(directory) / "points.lp"
+            args = (src, out, "alias", [(SENSOR, QUANTITY)])
+            src.write_text(json.dumps(history))
+            out.write_bytes(b"previous")
+            with self.assertRaisesRegex(ValueError, "identified snapshot"):
+                export_history(*args, include_identity=True)
+            self.assertEqual(out.read_bytes(), b"previous")
+            history["capture"] = {"cube_id": cube, "boot_session_id": boot}
+            src.write_text(json.dumps(history))
+            export_history(*args, cube_id=cube, boot=boot)
+            self.assertNotIn(cube, out.read_text())
+            self.assertNotIn(boot, out.read_text())
+            export_history(*args, include_identity=True)
+            self.assertIn(f',cube_id="{cube}",boot_session_id="{boot}" ', out.read_text())
+
     def test_invalid_history_export_preserves_existing_file(self):
         history = snapshot()
         with tempfile.TemporaryDirectory() as directory:

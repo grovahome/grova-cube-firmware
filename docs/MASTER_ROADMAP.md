@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **HIST-005 · identified snapshot export.** With explicit identity inclusion, the direct SHT4x export produced 120 points from a saved Board 1 snapshot. All 115 timestamps shared with the separately saved SQLite archive had identical InfluxDB lines, including values, age, uptime and boot identity. The other five points of each export lay outside the overlap. All 25 archive and actuation-history tests passed. Controller-side persistence and interrupted flash writes remain open.
+
 - **INS-005 · paired dashboard exports.** The offline comparison can join a full live history with an identified single-sensor measurement-age export from the same boot. A shifted fixture across uptime wrap retained three valid readings per window. Wrong controller or boot, conflicting values and skipped captures were rejected. Hardware correlation is pending.
 
 - **INS-005 · offline comparison.** When measurement ages are present, both the capture and the sensor reading must fall in the same comparison window. The host fixture covers a cached reading on each boundary across uptime wrap, unknown age and the three-of-four coverage threshold. Legacy snapshots report capture-only timing. Physical correlation remains open.

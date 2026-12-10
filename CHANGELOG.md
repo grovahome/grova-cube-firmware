@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-005 direct InfluxDB export can include recorded controller and boot IDs on request.
+
 - INS-005 can read measurement ages from the separate identified sensor export alongside the full live history.
 
 - INS-005 offline actuator comparisons use recorded measurement ages to exclude sensor readings cached before each comparison window.
