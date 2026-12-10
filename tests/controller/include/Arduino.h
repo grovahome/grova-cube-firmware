@@ -8,8 +8,12 @@
 #define INPUT 0
 #define INPUT_PULLUP 2
 #define CHANGE 3
+#define FALLING 2
 int digitalRead(int);
 void attachInterrupt(int, void (*)(), int);
+inline int digitalPinToInterrupt(int pin) { return pin; }
+inline void noInterrupts() {}
+inline void interrupts() {}
 void digitalWrite(int, int);
 void pinMode(int, int);
 double ledcSetup(int, double, int);
@@ -18,6 +22,7 @@ void ledcWrite(int, int);
 void neopixelWrite(int, int, int, int);
 
 struct TestESP {
+  uint32_t psramBytes = 8388608;
   uint64_t getEfuseMac() {
     return 0x123456;
   }
@@ -25,7 +30,16 @@ struct TestESP {
     return 16777216;
   }
   uint32_t getPsramSize() {
-    return 8388608;
+    return psramBytes;
+  }
+  uint32_t getFreePsram() {
+    return psramBytes ? 6291456 : 0;
+  }
+  uint32_t getMinFreePsram() {
+    return psramBytes ? 5242880 : 0;
+  }
+  uint32_t getMaxAllocPsram() {
+    return psramBytes ? 4194304 : 0;
   }
   uint32_t getFreeHeap() {
     return 200000;
@@ -40,6 +54,9 @@ void delay(unsigned long);
 template <class T>
 T constrain(T value, T low, T high) {
   return value < low ? low : value > high ? high : value;
+}
+inline long map(long value, long inMin, long inMax, long outMin, long outMax) {
+  return (value - inMin) * (outMax - outMin) / (inMax - inMin) + outMin;
 }
 
 #define IRAM_ATTR

@@ -1,0 +1,218 @@
+"""Check that soak comparisons preserve the bench fixture and measurement window."""
+
+from pathlib import Path
+import json
+import tempfile
+import sys
+import unittest
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from compare_soak import compare_reports, compare_status_windows
+from record_soak import FOUNDER_OUTPUT_IDS, summarize_rows
+
+
+def capture(build="before", slot="ota_0", boot="0123456789abcdef", route="weekly", size=90, peak=12,
+            second_sensor="SHT4x@ch3/0x44", second_sample=None, extra_reads=()):
+    start = {"type": "start", "firmware": build, "duration_s": 5, "interval_s": 5,
+             "history_routes": [route], "history_series": ["SHT4x@ch3/0x44", "climate.temperature_c"]}
+    sample = {"type": "sample", "healthy": True, "cube_id": "test-founder",
+              "firmware_elf_sha256": ("a" if build == "before" else "b") * 64, "equipment_revision": 1,
+              "running_slot": slot, "boot_session_id": boot, "paused": True, "mqtt_connected": False,
+              "output_duties": dict.fromkeys(FOUNDER_OUTPUT_IDS, 0), "configured_equipment_count": 2,
+              "automatic_rule_count": 3, "valid_sensor_count": 1, "valid_sensor_sources": ["SHT4x@ch3/0x44"],
+              "free_heap": 4000, "bytes": size, "read_ms": peak}
+    return summarize_rows(start, [
+        {**sample, "uptime_s": 100, "elapsed_s": 0},
+        {"type": "history_request", "elapsed_s": 1, "route": route, "status": 200, "bytes": 25, "read_ms": peak},
+        *extra_reads,
+        {**sample, "uptime_s": 105, "elapsed_s": 5, "valid_sensor_sources": [second_sensor],
+         **(second_sample or {})},
+        {"type": "finished", "elapsed_s": 5},
+    ])
+
+
+class CompareSoakTest(unittest.TestCase):
+    def test_status_prefix_keeps_errors_and_requires_observed_boundary(self):
+        start = {"type": "start", "firmware": "test", "interval_s": 1, "duration_s": 10}
+        sample = {"type": "sample", "healthy": True, "cube_id": "board", "firmware_elf_sha256": "a" * 64,
+                  "equipment_revision": 1, "boot_session_id": "0123456789abcdef", "paused": True,
+                  "output_duties": dict.fromkeys(FOUNDER_OUTPUT_IDS, 0), "valid_sensor_count": 1, "valid_sensor_sources": ["sensor"],
+                  "configured_equipment_count": 0, "automatic_rule_count": 0}
+        error = {"type": "error", "reason": "body_length", "advertised_bytes": 100, "received_bytes": 50}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "window.jsonl"
+            def write(rows):
+                path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            rows = [start, {**sample, "elapsed_s": 0, "uptime_s": 10},
+                    {**sample, "elapsed_s": 1, "uptime_s": 11}, {**error, "elapsed_s": 3}]
+            write(rows)
+            with self.assertRaisesRegex(ValueError, "boundary"):
+                compare_status_windows(path, path, 5)
+            write([*rows, {**error, "elapsed_s": 5}])
+            run = compare_status_windows(path, path, 5)["runs"]["before"]
+            self.assertEqual((run["samples"], run["errors"], run["max_sample_gap_s"]), (2, 1, 4))
+            self.assertEqual(run["memory_minimums"]["loop_stack_low_water_min_bytes"], {"minimum_bytes": None, "samples": 0})
+            self.assertEqual(run["status_poll_slots"], {"scheduled": 5, "observed": 3, "missing": 2, "repeated_attempts": 0})
+            self.assertIsNone(run["history_series"])
+            selected = Path(directory) / "selected.jsonl"
+            source = "SHT4x@ch3/0x44"
+            for signal, target in (("climate.temperature_c", path), ("climate.humidity_pct", selected)):
+                series_start = {**start, "history_routes": ["sensor_series"], "history_series": [source, signal]}
+                target.write_text("".join(json.dumps(row) + "\n" for row in
+                                          [series_start, *rows[1:], {**error, "elapsed_s": 5}]), encoding="utf-8")
+            comparison = compare_status_windows(path, selected, 5)["runs"]
+            self.assertEqual(comparison["before"]["history_routes"], comparison["after"]["history_routes"])
+            self.assertEqual(comparison["before"]["history_series"], [source, "climate.temperature_c"])
+            self.assertEqual(comparison["after"]["history_series"], [source, "climate.humidity_pct"])
+            # Five attempts can occupy just three slots. An attempt at the window boundary belongs to the next window.
+            write([*rows, {**error, "elapsed_s": 3.1}, {**error, "elapsed_s": 3.9}, {**error, "elapsed_s": 5}])
+            repeated = compare_status_windows(path, path, 5)["runs"]["before"]
+            self.assertEqual(repeated["samples"] + repeated["errors"], 5)
+            self.assertEqual(repeated["status_poll_slots"], {"scheduled": 5, "observed": 3, "missing": 2, "repeated_attempts": 2})
+            write([{**start, "expected_cube_id": "other-board"}, *rows[1:], {**error, "elapsed_s": 5}])
+            with self.assertRaisesRegex(ValueError, "recorded identity for cube_id"):
+                compare_status_windows(path, path, 5)
+            write([*rows, {**error, "elapsed_s": 5}])
+            for requirements, diagnostic in (
+                    ({"min_valid_sensors": 2}, "inventory minimum"),
+                    ({"required_sensor_sources": ["missing"]}, "sensor source"),
+                    ({"require_zero_analog_setpoints": True}, "analog setpoints")):
+                write([{**start, **requirements}, *rows[1:], {**error, "elapsed_s": 5}])
+                with self.assertRaisesRegex(ValueError, diagnostic):
+                    compare_status_windows(path, path, 5)
+            write([*rows, {**error, "elapsed_s": 5}])
+            pinned = Path(directory) / "pinned.jsonl"
+            pin = "a1" * 32
+            snapshot = {"type": "snapshot_request", "route": "equipment_configuration",
+                        "status": 200, "bytes": 32, "elapsed_s": 2, "equipment_sha256": pin}
+            def write_pinned(reads):
+                pinned_rows = [{**start, "expected_equipment_sha256": pin,
+                                "snapshot_routes": ["equipment_configuration"]},
+                               *rows[1:3], *reads, {**error, "elapsed_s": 5}]
+                pinned.write_text("".join(json.dumps(row) + "\n" for row in pinned_rows), encoding="utf-8")
+            write_pinned([snapshot])
+            self.assertEqual(compare_status_windows(pinned, pinned, 5)["fixture"]["verified_equipment_sha256"], pin)
+            def gap_check(limit):
+                report = compare_status_windows(pinned, pinned, 5, max_route_gap_s=limit)
+                return report["runs"]["after"]["workload_route_gap_checks"]["snapshot/equipment_configuration"]
+            self.assertEqual(gap_check(3), {"measured_s": 3, "required_max_s": 3, "passed": True})
+            self.assertFalse(gap_check(2)["passed"])
+            for invalid in (0, -1, float("nan"), float("inf")):
+                with self.assertRaisesRegex(ValueError, "positive and finite"):
+                    gap_check(invalid)
+            with self.assertRaisesRegex(ValueError, "equipment digest"):
+                compare_status_windows(path, pinned, 5)
+            for reads in ([], [{**snapshot, "equipment_sha256": "b2" * 32}],
+                          [snapshot, {**snapshot, "elapsed_s": 4, "status": 503}]):
+                write_pinned(reads)
+                with self.assertRaisesRegex(ValueError, "verified equipment digest"):
+                    compare_status_windows(pinned, pinned, 5)
+            write([*rows, {**sample, "boot_session_id": "0" * 16, "elapsed_s": 4, "uptime_s": 12},
+                   {**error, "elapsed_s": 5}])
+            with self.assertRaisesRegex(ValueError, "fixture evidence"):
+                compare_status_windows(path, path, 5)
+
+    def test_pinned_equipment_requires_matching_observed_content_in_both_runs(self):
+        digest = "12" * 32
+        def pinned(report, pin, stable=True):
+            return {**report, "expected_equipment_sha256": pin,
+                    "equipment_digest_evidence": {"reads": 1, "observed": 1, "first": pin, "stable": stable}}
+        before = pinned(capture(), digest)
+        after = capture("after", "ota_1", "abcdef0123456789")
+        compare_reports(before, pinned(after, digest))
+        for other in (after, pinned(after, "34" * 32), pinned(after, digest, stable=False)):
+            with self.assertRaisesRegex(ValueError, "same verified equipment digest"):
+                compare_reports(before, other)
+
+    def test_completed_comparison_applies_recorded_route_gap(self):
+        before = capture()
+        with self.assertRaisesRegex(ValueError, "recorded workload route gap"):
+            compare_reports({**before, "planned_route_gap_s": 1}, capture("after"))
+
+    def test_compares_builds_and_slots_on_one_fixture(self):
+        result = compare_reports(capture(), capture("after", "ota_1", "abcdef0123456789", size=86, peak=16))
+        self.assertEqual(result["fixture"]["cube_id"], "test-founder")
+        self.assertEqual(result["fixture"]["valid_sensor_sources"], ["SHT4x@ch3/0x44"])
+        self.assertEqual(result["runs"]["after"]["running_slot"], "ota_1")
+        self.assertEqual(result["runs"]["before"]["recorded_duration_s"], 5)
+        self.assertEqual(result["runs"]["before"]["controller_uptime"]["first_s"], 100)
+        self.assertEqual(result["runs"]["before"]["controller_uptime"]["last_s"], 105)
+        self.assertEqual(result["metrics"]["status_read_peak_ms"], {"before": 12, "after": 16, "delta": 4,
+                                                                "before_samples": 2, "after_samples": 2})
+        self.assertEqual(result["metrics"]["status_response_peak_bytes"]["delta"], -4)
+        self.assertEqual(result["workloads"]["history/weekly"]["read_peaks_ms"]["delta"], 4)
+        self.assertIsNone(result["metrics"]["free_psram_min_bytes"]["delta"])
+
+    def test_rejects_different_fixtures_or_incomplete_evidence(self):
+        before = capture()
+        for changes, error in (
+            ({"cube_id": "other"}, "fixture differs"),
+            ({"equipment_revision": 2}, "fixture differs"),
+            ({"inventory_sample_counts": {}}, "inventory evidence"),
+            ({"valid_sensor_inventory": {"stable": False}}, "valid sensor sources throughout"),
+            ({"valid_sensor_inventory": {"stable": True, "first_sources": ["SHT4x@ch4/0x44"]}}, "fixture differs"),
+            ({"firmware_elf_sha256": None}, "ELF fingerprint"),
+            ({"paused_output_samples": 1}, "recorded Pause"),
+            ({"controller_uptime": {"samples_with_evidence": 2, "advance_s": None}}, "uptime evidence"),
+            ({"workload_checks_passed": False}, "cover all selected routes"),
+        ):
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, error):
+                    compare_reports(before, {**before, **changes})
+        with self.assertRaisesRegex(ValueError, "history workload differs"):
+            compare_reports(before, capture(route="live"))
+        with self.assertRaisesRegex(ValueError, "valid sensor sources throughout"):
+            compare_reports(before, capture(second_sensor="SHT4x@ch4/0x44"))
+
+    def test_rejects_changes_within_a_single_capture(self):
+        for field, value in (("cube_id", "other"), ("firmware_elf_sha256", "c" * 64),
+                             ("running_slot", "ota_1"), ("equipment_revision", True),
+                             ("configured_equipment_count", 3), ("automatic_rule_count", 4)):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "changed during recording: " + field):
+                compare_reports(capture(), capture(second_sample={field: value}))
+
+    def test_memory_delta_requires_all_samples_from_each_run(self):
+        full = capture()
+        partial = capture(second_sample={"free_heap": None})
+        for before, after, counts in ((full, partial, (2, 1)), (partial, full, (1, 2))):
+            metric = compare_reports(before, after)["metrics"]["free_heap_min_bytes"]
+            self.assertEqual((metric["before_samples"], metric["after_samples"]), counts)
+            self.assertEqual((metric["before"], metric["after"]), (4000, 4000))
+            self.assertIsNone(metric["delta"])
+        self.assertEqual(compare_reports(full, full)["metrics"]["free_heap_min_bytes"]["delta"], 0)
+
+    def test_compares_history_peaks_only_when_the_new_captures_are_qualified(self):
+        before = {**capture(), "history_capture_counts": {"delta": {"capture_count": 4}},
+                  "history_capture_window_peak_us": 300}
+        after = {**capture(), "history_capture_counts": {"delta": {"capture_count": 3}},
+                 "history_capture_window_peak_us": 200}
+        peak = compare_reports(before, after)["metrics"]["history_capture_window_peak_us"]
+        self.assertEqual(peak, {"before": 300, "after": 200, "delta": -100, "before_captures": 4, "after_captures": 3})
+        incomplete = {**after, "history_capture_window_peak_us": None}
+        self.assertIsNone(compare_reports(before, incomplete)["metrics"]["history_capture_window_peak_us"]["delta"])
+
+    def test_http_delta_requires_coverage_per_metric_and_route(self):
+        after = capture(second_sample={"bytes": None}, extra_reads=[
+            {"type": "history_request", "route": "weekly", "elapsed_s": 2, "status": 200, "bytes": 33}])
+        result = compare_reports(capture(), after)
+        self.assertIsNone(result["metrics"]["status_response_peak_bytes"]["delta"])
+        self.assertEqual(result["metrics"]["status_read_peak_ms"]["delta"], 0)
+        weekly = result["workloads"]["history/weekly"]
+        self.assertIsNone(weekly["read_peaks_ms"]["delta"])
+        self.assertEqual(weekly["response_peaks_bytes"]["delta"], 8)
+
+    def test_optional_mqtt_state_requires_evidence_in_both_captures(self):
+        offline = capture()
+        self.assertEqual(compare_reports(offline, offline, "disconnected")["runs"]["after"]["mqtt_disconnected_samples"], 2)
+        for value in (True, None, 0):
+            mixed = capture(second_sample={"mqtt_connected": value})
+            for pair in ((mixed, offline), (offline, mixed)):
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "MQTT disconnected"):
+                    compare_reports(*pair, mqtt_state="disconnected")
+        with self.assertRaisesRegex(ValueError, "MQTT connected"):
+            compare_reports(offline, offline, "connected")
+
+
+if __name__ == "__main__":
+    unittest.main()

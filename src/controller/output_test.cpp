@@ -18,7 +18,7 @@ static uint32_t startedAt = 0;
 bool available() {
   return restMode_isEnabled() && founderOutputs::ready() && founderEquipment::settingsReady() &&
          !founderOutputs::inhibited() && !wifiOTA_requiresSetup() && !wifiOTA_isTesting() &&
-         !wifiOTA_setupActive();
+         !wifiOTA_provisioningActive();
 }
 
 bool running() {

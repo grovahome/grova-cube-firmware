@@ -1,0 +1,357 @@
+"""Verify a local Founder configuration backup."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import zlib
+from tempfile import NamedTemporaryFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
+
+from equipment_backup_fields import validate_equipment_rows
+from record_soak import (BOOT_SESSION_HEX, EQUIPMENT_EXPORT_MAX, SHA256_HEX, UINT32_MAX,
+                         equipment_digest, json_digest, parse_controller_json)
+
+MANIFEST = "manifest.json"
+EQUIPMENT = "grova-geraete-regeln.json"
+VIRTUAL = "grova-klimasensoren.json"
+DASHBOARD = "grova-dashboard-layout.json"
+DASHBOARD_LAYOUT_MAX_BYTES = 8 * 1024
+SCOPE_FIELDS = ("equipment_revision", "virtual_sensors_revision", "dashboard_layout_revision")
+DIGEST_FIELDS = ("equipment_sha256", "virtual_sensors_sha256", "dashboard_layout_sha256")
+IDENTITY_FIELDS = ("cube_id", "boot_session_id", "firmware_version", "firmware_elf_sha256")
+
+
+def timezone_digest(zone):
+    # These IDs are the bounded schedule settings supported by this backup format.
+    if zone not in ("UTC", "Europe/Berlin", "Europe/London", "America/New_York", "Asia/Tokyo"):
+        raise ValueError("Unsupported schedule timezone in the configuration backup")
+    return json_digest({"schedule_timezone": zone})
+
+
+def read_schedule_timezone(status):
+    if not isinstance(status, dict):
+        raise ValueError("Expected Founder status with schedule timezone settings")
+    zone = status.get("schedule_timezone")
+    timezone_digest(zone)
+    available = status.get("schedule_timezones")
+    if not isinstance(available, list) or zone not in available:
+        raise ValueError("Active schedule timezone must be available on the controller")
+    return zone
+
+
+def validate_climate_targets(targets):
+    if not isinstance(targets, dict) or set(targets) != {"temperature_c", "humidity_pct"}:
+        raise ValueError("Expected the two climate targets")
+    for key, minimum, maximum in (("temperature_c", -20, 60), ("humidity_pct", 0, 100)):
+        value = targets[key]
+        if type(value) not in (int, float) or not minimum <= value <= maximum:
+            raise ValueError(f"Invalid climate target: {key}")
+    return targets
+
+
+def read_climate_targets(status):
+    checks = status.get("optional_settings_checks")
+    if not isinstance(checks, dict) or checks.get("targets") is not True:
+        raise ValueError("Climate target settings are unavailable")
+    return validate_climate_targets(status.get("targets"))
+
+
+def source_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9@/]{1,39}", value) is not None
+
+
+def physical_source_id(value):
+    return source_id(value) and not value.startswith("virtual/")
+
+
+def validate_climate_inputs(inputs):
+    if inputs == {"mode": "auto"}:
+        return inputs
+    if (not isinstance(inputs, dict) or set(inputs) != {"mode", "temperature_source", "humidity_source"}
+            or inputs["mode"] != "fixed" or not source_id(inputs["temperature_source"])
+            or not source_id(inputs["humidity_source"])):
+        raise ValueError("Invalid climate input selection")
+    return inputs
+
+
+def read_climate_inputs(status):
+    checks = status.get("optional_settings_checks")
+    climate = status.get("virtual_climate")
+    if not isinstance(checks, dict) or checks.get("climate_inputs") is not True or not isinstance(climate, dict):
+        raise ValueError("Climate input settings are unavailable")
+    inputs = {"mode": climate.get("input_mode")}
+    if inputs["mode"] == "fixed":
+        inputs.update(temperature_source=climate.get("temperature_source"), humidity_source=climate.get("humidity_source"))
+    return validate_climate_inputs(inputs)
+
+
+def unsigned_32(value):
+    return type(value) is int and 0 <= value <= UINT32_MAX
+
+
+def valid_virtual_option(field, value):
+    if field == "comparison_reference_id":
+        return unsigned_32(value) and value > 0
+    if not isinstance(value, dict):
+        return False
+    if field == "margin":
+        return (set(value) == {"surface_temperature_source", "surface_signal", "dew_point_source_id", "dew_point_signal"}
+                and physical_source_id(value["surface_temperature_source"])
+                and value["surface_signal"] == "climate.temperature_c" and value["dew_point_signal"] == "climate.dew_point_c"
+                and unsigned_32(value["dew_point_source_id"]) and value["dew_point_source_id"] > 0)
+    if field == "leaf_vpd":
+        if value.get("mode") == "estimated":
+            return (set(value) == {"mode", "offset_k"} and type(value["offset_k"]) in (float, int)
+                    and -100 <= value["offset_k"] <= 100)
+        return (set(value) == {"mode", "temperature_source", "temperature_signal"} and value["mode"] == "measured"
+                and physical_source_id(value["temperature_source"]) and value["temperature_signal"] == "climate.temperature_c")
+    if field == "co2_comparison":
+        return (set(value) == {"source", "reference_source"} and all(physical_source_id(source) for source in value.values())
+                and value["source"] != value["reference_source"])
+    if field == "drying_potential":
+        if value.get("pressure_mode") == "standard":
+            return set(value) == {"pressure_mode"}
+        return (set(value) == {"pressure_mode", "pressure_source", "reference_pressure_source"}
+                and value["pressure_mode"] == "measured" and physical_source_id(value["pressure_source"])
+                and physical_source_id(value["reference_pressure_source"]))
+    return False
+
+
+def valid_virtual_item(item, backup):
+    required = {"id", "name", "temperature_source", "humidity_source", "source", "token_high", "token_low"}
+    introduced = {"margin": 2, "leaf_vpd": 3, "comparison_reference_id": 4, "co2_comparison": 5, "drying_potential": 6}
+    if not isinstance(item, dict) or not required.issubset(item):
+        return False
+    for field in item.keys() - required:
+        if introduced.get(field, 7) > backup["version"] or not valid_virtual_option(field, item[field]):
+            return False
+    if not all(unsigned_32(item[key]) for key in ("id", "token_high", "token_low")) or not 0 < item["id"] < backup["next_id"]:
+        return False
+    token = (f'{item["token_high"]:08X}{item["token_low"]:08X}'
+             if item["token_high"] or item["token_low"] else backup["controller"])
+    name = item["name"]
+    return (item["source"] == f'virtual/{token}/{item["id"]}'
+            and all(physical_source_id(item[key]) for key in ("temperature_source", "humidity_source"))
+            and isinstance(name, str) and 0 < len(name.encode("utf-8")) < 40 and name == name.strip(" ")
+            and all(ord(char) >= 32 and ord(char) != 127 for char in name))
+
+
+def virtual_sensor_digest(backup, board_id):
+    if (not isinstance(backup, dict) or set(backup) != {"format", "version", "controller", "next_id", "items"} or
+            backup.get("format") != "grova-virtual-climate" or
+            type(backup.get("version")) is not int or not 1 <= backup["version"] <= 6 or
+            backup.get("controller") != board_id.removeprefix("grova-core-") or
+            type(backup.get("next_id")) is not int or not 0 < backup["next_id"] < 2**32 or
+            not isinstance(backup.get("items"), list)):
+        raise ValueError("Expected the virtual sensor export for this Founder controller")
+    items = backup["items"]
+    if (len(items) > 8 or not all(valid_virtual_item(item, backup) for item in items) or
+            len({item["id"] for item in items}) != len(items) or len({item["name"] for item in items}) != len(items)):
+        raise ValueError("Invalid fields or identity in virtual sensor backup")
+    definitions = {item["id"]: item for item in items}
+    for item in items:
+        reference = item.get("comparison_reference_id")
+        if ((reference is not None and (reference == item["id"] or reference not in definitions)) or
+                ("drying_potential" in item and reference is None)):
+            raise ValueError("Invalid comparison reference in virtual sensor backup")
+        # Founder permits at most three definitions in a dew-point dependency chain.
+        node = item
+        depth = 1
+        while "margin" in node:
+            dependency = node["margin"]["dew_point_source_id"]
+            depth += 1
+            if dependency not in definitions or depth > 3:
+                raise ValueError("Invalid dew-point dependency chain in virtual sensor backup")
+            node = definitions[dependency]
+    return json_digest(backup)
+
+
+DASHBOARD_IDENTIFIER = re.compile(r"[A-Za-z0-9._@/|-]+")
+
+
+def valid_dashboard_identifier(value, width):
+    return isinstance(value, str) and 0 < len(value) <= width and DASHBOARD_IDENTIFIER.fullmatch(value) is not None
+
+
+def dashboard_layout_digest(record):
+    if (not isinstance(record, dict) or set(record) != {"version", "revision", "layout"} or
+            type(record["version"]) is not int or record["version"] != 1 or
+            type(record["revision"]) is not int or not 0 <= record["revision"] < 2**32):
+        raise ValueError("Expected a versioned Founder dashboard layout")
+    layout = record["layout"]
+    if record["revision"] == 0:
+        if layout is not None:
+            raise ValueError("An unset dashboard layout must have a null layout")
+    else:
+        cards = {"hidden": 64, "order": 512, "wide": 512, "sourceCards": 512}
+        if (not isinstance(layout, dict) or set(layout) != {*cards, "sources"} or
+                any(not isinstance(layout[key], list) or len(layout[key]) > limit or
+                    any(not valid_dashboard_identifier(card, 100) for card in layout[key])
+                    for key, limit in cards.items()) or
+                not isinstance(layout["sources"], list) or len(layout["sources"]) > 64 or
+                any(not isinstance(pair, list) or len(pair) != 2 or
+                    any(not valid_dashboard_identifier(value, 80) for value in pair) for pair in layout["sources"])):
+            raise ValueError("Invalid saved Founder dashboard layout")
+    if len(json.dumps(record, separators=(",", ":")).encode("utf-8")) > DASHBOARD_LAYOUT_MAX_BYTES:
+        raise ValueError("Saved Founder dashboard layout exceeds 8 KiB including its revision")
+    return json_digest(record)
+
+
+def read_document(archive, name, limit):
+    info = archive.getinfo(name)
+    if info.file_size > limit:
+        raise ValueError(f"{name} exceeds its size limit")
+    try:
+        with archive.open(info) as stream:
+            raw = stream.read(limit + 1)
+    except (BadZipFile, EOFError, zlib.error) as error:
+        raise ValueError(f"Damaged configuration backup member: {name}") from error
+    if not raw or len(raw) != info.file_size:
+        raise ValueError(f"Incomplete {name}")
+    return parse_controller_json(raw.decode("utf-8"))
+
+
+def validate_equipment_export(equipment):
+    equipment_fields = {"format", "version", "hardware_profile", "firmware_version", "created_at_s", "configuration"}
+    if (not isinstance(equipment, dict) or equipment.keys() - equipment_fields or
+            not isinstance(equipment.get("configuration"), dict) or
+            equipment["configuration"].keys() - {"schema", "revision", "equipment", "fan_ports"}):
+        raise ValueError("Unexpected fields in a configuration backup scope")
+    created = equipment.get("created_at_s")
+    if created is not None and not unsigned_32(created):
+        raise ValueError("Invalid equipment export timestamp")
+    config = equipment["configuration"]
+    if "schema" in config and (type(config["schema"]) is not int or not 1 <= config["schema"] <= 7):
+        raise ValueError("Unsupported equipment configuration schema")
+    validate_equipment_rows(config)
+
+
+def read_verified_backup(path):
+    if path.stat().st_size > 64 * 1024:
+        raise ValueError("Configuration archive exceeds 64 KiB")
+    with ZipFile(path) as archive:
+        files = archive.namelist()
+        if MANIFEST not in files or len(files) != len(set(files)):
+            raise ValueError("Missing or duplicate archive member")
+        manifest = read_document(archive, MANIFEST, 4096)
+        fields = {"format", "version", *IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS}
+        version = manifest.get("version") if isinstance(manifest, dict) else None
+        if type(version) is not int or version not in (1, 2, 3, 4):
+            raise ValueError("Unexpected configuration backup manifest")
+        if version == 4:
+            fields.update(("climate_inputs", "climate_inputs_sha256"))
+        if version == 3 or (version == 4 and "climate_targets" in manifest):
+            fields.update(("climate_targets", "climate_targets_sha256"))
+        if version == 2 or (version >= 3 and "schedule_timezone" in manifest):
+            fields.update(("schedule_timezone", "schedule_timezone_sha256"))
+        if (manifest.keys() != fields or
+                manifest["format"] != "grova-configuration-backup"):
+            raise ValueError("Unexpected configuration backup manifest")
+        if (not all(isinstance(manifest[key], str) and 0 < len(manifest[key]) <= 128 for key in IDENTITY_FIELDS) or
+                not re.fullmatch(r"grova-core-[0-9A-Fa-f]{12}", manifest["cube_id"]) or
+                not BOOT_SESSION_HEX.fullmatch(manifest["boot_session_id"]) or
+                not all(isinstance(manifest[key], str) and SHA256_HEX.fullmatch(manifest[key])
+                        for key in (*DIGEST_FIELDS, "firmware_elf_sha256")) or
+                not all(type(manifest[key]) is int and 0 <= manifest[key] <= UINT32_MAX for key in SCOPE_FIELDS)):
+            raise ValueError("Invalid configuration backup identity, digest or revision")
+        if version == 4 and json_digest(validate_climate_inputs(manifest["climate_inputs"])) != manifest["climate_inputs_sha256"]:
+            raise ValueError("Climate input digest mismatch")
+        if "climate_targets" in manifest and json_digest(validate_climate_targets(manifest["climate_targets"])) != manifest["climate_targets_sha256"]:
+            raise ValueError("Climate target digest mismatch")
+        if "schedule_timezone" in manifest and timezone_digest(manifest["schedule_timezone"]) != manifest["schedule_timezone_sha256"]:
+            raise ValueError("Schedule timezone digest mismatch")
+        names = {MANIFEST, EQUIPMENT, VIRTUAL}
+        revision = manifest["dashboard_layout_revision"]
+        if revision:
+            names.add(DASHBOARD)
+        if set(files) != names:
+            raise ValueError("Configuration backup scopes differ from the manifest")
+        equipment = read_document(archive, EQUIPMENT, EQUIPMENT_EXPORT_MAX)
+        virtual = read_document(archive, VIRTUAL, EQUIPMENT_EXPORT_MAX)
+        validate_equipment_export(equipment)
+        layout = None
+        if revision:
+            backup = read_document(archive, DASHBOARD, 12288)
+            if (not isinstance(backup, dict) or set(backup) != {"format", "version", "layout"} or
+                    type(backup["version"]) is not int or backup["version"] != 1 or
+                    backup["format"] != "grova-dashboard-layout"):
+                raise ValueError("Expected a browser-compatible dashboard backup")
+            layout = backup["layout"]
+        digests = (equipment_digest(equipment, manifest["equipment_revision"], manifest["firmware_version"]),
+                   virtual_sensor_digest(virtual, manifest["cube_id"]),
+                   dashboard_layout_digest({"version": 1, "revision": revision, "layout": layout}))
+        if any(digest != manifest[key] for key, digest in zip(DIGEST_FIELDS, digests)):
+            raise ValueError("Configuration backup digest mismatch")
+        return manifest, equipment, virtual, layout
+
+
+def verify(path):
+    manifest, _, _, _ = read_verified_backup(path)
+    return manifest
+
+
+def manifest_from_receipt(receipt):
+    if not isinstance(receipt, dict):
+        raise ValueError("Expected a configuration capture receipt")
+    missing = [key for key in (*IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS) if receipt.get(key) is None]
+    if missing:
+        raise ValueError("Backup requires a complete controller identity and all three scopes")
+    manifest = {"format": "grova-configuration-backup", "version": 1}
+    manifest.update((key, receipt[key]) for key in (*IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS))
+    if "schedule_timezone" in receipt:
+        zone = receipt["schedule_timezone"]
+        manifest.update(version=2, schedule_timezone=zone, schedule_timezone_sha256=timezone_digest(zone))
+    if "climate_targets" in receipt:
+        targets = validate_climate_targets(receipt["climate_targets"])
+        manifest.update(version=3, climate_targets=targets, climate_targets_sha256=json_digest(targets))
+    if "climate_inputs" in receipt:
+        inputs = validate_climate_inputs(receipt["climate_inputs"])
+        manifest.update(version=4, climate_inputs=inputs, climate_inputs_sha256=json_digest(inputs))
+    return manifest
+
+
+def check_receipt(manifest, path):
+    receipt = parse_controller_json(path.read_text(encoding="utf-8-sig"))
+    expected = manifest_from_receipt(receipt)
+    if manifest["cube_id"] != expected["cube_id"]:
+        raise ValueError("Archive differs from capture receipt at cube_id: the receipt belongs to another Core")
+    for key in sorted(manifest.keys() | expected.keys()):
+        if key not in manifest or key not in expected or json_digest(manifest[key]) != json_digest(expected[key]):
+            raise ValueError(f"Archive differs from capture receipt at {key}")
+
+
+def write_backup(path, receipt, equipment, virtual, dashboard):
+    manifest = manifest_from_receipt(receipt)
+    documents = {MANIFEST: manifest, EQUIPMENT: equipment, VIRTUAL: virtual}
+    if dashboard["revision"]:
+        documents[DASHBOARD] = {"format": "grova-dashboard-layout", "version": 1, "layout": dashboard["layout"]}
+    with NamedTemporaryFile(dir=path.parent, prefix=".grova-backup-", delete=False) as temp:
+        temporary = Path(temp.name)
+    try:
+        with ZipFile(temporary, "w", compression=ZIP_DEFLATED) as archive:
+            for name, document in documents.items():
+                archive.writestr(name, json.dumps(document, ensure_ascii=False, separators=(",", ":"), allow_nan=False))
+        verify(temporary)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--capture-receipt", type=Path, help="Match the archive to the original check_ota.py capture receipt")
+    args = parser.parse_args()
+    try:
+        manifest = verify(args.archive)
+        if args.capture_receipt is not None:
+            check_receipt(manifest, args.capture_receipt)
+        print(json.dumps(manifest, indent=2))
+    except (BadZipFile, OSError, ValueError, RuntimeError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -5,6 +5,16 @@
 #include "controller/automation_policy.h"
 using namespace founderAutomation;
 int main() {
+  using grovaSignal::Quality;
+  assert(quality(Reading{}) == Quality::Missing);
+  assert(quality(Reading{0, true, 0}) == Quality::Valid);
+  assert(quality(Reading{0, true, InputMaxAgeMs - 1}) == Quality::Valid);
+  assert(quality(Reading{0, true, InputMaxAgeMs}) == Quality::Stale);
+  assert(quality(Reading{0, false, InputMaxAgeMs}) == Quality::Stale);
+  assert(quality(Reading{0, false, 0}) == Quality::Invalid);
+  assert(quality(Reading{NAN, true, 0}) == Quality::Invalid);
+  assert(quality(Reading{INFINITY, true, 0}) == Quality::Invalid);
+  assert(!strcmp(grovaSignal::label(Quality::Stale), "STALE"));
   Config c;
   c.count = 2;
   strcpy(c.rules[0].source, "temp@ch0");
@@ -29,6 +39,44 @@ int main() {
   };
   State s;
   assert(valid(c, true, false, 0));
+  Config curved = c;
+  auto& curve = curved.rules[0];
+  curve.curveCount = 3;
+  curve.curve[0] = {20, 15};
+  curve.curve[1] = {25, 45};
+  curve.curve[2] = {30, 80};
+  assert(valid(curved, true, false, 0));
+  assert(!valid(curved, false, false, 0));
+  assert(curveDemand(curve, 15) == 15 && curveDemand(curve, 25) == 45);
+  assert(curveDemand(curve, 27.5f) == 63 && curveDemand(curve, 35) == 80);
+  State curvedState;
+  assert(evaluate(curved, curvedState, 0, true, read).percent == 52);
+  curve.curveHysteresis = 2;
+  curve.curveSlew = 5;
+  curved.count = 1;
+  curvedState = {};
+  temp = 25;
+  assert(evaluate(curved, curvedState, UINT32_MAX - 499, true, read).percent == 45);
+  temp = 26;
+  assert(evaluate(curved, curvedState, 500, true, read).percent == 45);
+  temp = 29;
+  assert(evaluate(curved, curvedState, 1500, true, read).percent == 50);
+  // The warning action still overrides a curve that is ramping.
+  temp = 35;
+  evaluate(curved, curvedState, 1600, true, read);
+  assert(evaluate(curved, curvedState, 3600, true, read).percent == 0);
+  missing = true;
+  evaluate(curved, curvedState, 3700, true, read);
+  missing = false;
+  temp = 25;
+  assert(evaluate(curved, curvedState, 3800, true, read).percent == 45);
+  temp = 26;
+  curve.curve[0].percent = 90;
+  curve.curve[2].percent = 10;
+  assert(valid(curved, true, false, 0));
+  assert(curveDemand(curve, 27.5f) == 28);
+  curve.curve[2].input = curve.curve[1].input;
+  assert(!valid(curved, true, false, 0));
   auto d = evaluate(c, s, 0, true, read);
   assert(d.percent == 0);
   d = evaluate(c, s, 1999, true, read);
@@ -40,6 +88,49 @@ int main() {
   hum = 74;
   d = evaluate(c, s, 2001, true, read);
   assert(d.percent == 90 && d.winner == 1);
+  Config combined = c;
+  {
+    Config exclusive = c;
+    exclusive.demandPolicy = DemandPolicy::Exclusive;
+    exclusive.rules[0].delaySeconds = exclusive.rules[1].delaySeconds = 0;
+    exclusive.fallbackPercent = 40;
+    State current;
+    auto check = [&](unsigned percent, int winner, const char* reason) {
+      const auto result = evaluate(exclusive, current, 2001, true, read);
+      assert(result.percent == percent && result.winner == winner && !strcmp(result.reason, reason));
+      return result;
+    };
+    auto unequal = check(0, -1, "NORMAL_CONFLICT");
+    assert(unequal.rules[0].normalPercent == 50 && unequal.rules[1].normalPercent == 90);
+    hum = 70;
+    check(0, -1, "NORMAL_CONFLICT");  // Equal demands still come from two rules.
+    temp = 24;
+    check(50, 1, "TARGET_CONTROL");
+    hum = 65;
+    check(0, -1, "TARGET_REACHED");
+    temp = 26;
+    check(50, 0, "TARGET_CONTROL");
+    hum = 80;
+    check(100, 1, "ABOVE_MAXIMUM");
+    temp = 35;
+    check(0, 0, "ABOVE_MAXIMUM");  // Rule order for simultaneous limit actions.
+    missing = true;
+    check(40, 0, "SENSOR_MISSING");
+    missing = false;
+    hum = 74;
+    temp = 26;
+    check(0, -1, "NORMAL_CONFLICT");
+  }
+  combined.demandPolicy = DemandPolicy::Lowest;
+  State combinedState = s;
+  assert(evaluate(combined, combinedState, 2001, true, read).percent == 50);
+  combined.demandPolicy = DemandPolicy::Priority;
+  assert(evaluate(combined, combinedState, 2001, true, read).winner == 0);
+  temp = 24;
+  assert(evaluate(combined, combinedState, 2001, true, read).winner == 1);
+  combined.demandPolicy = DemandPolicy::Lowest;
+  assert(evaluate(combined, combinedState, 2001, true, read).percent == 0);
+  temp = 26;
   temp = 35;
   hum = 80;
   evaluate(c, s, 3000, true, read);

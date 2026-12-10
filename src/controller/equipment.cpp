@@ -1,39 +1,63 @@
 #include "controller/equipment.h"
 
 #include <Preferences.h>
+#include <esp_timer.h>
 #include <stddef.h>
 
+#include <algorithm>
 #include <memory>
 #include <new>
+#include <utility>
 
 #include "firmware_info.h"
 #include "controller/automation.h"
+#include "controller/clock.h"
+#include "controller/virtual_sensors.h"
 #include "controller/device_profiles.h"
 #include "controller/event_log.h"
 #include "controller/history.h"
+#include "controller/json_response.h"
 #include "controller/outputs.h"
 #include "controller/schedule_policy.h"
+#include "controller/strict_json.h"
+#include "controller/storage_checksum.h"
 #include "modules/fan.h"
 #include "modules/rest_mode.h"
 #include "modules/time_sync.h"
 #include "modules/wifi_ota.h"
 namespace founderEquipment {
+static constexpr unsigned MaxConfigurationSchema = 7;
+static constexpr uint32_t DayMs = 86400000;
+static constexpr uint32_t LastBudgetDay = UINT32_MAX / 86400;
+
+static uint32_t startupRemaining(uint32_t lockMs) {
+  if (!lockMs) return 0;
+  const uint64_t uptimeMs = uint64_t(esp_timer_get_time()) / 1000;
+  return uptimeMs < lockMs ? lockMs - uint32_t(uptimeMs) : 0;
+}
+static constexpr char ContinueOnClockLoss[] = "continue_on_clock_loss";
 struct Device {
   const Profile* profile = nullptr;
   char name[40] = {};
   int output = -1, power = -1;
-  unsigned voltage = 0, maxRuntime = 0;
+  unsigned voltage = 0, maxRuntime = 0, dailyLimitMs = 0;
   founderSchedule::Plan plan;
   bool automatic = false;
+  bool continueOnClockLoss = false;
   uint8_t role = 0;
   founderAutomation::Config automation;
 };
 static Device devices[Count];
 static bool cleanText(const char*, size_t);
+static const char* completeText(JsonVariantConst value) {
+  const auto text = value.as<JsonString>();
+  return text && strlen(text.c_str()) == text.size() ? text.c_str() : nullptr;
+}
 struct FanPort {
   bool enabled = false;
   char name[40] = {};
   bool automatic = false;
+  bool continueOnClockLoss = false;
   uint8_t role = 0;
   founderAutomation::Config automation;
   founderSchedule::Plan plan;
@@ -42,24 +66,22 @@ static unsigned fanManual[2] = {};
 static founderAutomation::State deviceAutomationState[Count], fanAutomationState[2];
 static founderAutomation::Decision deviceDecision[Count], fanDecision[2];
 static bool parseAutomation(JsonObjectConst row, founderAutomation::Config& next, uint8_t& role,
-                            bool analog, bool pulse, unsigned maximum, String& error) {
+                            bool analog, bool pulse, unsigned maximum, String& error,
+                            bool allowClimateSignals = false) {
   if (!row["fan_role"].isNull()) {
-    if (!row["fan_role"].is<const char*>()) {
-      return false;
-    }
-    const char* value = row["fan_role"];
-    if (!strcmp(value, "circulation")) {
+    const auto value = row["fan_role"].as<JsonString>();
+    if (value == "circulation") {
       role = 0;
-    } else if (!strcmp(value, "intake")) {
+    } else if (value == "intake") {
       role = 1;
-    } else if (!strcmp(value, "exhaust")) {
+    } else if (value == "exhaust") {
       role = 2;
     } else {
       error = "Invalid fan function";
       return false;
     }
   }
-  return founderAutomation::parse(row["automation"], next, analog, pulse, maximum, error);
+  return founderAutomation::parse(row["automation"], next, analog, pulse, maximum, error, allowClimateSignals);
 }
 static const char* roleName(unsigned role) {
   return role == 1 ? "intake" : role == 2 ? "exhaust" : "circulation";
@@ -81,19 +103,58 @@ static bool parseMode(JsonVariantConst value, bool& automatic, String& error) {
   if (value.isNull()) {
     return true;
   }
-  if (!value.is<const char*>() ||
-      (strcmp(value, "manual") && strcmp(value, "scheduled") && strcmp(value, "automatic"))) {
+  const auto mode = value.as<JsonString>();
+  if (mode != "manual" && mode != "scheduled" && mode != "automatic") {
     error = "Expected manual or automatic fan mode";
     return false;
   }
-  automatic = !strcmp(value, "automatic");
+  automatic = mode == "automatic";
   return true;
+}
+static bool clockLossCandidate(const founderAutomation::Config& config, bool timed) {
+  return !timed && config.count && !founderAutomation::conditionRequiresCalendar(config.condition);
+}
+
+static bool parseClockLoss(JsonVariantConst value, bool candidate, bool& enabled, String& error) {
+  if (!value.isNull() && !value.is<bool>()) {
+    error = "Invalid clock-loss setting";
+    return false;
+  }
+  enabled = value | false;
+  if (enabled && !candidate) {
+    error = "Clock-loss operation requires an enabled continuous sensor configuration without calendar conditions";
+    return false;
+  }
+  return true;
+}
+
+static bool supportedConfigurationSchema(JsonVariantConst value) {
+  const unsigned schema = value | 0U;
+  return value.is<unsigned>() && schema >= 1 && schema <= MaxConfigurationSchema;
 }
 struct WorkingConfiguration {
   Device devices[Count];
   FanPort fans[2];
 };
 static FanPort fanPorts[2];
+
+static bool usesVirtualSource(const founderAutomation::Config& config, const char* source, int signal) {
+  for (unsigned n = 0; n < config.count; ++n) {
+    const auto& rule = config.rules[n];
+    if (founderAutomation::isVirtualQuantity(rule.signal) && (source ? !strcmp(rule.source, source) : founderVirtualSensors::isNamedSource(rule.source)) &&
+        (signal < 0 || rule.signal == signal)) return true;
+  }
+  return false;
+}
+bool usesVirtualSource(const char* source, int signal) {
+  for (const auto& fan : fanPorts) {
+    if (usesVirtualSource(fan.automation, source, signal)) return true;
+  }
+  for (const auto& device : devices) {
+    if (device.profile && usesVirtualSource(device.automation, source, signal)) return true;
+  }
+  return false;
+}
 static bool parseFans(JsonObjectConst root, FanPort (&next)[2], String& error) {
   if (root["fan_ports"].isNull()) {
     return true;
@@ -104,18 +165,18 @@ static bool parseFans(JsonObjectConst root, FanPort (&next)[2], String& error) {
   }
   for (unsigned i = 0; i < 2; ++i) {
     auto row = root["fan_ports"][i];
-    if (!row["enabled"].is<bool>() || !row["name"].is<const char*>() ||
-        !cleanText(row["name"], 39)) {
+    const char* name = completeText(row["name"]);
+    if (!row["enabled"].is<bool>() || !cleanText(name, 39)) {
       error = "Invalid fan port configuration";
       return false;
     }
     next[i].enabled = row["enabled"];
-    strcpy(next[i].name, row["name"]);
+    strcpy(next[i].name, name);
     next[i].automatic = false;
     next[i].automation = founderAutomation::Config{};
     next[i].role = 0;
     if (!parseAutomation(row.as<JsonObjectConst>(), next[i].automation, next[i].role, true, false,
-                         0, error)) {
+                         0, error, true)) {
       return false;
     }
     Device temporary;
@@ -129,6 +190,9 @@ static bool parseFans(JsonObjectConst root, FanPort (&next)[2], String& error) {
       error = "Automatic fans cannot use a manual daily plan";
       return false;
     }
+    if (!parseClockLoss(row[ContinueOnClockLoss],
+                        next[i].enabled && next[i].automatic && clockLossCandidate(next[i].automation, false),
+                        next[i].continueOnClockLoss, error)) return false;
   }
   return true;
 }
@@ -136,7 +200,11 @@ static bool parseFans(JsonObjectConst root, FanPort (&next)[2], String& error) {
 static Preferences settings;
 static bool storage = false, configOk = false, eventsOk = false;
 static uint32_t revision = 0;
+static bool fingerprintReady = false;
+static uint32_t cachedFingerprint = 0;
 static float requested[Count] = {};
+// Reason a due pulse was blocked during the current equipment pass.
+static const char* pulseBlock[Count] = {};
 static_assert(LocalDeviceCount == Count + 2, "Local device slots must include both PWM fans");
 static constexpr uint32_t OverrideMs = 15 * 60 * 1000;
 struct Override {
@@ -145,8 +213,11 @@ struct Override {
   uint32_t startedAt = 0;
 };
 static Override overrides[LocalDeviceCount];
-static void clearOverrides() {
+static bool clockLossArmed[LocalDeviceCount] = {};
+static void clearTemporaryOperation() {
   for (auto& slot : overrides) slot = {};
+  for (auto& armed : clockLossArmed) armed = false;
+  for (auto& block : pulseBlock) block = nullptr;
 }
 static unsigned overrideRemaining(unsigned index) {
   const auto& entry = overrides[index];
@@ -191,16 +262,128 @@ struct PlanLedger {
 static PlanLedger planLedger;
 static bool plansOk = true, activeRuns[Count] = {};
 static uint32_t activeAt[Count] = {};
-static uint32_t bytesChecksum(const void* ptr, size_t length) {
-  uint32_t h = 2166136261UL;
-  const auto* b = static_cast<const uint8_t*>(ptr);
-  for (size_t n = 0; n < length; ++n) {
-    h = (h ^ b[n]) * 16777619UL;
-  }
-  return h;
-}
 static uint32_t planChecksum(const PlanLedger& l) {
-  return bytesChecksum(&l, offsetof(PlanLedger, checksum));
+  return founderStorage::bytesChecksum(&l, offsetof(PlanLedger, checksum));
+}
+// Charge the physical switch port so reordering equipment slots cannot refill it.
+struct PumpBudget {
+  struct Port {
+    uint32_t day = 0, reservedMs = 0;
+  };
+  uint32_t version = 1;
+  Port ports[3] = {};
+  uint32_t checksum = 0;
+};
+static PumpBudget pumpBudget;
+static bool budgetReady = false, budgetPresent = false;
+static bool usesBudget(const Device (&rows)[Count]) {
+  for (const auto& row : rows) if (row.dailyLimitMs) return true;
+  return false;
+}
+static bool saveBudget(PumpBudget next) {
+  next.checksum = founderStorage::bytesChecksum(&next, offsetof(PumpBudget, checksum));
+  if (settings.putBytes("pump-budget", &next, sizeof(next)) != sizeof(next)) {
+    budgetReady = false;
+    return false;
+  }
+  pumpBudget = next;
+  budgetPresent = true;
+  return true;
+}
+static bool loadBudget() {
+  pumpBudget = {};
+  budgetPresent = storage && settings.isKey("pump-budget");
+  if (!budgetPresent) {
+    budgetReady = storage && !usesBudget(devices);
+    return storage;
+  }
+  const auto length = settings.getBytesLength("pump-budget");
+  // A short record can still carry a complete version tag. Read its bytes
+  // before authorizing repair so a newer format or failed read stays intact.
+  if (length == 0 || length > sizeof(pumpBudget) ||
+      settings.getBytes("pump-budget", &pumpBudget, length) != length ||
+      (length >= sizeof(pumpBudget.version) && pumpBudget.version > 1)) {
+    budgetReady = false;
+    return false;
+  }
+  if (length != sizeof(pumpBudget) || pumpBudget.version != 1 ||
+      pumpBudget.checksum != founderStorage::bytesChecksum(&pumpBudget, offsetof(PumpBudget, checksum))) {
+    pumpBudget = {};  // Repair cannot rely on any dates from a partial or unchecked record.
+    budgetReady = false;
+    return true;
+  }
+  budgetReady = true;
+  for (const auto& port : pumpBudget.ports) {
+    if (port.day > LastBudgetDay || port.reservedMs > DayMs) budgetReady = false;
+  }
+  return true;
+}
+bool pumpBudgetRepairNeeded() {
+  return storage && configOk && !budgetReady;
+}
+
+bool repairPumpBudget(JsonVariantConst expectedRevision, uint32_t epoch, String& message) {
+  if (!storage || !configOk || !expectedRevision.is<uint32_t>() || expectedRevision.as<uint32_t>() != revision) {
+    message = "Reload the equipment configuration before repairing the pump budget";
+    return false;
+  }
+  if (!epoch) {
+    message = "Pump budget repair requires valid time";
+    return false;
+  }
+  if (budgetReady) {
+    message = "Pump budget ready";
+    return true;
+  }
+  if (!loadBudget()) {
+    message = "Pump budget unreadable or uses an unsupported format";
+    return false;
+  }
+  if (budgetReady && budgetPresent) {
+    message = "Stored pump reservations recovered";
+    return true;
+  }
+  PumpBudget replacement = pumpBudget;
+  const uint32_t today = epoch / 86400;
+  for (auto& port : replacement.ports) {
+    if (port.day < today || port.day > LastBudgetDay) port.day = today;
+    port.reservedMs = DayMs;
+  }
+  if (!saveBudget(replacement)) {
+    message = "Pump budget repair was not saved";
+    return false;
+  }
+  budgetReady = true;
+  message = "Pump budget repaired; all switch ports reserved through the current UTC day";
+  return true;
+}
+
+struct BudgetBlock {
+  const char* code;
+  const char* message;
+};
+static const BudgetBlock* budgetBlocker(const Device& device, uint32_t runtime, uint32_t epoch) {
+  static constexpr BudgetBlock storage{"PUMP_BUDGET_STORAGE", "Pump runtime budget storage unavailable"};
+  static constexpr BudgetBlock time{"PUMP_BUDGET_CLOCK", "Pump runtime budget requires valid time"};
+  static constexpr BudgetBlock limit{"PUMP_DAILY_LIMIT", "Pump daily runtime limit reached"};
+  if (!device.dailyLimitMs) return nullptr;
+  if (!budgetReady || !budgetPresent) return &storage;
+  const auto& port = pumpBudget.ports[device.output];
+  const auto day = epoch / 86400;
+  if (!epoch || day < port.day) return &time;
+  const auto used = day == port.day ? port.reservedMs : 0;
+  if (used >= device.dailyLimitMs || runtime > device.dailyLimitMs - used)
+    return &limit;
+  return nullptr;
+}
+static bool chargeBudget(const Device& device, uint32_t runtime, uint32_t epoch) {
+  if (!device.dailyLimitMs) return true;
+  PumpBudget next = pumpBudget;
+  auto& port = next.ports[device.output];
+  const auto day = epoch / 86400;
+  port.reservedMs = (port.day == day ? port.reservedMs : 0) + runtime;
+  port.day = day;
+  return saveBudget(next);
 }
 static bool savePlanLedger(PlanLedger next) {
   next.checksum = planChecksum(next);
@@ -217,12 +400,12 @@ static const char* runStateName(uint32_t state) {
       "START_FAILED", "SKIPPED",  "LEGACY_UNKNOWN", "INTERRUPTED"};
   return state <= unsigned(RunState::Interrupted) ? names[state] : "INVALID";
 }
-static bool finishRun(unsigned i, RunState state) {
+static bool finishRun(unsigned i, RunState state, uint32_t epoch) {
   PlanLedger next = planLedger;
   auto& record = next.last[i];
   record.state = unsigned(state);
-  if (getEpochSeconds() > record.recordedAt) {
-    record.recordedAt = getEpochSeconds();
+  if (epoch > record.recordedAt) {
+    record.recordedAt = epoch;
   }
   const uint32_t elapsed = uint32_t(millis() - activeAt[i]);
   record.elapsedMs = elapsed < record.requestedMs ? elapsed : record.requestedMs;
@@ -386,15 +569,18 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
   bool used[5] = {};
   bool slots[Count] = {};
   for (JsonObjectConst row : root["equipment"].as<JsonArrayConst>()) {
-    if (!row["id"].is<const char*>() || !row["profile"].is<const char*>() ||
-        !row["name"].is<const char*>() || !row["output"].is<const char*>()) {
+    const char* id = completeText(row["id"]);
+    const char* type = completeText(row["profile"]);
+    const char* name = completeText(row["name"]);
+    const char* output = completeText(row["output"]);
+    if (!id || !type || !name || !output) {
       error = "Missing device identity, profile, name or output";
       return false;
     }
-    int i = slot(row["id"]);
-    const Profile* p = profile(row["profile"]);
-    int out = channelIndex(row["output"]);
-    if (i < 0 || slots[i] || !p || out < 0 || used[out] || !cleanText(row["name"], 39)) {
+    const int i = slot(id);
+    const Profile* p = profile(type);
+    const int out = channelIndex(output);
+    if (i < 0 || slots[i] || !p || out < 0 || used[out] || !cleanText(name, 39)) {
       error = "Unknown profile/channel, duplicate assignment or invalid name";
       return false;
     }
@@ -405,7 +591,7 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
     Device& device = next[i];
     device.profile = p;
     device.output = out;
-    strcpy(device.name, row["name"]);
+    strcpy(device.name, name);
     if (!p->analog) {
       if (!row["voltage"].is<unsigned>() ||
           row["voltage"].as<unsigned>() != channels()[out].voltage) {
@@ -431,7 +617,15 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
         return false;
       }
       device.maxRuntime = maximum;
-    } else if (!row["max_runtime_ms"].isNull()) {
+      const auto limit = row["max_daily_runtime_ms"];
+      if (!limit.isUnbound()) {
+        if (!limit.is<uint32_t>() || !limit.as<uint32_t>() || limit.as<uint32_t>() > DayMs) {
+          error = "Invalid daily pump runtime limit";
+          return false;
+        }
+        device.dailyLimitMs = limit.as<uint32_t>();
+      }
+    } else if (!row["max_runtime_ms"].isNull() || !row["max_daily_runtime_ms"].isUnbound()) {
       error = "Runtime applies only to timed devices";
       return false;
     }
@@ -441,7 +635,7 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
     const bool fan = p->kind == Kind::SwitchedFan || p->kind == Kind::AnalogFan;
     if (!parseMode(row["mode"], device.automatic, error) || (!fan && !row["fan_role"].isNull()) ||
         !parseAutomation(row, device.automation, device.role, p->analog, p->timed,
-                         device.maxRuntime, error)) {
+                         device.maxRuntime, error, p->kind == Kind::AnalogFan)) {
       return false;
     }
     if (!parsePlan(row["plan"], device, error)) {
@@ -451,15 +645,19 @@ static bool parse(JsonObjectConst root, Device (&next)[Count], String& error) {
       error = "Automatic fans cannot use a manual daily plan";
       return false;
     }
+    if (!parseClockLoss(row[ContinueOnClockLoss],
+                        device.automatic && clockLossCandidate(device.automation, p->timed),
+                        device.continueOnClockLoss, error)) return false;
     used[out] = true;
     slots[i] = true;
     if (!row["power_output"].isNull()) {
-      if (!p->optionalPower || !row["power_output"].is<const char*>() ||
+      const char* powerOutput = completeText(row["power_output"]);
+      if (!p->optionalPower || !powerOutput ||
           !row["power_voltage"].is<unsigned>()) {
         error = "This profile does not support a switched power companion";
         return false;
       }
-      int power = channelIndex(row["power_output"]);
+      const int power = channelIndex(powerOutput);
       if (power < 0 || used[power] || channels()[power].analog ||
           row["power_voltage"].as<unsigned>() != channels()[power].voltage) {
         error = "Invalid or occupied power output / wrong supply voltage";
@@ -488,7 +686,7 @@ static void apply(const Device (&next)[Count]) {
     }
   }
   founderOutputs::assignOwners(owners, pulse);
-  clearOverrides();
+  clearTemporaryOperation();
   for (unsigned i = 0; i < Count; ++i) {
     devices[i] = next[i];
     requested[i] = 0;
@@ -496,7 +694,17 @@ static void apply(const Device (&next)[Count]) {
     deviceDecision[i] = {};
   }
 }
+
+static bool readStoredConfiguration(JsonDocument& configuration) {
+  const size_t size = settings.getBytesLength("configuration");
+  if (!size || size > founderAutomation::ConfigMaxBytes) return false;
+  std::unique_ptr<char[]> bytes(new (std::nothrow) char[size]);
+  return bytes && settings.getBytes("configuration", bytes.get(), size) == size &&
+         founderJson::readStrictObject(bytes.get(), size, configuration);
+}
+
 void begin() {
+  fingerprintReady = false;
   founderEvents::begin();
   founderHistory::begin();
   fanManual[0] = fanManual[1] = 0;
@@ -539,19 +747,12 @@ void begin() {
   memset(&ledger, 0, sizeof(ledger));
   ledger.schema = 1;
   if (storage && settings.isKey("configuration")) {
-    size_t size = settings.getBytesLength("configuration");
-    std::unique_ptr<char[]> bytes(new (std::nothrow) char[(founderAutomation::ConfigMaxBytes + 1)]);
     JsonDocument root;
     String error;
-    configOk = bool(bytes) && size > 0 && size <= founderAutomation::ConfigMaxBytes &&
-               settings.getBytes("configuration", bytes.get(), size) == size;
-    if (configOk) {
-      bytes[size] = 0;
-      configOk = !deserializeJson(root, bytes.get()) && root["schema"].is<unsigned>() &&
-                 root["schema"].as<unsigned>() == 1 && root["revision"].is<uint32_t>() &&
-                 parse(root.as<JsonObjectConst>(), initial, error) &&
-                 parseFans(root.as<JsonObjectConst>(), initialFans, error);
-    }
+    configOk = readStoredConfiguration(root) && supportedConfigurationSchema(root["schema"]) &&
+               root["revision"].is<uint32_t>() &&
+               parse(root.as<JsonObjectConst>(), initial, error) &&
+               parseFans(root.as<JsonObjectConst>(), initialFans, error);
     if (configOk) {
       revision = root["revision"];
     } else {
@@ -566,13 +767,14 @@ void begin() {
     fanPorts[0] = initialFans[0];
     fanPorts[1] = initialFans[1];
   }
+  loadBudget();
   if (storage && settings.isKey("plan-ledger")) {
     bool rewrite = false;
     if (settings.getBytesLength("plan-ledger") == sizeof(LegacyPlanLedger)) {
       LegacyPlanLedger old;
       plansOk = settings.getBytes("plan-ledger", &old, sizeof(old)) == sizeof(old) &&
                 old.schema == 1 &&
-                old.checksum == bytesChecksum(&old, offsetof(LegacyPlanLedger, checksum));
+                old.checksum == founderStorage::bytesChecksum(&old, offsetof(LegacyPlanLedger, checksum));
       if (plansOk) {
         for (unsigned i = 0; i < Count; ++i) {
           planLedger.token[i] = old.token[i];
@@ -655,10 +857,24 @@ bool hasAssignments() {
 bool settingsReady() {
   return storage && configOk && eventsOk && plansOk;
 }
-static void serializeConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
-                                   uint32_t version, String& bytes) {
-  JsonDocument root;
-  root["schema"] = 1;
+static void appendConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
+                                uint32_t version, JsonObject root) {
+  unsigned schema = 1;
+  bool clockLossConfigured = false;
+  const auto addClockLoss = [&](JsonObject row, bool enabled) {
+    if (!enabled) return;
+    clockLossConfigured = true;
+    row[ContinueOnClockLoss] = true;
+  };
+  const auto requireSchema = [&](const founderAutomation::Config& config) {
+    for (unsigned n = 0; n < config.count; ++n) {
+      const auto& rule = config.rules[n];
+      if (rule.curveHysteresis || rule.curveSlew) schema = 5;
+      else if (schema < 4 && rule.curveCount) schema = 4;
+    }
+    if (schema < 3 && config.demandPolicy != founderAutomation::DemandPolicy::Highest) schema = 3;
+    if (schema == 1 && config.condition.count) schema = 2;
+  };
   root["revision"] = version;
   auto fans = root["fan_ports"].to<JsonArray>();
   for (const auto& fan : nextFans) {
@@ -667,7 +883,9 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
     row["name"] = fan.name;
     row["mode"] = fan.automatic ? "automatic" : fan.plan.enabled ? "scheduled" : "manual";
     row["automation_ready"] = fan.automation.count > 0;
+    addClockLoss(row, fan.continueOnClockLoss);
     appendAutomation(row, fan.automation, fan.role, true, false);
+    requireSchema(fan.automation);
     Device temporary;
     temporary.profile = profile("fan_0_10v");
     temporary.plan = fan.plan;
@@ -684,6 +902,8 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
       row["name"] = next[i].name;
       row["output"] = channels()[next[i].output].id;
       row["mode"] = next[i].automatic ? "automatic" : next[i].plan.enabled ? "scheduled" : "manual";
+      addClockLoss(row, next[i].continueOnClockLoss);
+      requireSchema(next[i].automation);
       appendAutomation(
           row, next[i].automation, next[i].role,
           next[i].profile->kind == Kind::SwitchedFan || next[i].profile->kind == Kind::AnalogFan,
@@ -694,6 +914,7 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
       }
       if (next[i].profile->timed) {
         row["max_runtime_ms"] = next[i].maxRuntime;
+        if (next[i].dailyLimitMs) row["max_daily_runtime_ms"] = next[i].dailyLimitMs;
       }
       if (next[i].power >= 0) {
         row["power_output"] = channels()[next[i].power].id;
@@ -701,18 +922,18 @@ static void serializeConfiguration(const Device (&next)[Count], const FanPort (&
       }
     }
   }
-  serializeJson(root, bytes);
+  root["schema"] = usesBudget(next) ? 7 : clockLossConfigured ? 6 : schema;
 }
-bool backup(String& output) {
-  if (!storage || !configOk) {
-    return false;
-  }
-  String bytes;
-  serializeConfiguration(devices, fanPorts, revision, bytes);
-  JsonDocument config;
-  if (deserializeJson(config, bytes)) {
-    return false;
-  }
+static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
+                                   uint32_t version, String& bytes) {
+  JsonDocument root;
+  appendConfiguration(next, nextFans, version, root.to<JsonObject>());
+  return founderJson::writeBoundedObject(bytes, root, founderAutomation::ConfigMaxBytes);
+}
+bool buildBackupConfiguration(JsonObject config) {
+  if (!storage || !configOk || config.isNull()) return false;
+  appendConfiguration(devices, fanPorts, revision, config);
+  if (measureJson(config) > founderAutomation::ConfigMaxBytes) return false;
   for (JsonObject f : config["fan_ports"].as<JsonArray>()) {
     f.remove("automation_ready");
   }
@@ -721,6 +942,34 @@ bool backup(String& output) {
       e["plan"].as<JsonObject>().remove("since_token");
     }
   }
+  return true;
+}
+struct ConfigurationHash {
+  uint32_t value = 2166136261U;
+  size_t write(uint8_t byte) {
+    value = (value ^ byte) * 16777619U;
+    return 1;
+  }
+  size_t write(const uint8_t* bytes, size_t size) {
+    for (size_t i = 0; i < size; ++i) write(bytes[i]);
+    return size;
+  }
+};
+bool releaseFingerprint(uint32_t& value) {
+  if (!fingerprintReady) {
+    JsonDocument doc;
+    // The portable configuration omits run-time pulse cursors. Those may advance
+    // while waiting for the first valid clock after release.
+    if (!buildBackupConfiguration(doc.to<JsonObject>()) || doc.overflowed()) return false;
+    ConfigurationHash hash;
+    if (!serializeJson(doc, hash)) return false;
+    cachedFingerprint = hash.value;
+    fingerprintReady = true;
+  }
+  value = cachedFingerprint;
+  return true;
+}
+bool backup(String& output) {
   JsonDocument root;
   root["format"] = "grova-core-equipment";
   root["version"] = 1;
@@ -731,20 +980,24 @@ bool backup(String& output) {
   } else {
     root["created_at_s"] = nullptr;
   }
-  root["configuration"].set(config.as<JsonObject>());
-  output = "";
-  serializeJson(root, output);
-  return !root.overflowed() && output.length() <= BackupMaxBytes;
+  if (!buildBackupConfiguration(root["configuration"].to<JsonObject>())) return false;
+  return founderJson::writeBoundedObject(output, root, BackupMaxBytes);
 }
 bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) {
   const auto b = request["backup"];
   const auto c = b["configuration"];
   if (!request["expected_revision"].is<uint32_t>() || !b.is<JsonObjectConst>() ||
-      !b["format"].is<const char*>() || strcmp(b["format"], "grova-core-equipment") ||
+      b["format"].as<JsonString>() != "grova-core-equipment" ||
       !b["version"].is<unsigned>() || b["version"].as<unsigned>() != 1 ||
-      !b["hardware_profile"].is<const char*>() ||
-      strcmp(b["hardware_profile"], GROVA_BOARD_PROFILE_ID) || !c.is<JsonObjectConst>() ||
-      !c["schema"].is<unsigned>() || c["schema"].as<unsigned>() != 1 ||
+      b["hardware_profile"].as<JsonString>() != GROVA_BOARD_PROFILE_ID ||
+      !founderJson::allowedKeys(b.as<JsonObjectConst>(), {"format", "version", "hardware_profile", "firmware_version",
+                                                         "created_at_s", "configuration"}) ||
+      (!b["created_at_s"].isNull() && !b["created_at_s"].is<uint32_t>()) ||
+      (!b["firmware_version"].isUnbound() && !completeText(b["firmware_version"])) ||
+      !c.is<JsonObjectConst>() ||
+      !founderJson::allowedKeys(c.as<JsonObjectConst>(), {"schema", "revision", "equipment", "fan_ports", "start_plans"}) ||
+      (!c["revision"].isUnbound() && !c["revision"].is<uint32_t>()) ||
+      !supportedConfigurationSchema(c["schema"]) ||
       !c["fan_ports"].is<JsonArrayConst>()) {
     message = "Invalid backup format, version or hardware profile";
     return false;
@@ -757,14 +1010,118 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
     message = "Not enough memory for backup";
     return false;
   }
-  return configure(next.as<JsonObjectConst>(), message, validateOnly);
+  return configure(next.as<JsonObjectConst>(), message, validateOnly, true);
 }
-bool configure(JsonObjectConst request, String& message, bool validateOnly) {
+static unsigned countMissingNamedSignals(const founderAutomation::Config& config, const char** absentSource = nullptr) {
+  unsigned missing = 0;
+  for (unsigned n = 0; n < config.count; ++n) {
+    const auto& rule = config.rules[n];
+    if (founderVirtualSensors::isNamedSource(rule.source) &&
+        !founderAutomation::knowsNamedSignal(rule.signal, rule.source)) {
+      if (absentSource && !*absentSource && founderVirtualSensors::sourceMissingFromRegistry(rule.source)) {
+        *absentSource = rule.source;
+      }
+      ++missing;
+    }
+  }
+  return missing;
+}
+static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Config& config);
+static constexpr size_t MaxAutomationPreviewBytes = 32 * 1024;
+
+static int writeAutomationPreview(unsigned slot, const founderAutomation::Config& config,
+                                  founderAutomation::State simulationState, bool analog, bool timed,
+                                  String& output, JsonArrayConst inputs = {}, JsonObjectConst expression = {}) {
+  for (unsigned i = 0; i < inputs.size(); ++i) {
+    const auto value = inputs[i];
+    if (value.isNull()) continue;
+    if (!value.is<float>() || !isfinite(value.as<float>()) || fabsf(value.as<float>()) > 1e9f) {
+      output = "Invalid test reading";
+      return 400;
+    }
+    for (unsigned j = 0; j < i; ++j) {
+      if (!inputs[j].isNull() && config.rules[i].signal == config.rules[j].signal &&
+          !strcmp(config.rules[i].source, config.rules[j].source) &&
+          value.as<float>() != inputs[j].as<float>()) {
+        output = "Conflicting test readings for one signal";
+        return 400;
+      }
+    }
+  }
+  const auto read = [&](unsigned signal, const char* source) -> founderAutomation::Reading {
+    for (unsigned i = 0; i < inputs.size(); ++i) {
+      if (!inputs[i].isNull() && config.rules[i].signal == signal && !strcmp(config.rules[i].source, source)) {
+        return {inputs[i].as<float>(), true, 0};
+      }
+    }
+    return founderAutomation::read(signal, source);
+  };
+  auto decision = founderAutomation::evaluate(config, simulationState, millis(), analog, read);
+  const auto epoch = getEpochSeconds();
+  const auto localTime = founderAutomation::conditionTimeAt(epoch);
+  JsonDocument document;
+  auto row = document.to<JsonObject>();
+  founderAutomation::ConditionTrace configuredTrace;
+  configuredTrace.evidenceOwner = row;
+  founderAutomation::applyConfiguredCondition(config, decision, localTime, &configuredTrace);
+  document["slot"] = slot;
+  document["simulation"] = true;
+  document["equipment_revision"] = revision;
+  document["timed"] = timed;
+  document["has_test_readings"] = false;
+  for (const auto value : inputs) {
+    if (!value.isNull()) document["has_test_readings"] = true;
+  }
+  if (config.condition.count) {
+    founderAutomation::appendCalendarPreview(row, config.condition, config, decision, epoch, decision.conditionResult);
+    auto results = row["configured_condition_nodes"].to<JsonArray>();
+    for (unsigned n = 0; n < config.condition.count; ++n) {
+      results.add(founderAutomation::conditionLabel(configuredTrace.results[n]));
+    }
+  }
+  if (!expression.isNull()) {
+    founderAutomation::Condition compiled;
+    if (!founderAutomation::parseCondition(expression, config, compiled)) {
+      output = "Invalid preview condition";
+      return 400;
+    }
+    auto condition = row["condition"].to<JsonObject>();
+    founderAutomation::ConditionTrace trace;
+    trace.evidenceOwner = condition;
+    const auto truth = founderAutomation::evaluateCondition(compiled, config, decision, localTime, &trace);
+    auto results = condition["nodes"].to<JsonArray>();
+    for (unsigned n = 0; n < compiled.count; ++n) results.add(founderAutomation::conditionLabel(trace.results[n]));
+    condition["result"] = founderAutomation::conditionLabel(truth);
+    founderAutomation::appendCalendarPreview(condition, compiled, config, decision, epoch, truth);
+    founderAutomation::appendCondition(condition["expression"].to<JsonObject>(), compiled);
+    if (truth == founderAutomation::ConditionResult::Unknown) condition["gated_demand_percent"] = nullptr;
+    else condition["gated_demand_percent"] = truth == founderAutomation::ConditionResult::True ? decision.percent : 0;
+  }
+  founderAutomation::appendDecision(row, decision, config);
+  // This is a demand preview. Operational interlocks are not evaluated.
+  document["automation_status"].as<JsonObject>().remove("execution_block");
+  if (!founderJson::writeBoundedObject(output, document, MaxAutomationPreviewBytes)) {
+    output = static_cast<const char*>(nullptr);
+    return 503;
+  }
+  return 200;
+}
+
+struct DraftPreview {
+  unsigned slot;
+  JsonArrayConst inputs;
+  unsigned replayMinutes;
+  JsonObjectConst expression;
+  int code;
+};
+
+static bool processConfiguration(JsonObjectConst request, String& message, bool validateOnly,
+                                 bool restoringBackup, DraftPreview* preview = nullptr) {
   if (!storage || (!validateOnly && !restMode_isEnabled())) {
     message = "Device assignment requires Rest and available storage";
     return false;
   }
-  if (!request["expected_revision"].isNull() &&
+  if (!request["expected_revision"].isUnbound() &&
       (!request["expected_revision"].is<uint32_t>() ||
        request["expected_revision"].as<uint32_t>() != revision)) {
     message = "Configuration changed; reload assignments before saving";
@@ -786,6 +1143,31 @@ bool configure(JsonObjectConst request, String& message, bool validateOnly) {
   if (!parseFans(request, nextFans, message) || !parse(request, next, message)) {
     return false;
   }
+  const char* absentSource = nullptr;
+  const char* referenceError = nullptr;
+  const auto checkReferences = [&](const founderAutomation::Config& config) {
+    const auto missing = countMissingNamedSignals(config, restoringBackup && validateOnly ? &absentSource : nullptr);
+    if (referenceError) return;
+    if (missing) referenceError = "The selected virtual signal is not configured on this controller";
+    else if (restoringBackup && countUnsupportedPhysicalReferences(config)) {
+      referenceError = "Unsupported physical rule reference in device backup";
+    }
+  };
+  for (const auto& fan : nextFans) checkReferences(fan.automation);
+  for (const auto& device : next) {
+    if (device.profile) checkReferences(device.automation);
+  }
+  if (absentSource) {
+    message = "Virtueller Sensor fehlt: ";
+    message += absentSource;
+    message += ". Zuerst die virtuellen Sensoren wiederherstellen, danach die Geräte und Regeln erneut prüfen.";
+    return false;
+  }
+  if (referenceError) {
+    message = referenceError;
+    return false;
+  }
+  const auto calendar = founderClock::calendar();
   for (unsigned i = 0; i < Count; ++i) {
     if (!next[i].profile || !next[i].profile->timed) {
       continue;
@@ -802,24 +1184,78 @@ bool configure(JsonObjectConst request, String& message, bool validateOnly) {
     }
     next[i].plan.sinceToken =
         unchanged ? old.plan.sinceToken
-                  : (isTimeSynced() && getDateKey() >= 0
-                         ? founderSchedule::token(getDateKey(), getHour() * 60 + getMinute())
+                  : (calendar.epoch && calendar.dayKey >= 0
+                         ? founderSchedule::token(calendar.dayKey, calendar.minute)
                          : UINT32_MAX);
   }
   String bytes;
-  serializeConfiguration(next, nextFans, revision + 1, bytes);
-  if (bytes.length() > founderAutomation::ConfigMaxBytes) {
+  if (!serializeConfiguration(next, nextFans, revision + 1, bytes)) {
     message = "Device configuration exceeds storage limit";
+    return false;
+  }
+  if (preview) {
+    const unsigned slot = preview->slot;
+    const auto inputs = preview->inputs;
+    const auto expression = preview->expression;
+    const auto evaluateDraft = [&](const founderAutomation::Config& config, bool analog, bool timed) {
+      if (preview->replayMinutes) {
+        founderAutomation::Condition condition;
+        if (!expression.isNull() && !founderAutomation::parseCondition(expression, config, condition)) {
+          message = "Invalid preview condition";
+          return false;
+        }
+        JsonDocument replay;
+        replay["slot"] = slot;
+        replay["simulation"] = true;
+        replay["equipment_revision"] = revision;
+        replay["timed"] = timed;
+        founderHistory::appendAutomationReplay(replay["history_replay"].to<JsonObject>(), config,
+                                               analog, preview->replayMinutes, condition);
+        if (!founderJson::writeBoundedObject(message, replay, MaxAutomationPreviewBytes)) {
+          message = "History replay unavailable";
+          preview->code = 503;
+          return false;
+        }
+        return true;
+      }
+      if (!inputs.isNull() && inputs.size() != config.count) {
+        message = "Provide one test reading or null per rule";
+        return false;
+      }
+      preview->code = writeAutomationPreview(slot, config, {}, analog, timed, message, inputs, expression);
+      return preview->code == 200;
+    };
+    if (slot < Count) {
+      const auto& d = next[slot];
+      if (d.profile && d.automatic) {
+        return evaluateDraft(d.automation, d.profile->analog, d.profile->timed);
+      }
+    } else {
+      const auto& f = nextFans[slot - Count];
+      if (f.enabled && f.automatic) {
+        return evaluateDraft(f.automation, true, false);
+      }
+    }
+    message = "No automatic device in the draft slot";
+    return false;
+  }
+  if (usesBudget(next) && !budgetReady) {
+    message = "Pump runtime budget storage unavailable";
     return false;
   }
   if (validateOnly) {
     message = "Configuration validated";
     return true;
   }
+  if (!budgetPresent && usesBudget(next) && !saveBudget(PumpBudget{})) {
+    message = "Pump runtime budget storage unavailable";
+    return false;
+  }
   if (settings.putBytes("configuration", bytes.c_str(), bytes.length()) != bytes.length()) {
     message = "Device assignment was not saved; previous assignment remains";
     return false;
   }
+  fingerprintReady = false;
   apply(next);
   fanManual[0] = fanManual[1] = 0;
   for (unsigned n = 0; n < 2; ++n) {
@@ -876,9 +1312,17 @@ static bool drive(unsigned i, float value) {
   }
   return true;
 }
+static const char* operationBlock() {
+  if (founderOutputs::inhibited()) return "OTA";
+  if (wifiOTA_requiresSetup() || wifiOTA_isTesting()) return "SETUP";
+  if (restMode_isEnabled()) return "REST";
+  if (!settingsReady()) return "STORAGE";
+  if (!founderOutputs::ready()) return "OUTPUT_INIT";
+  return nullptr;
+}
+
 static bool manualAllowed() {
-  return settingsReady() && !restMode_isEnabled() && !wifiOTA_requiresSetup() &&
-         !wifiOTA_isTesting() && !founderOutputs::inhibited() && founderOutputs::ready();
+  return !operationBlock();
 }
 
 static bool setAssignedLevel(unsigned i, float percent) {
@@ -895,12 +1339,52 @@ bool stopLocalTimed(unsigned index) {
   return setAssignedLevel(index, 0);
 }
 
+bool configure(JsonObjectConst request, String& message, bool validateOnly, bool restoringBackup) {
+  return processConfiguration(request, message, validateOnly, restoringBackup);
+}
+
+int previewAutomationDraft(const String& body, String& output) {
+  String message;
+  int code = 400;
+  JsonDocument request;
+  if (body.length() > founderAutomation::ConfigMaxBytes) {
+    message = "Draft exceeds size limit";
+    code = 413;
+  } else if (!founderJson::readStrictObject(body, request) || !request["slot"].is<unsigned>() ||
+             request["slot"].as<unsigned>() >= LocalDeviceCount ||
+             !request["configuration"]["expected_revision"].is<uint32_t>() ||
+             (!request["test_readings"].isNull() && !request["test_readings"].is<JsonArrayConst>()) ||
+             (!request["condition"].isNull() && !request["condition"].is<JsonObjectConst>())) {
+    message = "Invalid preview draft";
+  } else if (!request["replay_minutes"].isNull() &&
+             (!request["replay_minutes"].is<unsigned>() || request["replay_minutes"].as<unsigned>() < 1 ||
+              request["replay_minutes"].as<unsigned>() > 60 || !request["test_readings"].isNull())) {
+    message = "Replay requires a 1 to 60 minute window without test readings";
+  } else {
+    DraftPreview preview{request["slot"].as<unsigned>(), request["test_readings"].as<JsonArrayConst>(),
+                         request["replay_minutes"].as<unsigned>(), request["condition"].as<JsonObjectConst>(), 400};
+    if (processConfiguration(request["configuration"].as<JsonObjectConst>(), message, true, false, &preview)) {
+      output = std::move(message);
+      return 200;
+    }
+    code = preview.code;
+  }
+  JsonDocument error;
+  error["message"] = message.length() ? message : "Automation preview unavailable";
+  error["error"] = code == 503 ? "AUTOMATION_UNAVAILABLE" :
+                   code == 413 ? "REQUEST_BODY_TOO_LARGE" : "AUTOMATION_VALIDATION";
+  if (founderJson::writeBoundedObject(output, error, MaxAutomationPreviewBytes)) return code;
+  output = static_cast<const char*>(nullptr);
+  return 503;
+}
+
 bool operate(JsonObjectConst request, String& message) {
-  if (!request["id"].is<const char*>()) {
+  const char* id = completeText(request["id"]);
+  if (!id) {
     message = "Missing device id";
     return false;
   }
-  int i = slot(request["id"]);
+  const int i = slot(id);
   if (i < 0 || !devices[i].profile) {
     message = "Device is not configured";
     return false;
@@ -922,20 +1406,29 @@ bool operate(JsonObjectConst request, String& message) {
     return false;
   }
   if (!strcmp(cmd, "run_device")) {
-    if (!d.profile->timed || !request["runtime_ms"].is<unsigned>() ||
-        !request["event_id"].is<const char*>()) {
+    const char* event = completeText(request["event_id"]);
+    if (!d.profile->timed || !request["runtime_ms"].is<unsigned>() || !event) {
       message = "Timed device requires runtime_ms and a unique event_id";
       return false;
     }
     unsigned runtime = request["runtime_ms"];
-    if (!runtime || runtime > d.maxRuntime || millis() < d.profile->startupLockMs ||
+    if (!runtime || runtime > d.maxRuntime || startupRemaining(d.profile->startupLockMs) ||
         founderOutputs::applied(d.output) > 0 || !founderOutputs::ready()) {
       message = "Runtime, startup lock or already running protection";
       return false;
     }
+    const auto epoch = d.dailyLimitMs ? founderClock::epoch() : 0;
+    if (const auto* blocker = budgetBlocker(d, runtime, epoch)) {
+      message = blocker->message;
+      return false;
+    }
     // Reserve durably BEFORE energizing. A later failed start consumes the event.
-    if (!reserve(i, request["event_id"])) {
+    if (!reserve(i, event)) {
       message = "Event already reserved or storage write failed";
+      return false;
+    }
+    if (!chargeBudget(d, runtime, epoch)) {
+      message = "Pump runtime budget write failed";
       return false;
     }
     bool ok = founderOutputs::pulseDevice(i, d.output, runtime);
@@ -1031,6 +1524,21 @@ bool localDevice(unsigned index, LocalDevice& out) {
   return true;
 }
 
+int previewAutomation(unsigned slot, String& output) {
+  LocalDevice device{};
+  if (!localDevice(slot, device) || device.mode != LocalMode::Sensor) {
+    output = R"({"message":"No automatic device in this slot","error":"AUTOMATION_NOT_FOUND"})";
+    return 404;
+  }
+  const bool fan = slot >= Count;
+  const unsigned index = fan ? slot - Count : slot;
+  const auto& config = fan ? fanPorts[index].automation : devices[index].automation;
+  auto simulationState = fan ? fanAutomationState[index] : deviceAutomationState[index];
+  const int code = writeAutomationPreview(slot, config, simulationState, device.variable, device.timed, output);
+  if (code != 200) output = R"({"message":"Automation preview unavailable","error":"AUTOMATION_UNAVAILABLE"})";
+  return code;
+}
+
 bool setLocalLevel(unsigned index, unsigned percent) {
   LocalDevice device{};
   if (!manualAllowed() || !localDevice(index, device) || device.timed ||
@@ -1059,17 +1567,35 @@ bool cancelLocalOverride(unsigned index) {
   return true;
 }
 
-NextAction nextAction() {
+NextAction nextAction(const founderClock::CalendarTime& calendar) {
   NextAction result;
-  if (!manualAllowed() || !isTimeSynced()) return result;
-  const unsigned minute = getHour() * 60 + getMinute();
+  if (!manualAllowed() || !calendar.epoch) return result;
+  const unsigned minute = calendar.minute;
+  // nextChange skips deltas through this many minute boundaries. A lock
+  // expiring exactly on a boundary permits the action at that boundary.
+  const auto blockedMinutes = [&](uint32_t remainingMs) -> unsigned {
+    if (!remainingMs) return 0;
+    return (uint64_t(calendar.epoch % 60) * 1000 + remainingMs - 1) / 60000;
+  };
+  founderClock::OffsetTransition transition;
+  bool checkedTransition = false;
   auto consider = [&](const founderSchedule::Plan& plan, const char* name, bool timed, bool variable,
-                      unsigned wait) {
-    auto change = founderSchedule::nextChange(plan, minute, timed, wait);
+                      unsigned wait, uint32_t consumed) {
+    if (!plan.enabled) return;
+    if (!checkedTransition) {
+      transition = founderClock::nextOffsetTransition(calendar.epoch, founderClock::calendarAt);
+      checkedTransition = true;
+    }
+    const founderSchedule::PreviewClock clock{minute, unsigned(calendar.dayKey), transition.delta,
+                                             transition.shift, transition.dateKey};
+    auto change = founderSchedule::nextCalendarChange(plan, clock, timed, wait, consumed, plan.sinceToken);
     if (change.delta < result.minutesUntil) {
       result.name = name;
       result.minute = change.minute;
       result.minutesUntil = change.delta;
+      const int shift = change.delta >= transition.delta ? transition.shift : 0;
+      result.daysAhead = (int(minute + change.delta) + shift) / 1440;
+      result.tomorrow = result.daysAhead == 1;
       result.percent = change.percent;
       result.pulse = timed;
       result.variable = variable;
@@ -1078,28 +1604,45 @@ NextAction nextAction() {
   for (unsigned i = 0; i < Count; ++i) {
     const auto& device = devices[i];
     if (!device.profile || device.automatic) continue;
-    const uint32_t now = millis();
-    const auto startup = device.profile->startupLockMs;
-    const unsigned wait = device.profile->timed && now < startup
-        ? (startup - now + 59999) / 60000 : (overrideRemaining(i) + 59999) / 60000;
-    consider(device.plan, device.name, device.profile->timed, device.profile->analog, wait);
+    const auto startup = startupRemaining(device.profile->startupLockMs);
+    unsigned wait = blockedMinutes(std::max(device.profile->timed ? startup : 0U, overrideRemaining(i)));
+    consider(device.plan, device.name, device.profile->timed, device.profile->analog, wait, planLedger.token[i]);
   }
   for (unsigned n = 0; n < 2; ++n) {
     const auto& fan = fanPorts[n];
     if (fanEnabled(n + 1) && !fan.automatic && !fan_getTachoFault(n + 1)) {
-      consider(fan.plan, fan.name, false, true, (overrideRemaining(Count + n) + 59999) / 60000);
+      consider(fan.plan, fan.name, false, true, blockedMinutes(overrideRemaining(Count + n)), 0);
     }
   }
   return result;
 }
 
-void loop() {
-  const bool allowed = manualAllowed() && isTimeSynced();
+void loop(const founderClock::CalendarTime& calendar) {
+  for (auto& block : pulseBlock) block = nullptr;
+  const bool operationReady = manualAllowed();
+  const bool allowed = operationReady && calendar.epoch;
+  const bool canArmClockLoss = operationReady && !wifiOTA_provisioningActive();
+  const auto finishOrPause = [&](unsigned slot, RunState result) {
+    if (finishRun(slot, result, calendar.epoch)) return true;
+    stopAll();
+    restMode_setEnabled(true, true);
+    return false;
+  };
   for (unsigned i = 0; i < LocalDeviceCount; ++i) {
+    const bool fanFault = i >= Count && fan_getTachoFault(i - Count + 1);
+    if (!canArmClockLoss || overrides[i].active || fanFault) {
+      clockLossArmed[i] = false;
+    } else if (allowed) {
+      clockLossArmed[i] = i < Count ? devices[i].continueOnClockLoss
+                                    : fanPorts[i - Count].continueOnClockLoss;
+    }
     if (!allowed || !overrideRemaining(i)) overrides[i] = {};
   }
-  const unsigned minute = unsigned(getHour() * 60 + getMinute());
-  const int date = getDateKey();
+  const unsigned minute = calendar.minute;
+  const int date = calendar.dayKey;
+  const auto localTime = allowed
+      ? founderAutomation::ConditionTime(int(minute), calendar.weekday, calendar.date)
+      : founderAutomation::ConditionTime{};
   for (unsigned n = 0; n < 2; ++n) {
     const auto& fan = fanPorts[n];
     unsigned value = 0;
@@ -1108,7 +1651,9 @@ void loop() {
       if (fan.automatic) {
         fanDecision[n] = founderAutomation::evaluate(fan.automation, fanAutomationState[n],
                                                      millis(), true, founderAutomation::read);
-        value = allowed ? fanDecision[n].percent : 0;
+        founderAutomation::applyConfiguredCondition(fan.automation, fanDecision[n], localTime);
+        founderEvents::observeExclusiveDemand(Count + n, fan.name, fan.automation, fanDecision[n], calendar.epoch);
+        value = allowed || clockLossArmed[Count + n] ? fanDecision[n].percent : 0;
       } else {
         value = fan.plan.enabled
                     ? (allowed && minute < 1440 ? founderSchedule::percent(fan.plan, minute) : 0)
@@ -1135,8 +1680,7 @@ void loop() {
     }
     if (baselineChanged) {
       String bytes;
-      serializeConfiguration(devices, fanPorts, revision, bytes);
-      if (bytes.length() > founderAutomation::ConfigMaxBytes ||
+      if (!serializeConfiguration(devices, fanPorts, revision, bytes) ||
           settings.putBytes("configuration", bytes.c_str(), bytes.length()) != bytes.length()) {
         plansOk = false;
         stopAll();
@@ -1150,13 +1694,13 @@ void loop() {
     if (activeRuns[i]) {
       const bool on = d.profile && founderOutputs::applied(d.output) > 0;
       if (!allowed || !on) {
+        if (on) {
+          drive(i, 0);
+          requested[i] = 0;
+        }
         const bool complete =
             allowed && !on && uint32_t(millis() - activeAt[i]) >= planLedger.last[i].requestedMs;
-        if (!finishRun(i, complete ? RunState::Completed : RunState::Interrupted)) {
-          stopAll();
-          restMode_setEnabled(true, true);
-          return;
-        }
+        if (!finishOrPause(i, complete ? RunState::Completed : RunState::Interrupted)) return;
       }
     }
     if (overrides[i].active) {
@@ -1169,14 +1713,18 @@ void loop() {
       deviceDecision[i] =
           founderAutomation::evaluate(d.automation, deviceAutomationState[i], millis(),
                                       d.profile->analog, founderAutomation::read);
+      founderAutomation::applyConfiguredCondition(d.automation, deviceDecision[i], localTime);
+      founderEvents::observeExclusiveDemand(i, d.name, d.automation, deviceDecision[i], calendar.epoch);
       sensorDemand = deviceDecision[i].percent;
       if (d.profile->timed && !sensorDemand) {
         drive(i, 0);
         requested[i] = 0;
+        if (activeRuns[i] && !finishOrPause(i, RunState::Interrupted)) return;
       }
       if (!d.profile->timed) {
-        drive(i, allowed ? sensorDemand : 0);
-        requested[i] = allowed ? sensorDemand : 0;
+        const unsigned value = allowed || clockLossArmed[i] ? sensorDemand : 0;
+        drive(i, value);
+        requested[i] = value;
         continue;
       }
     }
@@ -1195,12 +1743,12 @@ void loop() {
       }
       continue;
     }
-    if (millis() < d.profile->startupLockMs || founderOutputs::applied(d.output) > 0) {
+    if (startupRemaining(d.profile->startupLockMs) || founderOutputs::applied(d.output) > 0) {
       continue;
     }
     if (sensor && (!sensorDemand || (planLedger.last[i].recordedAt &&
-                                     (getEpochSeconds() < planLedger.last[i].recordedAt ||
-                                      getEpochSeconds() - planLedger.last[i].recordedAt <
+                                     (calendar.epoch < planLedger.last[i].recordedAt ||
+                                      calendar.epoch - planLedger.last[i].recordedAt <
                                           d.automation.cooldownSeconds)))) {
       continue;
     }
@@ -1230,8 +1778,14 @@ void loop() {
     record.requestedMs = slot.runtimeMs;
     record.output = d.output;
     strcpy(record.name, d.name);
-    record.recordedAt = getEpochSeconds();
+    record.recordedAt = calendar.epoch;
     const bool eligible = sensor || due.ageMinutes <= d.plan.catchUpMinutes;
+    if (eligible) {
+      if (const auto* blocker = budgetBlocker(d, slot.runtimeMs, calendar.epoch)) {
+        pulseBlock[i] = blocker->code;
+        continue;
+      }
+    }
     record.state = unsigned(eligible ? RunState::Reserved : RunState::Skipped);
     // Consume only the latest occurrence; never replay a queue of missed doses.
     if (!savePlanLedger(next)) {
@@ -1242,12 +1796,24 @@ void loop() {
     if (!eligible) {
       continue;
     }
+    if (!chargeBudget(d, slot.runtimeMs, calendar.epoch)) {
+      next.last[i].state = unsigned(RunState::StartFailed);
+      if (!savePlanLedger(next)) {
+        stopAll();
+        restMode_setEnabled(true, true);
+        return;
+      }
+      continue;
+    }
     activeAt[i] = millis();
     const bool started = founderOutputs::pulseDevice(i, d.output, slot.runtimeMs);
     next = planLedger;
-    next.last[i].state = unsigned(started ? RunState::Started : RunState::StartFailed);
-    next.last[i].commandStartedAt = started ? getEpochSeconds() : 0;
-    next.last[i].recordedAt = getEpochSeconds();
+    auto& updated = next.last[i];
+    const uint32_t observedAt = getEpochSeconds();
+    // A new clock sample after the reservation write can precede its timestamp.
+    if (observedAt > updated.recordedAt) updated.recordedAt = observedAt;
+    updated.commandStartedAt = started ? updated.recordedAt : 0;
+    updated.state = unsigned(started ? RunState::Started : RunState::StartFailed);
     activeRuns[i] = started;
     if (!savePlanLedger(next)) {
       stopAll();
@@ -1260,7 +1826,7 @@ void loop() {
   }
 }
 void stopAll() {
-  clearOverrides();
+  clearTemporaryOperation();
   for (unsigned n = 0; n < 2; ++n) {
     fanManual[n] = 0;
     fan_setDemand(n + 1, 0);
@@ -1272,10 +1838,11 @@ void stopAll() {
       requested[i] = 0;
     }
   }
+  const uint32_t stoppedAt = getEpochSeconds();
   for (unsigned i = 0; i < Count; ++i) {
     if (activeRuns[i]) {
       if (plansOk) {
-        finishRun(i, RunState::Interrupted);
+        finishRun(i, RunState::Interrupted, stoppedAt);
       } else {
         activeRuns[i] = false;
       }
@@ -1285,45 +1852,66 @@ void stopAll() {
     restMode_setEnabled(true, true);
   }
 }
-static const char* automationBlock() {
-  if (founderOutputs::inhibited()) {
-    return "OTA";
-  }
-  if (wifiOTA_requiresSetup() || wifiOTA_isTesting()) {
-    return "SETUP";
-  }
-  if (restMode_isEnabled()) {
-    return "REST";
-  }
-  if (!settingsReady()) {
-    return "STORAGE";
-  }
-  if (!founderOutputs::ready()) {
-    return "OUTPUT_INIT";
-  }
-  if (!isTimeSynced()) {
-    return "WAIT_TIME";
-  }
-  return nullptr;
+static bool automationTimeAllows(uint32_t epoch, unsigned slot) {
+  return epoch || (clockLossArmed[slot] && !wifiOTA_provisioningActive());
 }
-void recordEvents() {
+void recordEvents(const founderClock::CalendarTime& calendar) {
   founderEvents::operation(restMode_isEnabled());
-  const bool allowed = !automationBlock();
+  const uint32_t now = millis();
+  const bool allowed = manualAllowed();
   for (unsigned n = 0; n < Count; ++n) {
     const auto& d = devices[n];
+    founderEvents::overrideState(n, d.name, overrides[n].active, overrides[n].percent, now, calendar.epoch);
     founderEvents::observe(n, d.name, d.automation, d.profile && d.automatic,
-                           allowed && (!d.profile || millis() >= d.profile->startupLockMs));
+                           allowed && !overrides[n].active && !pulseBlock[n] && automationTimeAllows(calendar.epoch, n) &&
+                           (!d.profile || !startupRemaining(d.profile->startupLockMs)));
   }
   for (unsigned n = 0; n < 2; ++n) {
     const auto& f = fanPorts[n];
+    const auto& overlay = overrides[Count + n];
+    founderEvents::overrideState(Count + n, f.name, overlay.active, overlay.percent, now, calendar.epoch);
     founderEvents::observe(Count + n, f.name, f.automation, f.enabled && f.automatic,
-                           allowed && !fan_getTachoFault(n + 1));
+                           allowed && !overlay.active && automationTimeAllows(calendar.epoch, Count + n) &&
+                           !fan_getTachoFault(n + 1));
   }
 }
-void appendJson(String& out) {
+static unsigned countUnsupportedPhysicalReferences(const founderAutomation::Config& config) {
+  unsigned unsupported = 0;
+  for (unsigned n = 0; n < config.count; ++n) {
+    const auto& rule = config.rules[n];
+    if (founderVirtualSensors::isNamedSource(rule.source)) continue;
+    const bool supported = rule.signal == founderAutomation::AirVpdSignal
+        ? founderDevices::supportsReference({rule.source, SIGNAL_CLIMATE_TEMPERATURE_C}) &&
+          founderDevices::supportsReference({rule.source, SIGNAL_CLIMATE_HUMIDITY_PCT})
+        : rule.signal < founderAutomation::PhysicalSignalCount &&
+          founderDevices::supportsReference({rule.source, static_cast<SignalId>(rule.signal)});
+    if (!supported) ++unsupported;
+  }
+  return unsupported;
+}
+
+bool appendJson(String& out, uint32_t epoch) {
   JsonDocument root;
+  const char* const sharedBlock = operationBlock();
+  const auto automationBlock = [&](unsigned slot) {
+    if (sharedBlock) return sharedBlock;
+    if (!automationTimeAllows(epoch, slot)) return "WAIT_TIME";
+    return overrideRemaining(slot) ? "MANUAL_OVERRIDE" : nullptr;
+  };
   root["equipment_settings_ok"] = settingsReady();
-  root["equipment_revision"] = revision;
+  unsigned missingVirtualRuleReferences = 0, unsupportedPhysicalRuleReferences = 0;
+  const auto inspectReferences = [&](const founderAutomation::Config& config) {
+    missingVirtualRuleReferences += countMissingNamedSignals(config);
+    unsupportedPhysicalRuleReferences += countUnsupportedPhysicalReferences(config);
+  };
+  for (const auto& fan : fanPorts) {
+    if (fan.enabled && fan.automatic) inspectReferences(fan.automation);
+  }
+  for (const auto& device : devices) {
+    if (device.profile && device.automatic) inspectReferences(device.automation);
+  }
+  root["missing_virtual_rule_references"] = missingVirtualRuleReferences;
+  root["unsupported_physical_rule_references"] = unsupportedPhysicalRuleReferences;
   auto fans = root["fan_ports"].to<JsonArray>();
   for (const auto& fan : fanPorts) {
     auto row = fans.add<JsonObject>();
@@ -1331,24 +1919,33 @@ void appendJson(String& out) {
     row["name"] = fan.name;
     row["override_remaining_s"] = (overrideRemaining(Count + (&fan - fanPorts)) + 999) / 1000;
     row["mode"] = fan.automatic ? "automatic" : fan.plan.enabled ? "scheduled" : "manual";
+    if (fan.continueOnClockLoss) row[ContinueOnClockLoss] = true;
     row["automation_ready"] = fan.automation.count > 0;
     appendAutomation(row, fan.automation, fan.role, true, false);
     if (fan.automatic) {
       const unsigned n = &fan - fanPorts;
-      const char* block = automationBlock();
+      const char* block = sharedBlock;
       if (!block && !fan.enabled) {
         block = "DISABLED";
       }
       if (!block && fan_getTachoFault(n + 1)) {
         block = "TACHO_FAULT";
       }
+      if (!block) block = automationBlock(Count + n);
       founderAutomation::appendDecision(row, fanDecision[n], fan.automation, block);
+      row["automation_status"]["clock_loss_candidate"] =
+          fan.enabled && clockLossCandidate(fan.automation, false);
+      if (fan.continueOnClockLoss) row["automation_status"]["continuing_without_clock"] = !epoch && !block;
     }
     Device temporary;
     temporary.profile = profile("fan_0_10v");
     temporary.plan = fan.plan;
     appendPlan(row, temporary);
   }
+  if (!founderJson::appendObject(out, root, founderJson::ObjectLayout::Members)) return false;
+  root.clear();
+  if (!out.concat(',')) return false;
+
   auto catalog = root["device_catalog"].to<JsonArray>();
   unsigned count;
   const auto* all = profiles(count);
@@ -1401,11 +1998,15 @@ void appendJson(String& out) {
       row["control_max_v"] = 10;
     }
   }
-  auto rows = root["equipment"].to<JsonArray>();
+  if (!founderJson::appendObject(out, root, founderJson::ObjectLayout::Members)) return false;
+  if (!out.concat(',') || !out.concat("\"equipment\":[")) return false;
+  auto row = root.to<JsonObject>();
+  bool comma = false;
   for (unsigned i = 0; i < Count; ++i) {
     if (devices[i].profile) {
       const auto& d = devices[i];
-      auto row = rows.add<JsonObject>();
+      // Reuse the document's slot storage across configured devices.
+      row.clear();
       char id[5];
       snprintf(id, sizeof(id), "dev%u", i + 1);
       row["id"] = id;
@@ -1413,19 +2014,23 @@ void appendJson(String& out) {
       row["profile"] = d.profile->id;
       row["output"] = channels()[d.output].id;
       row["mode"] = d.automatic ? "automatic" : d.plan.enabled ? "scheduled" : "manual";
+      if (d.continueOnClockLoss) row[ContinueOnClockLoss] = true;
       row["automation_ready"] = d.automation.count > 0;
       appendAutomation(row, d.automation, d.role,
                        d.profile->kind == Kind::SwitchedFan || d.profile->kind == Kind::AnalogFan,
                        d.profile->timed);
       if (d.automatic) {
-        const char* block = automationBlock();
-        if (!block && millis() < d.profile->startupLockMs) {
+        const char* block = automationBlock(i);
+        if (!block && startupRemaining(d.profile->startupLockMs)) {
           block = "STARTUP_LOCK";
         }
-        founderAutomation::appendDecision(row, deviceDecision[i], d.automation, block);
+        founderAutomation::appendDecision(row, deviceDecision[i], d.automation, block ? block : pulseBlock[i]);
+        row["automation_status"]["clock_loss_candidate"] =
+            clockLossCandidate(d.automation, d.profile->timed);
+        if (d.continueOnClockLoss) row["automation_status"]["continuing_without_clock"] = !epoch && !block;
         if (d.profile->timed) {
           const uint32_t at = planLedger.last[i].recordedAt;
-          const uint32_t elapsed = getEpochSeconds() >= at ? getEpochSeconds() - at : 0;
+          const uint32_t elapsed = epoch >= at ? epoch - at : 0;
           row["automation_status"]["cooldown_remaining_s"] =
               at && elapsed < d.automation.cooldownSeconds ? d.automation.cooldownSeconds - elapsed
                                                            : 0;
@@ -1465,9 +2070,21 @@ void appendJson(String& out) {
         row["power_voltage"] = d.voltage;
       }
       row["max_runtime_ms"] = d.maxRuntime;
+      if (d.dailyLimitMs) {
+        row["max_daily_runtime_ms"] = d.dailyLimitMs;
+        row["runtime_budget_ready"] = budgetReady && budgetPresent;
+        if (budgetReady && budgetPresent) {
+          const auto& budget = pumpBudget.ports[d.output];
+          row["runtime_budget_utc_day"] = budget.day;
+          row["runtime_budget_reserved_ms"] = budget.reservedMs;
+          if (epoch && epoch / 86400 >= budget.day) {
+            const auto used = epoch / 86400 == budget.day ? budget.reservedMs : 0;
+            row["runtime_budget_remaining_ms"] = used < d.dailyLimitMs ? d.dailyLimitMs - used : 0;
+          }
+        }
+      }
       row["startup_lock_ms"] = d.profile->startupLockMs;
-      row["startup_remaining_ms"] =
-          millis() < d.profile->startupLockMs ? d.profile->startupLockMs - millis() : 0;
+      row["startup_remaining_ms"] = startupRemaining(d.profile->startupLockMs);
       row["requested_percent"] = requested[i];
       row["override_remaining_s"] = (overrideRemaining(i) + 999) / 1000;
       row["applied_percent"] = founderOutputs::applied(d.output);
@@ -1476,17 +2093,18 @@ void appendJson(String& out) {
                       : restMode_isEnabled()                               ? "REST"
                       : !settingsReady()                                   ? "STORAGE"
                       : !founderOutputs::ready()                           ? "OUTPUT_INIT"
-                      : !isTimeSynced() && (d.plan.enabled || d.automatic) ? "WAIT_TIME"
+                      : (d.plan.enabled || d.automatic) && !automationTimeAllows(epoch, i) ? "WAIT_TIME"
+                      : pulseBlock[i]                                      ? pulseBlock[i]
+                      : overrideRemaining(i)                               ? "MANUAL_OVERRIDE"
+                      : d.automatic                                        ? "AUTO"
                       : d.plan.enabled                                     ? "SCHEDULE"
                       : founderOutputs::applied(d.output) > 0              ? "MANUAL"
                       : requested[i] > 0 && d.profile->timed               ? "RUNTIME_COMPLETE"
                                                                            : "OFF";
+      if ((comma && !out.concat(',')) || !founderJson::appendObject(out, root)) return false;
+      comma = true;
     }
   }
-  String json;
-  serializeJson(root, json);
-  json.remove(json.length() - 1);
-  // Append object members into the existing top-level status.
-  out += json.c_str() + 1;
+  return out.concat(']');
 }
 }  // namespace founderEquipment

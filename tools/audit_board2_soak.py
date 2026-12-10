@@ -1,0 +1,189 @@
+"""Reconcile a finished Board 2 PERF-003 capture with its server report and result."""
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from firmware_image import verify_ota_image
+from record_soak import parse_controller_json, parse_timestamp
+
+
+BOARD = "grova-core-7C4FADB7F400"
+HISTORY = ("live", "daily", "weekly", "monthly", "summary")
+SNAPSHOTS = ("events", "signals", "equipment_configuration", "virtual_sensor_configuration")
+
+
+def verify_fields(server, replay, path="report"):
+    if isinstance(server, dict) and isinstance(replay, dict):
+        for key, value in server.items():
+            if key not in replay:
+                raise ValueError(f"Missing replay field {path}.{key}")
+            verify_fields(value, replay[key], f"{path}.{key}")
+    elif isinstance(server, list) and isinstance(replay, list) and len(server) == len(replay):
+        for index, (left, right) in enumerate(zip(server, replay)):
+            verify_fields(left, right, f"{path}[{index}]")
+    elif type(server) is not type(replay) or server != replay:
+        raise ValueError(f"Server and replay disagree at {path}")
+
+
+def reconcile(server, result, replay, replay_exit):
+    if not all(isinstance(doc, dict) for doc in (result, server, replay)):
+        raise ValueError("Expected report and result objects")
+    if replay.get("terminal_record") != "finished" or replay.get("completion_failure") is not None:
+        raise ValueError("Raw capture needs a valid finished record")
+    # A newer reader may add diagnostics. Every original field and every acceptance gate must agree.
+    gates = {key for key in replay if key.endswith(("_check", "_checks", "_passed"))}
+    if gates.difference(server):
+        raise ValueError("Server report is missing acceptance gates: " + ", ".join(sorted(gates.difference(server))))
+    for key in ("terminal_record", "completion_failure", "firmware", "firmware_elf_sha256", "boot_session_id",
+                "cube_id", "samples", "errors", "uptime_discontinuities", "unhealthy_samples", "recorded_duration_s",
+                "max_sample_gap_s", "max_wall_clock_gap_s", "max_workload_route_gaps_s", "http_body_length_failures",
+                "loop_stack_low_water_min_bytes", "history_workload", "snapshot_workload"):
+        if key not in server:
+            raise ValueError(f"Missing server evidence: {key}")
+    verify_fields(server, replay)
+    timestamps = {}
+    if "finished_utc" in result:
+        capture_finish = parse_timestamp(replay.get("finished_at_utc"))
+        receipt_finish = parse_timestamp(result["finished_utc"])
+        if capture_finish is None or receipt_finish is None:
+            raise ValueError("Expected dated capture and result completion times with timezone")
+        if receipt_finish < capture_finish:
+            raise ValueError("Result completion predates the finished raw capture")
+        timestamps = {"finished_at_utc": replay["finished_at_utc"], "result_finished_utc": result["finished_utc"]}
+    for key in gates | {"max_workload_route_gaps_s"}:
+        verify_fields(replay[key], server[key], key)
+    workloads = {}
+    for key in ("history_workload", "snapshot_workload"):
+        attempts, errors = replay[key]["requests"], replay[key]["errors"]
+        verify_fields({"requests": attempts, "errors": errors}, server[key], key)
+        workloads[key] = {"successful": attempts - errors, "failed": errors}
+    short_bodies = {route: row["count"] for route, row in replay["http_body_length_failures"].items()}
+    for route, count in short_bodies.items():
+        verify_fields({route: {"count": count}}, server["http_body_length_failures"], "http_body_length_failures")
+    body_sizes = {}
+    for route, row in server["http_body_length_failures"].items():
+        # Only publish byte measurements retained by both the server and the replay.
+        sizes = {key: row[key] for key in ("measured", "min_received_bytes", "max_received_bytes", "max_shortfall_bytes")
+                 if key in row}
+        if sizes.get("measured") == 1 and all(type(sizes.get(key)) is int for key in
+                                              ("min_received_bytes", "max_shortfall_bytes")):
+            sizes["advertised_bytes"] = sizes["min_received_bytes"] + sizes["max_shortfall_bytes"]
+        if sizes:
+            body_sizes[route] = sizes
+    workload_errors = sum(row["failed"] for row in workloads.values())
+    client_summary = {}
+    if server.get("alternating_status") is not None:
+        transport = replay["alternating_status"]
+        counts = {mode: {key: side[key] for key in ("attempts", "samples", "failures", "short_bodies")}
+                  for mode, side in transport["modes"].items()}
+        evidence = {"order_and_measurements_complete": transport["order_and_measurements_complete"], "modes": counts}
+        verify_fields(evidence, server["alternating_status"], "alternating_status")
+        client_summary["alternating_status"] = evidence
+    if "http_client_failures" in server:
+        failures = {}
+        for route, row in replay["http_client_failures"].items():
+            counts = {key: row[key] for key in ("failed_reads", "http_503", "failures_without_status")}
+            verify_fields({route: counts}, server["http_client_failures"], "http_client_failures")
+            if counts["failed_reads"]:
+                failures[route] = counts
+        client_summary["client_failures_by_route"] = failures
+    recorder_exit = int(bool(workload_errors or replay["errors"] or replay["unhealthy_samples"] or replay["uptime_discontinuities"]))
+    outcome = "FAIL" if recorder_exit or replay_exit else "PASS"
+    verify_fields({"result": outcome, "recorder_exit": recorder_exit, "report_exit": replay_exit}, result, "result")
+    failed_checks = {}
+    for key in sorted(gates):
+        check = replay[key]
+        if check is False or isinstance(check, dict) and check.get("passed") is False:
+            failed_checks[key] = check
+        elif isinstance(check, dict):
+            failed = {name: row for name, row in check.items() if isinstance(row, dict) and row.get("passed") is False}
+            if failed:
+                failed_checks[key] = failed
+    return {"artifacts_agree": True, "qualification": outcome, "firmware": replay["firmware"],
+            "failed_checks": failed_checks, **timestamps, **client_summary,
+            "samples": replay["samples"], "status_errors": replay["errors"],
+            **workloads, "body_length_failures_by_route": short_bodies, "body_length_evidence_by_route": body_sizes,
+            "max_sample_gap_s": replay["max_sample_gap_s"], "max_wall_clock_gap_s": replay["max_wall_clock_gap_s"],
+            "replayed_gap_windows_s": {"started_at_utc": replay.get("started_at_utc"),
+                                       "status_elapsed": replay.get("sample_gap_window_s"),
+                                       "status_wall_clock": replay.get("wall_clock_gap_window_s"),
+                                       "routes_elapsed": replay.get("workload_route_gap_windows_s")},
+            "max_workload_route_gaps_s": replay["max_workload_route_gaps_s"],
+            "loop_stack_low_water_min_bytes": replay["loop_stack_low_water_min_bytes"],
+            "recorded_duration_s": replay["recorded_duration_s"], "recorder_exit": recorder_exit,
+            "report_exit": replay_exit}
+
+
+def verify_pretest(start, image):
+    if not image.get("firmware_version") or start.get("firmware") != image["firmware_version"] or (
+            start.get("expected_elf_sha256") != image["firmware_elf_sha256"]):
+        raise ValueError("Pretest firmware version or ELF does not match the selected image")
+    verify_fields({"duration_s": 2100, "interval_s": 27, "status_encoding": "alternating"}, start, "start")
+    if start.get("planned_route_gap_s") != 300 or not start.get("expected_equipment_sha256"):
+        raise ValueError("Pretest requires the planned 300 s route limit and pinned equipment digest")
+
+
+def audit(directory, selected_series, pretest_image=None):
+    # A recorder publishes these only at completion. Avoid replaying an active capture.
+    report = parse_controller_json((directory / "report.json").read_text(encoding="utf-8"))
+    recorded_result = parse_controller_json((directory / "result.json").read_text(encoding="utf-8"))
+    if not isinstance(report, dict) or not isinstance(recorded_result, dict):
+        raise ValueError("Expected report and result objects")
+    raw = directory / "perf-003.jsonl"
+    with raw.open(encoding="utf-8") as source:
+        start = parse_controller_json(source.readline())
+    if (not isinstance(start, dict) or start.get("type") != "start" or start.get("expected_cube_id") != BOARD or
+            any(start.get(key) is None for key in ("expected_slot", "expected_boot_session_id",
+                                                   "expected_equipment_revision", "expected_elf_sha256"))):
+        raise ValueError("Expected a pinned Board 2 recording")
+    if pretest_image is not None:
+        verify_pretest(start, verify_ota_image(pretest_image))
+        selected_series = True
+    elif start.get("duration_s") != 86400:
+        raise ValueError("Expected a recording planned for the 24-hour Board 2 qualification")
+    history = [*HISTORY, *(["sensor_series"] if selected_series else [])]
+    if start.get("history_routes") != history or start.get("snapshot_routes") != list(SNAPSHOTS):
+        raise ValueError("Recording does not match the selected Board 2 route rotation")
+    duration = "2100" if pretest_image is not None else "86400"
+    args = ["--report", str(raw), "--require-completed-recording", "--cube-id", BOARD,
+            "--require-sensor-source", "SCD41@ch2/0x62", "--require-sensor-source", "SHT4x@ch3/0x44",
+            "--min-valid-sensors", "2", "--require-zero-analog-setpoints", "--require-recorded-pause",
+            "--min-recorded-duration-s", duration, "--max-sample-gap-s", "45", "--max-wall-clock-gap-s", "45",
+            "--max-workload-route-gap-s", "300", "--min-heap-low-water-bytes", "131072",
+            "--min-largest-heap-block-bytes", "98304", "--min-psram-low-water-bytes", "4194304",
+            "--min-largest-psram-block-bytes", "4194304", "--min-loop-stack-low-water-bytes", "1024",
+            "--require-no-http-unavailable"]
+    if selected_series:
+        if start.get("status_encoding") != "alternating":
+            raise ValueError("Selected-series qualification requires alternating status encoding in the run plan")
+        if start.get("history_series") != ["SHT4x@ch3/0x44", "climate.temperature_c"]:
+            raise ValueError("Unexpected Board 2 physical history series")
+        args.extend(["--alternate-status-encoding", "--require-history-sample-ages",
+                     "--require-no-route-send-failures", "history/sensor_series"])
+    replay = subprocess.run([sys.executable, str(Path(__file__).with_name("record_soak.py")), *args],
+                            capture_output=True, text=True)
+    if replay.returncode not in (0, 1) or not replay.stdout.strip():
+        raise ValueError("Local recorder could not replay the raw capture")
+    result = reconcile(report, recorded_result, parse_controller_json(replay.stdout), replay.returncode)
+    if pretest_image is not None:
+        result["pretest"] = result.pop("qualification")
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--selected-series", action="store_true",
+                        help="Require the ten-route rotation with alternating status encodings")
+    parser.add_argument("--pretest-image", type=Path, metavar="FIRMWARE.BIN",
+                        help="Audit a 35-minute ten-route pretest against this verified application")
+    args = parser.parse_args()
+    try:
+        report = audit(args.directory, args.selected_series, args.pretest_image)
+    except (ValueError, OSError) as error:
+        parser.exit(2, f"{error}\n")
+    print(json.dumps(report, indent=2))
+    sys.exit(0 if report.get("pretest", report.get("qualification")) == "PASS" else 1)

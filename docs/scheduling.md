@@ -1,5 +1,53 @@
 # Founder daily device plans — 2026-11-12
 
+### Repairing pump reservations
+
+When the pump budget cannot be read, the device overview offers
+**Laufzeitkonto reparieren**. Pause operation and check controller time first.
+The local `repair_pump_budget` command requires the current equipment revision.
+If the existing ledger is valid after rereading it, the controller keeps its original
+reservations. For a missing or corrupt ledger it reserves the full 86,400,000 ms
+on each physical switch port. Founder .335 rejects a reserved duration greater than
+one day or a UTC day outside the 32-bit epoch range, even with a matching checksum.
+Repair exhausts the current UTC day on each port. When the checked record shows
+a later representable reservation day for a port, repair exhausts that later day
+on that port. Its allowance returns after the reserved day and the usual interlocks. A read or write failure keeps the
+budget unavailable. Founder .329 preserves larger records and any record with
+a complete newer version tag, including short records. A key whose length
+cannot be determined also stays intact. No equipment configuration or plan ledger is rewritten.
+
+### Next regular action
+
+The dashboard searches the next 24 elapsed hours. Founder .288 accounts for
+skipped and repeated local minutes in the configured timezone. A skipped pump
+slot can appear at the first minute following the gap if its catch-up limit
+permits it. A consumed repeated slot remains suppressed by the durable ledger.
+For level schedules the preview compares the demands on both sides of the
+clock change. The status field `next_action.days_ahead` gives the local date
+offset (0, 1 or 2); a late-evening preview can reach the day after tomorrow
+during the spring transition. Execution still checks the live interlocks.
+
+### Daily pump runtime limit
+
+In the pump assignment, **Tageslimit / Sekunden (UTC, optional)** accepts
+0.001 to 86,400 seconds. Leave it empty to retain the existing per-pulse
+cutoff. The field applies to manual, scheduled and sensor-triggered runs.
+The controller charges the full requested duration before switching on.
+An early stop, failed start or restart keeps that reservation.
+
+The allowance is per physical switch output and UTC calendar day. The
+equipment backup carries the limit in schema 7. Consumption stays on the
+originating controller through ordinary saves, renames and restores. A new
+UTC day supplies a new allowance. Missing time, a date older than the last
+reservation, and unreadable budget storage block budgeted pulses. Fitting
+a pump to a different port changes which port's allowance applies.
+
+In status, `max_daily_runtime_ms` is the configured cap. For a readable
+ledger, `runtime_budget_reserved_ms` belongs to `runtime_budget_utc_day`
+(days since the Unix epoch). `runtime_budget_remaining_ms` is present
+when the current day can be evaluated. These values measure authorized
+switch time. Flow, dose volume and electrical cutoff require bench checks.
+
 Status: installed and live-start verified on 2026-11-12 from source commit
 `6dde7cb` on Founder MAC `7c:4f:ad:b7:f0:60`, IP `192.168.1.115`. Electrical output acceptance is still open (WAGO connectors not yet
 soldered). Installed hardware observations remain in board-bringup.md.
@@ -21,11 +69,21 @@ Each generic assigned device has up to eight daily entries:
 - The two native PWM/tacho fan ports retain their separate existing policy UI;
   this daily editor does not yet replace their control policy.
 
-Times use the Core's configured central-European local timezone, including DST,
-not the browser's timezone. Windows may cross midnight; end 00:00 means midnight
+Schedules follow the controller's local timezone. Europe/Berlin is the default.
+In Pause, Settings can select UTC, Europe/London, America/New_York or Asia/Tokyo
+as well. A change reinterprets the saved local clock times. Review the resulting
+schedule before releasing operation. Pump daily runtime budgets continue to use
+UTC. Windows may cross midnight; end 00:00 means midnight
 and a 00:00–00:00 entry is serialized as 0–1440 for all day. Overlapping windows,
 duplicate pulse times, invalid types, empty enabled plans and invalid durations
 are rejected. The editor preserves unsaved drafts across status polling.
+
+A due automatic pump pulse that exceeds the remaining UTC-day budget reports
+`PUMP_DAILY_LIMIT` in equipment status. A lost budget store or an earlier UTC
+day reports `PUMP_BUDGET_STORAGE` or `PUMP_BUDGET_CLOCK`. The sensor-rule
+diagnosis uses the same code for an otherwise eligible pulse. The reason clears
+when the next control pass has no blocked pulse. The dashboard displays the
+commanded output and its blocking reason separately from the run journal.
 
 ## Save and restart behavior
 
@@ -43,10 +101,33 @@ retained instead of being overwritten at every boot. A checksummed application
 intent record AND an explicitly saved Rest release must agree; missing or corrupt
 intent/Rest records cannot implicitly arm a plan. Only a previously released
 system with enabled plans, valid RTC/NTP time, ready storage/output drivers and
-no provisioning/OTA interlock is automatically released. Saved manual ON demands
-are never replayed. An explicit Pause/stop_all is durable, so a reboot does not
-undo it. No valid time means planned outputs stay OFF. A router outage alone
+no provisioning/OTA interlock is automatically released. An explicit Pause or
+Stop all stops outputs before writing both Pause records, then clears the saved
+manual fan requests. Either successfully saved Pause record blocks automatic
+release. The command reports failure when any required write fails.
+Before a fresh release from Pause, Founder saves the Rest gate as paused,
+clears the saved manual fan requests, writes Run intent and commits the Rest
+release. Power loss before either Pause record commits can leave the previous
+release in storage. A malformed operation intent keeps the controller in
+Pause. Saving Pause explicitly repairs that record when storage is writable.
+Founder .279 records the equipment revision and fingerprint, timezone and a
+fingerprint of the stored named-sensor registry. A different registry (even
+at the same revision) revokes the release before automatic operation. A
+pre-.279 release with a named automation source requires a fresh release.
+Older releases without named bindings migrate when normal resume succeeds.
+If either Pause write fails while revoking a mixed registry, the other
+durable Pause record keeps the next boot paused even after restoration of the
+original registry. A fresh release is required.
+The 24-hour preview lists upcoming regular slot boundaries. Startup and
+override delays use the current second of the minute. A boundary exactly
+at lock expiry is eligible. Deferred execution within a slot and catch-up
+remain subject to the live control loop.
+No valid time means planned outputs stay OFF. A router outage alone
 does not prevent plans when saved WLAN credentials and valid RTC time exist.
+
+Automatic release is eligible after a recognized power-on, external,
+software, deep-sleep or SDIO reset. An unknown or fault reset revokes
+the saved release and enters Pause.
 
 ## Pump execution and interruption
 
@@ -89,6 +170,8 @@ absent. Do not select a generic switch to bypass timed pump protections.
   midnight/all-day windows, duplicate events and duration limits.
 - Production app/output tests: time unavailable, automatic light start/stop,
   durable global pause, invalid edits, missing/corrupt ledger and write failure.
+- A simulated backward wall-clock step during a pulse preserves its
+  monotonic cutoff and prevents a replay when the scheduled minute repeats.
 - Separate host processes with shared NVS bytes: restart during a reserved pump
   pulse never replays it; next scheduled event runs; paused system stays paused.
 - Browser workflow: fixed 12-V port → light → two periods → save → reload,

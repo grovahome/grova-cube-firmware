@@ -6,9 +6,11 @@
 namespace testNvs {
 inline std::map<std::string, std::vector<uint8_t>> data;
 inline bool failWrites = false;
+inline unsigned writeAttempts = 0;
 inline std::function<void(const std::string&)> afterWrite;
 inline std::string failBegin;
 inline std::string failKey;
+inline std::string failReadKey;
 }
 class Preferences {
   std::string name;
@@ -23,11 +25,12 @@ public:
   bool isKey(const char* k) { return testNvs::data.count(key(k)) != 0; }
   size_t getBytesLength(const char* k) { return isKey(k) ? testNvs::data[key(k)].size() : 0; }
   size_t getBytes(const char* k, void* output, size_t size) {
-    if (!isKey(k) || getBytesLength(k) > size) return 0;
+    if (testNvs::failReadKey == key(k) || !isKey(k) || getBytesLength(k) > size) return 0;
     const auto& bytes = testNvs::data[key(k)];
     memcpy(output, bytes.data(), bytes.size()); return bytes.size();
   }
   size_t putBytes(const char* k, const void* input, size_t size) {
+    ++testNvs::writeAttempts;
     if (testNvs::failWrites || testNvs::failKey == key(k)) return 0;
     const auto* bytes = static_cast<const uint8_t*>(input);
     testNvs::data[key(k)] = std::vector<uint8_t>(bytes, bytes + size); if(testNvs::afterWrite)testNvs::afterWrite(key(k)); return size;

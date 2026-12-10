@@ -1,0 +1,181 @@
+"""Verify Board 2 report reconciliation distinguishes a failed run from inconsistent evidence."""
+
+import json
+import sys
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from audit_board2_soak import BOARD, HISTORY, SNAPSHOTS, reconcile, verify_pretest
+
+
+class SoakAuditTest(unittest.TestCase):
+    def test_cli_rejects_a_different_planned_workload_before_qualification(self):
+        auditor = Path(__file__).resolve().parents[2] / "tools" / "audit_board2_soak.py"
+        header = {"type": "start", "expected_cube_id": BOARD, "expected_slot": "ota_1",
+                  "expected_boot_session_id": "ab" * 8, "expected_equipment_revision": 0,
+                  "expected_elf_sha256": "ab" * 32, "duration_s": 86400, "status_encoding": "alternating",
+                  "history_routes": [*HISTORY, "sensor_series"], "snapshot_routes": list(SNAPSHOTS)}
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for name in ("report.json", "result.json"):
+                (directory / name).write_text("{}", encoding="utf-8")
+            for change, reason in (({"duration_s": 2100}, "24-hour"), ({"status_encoding": "identity"}, "alternating")):
+                (directory / "perf-003.jsonl").write_text(json.dumps({**header, **change}) + "\n", encoding="utf-8")
+                proc = subprocess.run([sys.executable, auditor, directory, "--selected-series"], text=True, capture_output=True)
+                self.assertEqual((proc.returncode, proc.stdout), (2, ""))
+                self.assertIn(reason, proc.stderr)
+
+    def test_cli_requires_both_completion_documents_before_opening_raw_capture(self):
+        auditor = Path(__file__).resolve().parents[2] / "tools" / "audit_board2_soak.py"
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for missing in ("report.json", "result.json", "perf-003.jsonl"):
+                with self.subTest(missing=missing):
+                    result = subprocess.run([sys.executable, auditor, directory, "--selected-series"],
+                                            text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(missing, result.stderr)
+                    if missing != "perf-003.jsonl":
+                        (directory / missing).write_text("{}", encoding="utf-8")
+
+    def setUp(self):
+        self.replay = {"terminal_record": "finished", "completion_failure": None, "firmware": ".310",
+                       "firmware_elf_sha256": "a" * 64, "boot_session_id": "b" * 16,
+                       "cube_id": "grova-core-7C4FADB7F400", "samples": 2881, "errors": 0,
+                       "uptime_discontinuities": 0, "unhealthy_samples": 0, "recorded_duration_s": 86400.1,
+                       "max_sample_gap_s": 30.1, "max_workload_route_gaps_s": {"history/live": 270.1},
+                       "max_wall_clock_gap_s": 30.2, "loop_stack_low_water_min_bytes": 2340,
+                       "http_body_length_failures": {},
+                       "history_workload": {"routes": ["live"], "requests": 2880, "errors": 0},
+                       "snapshot_workload": {"routes": [], "requests": 0, "errors": 0},
+                       "workload_route_gap_checks": {"history/live": {"passed": True}}}
+        self.result = {"result": "PASS", "report_exit": 0, "recorder_exit": 0}
+
+    def test_pass_and_consistent_failure(self):
+        server = dict(self.replay)
+        replay = {**self.replay, "new_diagnostic": 3}
+        self.assertEqual(reconcile(server, self.result, replay, 0)["qualification"], "PASS")
+        replay["errors"] = 1
+        result = {"result": "FAIL", "report_exit": 1, "recorder_exit": 1}
+        self.assertEqual(reconcile(replay, result, replay, 1)["qualification"], "FAIL")
+        # Route timing alone can fail the report while the recorder exits successfully.
+        replay["errors"] = 0
+        result["recorder_exit"] = 0
+        self.assertEqual(reconcile(replay, result, replay, 1)["qualification"], "FAIL")
+
+    def test_dated_result_cannot_predate_the_raw_finish(self):
+        finish = "2026-12-10T09:40:37.706467+00:00"
+        replay = {**self.replay, "finished_at_utc": finish}
+        for issued in ("2026-12-10T10:40:37.706467+01:00", "2026-12-10T09:40:41.329735+00:00"):
+            summary = reconcile(replay, {**self.result, "finished_utc": issued}, replay, 0)
+            self.assertEqual((summary["finished_at_utc"], summary["result_finished_utc"]), (finish, issued))
+        for issued in ("2026-12-10T09:40:37.706466+00:00", None, 123, "2026-12-10T09:40:41"):
+            with self.subTest(issued=issued), self.assertRaises(ValueError):
+                reconcile(replay, {**self.result, "finished_utc": issued}, replay, 0)
+        with self.assertRaises(ValueError):
+            reconcile(self.replay, {**self.result, "finished_utc": finish}, self.replay, 0)
+        self.assertNotIn("result_finished_utc", reconcile(replay, self.result, replay, 0))
+
+    def test_history_failure_without_status_failure(self):
+        self.replay["history_workload"]["errors"] = 1
+        result = {"result": "FAIL", "report_exit": 1, "recorder_exit": 1}
+        self.assertEqual(reconcile(self.replay, result, self.replay, 1)["qualification"], "FAIL")
+
+    def test_route_failures_distinguish_http_503_from_absent_status(self):
+        clean = {"failed_reads": 0, "http_503": 0, "failures_without_status": 0}
+        routes = {"status": {**clean, "failed_reads": 1, "failures_without_status": 1},
+                  "history/live": {**clean, "failed_reads": 1, "http_503": 1}, "snapshot/events": clean}
+        raw = {**self.replay, "errors": 1, "http_client_failures": routes,
+               "history_workload": {**self.replay["history_workload"], "errors": 1}}
+        result = {"result": "FAIL", "recorder_exit": 1, "report_exit": 1}
+        audit = reconcile(raw, result, raw, 1)
+        self.assertEqual(audit["client_failures_by_route"], {key: routes[key] for key in ("status", "history/live")})
+        for partial in ({}, {**routes, "status": {"failed_reads": 1}}, {**routes, "history/live": clean}):
+            with self.subTest(partial=partial), self.assertRaises(ValueError):
+                reconcile({**raw, "http_client_failures": partial}, result, raw, 1)
+        legacy = {key: value for key, value in raw.items() if key != "http_client_failures"}
+        self.assertNotIn("client_failures_by_route", reconcile(legacy, result, raw, 1))
+
+    def test_status_encoding_counts_require_corroboration(self):
+        counts = {"attempts": 4, "samples": 2, "failures": 2, "short_bodies": 1}
+        clean = {"attempts": 3, "samples": 3, "failures": 0, "short_bodies": 0}
+        modes = {"identity": counts, "deflate": clean}
+        evidence = {"order_and_measurements_complete": True, "modes": modes}
+        raw = {**self.replay, "errors": 2, "samples": 5, "alternating_status": evidence}
+        failed = {"result": "FAIL", "recorder_exit": 1, "report_exit": 1}
+        self.assertEqual(reconcile(raw, failed, raw, 1)["alternating_status"], evidence)
+        for partial in ({"identity": counts}, {**modes, "identity": {"attempts": 4}}):
+            server = {**raw, "alternating_status": {**evidence, "modes": partial}}
+            with self.assertRaisesRegex(ValueError, "alternating_status"):
+                reconcile(server, failed, raw, 1)
+        legacy = {key: value for key, value in raw.items() if key != "alternating_status"}
+        self.assertNotIn("alternating_status", reconcile(legacy, failed, raw, 1))
+
+    def test_body_size_evidence_uses_only_corroborated_measurements(self):
+        sizes = {"count": 1, "measured": 1, "min_received_bytes": 5642,
+                 "max_received_bytes": 5642, "max_shortfall_bytes": 12273}
+        result = {**self.result, "result": "FAIL", "recorder_exit": 1, "report_exit": 1}
+        def evidence(server_sizes, raw_sizes):
+            raw = {**self.replay, "errors": raw_sizes["count"], "http_body_length_failures": {"status": raw_sizes}}
+            server = {**raw, "http_body_length_failures": {"status": server_sizes}}
+            return reconcile(server, result, raw, 1)["body_length_evidence_by_route"]
+        self.assertEqual(evidence(sizes, sizes)["status"]["advertised_bytes"], 17915)
+        legacy = {"count": 1, "measured": 1, "max_shortfall_bytes": 12273}
+        self.assertEqual(evidence(legacy, sizes)["status"], {"measured": 1, "max_shortfall_bytes": 12273})
+        many = {**sizes, "count": 2, "measured": 2, "max_received_bytes": 8000}
+        self.assertNotIn("advertised_bytes", evidence(many, many)["status"])
+        with self.assertRaises(ValueError):
+            evidence({**sizes, "min_received_bytes": 0}, sizes)
+
+    def test_pretest_contract(self):
+        image = {"firmware_version": ".327", "firmware_elf_sha256": "a" * 64}
+        start = {"firmware": ".327", "expected_elf_sha256": "a" * 64, "duration_s": 2100,
+                 "interval_s": 27, "status_encoding": "alternating", "planned_route_gap_s": 300.0,
+                 "expected_equipment_sha256": "b" * 64}
+        verify_pretest(start, image)
+        for key, wrong in (("firmware", ".310"), ("expected_elf_sha256", "c" * 64), ("duration_s", 86400),
+                           ("interval_s", 30), ("status_encoding", "identity"), ("planned_route_gap_s", None),
+                           ("expected_equipment_sha256", None)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify_pretest({**start, key: wrong}, image)
+
+    def test_read_counts_and_reserves_require_matching_server_evidence(self):
+        self.replay["history_workload"]["errors"] = 3
+        self.replay["http_body_length_failures"] = {"history/live": {"count": 2, "measured": 1}}
+        result = {"result": "FAIL", "report_exit": 1, "recorder_exit": 1}
+        limit = {"passed": False, "required_min_bytes": 1024, "measured_bytes": 540}
+        self.replay.update(workload_checks_passed=False, memory_floor_checks={"loop_stack": limit, "heap": {"passed": True}},
+                           sample_gap_check={"measured_s": 30.1, "required_max_s": 20, "passed": False})
+        summary = reconcile(self.replay, result, self.replay, 1)
+        self.assertEqual(summary["failed_checks"], {"workload_checks_passed": False,
+                         "memory_floor_checks": {"loop_stack": limit}, "sample_gap_check": self.replay["sample_gap_check"]})
+        self.assertEqual(summary["history_workload"], {"successful": 2877, "failed": 3})
+        self.assertEqual(summary["snapshot_workload"], {"successful": 0, "failed": 0})
+        self.assertEqual(summary["body_length_failures_by_route"], {"history/live": 2})
+        for field in ("max_sample_gap_s", "max_wall_clock_gap_s", "max_workload_route_gaps_s", "loop_stack_low_water_min_bytes"):
+            self.assertEqual(summary[field], self.replay[field])
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                reconcile({k: v for k, v in self.replay.items() if k != field}, result, self.replay, 1)
+        for changed in ({"history_workload": {"errors": 3}}, {"snapshot_workload": {}},
+                        {"http_body_length_failures": {}}, {"http_body_length_failures": {"history/live": {}}}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                reconcile({**self.replay, **changed}, result, self.replay, 1)
+
+    def test_mutated_missing_or_partial_evidence(self):
+        for field, wrong in (("samples", 2000), ("errors", False), ("workload_route_gap_checks", {}),
+                             ("max_workload_route_gaps_s", {}), ("terminal_record", None)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                reconcile({**self.replay, field: wrong}, self.result, self.replay, 0)
+        for bad_result in ({"recorder_exit": False}, {"report_exit": 1}, {"result": "FAIL"}):
+            with self.assertRaises(ValueError):
+                reconcile(self.replay, {**self.result, **bad_result}, self.replay, 0)
+        with self.assertRaisesRegex(ValueError, "valid finished"):
+            reconcile(self.replay, self.result, {**self.replay, "completion_failure": "short_recording"}, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

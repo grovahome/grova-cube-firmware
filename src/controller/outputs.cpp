@@ -3,6 +3,8 @@
 #include "boards/grova_core_s3.h"
 #include "controller/output_policy.h"
 #include "controller/timed_digital.h"
+#include "modules/json_append.h"
+#include <esp_timer.h>
 namespace founderOutputs {
 static Policy policy;
 static const int pins[] = {founder::OUTPUTS[0].pin, founder::OUTPUTS[1].pin,
@@ -16,6 +18,11 @@ static bool pwmReady[2] = {};
 static int8_t owners[5] = {-1, -1, -1, -1, -1};
 static bool timed[5] = {};
 static int testChannel = -1;
+struct AnalogUsage {
+  bool active = false;
+  CommandUsageCounter counter;
+};
+static AnalogUsage analogUsage[2];
 
 bool testing() {
   return testChannel >= 0;
@@ -29,7 +36,15 @@ static void write(int i, float value) {
   if (i < 3) {
     founderDigital::set(i, value > 0);
   } else if (pwmReady[i - 3]) {
-    ledcWrite(i - 1, lroundf(value * 4095.0f / 100.0f));  // channels 2,3; fans own 0,1.
+    const auto duty = lroundf(value * 4095.0f / 100.0f);
+    ledcWrite(i - 1, duty);  // Channels 2,3; fans own 0,1.
+    auto& usage = analogUsage[i - 3];
+    if (usage.active != (duty > 0)) {
+      const auto now = esp_timer_get_time();
+      if (duty > 0) usage.counter.start(now);
+      else usage.counter.stop(now);
+      usage.active = duty > 0;
+    }
   }
 }
 static void off() {
@@ -77,6 +92,7 @@ void preinit() {
   for (int i = 0; i < 5; ++i) {
     values[i] = 0;
   }
+  for (auto& usage : analogUsage) usage = {};
   pwmReady[0] = pwmReady[1] = false;
   for (int pin : pins) {
     digitalWrite(pin, LOW);
@@ -90,8 +106,8 @@ void begin() {
   for (int i = 0; i < 2; ++i) {
     pwmReady[i] = ledcSetup(i + 2, 5000, 12) > 0;
     if (pwmReady[i]) {
-      ledcAttachPin(pins[i + 3], i + 2);
       ledcWrite(i + 2, 0);
+      ledcAttachPin(pins[i + 3], i + 2);
     }
   }
   policy.ready = founderDigital::begin() && pwmReady[0] && pwmReady[1];
@@ -180,36 +196,48 @@ float applied(unsigned channel) {
 unsigned remainingMs(unsigned channel) {
   return channel < 3 ? founderDigital::remainingMs(channel) : 0;
 }
-void appendJson(String& j) {
+bool appendJson(String& output) {
+  JsonAppender j(output);
   j += "\"outputs\":[";
   for (int i = 0; i < 5; ++i) {
-    if (i) {
-      j += ',';
-    }
+    if (!j.ok()) return false;
+    const bool isSwitch = i < 3;
+    const bool assigned = owners[i] >= 0;
+    if (i) j += ',';
     j += "{\"id\":\"";
     j += names[i];
     j += "\",\"kind\":\"";
-    j += i < 3 ? "switch" : "0_10v";
+    j += isSwitch ? "switch" : "0_10v";
     j += "\",\"percent\":";
-    j += String(applied(i), 2);
+    CommandUsage usage;
+    if (isSwitch) {
+      const auto state = founderDigital::snapshot(i);
+      j.fixed<2>(state.on ? 100.0f : 0.0f);
+      usage = state.usage;
+    } else {
+      j.fixed<2>(values[i]);
+      const auto& port = analogUsage[i - 3];
+      const uint64_t now = port.active ? esp_timer_get_time() : 0;
+      usage = {port.counter.onUs(port.active, now) / 1000, port.counter.starts};
+    }
+    j += ",\"commanded_usage_since_boot\":{\"on_ms\":";
+    j += usage.onMs;
+    j += ",\"starts\":";
+    j += usage.starts;
+    j += '}';
     j += " ,\"voltage_setpoint\":";
-    if (i < 3) {
-      j += "null";
-    } else {
-      j += String(values[i] / 10.0f, 2);
-    }
+    if (isSwitch) j += "null";
+    else j.fixed<2>(values[i] / 10.0f);
     j += " ,\"assigned\":";
-    j += owners[i] >= 0 ? "true" : "false";
+    j += assigned ? "true" : "false";
     j += " ,\"device_slot\":";
-    if (owners[i] >= 0) {
-      j += owners[i];
-    } else {
-      j += "null";
-    }
+    if (assigned) j += owners[i];
+    else j += "null";
     j += " ,\"ready\":";
     j += policy.ready ? "true" : "false";
     j += '}';
   }
   j += ']';
+  return j.ok();
 }
 }  // namespace founderOutputs

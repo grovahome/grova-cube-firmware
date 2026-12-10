@@ -3,6 +3,35 @@
 Status: 2026-10-06. OTA-installed on Cube 002 / PCB v1 only, on the
 `grova-core-v1` line. Cube 001 stays frozen.
 
+## Founder direct access
+
+On a Founder controller in first-time setup, join the password-protected
+GROVA Wi-Fi network and choose **Direktmodus starten**. The controller
+persists Pause before saving direct mode. Open the controller at the
+displayed IP address. The dashboard, history, configuration and local
+controls work over the AP. From `.186`, the first-time link guides you
+through device assignment, optional profile review and the existing
+operation review. You can go straight to the overview for monitoring.
+When the controller can accept manual time, the guide links to the
+clock settings. The optional hardware-clock checkbox saves the confirmed
+time for offline startup when the RTC is enabled and detected. Calendar
+actions still require valid time.
+
+The AP and its saved password remain available after reboot. Its IP and
+password appear on the OLED under Settings → Network. To add home
+Wi-Fi, open the WLAN page in the web settings. Timeout or a failed
+credential write keeps the direct configuration. The new network must
+provide a stable address before its credentials replace the direct record
+and the AP closes. The brief grace period shows the new address.
+
+The Founder AP uses its per-controller WPA password. In direct mode,
+operational HTTP accepts requests received on the AP with its literal IP
+as the Host. Direct control requires `X-GROVA-Local-Request: 1` in addition
+to the regular JSON content type. The web application supplies that
+header. AP clients share the local operator trust of the development
+controller. Individual credentials and roles remain open. OTA and
+broker connections use the station WLAN after a successful handover.
+
 ## User flow
 
 1. With no valid saved or compiled network, the Cube starts a protected
@@ -53,15 +82,35 @@ enterprise Wi-Fi and additional settings are outside this change.
 The AP uses a per-device random password. Scan and credential-write endpoints
 require that password in `X-GROVA-Setup-Key`, with a 30-second lockout after five
 failed attempts. No CORS permission is granted. Responses contain no passwords.
-SSID rendering uses text nodes and JSON escaping. AP HTTP clients cannot invoke
+SSID rendering uses text nodes and JSON escaping. Provisioning AP HTTP clients cannot invoke
 the existing control/configuration write routes. Initial setup also blocks MQTT
 control and encoder actions; normal operation resumes only after configuration.
+On Founder `.169` and later, ordinary status, history, snapshot and
+preview routes also return 403 on the setup interface. Provisioning
+uses its own WLAN status and scan routes.
 
 This is local HTTP and ordinary NVS storage, not HTTPS or encrypted flash. The
 home LAN and people with physical access to the OLED remain trusted. Existing
 LAN webapp/OTA access controls are unchanged. Record checksums detect corruption;
 they do not provide encryption. A complete NVS erase regenerates the setup key
 and invalidates any previously printed leaflet.
+
+## HTTP request errors
+
+Rejected Wi-Fi requests include an `error` identifier and the existing
+human-readable `message`. Provisioning status remains available from
+`GET /api/v1/wifi`.
+
+| Identifier | HTTP status | Condition |
+| --- | ---: | --- |
+| `WIFI_SETUP_REQUEST` | 403 | The setup access-point request is missing its local header. |
+| `WIFI_SETUP_KEY` | 403 | The setup key is missing or incorrect. |
+| `WIFI_SETUP_THROTTLED` | 429 | The setup key retry window is active. |
+| `WIFI_SETUP_REJECTED` | 400 | Submitted credentials are invalid or the setup service cannot start the trial. |
+| `WIFI_SCAN_UNAVAILABLE` | 409 | A scan cannot start in the current setup state. |
+| `WIFI_DIRECT_ADDRESS` | 403 | The request did not reach the direct controller address via its access point. |
+| `WIFI_DIRECT_INTERFACE` | 403 | The direct-mode setup action requires the setup access point. |
+| `WIFI_DIRECT_UNAVAILABLE` | 409 | Direct-mode setup cannot be saved or started. |
 
 ## Validation
 

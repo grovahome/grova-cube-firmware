@@ -4,6 +4,8 @@ const args={};for(let i=2;i<process.argv.length;i+=2)args[process.argv[i]]=proce
 const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
  const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[];
+ d.fan1.commanded_usage_since_boot={on_ms:65000,starts:3};
+ delete d.fan2.commanded_usage_since_boot;
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26}]}];
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
@@ -11,7 +13,7 @@ const {chromium}=require(args['--playwright']||'playwright');
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
   await page.route('http://grova.test/**',async route=>{
-   const req=route.request();if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
+   const req=route.request();if(req.url().endsWith('/api/v1/status?compression=deflate'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
     if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;
@@ -29,7 +31,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   const manage=async id=>{await page.locator('#nav-manage').click();if(!await page.locator('#connectorSelect').isVisible())await page.locator('#bulkEquipment').click();await page.locator('#connectorSelect').selectOption(id);};
   const save=async()=>{await page.locator('#saveEquipment').click();await idle();};
-  const overview=async()=>{await page.locator('#nav-overview').click();await idle();};
+  const overview=async()=>{await page.locator('#nav-overview').click();await idle();const closed=page.locator('.device-row:not([open])>summary');while(await closed.count())await closed.first().click();};
   await manage('FAN1');await page.locator('#port_FAN1_active').check();
   await page.locator('#port_FAN1_name').fill('Umluft');
   await page.locator('#port_FAN1_mode').selectOption('scheduled');
@@ -37,16 +39,33 @@ const {chromium}=require(args['--playwright']||'playwright');
   await slots.nth(0).locator('.plan-start').fill('08:00');await slots.nth(0).locator('.plan-end').fill('10:00');await slots.nth(0).locator('.plan-percent').fill('35');
   await page.locator('#port_FAN1_plan_add').click();await slots.nth(1).locator('.plan-start').fill('12:00');await slots.nth(1).locator('.plan-end').fill('13:00');await slots.nth(1).locator('.plan-percent').fill('60');
   await save();assert.equal(d.fan_ports[0].mode,'scheduled');assert.equal(d.fan_ports[0].plan.slots.length,2);assert.equal(d.rest_mode.enabled,true);
-  await overview();assert((await page.locator('#fanCard1').innerText()).includes('35 %'));assert((await page.locator('#fan1_next').innerText()).includes('10:00'));assert.equal(await page.locator('#fanvalue1').count(),0);
+  await overview();assert.match(await page.locator('#fanUsage1').innerText(),/PWM seit Neustart.*1 min.*3 Starts/);assert((await page.locator('#fanCard1').innerText()).includes('35 %'));assert((await page.locator('#fan1_next').innerText()).includes('10:00'));assert.equal(await page.locator('#fanvalue1').count(),0);
   await page.reload();await idle();await manage('FAN1');assert.equal(await slots.nth(1).locator('.plan-percent').inputValue(),'60');
   await page.locator('#port_FAN1_mode').selectOption('manual');await save();await overview();assert.equal(await page.locator('#fanvalue1').getAttribute('type'),'range');
   await page.locator('#rest').click();await page.locator('#confirmResume').click();await idle();await page.locator('#fanvalue1').fill('47');await page.locator('#fanCard1').getByRole('button',{name:'Übernehmen',exact:true}).click();await idle();assert(packets.some(p=>p.cmd==='set_fan_manual'&&p.fan===1&&p.percent===47));
   await manage('FAN1');await page.locator('#port_FAN1_mode').selectOption('automatic');await page.locator('#port_FAN1_sensor_add').click();assert.equal(await page.locator('#port_FAN1_plan_enabled').isVisible(),false);await save();await overview();assert.equal(await page.locator('#fanvalue1').count(),0);assert((await page.locator('#fanCard1').innerText()).includes('Ziel 24'));
   // Either physical PWM connector can take either role.
   await manage('FAN2');await page.locator('#port_FAN2_active').check();await page.locator('#port_FAN2_mode').selectOption('scheduled');await page.locator('#port_FAN2_plan_slots .plan-percent').fill('55');await save();assert.equal(d.fan_ports[1].plan.slots[0].percent,55);assert.equal(d.fan_ports[0].mode,'automatic');
+  const virtualSource='virtual/000000000000/1';
+  d.virtual_sensors.items.push({id:1,source:virtualSource,name:'Inside',signals:[
+   {id:'climate.air_vpd_kpa',unit:'kPa',value:1.35,quality:'OK'}
+  ]});
+  await page.evaluate(()=>refresh());
   // 0–10 V gets the same mode choice and a real slider; DC switches stay on/off.
   await manage('0_10V_OUT_1');await page.locator('#port_0_10V_OUT_1_active').check();await page.locator('#port_0_10V_OUT_1_profile').selectOption('fan_0_10v');await save();await overview();assert.equal(await page.locator('#dev1_percent').getAttribute('type'),'range');
-  await manage('0_10V_OUT_1');await page.locator('#port_0_10V_OUT_1_mode').selectOption('automatic');await page.locator('#port_0_10V_OUT_1_sensor_add').click();await save();await overview();assert.equal(await page.locator('#dev1_percent').count(),0);assert((await page.locator('#equipment').innerText()).includes('Ziel 24'));
+  await manage('0_10V_OUT_1');await page.locator('#port_0_10V_OUT_1_mode').selectOption('automatic');await page.locator('#port_0_10V_OUT_1_sensor_add').click();
+  const analogRule=page.locator('#port_0_10V_OUT_1_sensor_rules');
+  const key=virtualSource+'|climate.air_vpd_kpa';
+  await analogRule.locator('.rule-source').selectOption(key);
+  await analogRule.locator('.rule-target').fill('1.2');
+  await save();
+  assert.equal(d.equipment[0].automation.rules[0].source,virtualSource);
+  assert.equal(d.equipment[0].automation.rules[0].signal,'climate.air_vpd_kpa');
+  await overview();
+  assert.equal(await page.locator('#dev1_percent').count(),0);
+  assert((await page.locator('#equipment').innerText()).includes('Ziel 1.2'));
+  await manage('0_10V_OUT_1');
+  assert.equal(await analogRule.locator('.rule-source').inputValue(),key);
   await manage('OUT12_1');await page.locator('#port_OUT12_1_active').check();await page.locator('#port_OUT12_1_profile').selectOption('fan_switch');await page.locator('#port_OUT12_1_mode').selectOption('scheduled');assert.equal(await page.locator('#port_OUT12_1_plan_slots .plan-percent').count(),0);await save();
   await manage('FAN1');await page.locator('#port_FAN1_active').uncheck();await save();await overview();assert.equal(await page.locator('#fanCard1').count(),0);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}

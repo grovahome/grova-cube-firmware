@@ -1,0 +1,1309 @@
+"""Test the Founder OTA status check without contacting a controller."""
+
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import hashlib
+import io
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from threading import Thread
+from zipfile import ZipFile
+from unittest.mock import call, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import check_ota
+import preview_configuration as preflight
+import configuration_backup as bundles
+from firmware_image import verify_ota_image
+
+
+BOARD = "grova-core-001122AABBCC"
+VIRTUAL_ITEM = {"id": 1, "name": "private-zone", "temperature_source": "SHT4x@ch0/0x44",
+                "humidity_source": "SHT4x@ch1/0x44", "source": "virtual/001122AABBCC/1",
+                "token_high": 0, "token_low": 0}
+ELF_SHA256 = "a1" * 32
+STATUS = {
+    "cube_id": BOARD,
+    "hardware_profile": "grova_founder_s3",
+    "firmware_build_env": "grova_founder_s3",
+    "ota_ready": True,
+    "rest_mode": {"enabled": True},
+    "outputs": [{"id": port, "percent": 0} for port in
+                ("0_10V_OUT_2", "0_10V_OUT_1", "OUT12_2", "OUT5_1", "OUT12_1")],
+    "fan1": {"current_pct": 0},
+    "fan2": {"current_pct": 0},
+    "equipment_revision": 0,
+    "firmware_version": "founder-dev.test",
+    "firmware_elf_sha256": ELF_SHA256,
+    "ip": "192.0.2.1",
+}
+
+
+def ota_image(chip_id=9, descriptor_magic=0xabcd5432, elf=bytes.fromhex(ELF_SHA256), identity=b""):
+    header = bytearray(24)
+    header[0:2] = b"\xe9\x02"
+    header[12:14] = chip_id.to_bytes(2, "little")
+    header[23] = 1
+    descriptor = bytearray(256)
+    struct.pack_into("<I", descriptor, 0, descriptor_magic)
+    descriptor[144:176] = elf
+    data = bytes(header)
+    checksum = 0xef
+    for address, payload in ((0x3c000020, descriptor + identity), (0x40378000, b"code")):
+        data += struct.pack("<II", address, len(payload)) + payload
+        for byte in payload:
+            checksum ^= byte
+    data = data.ljust(len(data) | 15, b"\x00") + bytes([checksum])
+    return data + hashlib.sha256(data).digest()
+
+
+@contextmanager
+def endpoint(routes, boot):
+    received = []
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, data):
+            if data is None:
+                self.send_error(404)
+                return
+            raw = json.dumps(data).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            received.append(("GET", self.path))
+            self.reply(routes.get(self.path))
+
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            received.append(("POST", self.path, request))
+            scope = {"grova-virtual-climate": "virtual_sensors", "grova-core-equipment": "equipment"}
+            if self.path != check_ota.RESTORE_PREVIEW_PATH:
+                self.send_error(404)
+                return
+            self.reply({"valid": True, "scope": scope[request["backup"]["format"]],
+                        "expected_revision": request["expected_revision"], "boot_session_id": boot})
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", received
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+class CheckOtaTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.image = Path(directory.name) / "firmware.bin"
+
+    def run_check(self, status, *options, http_status=200, expect_request=True, equipment=None,
+                  virtual=None, dashboard=None, after_status=None, expect_followup=True):
+        argv = ["check_ota.py", "http://controller.test:8080", "--board-id", BOARD,
+                "--revision", "0", *options]
+        with (patch.object(sys, "argv", argv),
+              patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
+              patch.object(sys, "stderr", new_callable=io.StringIO) as stderr,
+              patch.object(check_ota, "HTTPConnection") as connection):
+            response = io.BytesIO(status if isinstance(status, bytes) else json.dumps(status).encode("utf-8"))
+            response.status = http_status
+            response.headers = {"Content-Length": str(response.getbuffer().nbytes)}
+            client = connection.return_value
+            paths = ["/api/v1/status"]
+            responses = [response]
+            for path, backup in ((check_ota.EQUIPMENT_PATH, equipment), (check_ota.VIRTUAL_SENSORS_PATH, virtual),
+                                 (check_ota.DASHBOARD_LAYOUT_PATH, dashboard)):
+                if backup is None:
+                    continue
+                backup_response = io.BytesIO(backup if isinstance(backup, bytes) else json.dumps(backup).encode("utf-8"))
+                backup_response.status = 200
+                backup_response.headers = {"Content-Length": str(backup_response.getbuffer().nbytes)}
+                responses.append(backup_response)
+                paths.append(path)
+            if len(paths) > 1 and expect_followup:
+                last_status = status if after_status is None else after_status
+                last_response = io.BytesIO(json.dumps(last_status).encode("utf-8"))
+                last_response.status = 200
+                last_response.headers = {"Content-Length": str(last_response.getbuffer().nbytes)}
+                responses.append(last_response)
+                paths.append("/api/v1/status")
+            client.getresponse.side_effect = responses
+            try:
+                result = check_ota.main()
+            except SystemExit as error:
+                result = error.code
+            if expect_request:
+                self.assertEqual(connection.call_args_list,
+                                 [call("controller.test", 8080, timeout=5)] * len(paths))
+                self.assertEqual(client.request.call_args_list, [call("GET", path) for path in paths])
+                self.assertEqual(client.close.call_count, len(paths))
+            else:
+                connection.assert_not_called()
+            return result, stdout.getvalue(), stderr.getvalue()
+
+    def test_runtime_diagnostics_receipt_checks_both_status_samples(self):
+        runtime = dict(reset_reason="SOFTWARE", task_count=16, free_heap=100000,
+                       minimum_free_heap=90000, minimum_free_loop_stack=2100)
+        status = {**STATUS, "boot_session_id": "ab" * 8, **runtime}
+        layout = {"version": 1, "revision": 0, "layout": None}
+        options = ("--expect-reset-reason", "SOFTWARE", "--dashboard-layout")
+        final = {**status, "task_count": 17, "free_heap": 95000}
+        result, output, error = self.run_check(status, *options, dashboard=layout, after_status=final)
+        self.assertEqual((result, error), (0, ""))
+        self.assertEqual(json.loads(output)["runtime_diagnostics"], {**runtime, "task_count": 17, "free_heap": 95000})
+        for key, value in (("boot_session_id", None), ("boot_session_id", "ac" * 8),
+                           ("firmware_elf_sha256", None), ("task_count", True), ("task_count", 0),
+                           ("free_heap", -1), ("minimum_free_heap", 2**32),
+                           ("minimum_free_loop_stack", None), ("reset_reason", "WATCHDOG")):
+            with self.subTest(key=key, value=value):
+                after = {**final, key: value}
+                if value is None:
+                    del after[key]
+                result, output, _ = self.run_check(status, *options, dashboard=layout, after_status=after)
+                self.assertEqual((result, output), (2, ""))
+
+    def test_application_option_checks_embedded_version_and_elf(self):
+        self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:founder-dev.test\x00"))
+        result, output, error = self.run_check(STATUS, "--application", str(self.image))
+        self.assertEqual((result, error), (0, ""))
+        self.assertEqual(json.loads(output)["firmware_version"], "founder-dev.test")
+        result, output, error = self.run_check(
+            {**STATUS, "firmware_version": "founder-dev.other"}, "--application", str(self.image))
+        self.assertEqual((result, output), (2, ""))
+        self.assertIn("Running firmware version does not match the OTA image", error)
+
+    def test_dashboard_layout_receipt_and_postflight_comparison(self):
+        layout = {"version": 1, "revision": 3, "layout": {
+            "hidden": ["climate.temperature_c"], "wide": [], "order": ["light.lux"], "sourceCards": [],
+            "sources": [["climate.temperature_c", "SHT4x@ch3/0x44"]],
+        }}
+        result, output, error = self.run_check(STATUS, "--dashboard-layout", dashboard=layout)
+        self.assertEqual((result, error), (0, ""))
+        receipt = json.loads(output)
+        self.assertEqual(receipt["dashboard_layout_revision"], 3)
+        digest = receipt["dashboard_layout_sha256"]
+        self.assertNotIn("SHT4x", output)
+        result, _, error = self.run_check(
+            STATUS, "--expect-dashboard-layout-sha256", digest.upper(), dashboard=layout)
+        self.assertEqual((result, error), (0, ""))
+        for changed in ({**layout, "revision": 4}, {**layout, "layout": {**layout["layout"], "hidden": []}}):
+            result, output, error = self.run_check(
+                STATUS, "--expect-dashboard-layout-sha256", digest, dashboard=changed, expect_followup=False)
+            self.assertEqual((result, output), (2, ""))
+            self.assertIn("Dashboard layout SHA-256 does not match", error)
+        result, output, error = self.run_check(
+            STATUS, "--dashboard-layout", dashboard=layout,
+            after_status={**STATUS, "boot_session_id": "0123456789abcdef"})
+        self.assertEqual((result, output), (2, ""))
+        self.assertIn("changed while reading the exports", error)
+
+    def test_checks_new_ota_failure_within_the_preflight_boot(self):
+        boot = "0123456789abcdef"
+        failed = {**STATUS, "boot_session_id": boot, "ota_last_error": "RECEIVE", "ota_failure_count": 3}
+        options = ("--expect-boot-session", boot, "--expect-ota-error", "RECEIVE",
+                   "--after-ota-failure-count", "2")
+        result, output, error = self.run_check(failed, *options)
+        self.assertEqual((result, error), (0, ""))
+        receipt = json.loads(output)
+        self.assertEqual(receipt["ota_failure_count"], 3)
+        self.assertEqual(receipt["ota_last_error"], "RECEIVE")
+        for changed, expected in (
+            ({"ota_failure_count": 2}, "failure count did not increase"),
+            ({"ota_failure_count": None}, "failure count did not increase"),
+            ({"ota_failure_count": True}, "failure count did not increase"),
+            ({"ota_last_error": "END"}, "error does not match"),
+            ({"boot_session_id": "abcdef0123456789"}, "Boot session ID does not match"),
+        ):
+            with self.subTest(changed=changed):
+                result, output, error = self.run_check({**failed, **changed}, *options)
+                self.assertEqual((result, output), (2, ""))
+                self.assertIn(expected, error)
+        result, _, error = self.run_check(failed, "--after-ota-failure-count", "2", expect_request=False)
+        self.assertEqual(result, 2)
+        self.assertIn("requires --expect-boot-session", error)
+
+    def test_dashboard_layout_accepts_unset_and_rejects_invalid_records(self):
+        unset = {"version": 1, "revision": 0, "layout": None}
+        result, output, error = self.run_check(STATUS, "--dashboard-layout", dashboard=unset)
+        self.assertEqual((result, error), (0, ""))
+        self.assertEqual(json.loads(output)["dashboard_layout_revision"], 0)
+        for record in ({**unset, "version": True}, {**unset, "revision": 2}, {**unset, "layout": {}},
+                       {**unset, "other_scope": "configuration"}):
+            with self.subTest(record=record):
+                result, output, error = self.run_check(
+                    STATUS, "--dashboard-layout", dashboard=record, expect_followup=False)
+                self.assertEqual((result, output), (2, ""))
+                self.assertIn("dashboard layout", error)
+
+    def test_dashboard_receipt_matches_firmware_identifier_and_list_limits(self):
+        empty = dict(hidden=[], wide=[], order=[], sourceCards=[], sources=[])
+        for key, limit in (("hidden", 64), ("wide", 512), ("order", 512), ("sourceCards", 512), ("sources", 64)):
+            item = ["source", "a" * 80] if key == "sources" else "a"
+            record = {"version": 1, "revision": 1, "layout": {**empty, key: [item] * limit}}
+            self.assertEqual(len(check_ota.dashboard_layout_digest(record)), 64)
+            record["layout"][key].append(item)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "dashboard layout"):
+                check_ota.dashboard_layout_digest(record)
+        for key, value in (("hidden", [""]), ("wide", ["a" * 101]), ("order", ["bad space"]),
+                           ("sourceCards", ["Ã©"]), ("sources", [["id", "a" * 81]])):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "dashboard layout"):
+                check_ota.dashboard_layout_digest({"version": 1, "revision": 1, "layout": {**empty, key: value}})
+        allowed = ["aA09._-@/|" * 10]
+        check_ota.dashboard_layout_digest({"version": 1, "revision": 2, "layout": {**empty, "order": allowed}})
+
+    def test_rejects_oversized_truncated_and_delayed_status_bodies(self):
+        for headers, now, error in (
+            ({"Content-Length": str(check_ota.STATUS_MAX_BODY + 1)}, [0], "Status exceeds 1024 KiB"),
+            ({"Content-Length": "3"}, [0, 1, 2], "body_length"),
+            ({}, [0, 10], "body_deadline"),
+        ):
+            with (self.subTest(headers=headers, now=now),
+                  patch.object(check_ota, "HTTPConnection") as connection,
+                  patch.object(check_ota.time, "monotonic", side_effect=now)):
+                response = io.BytesIO(b"{}")
+                response.status = 200
+                response.headers = headers
+                connection.return_value.getresponse.return_value = response
+                with self.assertRaisesRegex(ValueError, error):
+                    check_ota.get_status("http://controller.test")
+                connection.return_value.close.assert_called_once()
+
+    def test_conflicting_status_and_export_fields_cannot_issue_a_receipt(self):
+        status = b'{"ota_ready":false,' + json.dumps(STATUS).encode("utf-8")[1:]
+        for args, options in (
+            ((status,), {}),
+            ((STATUS, "--equipment"), {"equipment": b'{"configuration":{"revision":1,"revision":0}}',
+                                       "expect_followup": False}),
+        ):
+            with self.subTest(options=options):
+                result, output, error = self.run_check(*args, **options)
+                self.assertNotEqual(result, 0)
+                self.assertEqual(output, "")
+                self.assertIn("Duplicate field", error)
+
+    def test_accepts_ready_paused_board_and_prints_allowed_fields(self):
+        result, stdout, stderr = self.run_check(STATUS)
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout), {
+            "cube_id": BOARD, "hardware_profile": "grova_founder_s3",
+            "firmware_version": "founder-dev.test", "firmware_elf_sha256": ELF_SHA256,
+            "equipment_revision": 0, "ota_ready": True, "paused": True, "all_outputs_off": True,
+        })
+
+    def test_checks_build_after_ota_even_when_version_is_unchanged(self):
+        result, _, stderr = self.run_check(STATUS, "--expect-elf-sha256", ELF_SHA256.upper())
+        self.assertEqual(result, 0, stderr)
+        result, stdout, stderr = self.run_check(STATUS, "--expect-elf-sha256", "b2" * 32)
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Firmware ELF SHA-256 does not match", stderr)
+
+    def test_preflight_accepts_older_status_without_elf_fingerprint(self):
+        status = {key: value for key, value in STATUS.items() if key != "firmware_elf_sha256"}
+        result, stdout, stderr = self.run_check(status)
+        self.assertEqual(result, 0, stderr)
+        self.assertIsNone(json.loads(stdout)["firmware_elf_sha256"])
+        result, _, stderr = self.run_check(status, "--expect-elf-sha256", ELF_SHA256)
+        self.assertEqual(result, 2)
+        self.assertIn("Firmware ELF SHA-256 does not match", stderr)
+
+    def test_rejects_unsafe_or_unknown_status(self):
+        for changes, message in (
+            ({"cube_id": "other"}, "Board ID"),
+            ({"hardware_profile": "grova_core_v1"}, "Founder S3"),
+            ({"firmware_build_env": "grova_founder_s3_bringup"}, "Founder S3"),
+            ({"ota_ready": 1}, "ready for OTA"),
+            ({"rest_mode": {"enabled": False}}, "Pause"),
+            ({"outputs": [{"percent": 0}] * 4}, "seven reported zero outputs"),
+            ({"outputs": [STATUS["outputs"][0], *STATUS["outputs"][:-1]]}, "seven reported zero outputs"),
+            ({"fan2": {"current_pct": 25}}, "seven reported zero outputs"),
+            ({"equipment_revision": False}, "Equipment revision"),
+            ({"equipment_revision": 1}, "Equipment revision"),
+            ({"firmware_elf_sha256": "a1"}, "Invalid firmware ELF SHA-256"),
+        ):
+            with self.subTest(changes=changes):
+                result, stdout, stderr = self.run_check({**STATUS, **changes})
+                self.assertEqual(result, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn(message, stderr)
+
+    def test_matches_verified_application_image_to_running_build(self):
+        data = ota_image()
+        self.image.write_bytes(data)
+        result, stdout, stderr = self.run_check(STATUS, "--application", str(self.image))
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["application_sha256"], hashlib.sha256(data).hexdigest())
+        self.assertEqual(verify_ota_image(self.image)["application_bytes"], len(data))
+
+        different = {**STATUS, "firmware_elf_sha256": "b2" * 32}
+        result, stdout, stderr = self.run_check(different, "--application", str(self.image))
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Firmware ELF SHA-256 does not match", stderr)
+
+    def test_rejects_invalid_application_before_contacting_board(self):
+        image = ota_image()
+        overrun = bytearray(image)
+        struct.pack_into("<I", overrun, 28, 0xffffffff)
+        bad_checksum = image[:-33] + bytes([image[-33] ^ 1])
+        for data, error in (
+            (b"", "Invalid ESP32 image header"),
+            (ota_image(chip_id=0), "chip ID"),
+            (ota_image(descriptor_magic=0), "application descriptor"),
+            (ota_image(elf=bytes(32)), "ELF fingerprint unavailable"),
+            (overrun, "segment extends"),
+            (bad_checksum + hashlib.sha256(bad_checksum).digest(), "image checksum"),
+            (image[:-1] + bytes([image[-1] ^ 1]), "image SHA-256"),
+            (image + b"\xff", "footer length"),
+        ):
+            with self.subTest(error=error):
+                self.image.write_bytes(data)
+                result, stdout, stderr = self.run_check(
+                    STATUS, "--application", str(self.image), expect_request=False)
+                self.assertEqual(result, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn(error, stderr)
+
+    def test_rejects_application_larger_than_ota_partition(self):
+        with self.image.open("wb") as image:
+            image.truncate(0x640001)
+        with self.assertRaisesRegex(ValueError, "OTA slot capacity"):
+            verify_ota_image(self.image)
+
+    def test_records_and_compares_equipment_content(self):
+        configuration = {
+            "revision": 0, "schema": 5,
+            "equipment": [{"name": "do-not-print"}], "fan_ports": [],
+        }
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": configuration, "created_at_s": 100}
+        result, stdout, stderr = self.run_check(STATUS, "--equipment", equipment=backup)
+        self.assertEqual(result, 0, stderr)
+        self.assertNotIn("do-not-print", stdout)
+        digest = json.loads(stdout)["equipment_sha256"]
+        after_status = {**STATUS, "firmware_version": "founder-dev.new"}
+        after_backup = {**backup, "firmware_version": "founder-dev.new", "created_at_s": 300,
+                        "configuration": dict(reversed(list(configuration.items())))}
+        result, stdout, stderr = self.run_check(
+            after_status, "--expect-equipment-sha256", digest.upper(), equipment=after_backup)
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["equipment_sha256"], digest)
+
+        changed = {**after_backup, "configuration": {**configuration, "equipment": []}}
+        result, stdout, stderr = self.run_check(
+            after_status, "--expect-equipment-sha256", digest, equipment=changed, expect_followup=False)
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Equipment configuration SHA-256 does not match", stderr)
+
+    def test_verifies_restored_content_across_revisions(self):
+        configuration = {"schema": 5, "fan_ports": [], "equipment": []}
+        backup = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                  "firmware_version": STATUS["firmware_version"], "configuration": {**configuration, "revision": 0}}
+        code, stdout, stderr = self.run_check(STATUS, "--equipment", equipment=backup)
+        self.assertEqual(code, 0, stderr)
+        receipt = json.loads(stdout)
+        args = ["--revision", "2", "--expect-equipment-content-sha256", receipt["equipment_content_sha256"]]
+        new_status = {**STATUS, "equipment_revision": 2}
+        updated = {**backup, "configuration": {**configuration, "revision": 2}}
+        code, stdout, stderr = self.run_check(new_status, *args, equipment=updated)
+        self.assertEqual(code, 0, stderr)
+        self.assertNotEqual(json.loads(stdout)["equipment_sha256"], receipt["equipment_sha256"])
+        for export, error in ((backup, "revision does not match"),
+                              ({**updated, "configuration": {**updated["configuration"], "schema": 6}},
+                               "content SHA-256 does not match")):
+            code, stdout, stderr = self.run_check(new_status, *args, equipment=export, expect_followup=False)
+            self.assertEqual(code, 2)
+            self.assertEqual(stdout, "")
+            self.assertIn(error, stderr)
+
+    def test_optional_analog_check_requires_two_zero_setpoints_around_the_export(self):
+        outputs = [{**port, "voltage_setpoint": 0} if port["id"].startswith("0_10V") else port
+                   for port in STATUS["outputs"]]
+        status = {**STATUS, "outputs": outputs}
+        backup = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                  "firmware_version": STATUS["firmware_version"],
+                  "configuration": {"schema": 5, "revision": 0, "fan_ports": [], "equipment": []}}
+        options = ["--require-zero-analog-setpoints", "--equipment"]
+        code, stdout, stderr = self.run_check(status, *options, equipment=backup)
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(json.loads(stdout)["analog_setpoints_v"], {"0_10V_OUT_1": 0, "0_10V_OUT_2": 0})
+        for value in (None, True, 0.1):
+            changed = [{**port, "voltage_setpoint": value} if port["id"] == "0_10V_OUT_1" else port
+                       for port in outputs]
+            code, stdout, stderr = self.run_check(status, *options, equipment=backup, after_status={**status, "outputs": changed})
+            self.assertEqual(code, 2)
+            self.assertEqual(stdout, "")
+            self.assertIn("zero setpoints for both analog outputs", stderr)
+
+    def test_rejects_stale_or_invalid_equipment_export(self):
+        configuration = {"revision": 0, "schema": 5, "equipment": [], "fan_ports": []}
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": configuration}
+        for changed, error in (
+            ({"configuration": {**configuration, "revision": 1}}, "revision does not match"),
+            ({"configuration": {**configuration, "revision": False}}, "revision does not match"),
+            ({"firmware_version": "old"}, "reported Founder build"),
+            ({"version": True}, "reported Founder build"),
+            ({"configuration": {}}, "no valid configuration payload"),
+            ({"configuration": {**configuration, "equipment": ["x" * 16384]}}, "exceeds 16 KiB"),
+        ):
+            with self.subTest(error=error):
+                result, stdout, stderr = self.run_check(
+                    STATUS, "--equipment", equipment={**backup, **changed}, expect_followup=False)
+                self.assertEqual(result, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn(error, stderr)
+
+    def test_pins_ota_boot_session(self):
+        current = "1234567890abcdef"
+        status = {**STATUS, "boot_session_id": current}
+        result, stdout, stderr = self.run_check(status, "--expect-boot-session", current)
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["boot_session_id"], current)
+        for observed, message in (
+            (STATUS, "Boot session ID does not match"),
+            ({**status, "boot_session_id": "fedcba0987654321"}, "Boot session ID does not match"),
+            ({**status, "boot_session_id": None}, "Invalid boot session ID"),
+        ):
+            with self.subTest(observed=observed):
+                result, stdout, stderr = self.run_check(observed, "--expect-boot-session", current)
+                self.assertEqual((result, stdout), (2, ""))
+                self.assertIn(message, stderr)
+        result, stdout, stderr = self.run_check(status, "--expect-boot-session", "XYZ", expect_request=False)
+        self.assertEqual((result, stdout), (2, ""))
+        self.assertIn("16 lowercase hexadecimal digits", stderr)
+
+    def test_requires_new_boot_and_healthy_status_when_requested(self):
+        previous = "1234567890abcdef"
+        current = "fedcba0987654321"
+        healthy = {**STATUS, "healthy": True, "settings_ok": True}
+        ready = {**healthy, "boot_session_id": current}
+        options = ("--previous-boot-session", previous, "--require-healthy")
+        result, stdout, stderr = self.run_check(ready, *options)
+        self.assertEqual(result, 0, stderr)
+        report = json.loads(stdout)
+        self.assertEqual(report["boot_session_id"], current)
+        self.assertIs(report["healthy"], True)
+        self.assertIs(report["settings_ok"], True)
+        for status, message in (
+            (healthy, "unavailable to prove a new boot"),
+            ({**ready, "boot_session_id": previous}, "still in the preflight boot session"),
+            ({**ready, "healthy": 1}, "healthy operation and valid settings"),
+            ({**ready, "settings_ok": False}, "healthy operation and valid settings"),
+        ):
+            with self.subTest(status=status):
+                result, stdout, stderr = self.run_check(status, *options)
+                self.assertEqual((result, stdout), (2, ""))
+                self.assertIn(message, stderr)
+        result, stdout, stderr = self.run_check(
+            ready, "--previous-boot-session", "invalid", expect_request=False)
+        self.assertEqual((result, stdout), (2, ""))
+        self.assertIn("16 lowercase hexadecimal digits", stderr)
+
+    def test_equipment_receipt_requires_same_paused_controller_on_both_sides(self):
+        status = {**STATUS, "boot_session_id": "1234567890abcdef", "healthy": True,
+                  "settings_ok": True, "firmware_ota": {"running_slot": "ota_1"}}
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        for changes, message in (
+            ({"boot_session_id": "fedcba0987654321"}, "boot session changed"),
+            ({"firmware_ota": {"running_slot": "ota_0"}}, "boot session changed"),
+            ({"firmware_elf_sha256": "b2" * 32}, "boot session changed"),
+            ({"equipment_revision": 1}, "Equipment revision does not match"),
+            ({"rest_mode": {"enabled": False}}, "Pause"),
+            ({"healthy": False}, "healthy operation and valid settings"),
+        ):
+            with self.subTest(changes=changes):
+                result, stdout, stderr = self.run_check(
+                    status, "--equipment", "--require-healthy",
+                    equipment=backup, after_status={**status, **changes})
+                self.assertEqual((result, stdout), (2, ""))
+                self.assertIn(message, stderr)
+
+    def test_bundle_preflight_checks_current_revisions_and_pins_boot(self):
+        status = {**STATUS, "boot_session_id": "1234567890abcdef", "equipment_revision": 9,
+                  "virtual_sensors": {"revision": 4}}
+        manifest = {"cube_id": BOARD}
+        equipment = {"configuration": {"equipment": [], "fan_ports": []}}
+        registry = {"private": "sensor"}
+        source = (manifest, equipment, registry, None)
+        origin = "http://controller.test"
+        def preview(scope, revision):
+            return {"valid": True, "expected_revision": revision, "scope": scope,
+                    "boot_session_id": status["boot_session_id"]}
+        def response(doc):
+            stream = io.BytesIO(json.dumps(doc).encode())
+            stream.status, stream.headers = 200, {}
+            return stream
+        cases = ((status, {}, {}, None),
+                 ({**status, "equipment_revision": 10}, {}, {}, "changed"),
+                 ({**status, "boot_session_id": "fedcba9876543210"}, {}, {}, "changed"),
+                 (status, {"scope": "equipment"}, {}, "virtual_sensors"),
+                 (status, {}, {"expected_revision": True}, "equipment"),
+                 (status, {}, {"boot_session_id": "fedcba9876543210"}, "equipment"))
+        for last, sensor_change, device_change, error in cases:
+            with (self.subTest(error=error), patch.object(preflight, "read_verified_backup", return_value=source),
+                  patch.object(check_ota, "HTTPConnection") as connection):
+                client = connection.return_value
+                client.getresponse.side_effect = [response(doc) for doc in
+                    (status, {**preview("virtual_sensors", 4), **sensor_change},
+                     {**preview("equipment", 9), **device_change}, last)]
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        preflight.preview_configuration(None, origin)
+                else:
+                    report = preflight.preview_configuration(None, origin)
+                    self.assertEqual(report["archive_dashboard"], "unset")
+                    self.assertNotIn("private", json.dumps(report))
+                    headers = {"Content-Type": "application/json", "Origin": origin}
+                    posts = [call("POST", check_ota.RESTORE_PREVIEW_PATH,
+                                  json.dumps({"expected_revision": rev, "backup": backup},
+                                             separators=(",", ":")).encode(), headers)
+                             for rev, backup in ((4, registry), (9, equipment))]
+                    self.assertEqual(client.request.call_args_list,
+                                     [call("GET", check_ota.STATUS_PATH), *posts, call("GET", check_ota.STATUS_PATH)])
+        with (patch.object(preflight, "read_verified_backup", return_value=source),
+              patch.object(preflight, "get_status", return_value={**status, "cube_id": "another-board"}),
+              patch.object(preflight, "request_json") as post, self.assertRaisesRegex(ValueError, "same Founder")):
+            preflight.preview_configuration(None, origin)
+        post.assert_not_called()
+        with patch.object(check_ota, "HTTPConnection") as connection, self.assertRaisesRegex(ValueError, "16 KiB"):
+            check_ota.request_json(origin, check_ota.RESTORE_PREVIEW_PATH, preview={"x": "x" * 16384})
+        connection.return_value.request.assert_not_called()
+
+    def test_archive_rule_preview_after_simulated_sensor_restore(self):
+        archive = self.image.with_suffix(".zip")
+        origin = "http://controller.test"
+        boot = "1234567890abcdef"
+        status = {**STATUS, "boot_session_id": boot, "virtual_sensors": {"settings_ok": True, "revision": 4}}
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 2, "items": [VIRTUAL_ITEM]}
+        rule = {"source": VIRTUAL_ITEM["source"], "signal": "climate.air_vpd_kpa", "direction": "lower",
+                "target": 1.5, "band": 1, "delay_s": 0}
+        device = {"id": "dev1", "profile": "fan_0_10v", "output": "0_10V_OUT_1", "name": "Vent",
+                  "mode": "automatic", "automation": {"fallback_percent": 25, "rules": [rule]}}
+        configuration = {"revision": 0, "equipment": [device], "fan_ports": [
+            {"enabled": False, "name": "Zuluft"}, {"enabled": False, "name": "Abluft"}]}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": STATUS["hardware_profile"],
+                     "firmware_version": STATUS["firmware_version"], "configuration": configuration}
+        code, _, error = self.run_check(status, "--configuration-backup", str(archive), virtual=registry,
+                                        equipment=equipment, dashboard={"version": 1, "revision": 0, "layout": None})
+        self.assertEqual(code, 0, error)
+        original = archive.read_bytes()
+        installed = {**registry, "items": [{**VIRTUAL_ITEM, "id": 2, "source": "virtual/001122AABBCC/2"}],
+                     "next_id": 3}
+        live = {**status, "rest_mode": {"enabled": False}, "equipment_revision": 7}
+
+        def check(last, blocked):
+            revision = live["virtual_sensors"]["revision"]
+            scopes = [("virtual_sensors", revision, registry)]
+            if not blocked:
+                scopes.append(("equipment", live["equipment_revision"], equipment))
+            replies = [dict(valid=True, scope=scope, expected_revision=rev, boot_session_id=live["boot_session_id"])
+                       for scope, rev, _ in scopes]
+            replies.insert(1, installed)
+            with (patch.object(sys, "argv", ["preview_configuration.py", str(archive), origin]),
+                  patch.object(sys, "stdout", new_callable=io.StringIO) as out,
+                  patch.object(sys, "stderr", new_callable=io.StringIO) as err,
+                  patch.object(preflight, "get_status", side_effect=[live, last]) as reads,
+                  patch.object(preflight, "request_json", side_effect=replies) as requests):
+                if blocked or last != live:
+                    with self.assertRaises(SystemExit) as exit_status:
+                        preflight.main()
+                    self.assertEqual(exit_status.exception.code, 1)
+                else:
+                    preflight.main()
+                self.assertEqual(reads.call_args_list, [call(origin)] * 2)
+                expected = [call(origin, check_ota.RESTORE_PREVIEW_PATH, 1024,
+                                 preview={"expected_revision": rev, "backup": backup}) for _, rev, backup in scopes]
+                expected.insert(1, call(origin, check_ota.VIRTUAL_SENSORS_PATH, check_ota.BACKUP_MAX_BYTES))
+                self.assertEqual(requests.call_args_list, expected)
+                if last != live:
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertIn("changed", err.getvalue())
+                    return
+                return json.loads(out.getvalue())
+
+        blocked = check(live, True)
+        self.assertTrue(blocked["archive_valid"])
+        self.assertFalse(blocked["compatible"])
+        self.assertEqual(blocked["controller_previews"]["equipment"], {
+            "status": "blocked", "checked_revision": 7,
+            "missing_virtual_sensors": [{"source": VIRTUAL_ITEM["source"], "name": VIRTUAL_ITEM["name"]}]})
+        self.assertIn("Restore the virtual sensors first", blocked["next_step"])
+        check({**live, "boot_session_id": "fedcba9876543210"}, True)
+        installed = registry
+        live = {**live, "boot_session_id": "fedcba9876543210", "virtual_sensors": {"settings_ok": True, "revision": 5}}
+        check({**live, "virtual_sensors": {"revision": 6}}, False)
+        after = check(live, False)
+        self.assertTrue(after["compatible"])
+        self.assertEqual(after["boot_session_id"], live["boot_session_id"])
+        self.assertEqual(after["controller_previews"], {"virtual_sensors": {"validated_revision": 5},
+                                                       "equipment": {"validated_revision": 7}})
+        self.assertEqual(archive.read_bytes(), original)
+
+        # One absent definition is archived, the other is shared by both fans.
+        external = {**VIRTUAL_ITEM, "id": 3, "source": "virtual/001122AABBCC/3", "name": "external-zone"}
+        for fan in configuration["fan_ports"]:
+            fan.update(automation={"rules": [{**rule, "source": external["source"]}]})
+        code, _, error = self.run_check(status, "--configuration-backup", str(archive), virtual=registry,
+                                        equipment=equipment, dashboard={"version": 1, "revision": 0, "layout": None})
+        self.assertEqual(code, 0, error)
+        original = archive.read_bytes()
+        installed = {**registry, "items": []}
+        blocked = check(live, True)
+        self.assertTrue(blocked["archive_valid"])
+        self.assertFalse(blocked["compatible"])
+        self.assertEqual(blocked["controller_previews"]["equipment"]["missing_virtual_sensors"], [
+            {"source": VIRTUAL_ITEM["source"], "name": VIRTUAL_ITEM["name"]},
+            {"source": external["source"], "name": None}])
+        self.assertIn(external["source"], blocked["next_step"])
+        self.assertNotIn(VIRTUAL_ITEM["source"], blocked["next_step"])
+        installed = registry
+        live = {**live, "equipment_revision": 8, "virtual_sensors": {"settings_ok": True, "revision": 6}}
+        partial = check(live, True)
+        self.assertTrue(partial["archive_valid"])
+        self.assertFalse(partial["compatible"])
+        self.assertEqual(partial["controller_previews"], {
+            "virtual_sensors": {"validated_revision": 6},
+            "equipment": {"status": "blocked", "checked_revision": 8,
+                          "missing_virtual_sensors": [{"source": external["source"], "name": None}]}})
+        self.assertIn(external["source"], partial["next_step"])
+        check({**live, "equipment_revision": 9}, True)
+        installed = {**registry, "next_id": 4, "items": [VIRTUAL_ITEM, external]}
+        live = {**live, "virtual_sensors": {"settings_ok": True, "revision": 7}}
+        recovered = check(live, False)
+        self.assertTrue(recovered["compatible"])
+        self.assertEqual(recovered["controller_previews"],
+                         {"virtual_sensors": {"validated_revision": 7}, "equipment": {"validated_revision": 8}})
+        self.assertEqual(archive.read_bytes(), original)
+
+    def test_saved_dashboard_preflight_rechecks_layout_between_status_reads(self):
+        origin = "http://controller.test"
+        boot = "1234567890abcdef"
+        status = {**STATUS, "boot_session_id": boot, "virtual_sensors": {"revision": 4}}
+        cards = {key: [] for key in ("hidden", "wide", "order", "sources", "sourceCards")}
+        current = {"version": 1, "revision": 7, "layout": cards}
+        preview = lambda scope, rev: {"valid": True, "expected_revision": rev, "scope": scope, "boot_session_id": boot}
+        for last in (current, {**current, "revision": 8}):
+            equipment = {"configuration": {"equipment": [], "fan_ports": []}}
+            with (patch.object(preflight, "read_verified_backup", return_value=({"cube_id": BOARD}, equipment, {}, cards)),
+                  patch.object(preflight, "get_status", return_value=status),
+                  patch.object(preflight, "request_json", side_effect=[current, preview("virtual_sensors", 4),
+                               preview("equipment", 0), preview("dashboard_layout", 7), last]) as client):
+                if current == last:
+                    report = preflight.preview_configuration(None, origin)
+                    self.assertEqual(report["controller_previews"]["dashboard_layout"], {"validated_revision": 7})
+                else:
+                    with self.assertRaisesRegex(ValueError, "dashboard changed"):
+                        preflight.preview_configuration(None, origin)
+                self.assertEqual(client.call_args_list[3].kwargs["preview"],
+                                 {"expected_revision": 7, "backup": {"format": "grova-dashboard-layout",
+                                                                     "version": 1, "layout": cards}})
+
+    def test_schedule_timezone_preview_tracks_choices_and_current_setting(self):
+        status = {**STATUS, "boot_session_id": "01"*8, "equipment_revision": 1, "virtual_sensors": {"revision": 2},
+                  "schedule_timezones": ["UTC", "Asia/Tokyo"], "schedule_timezone": "UTC"}
+        equipment = {"configuration": {"equipment": [], "fan_ports": []}}
+        source = ({"cube_id": BOARD, "schedule_timezone": "Asia/Tokyo"}, equipment, {}, None)
+        replies = [dict(valid=True, scope=scope, expected_revision=revision, boot_session_id=status["boot_session_id"])
+                   for scope, revision in (("virtual_sensors", 2), ("equipment", 1))]
+        for initial, last, reason in [(status, status, None),
+                (status, {**status, "schedule_timezone": "Asia/Tokyo"}, "changed"),
+                ({**status, "schedule_timezones": ["UTC"]}, status, "unavailable")]:
+            with (self.subTest(reason=reason), patch.object(preflight, "read_verified_backup", return_value=source),
+                  patch.object(preflight, "get_status", side_effect=[initial, last]),
+                  patch.object(preflight, "request_json", side_effect=replies)):
+                if reason:
+                    with self.assertRaisesRegex(ValueError, reason):
+                        preflight.preview_configuration(None, "http://fixture")
+                else:
+                    r = preflight.preview_configuration(None, "http://fixture")
+                    self.assertEqual(r["schedule_timezone"], dict(current="UTC", archived="Asia/Tokyo", matches=False))
+
+    def test_preview_checks_final_identity_before_climate_settings(self):
+        targets = {"temperature_c": 24, "humidity_pct": 65}
+        boot = "01" * 8
+        status = {**STATUS, "boot_session_id": boot, "virtual_sensors": {"revision": 2},
+                  "optional_settings_checks": {"targets": True}, "targets": targets}
+        source = ({"cube_id": BOARD, "climate_targets": targets},
+                  {"configuration": {"equipment": [], "fan_ports": []}}, {}, None)
+        replies = [{"valid": True, "scope": scope, "expected_revision": rev, "boot_session_id": boot}
+                   for scope, rev in (("virtual_sensors", 2), ("equipment", 0))]
+        for last, message in ((None, "same Founder"), ({"cube_id": "another-board"}, "same Founder"),
+                              ({**status, "boot_session_id": "02" * 8, "targets": {}}, "boot or configuration changed")):
+            with (self.subTest(last=last), patch.object(sys, "argv", ["preview", "backup.zip", "http://fixture"]),
+                  patch.object(sys, "stdout", new_callable=io.StringIO) as out,
+                  patch.object(sys, "stderr", new_callable=io.StringIO) as err,
+                  patch.object(preflight, "read_verified_backup", return_value=source),
+                  patch.object(preflight, "get_status", side_effect=[status, last]),
+                  patch.object(preflight, "request_json", side_effect=replies)):
+                with self.assertRaises(SystemExit) as failure:
+                    preflight.main()
+                self.assertEqual(failure.exception.code, 1)
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn(message, err.getvalue())
+
+    def test_missing_fan_rule_sensor_roundtrip_over_loopback(self):
+        boot = "ab" * 8
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 2, "items": [VIRTUAL_ITEM]}
+        rule = {"source": VIRTUAL_ITEM["source"], "signal": "climate.air_vpd_kpa", "direction": "lower",
+                "target": 1.5, "band": 1, "delay_s": 0}
+        fans = [{"enabled": False, "name": "Unused"}, {"enabled": True, "name": "Vent", "mode": "automatic",
+                "automation": {"fallback_percent": 25, "rules": [rule]}}]
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": STATUS["hardware_profile"],
+                     "firmware_version": STATUS["firmware_version"],
+                     "configuration": {"revision": 0, "equipment": [], "fan_ports": fans}}
+        status = {**STATUS, "boot_session_id": boot, "virtual_sensors": {"revision": 4, "settings_ok": True}}
+        archive = self.image.with_suffix(".zip")
+        code, _, error = self.run_check(status, "--configuration-backup", str(archive), equipment=equipment,
+                                        virtual=registry, dashboard={"revision": 0, "version": 1, "layout": None})
+        self.assertEqual(code, 0, error)
+        original = archive.read_bytes()
+        target_boot = "bc" * 8
+        status = {**status, "boot_session_id": target_boot, "equipment_revision": 7, "rest_mode": {"enabled": False}}
+        routes = {check_ota.STATUS_PATH: status, check_ota.VIRTUAL_SENSORS_PATH: {**registry, "items": []}}
+        with endpoint(routes, target_boot) as (target, requests):
+            args = [sys.executable, preflight.__file__, str(archive), target]
+            for recovered in (False, True):
+                if recovered:
+                    routes[check_ota.VIRTUAL_SENSORS_PATH] = registry
+                    status["virtual_sensors"] = {"revision": 5, "settings_ok": True}
+                result = subprocess.run(args, capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 0 if recovered else 1, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertTrue(report["archive_valid"])
+                self.assertEqual((report["compatible"], report["boot_session_id"]), (recovered, target_boot))
+                expected = [("GET", check_ota.STATUS_PATH), ("POST", check_ota.RESTORE_PREVIEW_PATH,
+                            {"expected_revision": status["virtual_sensors"]["revision"], "backup": registry}),
+                            ("GET", check_ota.VIRTUAL_SENSORS_PATH)]
+                if recovered:
+                    expected.append(("POST", check_ota.RESTORE_PREVIEW_PATH, {"expected_revision": 7, "backup": equipment}))
+                else:
+                    self.assertEqual(report["controller_previews"]["equipment"]["missing_virtual_sensors"],
+                                     [{"source": VIRTUAL_ITEM["source"], "name": VIRTUAL_ITEM["name"]}])
+                self.assertEqual(requests, [*expected, ("GET", check_ota.STATUS_PATH)])
+                requests.clear()
+        self.assertEqual(archive.read_bytes(), original)
+
+    def test_timezone_archive_cli_roundtrip_on_separate_loopback_origins(self):
+        boot = "1234567890abcdef"
+        status = {**STATUS, "boot_session_id": boot, "schedule_timezone": "Asia/Tokyo",
+                  "schedule_timezones": ["UTC", "Asia/Tokyo"], "virtual_sensors": {"settings_ok": True, "revision": 4}}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": STATUS["hardware_profile"],
+                     "firmware_version": STATUS["firmware_version"],
+                     "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        virtual = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                   "next_id": 1, "items": []}
+        layout = {"version": 1, "revision": 0, "layout": None}
+
+        def cli(script, *args):
+            path = Path(check_ota.__file__).with_name(script)
+            result = subprocess.run([sys.executable, str(path), *args], capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        status_path = check_ota.STATUS_PATH
+        capture_routes = {status_path: status, check_ota.EQUIPMENT_PATH: equipment,
+                          check_ota.VIRTUAL_SENSORS_PATH: virtual, check_ota.DASHBOARD_LAYOUT_PATH: layout}
+        target_status = {**status, "schedule_timezone": "UTC", "equipment_revision": 7}
+        archive = self.image.with_name("timezone.zip")
+        with endpoint(capture_routes, boot) as (source, reads), endpoint({status_path: target_status}, boot) as (target, previews):
+            cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0",
+                "--configuration-backup", str(archive), "--schedule-timezone")
+            manifest = cli("configuration_backup.py", str(archive))
+            self.assertEqual((manifest["version"], manifest["schedule_timezone"]), (2, "Asia/Tokyo"))
+            result = cli("preview_configuration.py", str(archive), target)
+        self.assertEqual(result["schedule_timezone"], {"current": "UTC", "archived": "Asia/Tokyo", "matches": False})
+        self.assertEqual(reads, [("GET", path) for path in [*capture_routes, status_path]])
+        self.assertEqual(previews, [("GET", status_path),
+                                    ("POST", check_ota.RESTORE_PREVIEW_PATH, {"expected_revision": 4, "backup": virtual}),
+                                    ("POST", check_ota.RESTORE_PREVIEW_PATH, {"expected_revision": 7, "backup": equipment}),
+                                    ("GET", status_path)])
+
+        targets = {"temperature_c": 24.5, "humidity_pct": 0}
+        current = {"temperature_c": 23, "humidity_pct": 65}
+        capture_routes[status_path] = {**status, "targets": targets, "optional_settings_checks": {"targets": True}}
+        target_status.update(targets=current, optional_settings_checks={"targets": True})
+        for options in ([], ["--schedule-timezone"]):
+            with endpoint(capture_routes, boot) as (source, reads), endpoint({status_path: target_status}, boot) as (target, previews):
+                cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0", "--configuration-backup",
+                    str(archive), "--climate-targets", *options)
+                manifest = cli("configuration_backup.py", str(archive))
+                self.assertEqual((manifest["version"], manifest["climate_targets"]), (3, targets))
+                self.assertEqual("schedule_timezone" in manifest, bool(options))
+                report = cli("preview_configuration.py", str(archive), target)
+                self.assertEqual(report["climate_targets"], dict(current=current, archived=targets, matches=False))
+                self.assertEqual(len(reads), 5)
+                self.assertEqual(len(previews), 4)
+        with ZipFile(archive) as bundle:
+            members = {name: bundle.read(name) for name in bundle.namelist()}
+        manifest["climate_targets"]["humidity_pct"] = 1
+        with ZipFile(archive, "w") as bundle:
+            for name, data in members.items():
+                bundle.writestr(name, json.dumps(manifest) if name == bundles.MANIFEST else data)
+        with self.assertRaisesRegex(ValueError, "Climate target digest"):
+            bundles.verify(archive)
+
+        fixed = {"temperature_source": "SHT4x@ch0/0x44", "humidity_source": "SCD41@ch2/0x62"}
+        for snapshot, mode in ((capture_routes[status_path], "fixed"), (target_status, "auto")):
+            snapshot["virtual_climate"] = {"input_mode": mode, **fixed}
+            snapshot["optional_settings_checks"]["climate_inputs"] = True
+        for options in ([], ["--climate-targets"], ["--schedule-timezone"], ["--climate-targets", "--schedule-timezone"]):
+            with endpoint(capture_routes, boot) as (source, reads), endpoint({status_path: target_status}, boot) as (target, previews):
+                cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0", "--configuration-backup",
+                    str(archive), "--climate-inputs", *options)
+                manifest = cli("configuration_backup.py", str(archive))
+                self.assertEqual((manifest["version"], manifest["climate_inputs"]), (4, {"mode": "fixed", **fixed}))
+                self.assertEqual("climate_targets" in manifest, "--climate-targets" in options)
+                self.assertEqual("schedule_timezone" in manifest, "--schedule-timezone" in options)
+                report = cli("preview_configuration.py", str(archive), target)
+                self.assertEqual(report["climate_inputs"], dict(current={"mode": "auto"}, archived=manifest["climate_inputs"],
+                                                               matches=False))
+                self.assertEqual([method for method, *_ in reads], ["GET"] * 5)
+                self.assertEqual([request[:2] for request in previews], [
+                    ("GET", status_path), ("POST", check_ota.RESTORE_PREVIEW_PATH),
+                    ("POST", check_ota.RESTORE_PREVIEW_PATH), ("GET", status_path)])
+        with ZipFile(archive) as bundle:
+            members = {name: bundle.read(name) for name in bundle.namelist()}
+        manifest["climate_inputs"] = {"mode": "auto"}
+        with ZipFile(archive, "w") as bundle:
+            for name, data in members.items():
+                bundle.writestr(name, json.dumps(manifest) if name == bundles.MANIFEST else data)
+        with self.assertRaisesRegex(ValueError, "Climate input digest"):
+            bundles.verify(archive)
+
+    def test_climate_inputs_distinguish_configuration_from_selected_readings(self):
+        pair = dict(input_mode="fixed", temperature_source="SHT4x@root/0x44", humidity_source="SCD41@ch2/0x62")
+        status = {**STATUS, "optional_settings_checks": {"climate_inputs": True}, "virtual_climate": pair}
+        layout = {"version": 1, "revision": 0, "layout": None}
+        def capture(first, last):
+            return self.run_check(first, "--climate-inputs", "--dashboard-layout", dashboard=layout, after_status=last)
+        for changed in ({"input_mode": "auto"}, {"humidity_source": "SHT4x@root/0x44"},
+                        {"humidity_source": "x"*40}, {"temperature_source": None}, {"input_mode": "unknown"}):
+            self.assertEqual(capture(status, {**status, "virtual_climate": {**pair, **changed}})[0], 2)
+        self.assertEqual(capture(status, {**status, "optional_settings_checks": {"climate_inputs": False}})[0], 2)
+        auto = {**status, "virtual_climate": {**pair, "input_mode": "auto"}}
+        code, stdout, error = capture(auto, {**auto, "virtual_climate": {"input_mode": "auto", "humidity_source": None}})
+        self.assertEqual(code, 0, error)
+        self.assertEqual(json.loads(stdout)["climate_inputs"], {"mode": "auto"})
+
+        first = {**auto, "boot_session_id": "ab"*8, "virtual_sensors": {"revision": 2}}
+        equipment = {"configuration": {"equipment": [], "fan_ports": []}}
+        bundle = ({"cube_id": BOARD, "climate_inputs": {"mode": "auto"}}, equipment, {}, None)
+        replies = [dict(valid=True, scope=scope, expected_revision=revision, boot_session_id=first["boot_session_id"])
+                   for scope, revision in (("virtual_sensors", 2), ("equipment", 0))]
+        with (patch.object(preflight, "read_verified_backup", return_value=bundle),
+              patch.object(preflight, "get_status", side_effect=[first, {**first, "virtual_climate": pair}]),
+              patch.object(preflight, "request_json", side_effect=replies),
+              self.assertRaisesRegex(ValueError, "Climate inputs changed")):
+            preflight.preview_configuration(None, "http://fixture")
+
+    def test_climate_target_scope_checks_types_and_readiness(self):
+        targets = {"humidity_pct": 0, "temperature_c": -20}
+        first = {**STATUS, "targets": targets, "optional_settings_checks": {"targets": True}}
+        self.assertEqual(self.run_check(first, "--climate-targets")[0], 0)
+        for invalid in ({"optional_settings_checks": {"targets": False}}, {"optional_settings_checks": {}},
+                        {"targets": {**targets, "other": 1}}, {"targets": {**targets, "humidity_pct": True}},
+                        {"targets": {**targets, "temperature_c": 61}}):
+            self.assertEqual(self.run_check({**first, **invalid}, "--climate-targets")[0], 2)
+        changed = {**first, "targets": {**targets, "temperature_c": 24}}
+        result, output, _ = self.run_check(first, "--climate-targets", "--dashboard-layout",
+                                          dashboard={"version": 1, "revision": 0, "layout": None}, after_status=changed)
+        self.assertEqual((result, output), (2, ""))
+
+    def test_archive_layout_limit_includes_the_saved_revision(self):
+        cards = {key: [] for key in ("hidden", "order", "wide", "sources", "sourceCards")}
+        record = {"version": 1, "revision": 9, "layout": cards}
+        cards["order"] = ["a" * 100] * 78 + ["z"]
+        remaining = 8192 - len(json.dumps(record, separators=(",", ":")))
+        self.assertLessEqual(1 + remaining, 100)
+        cards["order"][-1] += "z" * remaining
+        self.assertEqual(len(json.dumps(record, separators=(",", ":"))), 8192)
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                     "firmware_version": STATUS["firmware_version"], "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 1, "items": []}
+        receipt = {"cube_id": BOARD, "firmware_version": STATUS["firmware_version"], "firmware_elf_sha256": ELF_SHA256,
+                   "boot_session_id": "01" * 8, "equipment_revision": 0, "virtual_sensors_revision": 0,
+                   "equipment_sha256": bundles.json_digest(equipment["configuration"]), "virtual_sensors_sha256": bundles.json_digest(registry)}
+        path = self.image.with_suffix(".zip")
+        for revision in (9, 10):
+            record["revision"] = revision
+            receipt.update(dashboard_layout_revision=revision, dashboard_layout_sha256=bundles.json_digest(record))
+            if revision == 9:
+                bundles.write_backup(path, receipt, equipment, registry, record)
+                self.assertEqual(bundles.read_verified_backup(path)[3], cards)
+                saved = path.read_bytes()
+            else:
+                with self.assertRaisesRegex(ValueError, "8 KiB"):
+                    bundles.write_backup(path, receipt, equipment, registry, record)
+                self.assertEqual(path.read_bytes(), saved)
+
+    def test_damaged_compressed_member_stops_both_clis_before_controller_access(self):
+        path = self.image.with_suffix(".zip")
+        with ZipFile(path, "w", compression=bundles.ZIP_DEFLATED) as archive:
+            archive.writestr(bundles.MANIFEST, '{"format":"grova-configuration-backup","version":1}')
+            info = archive.getinfo(bundles.MANIFEST)
+            start = info.header_offset + len(info.FileHeader())
+        damaged = bytearray(path.read_bytes())
+        damaged[start] |= 0b110  # Damaged block type in the compressed member.
+        path.write_bytes(damaged)
+        for cli, args in ((bundles, [str(path)]), (preflight, [str(path), "http://unused.test"])):
+            with (self.subTest(cli=cli.__name__), patch.object(sys, "argv", [cli.__name__, *args]),
+                  patch.object(sys, "stdout", new_callable=io.StringIO) as out,
+                  patch.object(sys, "stderr", new_callable=io.StringIO) as err,
+                  patch.object(preflight, "get_status") as read_status, self.assertRaises(SystemExit) as exit_status):
+                cli.main()
+            self.assertEqual(exit_status.exception.code, 1)
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(err.getvalue().strip(), "Damaged configuration backup member: manifest.json")
+            read_status.assert_not_called()
+        self.assertEqual(path.read_bytes(), damaged)
+
+    def test_optional_capture_receipt_checks_identity_revisions_and_scopes_offline(self):
+        archive = self.image.with_suffix(".zip")
+        receipt = self.image.with_suffix(".json")
+        status = {**STATUS, "boot_session_id": "01" * 8, "virtual_sensors": {"settings_ok": True, "revision": 4},
+                  "schedule_timezone": "UTC", "schedule_timezones": ["UTC"]}
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 1, "items": []}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": STATUS["hardware_profile"],
+                     "firmware_version": STATUS["firmware_version"],
+                     "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        code, output, error = self.run_check(status, "--configuration-backup", str(archive), "--schedule-timezone",
+                                             equipment=equipment, virtual=registry,
+                                             dashboard={"version": 1, "revision": 0, "layout": None})
+        self.assertEqual(code, 0, error)
+        original = json.loads(output)
+        receipt.write_text(output, encoding="utf-8-sig")
+        cmd = [sys.executable, bundles.__file__, str(archive), "--capture-receipt", str(receipt)]
+        self.assertEqual(json.loads(subprocess.check_output(cmd)), bundles.verify(archive))
+        receipt.write_text(json.dumps({**original, "cube_id": "grova-core-FFFFFFFFFFFF",
+                                       "boot_session_id": "02" * 8, "equipment_revision": 8}))
+        with patch.object(preflight, "get_status") as fetch:
+            with self.assertRaisesRegex(ValueError, "cube_id: the receipt belongs to another Core"):
+                preflight.preview_configuration(archive, "http://unused.test", capture_receipt=receipt)
+            fetch.assert_not_called()
+        for field, value in (("cube_id", "grova-core-FFFFFFFFFFFF"), ("boot_session_id", "02" * 8),
+                             ("equipment_revision", False), ("equipment_sha256", "ab" * 32),
+                             ("schedule_timezone", "Asia/Tokyo"), ("climate_inputs", {"mode": "auto"})):
+            receipt.write_text(json.dumps({**original, field: value}))
+            with self.subTest(field=field), patch.object(preflight, "get_status") as fetch:
+                with self.assertRaisesRegex(ValueError, "differs from capture receipt"):
+                    preflight.preview_configuration(archive, "http://unused.test", capture_receipt=receipt)
+                fetch.assert_not_called()
+        without_zone = dict(original)
+        del without_zone["schedule_timezone"]
+        receipt.write_text(json.dumps(without_zone))
+        failed = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual((failed.returncode, failed.stdout), (1, ""))
+
+    def test_configuration_archive_publishes_only_complete_scopes(self):
+        status = {**STATUS, "boot_session_id": "1234567890abcdef", "virtual_sensors": {"settings_ok": True, "revision": 4}}
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 2, "items": [VIRTUAL_ITEM]}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                     "firmware_version": STATUS["firmware_version"], "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        cards = {key: [] for key in ("hidden", "order", "wide", "sources", "sourceCards")}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "backup.zip"
+            for revision, layout in ((0, None), (3, cards)):
+                record = {"version": 1, "revision": revision, "layout": layout}
+                result, stdout, stderr = self.run_check(status, "--configuration-backup", str(path),
+                                                        equipment=equipment, virtual=registry, dashboard=record)
+                self.assertEqual(result, 0, stderr)
+                self.assertNotIn("private-zone", stdout)
+                manifest = bundles.verify(path)
+                self.assertEqual(manifest["dashboard_layout_revision"], revision)
+                self.assertEqual(manifest["equipment_sha256"], json.loads(stdout)["equipment_sha256"])
+                with ZipFile(path) as archive:
+                    self.assertEqual(bundles.DASHBOARD in archive.namelist(), bool(revision))
+                    self.assertEqual(json.loads(archive.read(bundles.EQUIPMENT)), equipment)
+                    self.assertEqual(json.loads(archive.read(bundles.VIRTUAL)), registry)
+                    self.assertNotIn("192.0.2.1", archive.read(bundles.MANIFEST).decode())
+                    if revision:
+                        self.assertEqual(json.loads(archive.read(bundles.DASHBOARD)), {
+                            "format": "grova-dashboard-layout", "version": 1, "layout": cards})
+            self.assertEqual(manifest["version"], 1)
+            zoned = {**status, "schedule_timezone": "UTC", "schedule_timezones": ["UTC", "Asia/Tokyo"]}
+            def capture(last):
+                return self.run_check(zoned, "--configuration-backup", str(path), "--schedule-timezone",
+                                      equipment=equipment, virtual=registry, dashboard=record, after_status=last)
+            code, _, error = capture(zoned)
+            self.assertEqual(code, 0, error)
+            manifest = bundles.verify(path)
+            self.assertEqual((manifest["version"], manifest["schedule_timezone"]), (2, "UTC"))
+            saved = path.read_bytes()
+            self.assertNotEqual(capture({**zoned, "schedule_timezone": "Asia/Tokyo"})[0], 0)
+            self.assertEqual(path.read_bytes(), saved)
+            changed = {**status, "boot_session_id": "abcdef0123456789"}
+            result, _, _ = self.run_check(status, "--configuration-backup", str(path), equipment=equipment,
+                                          virtual=registry, dashboard=record, after_status=changed)
+            self.assertNotEqual(result, 0)
+            self.assertEqual(path.read_bytes(), saved)
+            with patch.object(bundles.os, "replace", side_effect=OSError("disk unavailable")):
+                result, _, _ = self.run_check(status, "--configuration-backup", str(path), equipment=equipment,
+                                              virtual=registry, dashboard=record)
+            self.assertNotEqual(result, 0)
+            self.assertEqual(path.read_bytes(), saved)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            with ZipFile(path) as archive:
+                members = {name: archive.read(name) for name in archive.namelist()}
+            bad_config = {**equipment["configuration"], "fan_ports": [{"plan": {"slots": [{"private_field": "private"}]}}]}
+            bad_equipment = {**equipment, "configuration": bad_config}
+            failed, stdout, _ = self.run_check(status, "--configuration-backup", str(path), equipment=bad_equipment,
+                                               expect_followup=False)
+            self.assertNotEqual(failed, 0)
+            self.assertEqual((stdout, path.read_bytes()), ("", saved))
+            unexpected = {**registry, "items": [{**VIRTUAL_ITEM, "wifi_password": "private"}]}
+            invalid, stdout, _ = self.run_check(status, "--configuration-backup", str(path), equipment=equipment,
+                                                virtual=unexpected, expect_followup=False)
+            self.assertNotEqual(invalid, 0)
+            self.assertEqual((stdout, path.read_bytes()), ("", saved))
+            for created in (None, 0, 2**32 - 1, True, -1, 2**32, {"password": "private"}):
+                with ZipFile(path, "w") as archive:
+                    for name, data in {**members, bundles.EQUIPMENT: json.dumps({**equipment, "created_at_s": created})}.items():
+                        archive.writestr(name, data)
+                if created is None or (type(created) is int and 0 <= created < 2**32):
+                    self.assertEqual(bundles.verify(path), manifest)
+                else:
+                    with patch.object(preflight, "get_status") as get_status, self.assertRaisesRegex(ValueError, "timestamp"):
+                        preflight.preview_configuration(path, "http://unused.test")
+                    get_status.assert_not_called()
+            for schema in (1, 7, True, None, 0, 8, {"password": "private"}):
+                config = {**equipment["configuration"], "schema": schema}
+                meta = {**manifest, "equipment_sha256": bundles.json_digest(config)}
+                with ZipFile(path, "w") as archive:
+                    for name, data in {**members, bundles.MANIFEST: json.dumps(meta),
+                                       bundles.EQUIPMENT: json.dumps({**equipment, "configuration": config})}.items():
+                        archive.writestr(name, data)
+                if type(schema) is int and 1 <= schema <= 7:
+                    self.assertEqual(bundles.verify(path), meta)
+                else:
+                    with self.assertRaisesRegex(ValueError, "schema"):
+                        bundles.verify(path)
+            unknown_cube = {**registry, "controller": "private-zone", "items": []}
+            for updates in ({bundles.EQUIPMENT: json.dumps(bad_equipment),
+                             bundles.MANIFEST: json.dumps({**manifest, "equipment_sha256": bundles.json_digest(bad_config)})},
+                            {bundles.MANIFEST: json.dumps({**manifest, "cube_id": "private-zone",
+                                                           "virtual_sensors_sha256": bundles.json_digest(unknown_cube)}),
+                             bundles.VIRTUAL: json.dumps(unknown_cube)},
+                            {bundles.VIRTUAL: json.dumps(unexpected),
+                             bundles.MANIFEST: json.dumps({**manifest, "virtual_sensors_sha256": bundles.json_digest(unexpected)})},
+                            {bundles.MANIFEST: json.dumps({**manifest, "schedule_timezone": "Asia/Tokyo"})},
+                            {bundles.MANIFEST: json.dumps({**manifest, "schedule_timezone": "unknown"})},
+                            {bundles.VIRTUAL: json.dumps({**registry, "next_id": 3})}, {"extra": "unexpected"},
+                            {bundles.EQUIPMENT: json.dumps({**equipment, "network": {"password": "private"}})},
+                            {bundles.EQUIPMENT: "x" * (bundles.EQUIPMENT_EXPORT_MAX + 1)}):
+                with ZipFile(path, "w") as archive:
+                    for name, data in {**members, **updates}.items():
+                        archive.writestr(name, data)
+                with self.assertRaises(ValueError):
+                    bundles.verify(path)
+
+    def test_equipment_export_nested_fields_and_bounds(self):
+        condition = {"op": "gt", "rule": 0, "value": 24}
+        row = {"id": "dev1", "mode": "automatic", "max_daily_runtime_ms": 1000,
+               "plan": {"enabled": True, "slots": [{"start_minute": 5, "runtime_ms": 10}],
+                        "interval": {"anchor_minute": 20, "every_minutes": 60, "runtime_ms": 10}},
+               "automation": {"condition": {"op": "and", "args": [condition, condition]},
+                              "rules": [{"signal": "climate.temperature_c", "target": 24,
+                                         "curve": [{"input": 25, "percent": 10}]}]}}
+        config = {"equipment": [row], "fan_ports": [{"enabled": False, "fan_role": "exhaust"}]}
+        bundles.validate_equipment_rows(config)
+        for path in (("equipment", 0), ("fan_ports", 0), ("equipment", 0, "plan"),
+                     ("equipment", 0, "plan", "slots", 0), ("equipment", 0, "plan", "interval"),
+                     ("equipment", 0, "automation"), ("equipment", 0, "automation", "condition", "args", 1),
+                     ("equipment", 0, "automation", "rules", 0), ("equipment", 0, "automation", "rules", 0, "curve", 0)):
+            changed = json.loads(json.dumps(config))
+            item = changed
+            for key in path:
+                item = item[key]
+            item["unexpected"] = "private"
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                bundles.validate_equipment_rows(changed)
+        for invalid in ({"equipment": [{}]*6}, {"fan_ports": [{}]*3},
+                        {"equipment": [{"power_voltage": {"private": True}}]},
+                        {"equipment": [{"plan": {"slots": [{}]*9}}]},
+                        {"fan_ports": [{"automation": {"rules": [{}]*7}}]},
+                        {"equipment": [{"automation": {"rules": [{"curve": [{}]*7}]}}]},
+                        {"equipment": [{"automation": {"condition": {"op": "or", "args": [condition]*15}}}]}):
+            with self.assertRaises(ValueError):
+                bundles.validate_equipment_rows(invalid)
+
+    def test_virtual_backup_fields_follow_the_firmware_export_versions(self):
+        base = {"format": "grova-virtual-climate", "controller": BOARD.removeprefix("grova-core-"),
+                "next_id": 2, "items": [VIRTUAL_ITEM], "version": 1}
+        temp = VIRTUAL_ITEM["temperature_source"]
+        options = ((2, "margin", {"surface_temperature_source": temp, "surface_signal": "climate.temperature_c",
+                                  "dew_point_source_id": 2, "dew_point_signal": "climate.dew_point_c"}),
+                   (3, "leaf_vpd", {"mode": "estimated", "offset_k": -2.5}),
+                   (3, "leaf_vpd", {"mode": "measured", "temperature_source": temp, "temperature_signal": "climate.temperature_c"}),
+                   (4, "comparison_reference_id", 2),
+                   (5, "co2_comparison", {"source": temp, "reference_source": "SCD41@ch2/0x62"}),
+                   (6, "drying_potential", {"pressure_mode": "standard"}),
+                   (6, "drying_potential", {"pressure_mode": "measured", "pressure_source": temp, "reference_pressure_source": "BME280@ch1/0x76"}))
+        for version, field, option in options:
+            with self.subTest(version=version, option=option):
+                item = {**VIRTUAL_ITEM, field: option}
+                reference = {**VIRTUAL_ITEM, "id": 2, "source": "virtual/001122AABBCC/2", "name": "reference"}
+                if field == "drying_potential":
+                    item["comparison_reference_id"] = 2
+                record = {**base, "version": version, "next_id": 3, "items": [item, reference]}
+                self.assertEqual(bundles.virtual_sensor_digest(record, BOARD), bundles.json_digest(record))
+                with self.assertRaises(ValueError):
+                    bundles.virtual_sensor_digest({**record, "version": version - 1}, BOARD)
+                extra = {**option, "password": "private"} if isinstance(option, dict) else {"password": "private"}
+                with self.assertRaises(ValueError):
+                    bundles.virtual_sensor_digest({**record, "items": [{**item, field: extra}, reference]}, BOARD)
+        token = {**VIRTUAL_ITEM, "token_low": 15, "source": "virtual/000000000000000F/1"}
+        self.assertTrue(bundles.virtual_sensor_digest({**base, "items": [token]}, BOARD))
+        for record in ({**base, "password": "private"}, {**base, "items": [VIRTUAL_ITEM] * 9},
+                       {**base, "items": [VIRTUAL_ITEM, VIRTUAL_ITEM]},
+                       *({**base, "items": [{**VIRTUAL_ITEM, **change}]} for change in
+                         ({"token_low": True}, {"source": "virtual/other/1"}, {"token_low": 1},
+                          {"name": {"password": "private"}}, {"name": "Ã¼" * 20}, {"password": "private"}))):
+            with self.assertRaises(ValueError):
+                bundles.virtual_sensor_digest(record, BOARD)
+
+    def test_archive_virtual_sensor_dependencies_follow_founder_registry_limits(self):
+        def sensor(identity, **options):
+            return {**VIRTUAL_ITEM, "id": identity, "source": f"virtual/001122AABBCC/{identity}",
+                    "name": f"zone {identity}", **options}
+
+        def margin(identity):
+            return {"surface_temperature_source": VIRTUAL_ITEM["temperature_source"], "surface_signal": "climate.temperature_c",
+                    "dew_point_source_id": identity, "dew_point_signal": "climate.dew_point_c"}
+
+        def verify(*items):
+            record = {"format": "grova-virtual-climate", "version": 6, "controller": "001122AABBCC",
+                      "next_id": 5, "items": list(items)}
+            return bundles.virtual_sensor_digest(record, BOARD)
+
+        self.assertTrue(verify(sensor(1, margin=margin(2)), sensor(2, margin=margin(3)), sensor(3)))
+        self.assertTrue(verify(sensor(1, comparison_reference_id=2), sensor(2, comparison_reference_id=1)))
+        for items in ([sensor(1), sensor(2, name="zone 1")], [sensor(1, comparison_reference_id=1)],
+                      [sensor(1, comparison_reference_id=2)], [sensor(1, drying_potential={"pressure_mode": "standard"})],
+                      [sensor(1, margin=margin(2))], [sensor(1, margin=margin(2)), sensor(2, margin=margin(1))],
+                      [sensor(i, margin=margin(i + 1)) for i in (1, 2, 3)] + [sensor(4)]):
+            with self.subTest(items=items), self.assertRaises(ValueError):
+                verify(*items)
+        named = VIRTUAL_ITEM["source"]
+        for options in ({"margin": {**margin(2), "surface_temperature_source": named}},
+                        {"leaf_vpd": {"mode": "measured", "temperature_signal": "climate.temperature_c", "temperature_source": named}},
+                        {"co2_comparison": {"source": named, "reference_source": VIRTUAL_ITEM["temperature_source"]}},
+                        {"co2_comparison": dict.fromkeys(("source", "reference_source"), VIRTUAL_ITEM["temperature_source"])},
+                        {"drying_potential": {"pressure_mode": "measured", "pressure_source": named,
+                                              "reference_pressure_source": VIRTUAL_ITEM["humidity_source"]}}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                verify(sensor(1, comparison_reference_id=2, **options), sensor(2))
+
+    def test_virtual_snapshot_is_pinned_and_compared_without_exposing_content(self):
+        expected = {"settings_ok": True, "revision": 4}
+        status = {**STATUS, "virtual_sensors": expected, "boot_session_id": "1234567890abcdef"}
+        virtual = {"format": "grova-virtual-climate", "version": 1,
+                   "controller": BOARD.removeprefix("grova-core-"), "next_id": 2,
+                   "items": [VIRTUAL_ITEM]}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                     "firmware_version": STATUS["firmware_version"],
+                     "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        result, stdout, stderr = self.run_check(
+            status, "--virtual-sensors", "--equipment", virtual=virtual, equipment=equipment)
+        self.assertEqual(result, 0, stderr)
+        self.assertNotIn("private-zone", stdout)
+        receipt = json.loads(stdout)
+        self.assertEqual(receipt["virtual_sensors_revision"], 4)
+        digest = receipt["virtual_sensors_sha256"]
+        self.assertIn("equipment_sha256", receipt)
+        reordered = dict(reversed(list(virtual.items())))
+        result, _, stderr = self.run_check(
+            status, "--expect-virtual-sensors-sha256", digest.upper(), virtual=reordered)
+        self.assertEqual(result, 0, stderr)
+        for backup, message in (
+            ({**virtual, "items": []}, "Virtual sensor configuration SHA-256 does not match"),
+            ({**virtual, "controller": "AAAAAAAAAAAA"}, "virtual sensor export for this Founder"),
+        ):
+            result, stdout, stderr = self.run_check(
+                status, "--expect-virtual-sensors-sha256", digest, virtual=backup, expect_followup=False)
+            self.assertEqual((result, stdout), (2, ""))
+            self.assertIn(message, stderr)
+        for change in ({"revision": 5}, {"settings_ok": False}):
+            result, stdout, _ = self.run_check(
+                status, "--virtual-sensors", virtual=virtual,
+                after_status={**status, "virtual_sensors": {**expected, **change}})
+            self.assertEqual((result, stdout), (2, ""))
+
+    def test_matches_slot_and_explicit_accepted_boot(self):
+        ota = {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted",
+               "extra": "do-not-print"}
+        status = {**STATUS, "firmware_ota": ota}
+        result, stdout, stderr = self.run_check(
+            status, "--expect-slot", "ota_1", "--require-accepted", "--expect-elf-sha256", ELF_SHA256)
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["firmware_ota"], {
+            "running_slot": "ota_1", "state": "valid", "acceptance": "accepted",
+        })
+
+    def test_can_check_slot_without_first_boot_acceptance(self):
+        status = {**STATUS, "firmware_ota": {"running_slot": "ota_0", "state": "valid"}}
+        result, stdout, stderr = self.run_check(status, "--expect-slot", "ota_0")
+        self.assertEqual(result, 0, stderr)
+        self.assertEqual(json.loads(stdout)["firmware_ota"], {"running_slot": "ota_0"})
+
+        result, stdout, stderr = self.run_check(status, "--require-accepted")
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("has not reported OTA acceptance", stderr)
+
+    def test_strict_postflight_rejects_missing_or_mismatched_boot_evidence(self):
+        accepted = {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted"}
+        for status, message in (
+            (STATUS, "slot unavailable or invalid"),
+            ({**STATUS, "firmware_ota": []}, "slot unavailable or invalid"),
+            ({**STATUS, "firmware_ota": {**accepted, "running_slot": "factory"}}, "slot unavailable or invalid"),
+            ({**STATUS, "firmware_ota": {**accepted, "running_slot": "ota_0"}}, "slot does not match"),
+            ({**STATUS, "firmware_ota": {**accepted, "state": "pending_verify"}}, "boot state is not valid"),
+            ({**STATUS, "firmware_ota": {**accepted, "acceptance": "pending"}}, "has not reported OTA acceptance"),
+            ({**STATUS, "firmware_ota": {**accepted, "acceptance": "safety_failed"}}, "has not reported OTA acceptance"),
+        ):
+            with self.subTest(status=status.get("firmware_ota")):
+                result, stdout, stderr = self.run_check(
+                    status, "--expect-slot", "ota_1", "--require-accepted")
+                self.assertEqual(result, 2)
+                self.assertEqual(stdout, "")
+                self.assertIn(message, stderr)
+
+    def test_rejects_unsupported_slot_before_contacting_board(self):
+        result, stdout, stderr = self.run_check(
+            STATUS, "--expect-slot", "factory", expect_request=False)
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("invalid choice", stderr)
+
+    def test_rejects_http_redirect(self):
+        result, stdout, stderr = self.run_check(STATUS, http_status=302)
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Status returned HTTP 302", stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

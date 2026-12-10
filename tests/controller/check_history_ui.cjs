@@ -3,16 +3,130 @@ const fs=require('fs'),assert=require('assert');
 const args={};for(let i=2;i<process.argv.length;i+=2)args[process.argv[i]]=process.argv[i+1];
 const {chromium}=require(args['--playwright']||'playwright');
 (async()=>{
- const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[];
+ const d=JSON.parse(fs.readFileSync(args['--blank'],'utf8')),packets=[],errors=[],summaryRequests=[],scoreRequests=[];
+ let scoreCoverage=true;
  d.devices=[{type:'SHT4x',source:'SHT4x@ch0/0x44',channel:0,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:26},{id:'climate.humidity_pct',unit:'%',valid:true,value:70}]},{type:'SHT4x',source:'SHT4x@ch1/0x44',channel:1,address:68,signals:[{id:'climate.temperature_c',unit:'C',valid:true,value:27},{id:'climate.humidity_pct',unit:'%',valid:true,value:75}]}];
+ const namedSource='virtual/000000000000/1';
+ let calendarReady=true,calendarSamples=1700,previousSamples=1500;
+ let calendarWeekReady=true,calendarWeekSamples=11000,monthlyAvailable=true;
+ let calendarMonthReady=true,calendarMonthSamples=60000;
+ d.virtual_sensors={settings_ok:true,capacity:8,revision:1,items:[{
+  id:1,source:namedSource,name:'Nordfenster',temperature_source:'SHT4x@ch0/0x44',
+  humidity_source:'SHT4x@ch1/0x44',air_vpd_kpa:1.3,dew_point_c:9.2,absolute_humidity_g_m3:9.1
+ }]};
  d.epoch_s=Date.UTC(2026,10,13,8,0)/1000;d.time_synced=true;d.schedule_timezone='Europe/Berlin';
- let historyRequests=0,historyError=false;let history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples:[{uptime_ms:0,epoch_s:null},{uptime_ms:30000,epoch_s:null},{uptime_ms:60000,epoch_s:d.epoch_s}],series:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[24,null,26]},{source:'SHT4x@ch1/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[30,31,32]},{source:'FAN1',signal:'actuation.percent',kind:'output',unit:'%',values:[0,40,70]}]};
+ let summaryTick=60000,spikeValue=31;
+ let historyRequests=0,historyError=false,windowReady=false,windowCurrent=true;let history={volatile:true,capacity:120,interval_s:30,max_series:64,omitted:0,samples:[{uptime_ms:0,epoch_s:null},{uptime_ms:30000,epoch_s:null},{uptime_ms:60000,epoch_s:d.epoch_s}],series:[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[24,null,26]},{source:'SHT4x@ch1/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',values:[30,31,32]},{source:'SHT4x@ch0/0x44',signal:'climate.air_vpd_kpa',kind:'sensor',unit:'kPa',values:[1.15,null,1.25]},{source:'FAN1',signal:'actuation.percent',kind:'output',unit:'%',values:[0,40,70]}]};
+ history.series.push({source:namedSource,signal:'climate.air_vpd_kpa',kind:'sensor',unit:'kPa',values:[1.25,null,1.3]},
+  {source:namedSource,signal:'climate.dew_point_c',kind:'sensor',unit:'C',values:[9,null,9.2]},
+  {source:namedSource,signal:'climate.wet_bulb_estimated_c',kind:'sensor',unit:'C',values:[13.7,null,14.5]});
+ history.series.push({source:'VEML7700@ch2/0x10',signal:'light.lux',kind:'sensor',unit:'lx',values:[120,240,null]});
  const html=fs.readFileSync('src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
  const browser=await chromium.launch({headless:true,...(args['--browser']?{executablePath:args['--browser']}:{})});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:950}});page.on('pageerror',e=>{errors.push(e.message);console.error('Page:',e.message);});
   await page.route('http://grova.test/**',async route=>{
-   const req=route.request();if(req.url().endsWith('/api/v1/history')){historyRequests++;return route.fulfill({status:historyError?503:200,json:historyError?{error:'unavailable'}:history});}if(req.url().endsWith('/api/v1/status'))return route.fulfill({json:d});
+   const req=route.request(),url=new URL(req.url());
+   if(['/api/v1/history/daily','/api/v1/history/weekly','/api/v1/history/monthly'].includes(url.pathname)){
+    const weekly=url.pathname.endsWith('/weekly');
+    const monthly=url.pathname.endsWith('/monthly');
+    const light={source:'VEML7700@ch2/0x10',signal:'light.lux',unit:'lx',kind:'sensor'};
+    const sensor={source:url.searchParams.get('source')||'SHT4x@ch0/0x44',signal:'climate.temperature_c',unit:'C',kind:'sensor'};
+    if(!url.search)return route.fulfill({json:{available:!monthly||monthlyAvailable,
+     series:[sensor,{...sensor,source:'SHT4x@ch1/0x44'},...(weekly?[light]:[])]}});
+    if(weekly&&url.searchParams.get('signal')===light.signal){
+     return route.fulfill({json:{...light,buckets:[],calendar_yesterday:{
+      start_epoch_s:d.epoch_s-86400,end_epoch_s:d.epoch_s,samples_valid:2160,samples_expected:2880,
+      mean:120,minimum:120,maximum:120,light_sampled_s:64800,light_sampled_lux_hours:2160,
+      previous_day:{start_epoch_s:d.epoch_s-172800,samples_valid:1000,samples_expected:2880,
+       mean:null,light_sampled_s:30000,light_sampled_lux_hours:null}}}});
+    }
+    const mean=sensor.source==='SHT4x@ch0/0x44'?22:30;
+    const summary=monthly
+      ?{window_hours:168,complete_window:true,valid:108,captures:120,samples_required:10080}
+      :weekly
+      ?{window_hours:24,complete_window:true,valid:54,captures:60,minimum:21,maximum:23,mean:22}
+      :{window_hours:6,complete_window:false,buckets_available:1,buckets_expected:72};
+    return route.fulfill({json:{...sensor,summary,...(weekly?{temperature_reference:{reference_c:calendarReady?21.5:null,reason:calendarReady?'available':'clock_unavailable',
+     qualified_days:calendarReady?3:0,days_expected:6},calendar_yesterday:calendarReady?
+      {start_epoch_s:d.epoch_s-86400,samples_valid:calendarSamples,samples_expected:2880,
+       minimum:calendarSamples>=1440?20:null,maximum:calendarSamples>=1440?26:null,
+       mean:calendarSamples>=1440?23:null,mean_delta:calendarSamples>=1440&&previousSamples>=1500?2:null,
+       previous_day:{start_epoch_s:d.epoch_s-176400,samples_valid:previousSamples,samples_expected:3000,
+        minimum:previousSamples>=1500?19:null,maximum:previousSamples>=1500?23:null,
+        mean:previousSamples>=1500?21:null}}:null}:{}),
+     ...(monthly?{calendar_last_week:calendarWeekReady?
+      {start_epoch_s:1792965600,end_epoch_s:1793574000,samples_valid:calendarWeekSamples,
+       samples_expected:20280,minimum:calendarWeekSamples>=10140?19:null,
+       maximum:calendarWeekSamples>=10140?27:null,mean:calendarWeekSamples>=10140?24:null}:null,
+      calendar_last_month:calendarMonthReady?
+      {start_epoch_s:1790805600,end_epoch_s:1793487600,samples_valid:calendarMonthSamples,samples_expected:89400,
+       buckets_retained:700,buckets_expected:745,buckets_used:670,minimum:calendarMonthSamples>=44700?18:null,
+       maximum:calendarMonthSamples>=44700?29:null,mean:calendarMonthSamples>=44700?23:null}:null}:{}),buckets:[
+     {uptime_ms:0,epoch_s:weekly?d.epoch_s:null,time_consistent:!weekly,captures:monthly?120:weekly?60:10,valid:monthly?108:weekly?54:9,minimum:mean-1,maximum:mean+1,mean},
+     ...(weekly&&mean===30?[{uptime_ms:3600000,epoch_s:null,captures:2,valid:1,minimum:37,maximum:37,mean:37}]:
+      [{uptime_ms:monthly?3600000:weekly?1800000:300000,epoch_s:null,captures:2,valid:0,minimum:null,maximum:null,mean:null}])
+    ]}});
+   }
+   if(url.pathname==='/api/v1/history/summary'){
+    const params=url.searchParams,minutes=Number(params.get('minutes'));
+    summaryRequests.push(params);
+    return route.fulfill({json:{source:params.get('source'),signal:params.get('signal'),
+     window_min:minutes,unit:'C',
+     samples_valid:windowReady?2*minutes:2,samples_expected:2*minutes,
+     minimum:windowReady?24:null,maximum:windowReady?26:null,mean:windowReady?25:null,
+     change:windowReady?2:null,rate_per_minute:windowReady?.5:null,change_span_s:windowReady?240:null,
+     trend_per_minute:windowReady&&windowCurrent&&minutes>1?-.25:null,current:windowCurrent,
+     median:windowReady?24.5:null,standard_deviation:windowReady?.7:null,
+     latest_uptime_ms:summaryTick,
+     ...(params.has('filter_samples')?{trailing_filter:{samples:Number(params.get('filter_samples')),
+       raw:26,median:params.get('filter_samples')==='3'?25:null}}:{}),
+     ...(minutes===5&&params.get('signal')==='climate.temperature_c'?{
+      temperature_estimate:{ahead_s:300,value:windowReady&&windowCurrent?27:null}}:{}),
+     ...(params.has('spike_delta')?{spikes:{checked:minutes>1?6:0,count:minutes>1?1:0,
+      latest:minutes>1?{uptime_ms:0,value:spikeValue,baseline:24}:null}}:{}),
+     ...(params.get('signal')==='light.lux'?{light_exposure:{
+      latest_lux:240,
+      lux_hours:params.get('minutes')==='1'?1.5:null,observed_s:30,
+      unknown_s:Number(params.get('minutes'))*60-30,
+      ...(params.has('light_threshold_lux')?{threshold_lux:Number(params.get('light_threshold_lux')),
+       at_or_above_s:15,below_s:15,transitions:minutes===5?
+        {checked:3,count:1,latest:{uptime_ms:30000,direction:'rising',before_lux:120,after_lux:240}}:
+        {checked:0,count:0}}:{})}}:{}),
+     ...(params.has('lower')?{target:{lower:Number(params.get('lower')),upper:Number(params.get('upper')),
+      inside_s:120,outside_s:60,unknown_s:120}}:{})}});
+   }
+   if(url.pathname==='/api/v1/history/recipe'){
+    assert.equal(req.method(),'POST');
+    const payload=req.postDataJSON();
+    if(payload.result==='zero')return route.fulfill({status:400,json:{error:'DIVISION_BY_ZERO',uptime_ms:0}});
+    if(payload.schema===2){
+     assert.equal(payload.definitions.filtered.median_samples,3);
+     return route.fulfill({json:{schema:1,signal:payload.result,unit:'C',
+      capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id},uptimes_ms:[10,30010,60010],values:[null,null,21]}});
+    }
+    return route.fulfill({json:{schema:1,signal:'messwert',unit:'C',
+     capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id},uptimes_ms:[10,30010,60010],values:[0,21,null]}});
+   }
+   if(url.pathname==='/api/v1/history/climate-score'){
+    assert.equal(req.method(),'POST');
+    const payload=req.postDataJSON();scoreRequests.push(payload);
+    return route.fulfill({json:{score_percent:scoreCoverage?87.5:null,minimum_coverage_percent:75,
+     components:payload.components.map((_,index)=>({
+      weight_percent:index===0?75:25,coverage_percent:scoreCoverage||index===0?75:30,
+      in_range_percent:index===0?100:scoreCoverage?50:null,points:index===0?75:scoreCoverage?12.5:null,
+      reason:scoreCoverage||index===0?'OK':'INSUFFICIENT_COVERAGE'
+     }))}});
+   }
+   if(url.pathname==='/api/v1/history'&&url.searchParams.get('identity')==='1'){
+    historyRequests++;
+    const source=url.searchParams.get('source'),signal=url.searchParams.get('signal');
+    if(source)assert.equal(url.searchParams.get('sample_ages'),'1');
+    const series=source?history.series.filter(s=>s.source===source&&s.signal===signal).map(s=>({...s,
+     sample_age_ms:s.values.map(v=>v===null?null:123)})):history.series;
+    return route.fulfill({json:{...history,series,capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id}}});
+   }
+   if(req.url().endsWith('/api/v1/history')){historyRequests++;return route.fulfill({status:historyError?503:200,json:historyError?{error:'unavailable'}:history});}if(req.url().endsWith('/api/v1/status?compression=deflate'))return route.fulfill({json:d});
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);
     if(p.cmd==='set_rest_mode')d.rest_mode.enabled=p.enabled;
@@ -33,12 +147,588 @@ const {chromium}=require(args['--playwright']||'playwright');
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   await page.waitForFunction(()=>!!historyData&&!historyBusy);assert.equal(historyRequests,1);assert.equal(await page.locator('#trendHistory').evaluate(node=>node.open),true);
-  assert.equal(await page.locator('#trendSeries option').count(),3);assert((await page.locator('#trendSummary').innerText()).includes('26 °C'));
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('fehlen noch Messpunkte'));
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/Trend nicht verfügbar/);
+  await page.click('#nav-history');
+  const recipe=page.locator('#historyRecipe'),recipeInput=recipe.locator('textarea');
+  await recipe.locator('summary').click();
+  await page.waitForFunction(()=>el('historyRecipeInput').value.length>0);
+  assert.equal(JSON.parse(await recipeInput.inputValue()).schema,1);
+  await recipe.getByRole('button').click();
+  await page.waitForFunction(()=>el('historyRecipeResult').textContent.includes('2 von 3'));
+  assert.match(await recipe.getByRole('status').innerText(),/Letzter Messpunkt: unbekannt.*Minimum: 0/);
+  await recipeInput.fill(JSON.stringify({schema:2,definitions:{filtered:{
+   source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',median_samples:3}},result:'filtered'}));
+  await recipe.getByRole('button').click();
+  await page.waitForFunction(()=>el('historyRecipeResult').textContent.includes('1 von 3'));
+  assert.match(await recipe.getByRole('status').innerText(),/filtered.*Letzter Messpunkt: 21/);
+  await recipeInput.fill('{"result":"zero"}');
+  await recipe.getByRole('button').click();
+  await page.waitForFunction(()=>el('historyRecipeResult').textContent.includes('Division durch null bei 0 ms'));
+  await recipeInput.fill('x'.repeat(8193));
+  await recipe.getByRole('button').click();
+  assert.match(await recipe.getByRole('status').innerText(),/höchstens 8192 Byte/);
+  await recipe.locator('summary').click();
+  const climateScore=page.locator('#climateScore'),scoreButton=climateScore.getByRole('button',{name:'Klimabewertung berechnen'});
+  await climateScore.locator('summary').click();
+  const scoreFields=climateScore.locator('fieldset');
+  const scoreSelection='SHT4x@ch0/0x44|climate.temperature_c';
+  assert(!(await scoreFields.first().locator('select').innerText()).includes('Helligkeit'));
+  await scoreFields.first().getByLabel('Messreihe').selectOption(scoreSelection);
+  await scoreFields.first().getByLabel('Zielbereich von').fill('24');
+  await scoreFields.first().getByLabel('Zielbereich bis').fill('24');
+  await scoreFields.first().getByLabel('Gewicht').fill('3');
+  await climateScore.getByRole('button',{name:'Messgröße hinzufügen'}).click();
+  const secondScore=scoreFields.nth(1);
+  assert(await secondScore.getByLabel('Messreihe').evaluate(node=>node===document.activeElement));
+  await secondScore.getByLabel('Messreihe').selectOption(scoreSelection);
+  await secondScore.getByLabel('Zielbereich von').fill('1');
+  await secondScore.getByLabel('Zielbereich bis').fill('1.4');
+  await scoreButton.click();
+  assert.match(await climateScore.getByRole('status').innerText(),/eigene Messreihe/);
+  assert.equal(scoreRequests.length,0);
+  await secondScore.getByLabel('Messreihe').selectOption('SHT4x@ch0/0x44|climate.air_vpd_kpa');
+  await scoreButton.click();
+  await page.waitForFunction(()=>el('climateScoreResult').textContent.includes('87,5 %'));
+  assert.deepEqual(scoreRequests[0],{window_min:15,components:[
+   {source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',lower:24,upper:24,weight:3},
+   {source:'SHT4x@ch0/0x44',signal:'climate.air_vpd_kpa',lower:1,upper:1.4,weight:1}
+  ]});
+  assert.match(await climateScore.locator('ul').innerText(),/Gewicht 25 % · Abdeckung 75 % · 50 % im Zielbereich · 12,5 Punkte/);
+  scoreCoverage=false;
+  await scoreButton.click();
+  await page.waitForFunction(()=>el('climateScoreResult').textContent.includes('nicht verfügbar'));
+  assert.match(await climateScore.locator('ul').innerText(),/Abdeckung 30 % · zu wenige gültige Messwerte/);
+  await secondScore.getByRole('button',{name:'Messgröße entfernen'}).click();
+  assert(await climateScore.locator('ul').isHidden());
+  await page.setViewportSize({width:390,height:850});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.setViewportSize({width:1100,height:950});
+  assert.equal(packets.length,0);
+  await climateScore.locator('summary').click();
+  await page.locator('#trendAnalysis summary').click();
+  assert(await page.getByLabel('Auswertungszeitraum').isHidden());
+  await page.locator('#trendAnalysis summary').click();
+  assert(await page.getByLabel('Auswertungszeitraum').isVisible());
+  windowReady=true;
+  await page.getByLabel('Auswertungszeitraum').selectOption('5');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel 25 °C'));
+  const windowSummary=await page.locator('#trendWindowSummary').innerText();
+  assert(windowSummary.includes('Änderung +2 °C')&&windowSummary.includes('Median 24,5 °C'));
+  assert(windowSummary.includes('Standardabweichung 0,7 °C'));
+  assert(windowSummary.includes('+0,5 °C/min über 4 min'));
+  assert(windowSummary.includes('Linearer Trend -0,25 °C/min · Schätzung 5 min nach letztem Messpunkt: 27 °C · 10 von 10'));
+  await page.locator('#trendSpikes summary').click();
+  await page.locator('#trendSpikeDelta').fill('0');
+  await page.getByRole('button',{name:'Einzelwerte prüfen'}).click();
+  assert.match(await page.locator('#trendSpikeResult').innerText(),/größer als null/);
+  await page.locator('#trendSpikeDelta').fill('2');
+  await page.getByRole('button',{name:'Einzelwerte prüfen'}).click();
+  await page.waitForFunction(()=>el('trendSpikeResult').textContent.includes('6 geprüft'));
+  const review=page.locator('#spikeReview');
+  assert.match(await review.innerText(),/Referenzmessung prüfen.*7 °C.*2 °C/);
+  summaryTick=300000;await page.evaluate(()=>refreshHistorySummary());
+  assert(await review.isHidden());
+  summaryTick=60000;spikeValue=25;await page.evaluate(()=>refreshHistorySummary());
+  assert(await review.isHidden());
+  spikeValue=31;await page.evaluate(()=>refreshHistorySummary());
+  assert(await review.isVisible());
+  await page.getByRole('button',{name:'Hinweis als gelesen markieren'}).click();
+  await page.evaluate(()=>refreshHistorySummary());
+  assert(await review.isHidden());
+  assert.equal(summaryRequests.at(-1).get('spike_delta'),'2');
+  assert.match(await page.locator('#trendSpikeResult').innerText(),/31 °C.*24 °C/);
+  windowCurrent=false;
+  await page.evaluate(()=>refreshHistorySummary());
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/zu alt.*Trend nicht verfügbar.*10 von 10/);
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/Schätzung nicht verfügbar/);
+  assert.match(await page.locator('#trendSpikeResult').innerText(),/Zu wenig aktuelle Messpunkte/);
+  windowCurrent=true;
+  await page.getByLabel('Auswertungszeitraum').selectOption('60');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('120 von 120'));
+  await page.getByLabel('Auswertungszeitraum').selectOption('1');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('2 von 2'));
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/Trend nicht verfügbar.*2 von 2/);
+  const median=await page.evaluate(()=>{
+   const points=[0xffff0000,0xffff7530,0xffffea60,0x5f90,0x149f0,0x1bf20,0x23450]
+    .map(uptime_ms=>({uptime_ms}));
+   return historyMedian([20,99,22,null,24,25,26],points,3);
+  });
+  assert.deepEqual(median,[null,null,22,null,null,null,25]);
+  const filter=page.getByLabel('Messreihe glätten');
+  await filter.selectOption('3');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Median der letzten 3 Punkte 25 °C'));
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/letzter Rohwert 26 °C/);
+
+  assert.match(await page.locator('#trendSummary').innerText(),/Median aus 3 Messpunkten/);
+  await filter.selectOption('5');
+  assert.match(await page.locator('#trendSummary').innerText(),/Median aus 5 Messpunkten/);
+  await filter.selectOption('0');
+  await page.locator('#trendSeries').selectOption('VEML7700@ch2/0x10|light.lux');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('1,5 lx·h'));
+  assert.equal(summaryRequests.at(-1).get('spike_delta'),null);
+  assert.equal(await page.locator('#trendSpikeDelta').inputValue(),'');
+  await page.getByLabel('Lichtschwelle (lx)').fill('180');
+  await page.getByRole('button',{name:'Lichtschwelle auswerten'}).click();
+  await page.waitForFunction(()=>el('lightThresholdResult').textContent.includes('Ab 180 lx 15 s'));
+  assert((await page.locator('#lightThresholdResult').innerText()).includes('darunter 15 s · unbekannt 30 s'));
+  assert((await page.locator('#trendWindowSummary').innerText()).includes('beobachtet 30 s · unbekannt 30 s'));
+  assert(!(await page.locator('#trendWindowSummary').innerText()).includes('Photonenmenge'));
+  assert(!(await page.locator('#trendWindowSummary').innerText()).includes('geschätzte PPFD'));
+  await page.locator('#photonLux').fill('1000');
+  await page.locator('#photonPpfd').fill('25');
+  await page.getByRole('button',{name:'Referenz im Browser speichern'}).click();
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('0,000135 mol/m²'));
+  assert.match(await page.locator('#trendWindowSummary').innerText(),/240 lx · geschätzte PPFD 6 µmol\/m²\/s/);
+  assert.deepEqual(await page.evaluate(()=>[0,null,-1].map(lux=>calibratedPpfd('VEML7700@ch2/0x10',lux))),[0,null,null]);
+  assert.equal(await page.evaluate(()=>calibratedPpfd('VEML7700@ch1/0x10',240)),null);
+  assert.equal(await page.evaluate(()=>photonIntegral('VEML7700@ch1/0x10',1.5)),null);
+  await page.getByLabel('Auswertungszeitraum').selectOption('5');
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Zu wenig Lichtmessungen'));
+  assert.match(await page.locator('#lightThresholdResult').innerText(),
+   /Lichtwechsel nach oben.*vor 30 s.*120 lx → 240 lx/);
+  await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.temperature_c');
+  await page.waitForFunction(()=>!el('trendWindowSummary').textContent.includes('Luxstunden'));
+  assert(await page.locator('#lightThresholdForm').isHidden());
+  await page.getByLabel('Auswertungszeitraum').selectOption('5');
+  const primary='SHT4x@ch0/0x44',temperature='climate.temperature_c';
+  const rule={source:primary,signal:temperature,direction:'lower',target:25,band:4,minimum:22,maximum:28};
+  const saveStatus=async()=>{d.equipment_revision++;await page.evaluate(()=>refresh());};
+  d.fan_ports[0]={...d.fan_ports[0],enabled:true,mode:'automatic',automation:{rules:[rule]}};
+  d.fan_ports[1]={...d.fan_ports[1],enabled:false,mode:'automatic',automation:{rules:[{...rule,maximum:30}]}};
+  const targetSource=page.locator('#trendTargetSource'),targetBand=page.locator('#trendBand');
+  const targetBounds=()=>['lower','upper'].map(key=>summaryRequests.at(-1).get(key));
+  const waitTarget=()=>page.waitForFunction(()=>el('trendTargetSummary').textContent.includes('Im Zielbereich'));
+  await saveStatus();
+  await waitTarget();
+  assert.match(await targetSource.innerText(),/Warngrenzen aus der Automatik: 22 °C bis 28 °C/);
+  assert.match(await targetBand.innerText(),/Warngrenzen der Hauptreihe/);
+  assert.deepEqual(targetBounds(),['22','28']);
+  assert.equal(await page.getByLabel('Untergrenze').inputValue(),'');
+  await page.locator('#trendSeries').selectOption('SHT4x@ch1/0x44|'+temperature);
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel'));
+  assert(await targetSource.isHidden());
+  assert.deepEqual(targetBounds(),[null,null]);
+  await page.locator('#trendSeries').selectOption(primary+'|'+temperature);
+
+  d.fan_ports[1].enabled=true;
+  d.fan_ports[1].automation.rules=[{...rule},{...rule,signal:'climate.humidity_pct',maximum:31},
+   {...rule,minimum:21,maximum:undefined}];
+  await saveStatus();
+  await waitTarget();
+  assert.deepEqual(targetBounds(),['22','28']);
+  d.fan_ports[1].automation.rules[0].maximum=30;
+  await saveStatus();
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel'));
+  assert.match(await targetSource.innerText(),/unterschiedliche Warngrenzen/);
+  assert(await targetBand.isHidden());
+  assert.deepEqual(targetBounds(),[null,null]);
+
+  await page.getByLabel('Untergrenze').fill('26');
+  await page.getByLabel('Obergrenze').fill('24');
+  await page.getByRole('button',{name:'Zielbereich auswerten'}).click();
+  assert((await page.locator('#trendTargetError').innerText()).includes('Obergrenze'));
+  await page.getByLabel('Untergrenze').fill('23');
+  await page.getByRole('button',{name:'Zielbereich auswerten'}).click();
+  await page.waitForFunction(()=>el('trendTargetSummary').textContent.includes('Im Zielbereich 2 min'));
+  assert((await page.locator('#trendTargetSummary').innerText()).includes('unbekannt 2 min'));
+  assert.match(await targetSource.innerText(),/Eigener Analysebereich/);
+  assert.deepEqual(targetBounds(),['23','24']);
+  assert.match(await page.locator('#trendBand').innerText(),/Zielbereich der Hauptreihe/);
+  const band=await page.evaluate(()=>{
+   const ctx=el('trendCanvas').getContext('2d'),original=ctx.fillRect;
+   let size;
+   ctx.fillRect=function(x,y,w,h){size=[x,y,w,h];return original.call(this,x,y,w,h);};
+   try{drawHistory();return size;}finally{ctx.fillRect=original;}
+  });
+  assert(band&&band[2]>0&&band[3]>2);
+
+  d.fan_ports[1].enabled=false;
+  await saveStatus();
+  await waitTarget();
+  assert.deepEqual(targetBounds(),['23','24']);
+  await page.getByRole('button',{name:'Analysebereich entfernen'}).click();
+  await waitTarget();
+  assert.deepEqual(targetBounds(),['22','28']);
+  assert.equal(await page.evaluate(()=>localStorage.getItem(historyTargetsStorageKey(state.cube_id))),'[]');
+  d.equipment_settings_ok=false;
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel'));
+  assert(await targetSource.isHidden());
+  assert(await targetBand.isHidden());
+  assert.deepEqual(targetBounds(),[null,null]);
+  d.equipment_settings_ok=true;
+  await page.evaluate(()=>refresh());
+  await waitTarget();
+  await page.evaluate(()=>showOffline());
+  assert(await targetSource.isHidden());
+  assert(await targetBand.isHidden());
+  await page.evaluate(()=>refresh());
+  await waitTarget();
+  assert.deepEqual(targetBounds(),['22','28']);
+  d.fan_ports[0].mode='manual';
+  await saveStatus();
+  await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel'));
+  assert.deepEqual(targetBounds(),[null,null]);
+  d.fan_ports[0].enabled=false;
+  d.equipment=[{id:'dev1',name:'Abluft',profile:'fan_0_10v',output:'0_10V_OUT_1',
+   mode:'automatic',plan:{enabled:false,slots:[]},applied_percent:0,automation:{rules:[rule]}}];
+  await saveStatus();
+  await waitTarget();
+  assert.deepEqual(targetBounds(),['22','28']);
+  d.equipment=[];
+  await saveStatus();
+
+  assert.equal(await page.locator('#trendSeries option').count(),8);assert((await page.locator('#trendSummary').innerText()).includes('26 °C'));
   const lines=await page.evaluate(()=>{const c=el('trendCanvas').getContext('2d'),original=c.lineTo.bind(c);let calls=0;c.lineTo=(...p)=>{calls++;return original(...p);};drawHistory();c.lineTo=original;return calls;});assert.equal(lines,5,'Only grid lines: null gap must not be bridged');
+  const compare=page.locator('#trendCompare');
+  const secondTemperature='SHT4x@ch1/0x44|climate.temperature_c';
+  assert.deepEqual(await compare.locator('option').evaluateAll(options=>options.map(option=>option.value)),['',secondTemperature]);
+  await compare.selectOption(secondTemperature);
+  assert.match(await page.locator('#trendSummary').innerText(),/durchgezogen.*26 °C.*gestrichelt.*32 °C/);
+  const [liveDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#trendCsv').click()]);
+  assert.equal(liveDownload.suggestedFilename(),'grova-verlauf-live.csv');
+  assert.equal(fs.readFileSync(await liveDownload.path(),'utf8'),
+   'uptime_ms,epoch_s,value:SHT4x@ch0/0x44|climate.temperature_c [C],value:SHT4x@ch1/0x44|climate.temperature_c [C]\r\n'+
+   '0,,24,30\r\n30000,,,31\r\n60000,'+d.epoch_s+',26,32\r\n');
+  await page.evaluate(()=>{historyData.samples[0].uptime_ms=0xffffffff;});
+  await page.locator('#trendRange').selectOption('1');
+  assert.match(await page.locator('#trendSummary').innerText(),/Min 26 °C.*Min 31 °C/);
+  const [zoomDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#trendCsv').click()]);
+  assert.equal(fs.readFileSync(await zoomDownload.path(),'utf8'),
+   'uptime_ms,epoch_s,value:SHT4x@ch0/0x44|climate.temperature_c [C],value:SHT4x@ch1/0x44|climate.temperature_c [C]\r\n'+
+   '30000,,,31\r\n60000,'+d.epoch_s+',26,32\r\n');
+  const requestsBeforeJson=historyRequests;
+  const [rawDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#trendLiveJson').click()]);
+  assert.equal(rawDownload.suggestedFilename(),'grova-verlauf-live.json');
+  const rawBytes=fs.readFileSync(await rawDownload.path());
+  assert(rawBytes.length<=384*1024);
+  const savedHistory=JSON.parse(rawBytes);
+  assert.equal(savedHistory.samples.length,3);
+  assert.equal(savedHistory.samples[0].uptime_ms,0xffffffff);
+  assert.deepEqual(savedHistory.series[0].values,[24,null,26]);
+  assert.deepEqual(savedHistory.series.find(series=>series.kind==='output').values,[0,40,70]);
+  assert.equal(historyRequests,requestsBeforeJson);
+  assert.equal(savedHistory.capture,undefined);
+  await page.locator('#trendIncludeIdentity').check();
+  const [identifiedFile]=await Promise.all([page.waitForEvent('download'),page.locator('#trendLiveJson').click()]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(await identifiedFile.path())).capture,
+   {cube_id:d.cube_id,boot_session_id:d.boot_session_id});
+  await page.locator('#trendIncludeIdentity').uncheck();
+  const [sensorFile]=await Promise.all([page.waitForEvent('download'),page.locator('#trendSensorJson').click()]);
+  assert.equal(sensorFile.suggestedFilename(),'grova-sensorverlauf.json');
+  const sensorSnapshot=JSON.parse(fs.readFileSync(await sensorFile.path()));
+  assert.equal(sensorSnapshot.capture,undefined);
+  assert.equal(sensorSnapshot.series.length,1);
+  assert(sensorSnapshot.series[0].sample_age_ms.includes(123));
+  assert.deepEqual(sensorSnapshot.series[0].sample_age_ms,sensorSnapshot.series[0].values.map(v=>v===null?null:123));
+  await page.evaluate(()=>{historyData.samples[0].uptime_ms=0;});
+  await page.locator('#trendRange').selectOption('60');
+  await page.locator('#trendPointDetails summary').click();
+  const point=page.locator('#trendPoint');
+  await point.focus();
+  await point.press('ArrowLeft');
+  assert.match(await page.locator('#trendPointValue').innerText(),/30 s seit Start.*Kein gültiger Messwert.*31 °C/);
+  assert.match(await point.getAttribute('aria-valuetext'),/Messpunkt 2 von 3/);
+  await page.evaluate(()=>refreshHistory());
+  assert.equal(await point.inputValue(),'1');
+  await page.locator('#trendPointDetails summary').click();
+  const comparisonLines=await page.evaluate(()=>{
+   const ctx=el('trendCanvas').getContext('2d'),lineTo=ctx.lineTo;
+   const segments=[];
+   ctx.lineTo=function(...point){segments.push(this.getLineDash());return lineTo.apply(this,point);};
+   try{drawHistory();return segments;}finally{ctx.lineTo=lineTo;}
+  });
+  assert.deepEqual(comparisonLines,[[],[],[],[],[],[5,4],[5,4]],'Primary gap stays open and the second series has two dashed segments');
+  d.event_log={overwritten:1,events:[
+    {uptime_ms:61000,type:'AFTER_WINDOW'},
+    {uptime_ms:45000,type:'INPUT_RECOVERED',epoch_s:1794556790},
+    {uptime_ms:15000,type:'INPUT_LOST'},
+    {uptime_ms:4294967000,type:'BEFORE_WINDOW'}
+  ]};
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>state.event_log?.events?.[0]?.type==='AFTER_WINDOW');
+  await page.locator('#trendEvents summary').click();
+  const eventItems=page.locator('#trendEventList li');
+  await eventItems.last().waitFor();
+  const labels=await eventItems.allTextContents();
+  assert.equal(labels.length,2);
+  assert.match(labels[0],/15 s ab Diagrammbeginn.*nicht verfügbar/);
+  assert.match(labels[1],/wieder verfügbar/);
+  const markerPositions=await page.evaluate(()=>{
+   const ctx=el('trendCanvas').getContext('2d'),original=ctx.lineTo;
+   const positions=[];
+   ctx.lineTo=function(x,y){if(this.getLineDash()[0]===2)positions.push(x);return original.call(this,x,y);};
+   try{drawHistory();return positions;}finally{ctx.lineTo=original;}
+  });
+  assert.equal(markerPositions.length,2);
+  assert(markerPositions[0]<markerPositions[1]);
+  const repeatedEvent={uptime_ms:15000,type:'INPUT_LOST',epoch_s:null};
+  d.event_log={volatile:true,capacity:64,count:2,total:8,overwritten:0,events:[
+   {...repeatedEvent,sequence:8},{...repeatedEvent,sequence:7}
+  ]};
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>state.event_log?.events?.[0]?.sequence===8);
+  const repeatedLabels=await eventItems.allTextContents();
+  assert.equal(repeatedLabels.length,2);
+  assert.match(repeatedLabels[0],/^#7.*15 s ab Diagrammbeginn.*nicht verfügbar/);
+  assert.match(repeatedLabels[1],/^#8.*15 s ab Diagrammbeginn.*nicht verfügbar/);
+  await page.locator('#trendEvents summary').click();
+  await page.evaluate(()=>refreshHistory());
+  assert.equal(await compare.inputValue(),secondTemperature);
+  await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.air_vpd_kpa');
+  assert(await compare.isEnabled());
+  assert.equal(await compare.inputValue(),'');
+  assert(await page.locator('#trendBand').isHidden());
+  assert.equal(await page.getByLabel('Untergrenze').inputValue(),'');
+  assert.equal(await page.locator('#trendTargetSummary').innerText(),'');
+  assert((await page.locator('#trendSeries option:checked').innerText()).includes('Luft-VPD'));
+  assert((await page.locator('#trendSummary').innerText()).includes('1,25 kPa'));
+  await page.locator('#trendSeries').selectOption(namedSource+'|climate.air_vpd_kpa');
+  assert.match(await page.locator('#trendSeries option:checked').innerText(),/Luft-VPD · Nordfenster/);
+  assert.match(await page.locator('#trendSummary').innerText(),/1,3(?:0)? kPa/);
+  await page.locator('#trendSeries').selectOption(namedSource+'|climate.wet_bulb_estimated_c');
+  assert(await compare.isDisabled());
+  assert((await page.locator('#trendSeries option:checked').innerText()).includes('Feuchtkugeltemperatur (geschätzt)'));
+  assert((await page.locator('#trendSummary').innerText()).includes('14,5 °C'));
+  await page.locator('#trendSeries').selectOption(namedSource+'|climate.dew_point_c');
+  assert((await page.locator('#trendSeries option:checked').innerText()).includes('Taupunkt · Nordfenster'));
+  assert((await page.locator('#trendSummary').innerText()).includes('9,2 °C'));
+  d.virtual_sensors.items[0].name='Nord';
+  await page.evaluate(()=>refresh());
+  await page.evaluate(()=>refreshHistory());
+  assert.equal(await page.locator('#trendSeries').inputValue(),namedSource+'|climate.dew_point_c');
+  assert((await page.locator('#trendSeries option:checked').innerText()).includes('Taupunkt · Nord'));
   await page.locator('#trendSeries').selectOption('SHT4x@ch1/0x44|climate.temperature_c');assert((await page.locator('#trendSummary').innerText()).includes('32 °C'));
   history.samples.push({uptime_ms:90000,epoch_s:d.epoch_s+30});for(const series of history.series)series.values.push(null);await page.evaluate(()=>refreshHistory());assert.equal(await page.locator('#trendSeries').inputValue(),'SHT4x@ch1/0x44|climate.temperature_c');assert((await page.locator('#trendSummary').innerText()).includes('Kein gültiger Messwert'));
   historyError=true;await page.evaluate(()=>refreshHistory());assert((await page.locator('#trendStatus').innerText()).includes('zuletzt geladen'));assert.equal(await page.evaluate(()=>historyData.samples.length),4);
   historyError=false;history.samples=[{uptime_ms:0,epoch_s:null}];history.series=[{...history.series[0],values:[null]}];history.omitted=2;await page.evaluate(()=>refreshHistory());assert((await page.locator('#trendSummary').innerText()).includes('Noch keine gültigen'));assert((await page.locator('#trendStatus').innerText()).includes('2 Messreihen'));assert.equal(await page.evaluate(()=>historyData.samples.length),1);
+  d.settings_checks={application:false,equipment:true,pause:true,clock:false,fan:true,wifi:true,secret:'PRIVATE_CHECK'};
+  d.loop_timing={last_us:2500,max_us:28340,secret:'PRIVATE_TIMING',max_stage_us:{web:22800,serial:160,PRIVATE_STAGE:90000}};
+  d.reset_reason='BROWNOUT';d.free_heap=196608;d.minimum_free_heap=131072;d.largest_free_heap_block=98304;d.uptime_s=4323600;
+  await page.evaluate(()=>refresh());
+  await page.click('#nav-settings');
+  await page.getByText('Erweitert',{exact:true}).click();
+  await page.getByText('Diagnose & Ausgangstests',{exact:true}).click();
+  await page.waitForFunction(()=>el('system').childElementCount>0);
+  const system=await page.locator('#system').textContent();
+  await page.click('#nav-history');
+  assert(system.includes('2,5 ms / 28,34 ms'));
+  assert(system.includes('Webserver · 22,8 ms'));
+  assert(system.includes('Konfiguration prüfen')&&system.includes('Anwendung, Uhrzeit'));
+  assert(system.includes('Versorgungsspannung zu niedrig')&&system.includes('192 KiB')&&system.includes('128 KiB')&&system.includes('96 KiB')&&system.includes('50 d 1 h'));
+  d.devices=[{type:'SHT4x',channel:0,address:68,valid:true,name:'PRIVATE_SENSOR'}];
+  d.virtual_sensors={...d.virtual_sensors,settings_ok:false,privateValue:'PRIVATE_VIRTUAL'};
+  const calibratedCube=d.cube_id;
+  d.ip='PRIVATE_IP';d.mqtt={password:'PRIVATE_PASSWORD'};d.cube_id='PRIVATE_ID';
+  await page.evaluate(()=>refresh());
+  const [diagnosticDownload]=await Promise.all([
+    page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
+  ]);
+  const diagnosticText=fs.readFileSync(await diagnosticDownload.path(),'utf8');
+  const diagnostic=JSON.parse(diagnosticText);
+  assert.equal(diagnosticDownload.suggestedFilename(),'grova-diagnose.json');
+  assert.equal(diagnostic.format,'grova-diagnostics');assert.equal(diagnostic.version,1);
+  assert.deepEqual(diagnostic.loop_timing,{last_us:2500,max_us:28340,max_stage_us:{web:22800,serial:160}});
+  assert.deepEqual(diagnostic.settings_checks,{application:false,equipment:true,pause:true,clock:false,fan:true,wifi:true});
+  assert.equal(diagnostic.virtual_sensor_settings_ok,false);
+  assert.deepEqual(diagnostic.sensors,{physical_detected:1,physical_ready:1,virtual_configured:null});
+  assert.deepEqual(diagnostic.rule_inputs,{valid:0,unavailable:0,pending:0});
+  assert(!('virtual_sensors' in diagnostic));
+  assert.equal(diagnostic.reset_reason,'BROWNOUT');assert.equal(diagnostic.minimum_free_heap,131072);
+  assert(!diagnosticText.includes('PRIVATE_')&&!('devices' in diagnostic)&&!('event_log' in diagnostic));
+  await page.locator('#dailyHistory summary').click();
+  await page.locator('#dailyHistoryTable').waitFor({state:'visible'});
+  assert.equal(await page.locator('#dailyBuckets tr').count(),2);
+  const daily=await page.locator('#dailyBuckets').innerText();
+  assert(daily.includes('9 / 10')&&daily.includes('22 °C')&&daily.includes('Kein gültiger Messwert'));
+  assert((await page.locator('#bucketSummary').innerText()).includes('1 / 72'));
+  await page.locator('#historyTier').selectOption('weekly');
+  await page.waitForFunction(()=>el('dailyBuckets').innerText.includes('54 / 60')&&!el('dailyHistoryTable').hidden);
+  assert((await page.locator('#bucketSummary').innerText()).includes('Mittel 22 °C'));
+  assert.match(await page.locator('#bucketSummary').innerText(),/21,5 °C \(3 von 6 Vortagen\)/);
+  assert.match(await page.locator('#calendarYesterday').innerText(),/Gestern.*1700 von 2880.*Mittel 23 °C/);
+  assert.match(await page.locator('#calendarComparison').innerText(),/Vorgestern.*1500 von 3000.*Mittel 21 °C.*\+2 °C/);
+  assert.equal(await page.evaluate(()=>photonIntegral('VEML7700@ch2/0x10',1.5)),null);
+  d.cube_id=calibratedCube;
+  await page.evaluate(()=>refresh());
+  await page.locator('#dailySeries').selectOption('VEML7700@ch2/0x10|light.lux');
+  await page.waitForFunction(()=>el('calendarYesterday').textContent.includes('Belichtung aus Messpunkten'));
+  assert.match(await page.locator('#calendarYesterday').innerText(),/2\.160 lx·h/);
+  assert.match(await page.locator('#calendarYesterday').innerText(),/Photonenmenge der Messpunkte 0,1944 mol\/m²/);
+  assert(!((await page.locator('#calendarComparison').innerText()).includes('Photonenmenge')));
+  assert.match(await page.evaluate(()=>calendarPeriodText('Tag',{start_epoch_s:1700000000,end_epoch_s:1700086400,
+   samples_valid:2880,samples_expected:2880,light_sampled_lux_hours:2160},'lx','','VEML7700@ch2/0x10')),
+   /geschätztes Tageslichtintegral 0,1944 mol\/m²/);
+  assert.match(await page.locator('#calendarComparison').innerText(),/Zu wenig Daten für die Belichtung/);
+  await page.locator('#dailySeries').selectOption('SHT4x@ch0/0x44|climate.temperature_c');
+  await page.waitForFunction(()=>el('calendarYesterday').textContent.includes('Mittel 23 °C'));
+  calendarSamples=500;
+  await page.evaluate(()=>loadDailySeries());
+  assert.match(await page.locator('#calendarYesterday').innerText(),/500 von 2880.*Zu wenig Daten/);
+  assert.match(await page.locator('#calendarComparison').innerText(),/Vergleich nicht verfügbar/);
+  calendarSamples=1700;
+  previousSamples=400;
+  await page.evaluate(()=>loadDailySeries());
+  assert.match(await page.locator('#calendarComparison').innerText(),/400 von 3000.*Vergleich nicht verfügbar/);
+  calendarReady=false;
+  await page.evaluate(()=>loadDailySeries());
+  assert.match(await page.locator('#calendarYesterday').innerText(),/Steuerungsuhr nicht verfügbar/);
+  assert.equal(await page.locator('#calendarComparison').innerText(),'');
+  await page.locator('#historyTier').selectOption('monthly');
+  await page.waitForFunction(()=>el('dailyBuckets').innerText.includes('108 / 120')&&!el('dailyHistoryTable').hidden);
+  assert((await page.locator('#bucketSummary').innerText()).includes('108 / 10080 benötigt'));
+  assert.equal(await page.locator('#calendarYesterday').innerText(),'');
+  assert.match(await page.locator('#calendarWeek').innerText(),/Letzte Kalenderwoche.*bis.*11000 von 20280.*Mittel 24 °C/);
+  assert.match(await page.locator('#calendarMonth').innerText(),/Letzter Kalendermonat.*60000 von 89400.*Mittel 23 °C.*700 von 745.*670 auswertbar/);
+  calendarWeekSamples=500;
+  await page.evaluate(()=>loadDailySeries());
+  assert.match(await page.locator('#calendarWeek').innerText(),/500 von 20280.*Zu wenig Daten für Wochenwerte/);
+  calendarWeekReady=false;
+  await page.evaluate(()=>loadDailySeries());
+  assert.match(await page.locator('#calendarWeek').innerText(),/Steuerungsuhr nicht verfügbar/);
+  calendarMonthSamples=500;
+  await page.evaluate(()=>loadDailySeries());
+  assert.match(await page.locator('#calendarMonth').innerText(),/500 von 89400.*Zu wenig Daten für Monatswerte.*700 von 745/);
+  calendarMonthReady=false;
+  await page.evaluate(()=>loadDailySeries());
+  assert.match(await page.locator('#calendarMonth').innerText(),/Steuerungsuhr nicht verfügbar/);
+  const downloadReady=page.waitForEvent('download');
+  await page.locator('#historyCsv').click();
+  const download=await downloadReady;
+  assert.equal(download.suggestedFilename(),'grova-verlauf-monthly.csv');
+  const csv=fs.readFileSync(await download.path(),'utf8');
+  assert.equal(csv,'uptime_ms,epoch_s,captures,valid,minimum,maximum,mean\r\n0,,120,108,21,23,22\r\n3600000,,2,0,,,\r\n');
+  await page.locator('#trendRange').selectOption('weekly');
+  await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 30 Minuten');
+  await page.locator('#trendSeries').selectOption('SHT4x@ch0/0x44|climate.temperature_c');
+  await page.waitForFunction(()=>trendWindowData().series[0]?.values[0]===22);
+  assert.match(await page.locator('#trendSummary').innerText(),/Min 22 °C.*der Mittelwerte/);
+  assert(await page.locator('#trendAnalysis').isHidden());
+  await page.locator('#trendCompare').selectOption('SHT4x@ch1/0x44|climate.temperature_c');
+  await page.waitForFunction(()=>trendWindowData().series.length===2);
+  assert.deepEqual(await page.evaluate(()=>trendWindowData().series.map(series=>series.values)),[[22,null],[30,null]]);
+  const [aggregateDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#trendCsv').click()]);
+  assert.equal(aggregateDownload.suggestedFilename(),'grova-diagramm-weekly.csv');
+  assert.equal(fs.readFileSync(await aggregateDownload.path(),'utf8'),
+   'uptime_ms,epoch_s,mean:SHT4x@ch0/0x44|climate.temperature_c [C],mean:SHT4x@ch1/0x44|climate.temperature_c [C]\r\n'+
+   '0,,22,30\r\n1800000,,,\r\n');
+  await page.locator('#trendRange').selectOption('monthly');
+  await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 1 Stunde');
+  assert.equal(await page.locator('#trendCompare').inputValue(),'SHT4x@ch1/0x44|climate.temperature_c');
+  assert.equal(await page.evaluate(()=>trendWindowData().samples[1].uptime_ms),3600000);
+  await page.locator('#trendRange').selectOption('daily');
+  await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 5 Minuten');
+  let weeklyStarted,releaseWeekly;
+  const startedWeekly=new Promise(resolve=>weeklyStarted=resolve);
+  const holdWeekly=new Promise(resolve=>releaseWeekly=resolve);
+  const deferredPattern='**/api/v1/history/weekly?*';
+  await page.route(deferredPattern,async route=>{
+   weeklyStarted();
+   await holdWeekly;
+   return route.fallback();
+  });
+  await page.locator('#trendRange').selectOption('weekly');
+  await startedWeekly;
+  await page.locator('#trendRange').selectOption('monthly');
+  await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 1 Stunde');
+  const finishedWeekly=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/history/weekly');
+  releaseWeekly();
+  await finishedWeekly;
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
+  assert.equal(await page.evaluate(()=>trendWindowData().samples[1].uptime_ms),3600000);
+  await page.unroute(deferredPattern);
+  let catalogStarted,releaseCatalog,weeklySeriesReads=0;
+  const startedCatalog=new Promise(resolve=>catalogStarted=resolve);
+  const heldCatalog=new Promise(resolve=>releaseCatalog=resolve);
+  const catalogPattern='**/api/v1/history/weekly';
+  const countWeeklySeries=req=>{
+   const url=new URL(req.url());
+   if(url.pathname==='/api/v1/history/weekly'&&url.searchParams.has('source'))++weeklySeriesReads;
+  };
+  await page.route(catalogPattern,async route=>{
+   catalogStarted();
+   await heldCatalog;
+   return route.fallback();
+  });
+  page.on('request',countWeeklySeries);
+  await page.locator('#trendRange').selectOption('weekly');
+  await startedCatalog;
+  await page.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  releaseCatalog();
+  await page.waitForFunction(()=>!trendAggregateBusy&&trendAggregateAt===-Infinity);
+  assert.equal(weeklySeriesReads,0);
+  await page.unroute(catalogPattern);
+  await page.evaluate(()=>{
+   delete document.hidden;
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(()=>el('trendStatus').textContent==='2 Zeitabschnitte · Mittelwerte je 30 Minuten');
+  assert.equal(weeklySeriesReads,2);
+  page.off('request',countWeeklySeries);
+  monthlyAvailable=false;
+  await page.locator('#trendRange').selectOption('monthly');
+  await page.waitForFunction(()=>el('trendStatus').textContent==='Zeitraum nicht verfügbar.');
+  assert.equal(await page.evaluate(()=>trendWindowData().series.length),0);
+  assert(await page.locator('#trendCsv').isDisabled());
+  await page.locator('#trendRange').selectOption('60');
+  assert(await page.locator('#trendAnalysis').isVisible());
+  historyError=true;
+  d.uptime_s=0;
+  await page.evaluate(()=>refresh());
+  await page.waitForFunction(()=>!historyBusy&&historyData===null);
+  assert(await page.locator('#trendLiveJson').isDisabled());
+  historyError=false;
+  await page.evaluate(()=>refreshHistory());
+  assert(await page.locator('#trendLiveJson').isEnabled());
+  const ports=['OUT12_1','OUT12_2','OUT5_1','0_10V_OUT_1','0_10V_OUT_2','FAN1','FAN2'];
+  const ticks=Array.from({length:11},(_,i)=>({uptime_ms:(0xffff0000+i*30000)>>>0}));
+  const sensor={source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',kind:'sensor',unit:'C',
+   values:[18,19,20,21,20,22,23,24,25,24,25]};
+  history={volatile:true,capacity:120,interval_s:30,samples:ticks,series:[sensor,...ports.map(source=>({
+   source,kind:'output',signal:'actuation.percent',unit:'%',values:ticks.map((_,i)=>source==='OUT12_1'&&i>=5?50:0)
+  }))]};
+  await page.evaluate(()=>refreshHistory());
+  await page.locator('#trendSeries').selectOption(sensor.source+'|'+sensor.signal);
+  await page.locator('#trendRange').selectOption('1');
+  await page.locator('#trendFilter').selectOption('5');
+  const shortMedian=await page.evaluate(()=>liveHistoryWindow(5).filtered);
+  assert.deepEqual(shortMedian,[23,24,24]);
+  assert.match(await page.locator('#trendSummary').innerText(),/Median aus 5 Messpunkten .*24 °C/);
+  assert.match(await page.locator('#trendPointValue').textContent(),/Median aus 5 Messpunkten: 24 °C/);
+  await page.locator('#trendFilter').selectOption('0');
+  await page.locator('#trendRange').selectOption('60');
+  await page.locator('#actuationComparison summary').click();
+  const result=page.locator('#actuationComparisonResult');
+  await page.waitForFunction(()=>el('actuationComparisonResult').textContent.includes('beobachtete Differenz 3,5'));
+  await page.locator('#actuationComparisonPort').selectOption('FAN2');
+  assert.match(await result.innerText(),/Keine passende Ausgangsänderung/);
+  await page.locator('#actuationComparisonPort').selectOption('OUT12_1');
+  const ticksBeforeGap=history.samples;
+  history.samples=ticks.map((tick,i)=>({uptime_ms:(tick.uptime_ms+(i>=4?31000:0))>>>0}));
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await result.innerText(),/Aufzeichnungslücke/);
+  history.samples=ticksBeforeGap;
+  history.series[1].values[7]=51;
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await result.innerText(),/Weitere Änderung am gewählten Ausgang/);
+  history.series[1].values[7]=50;
+  history.series.at(-1).values[7]=20;
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await result.innerText(),/Weitere Ausgänge.*FAN2/);
+  history.series.at(-1).values[7]=null;
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await result.innerText(),/fehlen vollständige Messreihen/);
+  history.series.at(-1).values[7]=0;
+  sensor.values.fill(null,5,8);
+  await page.evaluate(()=>refreshHistory());
+  assert.match(await result.innerText(),/Zu wenige gültige Sensorwerte/);
+  await page.locator('#trendRange').selectOption('daily');
+  assert(await page.locator('#actuationComparison').isHidden());
+  await page.locator('#trendRange').selectOption('60');
   await page.evaluate(()=>showOffline());assert((await page.locator('#trendStatus').innerText()).includes('zuletzt geladen'));assert.equal(packets.length,0);
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('History UI passed: overview read-only load, concrete sources, unit/range, null gaps, selected-source retention, stale failure, reboot reset, limits and mobile');

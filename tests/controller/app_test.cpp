@@ -1,28 +1,61 @@
 #include "controller/app.h"
+#include "controller/output_test.h"
 
 #include <Preferences.h>
+#include <WebServer.h>
 #include <driver/timer.h>
+#include <esp_ota_ops.h>
+#include <esp_timer.h>
+#include <esp_heap_caps.h>
+#include <esp32s3/rom/miniz.h>
+#include <freertos/task.h>
+#include <lwip/sockets.h>
 
 #include <cassert>
+#include <cerrno>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <iostream>
+#include <limits>
 
+#include "boards/grova_core_s3.h"
 #include "controller/automation.h"
+#include "controller/clock.h"
 #include "controller/device_profiles.h"
 #include "controller/devices.h"
 #include "controller/equipment.h"
+#include "controller/event_log.h"
+#include "controller/event_log_policy.h"
 #include "controller/history.h"
+#include "controller/history_policy.h"
+#include "controller/mqtt_inputs.h"
+#include "controller/storage_checksum.h"
+#include "controller/json_response.h"
+#include "controller/profile_bindings.h"
 #include "controller/network.h"
 #include "controller/outputs.h"
+#include "controller/schedule_policy.h"
+#include "controller/virtual_climate.h"
+#include "controller/virtual_sensors.h"
+#include "controller/web.h"
+#include "firmware_info.h"
 #include "modules/fan.h"
+#include "modules/fan_hw_driver.h"
 #include "modules/fan_policy.h"
 #include "modules/rest_mode.h"
 #include "modules/signal_registry.h"
 #include "modules/time_sync.h"
+#include "modules/wifi_web.h"
+void wifiWeb_register(WebServer&) {}
+static bool webSetupNetwork = false;
+bool wifiWeb_setupRequest(WebServer&) { return webSetupNetwork; }
+void wifiWeb_page(WebServer&) {}
 static bool setup = false, testing = false, clockReady = true;
+static bool oledPresent = true;
 static unsigned long nowMs = 1000;
 static unsigned minuteOfDay = 8 * 60;
+static int simulatedDateKey = 2026001;
 int getHour() {
   return minuteOfDay / 60;
 }
@@ -30,13 +63,19 @@ int getMinute() {
   return minuteOfDay % 60;
 }
 int getDateKey() {
-  return 2026001;
+  return simulatedDateKey;
 }
+static unsigned millisStep = 0;
 unsigned long millis() {
-  return nowMs;
+  const auto now = nowMs;
+  nowMs += millisStep;
+  return now;
 }
+void delay(unsigned long ms) { nowMs += ms; }
 static int gpio[49] = {};
+static unsigned outputDriverWrites = 0;
 void digitalWrite(int pin, int value) {
+  ++outputDriverWrites;
   gpio[pin] = value;
 }
 void pinMode(int, int) {}
@@ -45,7 +84,7 @@ double ledcSetup(int, double f, int) {
   return failOutputInit ? 0 : f;
 }
 void ledcAttachPin(int, int) {}
-void ledcWrite(int, int) {}
+void ledcWrite(int, int) { ++outputDriverWrites; }
 void neopixelWrite(int, int, int, int) {}
 extern const char GROVA_BUILD_DATE[] = "test", GROVA_BUILD_TIME[] = "test";
 bool wifiOTA_requiresSetup() {
@@ -54,11 +93,29 @@ bool wifiOTA_requiresSetup() {
 bool wifiOTA_isTesting() {
   return testing;
 }
-bool wifiOTA_otaReady() {
-  return true;
+static bool setupPortalActive = false;
+bool wifiOTA_setupActive() {
+  return setup || setupPortalActive;
 }
+static bool otaAvailable = true;
+bool wifiOTA_otaReady() { return otaAvailable; }
+static const char* otaLastError = nullptr;
+static uint32_t otaFailures = 0;
+const char* wifiOTA_lastError() {
+  return otaLastError;
+}
+uint32_t wifiOTA_otaFailureCount() { return otaFailures; }
+static bool stationConnected = true;
+static bool directWifi = false;
 bool wifiOTA_isConnected() {
-  return true;
+  return stationConnected;
+}
+bool wifiOTA_directMode() { return directWifi; }
+const char* wifiOTA_setupIP() { return "192.168.4.1"; }
+const char* wifiOTA_setupSSID() { return "GROVA-CCDDEEFF1234"; }
+static int stationRssi = 0;
+int wifiOTA_signalStrengthDbm() {
+  return stationRssi;
 }
 const char* wifiOTA_getIP() {
   return "127.0.0.1";
@@ -73,8 +130,50 @@ bool isTimeSynced() {
   return clockReady;
 }
 static unsigned long testEpoch = 1800000000;
+static bool manualClockAllowed = false, manualClockSet = false;
+static bool manualRtcPresent = false, manualRtcWorks = true;
+static unsigned manualRtcWrites = 0;
+static unsigned calendarReads = 0;
+static unsigned commandEpochReads = 0;
 unsigned long getEpochSeconds() {
   return testEpoch;
+}
+uint32_t founderClock::epoch() {
+  ++commandEpochReads;
+  return clockReady ? testEpoch : 0;
+}
+static unsigned testTimezoneIndex = 0;
+unsigned founderClock::timezoneIndex() { return testTimezoneIndex; }
+const char* founderClock::timezoneName() { return Timezones[testTimezoneIndex].name; }
+bool founderClock::setTimezone(unsigned index) {
+  if (index >= TimezoneCount) return false;
+  testTimezoneIndex = index;
+  return true;
+}
+bool founderClock::manualTimeAvailable() {
+  return manualClockAllowed;
+}
+bool founderClock::manualRtcWriteAvailable() {
+  return manualClockAllowed && manualRtcPresent;
+}
+bool founderClock::setManualEpoch(uint32_t stamp, bool writeRtc) {
+  if (!manualClockAllowed || stamp < 1704067200 || stamp > 4102444799) return false;
+  if (writeRtc) {
+    if (!manualRtcWriteAvailable()) return false;
+    ++manualRtcWrites;
+    if (!manualRtcWorks) return false;
+  }
+  testEpoch = stamp;
+  clockReady = manualClockSet = true;
+  return true;
+}
+founderClock::CalendarTime founderClock::calendar() {
+  ++calendarReads;
+  if (!clockReady) return {};
+  auto value = calendarAt(testEpoch);
+  value.minute = minuteOfDay;
+  value.dayKey = getDateKey();
+  return value;
 }
 bool rtc_isEnabled() {
   return true;
@@ -88,6 +187,9 @@ bool rtc_hasValidTime() {
 bool rtc_wasUsedForBoot() {
   return false;
 }
+bool rtc_lastReadOk() {
+  return true;
+}
 bool rtc_lastWriteOk() {
   return true;
 }
@@ -95,7 +197,7 @@ bool rtc_setEnabled(bool) {
   return true;
 }
 const char* time_getSourceName() {
-  return "ntp";
+  return manualClockSet ? "manual" : "ntp";
 }
 namespace founderRtc {
 bool backupConfigured() {
@@ -103,36 +205,98 @@ bool backupConfigured() {
 }
 }  // namespace founderRtc
 namespace founderBus {
+static const char* muxState = "available";
 bool hasMux() {
-  return true;
+  return strcmp(muxState, "available") == 0;
 }
+const char* muxStateName() { return muxState; }
 }  // namespace founderBus
 namespace founderDevices {
-void forEachSignal(MeasurementVisitor visitor) {
+bool descriptorJson(String& output, const char*, const char*) { output = R"({"version":1,"items":[]})"; return true; }
+static bool historyCapacityFixture = false;
+static int replaySensorSkew = -1;
+static float replayTemperature = 24;
+static unsigned historyCaptureCostUs = 0;
+static RootScanStatus scanStatus;
+RootScanStatus rootScanStatus() {
+  return scanStatus;
+}
+void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
+  simulatedTimerOffsetUs += historyCaptureCostUs;
+  const auto& inputs = founderMqttInputs::bank();
+  for (unsigned i = 0; i < inputs.count; ++i) {
+    const auto& entry = inputs.entries[i];
+    visitor(entry.source, entry.signal, inputs.sample(entry, now));
+  }
+  if (replaySensorSkew >= 0) {
+    const auto age = uint32_t(replaySensorSkew);
+    visitor("SHT4x@ch0/0x44", SIGNAL_CLIMATE_TEMPERATURE_C, {replayTemperature, now, 0, grovaSignal::Quality::Valid});
+    visitor("SHT4x@ch1/0x44", SIGNAL_CLIMATE_TEMPERATURE_C, {20, now - age, age, grovaSignal::Quality::Valid});
+    return;
+  }
+  if (historyCapacityFixture) {
+    for (unsigned n = 0; n < 58; ++n) {
+      char source[40];
+      snprintf(source, sizeof(source), "history-probe-%02u-%020u", n, 0U);
+      visitor(source, SIGNAL_CLIMATE_TEMPERATURE_C, {-std::numeric_limits<float>::max(), now, 0, grovaSignal::Quality::Valid});
+    }
+    return;
+  }
   for (int n = 0; n < SIGNAL_COUNT; ++n) {
     auto id = static_cast<SignalId>(n);
     auto v = signalRegistry_read(id);
     if (strcmp(v.source, "NONE")) {
-      visitor(v.source, id, v.value, v.valid && signalRegistry_ageMs(id) < 12000);
+      const uint32_t age = now - uint32_t(v.updatedAtMs);
+      visitor(v.source, id, {v.value, uint32_t(v.updatedAtMs), age,
+                             grovaSignal::classify(v.value, v.valid, age, founderAutomation::InputMaxAgeMs)});
     }
   }
 }
 
-void appendJson(String& j) {
-  j += "\"devices\":[]";
+static const char* signalCatalog = "\"devices\":[]";
+bool appendJson(String& j, uint32_t) {
+  return j.concat(signalCatalog);
+}
+bool visitSourceQuality(const char* quantity, uint32_t, SourceQualityVisitor visitor, void* context) {
+  JsonDocument inventory;
+  const std::string snapshot = std::string("{") + signalCatalog + "}";
+  if (deserializeJson(inventory, snapshot)) return false;
+  for (const auto device : inventory["devices"].as<JsonArrayConst>()) {
+    const auto* source = device["source"].as<const char*>();
+    if (!source) continue;
+    const char* quality = nullptr;
+    for (const auto signal : device["signals"].as<JsonArrayConst>()) {
+      if (signal["id"] == quantity) quality = signal["quality"].as<const char*>();
+    }
+    if (!quality && !strcmp(quantity, "climate.air_vpd_kpa") && !device["air_vpd_kpa"].isUnbound()) {
+      quality = device["air_vpd_kpa"].isNull() ? "UNAVAILABLE" : "OK";
+    }
+    if (quality && !visitor(context, source, quality)) return false;
+  }
+  return true;
 }
 }  // namespace founderDevices
 namespace founderNetwork {
+bool configureInputs(JsonVariantConst, JsonVariantConst) { return true; }
+static bool brokerConnected = false;
 bool connected() {
-  return false;
+  return brokerConnected;
 }
 bool configure(JsonObjectConst) {
   return true;
 }
-void appendConfig(JsonObject j) {
-  j["host"] = "";
+void appendStatus(JsonObject j, bool includeBrokerDetails) {
+  if (includeBrokerDetails) {
+    j["host"] = "bench-broker.example";
+    if (founderMqttInputs::bank().count) founderMqttInputs::appendReadings(j["inputs"].to<JsonArray>(), millis());
+  }
+  j["connected"] = connected();
 }
 }  // namespace founderNetwork
+static FanCommandUsage testFanUsage[2]{};
+FanCommandUsage fanHw_commandUsage(int fan) {
+  return testFanUsage[fan - 1];
+}
 int getFanPercent() {
   return 0;
 }
@@ -154,8 +318,9 @@ int getFan2RPM() {
 bool fan_hasTachoFault() {
   return false;
 }
-bool fan_getTachoFault(int) {
-  return false;
+static bool simulatedFanFault = false;
+bool fan_getTachoFault(int fan) {
+  return fan == 1 && simulatedFanFault;
 }
 const char* fan_getModeName(int) {
   return "REST";
@@ -164,21 +329,32 @@ const char* fan_getReasonName(int) {
   return "REST";
 }
 void fan_preinit() {}
-void fan_forceOff() {}
+static bool fanUnderTest = false;
+bool fan_startTest(int, int) {
+  fanUnderTest = true;
+  return true;
+}
+bool fan_setTestLevel(int) { return fanUnderTest; }
+bool fan_testing() { return fanUnderTest; }
+void fan_stopTest() { fanUnderTest = false; }
+void fan_forceOff() { fanUnderTest = false; ++outputDriverWrites; }
 bool fanPolicy_settingsReady() {
   return true;
 }
 static int manualFans[2] = {};
 static bool failFanSave = false;
 bool fan_setDemand(int fan, int percent) {
+  ++outputDriverWrites;
   manualFans[fan - 1] = percent;
   return true;
 }
 bool fan_setManual(int fan, int percent, bool) {
+  ++outputDriverWrites;
   manualFans[fan - 1] = percent;
   return !failFanSave;
 }
 bool fan_setAuto(int, bool) {
+  ++outputDriverWrites;
   return true;
 }
 bool fanPolicy_applyJson(const String&, String&) {
@@ -190,10 +366,11 @@ int fanPolicy_extractFan(const String&) {
 bool fan_applyPolicyConfig(int) {
   return true;
 }
-void fanControl_appendJson(String& j) {
-  j += "\"fan_control\":{}";
+bool fanControl_appendJson(String& j) {
+  return j.concat("\"fan_control\":{}");
 }
 extern float getTargetTemp();
+extern float getTargetHum();
 static bool run(const char* body, bool remote = false) {
   String response;
   return founderApp::command(body, response, remote);
@@ -204,6 +381,299 @@ static JsonDocument statusJson() {
   assert(!deserializeJson(j, founderApp::status()));
   return j;
 }
+static void checkStatusBufferReservation() {
+  const String first = founderApp::status();
+  testString::largestReserve = 0;
+  const String repeated = founderApp::status();
+  assert(repeated == first.c_str());
+  assert(testString::largestReserve >= repeated.length());
+  assert(testString::largestReserve - repeated.length() < 1024);
+  assert(repeated.capacityGrowths() == 1 && first.capacityGrowths() > repeated.capacityGrowths());
+  JsonDocument report;
+  assert(!deserializeJson(report, repeated));
+
+  testString::reserveLimit = testString::largestReserve - 1;
+  const String fallback = founderApp::status();
+  testString::reserveLimit = testString::NoLimit;
+  assert(fallback == first.c_str() && fallback.capacityGrowths() == first.capacityGrowths());
+
+  const auto savedCatalog = founderDevices::signalCatalog;
+  const std::string oversized = "\"devices\":[\"" + std::string(36 * 1024, 'x') + "\"]";
+  founderDevices::signalCatalog = oversized.c_str();
+  const String large = founderApp::status();
+  testString::largestReserve = 0;
+  const String largeRepeated = founderApp::status();
+  assert(testString::largestReserve == 32 * 1024);
+  assert(largeRepeated == large.c_str() && largeRepeated.length() > 32 * 1024);
+  assert(!deserializeJson(report, largeRepeated));
+  assert(strlen(report["devices"][0].as<const char*>()) == 36 * 1024);
+
+  founderDevices::signalCatalog = savedCatalog;
+  assert(founderApp::status() == first.c_str());
+  testString::largestReserve = 0;
+  assert(founderApp::status() == first.c_str());
+  assert(testString::largestReserve >= first.length() && testString::largestReserve - first.length() < 1024);
+  std::cout << "Status buffer: " << first.length() << " bytes, " << first.capacityGrowths()
+            << " cold and " << repeated.capacityGrowths() << " repeated host capacity increases\n";
+}
+
+static void checkStatusCapacity(bool complex) {
+  JsonDocument request;
+  request["cmd"] = "configure_equipment";
+  request["expected_revision"] = founderEquipment::localRevision();
+  const auto addAutomation = [complex](JsonObject row) {
+    if (complex) {
+      auto group = row["automation"]["condition"].to<JsonObject>();
+      group["op"] = "and";
+      auto args = group["args"].to<JsonArray>();
+      for (unsigned i = 1; i < founderAutomation::Condition::MaxNodes; ++i) {
+        auto predicate = args.add<JsonObject>();
+        predicate["op"] = "is_valid";
+        predicate["rule"] = i % founderAutomation::MaxRules;
+      }
+    }
+    row["mode"] = "automatic";
+    row["name"] = std::string(39, 'x');
+    auto rules = row["automation"]["rules"].to<JsonArray>();
+    for (unsigned n = 0; n < founderAutomation::MaxRules; ++n) {
+      auto rule = rules.add<JsonObject>();
+      rule["source"] = "SHT4x@ch0/0x44";
+      rule["signal"] = "climate.temperature_c";
+      rule["direction"] = "lower";
+      rule["target"] = 20 + n;
+      rule["band"] = 5;
+      rule["hysteresis"] = 0.5;
+      rule["delay_s"] = 0;
+    }
+  };
+  struct Assignment {
+    const char* output;
+    const char* profile;
+    unsigned voltage;
+  };
+  const Assignment assignments[] = {
+      {"OUT12_1", "light_switch", 12}, {"OUT5_1", "pump", 5},
+      {"OUT12_2", "fan_switch", 12}, {"0_10V_OUT_1", "light_0_10v", 0},
+      {"0_10V_OUT_2", "fan_0_10v", 0}
+  };
+  auto devices = request["equipment"].to<JsonArray>();
+  for (const auto& assignment : assignments) {
+    auto row = devices.add<JsonObject>();
+    row["id"] = "dev" + std::to_string(devices.size());
+    row["output"] = assignment.output;
+    row["profile"] = assignment.profile;
+    if (assignment.voltage) row["voltage"] = assignment.voltage;
+    addAutomation(row);
+  }
+  auto fans = request["fan_ports"].to<JsonArray>();
+  for (size_t n = devices.size(); n < founderEquipment::LocalDeviceCount; ++n) {
+    auto row = fans.add<JsonObject>();
+    row["enabled"] = true;
+    addAutomation(row);
+  }
+  String configuration;
+  serializeJson(request, configuration);
+  assert(restMode_isEnabled() && run(configuration.c_str()));
+  unsigned acceptedCurves = 0;
+  if (complex) {
+    bool rejected = false;
+    for (unsigned n = 0; n < 4 * founderAutomation::MaxRules && !rejected; ++n) {
+      const unsigned port = n / founderAutomation::MaxRules, rule = n % founderAutomation::MaxRules;
+      JsonObject row = port < 2 ? devices[3 + port].as<JsonObject>() : fans[port - 2].as<JsonObject>();
+      auto curve = row["automation"]["rules"][rule]["curve"].to<JsonArray>();
+      for (unsigned knot = 0; knot < founderAutomation::MaxCurvePoints; ++knot) {
+        auto point = curve.add<JsonObject>();
+        point["input"] = 12 + knot * 2;
+        point["percent"] = knot * 20;
+      }
+      const auto before = testNvs::data;
+      const auto revision = founderEquipment::localRevision();
+      request["expected_revision"] = revision;
+      configuration = "";
+      serializeJson(request, configuration);
+      String response;
+      if (founderApp::command(configuration.c_str(), response, false)) {
+        ++acceptedCurves;
+      } else {
+        assert(strstr(response.c_str(), "Device configuration exceeds storage limit"));
+        assert(founderEquipment::localRevision() == revision && testNvs::data == before);
+        rejected = true;
+      }
+    }
+    assert(rejected && acceptedCurves);
+  }
+  const auto configBytes = testNvs::data.at("founder-devices/configuration").size();
+  if (complex) assert(configBytes > founderAutomation::ConfigMaxBytes - 256);
+  assert(configBytes <= founderAutomation::ConfigMaxBytes);
+  for (unsigned n = 0; n < founderEvents::Capacity; ++n) {
+    founderEvents::configuration(n + 1);
+  }
+
+  founderWeb::begin();
+  assert(testWeb::started);
+  auto& server = *testWeb::started;
+  server.request("/api/v1/status", HTTP_GET);
+  const auto firstBytes = server.body.length();
+  JsonDocument first, second;
+  assert(server.code == 200 && !deserializeJson(first, server.body));
+  server.request("/api/status", HTTP_GET);
+  const auto secondBytes = server.body.length();
+  assert(server.code == 200 && !deserializeJson(second, server.body));
+  assert(second["status_http_timing"]["last_bytes"] == firstBytes);
+  second.remove("status_http_timing");
+  assert(first.as<JsonObjectConst>() == second.as<JsonObjectConst>());
+
+  assert(first["equipment"].size() == devices.size() && first["fan_ports"].size() == fans.size());
+  unsigned catalogCount;
+  founderEquipment::profiles(catalogCount);
+  assert(first["device_catalog"].size() == catalogCount && first["output_capabilities"].size() == devices.size());
+  unsigned reportedCurves = 0;
+  for (const auto* key : {"equipment", "fan_ports"}) {
+    for (const auto row : first[key].as<JsonArrayConst>()) {
+      if (complex) {
+        assert(row["automation"]["condition"]["args"].size() == founderAutomation::Condition::MaxNodes - 1);
+        for (const auto rule : row["automation"]["rules"].as<JsonArrayConst>()) {
+          if (!rule["curve"].isNull()) {
+            assert(rule["curve"].size() == founderAutomation::MaxCurvePoints);
+            ++reportedCurves;
+          }
+        }
+      }
+      assert(row["automation"]["rules"].size() == founderAutomation::MaxRules);
+      assert(row["automation_status"]["rules"].size() == founderAutomation::MaxRules);
+    }
+  }
+  assert(reportedCurves == acceptedCurves);
+  const auto events = first["event_log"]["events"];
+  assert(events.size() == founderEvents::Capacity);
+  assert(events[0]["revision"] == founderEvents::Capacity);
+  assert(events[founderEvents::Capacity - 1]["revision"] == 1);
+  assert(first["outputs"].size() == devices.size());
+  assert(restMode_isEnabled());
+
+  founderApp::StatusBudget mqttBudget{32 * 1024 - 64};
+  const String compact = founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget);
+  JsonDocument summary;
+  assert(mqttBudget.compact && compact.length() <= mqttBudget.maxBytes && !deserializeJson(summary, compact));
+  assert(summary["mqtt_status_compact"] == true && summary["equipment"].isUnbound() &&
+         summary["event_log"].isUnbound() && summary["ip"].isUnbound());
+  assert(summary["cube_id"].as<std::string>() == first["cube_id"].as<std::string>());
+  assert(summary["boot_session_id"].as<std::string>() == first["boot_session_id"].as<std::string>());
+  assert(summary["equipment_revision"].as<unsigned>() == first["equipment_revision"].as<unsigned>());
+  assert(summary["rest_mode"]["enabled"] == true && summary["signals"].size() == SIGNAL_COUNT);
+  mqttBudget.maxBytes = 64 * 1024;
+  const String full = founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget);
+  assert(!mqttBudget.compact && !deserializeJson(summary, full));
+  assert(summary["event_log"]["events"].size() == founderEvents::Capacity &&
+         summary["equipment"].size() == devices.size() && summary["mqtt_status_compact"].isUnbound());
+  mqttBudget.maxBytes = 64;
+  assert(!founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget).length() && !mqttBudget.compact);
+  std::cout << "Founder full equipment and event status (" << acceptedCurves << " curves): " << configBytes << " stored bytes, "
+            << firstBytes << " and " << secondBytes << " HTTP body bytes\n";
+
+  for (const auto* path : {"/api/v1/status", "/api/status"}) {
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char LastRow[] = "{\"id\":\"dev5\",";
+      return size >= sizeof(LastRow) - 1 && !memcmp(data, LastRow, sizeof(LastRow) - 1);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    assert(recovered["equipment"].as<JsonArrayConst>() == first["equipment"].as<JsonArrayConst>());
+  }
+
+  founderAutomation::Config missing{};
+  missing.count = 1;
+  missing.fallbackPercent = 10;
+  missing.rules[0].signal = SIGNAL_CLIMATE_TEMPERATURE_C;
+  strcpy(missing.rules[0].source, "SHT4x@ch0/0x44");
+  constexpr char FanName[] = "Fan \"A\" \\";
+  founderEvents::observe(5, FanName, missing, true, false);
+  server.request("/api/v1/events", HTTP_GET);
+  JsonDocument standalone;
+  assert(server.code == 200 && !deserializeJson(standalone, server.body));
+  const auto snapshot = statusJson();
+  assert(standalone["event_log"].as<JsonObjectConst>() == snapshot["event_log"].as<JsonObjectConst>());
+  const auto mixed = standalone["event_log"]["events"];
+  assert(mixed.size() == founderEvents::Capacity);
+  assert(mixed[0]["type"] == "FALLBACK_REQUIRED" && mixed[0]["percent"] == 10 && mixed[0]["severity"] == "warning");
+  assert(mixed[1]["type"] == "INPUT_LOST" && mixed[1]["priority"] == 1 && mixed[1]["severity"] == "warning");
+  assert(mixed[1]["device"] == "FAN1" && mixed[1]["name"] == FanName);
+  assert(mixed[1]["category"] == "automation");
+  assert(mixed[1]["value"].isNull() && mixed[1]["percent"].isUnbound());
+  assert(mixed[2]["type"] == "CONFIGURATION_SAVED" && mixed[2]["name"].isUnbound() && mixed[2]["severity"] == "info");
+  assert(mixed[2]["category"] == "configuration");
+  assert(mixed[2]["source"].isUnbound() && mixed[2]["input_state"].isUnbound());
+
+  signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 23.5f, "SHT4x@ch0/0x44");
+  signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 53, "SHT4x@ch0/0x44");
+  for (unsigned index = 0; index < 8; ++index) {
+    JsonDocument sensor;
+    sensor["cmd"] = "save_virtual_sensor";
+    sensor["expected_revision"] = index;
+    sensor["name"] = "Climate position " + std::to_string(index + 1);
+    sensor["temperature_source"] = "SHT4x@ch0/0x44";
+    sensor["humidity_source"] = "SHT4x@ch0/0x44";
+    String body;
+    serializeJson(sensor, body);
+    assert(run(body.c_str()));
+  }
+  auto& external = founderMqttInputs::bank();
+  JsonDocument bindings;
+  for (unsigned i = 0; i < founderMqttInputs::Capacity; ++i) {
+    auto row = bindings.add<JsonObject>();
+    row["id"] = std::string(17, 'a') + std::to_string(i);
+    row["signal"] = "climate.humidity_pct";
+  }
+  assert(external.parse(bindings.as<JsonArrayConst>()));
+  for (unsigned i = 0; i < external.count; ++i) {
+    const std::string payload = "{\"v\":1,\"epoch_s\":100,\"unit\":\"%\",\"value\":" + std::to_string(i) + "}";
+    assert(external.accept(i, payload.c_str(), payload.size(), 100, millis()));
+  }
+  server.request("/api/v1/status", HTTP_GET);
+  const size_t combinedBytes = server.body.length();
+  JsonDocument combined, published;
+  assert(server.code == 200 && !deserializeJson(combined, server.body));
+  assert(combined["equipment"].size() == 5 && combined["fan_ports"].size() == 2 &&
+         combined["event_log"]["events"].size() == founderEvents::Capacity &&
+         combined["virtual_sensors"]["items"].size() == 8);
+  String telemetry;
+  assert(founderVirtualSensors::telemetry(telemetry) && telemetry.length() <= 16 * 1024);
+  assert(!deserializeJson(published, telemetry) && published["items"].size() == 8);
+  server.request("/api/v1/signals", HTTP_GET);
+  JsonDocument signals;
+  assert(server.code == 200 && !deserializeJson(signals, server.body));
+  assert(signals["virtual_sensors"]["items"] == published["items"]);
+  const size_t signalBytes = server.body.length();
+  const auto readings = signals["mqtt_inputs"].as<JsonArrayConst>();
+  assert(readings.size() == founderMqttInputs::Capacity && readings == combined["mqtt"]["inputs"].as<JsonArrayConst>());
+  testString::appendLimit = signalBytes - 1;
+  server.request("/api/v1/signals", HTTP_GET);
+  testString::appendLimit = testString::NoLimit;
+  assert(server.code == 503 && server.body == R"({"message":"Signal snapshot unavailable","error":"SIGNALS_UNAVAILABLE"})");
+  server.request("/api/v1/signals", HTTP_GET);
+  JsonDocument recoveredSignals;
+  assert(server.code == 200 && !deserializeJson(recoveredSignals, server.body));
+  assert(recoveredSignals.as<JsonObjectConst>() == signals.as<JsonObjectConst>());
+  for (unsigned i = 0; i < readings.size(); ++i) {
+    assert(readings[i]["value"] == i && readings[i]["quality"] == "OK" && readings[i]["sample_epoch_s"] == 100);
+    assert(readings[i]["source"] == external.entries[i].source);
+  }
+  for (unsigned i = 0; i < 8; ++i) {
+    const auto item = combined["virtual_sensors"]["items"][i];
+    assert(!item["air_vpd_kpa"].isNull() && item["source"] == published["items"][i]["source"]);
+  }
+  mqttBudget.maxBytes = 32 * 1024 - 64;
+  const auto bounded = founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget);
+  assert(mqttBudget.compact && bounded.length() <= mqttBudget.maxBytes && !deserializeJson(summary, bounded));
+  assert(summary["mqtt_status_compact"] == true && summary["rest_mode"]["enabled"] == true);
+  std::cout << "Combined capacity: " << combinedBytes << " status bytes, " << telemetry.length()
+            << " virtual telemetry bytes, " << signalBytes << " signal snapshot bytes, " << bounded.length() << " compact MQTT bytes\n";
+}
+
 static void saveNvs(const char* path) {
   std::ofstream file(path, std::ios::binary);
   assert(file);
@@ -241,6 +711,71 @@ static void loadNvs(const char* path) {
 static const char* rebootConfig =
     R"({"cmd":"configure_equipment","expected_revision":0,"equipment":[{"id":"dev1","name":"Pumpe neu","profile":"pump","output":"OUT5_1","voltage":5,"max_runtime_ms":1000},{"id":"dev2","name":"Licht neu","profile":"light_0_10v","output":"0_10V_OUT_1","power_output":"OUT12_1","power_voltage":12}],"fan_ports":[{"enabled":true,"name":"Zuluft"},{"enabled":false,"name":"Abluft"}]})";
 namespace founderDevices {
+static uint32_t secondClimateSample = UINT32_MAX;
+static uint32_t secondCo2Sample = UINT32_MAX;
+static bool isSecondCo2(SignalRef ref) {
+  return secondCo2Sample != UINT32_MAX && ref.source && !strcmp(ref.source, "SCD41@ch2/0x62") &&
+         ref.quantity == SIGNAL_CLIMATE_CO2_PPM;
+}
+static bool isSecondClimate(SignalRef ref) {
+  return secondClimateSample != UINT32_MAX && ref.source && !strcmp(ref.source, "SHT4x@ch1/0x44") &&
+         (ref.quantity == SIGNAL_CLIMATE_TEMPERATURE_C || ref.quantity == SIGNAL_CLIMATE_HUMIDITY_PCT);
+}
+bool supportsReference(SignalRef ref) {
+  if (!ref.source) return false;
+  if (ref.quantity == SIGNAL_CLIMATE_TEMPERATURE_C || ref.quantity == SIGNAL_CLIMATE_HUMIDITY_PCT) {
+    return !strcmp(ref.source, "SHT4x@ch0/0x44") || !strcmp(ref.source, "SHT4x@ch1/0x44") ||
+           !strcmp(ref.source, "SHT4x@ch2/0x44");
+  }
+  if (ref.quantity == SIGNAL_CLIMATE_CO2_PPM) {
+    return !strcmp(ref.source, "SCD41@ch1/0x62") || !strcmp(ref.source, "SCD41@ch2/0x62") ||
+           !strcmp(ref.source, "SCD41@ch7/0x62");
+  }
+  return ref.quantity == SIGNAL_CLIMATE_PRESSURE_HPA && !strcmp(ref.source, "BME280@ch2/0x76");
+}
+bool knowsInstance(SignalRef ref) {
+  if (isSecondClimate(ref) || isSecondCo2(ref)) {
+    return true;
+  }
+  const auto value = signalRegistry_read(ref.quantity);
+  return ref.source && value.valid && !strcmp(value.source, ref.source);
+}
+SignalSample readInstance(SignalRef ref, uint32_t now) {
+  const auto& inputs = founderMqttInputs::bank();
+  if (const auto* input = inputs.find(ref)) return inputs.sample(*input, now);
+  if (isSecondClimate(ref) || isSecondCo2(ref)) {
+    SignalSample sample;
+    const bool co2 = ref.quantity == SIGNAL_CLIMATE_CO2_PPM;
+    sample.value = co2 ? 720 : ref.quantity == SIGNAL_CLIMATE_TEMPERATURE_C ? 30 : 75;
+    sample.sampledAtMs = co2 ? secondCo2Sample : secondClimateSample;
+    sample.ageMs = now - sample.sampledAtMs;
+    sample.quality = grovaSignal::classify(sample.value, true, sample.ageMs,
+                                          founderAutomation::InputMaxAgeMs);
+    return sample;
+  }
+  const auto value = signalRegistry_read(ref.quantity);
+  if (!knowsInstance(ref)) {
+    return {};
+  }
+  SignalSample sample;
+  sample.value = value.value;
+  sample.sampledAtMs = value.updatedAtMs;
+  sample.ageMs = now - sample.sampledAtMs;
+  sample.quality = grovaSignal::classify(sample.value, true, sample.ageMs,
+                                         founderAutomation::InputMaxAgeMs);
+  return sample;
+}
+founderVirtualClimate::Reading readClimate(const char* source, uint32_t now) {
+  return founderVirtualClimate::evaluate(readInstance({source, SIGNAL_CLIMATE_TEMPERATURE_C}, now),
+                                        readInstance({source, SIGNAL_CLIMATE_HUMIDITY_PCT}, now));
+}
+void forEachAirVpd(uint32_t now, AirVpdVisitor visitor) {
+  const auto temperature = signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C);
+  const auto climate = readClimate(temperature.source, now);
+  if (climate.quality == grovaSignal::Quality::Valid) {
+    visitor(temperature.source, climate.values.vpdKpa, climate.ageMs);
+  }
+}
 founderAutomation::Reading readSignal(SignalId id, const char* source) {
   auto v = signalRegistry_read(id);
   if (strcmp(v.source, source)) {
@@ -249,15 +784,959 @@ founderAutomation::Reading readSignal(SignalId id, const char* source) {
   return {v.value, v.valid, uint32_t(signalRegistry_ageMs(id))};
 }
 }  // namespace founderDevices
+static void testConditionTree() {
+  using namespace founderAutomation;
+  using Result = ConditionResult;
+  Config config;
+  config.count = 2;
+  Decision decision;
+  const Reading inputs[] = {{0, true, 0}, {2, true, 0}, {}};
+  constexpr Result expectedAnd[3][3] = {
+      {Result::False, Result::False, Result::False},
+      {Result::False, Result::True, Result::Unknown},
+      {Result::False, Result::Unknown, Result::Unknown},
+  };
+  constexpr Result expectedOr[3][3] = {
+      {Result::False, Result::True, Result::Unknown},
+      {Result::True, Result::True, Result::True},
+      {Result::Unknown, Result::True, Result::Unknown},
+  };
+  constexpr Result expectedNot[] = {Result::True, Result::False, Result::Unknown};
+  JsonDocument group;
+  assert(!deserializeJson(group,
+      R"({"op":"and","args":[{"op":"gt","rule":0,"value":1},{"op":"gt","rule":1,"value":1}]})"));
+  Condition condition;
+  for (bool conjunction : {true, false}) {
+    group["op"] = conjunction ? "and" : "or";
+    assert(parseCondition(group.as<JsonObjectConst>(), config, condition));
+    assert(!conditionRequiresCalendar(condition));
+    for (unsigned left = 0; left < 3; ++left) {
+      decision.rules[0].input = inputs[left];
+      for (unsigned right = 0; right < 3; ++right) {
+        decision.rules[1].input = inputs[right];
+        const Result expected = conjunction ? expectedAnd[left][right] : expectedOr[left][right];
+        ConditionTrace trace;
+        assert(evaluateCondition(condition, config, decision) == expected);
+        assert(evaluateCondition(condition, config, decision, {}, &trace) == expected);
+        assert(trace.results[0] == expected);
+      }
+    }
+  }
+
+  const auto parseTree = [&](const char* json) {
+    JsonDocument tree;
+    assert(!deserializeJson(tree, json));
+    return parseCondition(tree.as<JsonObjectConst>(), config, condition);
+  };
+  assert(parseTree(R"({"op":"or","args":[{"op":"is_valid","rule":0},{"op":"not","args":[{"op":"date_range","start_date":20280101,"end_date":20281231}]}]})"));
+  assert(conditionRequiresCalendar(condition));
+  assert(!conditionRequiresCalendar(Condition{}));
+  assert(parseTree(R"({"op":"not","args":[{"op":"gt","rule":0,"value":1}]})"));
+  for (unsigned i = 0; i < 3; ++i) {
+    decision.rules[0].input = inputs[i];
+    assert(evaluateCondition(condition, config, decision) == expectedNot[i]);
+  }
+
+  assert(parseTree(R"({"op":"not","args":[{"op":"not","args":[{"op":"not","args":[{"op":"is_valid","rule":0}]}]}]})"));
+  assert(condition.count == 4);
+  assert(!parseTree(R"({"op":"not","args":[{"op":"not","args":[{"op":"not","args":[{"op":"not","args":[{"op":"is_valid","rule":0}]}]}]}]})"));
+  for (const char* malformed : {
+           R"({"op":"and","args":[{"op":"is_valid","rule":0}]})",
+           R"({"op":"or","args":[]})",
+           R"({"op":"not","args":[{"op":"is_valid","rule":0},{"op":"is_valid","rule":1}]})",
+           R"({"op":"not","args":{"op":"is_valid","rule":0}})",
+           R"({"op":"not","args":[null]})",
+           R"({"op":"not","args":[{"op":"is_valid","rule":2}]})",
+       }) {
+    assert(!parseTree(malformed));
+    assert(condition.count == 0);
+  }
+
+  auto children = group["args"].as<JsonArray>();
+  const auto leaf = children[0].as<JsonObjectConst>();
+  while (children.size() < 14) children.add(leaf);
+  assert(parseCondition(group.as<JsonObjectConst>(), config, condition));
+  assert(condition.count == 15);
+  children.add(leaf);
+  assert(!parseCondition(group.as<JsonObjectConst>(), config, condition));
+  assert(condition.count == 0);
+}
+
+static String readLiveHistory() {
+  String output;
+  assert(founderHistory::liveJson(output) == 200);
+  return output;
+}
+
+static void checkStatusEncoding(WebServer& server) {
+  const unsigned reserved = testExternalBlocks, previousLimit = testExternalBlockLimit;
+  server.arguments["compression"] = "deflate";
+  for (const auto* accept : {"", "deflate;q=0", "gzip", "gzip, deflate;q=0", "x-deflate", "deflate2", "*"}) {
+    server.requestHeaders["Accept-Encoding"] = accept;
+    server.request("/api/v1/status", HTTP_GET);
+    assert(server.code == 200 && !server.responseHeaders.count("Content-Encoding") && server.body[0] == '{');
+  }
+  for (const auto* offer : {"DEFLATE", "gzip, deflate", "gzip, \tDeFlAtE  , br"}) {
+    server.requestHeaders["Accept-Encoding"] = offer;
+    server.request("/api/v1/status", HTTP_GET);
+    assert(server.code == 200 && server.responseHeaders.at("Content-Encoding") == "deflate");
+  }
+  server.request("/api/status", HTTP_GET);
+  assert(server.code == 200 && server.responseHeaders.at("Content-Encoding") == "deflate");
+  assert(server.body.length() == 3 && !memcmp(server.body.c_str(), "a\0b", 3));
+  assert(server.responseHeaders.at("X-GROVA-Status-Encoding") == "compressed");
+  testDeflateStalled = true;
+  server.request("/api/v1/status", HTTP_GET);
+  assert(server.code == 200 && !server.responseHeaders.count("Content-Encoding") && server.body[0] == '{');
+  assert(server.responseHeaders.at("X-GROVA-Status-Encoding") == "codec_error");
+  testDeflateStalled = false;
+  for (unsigned limit : {0U, 1U}) {
+    testExternalBlockLimit = reserved + limit;
+    server.request("/api/v1/status", HTTP_GET);
+    assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{' && testExternalBlocks == reserved);
+    assert(server.responseHeaders.at("X-GROVA-Status-Encoding") == (limit ? "buffer_unavailable" : "workspace_unavailable"));
+  }
+  testExternalBlockLimit = reserved + 2;
+  testEncoderChunkUs = 26000;
+  server.request("/api/v1/status", HTTP_GET);
+  assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{' && testExternalBlocks == reserved);
+  assert(server.responseHeaders.at("X-GROVA-Status-Encoding") == "deadline" &&
+         server.responseHeaders.at("X-GROVA-Encode-Us") == "26000");
+  testEncoderChunkUs = 0;
+  server.arguments.erase("compression");
+  server.request("/api/v1/status", HTTP_GET);
+  assert(!server.responseHeaders.count("Content-Encoding") && server.body[0] == '{');
+  assert(!server.responseHeaders.count("X-GROVA-Status-Encoding"));
+  server.requestHeaders.erase("Accept-Encoding");
+  assert(testExternalBlocks == reserved);
+  testExternalBlockLimit = previousLimit;
+}
+
+static void checkStatusHttpTiming(WebServer& server) {
+  const auto originalOffset = simulatedTimerOffsetUs;
+  simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+  testString::afterConcat = [] { simulatedTimerOffsetUs += 20; };
+  testWeb::afterHeader = [] { simulatedTimerOffsetUs += 900; };
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 100; };
+  const auto firstStart = esp_timer_get_time();
+  server.request("/api/v1/status", HTTP_GET);
+  const auto firstBuild = esp_timer_get_time() - firstStart - 1000;
+  const auto firstBytes = server.body.length();
+  assert(firstBuild > 10 && firstBytes > 0 && server.code == 200);
+  assert(server.responseHeaders.at("Cache-Control") == "no-store");
+  JsonDocument report;
+  assert(!deserializeJson(report, server.body));
+  assert(report["status_http_timing"].isUnbound());
+
+  testString::afterConcat = [] { simulatedTimerOffsetUs += 1; };
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 700; };
+  const auto secondStart = esp_timer_get_time();
+  server.request("/api/status", HTTP_GET);
+  const auto secondBuild = esp_timer_get_time() - secondStart - 1600;
+  const auto secondBytes = server.body.length();
+  assert(secondBuild > 0 && secondBuild < firstBuild && server.code == 200);
+  assert(secondBytes > firstBytes);
+  assert(server.responseHeaders.at("Cache-Control") == "no-store");
+  assert(!deserializeJson(report, server.body));
+  assert(report["status_http_timing"]["last_status"] == 200);
+  assert(report["status_http_timing"]["last_bytes"] == firstBytes);
+  assert(report["status_http_timing"]["last_build_us"] == firstBuild);
+  assert(report["status_http_timing"]["last_send_us"] == 100);
+  assert(report["status_http_timing"]["response_count"] == 1);
+  assert(report["status_http_timing"]["unavailable_count"] == 0);
+
+  testString::afterConcat = nullptr;
+  testWeb::afterHeader = testWeb::afterSend = nullptr;
+  founderApp::status();  // Serial or MQTT can generate status between HTTP replies.
+  server.request("/api/v1/status", HTTP_GET);
+  assert(server.code == 200 && !deserializeJson(report, server.body));
+  const auto timing = report["status_http_timing"];
+  assert(timing["last_status"] == 200 && timing["last_bytes"] == secondBytes);
+  assert(timing["last_build_us"] == secondBuild && timing["last_send_us"] == 700);
+  assert(timing["max_build_us"] == firstBuild && timing["max_send_us"] == 700);
+  assert(timing["max_bytes"] == secondBytes);
+  assert(timing["response_count"] == 2 && timing["unavailable_count"] == 0);
+  assert(report["history_http_timing"].isUnbound());
+  simulatedTimerOffsetUs = originalOffset;
+  std::cout << "Status HTTP timing passed: both aliases, previous response, timer wrap, phases and peaks\n";
+}
+
+static void checkStatusWriteFailures(WebServer& server) {
+  for (const auto* path : {"/api/v1/status", "/api/status"}) {
+    const auto prior = statusJson();
+    const auto previousTiming = prior["status_http_timing"];
+    // Exercise the first buffered write and a failure after two complete chunks.
+    testString::appendLimit = !strcmp(path, "/api/v1/status") ? 0 : 128;
+    server.request(path, HTTP_GET);
+    testString::appendLimit = testString::NoLimit;
+    assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    const auto errorBytes = server.body.length();
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    const auto timing = recovered["status_http_timing"];
+    assert(timing["last_status"] == 503 && timing["last_bytes"] == errorBytes);
+    assert(timing["response_count"] == previousTiming["response_count"].as<uint32_t>() + 1);
+    assert(timing["unavailable_count"] == previousTiming["unavailable_count"].as<uint32_t>() + 1);
+    assert(timing["max_bytes"].as<unsigned>() > errorBytes);
+    assert(recovered["cube_id"].is<const char*>());
+  }
+  std::cout << "Status root write failure: 503 on both aliases, valid recovery and error timing\n";
+
+  String outputs;
+  assert(founderOutputs::appendJson(outputs));
+  for (size_t limit = 0; limit < outputs.length(); ++limit) {
+    String partial;
+    testString::appendLimit = limit;
+    assert(!founderOutputs::appendJson(partial));
+  }
+  testString::appendLimit = testString::NoLimit;
+
+  for (const auto* path : {"/api/v1/status", "/api/status"}) {
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char Field[] = " ,\"voltage_setpoint\":";
+      return size == sizeof(Field) - 1 && !memcmp(data, Field, size);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    assert(recovered["outputs"].size() == 5);
+    assert(recovered["status_http_timing"]["last_status"] == 503);
+  }
+  std::cout << "Status outputs write failure: every byte limit, 503 on both aliases and valid recovery\n";
+
+  for (const auto* path : {"/api/v1/status", "/api/status", "/api/v1/signals"}) {
+    const bool signals = !strcmp(path, "/api/v1/signals");
+    testString::rejectConcat = [](const char* data, size_t size) {
+      return size == strlen(founderDevices::signalCatalog) &&
+             !memcmp(data, founderDevices::signalCatalog, size);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503);
+    assert(server.body == (signals ? R"({"message":"Signal snapshot unavailable","error":"SIGNALS_UNAVAILABLE"})"
+                                   : R"({"error":"STATUS_MEMORY"})"));
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    assert(recovered["devices"].is<JsonArray>() && recovered["virtual_sensors"].is<JsonObject>());
+  }
+  std::cout << "Device section write failure: 503 and recovery on status and signals routes\n";
+
+  String telemetry;
+  assert(founderVirtualSensors::telemetry(telemetry));
+  String unchanged("previous");
+  testString::appendLimit = telemetry.length() - 1;
+  assert(!founderVirtualSensors::telemetry(unchanged) && unchanged == "previous");
+  testString::appendLimit = testString::NoLimit;
+  testString::rejectConcat = [](const char* data, size_t size) {
+    constexpr char Prefix[] = "{\"version\":1,";
+    return size >= sizeof(Prefix) - 1 && !memcmp(data, Prefix, sizeof(Prefix) - 1);
+  };
+  server.request("/api/v1/signals", HTTP_GET);
+  testString::rejectConcat = nullptr;
+  assert(server.code == 503 && server.body == R"({"message":"Signal snapshot unavailable","error":"SIGNALS_UNAVAILABLE"})");
+  server.request("/api/v1/signals", HTTP_GET);
+  JsonDocument compact, recoveredSignals;
+  assert(!deserializeJson(compact, telemetry));
+  assert(server.code == 200 && !deserializeJson(recoveredSignals, server.body));
+  assert(compact.as<JsonVariantConst>() == recoveredSignals["virtual_sensors"].as<JsonVariantConst>());
+  std::cout << "Compact signal write failure: final flush and HTTP failure, recovery matches telemetry\n";
+
+  struct DeniedAllocator : ArduinoJson::Allocator {
+    void* allocate(size_t) override { return nullptr; }
+    void deallocate(void*) override {}
+    void* reallocate(void*, size_t) override { return nullptr; }
+  } allocator;
+  JsonDocument overflow(&allocator);
+  overflow["field"] = true;
+  assert(overflow.overflowed());
+  String equipment;
+  const auto epoch = founderClock::calendar().epoch;
+  assert(!founderJson::appendObject(equipment, overflow, founderJson::ObjectLayout::Members));
+  assert(equipment.length() == 0 && founderEquipment::appendJson(equipment, epoch));
+  for (const size_t limit : {size_t(0), size_t(64), equipment.length() - 1}) {
+    String partial;
+    testString::appendLimit = limit;
+    assert(!founderEquipment::appendJson(partial, epoch));
+  }
+  testString::appendLimit = testString::NoLimit;
+  static const char* rejectedEquipmentField;
+  for (const auto* field : {"\"equipment_settings_ok\":", "\"device_catalog\":", "\"equipment\":"}) {
+    rejectedEquipmentField = field;
+    for (const auto* path : {"/api/v1/status", "/api/status"}) {
+      testString::rejectConcat = [](const char* data, size_t size) {
+        const size_t prefix = strlen(rejectedEquipmentField);
+        return size >= prefix && !memcmp(data, rejectedEquipmentField, prefix);
+      };
+      server.request(path, HTTP_GET);
+      testString::rejectConcat = nullptr;
+      assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+      assert(server.responseHeaders.at("Cache-Control") == "no-store");
+      server.request(path, HTTP_GET);
+      JsonDocument recovered;
+      assert(server.code == 200 && !deserializeJson(recovered, server.body));
+      assert(recovered["fan_ports"].size() == 2 && recovered["equipment"].is<JsonArray>());
+      assert(recovered["device_catalog"].is<JsonArray>() && recovered["output_capabilities"].size() == 5);
+    }
+  }
+  std::cout << "Equipment status failure: overflow, all groups, final write and HTTP recovery\n";
+
+  String events;
+  assert(founderEvents::snapshot(events));
+  String failed;
+  testString::appendLimit = events.length() - 1;
+  assert(!founderEvents::snapshot(failed));
+  testString::appendLimit = testString::NoLimit;
+  assert(failed.length() == 0);
+
+  for (const auto* path : {"/api/v1/status", "/api/status", "/api/v1/events"}) {
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char FirstField[] = "\"event_log\":";
+      const size_t opening = size && data[0] == '{' ? 1 : 0;
+      return size >= opening + sizeof(FirstField) - 1 &&
+             !memcmp(data + opening, FirstField, sizeof(FirstField) - 1);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503);
+    assert(server.body == (!strcmp(path, "/api/v1/events") ? R"({"message":"Event log unavailable","error":"EVENTS_UNAVAILABLE"})"
+                                                          : R"({"error":"STATUS_MEMORY"})"));
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    assert(recovered["event_log"]["events"].is<JsonArray>());
+  }
+  std::cout << "Event log write failure: final flush, 503 and recovery on events and status routes\n";
+
+  const String complete = founderApp::status();
+  assert(complete.length() && complete[complete.length() - 1] == '}');
+  testString::appendLimit = complete.length() - 1;
+  assert(founderApp::status().length() == 0);
+  testString::appendLimit = testString::NoLimit;
+  for (const auto* path : {"/api/v1/status", "/api/status"}) {
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char Field[] = "\"fan_control\":{}";
+      return size == sizeof(Field) - 1 && !memcmp(data, Field, size);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503 && server.body == R"({"error":"STATUS_MEMORY"})");
+    server.request(path, HTTP_GET);
+    JsonDocument recovered;
+    assert(server.code == 200 && !deserializeJson(recovered, server.body));
+    assert(recovered["fan_control"].is<JsonObject>());
+  }
+  std::cout << "Fan status failure: final delimiter and both status aliases recover\n";
+}
+
+static void checkJsonMediaTypes(WebServer& server) {
+  const char* const paths[] = {
+      "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
+      "/api/v1/profiles/import/preview", "/api/v1/configuration/restore/preview", "/api/v1/sensors/redundancy/preview"};
+  server.setRequestBody("{}");
+  for (const char* path : paths) {
+    server.requestHeaders.clear();
+    server.request(path, HTTP_POST);
+    assert(server.code == 415);
+    for (const auto* value : {"application/jsonp", "text/plain", "application/json text",
+                              "application/json, application/json", "application /json", "application/jso"}) {
+      server.requestHeaders["Content-Type"] = value;
+      server.request(path, HTTP_POST);
+      assert(server.code == 415);
+    }
+    for (const auto* value : {"application/json", "APPLICATION/JSON", "application/json; charset=utf-8",
+                              " \tApplication/Json \t; charset=UTF-8", "application/json \t"}) {
+      server.requestHeaders["Content-Type"] = value;
+      server.request(path, HTTP_POST);
+      assert(server.code == 400);
+    }
+  }
+  server.arguments.clear();
+  server.requestHeaders.clear();
+  server.setRequestBody("");
+  std::cout << "Founder JSON media types passed on control and all three POST previews\n";
+}
+
+static void checkJsonBodyFraming(WebServer& server) {
+  const char* const paths[] = {
+      "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
+      "/api/v1/profiles/import/preview", "/api/v1/configuration/restore/preview", "/api/v1/sensors/redundancy/preview"};
+  server.requestHeaders["Content-Type"] = "application/json";
+  constexpr char FramingError[] = R"({"ok":false,"message":"Invalid JSON body length","error":"REQUEST_BODY_LENGTH"})";
+  for (const char* path : paths) {
+    server.arguments = {{"plain", "{}"}};
+    server.setRequestBody("");
+    server.request(path, HTTP_POST);
+    assert(server.code == 400 && server.body == FramingError);
+    server.setRequestBody("{}");
+    server.declaredBodyLength = 3;
+    server.request(path, HTTP_POST);
+    assert(server.code == 400 && server.body == FramingError);
+    server.declaredBodyLength = 1;
+    server.request(path, HTTP_POST);
+    assert(server.code == 400 && server.body == FramingError);
+    server.arguments = {{"plain", ""}};
+    server.setRequestBody("{}");
+    server.request(path, HTTP_POST);
+    assert(server.code == 400 && server.body != FramingError);
+  }
+  server.arguments.clear();
+  server.requestHeaders.clear();
+  server.setRequestBody("");
+  std::cout << "Founder JSON body framing passed on control and all three POST previews\n";
+}
+
+static void checkControlAcknowledgments(WebServer& server) {
+  assert(statusJson()["control_http_timing"].isUnbound());
+  const auto originalOffset = simulatedTimerOffsetUs;
+  simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+  testNvs::afterWrite = [](const std::string& key) {
+    if (key == "founder-app/targets") simulatedTimerOffsetUs += 80;
+  };
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 30; };
+  server.requestHeaders["Content-Type"] = "application/json";
+  server.setRequestBody(R"({"cmd":"set_targets","temperature_c":27,"humidity_pct":63})");
+  testString::appendLimit = 1;
+  server.request("/api/v1/control", HTTP_POST);
+  assert(server.code == 200 && server.usedSendP);
+  assert(server.body == R"({"ok":true,"message":"Command accepted"})");
+  assert(getTargetTemp() == 27 && getTargetHum() == 63);
+  const auto firstBytes = server.body.length();
+  testNvs::afterWrite = {};
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 44; };
+
+  server.setRequestBody(R"({"cmd":"set_targets","temperature_c":26,"humidity_pct":54})");
+  testNvs::failKey = "founder-app/targets";
+  server.request("/api/v1/control", HTTP_POST);
+  assert(server.code == 400 && server.usedSendP);
+  assert(server.body == R"({"ok":false,"message":"Command rejected","error":"COMMAND_REJECTED"})");
+  assert(getTargetTemp() == 27 && getTargetHum() == 63);
+  const auto secondBytes = server.body.length();
+  testNvs::failKey.clear();
+  testString::appendLimit = testString::NoLimit;
+  testWeb::afterSend = nullptr;
+
+  const auto fallbackReport = statusJson();
+  const auto fallbacks = fallbackReport["control_http_timing"];
+  assert(fallbacks["last_status"] == 400 && fallbacks["last_bytes"] == secondBytes);
+  assert(fallbacks["response_count"] == 2 && fallbacks["fallback_count"] == 2);
+  assert(fallbacks["last_build_us"] == 0 && fallbacks["max_build_us"] == 80);
+  assert(fallbacks["last_send_us"] == 44 && fallbacks["max_send_us"] == 44);
+  assert(fallbacks["max_bytes"] == std::max(firstBytes, secondBytes));
+
+  server.request("/api/v1/control", HTTP_POST);
+  JsonDocument ack;
+  assert(server.code == 200 && !server.usedSendP && !deserializeJson(ack, server.body));
+  assert(ack["ok"] == true && getTargetTemp() == 26 && getTargetHum() == 54);
+  server.requestHeaders["Content-Type"] = "text/plain";
+  server.request("/api/v1/control", HTTP_POST);
+  assert(server.code == 415);
+  const auto finalReport = statusJson();
+  const auto timing = finalReport["control_http_timing"];
+  assert(timing["last_status"] == 200 && timing["response_count"] == 3 && timing["fallback_count"] == 2);
+  assert(timing["max_build_us"] == 80 && timing["max_send_us"] == 44);
+  simulatedTimerOffsetUs = originalOffset;
+  std::cout << "Founder control acknowledgments preserve committed and rejected outcomes under memory pressure\n";
+
+  server.requestHeaders["Content-Type"] = "application/json";
+  std::string command = R"({"cmd":"set_targets","temperature_c":28,"humidity_pct":60,"cmd_id":"body-limit"})";
+  command.resize(founderEquipment::BackupMaxBytes, ' ');
+  const auto before = testNvs::data;
+  server.setRequestBody((command + " ").c_str());
+  server.request("/api/v1/control", HTTP_POST);
+  assert(server.code == 400 && server.usedSendP && server.indexedArgumentReads == 0);
+  assert(server.body == R"({"ok":false,"message":"Invalid command JSON","error":"REQUEST_BODY_TOO_LARGE"})");
+  assert(testNvs::data == before && getTargetTemp() == 26 && getTargetHum() == 54);
+  assert(statusJson()["control_http_timing"]["response_count"] == 3);
+
+  server.setRequestBody(command.c_str());
+  server.request("/api/v1/control", HTTP_POST);
+  assert(server.code == 200 && server.indexedArgumentReads == 1);
+  assert(getTargetTemp() == 28 && getTargetHum() == 60);
+  assert(statusJson()["control_http_timing"]["response_count"] == 4);
+  std::cout << "Control body limit passed: exact capacity and 400 before the application copy\n";
+}
+
+static void checkPreviewHttpTiming(WebServer& server) {
+  assert(statusJson()["preview_http_timing"].isUnbound());
+  server.request("/api/v1/automation/preview", HTTP_GET);
+  assert(server.code == 400 && server.responseHeaders.at("Cache-Control") == "no-store");
+  JsonDocument error;
+  assert(!deserializeJson(error, server.body) && error["error"] == "EQUIPMENT_SLOT");
+  server.request("/api/v1/automation/preview", HTTP_POST);
+  assert(server.code == 415 && server.responseHeaders.at("Cache-Control") == "no-store");
+  assert(!deserializeJson(error, server.body) && error["error"] == "JSON_MEDIA_TYPE");
+  server.requestHeaders["Content-Type"] = "application/json";
+  server.request("/api/v1/automation/preview", HTTP_POST);
+  assert(server.code == 400 && statusJson()["preview_http_timing"].isUnbound());
+
+  const auto originalOffset = simulatedTimerOffsetUs;
+  testWeb::afterHeader = [] { simulatedTimerOffsetUs += 900; };
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 100; };
+  server.arguments = {{"slot", "0"}};
+  server.request("/api/v1/automation/preview", HTTP_GET);
+  assert(server.code == 404);
+  server.arguments.clear();
+  server.setRequestBody("{}");
+  server.request("/api/v1/automation/preview", HTTP_POST);
+  assert(server.code == 400);
+  server.request("/api/v1/profiles/import/preview", HTTP_POST);
+  assert(server.code == 400);
+
+  simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 910;
+  testString::afterConcat = [] { simulatedTimerOffsetUs += 20; };
+  const auto start = esp_timer_get_time();
+  server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
+  const auto build = esp_timer_get_time() - start - 1000;
+  const auto bytes = server.body.length();
+  assert(server.code == 400 && build > 10);
+
+  testString::afterConcat = nullptr;
+  testString::appendLimit = 0;
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 700; };
+  server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
+  assert(server.code == 503 && server.usedSendP);
+  assert(server.body == R"({"message":"Profile binding preview unavailable","error":"PROFILE_PREVIEW_UNAVAILABLE"})");
+  const auto fallbackBytes = server.body.length();
+  testString::appendLimit = testString::NoLimit;
+  testWeb::afterHeader = testWeb::afterSend = nullptr;
+  simulatedTimerOffsetUs = originalOffset;
+  server.requestHeaders.clear();
+  server.setRequestBody("");
+
+  const auto report = statusJson();
+  const auto timings = report["preview_http_timing"];
+  assert(timings.size() == 4);
+  for (const auto* key : {"automation_saved", "automation_draft", "profile_import"}) {
+    const auto timing = timings[key];
+    assert(timing["last_status"] == (!strcmp(key, "automation_saved") ? 404 : 400));
+    assert(timing["response_count"] == 1 && timing["unavailable_count"] == 0);
+    assert(timing["last_send_us"] == 100 && timing["max_send_us"] == 100);
+  }
+  const auto bindings = timings["profile_bindings"];
+  assert(bindings["last_status"] == 503 && bindings["last_bytes"] == fallbackBytes);
+  assert(bindings["last_build_us"] == 0 && bindings["last_send_us"] == 700);
+  assert(bindings["max_bytes"] == std::max(bytes, fallbackBytes));
+  assert(bindings["max_build_us"] == build && bindings["max_send_us"] == 700);
+  assert(bindings["response_count"] == 2 && bindings["unavailable_count"] == 1);
+  std::cout << "Preview HTTP timing passed: four routes, preflight, timer wrap, phases and failure peaks\n";
+}
+
+static void checkPreviewBodyLimits(WebServer& server) {
+  const struct {
+    const char* path;
+    const char* timingKey;
+    size_t limit;
+    const char* error;
+  } routes[] = {
+    {"/api/v1/automation/preview", "automation_draft", founderAutomation::ConfigMaxBytes,
+     R"({"message":"Draft exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
+    {"/api/v1/profiles/bindings/preview", "profile_bindings", founderProfile::MaxProfileBytes,
+     R"({"message":"Profile exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
+    {"/api/v1/sensors/redundancy/preview", "sensor_redundancy", 1024,
+     R"({"message":"Sensor policy exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
+    {"/api/v1/configuration/restore/preview", "restore", founderEquipment::BackupMaxBytes,
+     R"({"message":"Restore preview exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
+    {"/api/v1/profiles/import/preview", "profile_import", founderProfile::MaxImportBytes,
+     R"({"message":"Profile request exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
+  };
+  server.requestHeaders["Content-Type"] = "application/json";
+  for (const auto& route : routes) {
+    const auto before = statusJson();
+    const auto count = before["preview_http_timing"][route.timingKey]["response_count"].as<unsigned>();
+    const auto body = "{}" + std::string(route.limit - 2, ' ');
+    server.setRequestBody((body + " ").c_str());
+    server.request(route.path, HTTP_POST);
+    assert(server.code == 413 && server.usedSendP && server.body == route.error);
+    assert(server.responseHeaders.at("Cache-Control") == "no-store" && server.indexedArgumentReads == 0);
+    assert(statusJson()["preview_http_timing"][route.timingKey]["response_count"].as<unsigned>() == count);
+
+    server.setRequestBody(body.c_str());
+    server.request(route.path, HTTP_POST);
+    assert(server.code == 400 && server.indexedArgumentReads == 1);
+    assert(statusJson()["preview_http_timing"][route.timingKey]["response_count"] == count + 1);
+  }
+  server.requestHeaders.clear();
+  server.setRequestBody("");
+  std::cout << "Preview body limits passed: exact capacity and 413 before the application copy\n";
+}
+
+static void checkSnapshotHttpTiming(WebServer& server) {
+  const auto beforeSetup = statusJson();
+  assert(beforeSetup["http_route_counts_omit_zero"] == true);
+  assert(beforeSetup["snapshot_http_timing"].isUnbound());
+  webSetupNetwork = true;
+  for (const char* path : {"/api/v1/sensors/descriptors", "/api/v1/diagnostics/memory", "/api/v1/status", "/api/status", "/api/v1/history", "/api/v1/history/daily",
+                           "/api/v1/history/weekly", "/api/v1/history/monthly", "/api/v1/history/summary",
+                           "/api/v1/configuration", "/api/v1/virtual-sensors/configuration",
+                           "/api/v1/events", "/api/v1/signals", "/api/v1/automation/preview",
+                           "/api/v1/dashboard/layout"}) {
+    server.request(path, HTTP_GET);
+    assert(server.code == 403 && server.responseHeaders.at("Cache-Control") == "no-store");
+    JsonDocument error;
+    assert(!deserializeJson(error, server.body) && error["message"] == "Setup network");
+    assert(error["error"] == "SETUP_INTERFACE" && error.size() <= 3);
+  }
+  webSetupNetwork = false;
+  const auto afterSetup = statusJson();
+  for (const char* key : {"status_http_timing", "history_http_timing", "snapshot_http_timing",
+                         "preview_http_timing"}) {
+    assert(beforeSetup[key].isUnbound() && afterSetup[key].isUnbound());
+  }
+
+  const auto originalOffset = simulatedTimerOffsetUs;
+  simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 910;
+  testWeb::afterHeader = [] { simulatedTimerOffsetUs += 900; };
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 100; };
+  testString::afterConcat = [] { simulatedTimerOffsetUs += 20; };
+  const char* routes[] = {"/api/v1/events", "/api/v1/signals", "/api/v1/configuration",
+                          "/api/v1/virtual-sensors/configuration"};
+  const char* keys[] = {"events", "signals", "equipment_configuration", "virtual_sensor_configuration"};
+  uint32_t eventBuild = 0, eventBytes = 0;
+  for (unsigned i = 0; i < 4; ++i) {
+    const auto start = esp_timer_get_time();
+    server.request(routes[i], HTTP_GET);
+    const auto build = esp_timer_get_time() - start - 1000;
+    if (server.code != 200 || build <= 10) {
+      std::cerr << routes[i] << " returned " << server.code << " after " << build << " build us\n";
+    }
+    assert(server.code == 200 && server.body.length() && build > 10);
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    testString::afterConcat = nullptr;
+    const auto report = statusJson();
+    const auto timing = report["snapshot_http_timing"][keys[i]];
+    assert(report["snapshot_http_timing"].size() == i + 1);
+    assert(timing["last_status"] == 200 && timing["last_bytes"] == server.body.length());
+    assert(timing["last_build_us"] == build && timing["last_send_us"] == 100);
+    assert(timing["response_count"] == 1 && timing["unavailable_count"] == 0);
+    if (i == 0) {
+      eventBuild = build;
+      eventBytes = server.body.length();
+    }
+    testString::afterConcat = [] { simulatedTimerOffsetUs += 20; };
+  }
+  testString::afterConcat = nullptr;
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 700; };
+  testString::appendLimit = 0;
+  server.request(routes[0], HTTP_GET);
+  testString::appendLimit = testString::NoLimit;
+  testWeb::afterHeader = testWeb::afterSend = nullptr;
+  simulatedTimerOffsetUs = originalOffset;
+  assert(server.code == 503 && server.usedSendP && server.body == R"({"message":"Event log unavailable","error":"EVENTS_UNAVAILABLE"})");
+  const auto recovered = statusJson();
+  const auto events = recovered["snapshot_http_timing"]["events"];
+  assert(events["last_status"] == 503 && events["last_bytes"] == server.body.length());
+  assert(events["last_build_us"] == 0 && events["last_send_us"] == 700);
+  assert(events["max_build_us"] == eventBuild && events["max_send_us"] == 700);
+  assert(events["max_bytes"] == std::max<size_t>(eventBytes, server.body.length()));
+  assert(events["response_count"] == 2 && events["unavailable_count"] == 1);
+  assert(recovered["snapshot_http_timing"]["signals"]["max_send_us"] == 100);
+  std::cout << "Snapshot HTTP timing passed: four independent routes, wrap, preflight and failure\n";
+}
+
+static void checkHistoryHttpTiming() {
+  founderWeb::begin();
+  assert(testWeb::started);
+  auto& server = *testWeb::started;
+  checkPreviewHttpTiming(server);
+  checkPreviewBodyLimits(server);
+  checkJsonMediaTypes(server);
+  checkJsonBodyFraming(server);
+  checkStatusHttpTiming(server);
+  checkStatusWriteFailures(server);
+  checkStatusEncoding(server);
+  JsonDocument report;
+  server.request("/api/v1/status", HTTP_GET);
+  assert(server.code == 200 && !deserializeJson(report, server.body));
+  assert(report["history_http_timing"].isUnbound());
+
+  const auto originalOffset = simulatedTimerOffsetUs;
+  simulatedTimerOffsetUs += int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+  uint32_t liveBuild = 0, liveBytes = 0;
+  const char* const routes[] = {
+      "/api/v1/history", "/api/v1/history/daily", "/api/v1/history/weekly",
+      "/api/v1/history/monthly", "/api/v1/history/summary"};
+  const char* const keys[] = {"live", "daily", "weekly", "monthly", "summary"};
+  server.arguments = {{"source", "FAN1"}, {"signal", "actuation.percent"}, {"minutes", "5"}};
+  for (unsigned i = 0; i < 5; ++i) {
+    testString::afterConcat = [] { simulatedTimerOffsetUs += 20; };
+    testWeb::afterHeader = [] { simulatedTimerOffsetUs += 900; };
+    testWeb::afterSend = [] { simulatedTimerOffsetUs += 700; };
+    const auto started = esp_timer_get_time();
+    server.request(routes[i], HTTP_GET);
+    const auto build = esp_timer_get_time() - started - 1600;
+    const auto bytes = server.body.length();
+    assert(build > 0 && server.code == 200 && bytes);
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    testString::afterConcat = nullptr;
+    testWeb::afterHeader = testWeb::afterSend = nullptr;
+
+    server.request("/api/v1/status", HTTP_GET);
+    assert(server.code == 200 && !deserializeJson(report, server.body));
+    const auto timing = report["history_http_timing"][keys[i]];
+    assert(timing["last_status"] == 200 && timing["last_bytes"] == bytes);
+    assert(timing["last_build_us"] == build && timing["last_send_us"] == 700);
+    assert(timing["response_count"] == 1 && timing["unavailable_count"] == 0);
+    assert(timing["max_build_us"] == build && timing["max_send_us"] == 700 && timing["max_bytes"] == bytes);
+    if (i == 0) {
+      liveBuild = build;
+      liveBytes = bytes;
+    }
+  }
+
+  testString::reserveLimit = 64;
+  testWeb::afterSend = [] { simulatedTimerOffsetUs += 100; };
+  server.request("/api/v1/history", HTTP_GET);
+  assert(server.code == 503 && server.usedSendP && server.body == R"({"error":"HISTORY_MEMORY"})");
+  const auto errorBytes = server.body.length();
+  testString::reserveLimit = testString::NoLimit;
+  testWeb::afterSend = nullptr;
+  server.request("/api/v1/status", HTTP_GET);
+  assert(server.code == 200 && !deserializeJson(report, server.body));
+  const auto live = report["history_http_timing"]["live"];
+  assert(live["last_status"] == 503 && live["last_bytes"] == errorBytes);
+  assert(live["response_count"] == 2 && live["unavailable_count"] == 1);
+  assert(report["history_http_timing"]["daily"]["response_count"] == 1);
+  assert(report["history_http_timing"]["daily"]["unavailable_count"] == 0);
+  assert(live["last_build_us"] == 0 && live["last_send_us"] == 100);
+  assert(live["max_build_us"] == liveBuild && live["max_send_us"] == 700 && live["max_bytes"] == liveBytes);
+  assert(report["history_http_timing"].size() == 5);
+  for (const auto* path : {"/api/v1/history", "/api/v1/history/summary"}) {
+    testString::appendLimit = 64;
+    server.request(path, HTTP_GET);
+    testString::appendLimit = testString::NoLimit;
+    assert(server.code == 503 && server.usedSendP && server.body == R"({"error":"HISTORY_MEMORY"})");
+    server.request(path, HTTP_GET);
+    assert(server.code == 200 && !server.usedSendP && !deserializeJson(report, server.body));
+  }
+  assert(report["capture"].isUnbound());
+  server.arguments["identity"] = "1";
+  server.request("/api/v1/history/summary", HTTP_GET);
+  assert(server.code == 200 && !deserializeJson(report, server.body));
+  assert(report["capture"]["cube_id"] == founderApp::deviceId());
+  assert(report["capture"]["boot_session_id"] == founderApp::bootSession());
+  server.arguments.erase("identity");
+  simulatedTimerOffsetUs = originalOffset;
+  std::cout << "History HTTP timing passed: production routes, timer wrap, phases, bytes and error peaks\n";
+}
+
+static void checkBackupHttpWriteFailures(WebServer& server) {
+  for (const auto* path : {"/api/v1/configuration", "/api/v1/virtual-sensors/configuration"}) {
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char prefix[] = "{\"revision\":";
+      return size >= sizeof(prefix) - 1 && !memcmp(data, prefix, sizeof(prefix) - 1);
+    };
+    server.request(path, HTTP_GET);
+    testString::rejectConcat = nullptr;
+    JsonDocument backup;
+    assert(server.code == 200 && !deserializeJson(backup, server.body));
+    const String complete = server.body;
+    testString::appendLimit = complete.length() - 1;
+    server.request(path, HTTP_GET);
+    testString::appendLimit = testString::NoLimit;
+    assert(server.code == 503 && server.usedSendP);
+    assert(server.body == R"({"ok":false,"message":"Configuration unavailable","error":"CONFIGURATION_UNAVAILABLE"})");
+    assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    server.request(path, HTTP_GET);
+    assert(server.code == 200 && server.body == complete.c_str());
+  }
+
+  JsonDocument bounded;
+  bounded["value"] = "test";
+  String response;
+  const size_t length = measureJson(bounded);
+  testString::largestReserve = 0;
+  assert(!founderJson::writeBoundedObject(response, bounded, length - 1));
+  assert(testString::largestReserve == 0);
+  assert(founderJson::writeBoundedObject(response, bounded, length) && response.length() == length);
+  std::cout << "Backup writes: 503 on both routes, complete recovery and size checked before reserve\n";
+}
+
 int main(int argc, char** argv) {
+  const char* mode = argc > 1 ? argv[1] : "";
+  if (!strcmp(mode, "--dashboard-transfer")) {
+    assert(argc == 4);
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    webSetupNetwork = false;
+    const auto fetch = [&](const char* offer) {
+      server.requestHeaders["Accept-Encoding"] = offer;
+      server.request("/", HTTP_GET);
+      assert(server.code == 200 && server.usedSendP && server.responseHeaders.at("Vary") == "Accept-Encoding");
+    };
+    for (const char* offer : {"", "br", "*", "gzip;q=0", "x-gzip2", "gzip, br;q=0.5"}) {
+      fetch(offer);
+      assert(!server.responseHeaders.count("Content-Encoding") && strstr(server.body.c_str(), "<!doctype html>"));
+    }
+    const auto baseline = server.body.length();
+    assert(std::ofstream(argv[2], std::ios::binary).write(server.body.c_str(), baseline));
+    for (const char* offer : {"gzip", "br, GZip, deflate"}) {
+      fetch(offer);
+      assert(server.responseHeaders.at("Content-Encoding") == "gzip" && server.body.length() < baseline);
+    }
+    assert(std::ofstream(argv[3], std::ios::binary).write(server.body.c_str(), server.body.length()));
+    webSetupNetwork = true;
+    server.request("/", HTTP_GET);
+    assert(!server.usedSendP && !server.responseHeaders.count("Content-Encoding"));
+    return 0;
+  }
+  if (!strcmp(mode, "--weekly-temperature-reference")) {
+    founderHistory::begin();
+    constexpr uint32_t epoch = 1800000017, start = UINT32_MAX - 45000;
+    const char* source = "reference-probe";
+    const auto read = [&]() {
+      String bytes;
+      assert(founderHistory::weeklyJson(source, "climate.temperature_c", bytes) == 200);
+      JsonDocument report;
+      assert(!deserializeJson(report, bytes));
+      return report;
+    };
+    for (unsigned day = 0; day <= 7; ++day) {
+      for (unsigned n = 0; n < 60; ++n) {
+        const unsigned seconds = day * 86400 + n * 30;
+        nowMs = uint32_t(start + seconds * 1000U);
+        testEpoch = epoch + seconds + (day == 3 ? 120 : 0);
+        const bool valid = n < (day == 1 ? 48U : day == 2 ? 47U : 60U);
+        signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, valid ? float((day + 1) * 10) : NAN, source);
+        founderHistory::loop();
+        if (n) continue;
+        auto report = read();
+        const auto ref = report["temperature_reference"];
+        assert(ref["days_expected"] == 6 && ref["days_required"] == 3 && ref["samples_required_per_day"] == 48);
+        assert(ref["interval_start_epoch_s"] == testEpoch);
+        if (day == 4) assert(ref["reason"] == "insufficient_days" && ref["qualified_days"] == 2 && ref["reference_c"].isNull());
+        if (day == 5) assert(ref["reason"] == "available" && ref["qualified_days"] == 3 && ref["coverage_score"] == .5 &&
+                             fabs(ref["reference_c"].as<double>() - 80.0 / 3) < .00001);
+        if (day == 7) assert(ref["qualified_days"] == 4 && ref["reference_c"] == 50);
+      }
+    }
+    clockReady = false;
+    assert(read()["temperature_reference"]["reason"] == "clock_unavailable");
+    clockReady = true;
+    testEpoch += 300;
+    assert(read()["temperature_reference"]["reference_c"].isNull());
+    founderHistory::begin();
+    String bytes;
+    assert(founderHistory::weeklyJson(source, "climate.temperature_c", bytes) == 404);
+    std::cout << "Weekly temperature reference: coverage threshold, clock jumps, source reset, ring eviction and uptime wrap passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-allocation-failures")) {
+    for (unsigned limit = 0; limit <= 4; ++limit) {
+      testExternalBlockLimit = limit;
+      founderHistory::begin();
+      JsonDocument report;
+      founderHistory::appendStorageFootprint(report.to<JsonObject>());
+      unsigned expectedCount = 0;
+      for (const char* key : {"daily_bytes", "weekly_bytes", "monthly_bytes", "sample_ages_bytes"}) {
+        assert((report[key].as<unsigned>() > 0) == (expectedCount < limit));
+        ++expectedCount;
+      }
+      assert(testExternalBlocks == limit);
+      String body;
+      assert(founderHistory::liveJson(body) == 200);
+      unsigned tierIndex = 0;
+      for (auto json : {founderHistory::dailyJson, founderHistory::weeklyJson, founderHistory::monthlyJson}) {
+        const bool available = limit > tierIndex++;
+        assert(json("", "", body) == 200);
+        JsonDocument catalog;
+        assert(!deserializeJson(catalog, body) && catalog["available"] == available);
+        assert(json("missing", "climate.temperature_c", body) == (available ? 404 : 503));
+      }
+      founderHistory::begin();
+      assert(testExternalBlocks == limit);
+    }
+    std::cout << "History allocation: live RAM and each available tier survive simulated PSRAM exhaustion\n";
+    return 0;
+  }
+  const bool sensorSave = !strcmp(mode, "--bound-sensor-save");
+  const bool failRevocationIntent = !strcmp(mode, "--bound-sensor-fail-intent");
+  const bool failRevocationRest = !strcmp(mode, "--bound-sensor-fail-rest");
+  const bool revocationFault = failRevocationIntent || failRevocationRest;
+  const bool revokedBoot = !strcmp(mode, "--bound-sensor-revoked");
+  const bool sensorChanged = revocationFault || !strcmp(mode, "--bound-sensor-changed");
+  const bool sensorLegacy = !strcmp(mode, "--bound-sensor-legacy");
+  const bool sensorLoad = revokedBoot || sensorChanged || sensorLegacy || !strcmp(mode, "--bound-sensor-load");
+  const bool changedZone = !strcmp(mode, "--plan-changed-zone-load");
+  const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
+  const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
+  const bool changedPlan = !strcmp(mode, "--plan-changed-content-load");
+  const bool truncatedIntent = !strcmp(mode, "--plan-truncated-intent-load");
+  const bool flippedIntent = !strcmp(mode, "--plan-flipped-intent-load");
+  const bool legacyRevision = !strcmp(mode, "--plan-legacy-revision-load");
+  const bool otaBootTest = strncmp(mode, "--ota-boot-", 11) == 0;
   if (argc > 2 &&
       (!strcmp(argv[1], "--reboot-load") || !strcmp(argv[1], "--plan-load") ||
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
-       !strcmp(argv[1], "--plan-corrupt-intent-load") ||
+       !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
+       sensorLoad || changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
+       !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
        !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
+  }
+  std::vector<uint8_t> originalRegistry;
+  if (sensorChanged) {
+    auto& blob = testNvs::data.at("founder-app/virtual-sensors");
+    if (revocationFault) originalRegistry = blob;
+    const std::string before = "SHT4x@ch0/0x44";
+    const auto field = std::search(blob.begin(), blob.end(), before.begin(), before.end());
+    assert(field != blob.end());
+    field[8] = '1';  // Change only the temperature input, retaining source identity and revision.
+  }
+  if (sensorLegacy) {
+    auto& intent = testNvs::data.at("founder-app/operation");
+    const uint32_t marker[] = {0x47525633U, ~0x47525633U};
+    intent.resize(8 * sizeof(uint32_t));
+    memcpy(intent.data(), marker, sizeof(marker));
+  }
+  if (changedZone) testTimezoneIndex = 1;
+  if (changedPlan) {
+    auto& bytes = testNvs::data.at("founder-devices/configuration");
+    JsonDocument stored;
+    assert(!deserializeJson(stored, bytes.data(), bytes.size()));
+    auto slot = stored["equipment"][0]["plan"]["slots"][0];
+    assert(slot["end_minute"] == 540);
+    slot["end_minute"] = 541;
+    std::string replaced;
+    serializeJson(stored, replaced);
+    bytes.assign(replaced.begin(), replaced.end());
+  }
+  if (!strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
+      truncatedIntent || flippedIntent || legacyRevision || legacyTimezone || legacyFingerprint || !strcmp(mode, "--plan-legacy-intent-load")) {
+    auto& intent = testNvs::data.at("founder-app/operation");
+    assert(intent.size() == 10 * sizeof(uint32_t));
+    if (legacyTimezone) {
+      const uint32_t marker[] = {0x47525633U, ~0x47525633U};
+      memcpy(intent.data(), marker, sizeof(marker));
+      intent.resize(8 * sizeof(uint32_t));
+    } else if (legacyFingerprint) {
+      const uint32_t oldMarker[] = {0x47525632U, ~0x47525632U};
+      memcpy(intent.data(), oldMarker, sizeof(oldMarker));
+      intent.resize(6 * sizeof(uint32_t));
+    } else if (legacyRevision || !strcmp(mode, "--plan-legacy-intent-load")) {
+      const uint32_t legacy[] = {0x47525631U, ~0x47525631U};
+      memcpy(intent.data(), legacy, sizeof(legacy));
+      intent.resize((legacyRevision ? 4 : 2) * sizeof(uint32_t));
+    } else if (truncatedIntent) {
+      assert(argc == 4);
+      intent.resize(std::stoul(argv[3]));
+    } else if (flippedIntent) {
+      assert(argc == 4);
+      intent.at(std::stoul(argv[3])) ^= 1;
+    } else {
+      intent[8] ^= 1;
+      if (!strcmp(mode, "--plan-revision-load")) intent[12] ^= 1;
+    }
   }
   if (argc > 1 && !strcmp(argv[1], "--plan-no-intent-load")) {
     testNvs::data.erase("founder-app/operation");
@@ -274,17 +1753,3772 @@ int main(int argc, char** argv) {
   if (argc > 1 && !strcmp(argv[1], "--empty-ledger")) {
     testNvs::data["founder-devices/events"] = {};
   }
-  if (argc > 1 && !strcmp(argv[1], "--driver-failure")) {
+  const bool concurrentFaults = !strcmp(mode, "--concurrent-faults");
+  if (concurrentFaults || !strcmp(mode, "--driver-failure")) {
     failOutputInit = true;
   }
-  if (argc > 1 && !strcmp(argv[1], "--app-storage-failure")) {
+  if (concurrentFaults || !strcmp(mode, "--app-storage-failure")) {
     testNvs::failBegin = "founder-app";
   }
-  founderApp::bootSafetyBegin();
+  const bool optionalStartup = !strcmp(mode, "--optional-startup");
+  if (optionalStartup) {
+    oledPresent = clockReady = false;
+    testNvs::data["founder-app/climate-inputs"] = {1, 0, 0};
+    const uint32_t invalidTargets[] = {1, 0x7fc00000, 0x42820000};
+    const auto* bytes = reinterpret_cast<const uint8_t*>(invalidTargets);
+    testNvs::data["founder-app/targets"].assign(bytes, bytes + sizeof(invalidTargets));
+  }
+  if (otaBootTest) {
+    assert(argc == 3);
+    loadNvs(argv[2]);  // Existing equipment and a durable release.
+    runningPartition = &fakeOta1;
+    runningState = ESP_OTA_IMG_PENDING_VERIFY;
+    runningStateResult = ESP_OK;
+    clockReady = false;
+    if (!strcmp(mode, "--ota-boot-settings")) testNvs::failBegin = "founder-devices";
+    if (!strcmp(mode, "--ota-boot-driver")) failOutputInit = true;
+    if (!strcmp(mode, "--ota-boot-rest")) testNvs::failKey = "vgrow-rest/enabled";
+    if (!strcmp(mode, "--ota-boot-confirm")) confirmResult = ESP_ERR_NOT_SUPPORTED;
+    if (!strcmp(mode, "--ota-boot-state")) runningStateResult = ESP_ERR_NOT_SUPPORTED;
+  }
+  for (const char* reason : {"PANIC", "BROWNOUT", "INTERRUPT_WATCHDOG", "TASK_WATCHDOG", "WATCHDOG",
+                             "UNKNOWN", "", "NEW_RESET_CAUSE"}) {
+    assert(!founderEvents::resetAllowsScheduleResume(reason));
+  }
+  assert(!founderEvents::resetAllowsScheduleResume(nullptr));
+  assert(founderEvents::resetAllowsScheduleResume("POWER_ON"));
+  assert(founderEvents::resetAllowsScheduleResume("SOFTWARE"));
+  assert(founderEvents::resetAllowsScheduleResume("EXTERNAL"));
+  assert(founderEvents::resetAllowsScheduleResume("DEEP_SLEEP"));
+  assert(founderEvents::resetAllowsScheduleResume("SDIO"));
+  founderApp::bootSafetyBegin("POWER_ON");
   founderApp::settingsBegin();
   founderOutputs::begin();
   founderEquipment::begin();
   signalRegistry_begin();
+  if (sensorLoad) {
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, sensorChanged ? "SHT4x@ch1/0x44" : "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    assert(restMode_isEnabled() && manualFans[0] == 0);
+    const auto snapshot = statusJson();
+    const auto registry = snapshot["virtual_sensors"];
+    assert(registry["settings_ok"] == true && registry["revision"] == 1);
+    assert(registry["items"][0]["temperature_source"] ==
+           (sensorChanged ? "SHT4x@ch1/0x44" : "SHT4x@ch0/0x44"));
+    if (revocationFault) testNvs::failKey = failRevocationIntent ? "founder-app/operation" : "vgrow-rest/enabled";
+    founderApp::loop();
+    if (revocationFault) {
+      assert(argc == 4 && restMode_isEnabled() && manualFans[0] == 0);
+      Preferences rest;
+      assert(rest.begin("vgrow-rest", true) && rest.getBool("enabled", false) == failRevocationIntent);
+      const auto& intent = testNvs::data.at("founder-app/operation");
+      assert(intent.size() == (failRevocationIntent ? 10 : 2) * sizeof(uint32_t));
+      // Remove the initial mismatch. Only the surviving Pause write can now block resume.
+      testNvs::data["founder-app/virtual-sensors"] = originalRegistry;
+      saveNvs(argv[3]);
+      return 0;
+    }
+    if (revokedBoot) {
+      assert(restMode_isEnabled() && manualFans[0] == 0);
+      assert(!statusJson()["schedule_resume_pending"].as<bool>());
+      assert(founderApp::setRest(false));
+      founderApp::loop();
+    }
+    if (sensorChanged || sensorLegacy) {
+      assert(restMode_isEnabled() && manualFans[0] == 0);
+      assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
+      founderApp::loop();
+      assert(restMode_isEnabled() && manualFans[0] == 0);
+      assert(founderApp::setRest(false));
+      founderApp::loop();
+    }
+    assert(!restMode_isEnabled() && manualFans[0] > 60);
+    return 0;
+  }
+  if (!strcmp(mode, "--pump-budget")) {
+    JsonDocument config;
+    assert(!deserializeJson(config, rebootConfig));
+    auto pump = config["equipment"][0];
+    const auto save = [&] {
+      String body;
+      serializeJson(config, body);
+      return run(body.c_str());
+    };
+    for (const char* invalid : {"null", "false", "0", "-1", "0.5", "86400001"}) {
+      JsonDocument limit;
+      assert(!deserializeJson(limit, invalid));
+      pump["max_daily_runtime_ms"].set(limit.as<JsonVariantConst>());
+      assert(!save() && founderEquipment::localRevision() == 0);
+    }
+    pump["max_daily_runtime_ms"] = 1000;
+    assert(save());
+    String backup;
+    JsonDocument saved;
+    assert(founderEquipment::backup(backup) && !deserializeJson(saved, backup));
+    assert(saved["configuration"]["schema"] == 7 &&
+           saved["configuration"]["equipment"][0]["max_daily_runtime_ms"] == 1000);
+    assert(founderApp::setRest(false));
+    nowMs = 600000;
+    const auto pulse = [](const char* event, unsigned runtime) {
+      JsonDocument command;
+      command["cmd"] = "run_device";
+      command["id"] = "dev1";
+      command["runtime_ms"] = runtime;
+      command["event_id"] = event;
+      String body;
+      serializeJson(command, body);
+      return run(body.c_str());
+    };
+    const auto stop = [] { assert(run(R"({"cmd":"stop_device","id":"dev1"})")); };
+    clockReady = false;
+    assert(!pulse("no-clock", 600));
+    clockReady = true;
+    assert(pulse("one", 600));
+    assert(statusJson()["equipment"][0]["runtime_budget_remaining_ms"] == 400);
+    stop();  // Ending early cannot refund the reservation.
+    assert(!pulse("one", 400) && !pulse("too-large", 401));
+    assert(pulse("two", 400));
+    stop();
+    const auto exhausted = testNvs::data;
+    founderEquipment::begin();
+    assert(!pulse("exhausted", 1) && testNvs::data == exhausted);
+    assert(founderOutputs::applied(1) == 0);
+    testEpoch -= 86400;
+    assert(!pulse("earlier-day", 1));
+    assert(statusJson()["equipment"][0]["runtime_budget_remaining_ms"].isUnbound());
+    testEpoch += 2 * 86400;
+    testNvs::failKey = "founder-devices/pump-budget";
+    assert(!pulse("write-failure", 1000) && founderOutputs::applied(1) == 0);
+    testNvs::failKey = "";
+    const auto repair = [&](bool remote = false, int revisionOffset = 0) {
+      JsonDocument request;
+      request["cmd"] = "repair_pump_budget";
+      request["expected_revision"] = unsigned(founderEquipment::localRevision() + revisionOffset);
+      String text;
+      serializeJson(request, text);
+      return run(text.c_str(), remote);
+    };
+    assert(statusJson()["pump_budget_repair_needed"] == true && !repair());
+    assert(founderApp::setRest(true));
+    const auto readable = testNvs::data;
+    testNvs::failReadKey = "founder-devices/pump-budget";
+    assert(!repair() && testNvs::data == readable);
+    testNvs::failReadKey = "";
+    assert(repair() && testNvs::data == readable);
+    assert(statusJson()["pump_budget_repair_needed"].isUnbound());
+    assert(founderApp::setRest(false));
+    founderEquipment::begin();
+    assert(!pulse("write-failure", 1000));  // The manual event is already consumed.
+    assert(pulse("new-day", 1000));
+    stop();
+    testNvs::data["founder-devices/pump-budget"] = {1, 2, 3};
+    founderEquipment::begin();
+    assert(!pulse("corrupt", 1) && founderOutputs::applied(1) == 0);
+    testNvs::data.erase("founder-devices/pump-budget");
+    founderEquipment::begin();
+    assert(!pulse("missing", 1) && founderOutputs::applied(1) == 0);
+    assert(founderApp::setRest(true));
+    const auto missing = testNvs::data;
+    for (const auto size : {4U, 17U, 31U, 32U, 48U}) {
+      auto& newer = testNvs::data["founder-devices/pump-budget"];
+      newer.assign(size, 0);
+      newer[0] = 2;
+      const auto future = testNvs::data;
+      founderEquipment::begin();
+      assert(!repair() && testNvs::data == future);
+    }
+    testNvs::data["founder-devices/pump-budget"].clear();
+    const auto unknownLength = testNvs::data;
+    founderEquipment::begin();
+    assert(!repair() && testNvs::data == unknownLength);
+    for (const auto size : {1U, 3U, 4U, 31U}) {
+      auto& shortRecord = testNvs::data["founder-devices/pump-budget"];
+      shortRecord.assign(size, 0);
+      shortRecord[0] = 1;
+      const auto unreadable = testNvs::data;
+      testNvs::failReadKey = "founder-devices/pump-budget";
+      founderEquipment::begin();
+      assert(!repair() && testNvs::data == unreadable);
+      testNvs::failReadKey = "";
+      assert(repair() && restMode_isEnabled() && founderOutputs::applied(1) == 0);
+      assert(statusJson()["equipment"][0]["runtime_budget_remaining_ms"] == 0);
+    }
+    testNvs::data = missing;
+    founderEquipment::begin();
+    const auto beforeRepair = testNvs::data;
+    assert(!repair(true) && !repair(false, 1));
+    const auto savedEpoch = testEpoch;
+    testEpoch = 0;
+    assert(!repair());
+    testEpoch = savedEpoch;
+    testNvs::failKey = "founder-devices/pump-budget";
+    assert(!repair() && testNvs::data == beforeRepair);
+    testNvs::failKey = "";
+    assert(repair() && restMode_isEnabled() && founderOutputs::applied(1) == 0);
+    auto repairedState = testNvs::data;
+    const auto repairedRecord = repairedState.at("founder-devices/pump-budget");
+    repairedState.erase("founder-devices/pump-budget");
+    assert(repairedState == beforeRepair && repairedRecord.size() == 8 * sizeof(uint32_t));
+    uint32_t words[8];
+    memcpy(words, repairedRecord.data(), sizeof(words));
+    for (unsigned n = 0; n < 3; ++n) {
+      assert(words[1 + n * 2] == testEpoch / 86400 && words[2 + n * 2] == 86400000);
+    }
+    for (unsigned field = 1; field <= 6; ++field) {
+      const uint32_t tomorrow = testEpoch / 86400 + 1;
+      uint32_t invalid[8];
+      memcpy(invalid, words, sizeof(invalid));
+      // Keep a valid future reservation on a different physical port.
+      const unsigned other = 1 + 2 * (((field - 1) / 2 + 1) % 3);
+      invalid[other] = tomorrow;
+      invalid[field] = field % 2 ? UINT32_MAX / 86400 + 1 : 86400001;
+      invalid[7] = founderStorage::bytesChecksum(invalid, 7 * sizeof(uint32_t));
+      auto& record = testNvs::data["founder-devices/pump-budget"];
+      memcpy(record.data(), invalid, sizeof(invalid));
+      const auto before = record;
+      founderEquipment::begin();
+      assert(founderEquipment::pumpBudgetRepairNeeded() && record == before);
+      assert(repair() && restMode_isEnabled() && founderOutputs::applied(1) == 0);
+      uint32_t recovered[8];
+      memcpy(recovered, record.data(), sizeof(recovered));
+      for (unsigned day = 1; day < 7; day += 2) {
+        assert(recovered[day] == (day == other ? tomorrow : testEpoch / 86400));
+        assert(recovered[day + 1] == 86400000);
+      }
+      founderEquipment::begin();
+      assert(!founderEquipment::pumpBudgetRepairNeeded());
+    }
+    testNvs::data["founder-devices/pump-budget"] = repairedRecord;
+    founderEquipment::begin();
+    assert(repair() && testNvs::data.at("founder-devices/pump-budget") == repairedRecord);
+    testNvs::data["founder-devices/pump-budget"].back() ^= 1;
+    founderEquipment::begin();
+    assert(founderEquipment::pumpBudgetRepairNeeded() && repair());
+    assert(testNvs::data.at("founder-devices/pump-budget") == repairedRecord);
+    assert(statusJson()["equipment"][0]["runtime_budget_remaining_ms"] == 0);
+    assert(founderApp::setRest(false));
+    assert(!pulse("repaired-today", 1));
+    testEpoch += 86400;
+    assert(pulse("repaired-tomorrow", 1));
+    stop();
+    std::cout << "Daily pump reservations survive stop and reload, clock rollback and storage failures\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--rapid-restarts")) {
+    // The host retains the same RTC word between simulated boot entry calls.
+    const uint32_t release[2] = {0x47525631U, ~0x47525631U};
+    Preferences operation;
+    assert(operation.begin("founder-app", false));
+    assert(operation.putBytes("operation", release, sizeof(release)) == sizeof(release));
+    assert(restMode_setEnabled(false, true));
+    const auto reboot = [](const char* reason) {
+      founderApp::bootSafetyBegin(reason);
+      founderApp::settingsBegin();
+      return statusJson();
+    };
+    const auto second = reboot("SOFTWARE");
+    assert(second["rapid_restart_pause"] == false && second["schedule_resume_pending"] == true);
+    nowMs = UINT32_MAX - 30000;
+    founderApp::loop();
+    nowMs += 59999;
+    founderApp::loop();
+    const auto third = reboot("SOFTWARE");
+    assert(third["rapid_restart_pause"] == true && third["schedule_resume_pending"] == false);
+    assert(restMode_isEnabled());
+    for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+    Preferences persisted;
+    assert(persisted.begin("vgrow-rest", true) && persisted.getBool("enabled", false));
+    const auto beforeStable = testNvs::data;
+    nowMs = UINT32_MAX - 30000;
+    founderApp::loop();
+    nowMs += 60000;
+    founderApp::loop();
+    assert(testNvs::data == beforeStable);
+    const auto settled = reboot("SOFTWARE");
+    assert(settled["rapid_restart_pause"] == false && settled["schedule_resume_pending"] == false);
+    assert(reboot("SOFTWARE")["rapid_restart_pause"] == false);
+    assert(reboot("SOFTWARE")["rapid_restart_pause"] == true);
+    assert(reboot("POWER_ON")["rapid_restart_pause"] == false);
+    std::cout << "Rapid software restarts revoke saved release; stable control and cold boot reset the count\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-recipe-capacity")) {
+    founderHistory::begin();
+    founderDevices::historyCapacityFixture = true;
+    for (unsigned i = 0; i < 120; ++i) {
+      founderHistory::loop();
+      nowMs += 30000;
+    }
+    // The binary tree has 31 nodes. Its named reference brings the plan to 32.
+    std::string tree = R"({"source":"history-probe-56-00000000000000000000","signal":"climate.temperature_c"})";
+    for (unsigned i = 0; i < 4; ++i) tree = R"({"op":"mean","args":[)" + tree + "," + tree + "]}";
+    std::string request = R"({"schema":1,"definitions":{"tree":)" + tree +
+                          R"(,"result":{"ref":"tree"}},"result":"result"})";
+    request.resize(founderHistory::MaxRecipeRequestBytes, ' ');
+    const String body(request.c_str());
+    String reply;
+    const auto preview = [&]() {
+      return founderHistory::recipeJson(body, reply, founderApp::deviceId(), founderApp::bootSession());
+    };
+    assert(preview() == 200 && reply.length() < 8192);
+    JsonDocument report;
+    assert(!deserializeJson(report, reply) && report["values"].size() == 120 && report["uptimes_ms"].size() == 120);
+    for (const auto v : report["values"].as<JsonArrayConst>()) assert(v.as<double>() < -3.4e38);
+    const auto bytes = reply.length();
+    testString::appendLimit = bytes - 1;
+    assert(preview() == 503 && reply == founderHistory::HistoryMemoryError);
+    testString::appendLimit = testString::NoLimit;
+    assert(preview() == 200 && reply.length() == bytes);
+    std::cout << "Founder recipe capacity: 32 nodes, 120 captures, " << bytes << " response bytes; OOM recovery passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-recipe")) {
+    founderHistory::begin();
+    founderWeb::begin();
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    // Place the five readings across the end of the physical history ring.
+    for (unsigned n = 0; n < founderHistory::Capacity - 2; ++n) {
+      founderHistory::loop();
+      nowMs += 30000;
+    }
+    for (auto temperature : {24.0f, 0.0f, 21.0f, 19.0f, 25.0f}) {
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, temperature, "climate-probe");
+      founderHistory::loop();
+      nowMs += 30000;
+    }
+    founderHistory::loop();
+    String history;
+    assert(founderHistory::liveJson(history, founderApp::deviceId(), founderApp::bootSession()) == 200);
+    std::cout << history.c_str() << '\n';
+    std::string line;
+    while (std::getline(std::cin, line)) {
+      server.setRequestBody(line.c_str());
+      server.request("/api/v1/history/recipe", HTTP_POST);
+      assert(server.responseHeaders.at("Cache-Control") == "no-store");
+      std::cout << server.code << ' ' << server.body.c_str() << '\n';
+    }
+    assert(stored == testNvs::data && writes == outputDriverWrites);
+    return 0;
+  }
+  if (!strcmp(mode, "--climate-score")) {
+    constexpr char Path[] = "/api/v1/history/climate-score";
+    constexpr char Request[] = R"({"window_min":1,"components":[{"source":"climate-probe","signal":"climate.temperature_c","lower":24,"upper":24,"weight":3},{"source":"climate-probe","signal":"climate.humidity_pct","lower":50,"upper":60,"weight":1}]})";
+    founderHistory::begin();
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    const auto stored = testNvs::data;
+    const unsigned writes = outputDriverWrites;
+    JsonDocument report;
+    const auto score = [&](const String& body, int expected = 200) {
+      server.setRequestBody(body);
+      server.request(Path, HTTP_POST);
+      assert(server.code == expected && server.responseHeaders.at("Cache-Control") == "no-store");
+      assert(!deserializeJson(report, server.body));
+    };
+    const auto capture = [](float humidity) {
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 24, "climate-probe");
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, humidity, "climate-probe");
+      founderHistory::loop();
+    };
+    capture(40);
+    score(Request);
+    assert(report["score_percent"].isNull());
+    assert(report["components"][0]["reason"] == "INSUFFICIENT_COVERAGE");
+    nowMs += 45000;
+    capture(60);
+    score(Request);
+    assert(report["minimum_coverage_percent"] == 75 && report["score_percent"] == 87.5);
+    assert(report["components"][0]["coverage_percent"] == 75 &&
+           report["components"][0]["inside_s"] == 45 && report["components"][0]["points"] == 75);
+    assert(report["components"][1]["inside_s"] == 22.5 && report["components"][1]["points"] == 12.5);
+
+    JsonDocument request;
+    assert(!deserializeJson(request, Request));
+    const auto editedScore = [&](int expected = 200) {
+      String encoded;
+      serializeJson(request, encoded);
+      score(encoded, expected);
+    };
+    request["window_min"] = 5;
+    editedScore();
+    assert(report["score_percent"].isNull() && report["components"][0]["coverage_percent"] == 15 &&
+           report["components"][0]["reason"] == "INSUFFICIENT_COVERAGE");
+    request["window_min"] = 1;
+    request["components"][1]["source"] = "not-recorded";
+    editedScore();
+    assert(report["score_percent"].isNull() && report["components"][1]["reason"] == "SERIES_MISSING");
+    request["components"][1]["source"] = "climate-probe";
+    request["components"][1]["weight"] = 0;
+    editedScore(400);
+    request["components"][1]["weight"] = 1;
+    request["components"][1]["signal"] = "climate.temperature_c";
+    editedScore(400);
+    request["components"][1]["signal"] = "actuation.percent";
+    editedScore(400);
+    request["components"][1]["signal"] = "climate.humidity_pct";
+    request["components"][1]["lower"] = 61;
+    editedScore(400);
+    score(std::string(founderHistory::MaxClimateScoreRequestBytes + 1, ' ').c_str(), 413);
+    nowMs += 60000;
+    score(Request);
+    assert(report["current"] == false && report["score_percent"].isNull() &&
+           report["components"][0]["reason"] == "STALE");
+    assert(restMode_isEnabled() && testNvs::data == stored && outputDriverWrites == writes);
+    std::cout << "Founder climate score weights, coverage boundary, missing data, invalid inputs and read-only preview passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--virtual-signal-capture-time")) {
+    constexpr char TemperatureSource[] = "SHT4x@ch0/0x44";
+    const auto sampledAt = uint32_t(nowMs);
+    signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 24, TemperatureSource, sampledAt);
+    founderDevices::secondClimateSample = sampledAt;
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Climate","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
+    const auto capture = sampledAt + founderAutomation::InputMaxAgeMs - 1;
+    nowMs = capture;
+    millisStep = 1;
+    auto status = statusJson();
+    millisStep = 0;
+    assert(status["signals"][0]["quality"] == "OK" &&
+           status["virtual_sensors"]["items"][0]["quality"] == "OK" &&
+           status["virtual_sensors"]["items"][0]["air_vpd_kpa"].is<float>());
+    nowMs = capture + 1;
+    status = statusJson();
+    assert(status["signals"][0]["quality"] == "STALE" &&
+           status["virtual_sensors"]["items"][0]["quality"] == "STALE" &&
+           status["virtual_sensors"]["items"][0]["air_vpd_kpa"].isNull());
+    std::cout << "Founder named climate and physical status share the freshness boundary\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--status-signal-age")) {
+    constexpr char Source[] = "SHT4x@ch0/0x44";
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 25, Source);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 60, Source);
+    nowMs += founderAutomation::InputMaxAgeMs - 1;
+    auto status = statusJson();
+    assert(status["signals"][0]["valid"] == true && status["signals"][0]["value"] == 25);
+    assert(status["environment"]["temperature_c"] == 25 && status["temp_c"] == 25);
+    assert(status["virtual_climate"]["quality"] == "OK");
+    ++nowMs;
+    status = statusJson();
+    assert(status["signals"][0]["valid"] == false && status["signals"][0]["quality"] == "STALE" &&
+           status["signals"][0]["value"].isNull() && status["signals"][0]["source"] == Source &&
+           status["signals"][0]["age_ms"] == founderAutomation::InputMaxAgeMs);
+    assert(status["environment"]["temperature_c"].isNull() && status["temp_c"].isNull());
+    assert(status["virtual_climate"]["quality"] == "STALE" &&
+           status["virtual_climate"]["air_vpd_kpa"].isNull());
+    assert(status["signals"][2]["quality"] == "MISSING" && status["signals"][2]["age_ms"].isNull());
+    assert(signalRegistry_read(SIGNAL_CLIMATE_TEMPERATURE_C).valid);
+    std::cout << "Founder status aliases and climate preview share the physical freshness boundary\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-median-condition")) {
+    founderHistory::begin();
+    founderAutomation::Config config{};
+    config.count = 1;
+    config.rules[0].signal = SIGNAL_CLIMATE_TEMPERATURE_C;
+    strcpy(config.rules[0].source, "SHT4x@ch0/0x44");
+    JsonDocument expression;
+    assert(!deserializeJson(expression, R"({"op":"gt","rule":0,"median_samples":3,"value":25})"));
+    auto parse = [&] { return founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition); };
+    assert(parse());
+    founderAutomation::Decision decision{};
+    auto verdict = [&](float raw, bool valid=true, bool timed=true) {
+      decision.evaluatedAt = uint32_t(nowMs);
+      decision.rules[0].input = {raw, valid, 0, timed};
+      JsonDocument report;
+      founderAutomation::ConditionTrace trace;
+      trace.evidenceOwner = report.to<JsonObject>();
+      founderAutomation::applyConfiguredCondition(config, decision, {}, &trace);
+      return report;
+    };
+    founderDevices::replaySensorSkew = 0;
+    nowMs = UINT32_MAX - 65000;
+    for (float v : {20.f,20.f,100.f}) {
+      nowMs = uint32_t(nowMs + 30000);
+      founderDevices::replayTemperature = v;
+      founderHistory::loop();
+    }
+    auto report = verdict(100);
+    const auto evidence = report["medians"][0];
+    assert(evidence["value"] == 20 && evidence["raw_value"] == 100 && evidence["reason"] == "available");
+    assert(decision.conditionResult == founderAutomation::ConditionResult::False);
+    const auto spikeAt = uint32_t(nowMs);
+    // A raw safety action and the configured missing-input fallback retain precedence.
+    decision.winner = 0;
+    decision.rules[0].action = 100;
+    decision.percent = 100;
+    verdict(100);
+    assert(decision.percent == 100);
+    decision.rules[0].action = -1;
+    decision.missingMask = 1;
+    decision.percent = 65;
+    assert(verdict(0,false)["medians"][0]["reason"] == "left_unavailable" && decision.percent == 65);
+    decision.missingMask = 0;
+    expression["median_samples"] = 5;
+    assert(parse());
+    assert(verdict(100)["medians"][0]["reason"] == "window_incomplete");
+    for (unsigned i=0; i<2; ++i) {
+      nowMs = uint32_t(nowMs + 30000);
+      founderHistory::loop();
+    }
+    assert(verdict(100)["medians"][0]["value"] == 100);
+    assert(decision.conditionResult == founderAutomation::ConditionResult::True);
+    assert(verdict(100,true,false)["medians"][0]["reason"] == "left_unavailable");
+    assert(founderHistory::measuredMedian(config.rules[0].source, "climate.temperature_c", spikeAt, 3).value == 20);
+    assert(founderHistory::measuredMedian("missing", "climate.temperature_c", nowMs, 3).available == false);
+    nowMs = uint32_t(nowMs + 45001);
+    assert(verdict(100)["medians"][0]["reason"] == "too_old");
+    founderHistory::loop();
+    assert(verdict(100)["medians"][0]["reason"] == "sample_gap");
+    JsonDocument canonical;
+    founderAutomation::appendCondition(canonical.to<JsonObject>(), config.condition);
+    assert(canonical.as<JsonObjectConst>() == expression.as<JsonObjectConst>());
+    for (int width : {0, 1, 4, 6}) { expression["median_samples"] = width; assert(!parse()); }
+    expression["median_samples"] = 3;
+    expression["right_rule"] = 0;
+    assert(!parse());
+    founderHistory::begin();
+    assert(!founderHistory::measuredMedian(config.rules[0].source, "climate.temperature_c", nowMs, 3).available);
+    std::cout << "Median rule guard: spike, step, stale input, gaps, wrap, reset and raw safety precedence passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-trend-condition")) {
+    founderHistory::begin();
+    founderAutomation::Config config{};
+    config.count = 1;
+    config.rules[0].signal = SIGNAL_CLIMATE_TEMPERATURE_C;
+    strcpy(config.rules[0].source, "SHT4x@ch0/0x44");
+    JsonDocument expression;
+    assert(!deserializeJson(expression, R"({"op":"trend_above","rule":0,"minutes":1,"per_minute":1})"));
+    founderAutomation::Decision live{};
+    live.rules[0].input = {24, true, 0};
+    auto verdict = [&]() {
+      assert(founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+      live.evaluatedAt = uint32_t(nowMs);
+      JsonDocument report;
+      founderAutomation::ConditionTrace trace;
+      trace.evidenceOwner = report.to<JsonObject>();
+      founderAutomation::applyConfiguredCondition(config, live, {}, &trace);
+      return report;
+    };
+    nowMs = UINT32_MAX - 45000;
+    assert(verdict()["trends"][0]["reason"] == "window_incomplete");
+    founderDevices::replaySensorSkew = 0;
+    for (float value : {18.f, 19.f, 20.f}) {
+      founderDevices::replayTemperature = value;
+      founderHistory::loop();
+      if (value < 20) nowMs = uint32_t(nowMs + 30000);
+    }
+    auto report = verdict();
+    assert(live.conditionResult == founderAutomation::ConditionResult::True);
+    assert(report["trends"][0]["samples"] == 3 && report["trends"][0]["per_minute"] == 2);
+    assert(report["trends"][0]["first_sample_ms"] == UINT32_MAX - 45000);
+    expression["per_minute"] = 2.0000001;
+    verdict();
+    assert(live.conditionResult == founderAutomation::ConditionResult::False);
+    expression["op"] = "trend_below";
+    expression["per_minute"] = 3;
+    verdict();
+    assert(live.conditionResult == founderAutomation::ConditionResult::True);
+    JsonDocument canonical;
+    founderAutomation::appendCondition(canonical.to<JsonObject>(), config.condition);
+    assert(canonical.as<JsonObjectConst>() == expression.as<JsonObjectConst>());
+    founderHistory::appendAutomationReplay(report["replay"].to<JsonObject>(), config, true, 5, config.condition);
+    const auto frames = report["replay"]["frames"].as<JsonArrayConst>();
+    assert(frames.size() == 3 && frames[0]["condition_result"] == "UNKNOWN" && frames[2]["condition_result"] == "TRUE");
+    nowMs = uint32_t(nowMs + 45001);
+    assert(verdict()["trends"][0]["reason"] == "too_old");
+    founderHistory::loop();
+    assert(verdict()["trends"][0]["reason"] == "sample_gap");
+    nowMs = uint32_t(nowMs + 30000);
+    founderDevices::replaySensorSkew = -1;
+    founderHistory::loop();
+    assert(verdict()["trends"][0]["reason"] == "sample_missing");
+    live.rules[0].input.valid = false;
+    assert(verdict()["trends"][0]["reason"] == "left_unavailable");
+    founderHistory::begin();
+    live.rules[0].input.valid = true;
+    founderDevices::replaySensorSkew = 0;
+    expression["op"] = "trend_below";
+    expression["minutes"] = 15;
+    expression["per_minute"] = 0;
+    for (unsigned i = 0; i <= 30; ++i) {
+      nowMs = uint32_t(nowMs + 30000);
+      founderDevices::replayTemperature = 25.f - float(i) / 2;
+      founderHistory::loop();
+    }
+    auto falling = verdict();
+    assert(falling["trends"][0]["per_minute"] == -1 && falling["trends"][0]["samples"] == 31);
+    assert(live.conditionResult == founderAutomation::ConditionResult::True);
+    expression["minutes"] = 5;
+    auto shorter = verdict();
+    assert(shorter["trends"][0]["per_minute"] == -1 && shorter["trends"][0]["samples"] == 11);
+    for (unsigned i = 0; i < 11; ++i) {
+      nowMs = uint32_t(nowMs + 30000);
+      founderDevices::replayTemperature = 0;
+      founderHistory::loop();
+    }
+    expression["per_minute"] = -1e-8;
+    assert(verdict()["trends"][0]["per_minute"] == 0);
+    assert(live.conditionResult == founderAutomation::ConditionResult::False);
+    founderHistory::begin();
+    assert(verdict()["trends"][0]["reason"] == "window_incomplete");
+    expression["minutes"] = 2;
+    assert(!founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    founderHistory::begin();
+    nowMs = UINT32_MAX - 45000;
+    assert(!deserializeJson(expression, R"({"op":"mean_above","rule":0,"minutes":1,"value":26})"));
+    for (auto offset : {0U, 30000U, 70000U}) {
+      nowMs = uint32_t(UINT32_MAX - 45000 + offset);
+      founderDevices::replayTemperature = offset ? 30.f : 0.f;
+      founderHistory::loop();
+      auto evidence = verdict();
+      if (offset < 70000) assert(evidence["window_means"][0]["reason"] == "window_incomplete");
+      else {
+        assert(live.conditionResult == founderAutomation::ConditionResult::True);
+        assert(evidence["window_means"][0]["samples"] == 3);
+        assert(fabs(evidence["window_means"][0]["value"].as<double>() - 1600.0 / 60) < .00001);
+      }
+    }
+    expression["op"] = "mean_below";
+    expression["value"] = 27;
+    verdict();
+    assert(live.conditionResult == founderAutomation::ConditionResult::True);
+    founderAutomation::appendCondition(canonical.to<JsonObject>(), config.condition);
+    assert(canonical.as<JsonObjectConst>() == expression.as<JsonObjectConst>());
+    founderHistory::appendAutomationReplay(report["replay"].to<JsonObject>(), config, true, 5, config.condition);
+    assert(report["replay"]["frames"][0]["condition_result"] == "UNKNOWN");
+    assert(report["replay"]["frames"][2]["condition_result"] == "TRUE");
+    expression["value"] = 26;
+    verdict();
+    assert(live.conditionResult == founderAutomation::ConditionResult::False);
+    nowMs = uint32_t(nowMs + 45001);
+    assert(verdict()["window_means"][0]["reason"] == "too_old");
+    founderHistory::loop();
+    assert(verdict()["window_means"][0]["reason"] == "sample_gap");
+    expression["minutes"] = 2;
+    assert(!founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    std::cout << "Measured time means: clipped unequal intervals, warmup, gaps, wrap, replay and round trip passed\n";
+    std::cout << "Saved trend predicates: measured rate, replay, thresholds, gaps and wrap passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-replay-skew")) {
+    founderHistory::begin();
+    founderAutomation::Config config{};
+    config.count = 2;
+    strcpy(config.rules[0].source, "SHT4x@ch0/0x44");
+    strcpy(config.rules[1].source, "SHT4x@ch1/0x44");
+    for (unsigned i = 0; i < 2; ++i) config.rules[i].signal = SIGNAL_CLIMATE_TEMPERATURE_C;
+    JsonDocument expression;
+    assert(!deserializeJson(expression, R"({"op":"gt","rule":0,"right_rule":1})"));
+    assert(founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    nowMs = UINT32_MAX - 15000;
+    for (int skew : {2000, 2001, 0}) {
+      founderDevices::replaySensorSkew = skew;
+      founderHistory::loop();
+      nowMs = uint32_t(nowMs + 30000);
+    }
+    JsonDocument report;
+    founderHistory::appendAutomationReplay(report.to<JsonObject>(), config, true, 5, config.condition);
+    auto frames = report["frames"].as<JsonArrayConst>();
+    assert(frames.size() == 3);
+    for (unsigned i = 0; i < 3; ++i) {
+      const char* expected = i == 1 ? "UNKNOWN" : "TRUE";
+      assert(frames[i]["missing_mask"] == 0);
+      assert(frames[i]["configured_condition_result"] == expected && frames[i]["condition_result"] == expected);
+    }
+    expression["lookback_minutes"] = 1;
+    assert(founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    JsonDocument canonical;
+    founderAutomation::appendCondition(canonical.to<JsonObject>(), config.condition);
+    assert(canonical.as<JsonObjectConst>() == expression.as<JsonObjectConst>());
+    report.clear();
+    founderHistory::appendAutomationReplay(report.to<JsonObject>(), config, true, 5, config.condition);
+    frames = report["frames"].as<JsonArrayConst>();
+    for (unsigned i = 0; i < 3; ++i) {
+      const char* expected = i == 2 ? "TRUE" : "UNKNOWN";
+      assert(frames[i]["configured_condition_result"] == expected && frames[i]["condition_result"] == expected);
+    }
+    founderAutomation::Decision live{};
+    live.evaluatedAt = uint32_t(UINT32_MAX - 15000 + 60000);
+    live.rules[0].input = {19, true, 0};
+    live.percent = 90;
+    founderAutomation::applyConfiguredCondition(config, live, {});
+    assert(live.conditionResult == founderAutomation::ConditionResult::False && live.percent == 0);
+    live.rules[0].input = {24, true, 0};
+    live.percent = 90;
+    founderAutomation::applyConfiguredCondition(config, live, {});
+    assert(live.conditionResult == founderAutomation::ConditionResult::True && live.percent == 90);
+    live.rules[0].input.sampleTimeKnown = false;
+    founderAutomation::applyConfiguredCondition(config, live, {});
+    assert(live.conditionResult == founderAutomation::ConditionResult::Unknown && live.percent == 0);
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.arguments = {{"source", "SHT4x@ch1/0x44"}, {"signal", "climate.temperature_c"}, {"identity", "1"}, {"sample_ages", "1"}};
+    auto selected = [&]() {
+      server.request("/api/v1/history", HTTP_GET);
+      JsonDocument body;
+      assert(!deserializeJson(body, server.body));
+      return body;
+    };
+    auto snapshot = selected();
+    assert(server.code == 200 && snapshot["capture"]["cube_id"] == founderApp::deviceId() &&
+           snapshot["capture"]["boot_session_id"] == founderApp::bootSession());
+    assert(snapshot["samples"].size() == 3 && snapshot["series"].size() == 1);
+    auto ages = snapshot["series"][0]["sample_age_ms"].as<JsonArrayConst>();
+    assert(ages.size() == 3 && ages[0] == 2000 && ages[1] == 2001 && ages[2] == 0);
+    auto timings = statusJson();
+    assert(timings["history_http_timing"]["sensor_series"]["response_count"] == 1 &&
+           timings["history_http_timing"]["live"].isUnbound());
+    server.arguments["identity"] = "0";
+    founderDevices::replaySensorSkew = -1;
+    founderHistory::loop();
+    snapshot = selected();
+    assert(snapshot["capture"].isUnbound() && snapshot["series"][0]["values"].size() == 4);
+    assert(snapshot["series"][0]["values"][3].isNull() && snapshot["series"][0]["sample_age_ms"][3].isNull());
+    server.arguments["source"] = "absent";
+    assert(selected()["error"] == "HISTORY_SERIES_NOT_FOUND" && server.code == 404);
+    server.arguments = {{"source", "SHT4x@ch1/0x44"}, {"sample_ages", "1"}};
+    assert(selected()["error"] == "HISTORY_SERIES_QUERY" && server.code == 400);
+    server.arguments.clear();
+    auto bulk = selected();
+    assert(server.code == 200 && bulk["capture"].isUnbound() && bulk["series"].size() > 1);
+    for (auto series : bulk["series"].as<JsonArrayConst>()) assert(series["sample_age_ms"].isUnbound());
+    const uint32_t first = UINT32_MAX - 15000;
+    assert(!founderHistory::pastReading("SHT4x@ch0/0x44", "climate.temperature_c", first - 1).available);
+    auto older = founderHistory::pastReading("SHT4x@ch1/0x44", "climate.temperature_c", first + 28000);
+    assert(older.available && older.value == 20 && older.captureUptime == first && older.sampleAge == 2000);
+    assert(!founderHistory::pastReading("SHT4x@ch1/0x44", "climate.temperature_c", first + 28001).available);
+    assert(!founderHistory::pastReading("SHT4x@ch2/0x44", "climate.temperature_c", first).available);
+    assert(!founderHistory::pastReading("SHT4x@ch1/0x44", "climate.humidity_pct", first).available);
+    auto evidence = [&](uint32_t now, bool known) {
+      live.evaluatedAt = now;
+      live.rules[0].input.sampleTimeKnown = known;
+      JsonDocument out;
+      founderAutomation::ConditionTrace trace;
+      trace.evidenceOwner = out.to<JsonObject>();
+      founderAutomation::applyConfiguredCondition(config, live, {}, &trace);
+      return out;
+    };
+    auto traced = evidence(first + 60000, true);
+    assert(traced["historical_operands"].size() == 1);
+    auto item = traced["historical_operands"][0].as<JsonObjectConst>();
+    assert(item["reason"] == "available" && item["value"] == 20 && item["target_uptime_ms"] == first &&
+           item["capture_uptime_ms"] == first && item["sampled_at_ms"] == first - 2000);
+    assert(evidence(first + 88001, true)["historical_operands"][0]["reason"] == "too_old");
+    assert(evidence(first, true)["historical_operands"][0]["reason"] == "no_capture");
+    assert(evidence(first, false)["historical_operands"][0]["reason"] == "left_unavailable");
+    for (int invalid : {0, 60, -1}) {
+      expression["lookback_minutes"] = invalid;
+      assert(!founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    }
+    expression.remove("lookback_minutes");
+    assert(founderAutomation::parseCondition(expression.as<JsonObjectConst>(), config, config.condition));
+    founderAutomation::Decision unknownTime{};
+    unknownTime.rules[0].input = {24, true, 0, false};
+    unknownTime.rules[1].input = {20, true, 0};
+    assert(founderAutomation::evaluateCondition(config.condition, config, unknownTime) == founderAutomation::ConditionResult::Unknown);
+    std::cout << "Founder history replay preserves cross-source age skew across uptime wrap\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--history-capture-timing")) {
+    founderHistory::begin();
+    assert(statusJson()["history_capture_timing"].isUnbound());
+    simulatedTimerOffsetUs = int64_t(UINT32_MAX) - esp_timer_get_time() - 10;
+    founderDevices::historyCapacityFixture = true;
+    founderDevices::historyCaptureCostUs = 240;
+    founderHistory::loop();
+    auto status = statusJson();
+    assert(status["history_capture_timing"]["capture_count"] == 1);
+    assert(status["history_capture_timing"]["last_capture_us"] == 240);
+    assert(status["history_capture_timing"]["last_omitted_samples"] == 1 &&
+           status["history_capture_timing"]["omitted_samples_total"] == 1);
+    founderDevices::historyCapacityFixture = false;
+    assert(status["history_capture_timing"]["max_capture_us"] == 240);
+    ++nowMs;
+    founderDevices::historyCaptureCostUs = 120;
+    founderHistory::loop();
+    assert(statusJson()["history_capture_timing"]["capture_count"] == 1);
+    nowMs += 30000;
+    founderHistory::loop();
+    status = statusJson();
+    assert(status["history_capture_timing"]["capture_count"] == 2);
+    assert(status["history_capture_timing"]["last_capture_us"] == 120);
+    assert(status["history_capture_timing"]["last_omitted_samples"] == 0 &&
+           status["history_capture_timing"]["omitted_samples_total"] == 1);
+    assert(status["history_capture_timing"]["max_capture_us"] == 240);
+    founderHistory::begin();
+    assert(statusJson()["history_capture_timing"].isUnbound());
+    std::cout << "Founder history timing records captures independently of HTTP and resets on boot\n";
+    return 0;
+  }
+  if (optionalStartup) {
+    const auto original = testNvs::data;
+    const auto baseline = statusJson();
+    assert(baseline["settings_ok"] == true && baseline["healthy"] == true);
+    assert(baseline["oled_present"] == false && baseline["time_synced"] == false);
+    assert(baseline["rest_mode"]["enabled"] == true && baseline["outputs_ready"] == true);
+    assert(baseline["devices"].size() == 0);
+    assert(baseline["optional_settings_checks"]["climate_inputs"] == false);
+    assert(baseline["optional_settings_checks"]["targets"] == false);
+    assert(baseline["virtual_climate"]["input_mode"] == "auto");
+    assert(baseline["targets"]["temperature_c"] == 23 && baseline["targets"]["humidity_pct"] == 65);
+    assert(founderApp::setRest(false));
+    assert(founderApp::setRest(true));
+    assert(testNvs::data["founder-app/climate-inputs"] == original.at("founder-app/climate-inputs"));
+    assert(testNvs::data["founder-app/targets"] == original.at("founder-app/targets"));
+    testNvs::failKey = "founder-app/climate-inputs";
+    assert(!run(R"({"cmd":"set_climate_inputs","mode":"auto"})"));
+    assert(statusJson()["optional_settings_checks"]["climate_inputs"] == false);
+    testNvs::failKey.clear();
+    assert(run(R"({"cmd":"set_climate_inputs","mode":"auto"})"));
+    assert(run(R"({"cmd":"set_targets","temperature_c":24,"humidity_pct":60})"));
+    const auto repaired = statusJson();
+    assert(repaired["optional_settings_checks"]["climate_inputs"] == true);
+    assert(repaired["optional_settings_checks"]["targets"] == true);
+    assert(repaired["targets"]["temperature_c"] == 24 && repaired["rest_mode"]["enabled"] == true);
+    founderApp::settingsBegin();
+    const auto reloaded = statusJson();
+    assert(reloaded["optional_settings_checks"]["climate_inputs"] == true);
+    assert(reloaded["optional_settings_checks"]["targets"] == true);
+    assert(reloaded["targets"]["temperature_c"] == 24);
+    const char* targetKey = "founder-app/targets";
+    const auto checked = testNvs::data.at(targetKey);
+    assert(checked.size() == 16 && checked.front() == 2);
+    for (size_t offset = 0; offset < checked.size(); ++offset) {
+      auto damaged = checked;
+      damaged[offset] ^= 1;
+      testNvs::data[targetKey] = damaged;
+      founderApp::settingsBegin();
+      const auto invalid = statusJson();
+      assert(invalid["optional_settings_checks"]["targets"] == false);
+      assert(invalid["targets"]["temperature_c"] == 23 && invalid["targets"]["humidity_pct"] == 65);
+      assert(testNvs::data.at(targetKey) == damaged);
+    }
+    auto legacy = checked;
+    legacy.resize(12);
+    testNvs::data[targetKey] = legacy;  // Truncating a checked record cannot turn it into version 1.
+    founderApp::settingsBegin();
+    assert(statusJson()["optional_settings_checks"]["targets"] == false);
+    legacy[0] = 1;
+    testNvs::data[targetKey] = legacy;
+    founderApp::settingsBegin();
+    const auto migrated = statusJson();
+    assert(migrated["optional_settings_checks"]["targets"] == true);
+    assert(migrated["targets"]["temperature_c"] == 24 && migrated["targets"]["humidity_pct"] == 60);
+    assert(testNvs::data.at(targetKey) == legacy);
+    testNvs::failKey = targetKey;
+    assert(!run(R"({"cmd":"set_targets","temperature_c":25,"humidity_pct":61})"));
+    assert(testNvs::data.at(targetKey) == legacy && statusJson()["targets"]["temperature_c"] == 24);
+    testNvs::failKey.clear();
+    assert(run(R"({"cmd":"set_targets","temperature_c":24,"humidity_pct":60})"));
+    assert(testNvs::data.at(targetKey) == checked);
+    std::cout << "Founder optional startup checks isolate and repair corrupt display preferences\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--manual-time")) {
+    const auto stored = testNvs::data;
+    const unsigned writes = outputDriverWrites;
+    constexpr char request[] = R"({"cmd":"set_manual_time","epoch_s":1796284800})";
+    assert(!run(request));
+    manualClockAllowed = true;
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":"1796284800"})"));
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":0})"));
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284800,"expires_at_s":1800000030,"cmd_id":"remote-clock"})", true));
+    assert(!manualClockSet && testNvs::data == stored && outputDriverWrites == writes);
+    assert(run(request));
+    const auto status = statusJson();
+    assert(status["time_source"] == "manual" && status["epoch_s"] == 1796284800 &&
+           status["manual_time_available"] == true && status["manual_time_rtc_available"] == false);
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284900,"write_rtc":true})"));
+    assert(manualRtcWrites == 0 && testEpoch == 1796284800);
+    manualRtcPresent = true;
+    assert(statusJson()["manual_time_rtc_available"] == true);
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284900,"write_rtc":1})"));
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284900,"write_rtc":true,"expires_at_s":1800000030,"cmd_id":"remote-rtc"})", true));
+    assert(manualRtcWrites == 0);
+    manualRtcWorks = false;
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284900,"write_rtc":true})"));
+    assert(manualRtcWrites == 1 && testEpoch == 1796284800);
+    manualRtcWorks = true;
+    assert(run(R"({"cmd":"set_manual_time","epoch_s":1796284900,"write_rtc":true})"));
+    assert(manualRtcWrites == 2 && testEpoch == 1796284900);
+    assert(restMode_isEnabled() && testNvs::data == stored && outputDriverWrites == writes);
+    assert(founderApp::setRest(false));
+    assert(!run(R"({"cmd":"set_manual_time","epoch_s":1796284999,"write_rtc":true})"));
+    assert(manualRtcWrites == 2 && testEpoch == 1796284900);
+    std::cout << "Founder manual clock checks Pause, remote policy and explicit verified hardware write\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--command-json-shape")) {
+    const auto stored = testNvs::data;
+    String response;
+    founderApp::CommandReceipt receipt;
+    assert(!founderApp::command(R"({"cmd_id":"rejected"})", response, true, &receipt));
+    assert(receipt.hasId && !strcmp(receipt.id, "rejected"));
+    for (const char* invalid : {
+             R"({"cmd":"set_rest_mode","enabled":true,"enabled":false,"cmd_id":"json-shape"})",
+             R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","\u0063md":"stop_all"})",
+             R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","extra":{"x":0,"x":1}})",
+             R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","extra":"\uD800"})",
+             R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"json-shape","extra":01})",
+             R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"one","cmd_id":"two"})",
+             R"({'cmd':'set_rest_mode','enabled':false,'cmd_id':'json-shape'})",
+         }) {
+      assert(!founderApp::command(invalid, response, true, &receipt));
+      assert(!receipt.hasId && !*receipt.id);
+      assert(response == R"({"ok":false,"message":"Invalid command JSON","error":"COMMAND_JSON"})");
+      assert(restMode_isEnabled() && testNvs::data == stored);
+    }
+    assert(!founderApp::command(R"({"cmd":"stop_all","cmd_id":"fixture\u0000suffix"})",
+                                response, true, &receipt));
+    assert(!receipt.hasId && !*receipt.id && testNvs::data == stored);
+    assert(founderApp::command(" \n{\"cmd\":\"set_rest_mode\",\"enabled\":false,\"cmd_id\":\"json-shape\"}\t\r\n",
+                               response, false, &receipt));
+    assert(receipt.hasId && !strcmp(receipt.id, "json-shape"));
+    assert(!restMode_isEnabled());
+    std::cout << "Founder command JSON shape and duplicate keys checked before dispatch\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--command-boot-session")) {
+    const auto localStatus = statusJson();
+    const std::string beforeBoot = localStatus["boot_session_id"] | "";
+    assert(beforeBoot.size() == 16);
+    assert(localStatus["mqtt"]["host"] == "bench-broker.example" &&
+           localStatus["ip"] == wifiOTA_getIP());
+    JsonDocument telemetry;
+    assert(!deserializeJson(telemetry, founderApp::status(founderApp::StatusView::Mqtt)));
+    assert(telemetry["ip"].isUnbound() && telemetry["ota_hostname"].isUnbound() &&
+           telemetry["mqtt"]["host"].isUnbound());
+    assert(telemetry["cube_id"] == localStatus["cube_id"] &&
+           telemetry["boot_session_id"] == beforeBoot &&
+           telemetry["equipment_revision"] == localStatus["equipment_revision"] &&
+           telemetry["mqtt"]["connected"] == false);
+    founderApp::bootSafetyBegin("POWER_ON");
+    founderApp::settingsBegin();
+    founderOutputs::begin();
+    const std::string afterBoot = statusJson()["boot_session_id"] | "";
+    assert(afterBoot.size() == 16 && afterBoot != beforeBoot && restMode_isEnabled());
+    JsonDocument command;
+    command["cmd"] = "set_rest_mode";
+    command["enabled"] = false;
+    command["cmd_id"] = "boot-pinned";
+    command["expires_at_s"] = testEpoch + 10;
+    const auto submit = [&] {
+      String body, reply;
+      serializeJson(command, body);
+      return founderApp::command(body, reply, true);
+    };
+    const auto stored = testNvs::data;
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
+    command["boot_session_id"] = beforeBoot;
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
+    command["boot_session_id"] = std::string(afterBoot).append(1, '\0');
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
+    command["boot_session_id"] = nullptr;
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
+    command["boot_session_id"] = afterBoot;
+    const auto currentRevision = founderEquipment::localRevision();
+    command["expected_revision"] = currentRevision + 1;
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
+    command["expected_revision"] = nullptr;
+    assert(!submit() && restMode_isEnabled() && testNvs::data == stored);
+    command["expected_revision"] = currentRevision;
+    assert(submit() && !restMode_isEnabled());
+    command["cmd"] = "stop_all";
+    command["cmd_id"] = "boot-unpinned-stop";
+    command.remove("boot_session_id");
+    command["expected_revision"] = currentRevision + 1;
+    assert(submit() && restMode_isEnabled());
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5},{"id":"dev2","profile":"switch","name":"Light","output":"OUT12_1","voltage":12},{"id":"dev3","profile":"fan_0_10v","name":"Analog fan","output":"0_10V_OUT_1"}],"fan_ports":[{"enabled":true,"name":"PWM fan"},{"enabled":false,"name":"Unused"}]})"));
+    assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    nowMs = 600000;
+    const auto checkBootRequired = [&](const char* payload) {
+      assert(!deserializeJson(command, payload));
+      command["expires_at_s"] = testEpoch + 20;
+      const auto storedBefore = testNvs::data;
+      const auto writes = outputDriverWrites;
+      assert(!submit());
+      command["boot_session_id"] = beforeBoot;
+      assert(!submit() && testNvs::data == storedBefore && outputDriverWrites == writes);
+      command["boot_session_id"] = afterBoot;
+      assert(submit());
+    };
+    checkBootRequired(R"({"cmd":"set_device","cmd_id":"switch","id":"dev2","state":true})");
+    assert(founderOutputs::applied(0) == 100);
+    checkBootRequired(R"({"cmd":"set_device","cmd_id":"analog","id":"dev3","percent":40})");
+    assert(founderOutputs::applied(3) == 40);
+    checkBootRequired(R"({"cmd":"set_fan_manual","cmd_id":"pwm","fan":1,"percent":30})");
+    assert(manualFans[0] == 30);
+    checkBootRequired(R"({"cmd":"run_device","cmd_id":"pulse","id":"dev1","runtime_ms":100,"event_id":"boot-test"})");
+    assert(founderOutputs::applied(1) == 100);
+    assert(run(R"({"cmd":"stop_device","cmd_id":"device-stop","id":"dev1","expires_at_s":1800000010})", true));
+    assert(founderOutputs::applied(1) == 0);
+    assert(run(R"({"cmd":"set_fan_manual","cmd_id":"fan-stop","fan":1,"percent":0,"expires_at_s":1800000010})", true));
+    assert(manualFans[0] == 0);
+    checkBootRequired(R"({"cmd":"set_rtc_config","cmd_id":"rtc","enabled":true})");
+    std::cout << "Founder MQTT boot binding and unbound stop compatibility passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--mqtt-output-replay")) {
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"switch","name":"Light","output":"OUT12_1","voltage":12}]})"));
+    assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    const std::string boot = statusJson()["boot_session_id"] | "";
+    JsonDocument packet;
+    packet["cmd"] = "set_device";
+    packet["id"] = "dev1";
+    packet["state"] = true;
+    packet["boot_session_id"] = boot;
+    const auto sendOutput = [&](const std::string& id, uint32_t expiry) {
+      packet["cmd_id"] = id;
+      packet["expires_at_s"] = expiry;
+      String body, reply;
+      serializeJson(packet, body);
+      founderApp::CommandReceipt receipt;
+      const bool ok = founderApp::command(body, reply, true, &receipt);
+      assert(receipt.hasId && id == receipt.id);
+      return ok;
+    };
+    const uint32_t start = testEpoch;
+    const uint32_t deadline = start + 60;
+    assert(!sendOutput("first", deadline + 1));
+    assert(sendOutput("first", deadline));
+    assert(founderOutputs::applied(0) == 100);
+
+    // Other requests can evict the ordinary 16-entry recent-ID cache.
+    for (unsigned i = 0; i < 17; ++i) {
+      const std::string stop = "{\"cmd\":\"stop_device\",\"id\":\"dev1\",\"cmd_id\":\"stop-" +
+                               std::to_string(i) + "\"}";
+      assert(run(stop.c_str()));
+    }
+    const auto writesBeforeReplay = outputDriverWrites;
+    assert(!sendOutput("first", deadline));
+    assert(founderOutputs::applied(0) == 0 && outputDriverWrites == writesBeforeReplay);
+
+    for (unsigned i = 1; i < 16; ++i) {
+      assert(sendOutput("output-" + std::to_string(i), deadline));
+    }
+    assert(run(R"({"cmd":"stop_device","id":"dev1","cmd_id":"remote-stop","expires_at_s":1800000010})", true));
+    assert(founderOutputs::applied(0) == 0);
+    assert(!sendOutput("after-expiry", deadline));
+    testEpoch = deadline;
+    assert(!sendOutput("first", deadline));
+    assert(sendOutput("after-expiry", deadline + 1));
+    assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
+    testEpoch = start + 5;
+    assert(!sendOutput("first", deadline));
+    assert(founderOutputs::applied(0) == 0);
+    assert(sendOutput("new-output", deadline + 1));
+    assert(founderOutputs::applied(0) == 100);
+    std::cout << "Founder MQTT output replay window, capacity, expiry and clock correction passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--pause-save-warning")) {
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"switch","name":"Light","output":"OUT12_1","voltage":12}]})"));
+    assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    assert(run(R"({"cmd":"set_device","id":"dev1","state":true})") && founderOutputs::applied(0) == 100);
+    testNvs::failKey = "founder-app/operation";
+    assert(!run(R"({"cmd":"stop_all"})"));
+    auto status = statusJson();
+    assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+    assert(status["healthy"] == false && status["warning"] == "PAUSE_SAVE_FAILED" &&
+           status["pause_save_failed"] == true && status["schedule_run_enabled"] == false);
+    founderApp::loop();
+    assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+    testNvs::failKey.clear();
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    status = statusJson();
+    assert(status["healthy"] == true && status["warning"] == "OK" &&
+           status["pause_save_failed"] == false && status["rest_mode"]["enabled"] == true);
+    std::cout << "Founder incomplete Pause storage warning, stop and explicit retry passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--pause-release-storage")) {
+    constexpr char Release[] = R"({"cmd":"set_rest_mode","enabled":false})";
+    constexpr char Pause[] = R"({"cmd":"stop_all"})";
+    constexpr char RestKey[] = "vgrow-rest/enabled";
+    constexpr char IntentKey[] = "founder-app/operation";
+    minuteOfDay = 490;
+    assert(run(R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Light","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}]})"));
+    founderApp::loop();
+    assert(founderOutputs::applied(0) == 100);
+
+    const auto releaseRecord = testNvs::data.at(IntentKey);
+    testNvs::failKey = RestKey;
+    assert(!run(Pause));
+    assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+    const auto pauseRecord = testNvs::data.at(IntentKey);
+    assert(pauseRecord != releaseRecord);
+    assert(!run(Release));
+    assert(testNvs::data.at(IntentKey) == pauseRecord);
+    testNvs::failKey.clear();
+
+    const auto reboot = [] {
+      founderApp::bootSafetyBegin("POWER_ON");
+      founderApp::settingsBegin();
+      founderOutputs::begin();
+      founderEquipment::begin();
+      assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+      founderApp::loop();
+    };
+    const auto checkPaused = [] {
+      assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+      const auto status = statusJson();
+      assert(status["schedule_resume_pending"] == false && status["schedule_run_enabled"] == false);
+    };
+    reboot();
+    checkPaused();
+
+    testNvs::afterWrite = [&](const std::string& key) {
+      if (key != IntentKey) return;
+      const auto& rest = testNvs::data.at(RestKey);
+      assert(rest.size() == 1 && rest.front() == 1);
+      // Simulate losing the final Rest write after the Run record commits.
+      testNvs::failKey = RestKey;
+    };
+    assert(!run(Release));
+    testNvs::afterWrite = {};
+    assert(testNvs::data.at(IntentKey) == releaseRecord);
+    testNvs::failKey.clear();
+    reboot();
+    checkPaused();
+
+    failFanSave = true;
+    assert(run(Pause) == false);
+    assert(!run(Release));
+    assert(testNvs::data.at(IntentKey) == pauseRecord);
+    failFanSave = false;
+    reboot();
+    checkPaused();
+    assert(run(Release));
+    reboot();
+    assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
+
+    // A full-length record with a damaged complement must fail closed as well.
+    assert(run(R"({"cmd":"set_targets","temperature_c":26,"humidity_pct":54})"));
+    const auto equipmentRevision = statusJson()["equipment_revision"].as<unsigned>();
+    testNvs::data.at(IntentKey).back() ^= 1;
+    const auto damagedIntent = testNvs::data.at(IntentKey);
+    reboot();
+    checkPaused();
+    auto damaged = statusJson();
+    assert(damaged["settings_checks"]["application"] == false &&
+           damaged["pause_save_failed"] == true && damaged["warning"] == "PAUSE_SAVE_FAILED" &&
+           damaged["targets"]["temperature_c"] == 26);
+    assert(!run(Release));
+    testNvs::failKey = IntentKey;
+    assert(!run(Pause));
+    assert(testNvs::data.at(IntentKey) == damagedIntent);
+    checkPaused();
+    assert(statusJson()["pause_save_failed"] == true);
+    testNvs::failKey.clear();
+    assert(run(Pause));
+    assert(testNvs::data.at(IntentKey) == pauseRecord);
+    reboot();
+    checkPaused();
+    const auto repaired = statusJson();
+    assert(repaired["settings_checks"]["application"] == true &&
+           repaired["pause_save_failed"] == false && repaired["equipment_revision"] == equipmentRevision &&
+           repaired["targets"]["temperature_c"] == 26);
+    assert(run(Release));
+    founderApp::loop();
+    assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
+    std::cout << "Founder split Pause/release storage, cold restart and corrupt intent repair passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--pump-startup-wrap")) {
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5,"max_runtime_ms":2000}]})"));
+    assert(founderApp::setRest(false));
+    const char* pulse = R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"after-wrap"})";
+    nowMs = 599999;
+    assert(statusJson()["equipment"][0]["startup_remaining_ms"] == 1 && !run(pulse));
+    nowMs = 600000;
+    assert(statusJson()["equipment"][0]["startup_remaining_ms"] == 0);
+    nowMs = 10;
+    simulatedTimerOffsetUs = (int64_t(UINT32_MAX) + 1) * 1000;
+    assert(statusJson()["equipment"][0]["startup_remaining_ms"] == 0 && run(pulse));
+    nowMs += 100;
+    testTimer::fire();
+    assert(gpio[founder::OUTPUTS[1].pin] == LOW && !run(pulse));
+    std::cout << "Pump boot guard holds for ten minutes once and remains released after millis wrap\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--control-send-budget")) {
+    assert(run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5,"max_runtime_ms":2000}]})"));
+    assert(founderApp::setRest(false));
+    nowMs = 600000;
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    const char* pulse = R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"lost-http-ack"})";
+    server.setRequestBody(pulse);
+    testSocket::onSend = [](size_t) {
+      testTimer::fire();
+      assert(gpio[founder::OUTPUTS[1].pin] == (nowMs < 600100 ? HIGH : LOW));
+      errno = EAGAIN;
+      return -1;
+    };
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 200 && server.client().stopped && nowMs == 600250);
+    const auto ledger = testNvs::data.at("founder-devices/events");
+    testSocket::onSend = nullptr;
+    server.request("/api/v1/status", HTTP_GET);
+    JsonDocument fresh;
+    assert(server.code == 200 && !server.client().stopped && !deserializeJson(fresh, server.body));
+    const auto timing = fresh["control_http_timing"];
+    assert(timing["last_status"] == 200 && timing["last_send_us"] == 250000 &&
+           timing["send_failure_count"] == 1 && timing["response_count"] == 1);
+    assert(fresh["timed_digital_cutoff"]["deadline_count"] == 1);
+    server.setRequestBody(pulse);
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 400 && testNvs::data.at("founder-devices/events") == ledger);
+    assert(gpio[founder::OUTPUTS[1].pin] == LOW && founderOutputs::remainingMs(1) == 0);
+    std::cout << "Control ACK stalled: independent cutoff, fresh status and no duplicate run passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--http-rejection-budget")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    const auto before = testNvs::data;
+    nowMs = UINT32_MAX - 100;
+    const auto check = [&](const char* path, int method, int expectedStatus) {
+      const uint32_t start = nowMs;
+      testSocket::onSend = [](size_t) { errno = EAGAIN; return -1; };
+      server.request(path, method);
+      assert(server.code == expectedStatus && server.client().stopped);
+      assert(uint32_t(nowMs) - start == 250 && server.indexedArgumentReads == 0);
+    };
+    server.requestHeaders["Content-Type"] = "text/plain";
+    check("/api/v1/control", HTTP_POST, 415);
+    check("/api/v1/absent", HTTP_GET, 404);
+    server.requestHeaders["Origin"] = "http://unrelated.test";
+    check("/api/v1/control", HTTP_POST, 403);
+    testSocket::onSend = nullptr;
+    server.requestHeaders.clear();
+    server.request("/api/v1/status", HTTP_GET);
+    JsonDocument fresh;
+    assert(server.code == 200 && !server.client().stopped && !deserializeJson(fresh, server.body));
+    assert(fresh["control_http_timing"].isUnbound() && testNvs::data == before);
+    std::cout << "Rejected API writes share the socket budget and leave command state intact\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--status-send-budget")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    nowMs = UINT32_MAX - 100;
+    const uint32_t started = nowMs;
+    testSocket::onSend = [](size_t length) {
+      if (testSocket::attempts == 1) {
+        nowMs += 240;
+        return int(length);
+      }
+      if (testSocket::attempts == 2) return 8;
+      errno = EAGAIN;
+      return -1;
+    };
+    server.request("/api/v1/status", HTTP_GET);
+    assert(uint32_t(nowMs) - started == 250 && server.client().stopped);
+    assert(testSocket::attempts == 12 && testSocket::sent.find("\r\n\r\n{") != std::string::npos);
+    assert(testSocket::sent.size() - testSocket::sent.find("\r\n\r\n") - 4 == 8);
+    auto status = statusJson();
+    const auto failedBody = status["last_status_write_failure"];
+    assert(failedBody["phase"] == "body" && failedBody["reason"] == "deadline" && failedBody["accepted_bytes"] == 8 &&
+           failedBody["requested_bytes"] == server.body.length());
+    assert(status["status_http_timing"]["last_send_us"] == 250000 &&
+           status["status_http_send_failures"] == 1 &&
+           status["status_http_timing"]["unavailable_count"] == 0);
+
+    testSocket::attempts = 0;
+    testSocket::sent.clear();
+    testSocket::onSend = [](size_t) {
+      errno = EPIPE;
+      return -1;
+    };
+    server.request("/api/status", HTTP_GET);
+    assert(server.client().stopped && testSocket::attempts == 1 && testSocket::sent.empty());
+    const auto failedStatus = statusJson();
+    assert(failedStatus["status_http_send_failures"] == 2 &&
+           failedStatus["last_status_write_failure"]["phase"] == "header" &&
+           failedStatus["last_status_write_failure"]["reason"] == "socket_error" &&
+           failedStatus["last_status_write_failure"]["accepted_bytes"] == 0 &&
+           failedStatus["last_status_write_failure"]["requested_bytes"].as<unsigned>() > 0);
+
+    testSocket::attempts = 0;
+    testSocket::onSend = nullptr;
+    testString::appendLimit = 0;
+    server.request("/api/status", HTTP_GET);
+    testString::appendLimit = testString::NoLimit;
+    const auto errorStart = testSocket::sent.find("\r\n\r\n");
+    assert(errorStart != std::string::npos && testSocket::attempts == 2 && !server.client().stopped);
+    assert(server.code == 503 && server.usedSendP &&
+           testSocket::sent.substr(errorStart + 4) == founderApp::StatusMemoryError);
+
+    testSocket::sent.clear();
+    server.request("/api/v1/status", HTTP_GET);
+    const auto bodyStart = testSocket::sent.find("\r\n\r\n");
+    assert(server.code == 200 && !server.client().stopped && bodyStart != std::string::npos);
+    assert(testSocket::sent.substr(bodyStart + 4) == server.body.c_str());
+    assert(!deserializeJson(status, server.body));
+    assert(status["last_status_write_failure"]["reason"] == "socket_error");
+    assert(status["status_http_timing"]["response_count"] == 3 &&
+           status["status_http_send_failures"] == 2 &&
+           status["status_http_timing"]["unavailable_count"] == 1);
+    std::cout << "Founder status shared HTTP send budget, short header, 503 and recovery passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--read-send-budget")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    const struct {
+      const char* path;
+      const char* group;
+      const char* route;
+      int method;
+    } cases[] = {
+      {"/api/v1/history", "history_http_timing", "live", HTTP_GET},
+      {"/api/v1/events", "snapshot_http_timing", "events", HTTP_GET},
+      {"/api/v1/dashboard/layout", "snapshot_http_timing", "dashboard_layout", HTTP_GET},
+      {"/api/v1/profiles/bindings/preview", "preview_http_timing", "profile_bindings", HTTP_POST},
+    };
+    for (const auto& item : cases) {
+      if (item.method == HTTP_POST) {
+        std::ifstream profile("profiles/examples/storage-monitoring.json", std::ios::binary);
+        assert(profile);
+        const std::string bytes{std::istreambuf_iterator<char>(profile), std::istreambuf_iterator<char>()};
+        server.requestHeaders["Content-Type"] = "application/json";
+        server.setRequestBody(bytes.c_str());
+      }
+      nowMs = UINT32_MAX - 100;
+      const uint32_t started = nowMs;
+      testSocket::attempts = 0;
+      testSocket::sent.clear();
+      testSocket::onSend = [](size_t length) {
+        if (testSocket::attempts == 1) {
+          nowMs += 245;
+          return int(length);
+        }
+        if (testSocket::attempts == 2) return 5;
+        errno = EAGAIN;
+        return -1;
+      };
+      server.request(item.path, item.method);
+      assert(uint32_t(nowMs) - started == 250 && server.client().stopped);
+      auto status = statusJson();
+      assert(status[item.group][item.route]["send_failure_count"] == 1);
+      assert(status[item.group][item.route]["unavailable_count"] == 0);
+      assert(status["status_http_send_failures"] == 0);
+      testSocket::onSend = nullptr;
+      testSocket::sent.clear();
+      server.request(item.path, item.method);
+      const auto headerEnd = testSocket::sent.find("\r\n\r\n");
+      assert(server.code == 200 && !server.client().stopped && headerEnd != std::string::npos);
+      assert(testSocket::sent.substr(headerEnd + 4) == server.body.c_str());
+      status = statusJson();
+      assert(status[item.group][item.route]["response_count"] == 2);
+      assert(status[item.group][item.route]["send_failure_count"] == 1);
+    }
+    return 0;
+  }
+  if (!strcmp(mode, "--pause-interlock")) {
+    assert(run(R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Secured light","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}]})"));
+    assert(!restMode_isEnabled() && statusJson()["schedule_run_enabled"] == true);
+    testing = true;
+    assert(restMode_setEnabled(true, false));
+    founderApp::loop();
+    assert(statusJson()["schedule_resume_pending"] == true);
+    assert(!run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    auto status = statusJson();
+    assert(status["schedule_resume_pending"] == false && status["schedule_run_enabled"] == false);
+    testing = false;
+    founderApp::loop();
+    assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+
+    assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    founderOutputs::inhibit();
+    assert(restMode_setEnabled(true, false));
+    assert(run(R"({"cmd":"stop_all","cmd_id":"interlocked-stop","expires_at_s":1800000010})", true));
+    assert(founderOutputs::inhibited() && restMode_isEnabled());
+    assert(!run(R"({"cmd":"set_rest_mode","enabled":false})"));
+    founderApp::bootSafetyBegin("POWER_ON");
+    founderApp::settingsBegin();
+    founderOutputs::begin();
+    founderApp::loop();
+    status = statusJson();
+    assert(status["schedule_resume_pending"] == false && status["schedule_run_enabled"] == false);
+    assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+    std::cout << "Founder explicit Pause revokes automatic recovery during WLAN and OTA interlocks\n";
+    return 0;
+  }
+  const bool profileContract = !strcmp(mode, "--portable-profile-contract");
+  const bool layoutA = !strcmp(mode, "--portable-layout-a");
+  const bool layoutB = !strcmp(mode, "--portable-layout-b");
+  if (!strcmp(mode, "--portable-profile-example") || profileContract || layoutA || layoutB) {
+    assert(argc == (profileContract ? 5 : 3));
+    std::ifstream file(argv[2], std::ios::binary);
+    if (!file) {
+      std::cerr << "Cannot open profile example " << argv[2] << '\n';
+      return 1;
+    }
+    std::string input(founderProfile::MaxProfileBytes + 1, '\0');
+    file.read(input.data(), input.size());
+    assert(!file.bad());
+    String body;
+    assert(body.concat(input.data(), file.gcount()));
+    if (layoutA || layoutB) {
+      const unsigned fan = layoutA ? 0 : 1;
+      const char* source = layoutA ? "SHT4x@ch0/0x44" : "SHT4x@ch1/0x44";
+      founderDevices::signalCatalog = R"("devices":[{"source":"SHT4x@ch0/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]},{"source":"SHT4x@ch1/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]}])";
+      JsonDocument setup;
+      setup["cmd"] = "configure_equipment";
+      setup["equipment"].to<JsonArray>();
+      for (unsigned index = 0; index < 2; ++index) {
+        auto port = setup["fan_ports"][index].to<JsonObject>();
+        port["enabled"] = index == fan;
+        port["name"] = index == fan ? "Assigned" : "Unused";
+        port["mode"] = "manual";
+      }
+      String packet;
+      serializeJson(setup, packet);
+      assert(run(packet.c_str()) && restMode_isEnabled());
+      JsonDocument profile;
+      assert(!deserializeJson(profile, body));
+      JsonDocument req;
+      req["profile"].set(profile.as<JsonObjectConst>());
+      req["expected_revision"] = founderEquipment::localRevision();
+      req["sensor_bindings"]["air_temperature"] = source;
+      req["device_bindings"]["exhaust_fan"] = 5 + (1 - fan);
+      const auto prior = testNvs::data;
+      const auto preview = [&](String& response) {
+        String encoded;
+        serializeJson(req, encoded);
+        return founderProfile::previewImport(encoded, response);
+      };
+      String response;
+      assert(preview(response) == 400 && testNvs::data == prior);
+      req["device_bindings"]["exhaust_fan"] = 5 + fan;
+      assert(preview(response) == 200 && testNvs::data == prior);
+      JsonDocument plan;
+      assert(!deserializeJson(plan, response));
+      auto config = plan["configuration"].as<JsonObject>();
+      config["cmd"] = "configure_equipment";
+      config["pause_before_save"] = true;
+      packet = "";
+      serializeJson(config, packet);
+      assert(run(packet.c_str()));
+      founderEquipment::begin();
+      assert(founderEquipment::backup(response));
+      assert(!deserializeJson(plan, response));
+      const auto ports = plan["configuration"]["fan_ports"];
+      assert(ports[fan]["automation"]["rules"][0]["source"] == source);
+      assert(ports[fan]["mode"] == "automatic" && ports[1 - fan]["enabled"] == false);
+      assert(restMode_isEnabled() && manualFans[0] == 0 && manualFans[1] == 0);
+      return 0;
+    }
+    JsonDocument contractProfile;
+    const bool separateZoneRules = profileContract && !deserializeJson(contractProfile, body) &&
+        contractProfile["automation"]["reserve_fan"]["rules"][0]["sensor_role"] == "south_temperature";
+    if (profileContract) {
+      assert(run(separateZoneRules
+          ? R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":true,"name":"North","mode":"manual"},{"enabled":true,"name":"South","mode":"manual"}]})"
+          : R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":true,"name":"Bench fan","mode":"manual"},{"enabled":false,"name":"Unused","mode":"manual"}]})"));
+      founderDevices::signalCatalog = R"("devices":[{"source":"SHT4x@ch0/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]}])";
+    }
+    if (separateZoneRules) {
+      founderDevices::signalCatalog = R"("devices":[{"source":"SHT4x@ch0/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]},{"source":"SHT4x@ch1/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]}])";
+    }
+    const auto stored = testNvs::data;
+    const auto revision = founderEquipment::localRevision();
+    founderWeb::begin();
+    assert(testWeb::started);
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    server.setRequestBody(body);
+    server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
+    const int expectedBindingStatus = profileContract ? std::stoi(argv[3]) : 200;
+    assert(!strstr(server.body.c_str(), "synthetic-profile-secret"));
+    if (server.code != expectedBindingStatus) {
+      std::cerr << argv[2] << ": HTTP " << server.code << ' ' << server.body.c_str() << '\n';
+      return 1;
+    }
+    JsonDocument response;
+    assert(!deserializeJson(response, server.body));
+    if (expectedBindingStatus == 200) {
+      assert(response["sensor_roles"].is<JsonObjectConst>() && response["device_roles"].is<JsonObjectConst>());
+    }
+    const bool twoZones = expectedBindingStatus == 200 && response["device_roles"]["reserve_fan"]["zone"] == "south";
+    if (twoZones) assert(response["device_roles"]["exhaust_fan"]["zone"] == "north");
+    if (profileContract) {
+      char suffix[180];
+      snprintf(suffix, sizeof(suffix), R"(,"sensor_bindings":{"air_temperature":"SHT4x@ch0/0x44"},"device_bindings":{"exhaust_fan":5},"expected_revision":%lu})",
+               static_cast<unsigned long>(revision));
+      String request = R"({"profile":)";
+      assert(request.concat(body) && request.concat(suffix));
+      server.setRequestBody(request);
+      server.request("/api/v1/profiles/import/preview", HTTP_POST);
+      const int expectedImportStatus = std::stoi(argv[4]);
+      assert(!strstr(server.body.c_str(), "synthetic-profile-secret"));
+      if (server.code != expectedImportStatus) {
+        std::cerr << argv[2] << ": import HTTP " << server.code << ' ' << server.body.c_str() << '\n';
+        return 1;
+      }
+      assert(!deserializeJson(response, server.body));
+      assert(response["configuration"].is<JsonObjectConst>() == (expectedImportStatus == 200));
+      if (expectedImportStatus == 200) assert(response["configuration"]["start_plans"] == false);
+      if (twoZones) {
+        assert(response["changes"][0]["zone"] == "north");
+        JsonDocument sameSlot;
+        assert(!deserializeJson(sameSlot, request));
+        sameSlot["device_bindings"]["reserve_fan"] = 5;
+        request = "";
+        serializeJson(sameSlot, request);
+        server.setRequestBody(request);
+        server.request("/api/v1/profiles/import/preview", HTTP_POST);
+        assert(server.code == 400);
+        if (separateZoneRules) {
+          sameSlot["device_bindings"]["reserve_fan"] = 6;
+          sameSlot["sensor_bindings"]["south_temperature"] = "SHT4x@ch1/0x44";
+          request = "";
+          serializeJson(sameSlot, request);
+          server.setRequestBody(request);
+          server.request("/api/v1/profiles/import/preview", HTTP_POST);
+          assert(server.code == 200 && !deserializeJson(response, server.body));
+          assert(response["changes"].size() == 2);
+          const auto fans = response["configuration"]["fan_ports"];
+          for (auto change : response["changes"].as<JsonArrayConst>()) {
+            const bool north = change["role"] == "exhaust_fan";
+            assert(change["zone"] == (north ? "north" : "south") && change["slot"] == (north ? 5 : 6));
+            const auto rule = fans[north ? 0 : 1]["automation"]["rules"][0];
+            assert(rule["target"] == (north ? 25 : 19));
+            assert(rule["source"] == (north ? "SHT4x@ch0/0x44" : "SHT4x@ch1/0x44"));
+          }
+        }
+      }
+    }
+    assert(founderEquipment::localRevision() == revision && testNvs::data == stored);
+    assert(restMode_isEnabled());
+    for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+    assert(manualFans[0] == 0 && manualFans[1] == 0);
+    std::cout << argv[2] << (profileContract ? ": both Founder HTTP outcomes matched the portable contract in Pause\n"
+                                             : ": Founder portable profile preview passed in Pause\n");
+    return 0;
+  }
+  if (!strcmp(mode, "--control-ack-memory")) {
+    founderWeb::begin();
+    assert(testWeb::started);
+    checkControlAcknowledgments(*testWeb::started);
+    return 0;
+  }
+  if (otaBootTest) {
+    const bool accepted = !strcmp(mode, "--ota-boot-accept");
+    const bool confirmFailed = !strcmp(mode, "--ota-boot-confirm");
+    const bool stateFailed = !strcmp(mode, "--ota-boot-state");
+    assert(!confirmCalls && restMode_isEnabled());
+    assert(!founderApp::setRest(false));
+    founderApp::finishBootAcceptance();
+    founderApp::finishBootAcceptance();
+    assert(confirmCalls == unsigned(accepted || confirmFailed));
+    const auto boot = statusJson();
+    assert(boot["firmware_ota"]["acceptance"] ==
+           (accepted ? "accepted" : confirmFailed ? "confirmation_failed" :
+            stateFailed ? "state_unavailable" : "safety_failed"));
+    assert(boot["firmware_ota"]["state"] ==
+           (accepted ? "valid" : stateFailed ? "unavailable" : "pending_verify"));
+    assert(boot["healthy"] == accepted && boot["warning"] == (accepted ? "OK" : "OTA_BOOT"));
+    assert(founderOutputs::inhibited() == !accepted);
+    if (!strcmp(mode, "--ota-boot-rest")) {
+      assert(!accepted);
+    } else {
+      Preferences persisted;
+      assert(persisted.begin("vgrow-rest", true) && persisted.getBool("enabled", false));
+    }
+    clockReady = true;
+    founderApp::loop();
+    assert(restMode_isEnabled());
+    for (unsigned i = 0; i < 5; ++i) assert(founderOutputs::applied(i) == 0);
+    assert(founderApp::setRest(false) == accepted);
+    return 0;
+  }
+  founderApp::finishBootAcceptance();
+  assert(!confirmCalls);
+  if (!strcmp(mode, "--status-reservation")) {
+    checkStatusBufferReservation();
+    return 0;
+  }
+  if (!strcmp(mode, "--status-capacity") || !strcmp(mode, "--status-capacity-complex")) {
+    checkStatusCapacity(!strcmp(mode, "--status-capacity-complex"));
+    return 0;
+  }
+  if (!strcmp(mode, "--snapshot-http-timing")) {
+    founderWeb::begin();
+    assert(testWeb::started);
+    auto& server = *testWeb::started;
+    checkSnapshotHttpTiming(server);
+    for (bool identified : {false, true}) {
+      server.arguments["identity"] = identified ? "1" : "0";
+      server.request("/api/v1/history", HTTP_GET);
+      JsonDocument history;
+      assert(server.code == 200 && !deserializeJson(history, server.body));
+      if (identified) {
+        assert(history["capture"]["cube_id"] == founderApp::deviceId());
+        assert(history["capture"]["boot_session_id"] == founderApp::bootSession());
+      } else assert(history["capture"].isUnbound());
+    }
+    server.arguments.erase("identity");
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    server.request("/api/v1/diagnostics/memory", HTTP_GET);
+    JsonDocument report;
+    assert(server.code == 200 && !deserializeJson(report, server.body) && report["version"] == 1);
+    assert(report["internal_8bit"]["largest_block_bytes"] == 12000 && report["internal_8bit"]["free_bytes"] == 16000);
+    assert(report["psram_8bit"]["largest_block_bytes"] == 50000 && report["psram_8bit"]["free_blocks"] == 4);
+    founderHistory::begin();
+    server.request("/api/v1/diagnostics/memory", HTTP_GET);
+    assert(server.code == 200 && server.body.length() <= 512 && !deserializeJson(report, server.body));
+    const auto storage = report["history_storage"];
+    unsigned allocated = 0;
+    for (const char* key : {"sample_ages_bytes", "daily_bytes", "weekly_bytes", "monthly_bytes"}) {
+      assert(storage[key].is<unsigned>() && storage[key].as<unsigned>() > 0);
+      allocated += storage[key].as<unsigned>();
+    }
+    assert(storage["live_ring_bytes"].as<unsigned>() > 0 && storage["psram_budget_bytes"] == allocated);
+    std::cout << "History fixed storage (host ABI): live ring " << storage["live_ring_bytes"].as<unsigned>()
+              << " bytes, PSRAM objects " << allocated << " bytes\n";
+
+    assert(stored == testNvs::data && outputDriverWrites == writes);
+    return 0;
+  }
+  if (!strcmp(mode, "--dashboard-layout")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    auto snapshot = [&] {
+      server.request("/api/v1/dashboard/layout", HTTP_GET);
+      JsonDocument result;
+      assert(server.code == 200 && !deserializeJson(result, server.body));
+      return result;
+    };
+    const auto initial = snapshot();
+    assert(initial["revision"] == 0 && initial["layout"].isNull());
+    const auto priorRevision = founderEquipment::localRevision();
+    const auto priorWrites = outputDriverWrites;
+    const char* valid = R"({"hidden":["climate.co2_ppm"],"order":["climate.temperature_c","SHT4x@ch0/0x44|climate.humidity_pct"],"wide":[],"sources":[["climate.temperature_c","SHT4x@ch0/0x44"]],"sourceCards":["SHT4x@ch0/0x44|climate.humidity_pct"]})";
+    auto sendLayout = [&](unsigned revision, const char* layout) {
+      server.requestHeaders["Content-Type"] = "application/json";
+      std::string body = "{\"cmd\":\"set_dashboard_layout\",\"expected_layout_revision\":" +
+                         std::to_string(revision) + ",\"layout\":" + layout + "}";
+      server.setRequestBody(body.c_str());
+      server.request("/api/v1/control", HTTP_POST);
+      return server.code;
+    };
+    assert(sendLayout(0, valid) == 200);
+    const auto saved = snapshot();
+    assert(saved["version"] == 1 && saved["revision"] == 1);
+    assert(saved["layout"]["sources"][0][1] == "SHT4x@ch0/0x44");
+    const auto stored = testNvs::data.at("founder-app/dashboard");
+    const auto checkLayoutError = [&](const char* error) {
+      JsonDocument body;
+      assert(server.code == 400 && !deserializeJson(body, server.body));
+      assert(body["ok"] == false && body["message"].is<const char*>() && body["error"] == error);
+    };
+    assert(sendLayout(0, valid) == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_REVISION");
+    assert(sendLayout(1, R"({"hidden":[],"order":[],"wide":[],"sources":[],"sourceCards":["card<script>"]})") == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_INVALID");
+    std::string oversized = R"({"hidden":[],"wide":[],"sources":[],"sourceCards":[],"order":[)";
+    for (unsigned i = 0; i < 90; ++i) {
+      if (i) oversized += ',';
+      oversized += '"' + std::string(95, 'a') + '"';
+    }
+    oversized += "]}";
+    assert(sendLayout(1, oversized.c_str()) == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_SERIALIZE");
+    testNvs::failKey = "founder-app/dashboard";
+    assert(sendLayout(1, valid) == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_WRITE");
+    testNvs::failKey.clear();
+    assert(snapshot()["revision"] == 1 && testNvs::data.at("founder-app/dashboard") == stored);
+    assert(restMode_isEnabled() && founderEquipment::localRevision() == priorRevision &&
+           outputDriverWrites == priorWrites);
+    founderApp::settingsBegin();
+    assert(snapshot()["revision"] == 1);
+    const auto afterReboot = testNvs::data;
+    server.setRequestBody(R"({"cmd":"reset_dashboard_layout","expected_layout_revision":0})");
+    server.request("/api/v1/control", HTTP_POST);
+    checkLayoutError("DASHBOARD_LAYOUT_REVISION");
+    assert(testNvs::data == afterReboot);
+    assert(run(R"({"cmd":"reset_dashboard_layout","expected_layout_revision":1})"));
+    const auto cleared = snapshot();
+    assert(cleared["revision"] == 2 && cleared["layout"]["sources"].is<JsonArrayConst>() &&
+           cleared["layout"]["sources"].size() == 0);
+    auto isolated = testNvs::data;
+    isolated["founder-app/dashboard"] = stored;
+    assert(isolated == afterReboot && founderEquipment::localRevision() == priorRevision);
+    const auto maxRevision = std::string(R"({"version":1,"revision":4294967295,"layout":)") + valid + '}';
+    testNvs::data["founder-app/dashboard"].assign(maxRevision.begin(), maxRevision.end());
+    assert(sendLayout(UINT32_MAX, valid) == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_REVISION_LIMIT");
+    testNvs::data["founder-app/dashboard"] = {'{'};
+    assert(sendLayout(2, valid) == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_UNAVAILABLE");
+    server.request("/api/v1/dashboard/layout", HTTP_GET);
+    assert(server.code == 503 && server.usedSendP);
+    const auto status = statusJson();
+    assert(status["healthy"] == true);
+    const auto timing = status["snapshot_http_timing"]["dashboard_layout"];
+    assert(timing["last_status"] == 503 && timing["unavailable_count"] == 1 && timing["send_failure_count"] == 0);
+    return 0;
+  }
+  if (!strcmp(mode, "--event-pages")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    for (unsigned i = 0; i < founderEvents::Capacity + 2; ++i) founderEvents::configuration(i);
+    JsonDocument result;
+    auto readPage = [&] {
+      server.request("/api/v1/events", HTTP_GET);
+      assert(server.code == 200 && !deserializeJson(result, server.body));
+      return result["event_log"].as<JsonObjectConst>();
+    };
+    const auto full = readPage();
+    const auto total = full["total"].as<uint64_t>();
+    assert(full["events"].size() == founderEvents::Capacity && full["returned_count"].isUnbound());
+    assert(full["boot_session_id"].isUnbound());
+    server.arguments["limit"] = "2";
+    const auto first = readPage();
+    assert(first["count"] == founderEvents::Capacity && first["returned_count"] == 2);
+    const auto pageBoot = first["boot_session_id"].as<std::string>();
+    assert(pageBoot.size() == 16 && pageBoot == statusJson()["boot_session_id"].as<std::string>());
+    assert(first["events"][0]["sequence"] == total && first["events"][1]["sequence"] == total - 1);
+    assert(first["next_before_sequence"] == total - 1);
+    founderEvents::configuration(100);  // An event arrives while the client is between pages.
+    server.arguments["before_sequence"] = std::to_string(total - 1).c_str();
+    server.arguments["boot_session_id"] = pageBoot.c_str();
+    const auto second = readPage();
+    assert(second["events"][0]["sequence"] == total - 2 && second["events"][1]["sequence"] == total - 3);
+    const auto oldest = total + 2 - founderEvents::Capacity;
+    server.arguments["before_sequence"] = std::to_string(oldest + 1).c_str();
+    const auto ending = readPage();
+    assert(ending["returned_count"] == 1 && ending["events"][0]["sequence"] == oldest);
+    assert(ending["next_before_sequence"].isNull());
+    server.arguments["before_sequence"] = "1";
+    const auto empty = readPage();
+    assert(empty["returned_count"] == 0 && empty["events"].size() == 0 && empty["next_before_sequence"].isNull());
+    for (const auto* invalid : {"", "0", "65", "-2", "2x"}) {
+      server.arguments["limit"] = invalid;
+      server.request("/api/v1/events", HTTP_GET);
+      assert(server.code == 400 && !deserializeJson(result, server.body) && result["error"] == "EVENT_PAGE_QUERY");
+    }
+    server.arguments = {{"before_sequence", "18446744073709551616"}};
+    server.request("/api/v1/events", HTTP_GET);
+    assert(server.code == 400);
+    assert(statusJson()["event_log"]["returned_count"].isUnbound());
+    server.arguments = {{"boot_session_id", "0123456789ABCDE!"}};
+    server.request("/api/v1/events", HTTP_GET);
+    assert(server.code == 400 && !deserializeJson(result, server.body) && result["error"] == "EVENT_PAGE_QUERY");
+
+    founderApp::bootSafetyBegin("POWER_ON");
+    founderEvents::begin();
+    server.arguments = {{"boot_session_id", pageBoot.c_str()}, {"before_sequence", "1"}};
+    server.request("/api/v1/events", HTTP_GET);
+    assert(server.code == 409 && server.responseHeaders.at("Cache-Control") == "no-store");
+    assert(!deserializeJson(result, server.body) && result["error"] == "EVENT_PAGE_BOOT_SESSION");
+    server.arguments = {{"limit", "2"}};
+    const auto restarted = readPage();
+    assert(restarted["boot_session_id"].as<std::string>() != pageBoot);
+    assert(restarted["returned_count"] == 1 && restarted["events"][0]["sequence"] == 1);
+    assert(restarted["events"][0]["category"] == "system");
+    return 0;
+  }
+  if (!strcmp(mode, "--profile-catalog")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    const auto stored = testNvs::data;
+    server.request("/api/v1/profiles/catalog", HTTP_GET);
+    assert(server.code == 200 && server.body.length() <= 65536);
+    JsonDocument catalog;
+    assert(!deserializeJson(catalog, server.body));
+    assert(catalog["format"] == "grova-bundled-profile-catalog" && catalog["schema_version"] == 1);
+    const auto entries = catalog["profiles"].as<JsonArrayConst>();
+    assert(entries.size() > 0 && entries.size() <= 24);
+    server.requestHeaders["Content-Type"] = "application/json";
+    for (auto entry : entries) {
+      const char* raw = entry["profile"];
+      assert(raw && strlen(raw) <= 12288);
+      JsonDocument profile;
+      assert(!deserializeJson(profile, raw));
+      assert(profile["format"] == "grova-application-profile" && profile["schema_version"] == 1);
+      for (const auto* field : {"id", "version", "name", "category", "author", "license"}) {
+        const char* value = entry[field];
+        assert(value && profile[field] == value);
+      }
+      server.setRequestBody(raw);
+      server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
+      if (server.code != 200) std::cerr << server.code << ' ' << server.body.c_str() << '\n';
+      assert(server.code == 200);
+    }
+    webSetupNetwork = true;
+    server.request("/api/v1/profiles/catalog", HTTP_GET);
+    assert(server.code == 403);
+    assert(restMode_isEnabled() && testNvs::data == stored);
+    return 0;
+  }
+  if (!strcmp(mode, "--http-origin")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.requestHeaders["Host"] = "grova.local:80";
+    server.requestHeaders["Content-Type"] = "application/json";
+    const auto stored = testNvs::data;
+    const auto outputWrites = outputDriverWrites;
+    for (const auto* origin : {"null", "https://grova.local", "http://grova.local:8000",
+                              "http://grova.local/path", "http://grova.local.example",
+                              "http://other.example"}) {
+      server.requestHeaders["Origin"] = origin;
+      for (const auto* route : {"/api/v1/control", "/api/v1/automation/preview",
+                               "/api/v1/profiles/bindings/preview", "/api/v1/profiles/import/preview"}) {
+        server.setRequestBody(R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"origin-check"})");
+        server.request(route, HTTP_POST);
+        assert(server.code == 403 && server.indexedArgumentReads == 0);
+        JsonDocument error;
+        assert(!deserializeJson(error, server.body) && error["error"] == "REQUEST_ORIGIN");
+        assert(server.responseHeaders["Cache-Control"] == "no-store");
+        assert(testNvs::data == stored && outputDriverWrites == outputWrites && restMode_isEnabled());
+      }
+    }
+    server.requestHeaders["Origin"] = "http://GROVA.local";
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 200 && !restMode_isEnabled());
+    server.setRequestBody("{}");
+    server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
+    assert(server.code == 400 && server.indexedArgumentReads == 1);
+    server.requestHeaders.erase("Origin");
+    server.setRequestBody(R"({"cmd":"stop_all"})");
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 200 && restMode_isEnabled());
+    std::cout << "Founder operational POST origin checks and local client compatibility passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--exact-signal")) {
+    constexpr char climate[] = "SHT4x@ch0/0x44";
+    const uint32_t stamp = UINT32_MAX - 100;
+    nowMs = 10;
+    signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 25, climate, stamp);
+    signalRegistry_publishAt(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, climate, stamp);
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Room","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+    const auto state = statusJson();
+    const auto named = state["virtual_sensors"]["items"][0]["source"].as<std::string>();
+    assert(!named.empty());
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    JsonDocument sample;
+    const auto read = [&](const char* source, const char* signal, unsigned code = 200) {
+      server.arguments = {{"source", source}, {"signal", signal}};
+      server.request("/api/v1/signals", HTTP_GET);
+      assert(server.code == int(code) && !deserializeJson(sample, server.body));
+      if (code == 200) assert(sample["source"] == source && sample["signal"] == signal);
+    };
+    const auto before = testNvs::data;
+    read(climate, "climate.temperature_c");
+    assert(sample["value"] == 25 && sample["unit"] == "C" && sample["quality"] == "OK");
+    assert(sample["sampled_at_ms"] == stamp && sample["age_ms"] == 111);
+    read(named.c_str(), "climate.air_vpd_kpa");
+    const float vpd = sample["value"];
+    assert(vpd > 1.5f && vpd < 1.7f && sample["unit"] == "kPa" && sample["quality"] == "OK");
+    assert(sample["sampled_at_ms"] == stamp && sample["age_ms"] == 111);
+    const auto rule = founderAutomation::read(founderAutomation::AirVpdSignal, named.c_str());
+    assert(rule.valid && fabsf(rule.value - vpd) < 0.001f && rule.ageMs == 111);
+    read("SHT4x@ch7/0x44", "climate.temperature_c");
+    assert(sample["quality"] == "MISSING" && sample["value"].isNull() && sample["age_ms"].isNull());
+    nowMs = stamp + founderAutomation::InputMaxAgeMs;
+    read(named.c_str(), "climate.air_vpd_kpa");
+    assert(sample["quality"] == "STALE" && sample["value"].isNull());
+    read(climate, "climate.temperature_c");
+    assert(sample["quality"] == "STALE" && sample["value"].isNull());
+    read(climate, "made.up", 404);
+    assert(sample["error"] == "SIGNAL_NOT_FOUND");
+    auto& inputs = founderMqttInputs::bank();
+    JsonDocument bindings;
+    assert(!deserializeJson(bindings, R"([{"id":"room","signal":"climate.humidity_pct"},{"id":"two","signal":"light.lux"},{"id":"three","signal":"climate.temperature_c"},{"id":"fourth","signal":"climate.co2_ppm"}])"));
+    assert(inputs.parse(bindings.as<JsonVariantConst>()));
+    constexpr char payload[] = R"({"v":1,"epoch_s":100,"unit":"%","value":0})";
+    assert(inputs.accept(0, payload, sizeof(payload)-1, 100, nowMs));
+    read("mqtt/room", "climate.humidity_pct");
+    assert(sample["value"] == 0 && sample["quality"] == "OK" && sample["age_upper_bound_ms"] == 1000);
+    assert(sample["sample_epoch_s"] == 100);
+    assert(sample["age_ms"].isNull() && sample["sampled_at_ms"].isNull());
+    server.arguments.clear();
+    server.request("/api/v1/signals", HTTP_GET);
+    assert(server.code == 200 && !deserializeJson(sample, server.body));
+    assert(sample["mqtt_inputs"][0]["source"] == "mqtt/room" && sample["mqtt_inputs"][0]["value"] == 0);
+    JsonDocument expected;
+    founderMqttInputs::appendReadings(expected.to<JsonArray>(), nowMs);
+    assert(sample["mqtt_inputs"].size() == founderMqttInputs::Capacity);
+    assert(sample["mqtt_inputs"].as<JsonArrayConst>() == expected.as<JsonArrayConst>());
+    assert(sample["mqtt_inputs"][3]["quality"] == "MISSING" && sample["mqtt_inputs"][3]["sample_epoch_s"].isUnbound());
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char prefix[] = R"({"id":"fourth")";
+      return size >= sizeof(prefix) - 1 && !memcmp(data, prefix, sizeof(prefix) - 1);
+    };
+    server.request("/api/v1/signals", HTTP_GET);
+    testString::rejectConcat = nullptr;
+    assert(server.code == 503 && !deserializeJson(sample, server.body) && sample["error"] == "SIGNALS_UNAVAILABLE");
+    server.request("/api/v1/signals", HTTP_GET);
+    assert(server.code == 200 && !deserializeJson(sample, server.body));
+    assert(sample["mqtt_inputs"].as<JsonArrayConst>() == expected.as<JsonArrayConst>());
+    server.arguments = {{"source", climate}};
+    server.request("/api/v1/signals", HTTP_GET);
+    assert(server.code == 400 && !deserializeJson(sample, server.body) && sample["error"] == "SIGNAL_QUERY");
+    founderHistory::begin();
+    founderHistory::loop();
+    nowMs += 30000;
+    founderHistory::loop();
+    server.arguments = {{"source", "mqtt/room"}, {"signal", "climate.humidity_pct"}, {"sample_ages", "1"}};
+    server.request("/api/v1/history", HTTP_GET);
+    assert(server.code == 200 && !deserializeJson(sample, server.body));
+    auto series = sample["series"][0];
+    assert(series["source"] == "mqtt/room" && series["values"].size() == 2);
+    assert(series["values"][0].is<float>() && series["values"][0] == 0 && series["values"][1].isNull());
+    assert(series["sample_age_ms"].size() == 2 && series["sample_age_ms"][0].isNull() &&
+           series["sample_age_ms"][1].isNull());
+    assert(testNvs::data == before && restMode_isEnabled());
+    return 0;
+  }
+  if (!strcmp(mode, "--preview-sensor-redundancy")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    nowMs = 100;  // The second valid sample can precede uptime wrap.
+    const char* primary = "SHT4x@ch0/0x44";
+    const char* fallback = "SHT4x@ch1/0x44";
+    JsonDocument request;
+    request["signal"] = "climate.temperature_c";
+    request["sources"].add(primary);
+    request["sources"].add(fallback);
+    request["max_spread"] = 2;
+    request["quorum"] = 2;
+    const auto check = [&](const char* state, const char* selected) {
+      String body;
+      serializeJson(request, body);
+      server.setRequestBody(body);
+      server.request("/api/v1/sensors/redundancy/preview", HTTP_POST);
+      JsonDocument reply;
+      assert(!deserializeJson(reply, server.body) && server.code == (state ? 200 : 400));
+      if (state) {
+        assert(reply["max_sample_skew_ms"] == 2000);
+        assert(reply["cube_id"] == founderApp::deviceId());
+        assert(reply["state"] == state && reply["boot_session_id"] == founderApp::bootSession());
+        if (selected) assert(reply["selected_source"] == selected);
+        else assert(reply["selected_source"].isUnbound() && reply["value"].isUnbound());
+      } else assert(reply["error"] == "SENSOR_POLICY_INVALID");
+      assert(testNvs::data == stored && outputDriverWrites == writes);
+    };
+    signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 28, primary, nowMs);
+    founderDevices::secondClimateSample = uint32_t(nowMs - 2000);
+    check("primary", primary);
+    request["max_spread"] = 1.99;
+    check("disagreement", nullptr);
+    request["max_spread"] = 2;
+    --founderDevices::secondClimateSample;
+    check("sample_skew", nullptr);
+    founderDevices::secondClimateSample = nowMs;
+    signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 28, primary, uint32_t(nowMs - 10000));
+    check("below_quorum", nullptr);
+    request["quorum"] = 1;
+    check("fallback", fallback);
+    signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 29, primary, nowMs);
+    check("primary", primary);
+    request["sources"][1] = primary;
+    check(nullptr, nullptr);
+    request["sources"][1] = "VEML7700@ch0/0x10";
+    check(nullptr, nullptr);
+    std::cout << "Redundancy preview: quorum, exact fallback, disagreement, skew and recovery passed\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--restore-preflight")) {
+    assert(run(rebootConfig));
+    assert(founderApp::setRest(false));
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    const auto stored = testNvs::data;
+    const auto writes = outputDriverWrites;
+    const auto registryRevision = statusJson()["virtual_sensors"]["revision"].as<uint32_t>();
+    const auto nvsWrites = testNvs::writeAttempts;
+    for (bool named : {false, true}) {
+      String native;
+      assert(named ? founderVirtualSensors::backup(native) : founderEquipment::backup(native));
+      JsonDocument request, backup;
+      assert(!deserializeJson(backup, native));
+      request["backup"].set(backup.as<JsonObjectConst>());
+      const uint32_t revision = named ? registryRevision : founderEquipment::localRevision();
+      const auto preview = [&](int code) {
+        String body;
+        serializeJson(request, body);
+        server.setRequestBody(body);
+        server.request("/api/v1/configuration/restore/preview", HTTP_POST);
+        JsonDocument reply;
+        assert(server.code == code && !deserializeJson(reply, server.body));
+        assert(reply["valid"] == (code == 200) && testNvs::data == stored && outputDriverWrites == writes);
+        assert(testNvs::writeAttempts == nvsWrites);
+        assert(!restMode_isEnabled() && founderEquipment::localRevision() == 1);
+        if (code == 200) {
+          assert(reply["scope"] == (named ? "virtual_sensors" : "equipment") && reply["expected_revision"] == revision);
+          assert(reply["boot_session_id"] == founderApp::bootSession());
+        } else assert(reply["error"] == "RESTORE_PREVIEW_INVALID");
+      };
+      request["expected_revision"] = revision;
+      preview(200);
+      request["expected_revision"] = revision + 1;
+      preview(400);
+      request["expected_revision"] = revision;
+      if (named) request["backup"]["controller"] = "foreign";
+      else request["backup"]["hardware_profile"] = "foreign";
+      preview(400);
+      request["backup"]["format"] = "grova-dashboard-layout";
+      preview(400);
+    }
+    JsonDocument layout;
+    assert(!deserializeJson(layout, R"({"backup":{"format":"grova-dashboard-layout","version":1,"layout":{"hidden":[],"order":[],"wide":[],"sources":[],"sourceCards":[]}},"expected_revision":0})"));
+    const auto checkLayout = [&](bool ok) {
+      String body, response;
+      serializeJson(layout, body);
+      assert(founderApp::previewRestore(body, response) == (ok ? 200 : 400));
+      JsonDocument reply;
+      assert(!deserializeJson(reply, response) && reply["valid"] == ok && reply["scope"] == "dashboard_layout");
+      assert(testNvs::writeAttempts == nvsWrites);
+      assert(testNvs::data == stored && outputDriverWrites == writes && !restMode_isEnabled());
+    };
+    checkLayout(true);
+    layout["expected_revision"] = 1;
+    checkLayout(false);
+    layout["expected_revision"] = 0;
+    layout["backup"]["version"] = true;
+    checkLayout(false);
+    layout["backup"]["version"] = 1;
+    layout["backup"]["layout"]["wide"].add("invalid id");
+    checkLayout(false);
+    std::cout << "Read-only equipment, dashboard and virtual restore preflight passed while operating\n";
+    return 0;
+  }
+  if (!strcmp(mode, "--api-v1-contract")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    const auto before = testNvs::data;
+    JsonDocument row;
+    const auto get = [&](const char* path) {
+      server.request(path, HTTP_GET);
+      assert(server.code == 200 && !deserializeJson(row, server.body));
+    };
+    const auto assertStatus = [&] {
+      assert(row["api_version"] == 1 && row["cube_id"] == founderApp::deviceId());
+      assert(row["firmware_version"].is<const char*>() && row["hardware_profile"].is<const char*>());
+      assert(row["boot_session_id"] == founderApp::bootSession());
+      assert(row["uptime_s"].is<uint32_t>() && row["equipment_revision"].is<uint32_t>());
+      assert(row["rest_mode"]["enabled"] == true && row["time_synced"].is<bool>());
+      assert(row["event_log"]["events"].is<JsonArrayConst>());
+      for (const char* key : {"devices", "equipment", "outputs", "fan_ports"})
+        assert(row[key].is<JsonArrayConst>());
+    };
+    get("/api/status");
+    assertStatus();
+    get("/api/v1/status");
+    assertStatus();
+    get("/api/v1/signals");
+    assert(row["devices"].is<JsonArrayConst>() && !row["virtual_sensors"].isNull());
+    get("/api/v1/events");
+    assert(row["event_log"]["events"].is<JsonArrayConst>());
+    get("/api/v1/configuration");
+    assert(row["configuration"]["equipment"].is<JsonArrayConst>());
+    get("/api/v1/profiles/catalog");
+    assert(row["profiles"].is<JsonArrayConst>());
+    assert(testNvs::data == before && restMode_isEnabled());
+    return 0;
+  }
+  if (!strcmp(mode, "--api-error-contract")) {
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    server.requestHeaders["Content-Type"] = "application/json";
+    JsonDocument reply;
+    const auto expect = [&](const char* body, const char* code) {
+      server.setRequestBody(body);
+      server.request("/api/v1/control", HTTP_POST);
+      assert(server.code == 400 && !deserializeJson(reply, server.body));
+      assert(reply["ok"] == false && reply["error"] == code && reply["message"].is<const char*>());
+    };
+    expect("{", "COMMAND_JSON");
+    expect(R"({"cmd":"set_targets","temperature_c":999,"humidity_pct":50})", "COMMAND_VALIDATION");
+    testNvs::failKey = "founder-app/targets";
+    expect(R"({"cmd":"set_targets","temperature_c":25,"humidity_pct":50})", "SETTINGS_STORAGE");
+    testNvs::failKey = "";
+    setup = true;
+    expect(R"({"cmd":"set_targets","temperature_c":25,"humidity_pct":50})", "CONTROL_INTERLOCK");
+    setup = false;
+    expect(R"({"cmd":"set_manual_time","epoch_s":1704067200})", "CLOCK_UNAVAILABLE");
+    server.request("/api/v1/unknown", HTTP_GET);
+    assert(server.code == 404 && !deserializeJson(reply, server.body) && reply["error"] == "API_NOT_FOUND");
+    server.setRequestBody(R"({"cmd":"set_targets","temperature_c":25,"humidity_pct":50})");
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 200 && !deserializeJson(reply, server.body));
+    assert(reply["ok"] == true && reply["error"].isUnbound());
+    return 0;
+  }
+  if (!strcmp(mode, "--timezone-command")) {
+    assert(founderApp::setRest(true));
+    const auto prior = testNvs::data;
+    assert(!run(R"({"cmd":"set_schedule_timezone","timezone":"Europe/Berlin-other"})"));
+    assert(!run(R"({"cmd":"set_schedule_timezone","timezone":"UTC\u0000suffix"})"));
+    assert(!run(R"({"cmd":"set_schedule_timezone","timezone":"UTC"})", true));
+    assert(testNvs::data == prior && !strcmp(founderClock::timezoneName(), "Europe/Berlin"));
+    assert(founderApp::setRest(false));
+    assert(!run(R"({"cmd":"set_schedule_timezone","timezone":"UTC"})"));
+    assert(founderApp::setRest(true));
+    testNvs::failKey = "founder-app/operation";
+    assert(!run(R"({"cmd":"set_schedule_timezone","timezone":"UTC"})"));
+    assert(!strcmp(founderClock::timezoneName(), "Europe/Berlin"));
+    testNvs::failKey = "";
+    assert(run(R"({"cmd":"set_schedule_timezone","timezone":"UTC"})"));
+    assert(restMode_isEnabled() && statusJson()["schedule_timezone"] == "UTC");
+    assert(statusJson()["schedule_timezones"].size() == founderClock::TimezoneCount);
+    return 0;
+  }
+  if (!strcmp(mode, "--analog-usage")) {
+    assert(founderApp::setRest(false));
+    assert(founderOutputs::set("0_10V_OUT_1", 0.01f));  // Rounds to zero 12-bit duty.
+    assert(statusJson()["outputs"][3]["commanded_usage_since_boot"]["starts"] == 0);
+    assert(founderOutputs::set("0_10V_OUT_1", 0.02f));
+    nowMs += 15;
+    assert(founderOutputs::set("0_10V_OUT_1", 80));
+    nowMs += 7;
+    const auto active = statusJson();
+    const auto usage = active["outputs"][3]["commanded_usage_since_boot"];
+    assert(usage["starts"] == 1 && usage["on_ms"] == 22);
+    assert(active["outputs"][4]["commanded_usage_since_boot"]["starts"] == 0);
+    assert(founderApp::setRest(true));
+    nowMs += 90;
+    const auto stopped = statusJson();
+    assert(stopped["outputs"][3]["voltage_setpoint"] == 0 &&
+           stopped["outputs"][3]["commanded_usage_since_boot"]["on_ms"] == 22);
+    return 0;
+  }
+  if (!strcmp(mode, "--direct-http")) {
+    testFanUsage[0] = {UINT64_C(4294968295), 3};
+    const auto usageStatus = statusJson();
+    assert(usageStatus["fan1"]["commanded_usage_since_boot"]["on_ms"].as<uint64_t>() == UINT64_C(4294968295));
+    assert(usageStatus["fan1"]["commanded_usage_since_boot"]["starts"] == 3);
+    assert(usageStatus["fan2"]["commanded_usage_since_boot"]["starts"] == 0);
+    directWifi = true;
+    stationConnected = false;
+    assert(restMode_setEnabled(true, true));
+    founderWeb::begin();
+    assert(testWeb::started);
+    auto& server = *testWeb::started;
+    server.request("/api/v1/status", HTTP_GET);
+    JsonDocument status;
+    assert(server.code == 200 && !deserializeJson(status, server.body));
+    assert(status["wifi_direct"] == true && status["wifi_connected"] == false &&
+           status["ip"] == "192.168.4.1");
+    server.request("/api/v1/history", HTTP_GET);
+    assert(server.code == 200);
+    server.requestHeaders["Content-Type"] = "application/json";
+    server.setRequestBody(R"({"cmd":"set_targets","temperature_c":27,"humidity_pct":63})");
+    const auto prior = testNvs::data;
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 403 && testNvs::data == prior && server.indexedArgumentReads == 0);
+    JsonDocument error;
+    assert(!deserializeJson(error, server.body) && error["error"] == "DIRECT_REQUEST_HEADER");
+    server.requestHeaders["X-GROVA-Local-Request"] = "1";
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 200 && testNvs::data != prior && restMode_isEnabled());
+    server.setRequestBody(R"({"cmd":"configure_equipment","expected_revision":0,"equipment":[{"id":"dev1","profile":"light_switch","name":"Offline light","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100}]}}]})");
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 200 && restMode_isEnabled() && founderOutputs::applied(0) == 0);
+    server.setRequestBody(R"({"cmd":"set_rest_mode","enabled":false,"expected_revision":1})");
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 200 && !restMode_isEnabled());
+    founderApp::bootSafetyBegin("POWER_ON");
+    founderApp::settingsBegin();
+    founderOutputs::begin();
+    founderEquipment::begin();
+    clockReady = false;
+    founderApp::loop();
+    assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+    clockReady = true;
+    minuteOfDay = 480;
+    founderApp::loop();
+    assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
+    server.request("/api/v1/status", HTTP_GET);
+    assert(server.code == 200 && !deserializeJson(status, server.body));
+    assert(status["wifi_direct"] == true && status["wifi_connected"] == false);
+    assert(status["equipment"][0]["name"] == "Offline light");
+    minuteOfDay = 540;
+    founderApp::loop();
+    assert(founderOutputs::applied(0) == 0);
+    webSetupNetwork = true;
+    server.request("/api/v1/status", HTTP_GET);
+    assert(server.code == 403);
+    server.request("/api/v1/control", HTTP_POST);
+    assert(server.code == 403 && server.indexedArgumentReads == 0);
+    std::cout << "Founder direct status, history and paused local control request checks passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--co2-comparison")) {
+    constexpr auto climate = "SHT4x@ch0/0x44";
+    constexpr auto local = "SCD41@ch1/0x62";
+    constexpr auto reference = "SCD41@ch2/0x62";
+    auto publishCo2 = [&]() { signalRegistry_publish(SIGNAL_CLIMATE_CO2_PPM, 535, local); };
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, climate);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, climate);
+    publishCo2();
+    founderDevices::secondCo2Sample = nowMs;
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Zone","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+
+    auto& old = testNvs::data.at("founder-app/virtual-sensors");
+    old.resize(old.size() - 8 * (sizeof(uint32_t) + 4 * founderDevices::SourceIdBytes));
+    old[0] = 5;
+    founderApp::settingsBegin();
+    const auto state = []() { return statusJson(); };
+    assert(state()["virtual_sensors"]["items"][0]["name"] == "Zone");
+    auto save = [&](const char* source, const char* ref, unsigned revision) {
+      JsonDocument request;
+      request["cmd"] = "save_virtual_sensor";
+      request["expected_revision"] = revision;
+      request["id"] = 1;
+      request["name"] = "Zone";
+      request["temperature_source"] = climate;
+      request["humidity_source"] = climate;
+      if (source) {
+        request["co2_comparison"]["source"] = source;
+        request["co2_comparison"]["reference_source"] = ref;
+      } else {
+        request["co2_comparison"] = nullptr;
+      }
+      String body;
+      serializeJson(request, body);
+      return run(body.c_str());
+    };
+    assert(!save(local, local, 1));
+    assert(!save(climate, reference, 1));
+    assert(!save(local, "SCD41@ch7/0x62", 1));
+    assert(save(local, reference, 1));
+    const auto initialState = state();
+    const auto item = initialState["virtual_sensors"]["items"][0];
+    assert(item["co2_difference_ppm"] == -185);
+    bool signalFound = false;
+    for (JsonObjectConst signal : item["signals"].as<JsonArrayConst>()) {
+      if (signal["id"] != "climate.co2_difference_ppm") continue;
+      assert(signal["unit"] == "ppm" && signal["value"] == -185);
+      signalFound = true;
+    }
+    assert(signalFound);
+    String mqttPayload;
+    JsonDocument mqttSnapshot;
+    assert(founderVirtualSensors::telemetry(mqttPayload));
+    assert(!deserializeJson(mqttSnapshot, mqttPayload));
+    String signalsResponse;
+    JsonDocument signalsSnapshot;
+    assert(founderApp::signalsStatus(signalsResponse));
+    assert(!deserializeJson(signalsSnapshot, signalsResponse));
+    assert(signalsSnapshot["devices"].is<JsonArrayConst>());
+    assert(signalsSnapshot["virtual_sensors"]["items"][0]["signals"].as<JsonArrayConst>() ==
+           item["signals"].as<JsonArrayConst>());
+    assert(signalsSnapshot["equipment"].isUnbound() && signalsSnapshot["event_log"].isUnbound());
+    const auto publishedSignals = mqttSnapshot["items"][0]["signals"].as<JsonArrayConst>();
+    assert(publishedSignals == item["signals"].as<JsonArrayConst>());
+
+    String exported, body;
+    JsonDocument backup, restore;
+    assert(founderVirtualSensors::backup(exported));
+    assert(!deserializeJson(backup, exported) && backup["version"] == 5);
+    assert(backup["items"][0]["co2_comparison"]["reference_source"] == reference);
+    const auto prior = testNvs::data;
+    for (unsigned level = 0; level < 3; ++level) {
+      JsonDocument request;
+      request["expected_revision"] = 2;
+      request["backup"].set(backup);
+      auto object = request["backup"].as<JsonObject>();
+      if (level) object = object["items"][0].as<JsonObject>();
+      if (level == 2) object = object["co2_comparison"].as<JsonObject>();
+      object["unexpected"] = true;
+      String previewBody, reply, commandBody;
+      serializeJson(request, previewBody);
+      assert(founderApp::previewRestore(previewBody, reply) == 400);
+      request["cmd"] = "restore_virtual_sensors";
+      serializeJson(request, commandBody);
+      assert(!run(commandBody.c_str()));
+      assert(testNvs::data == prior);
+    }
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 2;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["version"] = 4;
+    serializeJson(restore, body);
+    assert(!run(body.c_str()));
+    restore["backup"]["version"] = 5;
+    body = "";
+    serializeJson(restore, body);
+    assert(run(body.c_str()));
+    founderApp::settingsBegin();
+    assert(state()["virtual_sensors"]["items"][0]["co2_comparison"]["source"] == local);
+    founderApp::loop();
+    nowMs += 3000;
+    publishCo2();
+    assert(state()["virtual_sensors"]["items"][0]["co2_difference_quality"] == "INVALID");
+    nowMs += 27000;
+    publishCo2();
+    founderApp::loop();
+    assert(state()["virtual_sensors"]["items"][0]["co2_difference_quality"] == "STALE");
+    assert(state()["virtual_sensors"]["items"][0]["co2_difference_ppm"].isNull());
+    assert(founderApp::signalsStatus(signalsResponse));
+    assert(!deserializeJson(signalsSnapshot, signalsResponse));
+    bool staleSignalFound = false;
+    for (JsonObjectConst signal :
+         signalsSnapshot["virtual_sensors"]["items"][0]["signals"].as<JsonArrayConst>()) {
+      if (signal["id"] != "climate.co2_difference_ppm") continue;
+      assert(signal["quality"] == "STALE" && signal["value"].isNull());
+      staleSignalFound = true;
+    }
+    assert(staleSignalFound);
+    JsonDocument history;
+    assert(!deserializeJson(history, readLiveHistory()));
+    bool matched = false;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["signal"] == "climate.co2_difference_ppm") {
+        assert(series["unit"] == "ppm" && series["values"][0] == -185 && series["values"][1].isNull());
+        matched = true;
+      }
+    }
+    assert(matched);
+    founderDevices::secondCo2Sample = UINT32_MAX;
+    nowMs += 250;
+    assert(state()["virtual_sensors"]["items"][0]["co2_difference_quality"] == "MISSING");
+    assert(save(local, reference, 3));  // Re-saving a disconnected source keeps its identity.
+    founderDevices::secondCo2Sample = nowMs;
+    nowMs += 250;
+    assert(state()["virtual_sensors"]["items"][0]["co2_difference_ppm"] == -185);
+    JsonDocument fan;
+    assert(!deserializeJson(fan, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"CO2 difference","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"signal":"climate.co2_difference_ppm","direction":"lower","target":-250,"band":400,"hysteresis":0,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+    const auto snapshot = state();
+    fan["fan_ports"][0]["automation"]["rules"][0]["source"] =
+        snapshot["virtual_sensors"]["items"][0]["source"].as<std::string>();
+    body = "";
+    serializeJson(fan, body);
+    assert(run(body.c_str()));
+    founderApp::loop();
+    assert(manualFans[0] == 17);
+    nowMs += 10250;
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    founderApp::settingsBegin();
+    const auto rebooted = state();
+    const auto persistedRule = rebooted["fan_ports"][0]["automation"]["rules"][0];
+    assert(persistedRule["signal"] == "climate.co2_difference_ppm");
+    assert(persistedRule["target"] == -250);
+    assert(persistedRule["source"].as<std::string>() ==
+           snapshot["virtual_sensors"]["items"][0]["source"].as<std::string>());
+    assert(founderVirtualSensors::backup(exported));
+    assert(!deserializeJson(backup, exported));
+    restore["expected_revision"] = 4;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["items"][0]["co2_comparison"]["source"] = reference;
+    restore["backup"]["items"][0]["co2_comparison"]["reference_source"] = local;
+    body = "";
+    serializeJson(restore, body);
+    String restoreResponse;
+    assert(!founderApp::command(body.c_str(), restoreResponse, false));
+    assert(strstr(restoreResponse.c_str(), "Backup changes a virtual sensor used by a saved fan rule"));
+    assert(state()["virtual_sensors"]["revision"] == 4);
+    assert(!save(reference, local, 4));
+    assert(!save(nullptr, nullptr, 4));
+    assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"CO2 difference"},{"enabled":false,"name":"Unused"}]})"));
+    assert(save(nullptr, nullptr, 4));
+    assert(state()["virtual_sensors"]["items"][0]["co2_comparison"].isUnbound());
+    std::cout << "CO2 comparison: exact sources, storage, backup, availability and history passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--drying-potential")) {
+    constexpr auto climate = "SHT4x@ch0/0x44";
+    constexpr auto pressure = "BME280@ch2/0x76";
+    auto publishAir = [&](bool updatePressure) {
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, climate);
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, climate);
+      founderDevices::secondClimateSample = nowMs;
+      if (updatePressure) {
+        signalRegistry_publish(SIGNAL_CLIMATE_PRESSURE_HPA, 900, pressure);
+      }
+    };
+    publishAir(true);
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Outside","temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
+    auto& prior = testNvs::data.at("founder-app/virtual-sensors");
+    prior.resize(prior.size() - 8 * (sizeof(uint32_t) + 2 * founderDevices::SourceIdBytes));
+    prior[0] = 6;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["name"] == "Outside");
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"No reference","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","drying_potential":{"pressure_mode":"standard"}})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Bad pressure","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":1,"drying_potential":{"pressure_mode":"measured","pressure_source":"SHT4x@ch0/0x44","reference_pressure_source":"BME280@ch2/0x76"}})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Inside","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":1,"drying_potential":{"pressure_mode":"standard"}})"));
+    auto initial = statusJson();
+    auto estimated = initial["virtual_sensors"]["items"][1].as<JsonObjectConst>();
+    assert(fabsf(estimated["drying_potential_g_kg"].as<float>() + 12.890855f) < 0.001f);
+    bool estimatedFound = false;
+    for (JsonObjectConst signal : estimated["signals"].as<JsonArrayConst>()) {
+      if (signal["id"] == "climate.drying_potential_estimated_g_kg") {
+        assert(signal["unit"] == "g/kg" && signal["quality"] == "OK");
+        assert(signal["value"].as<float>() == estimated["drying_potential_g_kg"].as<float>());
+        assert(signal["sampled_at_ms"] == nowMs && signal["age_ms"] == 0);
+        estimatedFound = true;
+      }
+    }
+    assert(estimatedFound);
+    const auto configureDrying = [&](const char* signal, int target) {
+      JsonDocument config;
+      assert(!deserializeJson(config, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Drying","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"direction":"lower","band":4,"hysteresis":0,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+      auto rule = config["fan_ports"][0]["automation"]["rules"][0];
+      rule["source"] = estimated["source"].as<std::string>();
+      rule["signal"] = signal;
+      rule["target"] = target;
+      String request;
+      serializeJson(config, request);
+      return run(request.c_str());
+    };
+    const auto clearDryingRule = [&] {
+      assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+      assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"Drying"},{"enabled":false,"name":"Unused"}]})"));
+    };
+    assert(!configureDrying("climate.drying_potential_g_kg", -14));
+    assert(configureDrying("climate.drying_potential_estimated_g_kg", -14));
+    const auto bound = statusJson();
+    const auto locks = bound["virtual_sensors"]["items"][1]["rule_input_locks"];
+    assert(locks["comparison"] == true && locks["drying"] == true);
+    assert(locks["margin"] == false && locks["leaf_vpd"] == false && locks["co2"] == false);
+    assert(bound["virtual_sensors"]["items"][0]["in_use"] == true);
+    assert(bound["virtual_sensors"]["items"][0]["rule_input_locks"].isUnbound());
+    founderApp::loop();
+    assert(manualFans[0] == 28);
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"id":2,"name":"Inside","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","drying_potential":null})"));
+    clearDryingRule();
+    assert(statusJson()["virtual_sensors"]["items"][1]["rule_input_locks"].isUnbound());
+    founderApp::loop();
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"id":2,"name":"Inside","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","drying_potential":{"pressure_mode":"measured","pressure_source":"BME280@ch2/0x76","reference_pressure_source":"BME280@ch2/0x76"}})"));
+    String saved, body;
+    JsonDocument backup, restore;
+    assert(founderVirtualSensors::backup(saved));
+    assert(!deserializeJson(backup, saved) && backup["version"] == 6);
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 3;
+    restore["backup"].set(backup.as<JsonObject>());
+    serializeJson(restore, body);
+    assert(run(body.c_str()));
+    founderApp::settingsBegin();
+    nowMs += 30000;
+    publishAir(true);
+    founderApp::loop();
+    assert(fabsf(statusJson()["virtual_sensors"]["items"][1]["drying_potential_g_kg"].as<float>() + 14.593711f) < 0.001f);
+
+    nowMs += 30000;
+    publishAir(false);
+    founderApp::loop();
+    auto status = statusJson();
+    auto item = status["virtual_sensors"]["items"][1].as<JsonObjectConst>();
+    assert(item["drying_potential_quality"] == "STALE" && item["drying_potential_g_kg"].isNull());
+    assert(item["temperature_difference_quality"] == "OK");
+    bool stalePressureFound = false;
+    for (JsonObjectConst signal : item["signals"].as<JsonArrayConst>()) {
+      assert(signal["id"] != "climate.drying_potential_estimated_g_kg");
+      if (signal["id"] == "climate.drying_potential_g_kg") {
+        assert(signal["quality"] == "STALE" && signal["value"].isNull() && signal["age_ms"] == 30000);
+        stalePressureFound = true;
+      }
+    }
+    assert(stalePressureFound);
+    JsonDocument history;
+    assert(!deserializeJson(history, readLiveHistory()));
+    unsigned matched = 0;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["signal"] == "climate.drying_potential_estimated_g_kg") {
+        assert(series["unit"] == "g/kg" && !series["values"][0].isNull() && series["values"][1].isNull());
+        ++matched;
+      } else if (series["signal"] == "climate.drying_potential_g_kg") {
+        assert(series["unit"] == "g/kg" && series["values"][0].isNull() &&
+               !series["values"][1].isNull() && series["values"][2].isNull());
+        ++matched;
+      }
+    }
+    assert(matched == 2);
+    assert(configureDrying("climate.drying_potential_g_kg", -16));
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    publishAir(true);
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 36);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    assert(founderVirtualSensors::backup(saved) && !deserializeJson(backup, saved));
+    restore["expected_revision"] = 4;
+    restore["backup"].set(backup.as<JsonObject>());
+    auto drying = restore["backup"]["items"][1]["drying_potential"];
+    drying.clear();
+    drying["pressure_mode"] = "standard";
+    body = "";
+    serializeJson(restore, body);
+    String rejected;
+    assert(!founderApp::command(body.c_str(), rejected, false));
+    assert(strstr(rejected.c_str(), "Backup changes a virtual sensor used by a saved fan rule"));
+    clearDryingRule();
+    JsonDocument analog;
+    assert(!deserializeJson(analog, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"fan_0_10v","name":"Analog drying","output":"0_10V_OUT_1","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"signal":"climate.drying_potential_g_kg","direction":"lower","target":-16,"band":4,"hysteresis":0,"delay_s":0}]}}]})"));
+    auto analogRule = analog["equipment"][0]["automation"]["rules"][0];
+    auto saveAnalog = [&](const char* selectedSource) {
+      analogRule["source"] = selectedSource;
+      body = "";
+      serializeJson(analog, body);
+      return run(body.c_str());
+    };
+    assert(!saveAnalog("virtual/000000000000/999"));
+    const std::string dryingKey = estimated["source"].as<std::string>();
+    assert(saveAnalog(dryingKey.c_str()));
+    founderHistory::begin();
+    founderWeb::begin();
+    const auto getSnapshot = [](const char* route) {
+      auto& server = *testWeb::started;
+      server.request(route, HTTP_GET);
+      JsonDocument document;
+      assert(server.code == 200 && !deserializeJson(document, server.body));
+      return document;
+    };
+    nowMs += 250;
+    founderApp::loop();
+    const auto expectedSetpoint = [&](float percent, float volts) {
+      assert(founderOutputs::applied(3) == percent);
+      const auto report = getSnapshot("/api/v1/status");
+      for (JsonObjectConst output : report["outputs"].as<JsonArrayConst>()) {
+        if (output["id"] != "0_10V_OUT_1") continue;
+        assert(output["percent"] == percent);
+        assert(fabsf(output["voltage_setpoint"].as<float>() - volts) < 0.001f);
+        return;
+      }
+      assert(false);
+    };
+    expectedSetpoint(36, 3.6f);
+    assert(statusJson()["virtual_sensors"]["items"][1]["rule_input_locks"]["drying"] == true);
+    assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":4,"id":2})"));
+    nowMs += 30000;
+    founderApp::loop();
+    expectedSetpoint(25, 2.5f);
+    const auto fallbackAt = nowMs;
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    expectedSetpoint(0, 0);
+    nowMs += 30000;
+    founderApp::loop();
+    const auto captures = getSnapshot("/api/v1/history");
+    bool foundSetpoints = false;
+    for (JsonObjectConst series : captures["series"].as<JsonArrayConst>()) {
+      if (series["source"] != "0_10V_OUT_1") continue;
+      const auto values = series["values"].as<JsonArrayConst>();
+      assert(series["signal"] == "actuation.percent" && values.size() == 3);
+      assert(values[0] == 36 && values[1] == 25 && values[2] == 0);
+      foundSetpoints = true;
+    }
+    assert(foundSetpoints);
+    const auto events = getSnapshot("/api/v1/events");
+    bool inputLost = false, fallbackActive = false;
+    for (JsonObjectConst event : events["event_log"]["events"].as<JsonArrayConst>()) {
+      if (event["device"] != "dev1" || event["uptime_ms"] != fallbackAt) continue;
+      if (event["type"] == "INPUT_LOST" && event["source"] == dryingKey.c_str()) inputLost = true;
+      if (event["type"] == "FALLBACK_ACTIVE" && event["percent"] == 25) fallbackActive = true;
+    }
+    assert(inputLost && fallbackActive);
+    String analogBackup;
+    assert(founderEquipment::backup(analogBackup));
+    JsonDocument exportedAnalog, analogRestore;
+    assert(!deserializeJson(exportedAnalog, analogBackup));
+    const auto equipmentRevision = statusJson()["equipment_revision"].as<unsigned>();
+    analogRestore["cmd"] = "restore_equipment";
+    analogRestore["expected_revision"] = equipmentRevision;
+    analogRestore["backup"].set(exportedAnalog.as<JsonObject>());
+    analogRestore["backup"]["configuration"]["equipment"][0]["automation"]["rules"][0]["source"] =
+        "virtual/000000000000/999";
+    body = "";
+    serializeJson(analogRestore, body);
+    assert(!run(body.c_str()));
+    assert(statusJson()["equipment_revision"] == equipmentRevision);
+    analogRestore["backup"].set(exportedAnalog.as<JsonObject>());
+    body = "";
+    serializeJson(analogRestore, body);
+    assert(run(body.c_str()));
+    expectedSetpoint(0, 0);
+    founderApp::settingsBegin();
+    const auto analogRestart = statusJson();
+    const auto restartedRule = analogRestart["equipment"][0]["automation"]["rules"][0];
+    assert(restartedRule["source"].as<std::string>() == dryingKey);
+    assert(restartedRule["signal"] == "climate.drying_potential_g_kg");
+    assert(restMode_isEnabled());
+    expectedSetpoint(0, 0);
+    assert(run(R"({"cmd":"configure_equipment","equipment":[]})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":4,"id":2,"name":"Inside","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":null})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":4,"id":2,"name":"Inside","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":null,"drying_potential":null})"));
+    std::cout << "Drying potential: pressure modes, migration, backup, stale pressure and separate history passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--climate-comparison")) {
+    constexpr auto local = "SHT4x@ch0/0x44";
+    auto publish = [&]() {
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, local);
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, local);
+    };
+    publish();
+    founderDevices::secondClimateSample = nowMs;
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Reference","temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
+
+    // Convert the current blob to the previous layout and load it as on an OTA boot.
+    auto& saved = testNvs::data.at("founder-app/virtual-sensors");
+    saved.resize(saved.size() - 8 * (2 * sizeof(uint32_t) + 4 * founderDevices::SourceIdBytes));
+    uint32_t oldVersion = 4;
+    memcpy(saved.data(), &oldVersion, sizeof(oldVersion));
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["name"] == "Reference");
+
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Self","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":2})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Missing","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":99})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Text","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":"1"})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Zone","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":1,"leaf_vpd":{"mode":"estimated","offset_k":-2}})"));
+    assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":2,"id":1})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":2,"id":1,"name":"Reference","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44"})"));
+
+    String exported, command;
+    JsonDocument backup, restore;
+    assert(founderVirtualSensors::backup(exported));
+    assert(!deserializeJson(backup, exported) && backup["version"] == 4);
+    assert(backup["items"][1]["comparison_reference_id"] == 1);
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 2;
+    restore["backup"].set(backup.as<JsonObject>());
+    serializeJson(restore, command);
+    assert(run(command.c_str()));
+    founderApp::settingsBegin();
+    auto status = statusJson();
+    auto zone = status["virtual_sensors"]["items"][1].as<JsonObjectConst>();
+    assert(zone["comparison_reference_id"] == 1 && zone["leaf_vpd"]["mode"] == "estimated");
+    assert(zone["temperature_difference_quality"] == "OK" && zone["temperature_difference_k"] == -10);
+    assert(zone["humidity_difference_quality"] == "OK" && zone["humidity_difference_pp"] == -25);
+    const auto reference = status["virtual_sensors"]["items"][0];
+    const auto referenceVpd = reference["air_vpd_kpa"].as<float>();
+    const auto zoneVpd = zone["air_vpd_kpa"].as<float>();
+    assert(reference["temperature_source"] == "SHT4x@ch1/0x44" &&
+           reference["humidity_source"] == "SHT4x@ch1/0x44");
+    assert(zone["temperature_source"] == local && zone["humidity_source"] == local);
+    assert(fabsf(referenceVpd - 1.061f) < 0.002f && fabsf(zoneVpd - 1.16672f) < 0.0001f);
+    nowMs += 250;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 40, "SHT4x@ch2/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 20, "SHT4x@ch2/0x44");
+    status = statusJson();
+    assert(status["virtual_sensors"]["items"][0]["air_vpd_kpa"].as<float>() == referenceVpd);
+    assert(status["virtual_sensors"]["items"][1]["quality"] == "MISSING");
+    assert(status["virtual_sensors"]["items"][1]["air_vpd_kpa"].isNull());
+    nowMs += 250;
+    publish();
+    assert(statusJson()["virtual_sensors"]["items"][1]["air_vpd_kpa"].as<float>() == zoneVpd);
+    founderApp::loop();
+    nowMs += 3000;
+    publish();
+    status = statusJson();
+    assert(status["virtual_sensors"]["items"][1]["temperature_difference_quality"] == "INVALID");
+    nowMs += 27000;
+    publish();
+    founderApp::loop();
+    status = statusJson();
+    zone = status["virtual_sensors"]["items"][1].as<JsonObjectConst>();
+    assert(zone["temperature_difference_quality"] == "STALE" && zone["temperature_difference_k"].isNull());
+    assert(zone["humidity_difference_quality"] == "STALE" && zone["humidity_difference_pp"].isNull());
+    JsonDocument history;
+    assert(!deserializeJson(history, readLiveHistory()));
+    unsigned matched = 0;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["signal"] == "climate.temperature_difference_k") {
+        assert(series["unit"] == "K" && series["values"][0] == -10 && series["values"][1].isNull());
+        ++matched;
+      } else if (series["signal"] == "climate.humidity_difference_pp") {
+        assert(series["unit"] == "pp" && series["values"][0] == -25 && series["values"][1].isNull());
+        ++matched;
+      }
+    }
+    assert(matched == 2);
+    founderDevices::secondClimateSample = nowMs;
+    nowMs += 250;
+    assert(statusJson()["virtual_sensors"]["items"][1]["humidity_difference_pp"] == -25);
+    JsonDocument fan;
+    assert(!deserializeJson(fan, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Climate difference","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"direction":"lower","hysteresis":0,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+    const auto current = statusJson();
+    auto rule = fan["fan_ports"][0]["automation"]["rules"][0];
+    rule["source"] = current["virtual_sensors"]["items"][1]["source"].as<std::string>();
+    const auto selectRule = [&](const char* signal, int target, int band) {
+      rule["signal"] = signal;
+      rule["target"] = target;
+      rule["band"] = band;
+      command = "";
+      serializeJson(fan, command);
+      assert(run(command.c_str()));
+      nowMs += 250;
+      founderApp::loop();
+      assert(manualFans[0] == 50);
+    };
+    selectRule("climate.temperature_difference_k", -12, 4);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    selectRule("climate.humidity_difference_pp", -30, 10);
+    nowMs += 10250;
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":3,"id":2,"name":"Zone","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":null})"));
+    assert(founderVirtualSensors::backup(exported) && !deserializeJson(backup, exported));
+    restore["expected_revision"] = 3;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["items"][0]["humidity_source"] = "SHT4x@ch0/0x44";
+    command = "";
+    serializeJson(restore, command);
+    String rejected;
+    assert(!founderApp::command(command.c_str(), rejected, false));
+    assert(strstr(rejected.c_str(), "Backup changes a virtual sensor used by a saved fan rule"));
+    assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"Climate difference"},{"enabled":false,"name":"Unused"}]})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":3,"id":2,"name":"Zone","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","comparison_reference_id":null})"));
+    assert(run(R"({"cmd":"delete_virtual_sensor","expected_revision":4,"id":1})"));
+    std::cout << "Climate comparison: exact references, migration, backup, freshness and history passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--leaf-vpd")) {
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    founderDevices::secondClimateSample = nowMs;
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Bad offset","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","leaf_vpd":{"mode":"estimated","offset_k":101}})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Wrong quantity","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","leaf_vpd":{"mode":"measured","temperature_source":"SHT4x@ch1/0x44","temperature_signal":"climate.humidity_pct"}})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Measured","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","leaf_vpd":{"mode":"measured","temperature_source":"SHT4x@ch1/0x44","temperature_signal":"climate.temperature_c"}})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"name":"Estimate","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","leaf_vpd":{"mode":"estimated","offset_k":-2},"margin":{"surface_temperature_source":"SHT4x@ch0/0x44","surface_signal":"climate.temperature_c","dew_point_source_id":1,"dew_point_signal":"climate.dew_point_c"}})"));
+    auto status = statusJson();
+    auto items = status["virtual_sensors"]["items"].as<JsonArrayConst>();
+    assert(items[0]["leaf_vpd"]["mode"] == "measured" && items[1]["leaf_vpd"]["mode"] == "estimated");
+    assert(items[0]["leaf_vpd_quality"] == "OK" && items[1]["leaf_vpd_quality"] == "OK");
+    assert(fabsf(items[0]["leaf_vpd_kpa"].as<float>() - 3.06993f) < 0.0001f);
+    assert(fabsf(items[1]["leaf_vpd_kpa"].as<float>() - 0.89301f) < 0.0001f);
+    founderApp::loop();
+    String exportFile;
+    assert(founderVirtualSensors::backup(exportFile));
+    JsonDocument backup, restore;
+    assert(!deserializeJson(backup, exportFile) && backup["version"] == 3);
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 2;
+    restore["backup"].set(backup.as<JsonObject>());
+    String command;
+    serializeJson(restore, command);
+    assert(run(command.c_str()));
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][1]["leaf_vpd"]["offset_k"] == -2);
+    assert(statusJson()["virtual_sensors"]["items"][1]["margin"]["dew_point_source_id"] == 1);
+    nowMs += 30000;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    founderApp::loop();
+    status = statusJson();
+    assert(status["virtual_sensors"]["items"][0]["leaf_vpd_quality"] == "STALE");
+    assert(status["virtual_sensors"]["items"][0]["leaf_vpd_kpa"].isNull());
+    assert(status["virtual_sensors"]["items"][1]["leaf_vpd_quality"] == "OK");
+    grovaClimate::AirValues oledSummary;
+    founderVirtualSensors::LeafAndCondensation oledDetail;
+    assert(!strcmp(founderVirtualSensors::readClimatePage(1, oledSummary, &oledDetail), "Estimate"));
+    assert(oledDetail.estimatedLeaf);
+    const auto estimate = status["virtual_sensors"]["items"][1];
+    assert(fabsf(oledSummary.vaporKpa - estimate["vapor_pressure_kpa"].as<float>()) < 0.0001f);
+    assert(fabsf(oledSummary.saturationKpa -
+                 estimate["saturation_vapor_pressure_kpa"].as<float>()) < 0.0001f);
+    assert(fabsf(oledDetail.leafVpd - estimate["leaf_vpd_kpa"].as<float>()) < 0.0001f);
+    assert(fabsf(oledDetail.dewPointMargin - estimate["dew_point_margin_k"].as<float>()) < 0.0001f);
+    assert(!strcmp(founderVirtualSensors::readClimatePage(0, oledSummary, &oledDetail), "Measured"));
+    assert(!oledDetail.estimatedLeaf && isnan(oledDetail.leafVpd) && isnan(oledDetail.dewPointMargin));
+    JsonDocument history;
+    assert(!deserializeJson(history, readLiveHistory()));
+    bool measured = false, estimated = false;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["signal"] == "climate.leaf_vpd_kpa") {
+        assert(series["values"][1].isNull());
+        measured = true;
+      } else if (series["signal"] == "climate.leaf_vpd_estimated_kpa") {
+        assert(!series["values"][1].isNull());
+        estimated = true;
+      }
+    }
+    assert(measured && estimated);
+    auto configureLeafRule = [&](const char* signal, unsigned sourceSlot) {
+      JsonDocument fan;
+      assert(!deserializeJson(fan, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Leaf","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"direction":"lower","target":0.5,"band":4,"hysteresis":0.01,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+      auto rule = fan["fan_ports"][0]["automation"]["rules"][0];
+      rule["signal"] = signal;
+      rule["source"] = status["virtual_sensors"]["items"][sourceSlot]["source"].as<std::string>();
+      String body;
+      serializeJson(fan, body);
+      String response;
+      const bool ok = founderApp::command(body.c_str(), response, false);
+      if (!ok) std::cerr << response.c_str() << std::endl;
+      return ok;
+    };
+    assert(!configureLeafRule("climate.leaf_vpd_estimated_kpa", 0));
+    assert(configureLeafRule("climate.leaf_vpd_kpa", 0));
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    founderDevices::secondClimateSample = nowMs;
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 65);
+    const auto measuredRuleStatus = statusJson();
+    assert(measuredRuleStatus["fan_ports"][0]["automation_status"]["rules"][0]["signal"] ==
+           "climate.leaf_vpd_kpa");
+
+    const auto revision = status["virtual_sensors"]["revision"].as<unsigned>();
+    JsonDocument edit;
+    assert(!deserializeJson(edit, R"({"cmd":"save_virtual_sensor","id":1,"name":"Measured","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","leaf_vpd":null})"));
+    edit["expected_revision"] = revision;
+    command = "";
+    serializeJson(edit, command);
+    assert(!run(command.c_str()));
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    assert(configureLeafRule("climate.leaf_vpd_estimated_kpa", 1));
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 10);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    assert(founderVirtualSensors::backup(exportFile) && !deserializeJson(backup, exportFile));
+    restore["expected_revision"] = revision;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["items"][1]["leaf_vpd"]["offset_k"] = -3;
+    command = "";
+    serializeJson(restore, command);
+    assert(!run(command.c_str()));
+    std::cout << "Leaf VPD: measured and estimated results, persistence, history and stale input passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--dew-graph")) {
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    founderDevices::secondClimateSample = nowMs;
+    auto save = [](unsigned revision, unsigned id, const char* name, unsigned dependency,
+                   const char* surfaceQuantity) {
+      JsonDocument req;
+      req["cmd"] = "save_virtual_sensor";
+      req["expected_revision"] = revision;
+      req["name"] = name;
+      req["temperature_source"] = "SHT4x@ch0/0x44";
+      req["humidity_source"] = "SHT4x@ch0/0x44";
+      if (id) req["id"] = id;
+      if (dependency) {
+        req["margin"]["surface_temperature_source"] = "SHT4x@ch1/0x44";
+        req["margin"]["surface_signal"] = surfaceQuantity;
+        req["margin"]["dew_point_source_id"] = dependency;
+        req["margin"]["dew_point_signal"] = "climate.dew_point_c";
+      }
+      String json;
+      serializeJson(req, json);
+      return run(json.c_str());
+    };
+    const char* temperature = "climate.temperature_c";
+    assert(save(0, 0, "Air", 0, temperature));
+    assert(!save(1, 0, "Wrong unit", 1, "climate.humidity_pct"));
+    assert(!save(1, 0, "Missing source", 9, temperature));
+    assert(save(1, 0, "Glass", 1, temperature));
+    assert(save(2, 0, "Frame", 2, temperature));
+    assert(!save(3, 0, "Too deep", 3, temperature));
+    assert(!save(3, 1, "Indirect cycle", 3, temperature));
+    assert(!save(3, 1, "Self cycle", 1, temperature));
+    assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":3,"id":1})"));
+    auto state = statusJson();
+    assert(state["virtual_sensors"]["items"][0]["in_use"] == true);
+    assert(state["virtual_sensors"]["items"][1]["dew_point_margin_quality"] == "OK");
+    assert(fabsf(state["virtual_sensors"]["items"][1]["dew_point_margin_k"].as<float>() -
+                 20.73889f) < 0.001f);
+    assert(state["virtual_sensors"]["revision"] == 3);
+    const auto key = state["virtual_sensors"]["items"][1]["source"].as<std::string>();
+    founderApp::loop();
+
+    String exported;
+    assert(founderVirtualSensors::backup(exported));
+    JsonDocument backup, restore;
+    assert(!deserializeJson(backup, exported));
+    assert(backup["version"] == 2);
+    assert(backup["items"][1]["margin"]["dew_point_source_id"] == 1);
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 3;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["items"][1]["margin"]["dew_point_source_id"] = 3;
+    String request;
+    serializeJson(restore, request);
+    assert(!run(request.c_str()));  // Imported edges must pass the same graph validator.
+    restore["backup"].set(backup.as<JsonObject>());
+    request = "";
+    serializeJson(restore, request);
+    assert(run(request.c_str()));
+    auto& version3 = testNvs::data["founder-app/virtual-sensors"];
+    version3.resize(version3.size() - 8 * (2 * sizeof(uint32_t) + 4 * founderDevices::SourceIdBytes));
+    version3.resize(version3.size() - 8 * (40 + sizeof(uint32_t) + sizeof(float)));
+    version3[0] = 3;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][1]["dew_point_margin_quality"] == "OK");
+
+    nowMs += 3000;
+    founderDevices::secondClimateSample = nowMs;
+    state = statusJson();
+    assert(state["virtual_sensors"]["items"][1]["dew_point_margin_quality"] == "INVALID");
+    assert(state["virtual_sensors"]["items"][1]["dew_point_margin_k"].isNull());
+    nowMs += 7000;
+    state = statusJson();
+    assert(state["virtual_sensors"]["items"][1]["dew_point_margin_quality"] == "STALE");
+    signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    nowMs += 250;
+    state = statusJson();
+    assert(state["virtual_sensors"]["items"][1]["dew_point_margin_quality"] == "MISSING");
+    nowMs += 30000;
+    founderApp::loop();
+    JsonDocument history;
+    assert(!deserializeJson(history, readLiveHistory()));
+    bool found = false;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["source"].as<std::string>() == key && series["signal"] == "climate.dew_point_margin_k") {
+        assert(series["unit"] == "K" && series["values"][0].as<float>() > 20 &&
+               series["values"][1].isNull());
+        found = true;
+      }
+    }
+    assert(found);
+    JsonDocument fanRequest;
+    assert(!deserializeJson(fanRequest,
+        R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Drying","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"signal":"climate.dew_point_margin_k","direction":"lower","target":19,"band":4,"hysteresis":0.1,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+    auto rule = fanRequest["fan_ports"][0]["automation"]["rules"][0];
+    rule["source"] = state["virtual_sensors"]["items"][0]["source"].as<std::string>();
+    request = "";
+    serializeJson(fanRequest, request);
+    assert(!run(request.c_str()));  // Named source has no margin configured.
+    rule["source"] = key;
+    request = "";
+    serializeJson(fanRequest, request);
+    assert(run(request.c_str()));
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    founderDevices::secondClimateSample = nowMs;
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 44);
+    const auto current = statusJson();
+    assert(current["fan_ports"][0]["automation_status"]["rules"][0]["unit"] == "K");
+    const auto currentRevision = current["virtual_sensors"]["revision"].as<unsigned>();
+    JsonDocument marginEdit;
+    assert(!deserializeJson(marginEdit,
+        R"({"cmd":"save_virtual_sensor","id":2,"name":"Glass","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44","margin":{"surface_temperature_source":"SHT4x@ch0/0x44","surface_signal":"climate.temperature_c","dew_point_source_id":1,"dew_point_signal":"climate.dew_point_c"}})"));
+    marginEdit["expected_revision"] = currentRevision;
+    request = "";
+    serializeJson(marginEdit, request);
+    assert(!run(request.c_str()));
+    assert(founderVirtualSensors::backup(exported) && !deserializeJson(backup, exported));
+    restore["expected_revision"] = currentRevision;
+    restore["backup"].set(backup.as<JsonObject>());
+    restore["backup"]["items"][0]["temperature_source"] = "SHT4x@ch1/0x44";
+    request = "";
+    serializeJson(restore, request);
+    assert(!run(request.c_str()));  // A bound margin's dew point cannot be silently rebound.
+    const auto marginSource = current["virtual_sensors"]["items"][1]["source"].as<std::string>();
+    const auto margin = [&] {
+      return founderVirtualSensors::readSample(marginSource.c_str(),
+          founderVirtualSensors::Quantity::DewPointMargin, uint32_t(nowMs));
+    };
+    const char* climateSource = "SHT4x@ch0/0x44";
+    nowMs = UINT32_MAX - 99;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, climateSource);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, climateSource);
+    founderDevices::secondClimateSample = nowMs;
+    const auto baseline = margin();
+    assert(baseline.quality == grovaSignal::Quality::Valid);
+    for (unsigned elapsed = 1; elapsed < 250; ++elapsed) {
+      nowMs = uint32_t(UINT32_MAX - 99 + elapsed);
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, elapsed % 2 ? 75 : 70, climateSource);
+      const auto cached = margin();
+      assert(cached.value == baseline.value && cached.sampledAtMs == baseline.sampledAtMs &&
+             cached.ageMs == elapsed);
+    }
+    ++nowMs;
+    const auto changed = margin();
+    assert(changed.quality == grovaSignal::Quality::Valid && fabsf(changed.value - baseline.value) > 1);
+    signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 25 && margin().quality == grovaSignal::Quality::Missing);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, climateSource);
+    nowMs += 250;
+    founderApp::loop();
+    assert(manualFans[0] == 44 && margin().quality == grovaSignal::Quality::Valid);
+    std::cout << "Virtual dew point graph: cycles, depth, skew, 249 burst updates over wrap, fallback and recovery passed\n";
+    return 0;
+  }
+  if (sensorSave || !strcmp(mode, "--virtual-recovery") || !strcmp(mode, "--virtual-scope-reset")) {
+    const char* physical = "SHT4x@ch0/0x44";
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, physical);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, physical);
+    const auto create =
+        R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Vent","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})";
+    assert(run(create));
+    String backup;
+    assert(founderVirtualSensors::backup(backup));
+    JsonDocument definition;
+    assert(!deserializeJson(definition, backup));
+    const std::string original = definition["items"][0]["source"].as<std::string>();
+    assert(original.size() == 26 && definition["wifi"].isUnbound() && definition["rules"].isUnbound());
+    const auto store = testNvs::data["founder-app/virtual-sensors"];
+    if (!strcmp(mode, "--virtual-scope-reset")) {
+      assert(run(R"({"cmd":"set_targets","temperature_c":27,"humidity_pct":61})"));
+      const auto before = testNvs::data;
+      const char* reset = R"({"cmd":"reset_virtual_sensors","expected_revision":1})";
+      assert(!run(reset, true) && testNvs::data == before);
+      assert(!run(R"({"cmd":"reset_virtual_sensors","expected_revision":0})") && testNvs::data == before);
+      testNvs::failKey = "founder-app/virtual-sensors";
+      assert(!run(reset) && testNvs::data == before);
+      testNvs::failKey = "";
+      assert(run(reset) && restMode_isEnabled());
+      const auto after = testNvs::data;
+      assert(after.size() == before.size());
+      for (const auto& item : before) {
+        if (item.first != "founder-app/virtual-sensors") assert(after.at(item.first) == item.second);
+      }
+      founderApp::settingsBegin();
+      const auto empty = statusJson();
+      assert(empty["virtual_sensors"]["reset_available"] == true &&
+             empty["virtual_sensors"]["items"].size() == 0 && empty["virtual_sensors"]["revision"] == 2);
+      assert(!run(reset) && testNvs::data == after);
+      assert(run(R"({"cmd":"reset_virtual_sensors","expected_revision":2})") && testNvs::data == after);
+      JsonDocument replacement;
+      assert(!deserializeJson(replacement, create));
+      replacement["expected_revision"] = 2;
+      String body;
+      serializeJson(replacement, body);
+      assert(run(body.c_str()));
+      const auto replaced = statusJson();
+      assert(replaced["virtual_sensors"]["items"][0]["id"] == 2 &&
+             replaced["virtual_sensors"]["items"][0]["source"].as<std::string>() != original);
+      assert(getTargetTemp() == 27 && getTargetHum() == 61);
+      std::cout << "Scoped virtual reset survives reload, preserves unrelated storage and never reuses an ID\n";
+      return 0;
+    }
+    auto version3 = store;
+    version3.resize(version3.size() - 8 * (2 * sizeof(uint32_t) + 4 * founderDevices::SourceIdBytes));
+    version3.resize(version3.size() - 8 * (40 + sizeof(uint32_t) + sizeof(float)));
+    version3[0] = 3;
+    testNvs::data["founder-app/virtual-sensors"] = version3;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>() == original);
+    auto version2 = version3;
+    version2.resize(version2.size() - 8 * (40 + sizeof(uint32_t)));
+    version2[0] = 2;
+    testNvs::data["founder-app/virtual-sensors"] = version2;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>() == original);
+    auto legacy = version2;
+    legacy.resize(legacy.size() - 8 * 2 * sizeof(uint32_t));
+    legacy[0] = 1;
+    testNvs::data["founder-app/virtual-sensors"] = legacy;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>().size() == 22);
+    assert(run(R"({"cmd":"save_virtual_sensor","id":1,"expected_revision":1,"name":"Legacy rename","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>().size() == 22);
+    testNvs::data["founder-app/virtual-sensors"] = store;
+    founderApp::settingsBegin();
+    JsonDocument fans;
+    assert(!deserializeJson(fans, R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Vent","mode":"automatic","automation":{"fallback_percent":20,"rules":[{"source":"placeholder","signal":"climate.air_vpd_kpa","direction":"lower","target":0.5,"band":1,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+    fans["fan_ports"][0]["automation"]["rules"][0]["source"] = original.c_str();
+    auto submit = [](const JsonDocument& req) {
+      String body;
+      serializeJson(req, body);
+      return run(body.c_str());
+    };
+    assert(submit(fans));
+    founderApp::loop();
+    assert(manualFans[0] > 60);
+    if (sensorSave) {
+      saveNvs(argv[2]);
+      return 0;
+    }
+    JsonDocument restore;
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 1;
+    restore["backup"].set(definition.as<JsonObject>());
+    restore["backup"]["items"][0]["temperature_source"] = "SHT4x@ch2/0x44";
+    assert(!submit(restore) && !restMode_isEnabled());
+    restore["backup"].set(definition.as<JsonObject>());
+    restore["backup"]["items"][0]["humidity_source"] = "SHT4x@ch8/0x44";
+    assert(!submit(restore) && !restMode_isEnabled());
+    restore["backup"].set(definition.as<JsonObject>());
+    restore["backup"]["controller"] = "BAD";
+    assert(!submit(restore) && !restMode_isEnabled());
+    restore["backup"].set(definition.as<JsonObject>());
+    assert(founderApp::setRest(true));
+    String equipmentExport, previewBody;
+    JsonDocument savedEquipment, preview;
+    assert(founderEquipment::backup(equipmentExport) && !deserializeJson(savedEquipment, equipmentExport));
+    preview["backup"].set(savedEquipment.as<JsonObjectConst>());
+    preview["expected_revision"] = founderEquipment::localRevision();
+    serializeJson(preview, previewBody);
+    const auto previewSavedEquipment = [&](bool valid) {
+      const auto stored = testNvs::data;
+      const auto storageWrites = testNvs::writeAttempts;
+      const auto driverWrites = outputDriverWrites;
+      const bool paused = restMode_isEnabled();
+      String response;
+      assert(founderApp::previewRestore(previewBody, response) == (valid ? 200 : 400));
+      JsonDocument reply;
+      assert(!deserializeJson(reply, response) && reply["valid"] == valid);
+      if (valid) {
+        assert(reply["boot_session_id"] == founderApp::bootSession());
+        assert(reply["expected_revision"] == founderEquipment::localRevision());
+      } else {
+        assert(reply["message"].as<std::string>().find(original) != std::string::npos);
+      }
+      assert(testNvs::data == stored && testNvs::writeAttempts == storageWrites);
+      assert(outputDriverWrites == driverWrites && restMode_isEnabled() == paused);
+    };
+    testNvs::data.erase("founder-app/virtual-sensors");
+    founderApp::settingsBegin();
+    assert(run(create));  // Same numeric ID after erase, different source identity.
+    const auto newSource = statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>();
+    assert(newSource != original);
+    previewSavedEquipment(false);
+    assert(!submit(fans));  // Old binding cannot attach to the new entry.
+    testNvs::failKey = "founder-app/virtual-sensors";
+    assert(!submit(restore) && restMode_isEnabled());
+    assert(statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>() == newSource);
+    previewSavedEquipment(false);
+    testNvs::failKey = "";
+    testNvs::data["founder-app/virtual-sensors"] = {1, 2, 3};
+    founderApp::settingsBegin();
+    assert(!statusJson()["virtual_sensors"]["settings_ok"].as<bool>());
+    restore["expected_revision"] = 0;
+    signalRegistry_invalidate(SIGNAL_CLIMATE_TEMPERATURE_C);
+    signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    assert(submit(restore) && restMode_isEnabled());
+    founderApp::settingsBegin();
+    const auto restoredStatus = statusJson();
+    assert(restoredStatus["virtual_sensors"]["items"][0]["source"].as<std::string>() == original);
+    assert(restoredStatus["virtual_sensors"]["items"][0]["signals"][0]["quality"] == "MISSING");
+    previewSavedEquipment(true);
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, physical);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, physical);
+    assert(submit(fans));
+    nowMs += 250;  // Let the virtual sensor cache refresh after the physical signal returns.
+    founderApp::loop();
+    assert(manualFans[0] > 60);
+    JsonDocument clear;
+    clear["cmd"] = "reset_virtual_sensors";
+    clear["expected_revision"] = restoredStatus["virtual_sensors"]["revision"].as<unsigned>();
+    String reset;
+    serializeJson(clear, reset);
+    const auto running = testNvs::data;
+    assert(!run(reset.c_str()) && testNvs::data == running && !restMode_isEnabled());
+    assert(founderApp::setRest(true));
+    const auto bound = testNvs::data;
+    assert(!run(reset.c_str()) && testNvs::data == bound && restMode_isEnabled());
+    std::cout << "Virtual sensor recovery: migration, guarded restore and bound reset protection passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--named-vpd-fan")) {
+    const char* first = "SHT4x@ch0/0x44";
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, first);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, first);
+    founderDevices::secondClimateSample = nowMs;
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":0,"name":"Cross port","temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+    auto status = statusJson();
+    const std::string source = status["virtual_sensors"]["items"][0]["source"].as<std::string>();
+    assert(source.find("virtual/") == 0 && source.size() == 26);
+    JsonDocument request;
+    assert(!deserializeJson(request,
+        R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Vent","mode":"automatic","automation":{"fallback_percent":25,"rules":[{"source":"virtual/000000000000/777","signal":"climate.air_vpd_kpa","direction":"lower","target":1.5,"band":1,"delay_s":0}]}},{"enabled":false,"name":"Unused"}]})"));
+    auto saveFan = [&] {
+      String body;
+      serializeJson(request, body);
+      return run(body.c_str());
+    };
+    {
+      JsonDocument envelope, native;
+      String exported;
+      assert(founderEquipment::backup(exported) && !deserializeJson(native, exported));
+      envelope["backup"].set(native.as<JsonObjectConst>());
+      envelope["expected_revision"] = founderEquipment::localRevision();
+      envelope["backup"]["configuration"]["fan_ports"].set(request["fan_ports"]);
+      auto rule = envelope["backup"]["configuration"]["fan_ports"][0]["automation"]["rules"][0];
+      const auto stored = testNvs::data;
+      const auto nvsWrites = testNvs::writeAttempts;
+      const auto writes = outputDriverWrites;
+      const bool paused = restMode_isEnabled();
+      const auto check = [&](int code, const char* message) {
+        String body, response;
+        serializeJson(envelope, body);
+        assert(founderApp::previewRestore(body, response) == code);
+        JsonDocument reply;
+        assert(!deserializeJson(reply, response) && reply["valid"] == (code == 200));
+        if (message) assert(reply["message"].as<std::string>().find(message) != std::string::npos);
+        assert(testNvs::writeAttempts == nvsWrites);
+        assert(testNvs::data == stored && outputDriverWrites == writes && restMode_isEnabled() == paused);
+      };
+      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen");
+      envelope["expected_revision"] = founderEquipment::localRevision() + 1;
+      check(400, "Configuration changed");
+      envelope["expected_revision"] = founderEquipment::localRevision();
+      rule["source"] = source.c_str();
+      check(200, nullptr);
+      rule["signal"] = "climate.dew_point_margin_k";
+      check(400, "The selected virtual signal is not configured");
+      auto fans = envelope["backup"]["configuration"]["fan_ports"].as<JsonArray>();
+      auto rules = fans[0]["automation"]["rules"].as<JsonArray>();
+      rules.add(request["fan_ports"][0]["automation"]["rules"][0]);
+      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen");
+      rules.remove(1);
+      fans[1].set(request["fan_ports"][0]);
+      fans[1]["name"] = "Second fan";
+      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen");
+    }
+    assert(!saveFan());  // A foreign or unknown named sensor cannot be assigned.
+    request["fan_ports"][0]["automation"]["rules"][0]["source"] = source.c_str();
+    assert(saveFan());
+    founderApp::loop();
+    assert(manualFans[0] >= 60 && manualFans[0] <= 64);
+    assert(statusJson()["virtual_sensors"]["items"][0]["in_use"] == true);
+    assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":1,"id":1})"));
+    assert(!run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"id":1,"name":"Change","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+    assert(run(R"({"cmd":"save_virtual_sensor","expected_revision":1,"id":1,"name":"Renamed","temperature_source":"SHT4x@ch1/0x44","humidity_source":"SHT4x@ch0/0x44"})"));
+    const auto checkVpdConsumers = [&](bool available) {
+      auto state = statusJson();
+      const auto item = state["virtual_sensors"]["items"][0];
+      const auto decision = state["fan_ports"][0]["automation_status"]["rules"][0];
+      String packet;
+      JsonDocument telemetry, history;
+      assert(founderVirtualSensors::telemetry(packet) && !deserializeJson(telemetry, packet));
+      assert(!deserializeJson(history, readLiveHistory()));
+      const auto published = telemetry["items"][0];
+      assert(item["source"] == source && published["source"] == source && decision["source"] == source);
+      const auto value = item["air_vpd_kpa"];
+      assert(value.isNull() == !available && decision["value"].isNull() == !available);
+      if (available) assert(fabsf(decision["value"].as<float>() - value.as<float>()) < 0.001f);
+      unsigned signalCount = 0, seriesCount = 0;
+      for (const auto signal : published["signals"].as<JsonArrayConst>()) {
+        if (signal["id"] != "climate.air_vpd_kpa") continue;
+        ++signalCount;
+        assert(signal["unit"] == "kPa" && signal["quality"] == item["quality"] &&
+               signal["sampled_at_ms"] == item["sampled_at_ms"] && signal["value"] == value);
+      }
+      for (const auto series : history["series"].as<JsonArrayConst>()) {
+        if (series["source"] != source || series["signal"] != "climate.air_vpd_kpa") continue;
+        ++seriesCount;
+        const auto values = series["values"].as<JsonArrayConst>();
+        assert(series["unit"] == "kPa" && values.size());
+        const auto latest = values[values.size() - 1];
+        assert(latest.isNull() == !available);
+        if (available) assert(fabsf(latest.as<float>() - value.as<float>()) < 0.01f);
+      }
+      assert(signalCount == 1 && seriesCount == 1);
+    };
+    checkVpdConsumers(true);
+    status = statusJson();
+    assert(status["virtual_sensors"]["items"][0]["source"].as<std::string>() == source);
+    assert(status["fan_ports"][0]["automation"]["rules"][0]["source"].as<std::string>() == source);
+
+    nowMs += 30000;
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, first);
+    founderApp::loop();
+    assert(manualFans[0] == 25);
+    status = statusJson();
+    assert(status["virtual_sensors"]["items"][0]["quality"] == "STALE");
+    assert(status["fan_ports"][0]["automation_status"]["rules"][0]["input_state"] == "STALE");
+    checkVpdConsumers(false);
+    JsonDocument history;
+    assert(!deserializeJson(history, readLiveHistory()));
+    unsigned foundHistory = 0;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["source"].as<std::string>() != source) {
+        continue;
+      }
+      assert(series["values"][1].isNull());
+      if (series["signal"] == "climate.air_vpd_kpa") {
+        assert(series["unit"] == "kPa" && series["values"][0].as<float>() > 2.1f);
+        foundHistory |= 1;
+      } else if (series["signal"] == "climate.dew_point_c") {
+        assert(series["unit"] == "C" && !series["values"][0].isNull());
+        foundHistory |= 2;
+      } else if (series["signal"] == "climate.absolute_humidity_g_m3") {
+        assert(series["unit"] == "g/m³" && !series["values"][0].isNull());
+        foundHistory |= 4;
+      } else if (series["signal"] == "climate.wet_bulb_estimated_c") {
+        assert(series["unit"] == "C" && fabsf(series["values"][0].as<float>() - 22.297f) < 0.002f);
+        foundHistory |= 8;
+      }
+    }
+    assert(foundHistory == 15);
+    String dailyJson;
+    JsonDocument dailyReport;
+    assert(founderHistory::dailyJson("", "", dailyJson) == 200);
+    assert(!deserializeJson(dailyReport, dailyJson));
+    assert(dailyReport["available"] == true && dailyReport["series"].size() > 0);
+    assert(founderHistory::dailyJson(source.c_str(), "climate.dew_point_c", dailyJson) == 200);
+    assert(!deserializeJson(dailyReport, dailyJson));
+    assert(dailyReport["buckets"].size() == 1 && dailyReport["buckets"][0]["valid"] == 1);
+    assert(dailyReport["buckets"][0]["captures"] == 2);
+    assert(founderHistory::dailyJson(source.c_str(), "", dailyJson) == 400);
+    assert(founderHistory::dailyJson("absent", "climate.dew_point_c", dailyJson) == 404);
+    assert(founderHistory::weeklyJson(source.c_str(), "climate.dew_point_c", dailyJson) == 200);
+    assert(!deserializeJson(dailyReport, dailyJson));
+    assert(dailyReport["capacity"] == 336 && dailyReport["interval_s"] == 1800);
+    assert(dailyReport["buckets"].size() == 1 && dailyReport["buckets"][0]["valid"] == 1);
+    assert(dailyReport["buckets"][0]["captures"] == 2);
+    String monthlyResult;
+    JsonDocument monthlyReport;
+    assert(founderHistory::monthlyJson("", "", monthlyResult) == 200);
+    assert(!deserializeJson(monthlyReport, monthlyResult));
+    assert(monthlyReport["available"] == true && monthlyReport["series"].size() > 0);
+    assert(founderHistory::monthlyJson(source.c_str(), "climate.dew_point_c", monthlyResult) == 200);
+    assert(!deserializeJson(monthlyReport, monthlyResult));
+    assert(monthlyReport["capacity"] == 720 && monthlyReport["interval_s"] == 3600);
+    assert(monthlyReport["buckets"].size() == 1 && monthlyReport["buckets"][0]["valid"] == 1);
+    assert(monthlyReport["buckets"][0]["captures"] == 2);
+    assert(founderHistory::monthlyJson(source.c_str(), "", monthlyResult) == 400);
+    assert(founderHistory::monthlyJson("absent", "climate.dew_point_c", monthlyResult) == 404);
+    String summaryResult;
+    assert(founderHistory::summaryJson(source.c_str(), "climate.dew_point_c", "5", "0", "20", summaryResult) == 200);
+    JsonDocument report;
+    assert(!deserializeJson(report, summaryResult));
+    assert(report["signal"] == "climate.dew_point_c" && report["unit"] == "C");
+    assert(report["samples_expected"] == 10 && report["samples_valid"] == 1);
+    assert(report["current"] == true && report["complete_window"] == false && report["mean"].isNull());
+    assert(report["median"].isNull() && report["standard_deviation"].isNull());
+    assert(report["target"]["inside_s"] == 0 && report["target"]["unknown_s"] == 300);
+    assert(report["rate_per_minute"].isNull() && report["change_span_s"].isNull());
+    assert(founderHistory::summaryJson(source.c_str(), "climate.dew_point_c", "2", "", "", summaryResult) == 400);
+    assert(founderHistory::summaryJson(source.c_str(), "climate.dew_point_c", "5", "20", "0", summaryResult) == 400);
+    assert(founderHistory::summaryJson(source.c_str(), "climate.dew_point_c", "5", "inf", "20", summaryResult) == 400);
+    assert(founderHistory::summaryJson(source.c_str(), "climate.dew_point_c", "5", "5", "", summaryResult) == 400);
+    assert(founderHistory::summaryJson("not-a-source", "climate.dew_point_c", "5", "", "", summaryResult) == 404);
+    nowMs += 30000;
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, first);
+    founderDevices::secondClimateSample = nowMs;
+    founderApp::loop();
+    assert(manualFans[0] >= 60 && manualFans[0] <= 64);
+    checkVpdConsumers(true);
+    for (const auto& test : {std::make_pair("climate.dew_point_c", "dew_point_c"),
+                            std::make_pair("climate.absolute_humidity_g_m3", "absolute_humidity_g_m3"),
+                            std::make_pair("climate.saturation_vapor_pressure_kpa", "saturation_vapor_pressure_kpa"),
+                            std::make_pair("climate.vapor_pressure_kpa", "vapor_pressure_kpa"),
+                            std::make_pair("climate.wet_bulb_estimated_c", "wet_bulb_estimated_c")}) {
+      assert(founderApp::setRest(true));
+      const bool temperatureQuantity = !strcmp(test.second, "dew_point_c") ||
+                                       !strcmp(test.second, "wet_bulb_estimated_c");
+      const bool vaporPressure = strstr(test.first, "vapor_pressure") != nullptr;
+      auto rule = request["fan_ports"][0]["automation"]["rules"][0];
+      rule["signal"] = test.first;
+      rule["target"] = temperatureQuantity ? 61 : -1;
+      assert(!saveFan());
+      const float value = statusJson()["virtual_sensors"]["items"][0][test.second].as<float>();
+      rule["target"] = value - (vaporPressure ? 0.25f : 1.0f);
+      rule["band"] = vaporPressure ? 0.5f : 2.0f;
+      rule["hysteresis"] = vaporPressure ? 0.05f : 0.5f;
+      rule["source"] = first;
+      assert(!saveFan());
+      rule["source"] = source.c_str();
+      assert(saveFan());
+      founderApp::loop();
+      assert(manualFans[0] >= 50 && manualFans[0] <= 51);
+      auto report = statusJson();
+      const auto diagnostic = report["fan_ports"][0]["automation_status"]["rules"][0];
+      assert(diagnostic["signal"] == test.first && diagnostic["input_state"] == "OK");
+      assert(diagnostic["unit"] == (temperatureQuantity ? "C" : vaporPressure ? "kPa" : "g/m³"));
+      assert(fabsf(diagnostic["value"].as<float>() - value) < 0.001f);
+      assert(report["virtual_sensors"]["items"][0]["in_use"] == true);
+      assert(!run(R"({"cmd":"delete_virtual_sensor","expected_revision":2,"id":1})"));
+      nowMs += 10000;
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, first);
+      founderApp::loop();
+      assert(manualFans[0] == 25);
+      assert(statusJson()["fan_ports"][0]["automation_status"]["rules"][0]["input_state"] == "STALE");
+      founderDevices::secondClimateSample = nowMs;
+      nowMs += 250;
+      founderApp::loop();
+      assert(manualFans[0] >= 50 && manualFans[0] <= 51);
+    }
+    assert(founderApp::setRest(true));
+    assert(statusJson()["missing_virtual_rule_references"] == 0);
+    auto storedVirtualSensors = testNvs::data["founder-app/virtual-sensors"];
+    testNvs::data["founder-app/virtual-sensors"] = {1, 2, 3};
+    founderApp::settingsBegin();
+    assert(statusJson()["missing_virtual_rule_references"] == 1);
+    testNvs::data["founder-app/virtual-sensors"] = storedVirtualSensors;
+    founderApp::settingsBegin();
+    assert(statusJson()["missing_virtual_rule_references"] == 0);
+    assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"Vent"},{"enabled":false,"name":"Unused"}]})"));
+    assert(run(R"({"cmd":"delete_virtual_sensor","expected_revision":2,"id":1})"));
+    assert(statusJson()["virtual_sensors"]["items"].size() == 0);
+    assert(!saveFan());  // Deleted keys cannot be reattached.
+    assert(restMode_isEnabled() && manualFans[0] == 0);
+    std::cout << "Named climate fan rules: VPD, dew point, absolute humidity, stable source, bounds, stale fallback and recovery passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--named-virtual")) {
+    auto save = [](unsigned revision, unsigned id, const char* name, const char* temperature,
+                   const char* humidity) {
+      JsonDocument request;
+      request["cmd"] = "save_virtual_sensor";
+      request["expected_revision"] = revision;
+      if (id) request["id"] = id;
+      request["name"] = name;
+      request["temperature_source"] = temperature;
+      request["humidity_source"] = humidity;
+      String body;
+      serializeJson(request, body);
+      return run(body.c_str());
+    };
+    const char* first = "SHT4x@ch0/0x44";
+    const char* second = "SHT4x@ch1/0x44";
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, first);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, first);
+    founderDevices::secondClimateSample = nowMs;
+    assert(save(0, 0, "Lower", first, first));
+    assert(!save(0, 0, "Revision conflict", first, first));
+    assert(!save(1, 0, "Lower", first, first));
+    assert(!save(1, 0, "Bad input", first, "virtual/1"));
+    assert(!save(1, 99, "Unknown ID", first, first));
+    assert(save(1, 0, "Upper", second, first));
+    auto snapshot = statusJson();
+    auto items = snapshot["virtual_sensors"]["items"].as<JsonArrayConst>();
+    assert(items.size() == 2 && items[0]["id"] == 1 && items[1]["id"] == 2);
+    assert(items[0]["quality"] == "OK" && items[1]["quality"] == "OK");
+    assert(fabsf(items[0]["air_vpd_kpa"].as<float>() - 1.16672f) < 0.0001f);
+    assert(items[1]["air_vpd_kpa"].as<float>() > 2.1f);
+    grovaClimate::AirValues oledClimate;
+    assert(founderVirtualSensors::namedCount() == 2);
+    assert(!strcmp(founderVirtualSensors::readClimatePage(1, oledClimate), "Upper"));
+    assert(fabsf(oledClimate.vpdKpa - items[1]["air_vpd_kpa"].as<float>()) < 0.0001f);
+    assert(!founderVirtualSensors::readClimatePage(2, oledClimate));
+
+    nowMs += 9999;
+    snapshot = statusJson();
+    assert(snapshot["virtual_sensors"]["items"][0]["quality"] == "OK");
+    ++nowMs;
+    snapshot = statusJson();
+    assert(snapshot["virtual_sensors"]["items"][0]["quality"] == "STALE");
+    assert(snapshot["virtual_sensors"]["items"][0]["air_vpd_kpa"].isNull());
+    assert(!strcmp(founderVirtualSensors::readClimatePage(0, oledClimate), "Lower"));
+    assert(isnan(oledClimate.vpdKpa) && isnan(oledClimate.dewPointC));
+    founderDevices::secondClimateSample = UINT32_MAX;
+    testNvs::failKey = "founder-app/virtual-sensors";
+    assert(!save(2, 2, "Failed write", second, first));
+    testNvs::failKey = "";
+    founderApp::settingsBegin();
+    snapshot = statusJson();
+    assert(snapshot["virtual_sensors"]["revision"] == 2);
+    assert(snapshot["virtual_sensors"]["items"][1]["quality"] == "MISSING");
+    assert(save(2, 2, "Upper renamed", second, first));  // Keep the missing input assigned.
+    assert(run(R"({"cmd":"delete_virtual_sensor","expected_revision":3,"id":1})"));
+    assert(save(4, 0, "Lower recreated", first, first));
+    founderApp::settingsBegin();
+    snapshot = statusJson();
+    items = snapshot["virtual_sensors"]["items"].as<JsonArrayConst>();
+    assert(items.size() == 2 && items[0]["id"] == 3 && items[1]["id"] == 2);
+    assert(items[1]["name"] == "Upper renamed" && items[1]["temperature_source"] == second);
+    for (unsigned revision = 5; revision < 11; ++revision) {
+      const auto name = std::string("Slot ") + std::to_string(revision);
+      assert(save(revision, 0, name.c_str(), first, first));
+    }
+    assert(!save(11, 0, "Ninth", first, first));
+    String exported, payload;
+    JsonDocument backup, restore, telemetry;
+    assert(founderVirtualSensors::backup(exported));
+    assert(!deserializeJson(backup, exported));
+    backup["version"] = 6;
+    const auto reference = backup["items"][0]["id"].as<uint32_t>();
+    for (JsonObject row : backup["items"].as<JsonArray>()) {
+      row["leaf_vpd"]["mode"] = "estimated";
+      row["leaf_vpd"]["offset_k"] = -2;
+      row["co2_comparison"]["source"] = "SCD41@ch1/0x62";
+      row["co2_comparison"]["reference_source"] = "SCD41@ch2/0x62";
+      if (row["id"] != reference) {
+        row["comparison_reference_id"] = reference;
+        row["drying_potential"]["pressure_mode"] = "standard";
+        row["margin"]["surface_temperature_source"] = first;
+        row["margin"]["surface_signal"] = "climate.temperature_c";
+        row["margin"]["dew_point_source_id"] = reference;
+        row["margin"]["dew_point_signal"] = "climate.dew_point_c";
+      }
+    }
+    restore["cmd"] = "restore_virtual_sensors";
+    restore["expected_revision"] = 11;
+    restore["backup"].set(backup.as<JsonObject>());
+    String request;
+    serializeJson(restore, request);
+    assert(run(request.c_str()));
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, first);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, first);
+    assert(founderVirtualSensors::telemetry(payload));
+    assert(payload.length() < 16 * 1024 && !deserializeJson(telemetry, payload));
+    assert(telemetry["version"] == 1 && telemetry["settings_ok"] == true && telemetry["revision"] == 12);
+    assert(telemetry["items"].size() == 8);
+    auto completeStatus = statusJson();
+    for (unsigned slot = 0; slot < 8; ++slot) {
+      const auto published = telemetry["items"][slot];
+      const auto http = completeStatus["virtual_sensors"]["items"][slot];
+      assert(published["source"].as<std::string>() == http["source"].as<std::string>());
+      assert(published["signals"].as<JsonArrayConst>() == http["signals"].as<JsonArrayConst>());
+      assert(published["signals"].size() == (slot == 0 ? 8 : 12));
+      assert(published["air_vpd_kpa"].isUnbound() && published["temperature_source"].isUnbound());
+    }
+    const char* profile = R"({"format":"grova-application-profile","schema_version":1,
+      "id":"bench-vpd","version":"1.0.0","name":"Bench VPD","description":"Named sensor check",
+      "category":"bench","author":"GROVA","license":"GPL-3.0-only","safety_notes":["Preview only"],
+      "sensor_roles":{"vpd":{"label":"VPD","quantity":"climate.air_vpd_kpa","required":true}},
+      "device_roles":{},"automation":{}})";
+    String bindings;
+    assert(founderProfile::previewBindings(profile, bindings) == 200);
+    JsonDocument candidates;
+    assert(!deserializeJson(candidates, bindings));
+    const auto sources = candidates["sensor_roles"]["vpd"]["candidates"].as<JsonArrayConst>();
+    assert(sources.size() == 8);
+    for (unsigned slot = 0; slot < sources.size(); ++slot) {
+      assert(sources[slot]["source"] == telemetry["items"][slot]["source"]);
+      assert(sources[slot]["quality"] == telemetry["items"][slot]["signals"][0]["quality"]);
+    }
+    founderWeb::begin();
+    assert(testWeb::started);
+    auto& server = *testWeb::started;
+    static unsigned writtenVirtualRows;
+    for (const auto* path : {"/api/v1/status", "/api/status", "/api/v1/signals"}) {
+      const bool compact = !strcmp(path, "/api/v1/signals");
+      writtenVirtualRows = 0;
+      testString::rejectConcat = [](const char* bytes, size_t length) {
+        constexpr char VirtualRow[] = "{\"source\":\"virtual/";
+        return length >= sizeof(VirtualRow) - 1 &&
+               !memcmp(bytes, VirtualRow, sizeof(VirtualRow) - 1) && ++writtenVirtualRows == 8;
+      };
+      server.request(path, HTTP_GET);
+      testString::rejectConcat = nullptr;
+      assert(writtenVirtualRows == 8 && server.code == 503);
+      assert(server.body == (compact ? R"({"message":"Signal snapshot unavailable","error":"SIGNALS_UNAVAILABLE"})"
+                                     : R"({"error":"STATUS_MEMORY"})"));
+      server.request(path, HTTP_GET);
+      JsonDocument recovered;
+      assert(server.code == 200 && !deserializeJson(recovered, server.body));
+      assert(recovered["virtual_sensors"].as<JsonObjectConst>() ==
+             (compact ? telemetry.as<JsonObjectConst>() : completeStatus["virtual_sensors"].as<JsonObjectConst>()));
+    }
+    assert(telemetry["items"][0]["signals"][0]["quality"] == "OK");
+    const auto pressureSource = completeStatus["virtual_sensors"]["items"][0]["source"].as<const char*>();
+    using Quantity = founderVirtualSensors::Quantity;
+    const auto saturation = founderVirtualSensors::readSignal(pressureSource, Quantity::SaturationVaporPressure);
+    const auto vapor = founderVirtualSensors::readSignal(pressureSource, Quantity::VaporPressure);
+    const auto pressureStatus = completeStatus["virtual_sensors"]["items"][0];
+    assert(saturation.valid && vapor.valid && vapor.value > 0 && vapor.value < saturation.value);
+    assert(founderVirtualSensors::knowsSignal(pressureSource, Quantity::VaporPressure));
+    assert(!founderVirtualSensors::knowsSignal(pressureSource, Quantity::DewPointMargin));
+    const auto unavailable = completeStatus["virtual_sensors"]["items"][1]["source"].as<const char*>();
+    assert(founderVirtualSensors::knowsSignal(unavailable, Quantity::VaporPressure));
+    assert(!founderVirtualSensors::readSignal(unavailable, Quantity::VaporPressure).valid);
+    assert(fabs(saturation.value - pressureStatus["saturation_vapor_pressure_kpa"].as<float>()) < 1e-5);
+    assert(fabs(vapor.value - pressureStatus["vapor_pressure_kpa"].as<float>()) < 1e-5);
+    assert(telemetry["items"][1]["signals"][0]["quality"] == "MISSING");
+    const std::string removed = telemetry["items"][1]["source"].as<std::string>();
+    assert(run(R"({"cmd":"delete_virtual_sensor","expected_revision":12,"id":2})"));
+    assert(founderVirtualSensors::telemetry(payload) && !deserializeJson(telemetry, payload));
+    assert(telemetry["items"].size() == 7 && telemetry["revision"] == 13);
+    for (JsonObjectConst row : telemetry["items"].as<JsonArrayConst>()) {
+      assert(row["source"].as<std::string>() != removed);
+    }
+    testNvs::data["founder-app/virtual-sensors"] = {1, 2, 3};
+    founderApp::settingsBegin();
+    snapshot = statusJson();
+    assert(!snapshot["virtual_sensors"]["settings_ok"].as<bool>());
+    assert(snapshot["virtual_sensors"]["items"].size() == 0 && !save(0, 0, "Corrupt", first, first));
+    assert(founderVirtualSensors::telemetry(payload) && !deserializeJson(telemetry, payload));
+    assert(telemetry["settings_ok"] == false && telemetry["items"].size() == 0);
+    assert(restMode_isEnabled());
+    std::cout << "Named virtual sensors: exact pairs, limits, freshness, persistence and stable IDs passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--vpd-fan")) {
+    const char* rule =
+        R"({"source":"SHT4x@ch0/0x44","signal":"climate.air_vpd_kpa","direction":"lower","target":0.5,"band":1,"hysteresis":0.05,"delay_s":0})";
+    JsonDocument request;
+    assert(!deserializeJson(request,
+        R"({"cmd":"configure_equipment","start_plans":true,"equipment":[],"fan_ports":[{"enabled":true,"name":"Ventilation","mode":"automatic","automation":{"fallback_percent":20,"rules":[]}},{"enabled":false,"name":"Unused"}]})"));
+    JsonDocument input;
+    assert(!deserializeJson(input, rule));
+    request["fan_ports"][0]["automation"]["rules"].as<JsonArray>().add(input.as<JsonObjectConst>());
+    String body;
+    serializeJson(request, body);
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    assert(run(body.c_str()));
+    founderApp::loop();
+    assert(manualFans[0] >= 65 && manualFans[0] <= 68 && manualFans[1] == 0);
+    auto state = statusJson();
+    auto decision = state["fan_ports"][0]["automation_status"]["rules"][0];
+    assert(decision["signal"].as<std::string>() == "climate.air_vpd_kpa" &&
+           decision["unit"].as<std::string>() == "kPa" &&
+           fabsf(decision["value"].as<float>() - 1.16672f) < 0.00005f);
+    nowMs += 30000;
+    founderApp::loop();
+    assert(manualFans[0] == 20);
+    JsonDocument history;
+    assert(!deserializeJson(history, readLiveHistory()));
+    bool foundVpd = false, foundFan = false;
+    for (JsonObjectConst series : history["series"].as<JsonArrayConst>()) {
+      if (series["source"] == "SHT4x@ch0/0x44" && series["signal"] == "climate.air_vpd_kpa") {
+        const auto values = series["values"].as<JsonArrayConst>();
+        assert(series["kind"] == "sensor" && series["unit"] == "kPa" && values.size() == 2);
+        assert(fabsf(values[0].as<float>() - 1.167f) < 0.001f && values[1].isNull());
+        foundVpd = true;
+      }
+      if (series["source"] == "FAN1") {
+        assert(series["kind"] == "output" && series["signal"] == "actuation.percent" &&
+               series["unit"] == "%");
+        foundFan = true;
+      }
+    }
+    assert(foundVpd && foundFan);
+    state = statusJson();
+    assert(state["fan_ports"][0]["automation_status"]["rules"][0]["input_state"].as<std::string>() ==
+           "STALE");
+    bool recorded = false;
+    for (JsonObjectConst event : state["event_log"]["events"].as<JsonArrayConst>()) {
+      if (event["type"] == "INPUT_LOST" && event["signal"] == "climate.air_vpd_kpa" &&
+          event["unit"] == "kPa") {
+        recorded = true;
+      }
+    }
+    assert(recorded);
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch1/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch1/0x44");
+    founderApp::loop();
+    assert(manualFans[0] == 20);
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    founderEquipment::begin();  // Load the saved configuration through the production parser.
+    founderApp::loop();
+    assert(manualFans[0] >= 65 && manualFans[0] <= 68);
+    assert(founderApp::setRest(true));
+    founderApp::loop();
+    assert(manualFans[0] == 0);
+    assert(!run(R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pump","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"mode":"automatic","automation":{"rules":[{"source":"SHT4x@ch0/0x44","signal":"climate.air_vpd_kpa","direction":"lower","target":1}]}}]})"));
+    assert(statusJson()["unsupported_physical_rule_references"] == 0);
+    request["fan_ports"][0]["automation"]["rules"][0]["source"] = "SHT4x@ch8/0x44";
+    body = "";
+    serializeJson(request, body);
+    assert(run(body.c_str()));
+    founderEquipment::begin();
+    assert(statusJson()["unsupported_physical_rule_references"] == 1);
+    std::cout << "Exact air VPD fan rule, stale fallback, event metadata, recovery and Pause passed\n";
+    return 0;
+  }
+  if (argc > 1 && !strcmp(argv[1], "--virtual-climate")) {
+    auto state = statusJson();
+    assert(state["virtual_climate"]["air_vpd_kpa"].isNull());
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch1/0x44");
+    state = statusJson();
+    assert(state["virtual_climate"]["quality"].as<std::string>() == "MISSING");
+    assert(state["virtual_climate"]["source"].isNull());
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    state = statusJson();
+    auto climate = state["virtual_climate"];
+    assert(climate["source"].as<std::string>() == "SHT4x@ch0/0x44");
+    assert(climate["quality"].as<std::string>() == "OK");
+    assert(fabsf(climate["air_vpd_kpa"].as<float>() - 1.16672f) < 0.00005f);
+    assert(fabsf(climate["wet_bulb_estimated_c"].as<float>() - 13.699342f) < 0.0001f);
+    assert(fabsf(founderApp::climatePreviewValues().vpdKpa - 1.16672f) < 0.00005f);
+    assert(climate["sampled_at_ms"].as<unsigned>() == nowMs);
+    const uint32_t originalSample = nowMs;
+    nowMs += 7999;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 0, "SHT4x@ch0/0x44");
+    state = statusJson();
+    assert(state["virtual_climate"]["sampled_at_ms"] == originalSample);
+    assert(state["virtual_climate"]["age_ms"] == 7999);
+    assert(fabsf(founderApp::climatePreviewValues().vpdKpa - 1.16672f) < 0.00005f);
+    ++nowMs;
+    state = statusJson();
+    assert(state["virtual_climate"]["absolute_humidity_g_m3"].is<float>() &&
+           state["virtual_climate"]["absolute_humidity_g_m3"].as<float>() == 0);
+    assert(state["virtual_climate"]["dew_point_c"].isNull());
+    assert(state["virtual_climate"]["wet_bulb_estimated_c"].isNull());
+    nowMs += 100;
+    signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    state = statusJson();
+    assert(state["virtual_climate"]["quality"] == "MISSING" && state["virtual_climate"]["air_vpd_kpa"].isNull());
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
+    assert(fabsf(founderApp::climatePreviewValues().vpdKpa - 1.16672f) < 0.00005f);
+    nowMs += 10000;
+    state = statusJson();
+    assert(state["virtual_climate"]["quality"].as<std::string>() == "STALE");
+    assert(state["virtual_climate"]["air_vpd_kpa"].isNull());
+
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "SHT4x@ch0/0x44");
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch1/0x44");
+    const char* fixed =
+        R"({"cmd":"set_climate_inputs","mode":"fixed","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44"})";
+    const char* autoInputs = R"({"cmd":"set_climate_inputs","mode":"auto"})";
+    assert(!run(R"({"cmd":"set_climate_inputs","mode":"fixed","temperature_source":"SHT4x@ch0/0x44","humidity_source":"unknown"})"));
+    assert(!run(R"({"cmd":"set_climate_inputs","mode":"fixed","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44\u0000other"})"));
+    assert(run(fixed));
+    state = statusJson();
+    assert(state["virtual_climate"]["input_mode"].as<std::string>() == "fixed");
+    assert(state["virtual_climate"]["quality"].as<std::string>() == "OK");
+    assert(state["virtual_climate"]["source"].isNull());
+    auto& record = testNvs::data["founder-app/climate-inputs"];
+    const auto checked = record;
+    assert(checked.size() == 88 && checked.front() == 2);
+    for (size_t i = 0; i < checked.size(); ++i) {
+      record = checked;
+      record[i] ^= 1;
+      const auto damaged = record;
+      founderApp::settingsBegin();
+      state = statusJson();
+      assert(state["optional_settings_checks"]["climate_inputs"] == false);
+      assert(state["virtual_climate"]["input_mode"] == "auto" && record == damaged);
+    }
+    record = checked;
+    record.resize(84);
+    founderApp::settingsBegin();
+    assert(statusJson()["optional_settings_checks"]["climate_inputs"] == false);
+    record.front() = 1;
+    const auto legacy = record;
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_climate"]["input_mode"] == "fixed");
+    assert(run(fixed) && record == legacy);
+    testNvs::failKey = "founder-app/climate-inputs";
+    assert(!run(autoInputs) && record == legacy);
+    testNvs::failKey = "";
+    assert(run(autoInputs) && record.size() == 88 && record.front() == 2);
+    assert(run(fixed) && record == checked);
+    testNvs::failKey = "founder-app/climate-inputs";
+    assert(!run(autoInputs));
+    assert(run(fixed));  // An unchanged pair needs no write.
+    testNvs::failKey = "";
+    signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 40, "SHT4x@ch0/0x44");
+    founderApp::settingsBegin();
+    state = statusJson();
+    assert(state["virtual_climate"]["input_mode"].as<std::string>() == "fixed");
+    assert(state["virtual_climate"]["humidity_source"].as<std::string>() == "SHT4x@ch1/0x44");
+    assert(state["virtual_climate"]["quality"].as<std::string>() == "MISSING");
+    assert(state["virtual_climate"]["air_vpd_kpa"].isNull());
+    assert(run(autoInputs));
+    state = statusJson();
+    assert(state["virtual_climate"]["input_mode"].as<std::string>() == "auto");
+    assert(state["virtual_climate"]["quality"].as<std::string>() == "OK");
+    std::cout << "Virtual climate status: exact pair, finite and missing values, dry air and expiry passed\n";
+    return 0;
+  }
   if (argc > 1 && !strncmp(argv[1], "--backup-", 9)) {
     if (!strcmp(argv[1], "--backup-load")) {
       founderApp::loop();
@@ -292,14 +5526,54 @@ int main(int argc, char** argv) {
              founderEquipment::fanEnabled(1));
       return 0;
     }
+    if (!strcmp(mode, "--backup-integration")) {
+      const auto initialStore = testNvs::data;
+      const auto initialRevision = founderEquipment::localRevision();
+      for (const char* field : {"expected_revision", "pause_before_save", "start_plans"}) {
+        JsonDocument draft;
+        assert(!deserializeJson(draft, rebootConfig));
+        draft[field] = nullptr;
+        String body, reply;
+        serializeJson(draft, body);
+        assert(!founderApp::command(body, reply, false));
+        assert(founderEquipment::localRevision() == initialRevision && testNvs::data == initialStore);
+        assert(restMode_isEnabled() && founderOutputs::applied(3) == 0);
+      }
+    }
     assert(run(rebootConfig));
     assert(founderApp::setRest(false));
     nowMs = 600000;
     assert(run(R"({"cmd":"set_device","id":"dev2","percent":60})"));
     assert(founderOutputs::applied(3) == 60);
+    if (!strcmp(mode, "--backup-integration")) {
+      const std::string marker = "synthetic-private-network-value";
+      for (const char* key : {"founder-mqtt/config", "grova-wifi/credentials", "grova-wifi/setup-key"}) {
+        testNvs::data[key].assign(marker.begin(), marker.end());
+      }
+      founderWeb::begin();
+      auto& server = *testWeb::started;
+      for (const char* path : {"/api/v1/configuration", "/api/v1/virtual-sensors/configuration",
+                               "/api/v1/dashboard/layout", "/api/v1/history", "/api/v1/events",
+                               "/api/v1/signals", "/api/v1/profiles/catalog"}) {
+        server.request(path, HTTP_GET);
+        JsonDocument exported;
+        assert(server.code == 200 && !deserializeJson(exported, server.body));
+        assert(!strstr(server.body.c_str(), marker.c_str()));
+        assert(!strstr(server.body.c_str(), "bench-broker.example"));
+      }
+    }
     const auto before = testNvs::data;
     String file;
     assert(founderEquipment::backup(file));
+    if (!strcmp(mode, "--backup-integration")) {
+      assert(testWeb::started);
+      checkBackupHttpWriteFailures(*testWeb::started);
+      const auto storedSize = before.at("founder-devices/configuration").size();
+      testString::appendLimit = storedSize - 1;
+      assert(!run(rebootConfig));
+      testString::appendLimit = testString::NoLimit;
+      assert(!restMode_isEnabled() && founderEquipment::localRevision() == 1);
+    }
     assert(before == testNvs::data && founderOutputs::applied(3) == 60);
     JsonDocument b;
     assert(!deserializeJson(b, file));
@@ -316,9 +5590,71 @@ int main(int argc, char** argv) {
       serializeJson(req, text);
       return run(text.c_str(), remote);
     };
+    JsonDocument legacyMetadata;
+    legacyMetadata["expected_revision"] = 1;
+    auto originalBackup = legacyMetadata["backup"].to<JsonObject>();
+    originalBackup.set(b.as<JsonObjectConst>());
+    originalBackup.remove("created_at_s");
+    originalBackup.remove("firmware_version");
+    String legacyBody, legacyReply;
+    serializeJson(legacyMetadata, legacyBody);
+    assert(founderApp::previewRestore(legacyBody, legacyReply) == 200);
+    for (unsigned fault = 0; fault < 5; ++fault) {
+      req["backup"].set(b.as<JsonObject>());
+      auto damaged = req["backup"].as<JsonObject>();
+      switch (fault) {
+        case 0: damaged["extra"] = true; break;
+        case 1: damaged["configuration"]["extra"] = true; break;
+        case 2: damaged["created_at_s"] = -1; break;
+        case 3: damaged["firmware_version"].to<JsonObject>()["extra"] = true; break;
+        case 4: damaged["configuration"]["revision"] = "1"; break;
+      }
+      JsonDocument preview;
+      preview["expected_revision"] = 1;
+      preview["backup"].set(damaged);
+      String body, response;
+      serializeJson(preview, body);
+      assert(founderApp::previewRestore(body, response) == 400 && !send());
+      assert(before == testNvs::data && !restMode_isEnabled() && founderOutputs::applied(3) == 60);
+    }
+    req["backup"].set(b.as<JsonObject>());
     req["backup"]["hardware_profile"] = "wrong-board";
     assert(!send());
     assert(before == testNvs::data && !restMode_isEnabled());
+    for (const char* key : {"format", "hardware_profile"}) {
+      req["backup"].set(b.as<JsonObject>());
+      auto field = req["backup"][key];
+      auto text = field.as<std::string>();
+      text.append("\0suffix", 7);
+      field = text;
+      assert(!send());
+      assert(before == testNvs::data && !restMode_isEnabled() && founderOutputs::applied(3) == 60);
+    }
+    for (const char* key : {"id", "profile", "name", "output"}) {
+      req["backup"].set(b.as<JsonObject>());
+      auto field = req["backup"]["configuration"]["equipment"][0][key];
+      auto text = field.as<std::string>();
+      assert(!text.empty());
+      text.append("\0suffix", 7);
+      field = text;
+      assert(!send());
+      assert(before == testNvs::data && !restMode_isEnabled() && founderOutputs::applied(3) == 60);
+    }
+    req["backup"].set(b.as<JsonObject>());
+    auto backupFan = req["backup"]["configuration"]["fan_ports"][0];
+    backupFan["mode"] = "automatic";
+    auto backupRule = backupFan["automation"]["rules"].to<JsonArray>().add<JsonObject>();
+    backupRule["source"] = "SHT4x@ch8/0x44";
+    backupRule["signal"] = "climate.temperature_c";
+    backupRule["direction"] = "lower";
+    backupRule["target"] = 24;
+    String invalidRequest, invalidResponse;
+    serializeJson(req, invalidRequest);
+    assert(!founderApp::command(invalidRequest, invalidResponse, false));
+    JsonDocument rejection;
+    assert(!deserializeJson(rejection, invalidResponse));
+    assert(rejection["message"] == "Unsupported physical rule reference in device backup");
+    assert(before == testNvs::data && !restMode_isEnabled() && founderOutputs::applied(3) == 60);
     req["backup"].set(b.as<JsonObject>());
     req["backup"]["configuration"]["equipment"][0]["voltage"] = 12;
     assert(!send());
@@ -340,7 +5676,7 @@ int main(int argc, char** argv) {
     assert(statusJson()["equipment_revision"].as<unsigned>() == 2);
     const auto persisted = testNvs::data;
     founderHistory::loop();
-    String plot = founderHistory::json();
+    String plot = readLiveHistory();
     JsonDocument series;
     assert(!deserializeJson(series, plot));
     assert(series["volatile"].as<bool>() && series["samples"].size() == 1 &&
@@ -375,8 +5711,389 @@ int main(int argc, char** argv) {
   if (argc > 1 && !strncmp(argv[1], "--auto-", 7)) {
     const char* cfg =
         R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"pump","name":"Water","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"mode":"automatic","automation":{"pulse_ms":500,"cooldown_s":60,"rules":[{"source":"test-sensor","signal":"climate.humidity_pct","direction":"raise","target":60,"band":10,"hysteresis":1,"delay_s":0}]}},{"id":"dev2","profile":"light_0_10v","name":"Light","output":"0_10V_OUT_1","mode":"automatic","automation":{"rules":[{"source":"test-sensor","signal":"light.lux","direction":"raise","target":1000,"band":1000,"hysteresis":10,"delay_s":0}]}}],"fan_ports":[{"enabled":true,"name":"Climate","mode":"automatic","fan_role":"exhaust","automation":{"rules":[{"source":"test-sensor","signal":"climate.temperature_c","direction":"lower","target":24,"band":4,"hysteresis":0.5,"delay_s":0,"maximum":30,"above_percent":100}]}},{"enabled":true,"name":"Circulation","mode":"scheduled","fan_role":"circulation","plan":{"enabled":true,"slots":[],"interval":{"anchor_minute":0,"every_minutes":180,"duration_minutes":10,"percent":40}}}]})";
+    const char* profile = R"({"format":"grova-application-profile","schema_version":1,
+      "id":"test-fan","version":"1.0.0",
+      "name":"Test fan","description":"Test ventilation rule.","category":"example",
+      "author":"GROVA","license":"GPL-3.0-only",
+      "safety_notes":["Check the configured fallback."],
+      "automation":{},
+      "sensor_roles":{"air":{"label":"Air","quantity":"climate.temperature_c","required":true}},
+      "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}}})";
     bool loading = !strcmp(argv[1], "--auto-load");
-    if (!loading) {
+    const bool clockLoss = !strcmp(mode, "--auto-clock-loss");
+    if (!strcmp(mode, "--auto-exclusive-events")) {
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      auto pump = config["equipment"][0]["automation"].as<JsonObject>();
+      auto fan = config["fan_ports"][0]["automation"].as<JsonObject>();
+      pump["demand_policy"] = "exclusive";
+      fan["demand_policy"] = "exclusive";
+      pump["rules"].as<JsonArray>().add(fan["rules"][0].as<JsonObjectConst>());
+      fan["rules"].as<JsonArray>().add(pump["rules"][0].as<JsonObjectConst>());
+      String request;
+      serializeJson(config, request);
+      assert(run(request.c_str()));
+      nowMs = 600000;
+      minuteOfDay = 540;
+      const auto tick = [&](float temperature) {
+        nowMs += 10;
+        signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, temperature, "test-sensor");
+        signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
+        founderApp::loop();
+      };
+      tick(24);
+      assert(manualFans[0] == 100 && founderOutputs::applied(1) == 100);
+      assert(statusJson()["equipment"][0]["last_run"]["state"] == "STARTED");
+      tick(26);
+      assert(manualFans[0] == 0 && founderOutputs::applied(1) == 0);
+      auto blocked = statusJson();
+      assert(blocked["equipment"][0]["last_run"]["state"] == "INTERRUPTED");
+      assert(blocked["fan_ports"][0]["automation_status"]["reason"] == "NORMAL_CONFLICT");
+      assert(blocked["equipment"][0]["automation_status"]["winning_rule"] == -1);
+      tick(26);
+      tick(24);
+      assert(manualFans[0] == 100 && founderOutputs::applied(1) == 0);
+      tick(24);
+      auto recovered = statusJson();
+      for (const char* device : {"FAN1", "dev1"}) {
+        unsigned warnings = 0, endings = 0;
+        for (const auto event : recovered["event_log"]["events"].as<JsonArrayConst>()) {
+          if (event["device"] != device) continue;
+          if (event["type"] == "NORMAL_CONFLICT") { ++warnings; assert(event["severity"] == "warning"); }
+          if (event["type"] == "NORMAL_CONFLICT_ENDED") { ++endings; assert(event["severity"] == "info"); }
+        }
+        assert(warnings == 1 && endings == 1);
+      }
+      std::cout << "Exclusive demand: PWM recovery, interrupted timed output, cooldown and paired events passed\n";
+      return 0;
+    }
+    if (!strcmp(mode, "--auto-curve-outputs")) {
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      auto devices = config["equipment"].as<JsonArray>();
+      devices.remove(0);
+      const auto setCurve = [](JsonObject port, bool rising) {
+        auto automation = port["automation"].as<JsonObject>();
+        automation["fallback_percent"] = 15;
+        auto rules = automation["rules"].to<JsonArray>();
+        auto rule = rules.add<JsonObject>();
+        rule["source"] = "test-sensor";
+        rule["signal"] = "climate.temperature_c";
+        rule["direction"] = "lower";
+        rule["target"] = 25;
+        rule["band"] = 5;
+        rule["delay_s"] = 0;
+        rule["curve_slew_pct_s"] = 20;
+        for (unsigned n = 0; n < 3; ++n) {
+          auto point = rule["curve"].add<JsonObject>();
+          point["input"] = 20 + 5 * n;
+          point["percent"] = rising ? 20 + 30 * n : 80 - 30 * n;
+        }
+      };
+      setCurve(devices[0].as<JsonObject>(), false);
+      setCurve(config["fan_ports"][0].as<JsonObject>(), true);
+      String body;
+      serializeJson(config, body);
+      assert(run(body.c_str()));
+      const auto tick = [&](float temperature, unsigned elapsed, int pwm, int analog) {
+        nowMs += elapsed;
+        signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, temperature, "test-sensor");
+        founderApp::loop();
+        assert(manualFans[0] == pwm && founderOutputs::applied(3) == analog);
+      };
+      tick(15, 250, 20, 80);
+      tick(35, 500, 30, 70);
+      tick(35, 500, 40, 60);
+      tick(35, 2000, 80, 20);
+      signalRegistry_invalidate(SIGNAL_CLIMATE_TEMPERATURE_C);
+      nowMs += 250;
+      founderApp::loop();
+      assert(manualFans[0] == 15 && founderOutputs::applied(3) == 15);
+      tick(25, 250, 50, 50);
+      assert(founderApp::setRest(true));
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 0);
+      std::cout << "Rising PWM and falling 0-10 V command curves: clamps, slew, fallback and Pause passed\n";
+      return 0;
+    }
+    if (!strcmp(mode, "--auto-override-diagnostics")) {
+      assert(run(cfg));
+      const auto tick = [&] {
+        signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 26, "test-sensor");
+        founderApp::loop();
+      };
+      tick();
+      assert(manualFans[0] == 50);
+      assert(founderEquipment::setLocalLevel(5, 55));
+      tick();
+      assert(manualFans[0] == 55);
+      auto status = statusJson();
+      const auto decision = status["fan_ports"][0]["automation_status"];
+      assert(decision["execution_block"] == "MANUAL_OVERRIDE" && decision["demand_percent"] == 50);
+      assert(decision["evaluated_at_ms"] == uint32_t(nowMs));
+      const auto countEvents = [](const char* kind, int percent = -1) {
+        auto snapshot = statusJson();
+        unsigned count = 0;
+        for (const auto event : snapshot["event_log"]["events"].as<JsonArrayConst>()) {
+          if (event["device"] == "FAN1" && event["type"] == kind &&
+              (percent < 0 || event["percent"] == percent)) ++count;
+        }
+        return count;
+      };
+      tick();
+      assert(countEvents("OVERRIDE_ACTIVE", 55) == 1);
+      assert(founderEquipment::setLocalLevel(5, 0));
+      tick();
+      assert(manualFans[0] == 0 && countEvents("OVERRIDE_ACTIVE", 0) == 1);
+      nowMs += 900001;
+      tick();
+      assert(manualFans[0] == 50 && countEvents("OVERRIDE_ENDED") == 1);
+      assert(statusJson()["fan_ports"][0]["automation_status"]["execution_block"] == "NONE");
+      tick();
+      assert(countEvents("OVERRIDE_ENDED") == 1);
+      return 0;
+    }
+    if (!strcmp(mode, "--auto-simple-safety") || !strcmp(mode, "--auto-advanced-safety")) {
+      const bool advanced = !strcmp(mode, "--auto-advanced-safety");
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      config.remove("start_plans");
+      if (advanced) {
+        auto gate = config["equipment"][0]["automation"]["condition"].to<JsonObject>();
+        gate["op"] = "lt";
+        gate["rule"] = 0;
+        gate["value"] = 40;
+      }
+      String encoded;
+      serializeJson(config, encoded);
+      assert(run(encoded.c_str()));
+      founderEquipment::begin();
+      String backup;
+      assert(founderEquipment::backup(backup));
+      JsonDocument saved;
+      assert(!deserializeJson(saved, backup));
+      assert(saved["configuration"]["schema"] == (advanced ? 2 : 1));
+      assert(founderApp::setRest(false));
+      const auto sample = [&](float humidity) {
+        signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, humidity, "test-sensor");
+        founderApp::loop();
+      };
+      nowMs = 1000;
+      sample(30);
+      assert(founderOutputs::applied(1) == 0);
+      nowMs = 600000;
+      sample(30);
+      assert(founderOutputs::applied(1) == 100);
+      assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":250,"event_id":"manual-owned"})"));
+      assert(founderApp::setRest(true) && founderOutputs::applied(1) == 0);
+      assert(founderApp::setRest(false));
+      sample(30);
+      assert(founderOutputs::applied(1) == 0);
+      nowMs += 61000;
+      ++minuteOfDay;
+      testEpoch += 61;
+      sample(45);
+      assert(founderOutputs::applied(1) == (advanced ? 0 : 100));
+      nowMs += 500;
+      testTimer::fire();
+      assert(founderOutputs::applied(1) == 0);
+      return 0;
+    }
+    if (!strcmp(mode, "--auto-pump-budget")) {
+      JsonDocument limited;
+      assert(!deserializeJson(limited, cfg));
+      limited["equipment"][0]["max_daily_runtime_ms"] = 500;
+      String body;
+      serializeJson(limited, body);
+      assert(run(body.c_str()));
+      nowMs = 600000;
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+      founderApp::loop();
+      assert(founderOutputs::remainingMs(1) == 500);
+      nowMs += 500;
+      testTimer::fire();
+      founderApp::loop();
+      nowMs += 60000;
+      testEpoch += 60;
+      ++minuteOfDay;
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 30, "test-sensor");
+      founderApp::loop();
+      assert(founderOutputs::applied(1) == 0);
+      assert(statusJson()["equipment"][0]["runtime_budget_reserved_ms"] == 500);
+      assert(statusJson()["equipment"][0]["automation_status"]["execution_block"] == "PUMP_DAILY_LIMIT");
+      return 0;
+    }
+    if (!strcmp(mode, "--auto-clock-loss-config")) {
+      constexpr char Flag[] = "continue_on_clock_loss";
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      config.remove("start_plans");
+      auto pump = config["equipment"][0];
+      auto light = config["equipment"][1];
+      auto fan = config["fan_ports"][0];
+      auto scheduled = config["fan_ports"][1];
+      pump["automation"]["rules"][0]["source"] = "SHT4x@ch0/0x44";
+      auto lightRule = light["automation"]["rules"][0];
+      lightRule["signal"] = "climate.temperature_c";
+      lightRule["source"] = "SHT4x@ch0/0x44";
+      lightRule["target"] = 24;
+      lightRule["band"] = 4;
+      lightRule["hysteresis"] = 0.5;
+      fan["automation"]["rules"][0]["source"] = "SHT4x@ch0/0x44";
+      const auto save = [&] {
+        String body;
+        serializeJson(config, body);
+        return run(body.c_str());
+      };
+      const auto storedBefore = testNvs::data;
+      const auto revisionBefore = founderEquipment::localRevision();
+      pump[Flag] = true;
+      assert(!save());
+      pump.remove(Flag);
+      scheduled[Flag] = true;
+      assert(!save());
+      scheduled.remove(Flag);
+      fan[Flag] = "true";
+      assert(!save());
+      fan[Flag] = true;
+      JsonDocument condition;
+      assert(!deserializeJson(condition, R"({"op":"time_window","start_minute":0,"end_minute":1})"));
+      fan["automation"]["condition"].set(condition.as<JsonObjectConst>());
+      assert(!save());
+      fan["automation"].remove("condition");
+      assert(testNvs::data == storedBefore && founderEquipment::localRevision() == revisionBefore);
+
+      light[Flag] = true;
+      assert(save());
+      assert(restMode_isEnabled());
+      String exported;
+      assert(founderEquipment::backup(exported));
+      JsonDocument backup;
+      assert(!deserializeJson(backup, exported));
+      const auto payload = backup["configuration"];
+      assert(payload["schema"] == 6 && payload["fan_ports"][0][Flag] == true &&
+             payload["equipment"][1][Flag] == true);
+      founderEquipment::begin();
+      assert(founderEquipment::settingsReady());
+      const auto loaded = statusJson();
+      assert(loaded["fan_ports"][0][Flag] == true && loaded["equipment"][1][Flag] == true);
+      assert(loaded["equipment"][0][Flag].isUnbound() && loaded["fan_ports"][1][Flag].isUnbound());
+      fan.remove(Flag);
+      light.remove(Flag);
+      assert(save());
+      JsonDocument restore;
+      restore["cmd"] = "restore_equipment";
+      restore["expected_revision"] = founderEquipment::localRevision();
+      restore["backup"].set(backup.as<JsonObjectConst>());
+      String request;
+      serializeJson(restore, request);
+      assert(run(request.c_str()));
+      const auto restored = statusJson();
+      assert(restMode_isEnabled() && restored["fan_ports"][0][Flag] == true &&
+             restored["equipment"][1][Flag] == true);
+      std::cout << "Clock-loss opt-in validates, reloads and restores while paused\n";
+      return 0;
+    }
+    if (!strcmp(mode, "--auto-clock-loss-enabled")) {
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      config["fan_ports"][0]["continue_on_clock_loss"] = true;
+      config["fan_ports"][0]["automation"]["fallback_percent"] = 25;
+      config["equipment"][1]["continue_on_clock_loss"] = true;
+      String request;
+      serializeJson(config, request);
+      clockReady = false;
+      assert(run(request.c_str()));
+      assert(!restMode_isEnabled());
+      nowMs = 600000;
+      minuteOfDay = 540;
+      const auto publishReadings = [] {
+        signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 26, "test-sensor");
+        signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
+        signalRegistry_publish(SIGNAL_LIGHT_LUX, 500, "test-sensor");
+      };
+      publishReadings();
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 0 && founderOutputs::applied(1) == 0);
+      clockReady = true;
+      founderApp::loop();
+      assert(manualFans[0] == 50 && manualFans[1] == 40);
+      assert(founderOutputs::applied(3) == 50 && founderOutputs::applied(1) == 100);
+
+      clockReady = false;
+      founderApp::loop();
+      assert(manualFans[0] == 50 && manualFans[1] == 0);
+      assert(founderOutputs::applied(3) == 50 && founderOutputs::applied(1) == 0);
+      const auto continuing = statusJson();
+      assert(continuing["fan_ports"][0]["automation_status"]["continuing_without_clock"] == true);
+      assert(continuing["fan_ports"][0]["automation_status"]["execution_block"] == "NONE");
+      assert(continuing["equipment"][1]["automation_status"]["continuing_without_clock"] == true);
+      assert(continuing["equipment"][0]["automation_status"]["execution_block"] == "WAIT_TIME");
+      assert(continuing["equipment"][0]["last_run"]["state"] == "INTERRUPTED");
+      const auto ledger = testNvs::data.at("founder-devices/plan-ledger");
+      nowMs += founderAutomation::InputMaxAgeMs;
+      founderApp::loop();
+      assert(manualFans[0] == 25 && founderOutputs::applied(3) == 0);
+      publishReadings();
+      founderApp::loop();
+      assert(manualFans[0] == 50 && founderOutputs::applied(3) == 50);
+      assert(testNvs::data.at("founder-devices/plan-ledger") == ledger);
+
+      simulatedFanFault = true;
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 50);
+      assert(statusJson()["fan_ports"][0]["automation_status"]["execution_block"] == "TACHO_FAULT");
+      simulatedFanFault = false;
+      founderApp::loop();
+      assert(manualFans[0] == 0);
+      clockReady = true;
+      founderApp::loop();
+      assert(manualFans[0] == 50 && founderOutputs::applied(1) == 0);
+
+      assert(founderEquipment::setLocalLevel(5, 0));
+      clockReady = false;
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 50);
+      assert(statusJson()["fan_ports"][0]["override_remaining_s"] == 0);
+      setupPortalActive = true;
+      directWifi = true;
+      founderApp::loop();
+      assert(founderOutputs::applied(3) == 50);
+      directWifi = false;
+      founderApp::loop();
+      assert(founderOutputs::applied(3) == 0);
+      setupPortalActive = false;
+      founderApp::loop();
+      assert(founderOutputs::applied(3) == 0);
+
+      clockReady = true;
+      founderApp::loop();
+      assert(manualFans[0] == 50 && founderOutputs::applied(3) == 50);
+      assert(founderApp::setRest(true));
+      clockReady = false;
+      assert(founderApp::setRest(false));
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 0);
+      assert(gpio[founder::OUTPUTS[1].pin] == LOW);
+      clockReady = true;
+      founderApp::loop();
+      assert(manualFans[0] == 50 && founderOutputs::applied(3) == 50);
+      founderOutputs::inhibit();
+      clockReady = false;
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 0);
+      std::cout << "Clock-loss opt-in honors prior release, sensor fallback, time gates and stop interlocks\n";
+      return 0;
+    }
+    if (clockLoss) {
+      JsonDocument config, expression;
+      assert(!deserializeJson(config, cfg));
+      assert(!deserializeJson(expression, R"({"op":"or","args":[{"op":"lt","rule":0,"value":750},{"op":"time_window","start_minute":0,"end_minute":1}]})"));
+      config["equipment"][1]["automation"]["condition"].set(expression.as<JsonObjectConst>());
+      config["fan_ports"][0]["automation"]["fallback_percent"] = 25;
+      String body;
+      serializeJson(config, body);
+      assert(run(body.c_str()));
+    } else if (!loading) {
       assert(run(cfg));
     }
     nowMs = 600000;
@@ -391,6 +6108,70 @@ int main(int argc, char** argv) {
     founderApp::loop();
     assert(!restMode_isEnabled());
     assert(manualFans[0] == 50 && manualFans[1] == 40);
+    if (clockLoss) {
+      assert(founderOutputs::applied(3) == 50 && founderOutputs::applied(1) == 100);
+      clockReady = false;
+      unsigned interruptedWrites = 0;
+      testNvs::afterWrite = [&](const std::string& key) {
+        if (key == "founder-devices/plan-ledger") {
+          ++interruptedWrites;
+          assert(founderOutputs::applied(1) == 0 && gpio[founder::OUTPUTS[1].pin] == LOW);
+        }
+      };
+      founderApp::loop();
+      testNvs::afterWrite = {};
+      assert(interruptedWrites == 1);
+      const unsigned priorStatusReads = calendarReads;
+      const auto blocked = statusJson();
+      assert(calendarReads == priorStatusReads + 1);
+      assert(blocked["time_synced"] == false && blocked["epoch_s"] == 0);
+      assert(manualFans[0] == 0 && manualFans[1] == 0);
+      assert(founderOutputs::applied(3) == 0 && founderOutputs::applied(1) == 0);
+      assert(blocked["fan_ports"][0]["automation_status"]["execution_block"] == "WAIT_TIME");
+      assert(blocked["equipment"][1]["automation_status"]["execution_block"] == "WAIT_TIME");
+      assert(blocked["fan_ports"][0]["automation_status"]["condition_requires_calendar"] == false);
+      assert(blocked["equipment"][1]["automation_status"]["condition_requires_calendar"] == true);
+      assert(blocked["fan_ports"][0]["automation_status"]["clock_loss_candidate"] == true);
+      assert(blocked["equipment"][1]["automation_status"]["clock_loss_candidate"] == false);
+      assert(blocked["equipment"][0]["automation_status"]["clock_loss_candidate"] == false);
+      assert(blocked["fan_ports"][1]["automation_status"].isUnbound());
+      assert(blocked["equipment"][0]["last_run"]["state"] == "INTERRUPTED");
+
+      nowMs += founderAutomation::InputMaxAgeMs;
+      founderApp::loop();
+      assert(manualFans[0] == 0 && founderOutputs::applied(3) == 0);
+      clockReady = true;
+      founderApp::loop();
+      assert(manualFans[0] == 25 && manualFans[1] == 40);
+      assert(founderOutputs::applied(1) == 0 && founderOutputs::applied(3) == 0);
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 26, "test-sensor");
+      signalRegistry_publish(SIGNAL_LIGHT_LUX, 500, "test-sensor");
+      signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
+      founderApp::loop();
+      assert(manualFans[0] == 50 && founderOutputs::applied(3) == 50);
+      assert(founderOutputs::applied(1) == 0);
+      std::cout << "Clock loss: outputs blocked and interrupted pulse not replayed on recovery\n";
+      return 0;
+    }
+    String bindings;
+    assert(founderProfile::previewBindings(profile, bindings) == 200);
+    JsonDocument unavailable;
+    assert(!deserializeJson(unavailable, bindings.c_str()));
+    assert(unavailable["missing_required_candidates"].as<bool>());
+    const auto previousCatalog = founderDevices::signalCatalog;
+    founderDevices::signalCatalog = R"("devices":[
+       {"source":"SHT4x@ch0/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]},
+       {"source":"VEML7700@ch2/0x10","signals":[{"id":"light.lux","quality":"OK"}]}])";
+    assert(founderProfile::previewBindings(profile, bindings) == 200);
+    founderDevices::signalCatalog = previousCatalog;
+    JsonDocument availableBindings;
+    assert(!deserializeJson(availableBindings, bindings.c_str()));
+    assert(availableBindings["device_roles"]["fan"]["candidates"].size() == 3);
+    assert(!availableBindings["missing_required_candidates"].as<bool>());
+    assert(availableBindings["sensor_roles"]["air"]["candidates"].size() == 1);
+    assert(availableBindings["sensor_roles"]["air"]["candidates"][0]["source"].as<std::string>() == "SHT4x@ch0/0x44");
+    assert(availableBindings["equipment_revision"].as<unsigned>() == founderEquipment::localRevision());
+    assert(founderProfile::previewBindings("{}", bindings) == 400);
     founderAutomation::Config tieConfig;
     tieConfig.count = 2;
     founderAutomation::Decision tie;
@@ -405,9 +6186,156 @@ int main(int argc, char** argv) {
       tie.rules[n].normalPercent = 50;
       tie.rules[n].requestedPercent = 50;
     }
+    testConditionTree();
     JsonDocument tieJson;
     founderAutomation::appendDecision(tieJson.to<JsonObject>(), tie, tieConfig);
     assert(tieJson["automation_status"]["rules"][1]["decision"].as<std::string>() == "SAME_DEMAND");
+    {
+      auto exclusive = tieConfig;
+      exclusive.demandPolicy = founderAutomation::DemandPolicy::Exclusive;
+      founderAutomation::State state;
+      exclusive.rules[0].delaySeconds = exclusive.rules[1].delaySeconds = 0;
+      auto conflict = founderAutomation::evaluate(exclusive, state, millis(), true,
+          [](unsigned, const char*) { return founderAutomation::Reading{26, true, 0}; });
+      JsonDocument diagnostic;
+      founderAutomation::appendDecision(diagnostic.to<JsonObject>(), conflict, exclusive);
+      auto status = diagnostic["automation_status"];
+      assert(status["demand_policy"] == "exclusive" && status["reason"] == "NORMAL_CONFLICT");
+      assert(status["winning_rule"] == -1 && status["demand_percent"] == 0);
+      for (auto row : status["rules"].as<JsonArray>()) {
+        assert(row["decision"] == "NORMAL_CONFLICT" && row["normal_demand_percent"].as<unsigned>() > 0);
+        assert(!row["selected"].as<bool>());
+      }
+    }
+    const auto truth = [&](const char* json) {
+      JsonDocument expression;
+      assert(!deserializeJson(expression, json));
+      const char* value = founderAutomation::previewCondition(expression.as<JsonObjectConst>(), tieConfig, tie);
+      return value ? std::string(value) : std::string();
+    };
+    tie.rules[1].input = {};
+    assert(truth(R"({"op":"or","args":[{"op":"above_target","rule":0},{"op":"above_target","rule":1}]})") == "TRUE");
+    assert(truth(R"({"op":"and","args":[{"op":"above_target","rule":0},{"op":"above_target","rule":1}]})") == "UNKNOWN");
+    assert(truth(R"({"op":"not","args":[{"op":"above_target","rule":1}]})") == "UNKNOWN");
+    assert(truth(R"({"op":"or","args":[{"op":"above_target","rule":0},{"op":"unknown"}]})").empty());
+    assert(truth(R"({"op":"eq","rule":0,"value":26.00001})") == "TRUE");
+    assert(truth(R"({"op":"gt","rule":0,"value":26.00001})") == "FALSE");
+    assert(truth(R"({"op":"ge","rule":0,"value":26.00001})") == "TRUE");
+    assert(truth(R"({"op":"lt","rule":0,"value":27})") == "TRUE");
+    assert(truth(R"({"op":"le","rule":0,"value":25})") == "FALSE");
+    assert(truth(R"({"op":"ne","rule":0,"value":25})") == "TRUE");
+    assert(truth(R"({"op":"within","rule":0,"lower":26,"upper":30})") == "TRUE");
+    assert(truth(R"({"op":"outside","rule":0,"lower":27,"upper":30})") == "TRUE");
+    assert(truth(R"({"op":"within","rule":0,"lower":30,"upper":27})").empty());
+    assert(truth(R"({"op":"outside","rule":1,"lower":20,"upper":30})") == "UNKNOWN");
+    assert(truth(R"({"op":"is_valid","rule":0})") == "TRUE");
+    assert(truth(R"({"op":"is_invalid","rule":1})") == "TRUE");
+    assert(truth(R"({"op":"gt","rule":0,"right_rule":1})") == "UNKNOWN");
+    const auto previousTarget = tieConfig.rules[1].target;
+    tieConfig.rules[1].target = 25;
+    assert(truth(R"({"op":"eq","rule":0,"right_target_rule":1,"offset":1})") == "TRUE");
+    assert(truth(R"({"op":"gt","rule":0,"right_target_rule":1,"right_rule":1})").empty());
+    assert(truth(R"({"op":"gt","rule":0,"right_target_rule":1,"lookback_minutes":5})").empty());
+    tieConfig.rules[1].target = 27;
+    assert(truth(R"({"op":"gt","rule":0,"right_target_rule":1})") == "FALSE");
+    tieConfig.rules[1].target = previousTarget;
+    tieConfig.rules[1].signal = 1;
+    assert(truth(R"({"op":"gt","rule":0,"right_target_rule":1})").empty());
+    assert(truth(R"({"op":"gt","rule":0,"right_rule":1})").empty());
+    tieConfig.rules[1].signal = tieConfig.rules[0].signal;
+    tie.rules[1].input = {25, true, 0};
+    assert(truth(R"({"op":"gt","rule":0,"right_rule":1})") == "TRUE");
+    assert(truth(R"({"op":"gt","rule":0,"right_rule":1,"value":25})").empty());
+    assert(truth(R"({"op":"eq","rule":0,"right_rule":1,"offset":1})") == "TRUE");
+    assert(truth(R"({"op":"gt","rule":0,"right_rule":1,"offset":2})") == "FALSE");
+    JsonDocument comparisonTree;
+    assert(!deserializeJson(comparisonTree,
+           R"({"op":"or","args":[{"op":"gt","rule":0,"right_rule":1,"offset":2},{"op":"within","rule":1,"lower":25,"upper":27}]})"));
+    founderAutomation::Condition compiled, restored;
+    assert(founderAutomation::parseCondition(comparisonTree.as<JsonObjectConst>(), tieConfig, compiled));
+    JsonDocument roundtrip;
+    founderAutomation::appendCondition(roundtrip.to<JsonObject>(), compiled);
+    assert(founderAutomation::parseCondition(roundtrip.as<JsonObjectConst>(), tieConfig, restored));
+    assert(restored.count == 3 && restored.nodes[0].end == 3);
+    assert(restored.nodes[1].rightRule == 1 && restored.nodes[1].value == 2);
+    assert(restored.nodes[2].rule == 1 && restored.nodes[2].value == 25 && restored.nodes[2].upper == 27);
+    assert(founderAutomation::evaluateCondition(restored, tieConfig, tie) ==
+           founderAutomation::evaluateCondition(compiled, tieConfig, tie));
+    JsonDocument overnight;
+    assert(!deserializeJson(overnight,R"({"op":"time_window","start_minute":1320,"end_minute":360})"));
+    assert(founderAutomation::parseCondition(overnight.as<JsonObjectConst>(), tieConfig, compiled));
+    using founderAutomation::ConditionResult;
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, {1319, 4})==ConditionResult::False);
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, {1320, 4})==ConditionResult::True);
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, {0, 5})==ConditionResult::True);
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, {360, 5})==ConditionResult::False);
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie)==ConditionResult::Unknown);
+    // Friday, 13 November 2026, in the same local timezone as the production evaluator.
+    tm friday{};
+    friday.tm_year = 126;
+    friday.tm_mon = 10;
+    friday.tm_mday = 13;
+    friday.tm_isdst = -1;
+    const uint32_t midnight = mktime(&friday);
+    auto checkCalendarPreview = [&](const char* expression, uint32_t now, uint32_t expected, const char* result) {
+      JsonDocument expr, response;
+      founderAutomation::Condition evaluated;
+      assert(!deserializeJson(expr, expression));
+      assert(founderAutomation::parseCondition(expr.as<JsonObjectConst>(), tieConfig, evaluated));
+      const auto current = founderAutomation::evaluateCondition(evaluated, tieConfig, tie,
+                                                                 founderAutomation::conditionTimeAt(now));
+      founderAutomation::appendCalendarPreview(response.to<JsonObject>(), evaluated, tieConfig, tie, now, current);
+      const auto timing = response["calendar_preview"];
+      if (!now || !founderAutomation::conditionRequiresCalendar(evaluated)) {
+        assert(timing.isUnbound());
+      } else {
+        assert(timing["inputs"] == "fixed" && timing["until_epoch_s"] == now + 86400);
+        if (expected) assert(timing["next_epoch_s"] == expected && timing["result"] == result);
+        else assert(!timing["next_epoch_s"].isUnbound() && timing["next_epoch_s"].isNull());
+      }
+    };
+    const char* fridayNight = R"({"op":"time_window","start_minute":1320,"end_minute":360,"weekdays":16})";
+    checkCalendarPreview(fridayNight, midnight + 21 * 3600 + 3599, midnight + 22 * 3600, "TRUE");
+    checkCalendarPreview(fridayNight, midnight + 23 * 3600, midnight + 30 * 3600, "FALSE");
+    checkCalendarPreview(fridayNight, midnight + 32 * 3600, 0, nullptr);
+    checkCalendarPreview(fridayNight, 0, 0, nullptr);
+    checkCalendarPreview(R"({"op":"date_range","start_date":20261114,"end_date":20261114})",
+                         midnight + 86399, midnight + 86400, "TRUE");
+    checkCalendarPreview(R"({"op":"is_valid","rule":0})", midnight, 0, nullptr);
+    checkCalendarPreview(R"({"op":"or","args":[{"op":"is_valid","rule":0},{"op":"time_window","start_minute":0,"end_minute":360}]})",
+                         midnight, 0, nullptr);
+    roundtrip.clear();
+    founderAutomation::appendCondition(roundtrip.to<JsonObject>(),compiled);
+    assert(roundtrip["start_minute"].as<unsigned>()==1320 && roundtrip["end_minute"].as<unsigned>()==360);
+    overnight["weekdays"] = 1U << 4;
+    assert(founderAutomation::parseCondition(overnight.as<JsonObjectConst>(), tieConfig, compiled));
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, {1320, 4}) == ConditionResult::True);
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, {0, 5}) == ConditionResult::True);
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, {1320, 5}) == ConditionResult::False);
+    assert(founderAutomation::evaluateCondition(compiled, tieConfig, tie, {1320, -1}) == ConditionResult::Unknown);
+    overnight["weekdays"] = 0;
+    assert(!founderAutomation::parseCondition(overnight.as<JsonObjectConst>(), tieConfig, compiled));
+    overnight.remove("weekdays");
+    JsonDocument dateRange;
+    assert(!deserializeJson(dateRange,R"({"op":"date_range","start_date":20280229,"end_date":20280301})"));
+    assert(founderAutomation::parseCondition(dateRange.as<JsonObjectConst>(),tieConfig,compiled));
+    assert(founderAutomation::evaluateCondition(compiled,tieConfig,tie,{0,0,20280228})==ConditionResult::False);
+    assert(founderAutomation::evaluateCondition(compiled,tieConfig,tie,{0,0,20280229})==ConditionResult::True);
+    assert(founderAutomation::evaluateCondition(compiled,tieConfig,tie,{0,0,20280301})==ConditionResult::True);
+    assert(founderAutomation::evaluateCondition(compiled,tieConfig,tie,{0,0,20280302})==ConditionResult::False);
+    assert(founderAutomation::evaluateCondition(compiled,tieConfig,tie)==ConditionResult::Unknown);
+    roundtrip.clear();
+    founderAutomation::appendCondition(roundtrip.to<JsonObject>(),compiled);
+    assert(roundtrip["start_date"].as<unsigned>()==20280229 && roundtrip["end_date"].as<unsigned>()==20280301);
+    dateRange["start_date"]=20270229;
+    assert(!founderAutomation::parseCondition(dateRange.as<JsonObjectConst>(),tieConfig,compiled));
+    overnight["end_minute"]=1320;
+    assert(!founderAutomation::parseCondition(overnight.as<JsonObjectConst>(),tieConfig,compiled));
+    tie.rules[1].input.ageMs = 2000;
+    assert(truth(R"({"op":"gt","rule":0,"right_rule":1})") == "TRUE");
+    tie.rules[1].input.ageMs++;
+    assert(truth(R"({"op":"gt","rule":0,"right_rule":1})") == "UNKNOWN");
+    tie.rules[1].input = tie.rules[0].input;
     tie.reason = "ABOVE_MAXIMUM";
     tieJson.clear();
     founderAutomation::appendDecision(tieJson.to<JsonObject>(), tie, tieConfig);
@@ -421,6 +6349,192 @@ int main(int argc, char** argv) {
     assert(diagnostic["fan_ports"][0]["automation_status"]["execution_block"].as<std::string>() ==
            "NONE");
     assert(founderOutputs::applied(3) == 50);
+    const auto checkPreview = [&](auto request, int expectedCode, bool http = false) {
+      const String beforeStatus = founderApp::status();
+      const auto beforeNvs = testNvs::data;
+      const unsigned beforeDriverWrites = outputDriverWrites;
+      unsigned nvsWrites = 0;
+      testNvs::afterWrite = [&](const std::string&) { ++nvsWrites; };
+      const int code = request();
+      testNvs::afterWrite = {};
+      assert(code == expectedCode);
+      assert(outputDriverWrites == beforeDriverWrites);
+      assert(nvsWrites == 0 && testNvs::data == beforeNvs);
+      // Includes output duties, the equipment revision, the event ring and the timed run state.
+      const String afterStatus = founderApp::status();
+      if (http) {
+        JsonDocument before, after;
+        assert(!deserializeJson(before, beforeStatus) && !deserializeJson(after, afterStatus));
+        before.remove("preview_http_timing");
+        after.remove("preview_http_timing");
+        assert(before.as<JsonObjectConst>() == after.as<JsonObjectConst>());
+      } else {
+        assert(afterStatus == beforeStatus.c_str());
+      }
+    };
+    String preview;
+    const auto checkSavedPreview = [&](unsigned slot, int expectedCode) {
+      checkPreview([&] { return founderEquipment::previewAutomation(slot, preview); }, expectedCode);
+    };
+    founderWeb::begin();
+    assert(testWeb::started);
+    auto& previewServer = *testWeb::started;
+    previewServer.requestHeaders["Content-Type"] = "application/json";
+    const auto checkUnavailablePreview = [&](int method, const String& body, const char* error) {
+      previewServer.arguments = {{"slot", "5"}};
+      previewServer.setRequestBody(body);
+      checkPreview([&] {
+        testString::rejectConcat = [](const char* data, size_t size) {
+          constexpr char Prefix[] = "{\"slot\":";
+          return size >= sizeof(Prefix) - 1 && !memcmp(data, Prefix, sizeof(Prefix) - 1);
+        };
+        previewServer.request("/api/v1/automation/preview", method);
+        testString::rejectConcat = nullptr;
+        return previewServer.code;
+      }, 503, true);
+      assert(previewServer.body == error && previewServer.responseHeaders.at("Cache-Control") == "no-store");
+    };
+    checkSavedPreview(5, 200);
+    checkUnavailablePreview(HTTP_GET, "", R"({"message":"Automation preview unavailable","error":"AUTOMATION_UNAVAILABLE"})");
+    assert(previewServer.usedSendP);
+    JsonDocument simulated;
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["simulation"].as<bool>() && simulated["slot"].as<unsigned>() == 5);
+    assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 50);
+    assert(simulated["automation_status"]["execution_block"].isNull());
+    checkSavedPreview(0, 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["timed"].as<bool>());
+    assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 100);
+    checkSavedPreview(6, 404);
+    JsonDocument draft, proposed;
+    assert(!deserializeJson(proposed, cfg));
+    const uint32_t revision = founderEquipment::localRevision();
+    proposed["expected_revision"] = revision;
+    proposed["fan_ports"][0]["automation"]["rules"][0]["target"] = 27;
+    draft["slot"] = 5;
+    draft["configuration"].set(proposed.as<JsonObject>());
+    String draftBody;
+    const auto checkDraftPreview = [&](int expectedCode) {
+      checkPreview([&] { return founderEquipment::previewAutomationDraft(draftBody, preview); }, expectedCode);
+    };
+    serializeJson(draft, draftBody);
+    checkDraftPreview(200);
+    const String validDraft = draftBody;
+    draftBody = R"({"slot":0,)";
+    assert(draftBody.concat(validDraft.c_str() + 1));
+    previewServer.setRequestBody(draftBody);
+    checkPreview([&] {
+      previewServer.request("/api/v1/automation/preview", HTTP_POST);
+      return previewServer.code;
+    }, 400, true);
+    assert(previewServer.body == R"({"message":"Invalid preview draft","error":"AUTOMATION_VALIDATION"})");
+    draftBody = validDraft;
+    checkUnavailablePreview(HTTP_POST, draftBody, R"({"message":"Automation preview unavailable","error":"AUTOMATION_UNAVAILABLE"})");
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 0);
+    assert(founderEquipment::localRevision() == revision);
+    auto readings = draft["test_readings"].to<JsonArray>();
+    readings.add(35);
+    draftBody = "";
+    serializeJson(draft, draftBody);
+    checkDraftPreview(200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["has_test_readings"].as<bool>());
+    assert(simulated["automation_status"]["rules"][0]["value"].as<float>() == 35);
+    assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 100);
+    const char* group = R"({"op":"and","args":[{"op":"above_target","rule":0},{"op":"not","args":[{"op":"below_target","rule":0}]}]})";
+    JsonDocument expression;
+    assert(!deserializeJson(expression, group));
+    draft["condition"].set(expression.as<JsonObjectConst>());
+    draftBody = "";
+    serializeJson(draft, draftBody);
+    checkDraftPreview(200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["condition"]["result"].as<std::string>() == "TRUE");
+    assert(simulated["condition"]["gated_demand_percent"].as<unsigned>() == 100);
+    const auto verdicts = simulated["condition"]["nodes"].as<JsonArrayConst>();
+    assert(verdicts.size() == 4);
+    assert(verdicts[0].as<std::string>() == "TRUE" && verdicts[3].as<std::string>() == "FALSE");
+    const auto canonical = simulated["condition"]["expression"].as<JsonObjectConst>();
+    assert(canonical["op"].as<std::string>() == "and");
+    assert(canonical["args"][1]["args"][0]["op"].as<std::string>() == "below_target");
+    draft["condition"].set(canonical);
+    JsonDocument clockDraft = draft;
+    const auto minuteNow = founderAutomation::conditionTimeAt(getEpochSeconds()).minute;
+    assert(minuteNow >= 0);
+    auto window = clockDraft["condition"].to<JsonObject>();
+    window["op"] = "time_window";
+    window["start_minute"] = (minuteNow + 1) % 1440;
+    window["end_minute"] = (minuteNow + 2) % 1440;
+    clockDraft["configuration"]["fan_ports"][0]["automation"]["condition"].set(window);
+    draftBody = "";
+    serializeJson(clockDraft, draftBody);
+    checkDraftPreview(200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    for (const auto timing : {simulated["calendar_preview"].as<JsonObjectConst>(),
+                              simulated["condition"]["calendar_preview"].as<JsonObjectConst>()}) {
+      assert(timing["next_epoch_s"] == getEpochSeconds() - getEpochSeconds() % 60 + 60);
+      assert(timing["result"] == "TRUE" && timing["inputs"] == "fixed");
+    }
+    readings[0] = 20;
+    draftBody = "";
+    serializeJson(draft, draftBody);
+    checkDraftPreview(200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["condition"]["result"].as<std::string>() == "FALSE");
+    const auto falseVerdicts = simulated["condition"]["nodes"].as<JsonArrayConst>();
+    assert(falseVerdicts[1].as<std::string>() == "FALSE" && falseVerdicts[3].as<std::string>() == "TRUE");
+    draft["condition"]["args"][0]["rule"] = 6;
+    draftBody = "";
+    serializeJson(draft, draftBody);
+    checkDraftPreview(400);
+    draft.remove("condition");
+    readings[0] = "35";
+    draftBody = "";
+    serializeJson(draft, draftBody);
+    checkDraftPreview(400);
+    draft.remove("test_readings");
+    draft["replay_minutes"] = 5;
+    draft["condition"].set(expression.as<JsonObjectConst>());
+    draftBody = "";
+    serializeJson(draft, draftBody);
+    checkDraftPreview(200);
+    checkUnavailablePreview(HTTP_POST, draftBody, R"({"message":"History replay unavailable","error":"AUTOMATION_UNAVAILABLE"})");
+    assert(!deserializeJson(simulated, preview.c_str()));
+    const auto frames = simulated["history_replay"]["frames"].as<JsonArrayConst>();
+    assert(frames.size() > 0);
+    assert(frames[frames.size() - 1]["missing_mask"].as<unsigned>() == 0);
+    assert(frames[frames.size() - 1]["demand_percent"].as<unsigned>() == 0);
+    assert(frames[frames.size() - 1]["condition_result"].as<std::string>() == "FALSE");
+    auto historicalRule = draft["configuration"]["fan_ports"][0]["automation"]["rules"][0];
+    historicalRule["target"] = 20;
+    draftBody = "";
+    serializeJson(draft, draftBody);
+    checkDraftPreview(200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    const auto loadedFrames = simulated["history_replay"]["frames"].as<JsonArrayConst>();
+    assert(loadedFrames[loadedFrames.size() - 1]["demand_percent"].as<unsigned>() == 100);
+    assert(loadedFrames[loadedFrames.size() - 1]["condition_result"].as<std::string>() == "TRUE");
+    assert(loadedFrames[loadedFrames.size() - 1]["gated_demand_percent"].as<unsigned>() == 100);
+    historicalRule["source"] = "missing-sensor";
+    draftBody = "";
+    serializeJson(draft, draftBody);
+    checkDraftPreview(200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    const auto missingFrames = simulated["history_replay"]["frames"].as<JsonArrayConst>();
+    assert(missingFrames[missingFrames.size() - 1]["missing_mask"].as<unsigned>() == 1);
+    assert(missingFrames[missingFrames.size() - 1]["condition_result"].as<std::string>() == "UNKNOWN");
+    assert(missingFrames[missingFrames.size() - 1]["gated_demand_percent"].isNull());
+    draft.remove("replay_minutes");
+    draft["configuration"]["expected_revision"] = revision + 1;
+    draftBody = "";
+    serializeJson(draft, draftBody);
+    checkDraftPreview(400);
+    checkSavedPreview(5, 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 50);
+    assert(founderOutputs::applied(3) == 50);
     if (loading) {
       assert(founderOutputs::applied(1) == 0);
       return 0;
@@ -433,10 +6547,19 @@ int main(int argc, char** argv) {
     }
     assert(!run(R"({"cmd":"set_device","id":"dev2","percent":90})"));
     signalRegistry_invalidate(SIGNAL_CLIMATE_HUMIDITY_PCT);
+    unsigned sensorInterrupts = 0;
+    testNvs::afterWrite = [&](const std::string& key) {
+      if (key == "founder-devices/plan-ledger") {
+        ++sensorInterrupts;
+        assert(founderOutputs::applied(1) == 0 && gpio[founder::OUTPUTS[1].pin] == LOW);
+      }
+    };
     founderApp::loop();
-    assert(founderOutputs::applied(1) == 0);
-    founderApp::loop();
+    assert(founderOutputs::applied(1) == 0 && sensorInterrupts == 1);
     assert(statusJson()["equipment"][0]["last_run"]["state"].as<std::string>() == "INTERRUPTED");
+    founderApp::loop();
+    testNvs::afterWrite = {};
+    assert(sensorInterrupts == 1);
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
     founderApp::loop();
     assert(founderOutputs::applied(1) == 0);
@@ -456,11 +6579,11 @@ int main(int argc, char** argv) {
     const auto savedData = testNvs::data;
     auto paused = statusJson();
     assert(savedData == testNvs::data && manualFans[0] == 0);
-    founderEquipment::recordEvents();
+    founderEquipment::recordEvents(founderClock::calendar());
     auto logged = statusJson();
     const auto logCount = logged["event_log"]["total"].as<unsigned>();
     for (unsigned n = 0; n < 1000; ++n) {
-      founderEquipment::recordEvents();
+      founderEquipment::recordEvents(founderClock::calendar());
     }
     assert(savedData == testNvs::data && manualFans[0] == 0 &&
            statusJson()["event_log"]["total"].as<unsigned>() == logCount);
@@ -497,6 +6620,766 @@ int main(int argc, char** argv) {
     assert(!run(cfg));
     testNvs::failKey = "";
     assert(statusJson()["fan_ports"][0]["fan_role"].as<std::string>() == "exhaust");
+    assert(run(cfg));
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    assert(run(R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":true,"name":"Bench fan","mode":"manual"},{"enabled":false,"name":"Unused","mode":"manual"}]})"));
+    founderDevices::signalCatalog = R"("devices":[
+       {"source":"SHT4x@ch0/0x44","signals":[{"id":"climate.temperature_c","quality":"OK"}]}])";
+    JsonDocument import;
+    assert(!deserializeJson(import, R"({
+       "profile":{"format":"grova-application-profile","schema_version":1,
+         "id":"test-fan","version":"1.0.0",
+         "name":"Test fan","description":"Test ventilation rule.","category":"example",
+         "author":"GROVA","license":"GPL-3.0-only",
+         "safety_notes":["Check the configured fallback."],
+         "sensor_roles":{"air":{"label":"Air","quantity":"climate.temperature_c","required":true}},
+         "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}},
+         "automation":{"fan":{"fallback_percent":0,"rules":[{"sensor_role":"air","direction":"lower",
+           "target":25,"band":5,"hysteresis":0.5,"delay_s":0}]}}},
+       "sensor_bindings":{"air":"SHT4x@ch0/0x44"},"device_bindings":{"fan":5}})"));
+    const uint32_t importRevision = founderEquipment::localRevision();
+    import["expected_revision"] = importRevision;
+    request = "";
+    serializeJson(import, request);
+    assert(founderProfile::previewImport(request, preview) == 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    const auto plannedRule = simulated["configuration"]["fan_ports"][0]["automation"]["rules"][0];
+    assert(plannedRule["signal"].as<std::string>() == "climate.temperature_c");
+    assert(plannedRule["source"].as<std::string>() == "SHT4x@ch0/0x44");
+    assert(simulated["configuration"]["start_plans"].as<bool>() == false);
+    assert(restMode_isEnabled() && founderEquipment::localRevision() == importRevision);
+    assert(statusJson()["fan_ports"][0]["mode"].as<std::string>() == "manual");
+
+    {
+      const auto originalStore = testNvs::data;
+      auto& inputs = founderMqttInputs::bank();
+      JsonDocument definitions;
+      assert(!deserializeJson(definitions, R"([{"id":"room","signal":"climate.temperature_c"},
+                                             {"id":"humid","signal":"climate.humidity_pct"}])"));
+      assert(inputs.parse(definitions.as<JsonVariantConst>()));
+      String package;
+      serializeJson(import["profile"], package);
+      const auto checkQuality = [&](const char* quality) {
+        String body;
+        JsonDocument response;
+        assert(founderProfile::previewBindings(package, body) == 200 && !deserializeJson(response, body));
+        unsigned found = 0;
+        for (JsonObjectConst candidate : response["sensor_roles"]["air"]["candidates"].as<JsonArrayConst>()) {
+          assert(candidate["source"] != "mqtt/humid");
+          if (candidate["source"] == "mqtt/room") {
+            assert(candidate["quality"] == quality);
+            ++found;
+          }
+        }
+        assert(found == 1);
+      };
+      checkQuality("MISSING");
+      constexpr char measurement[] = R"({"v":1,"epoch_s":100,"unit":"C","value":0})";
+      assert(inputs.accept(0, measurement, sizeof(measurement) - 1, 100, nowMs));
+      checkQuality("OK");
+      JsonDocument selected = import;
+      selected["sensor_bindings"]["air"] = "mqtt/room";
+      String selectedBody;
+      serializeJson(selected, selectedBody);
+      String draft;
+      assert(founderProfile::previewImport(selectedBody, draft) == 200);
+      JsonDocument result;
+      assert(!deserializeJson(result, draft));
+      assert(result["configuration"]["fan_ports"][0]["automation"]["rules"][0]["source"] == "mqtt/room");
+      const auto savedNow = nowMs;
+      nowMs += founderAutomation::InputMaxAgeMs;
+      checkQuality("STALE");
+      nowMs = savedNow;
+      inputs = {};
+      assert(founderProfile::previewImport(selectedBody, draft) == 400);
+      assert(testNvs::data == originalStore && restMode_isEnabled());
+    }
+
+    String beforeImport;
+    assert(founderEquipment::backup(beforeImport));
+    auto portable = import["profile"].as<JsonObject>();
+    auto optionalDevice = portable["device_roles"]["water"].to<JsonObject>();
+    optionalDevice["label"] = "Water";
+    optionalDevice["capability"] = "timed_pulse";
+    optionalDevice["required"] = false;
+    auto optionalSensor = portable["sensor_roles"]["moisture"].to<JsonObject>();
+    optionalSensor["label"] = "Moisture";
+    optionalSensor["quantity"] = "climate.humidity_pct";
+    optionalSensor["required"] = false;
+    auto optional = portable["automation"]["water"].to<JsonObject>();
+    optional.set(portable["automation"]["fan"].as<JsonObjectConst>());
+    auto rule = optional["rules"][0].as<JsonObject>();
+    rule["sensor_role"] = "moisture";
+    optional["pulse_ms"] = 1;
+    optional["cooldown_s"] = 60;
+    const auto previewProfile = [&] {
+      request = "";
+      serializeJson(import, request);
+      return founderProfile::previewImport(request, preview);
+    };
+    const auto checkProfilePreviews = [&](int expected, const char* identifier = "PROFILE_VALIDATION") {
+      String package;
+      serializeJson(portable, package);
+      assert(founderProfile::previewBindings(package, bindings) == expected);
+      assert(previewProfile() == expected);
+      if (expected == 400) {
+        JsonDocument bindingError;
+        assert(!deserializeJson(bindingError, bindings.c_str()) && bindingError["error"] == identifier);
+        assert(!deserializeJson(simulated, preview.c_str()));
+        assert(simulated["error"] == identifier);
+        assert(simulated["configuration"].isUnbound());
+      }
+    };
+    {
+      const auto singleSensorCatalog = founderDevices::signalCatalog;
+      JsonDocument fixtures;
+      auto fullCatalog = fixtures.to<JsonArray>();
+      for (unsigned channel = 0; channel < 8; ++channel) {
+        for (const auto& [type, address] : std::initializer_list<std::pair<const char*, const char*>>{
+                 {"SHT4x", "0x44"}, {"SHT4x", "0x45"}, {"AHT20", "0x38"},
+                 {"BME280", "0x76"}, {"BME280", "0x77"}, {"SCD41", "0x62"}}) {
+          auto device = fullCatalog.add<JsonObject>();
+          device["source"] = std::string(type) + "@ch" + std::to_string(channel) + "/" + address;
+          auto signal = device["signals"].to<JsonArray>().add<JsonObject>();
+          signal["id"] = "climate.temperature_c";
+          signal["quality"] = "OK";
+        }
+      }
+      String catalogBody;
+      serializeJson(fixtures, catalogBody);
+      const auto catalog = std::string("\"devices\":") + catalogBody.c_str();
+      founderDevices::signalCatalog = catalog.c_str();
+
+      checkProfilePreviews(200);
+      JsonDocument catalogResponse;
+      assert(!deserializeJson(catalogResponse, bindings));
+      const auto candidates = catalogResponse["sensor_roles"]["air"]["candidates"].as<JsonArrayConst>();
+      assert(candidates.size() == 48);
+      assert(candidates[0]["source"] == "SHT4x@ch0/0x44");
+      assert(candidates[47]["source"] == "SCD41@ch7/0x62");
+      assert(bindings.length() <= 12 * 1024);
+
+      JsonDocument manyRoles = import;
+      auto roleProfile = manyRoles["profile"].as<JsonObject>();
+      for (unsigned n = 0; n < 14; ++n) {
+        auto extra = roleProfile["sensor_roles"][std::string("extra_") + std::to_string(n)].to<JsonObject>();
+        extra["label"] = "Additional temperature";
+        extra["quantity"] = "climate.temperature_c";
+        extra["required"] = false;
+      }
+      String largeCandidateProfile, largeCandidateImport;
+      serializeJson(roleProfile, largeCandidateProfile);
+      serializeJson(manyRoles, largeCandidateImport);
+      assert(founderProfile::previewBindings(largeCandidateProfile, bindings) == 503);
+      assert(!deserializeJson(catalogResponse, bindings));
+      assert(catalogResponse["sensor_roles"].isUnbound());
+      assert(founderProfile::previewImport(largeCandidateImport, preview) == 503);
+      assert(!deserializeJson(catalogResponse, preview));
+      assert(catalogResponse["configuration"].isUnbound());
+      founderDevices::signalCatalog = singleSensorCatalog;
+    }
+    String encodedProfile;
+    serializeJson(portable, encodedProfile);
+    assert(previewProfile() == 200);
+    const std::string importBody = request.c_str();
+    {
+      founderWeb::begin();
+      assert(testWeb::started);
+      auto& server = *testWeb::started;
+      server.requestHeaders["Content-Type"] = "application/json";
+      const auto stored = testNvs::data;
+      const auto check = [&](const char* path, const String& input, const char* error) {
+        server.setRequestBody(input);
+        server.request(path, HTTP_POST);
+        JsonDocument complete;
+        assert(server.code == 200 && !deserializeJson(complete, server.body));
+        const String expected = server.body;
+        for (const size_t limit : {expected.length() - 1, size_t(0)}) {
+          testString::appendLimit = limit;
+          server.request(path, HTTP_POST);
+          testString::appendLimit = testString::NoLimit;
+          assert(server.code == 503 && server.body == error);
+          if (!limit) assert(server.usedSendP);
+          assert(server.responseHeaders.at("Cache-Control") == "no-store");
+        }
+        server.request(path, HTTP_POST);
+        assert(server.code == 200 && server.body == expected.c_str());
+      };
+      check("/api/v1/profiles/bindings/preview", encodedProfile,
+            R"({"message":"Profile binding preview unavailable","error":"PROFILE_PREVIEW_UNAVAILABLE"})");
+      check("/api/v1/profiles/import/preview", request,
+            R"({"message":"Profile preview unavailable","error":"PROFILE_PREVIEW_UNAVAILABLE"})");
+      assert(testNvs::data == stored && founderEquipment::localRevision() == importRevision);
+      std::cout << "Profile preview writes: 503 for incomplete success and unavailable error bodies\n";
+    }
+    for (const char* trailing : {"{}", "false", "garbage", "\v", " \t\r\n{}"}) {
+      const auto invalidProfile = std::string(encodedProfile.c_str()) + trailing;
+      const auto invalidImport = importBody + trailing;
+      assert(founderProfile::previewBindings(invalidProfile.c_str(), bindings) == 400);
+      assert(founderProfile::previewImport(invalidImport.c_str(), preview) == 400);
+      assert(!deserializeJson(simulated, preview.c_str()));
+      assert(simulated["configuration"].isUnbound());
+    }
+    const auto spacedProfile = std::string(encodedProfile.c_str()) + " \t\r\n";
+    const auto spacedImport = importBody + " \t\r\n";
+    assert(founderProfile::previewBindings(spacedProfile.c_str(), bindings) == 200);
+    assert(founderProfile::previewImport(spacedImport.c_str(), preview) == 200);
+    const auto duplicateId = std::string(R"({"\u0069d":"shadowed",)") + (encodedProfile.c_str() + 1);
+    assert(founderProfile::previewBindings(duplicateId.c_str(), bindings) == 400);
+    auto duplicateRule = std::string(encodedProfile.c_str());
+    const auto targetPosition = duplicateRule.find("\"target\":25");
+    assert(targetPosition != std::string::npos);
+    duplicateRule.insert(targetPosition, "\"target\":20,");
+    assert(founderProfile::previewBindings(duplicateRule.c_str(), bindings) == 400);
+    const auto duplicateWrapper = std::string(R"({"sensor_bindings":{},)") + importBody.substr(1);
+    assert(founderProfile::previewImport(duplicateWrapper.c_str(), preview) == 400);
+    auto nestedDuplicate = importBody;
+    const auto profilePosition = nestedDuplicate.find(encodedProfile.c_str());
+    assert(profilePosition != std::string::npos);
+    nestedDuplicate.replace(profilePosition, encodedProfile.length(), duplicateRule);
+    assert(founderProfile::previewImport(nestedDuplicate.c_str(), preview) == 400);
+    const auto verbatimRequest = [](const std::string& bytes) {
+      String body;
+      body.reserve(bytes.size());
+      for (const char byte : bytes) body += byte;
+      return body;
+    };
+    const auto checkEncodedProfile = [&](const std::string& rawProfile, int expected) {
+      auto rawImport = importBody;
+      rawImport.replace(profilePosition, encodedProfile.length(), rawProfile);
+      assert(founderProfile::previewBindings(verbatimRequest(rawProfile), bindings) == expected);
+      assert(founderProfile::previewImport(verbatimRequest(rawImport), preview) == expected);
+      if (expected == 400) {
+        assert(!deserializeJson(simulated, preview.c_str()));
+        assert(simulated["configuration"].isUnbound());
+      }
+    };
+    for (const auto& [token, replacement] : std::initializer_list<std::pair<std::string, const char*>>{
+             {"\"id\"", "'id'"}, {"\"id\"", "id "}, {"\"test-fan\"", "'test-fan'"}}) {
+      std::string nonJsonProfile = encodedProfile.c_str();
+      const auto position = nonJsonProfile.find(token);
+      assert(position != std::string::npos);
+      nonJsonProfile.replace(position, token.size(), replacement);
+      checkEncodedProfile(nonJsonProfile, 400);
+    }
+    auto nonJsonWrapper = importBody;
+    const auto wrapperKey = nonJsonWrapper.find("\"device_bindings\"");
+    assert(wrapperKey != std::string::npos);
+    nonJsonWrapper.replace(wrapperKey, sizeof("\"device_bindings\"") - 1, "device_bindings");
+    assert(founderProfile::previewImport(nonJsonWrapper.c_str(), preview) == 400);
+    std::string spacedKeyProfile = encodedProfile.c_str();
+    const auto idSeparator = spacedKeyProfile.find("\"id\":");
+    assert(idSeparator != std::string::npos);
+    spacedKeyProfile.insert(idSeparator + sizeof("\"id\"") - 1, " \t\r\n");
+    checkEncodedProfile(spacedKeyProfile, 200);
+    const std::string descriptionProfile = encodedProfile.c_str();
+    const auto descriptionStart = descriptionProfile.find("\"Test ventilation rule.\"");
+    assert(descriptionStart != std::string::npos);
+    for (const char* invalid : {"\x80", "\xC0\xAF", "\xE0\x9F\x80", "\xED\xA0\x80",
+                                "\xF0\x8F\xBF\xBF", "\xF4\x90\x80\x80", "\xF5\x80\x80\x80", "\xE2\x82"}) {
+      auto invalidUtf8 = descriptionProfile;
+      invalidUtf8.insert(descriptionStart + 1, invalid);
+      checkEncodedProfile(invalidUtf8, 400);
+      JsonDocument bindingError;
+      assert(!deserializeJson(bindingError, bindings));
+      assert(bindingError["message"] == "Invalid portable profile role declarations");
+      assert(simulated["message"] == "Invalid profile import request");
+    }
+    auto validUtf8 = descriptionProfile;
+    validUtf8.insert(descriptionStart + 1, "\xC2\x80\xDF\xBF\xE0\xA0\x80\xED\x9F\xBF"
+                                          "\xEE\x80\x80\xF0\x90\x80\x80\xF4\x8F\xBF\xBF");
+    checkEncodedProfile(validUtf8, 200);
+    constexpr char Hex[] = "0123456789abcdef";
+    for (unsigned code = 0; code < 0x20; ++code) {
+      auto rawControl = descriptionProfile;
+      rawControl.insert(descriptionStart + 1, 1, static_cast<char>(code));
+      checkEncodedProfile(rawControl, 400);
+      auto escapedControl = descriptionProfile;
+      const char escape[] = {'\\', 'u', '0', '0', Hex[code >> 4], Hex[code & 15]};
+      escapedControl.insert(descriptionStart + 1, escape, sizeof(escape));
+      checkEncodedProfile(escapedControl, 200);
+    }
+    auto escapedControls = descriptionProfile;
+    escapedControls.insert(descriptionStart + 1, R"(\b\f\n\r\t)");
+    checkEncodedProfile(escapedControls, 200);
+    for (const char* invalid : {R"(\uD800)", R"(\uDFFF)", R"(\uD800\u0041)",
+                                R"(\uD800\uDBFF)", R"(\uD800\\uDC00)", R"(\u12x4)", R"(\')"}) {
+      auto invalidEscape = descriptionProfile;
+      invalidEscape.insert(descriptionStart + 1, invalid);
+      checkEncodedProfile(invalidEscape, 400);
+    }
+    auto validEscapes = descriptionProfile;
+    validEscapes.insert(descriptionStart + 1, R"(\uD83C\uDF31\ud800\udc00\uDBFF\uDFFF\u0041\/\\uD800)");
+    checkEncodedProfile(validEscapes, 200);
+    const auto targetNumber = targetPosition + sizeof("\"target\":") - 1;
+    for (const char* invalid : {"+25", "025", "-025", ".5", "25.", "25e", "25e+", "25e-", "2+5"}) {
+      std::string numberProfile = encodedProfile.c_str();
+      numberProfile.replace(targetNumber, 2, invalid);
+      checkEncodedProfile(numberProfile, 400);
+    }
+    for (const char* valid : {"0", "-0", "-2.5", "25.0", "2.5e1", "2.5E+01", "25e-0", "25 \t\r\n"}) {
+      std::string numberProfile = encodedProfile.c_str();
+      numberProfile.replace(targetNumber, 2, valid);
+      checkEncodedProfile(numberProfile, 200);
+    }
+    std::string decimalIntegers = encodedProfile.c_str();
+    for (const auto& [token, replacement] : std::initializer_list<std::pair<std::string, const char*>>{
+             {"\"schema_version\":1", "\"schema_version\":1e0"},
+             {"\"fallback_percent\":0", "\"fallback_percent\":1e1"},
+             {"\"delay_s\":0", "\"delay_s\":2.0"},
+             {"\"pulse_ms\":1", "\"pulse_ms\":1.0"},
+             {"\"cooldown_s\":60", "\"cooldown_s\":6e1"}}) {
+      const auto index = decimalIntegers.find(token);
+      assert(index != std::string::npos);
+      decimalIntegers.replace(index, token.size(), replacement);
+    }
+    checkEncodedProfile(decimalIntegers, 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    const auto translatedFan = simulated["configuration"]["fan_ports"][0]["automation"];
+    assert(translatedFan["fallback_percent"].is<unsigned>() && translatedFan["fallback_percent"] == 10);
+    assert(translatedFan["rules"][0]["delay_s"].is<unsigned>() && translatedFan["rules"][0]["delay_s"] == 2);
+    for (const auto& [token, replacement] : std::initializer_list<std::pair<std::string, const char*>>{
+             {"\"schema_version\":1e0", "\"schema_version\":1.1"},
+             {"\"fallback_percent\":1e1", "\"fallback_percent\":10.5"},
+             {"\"delay_s\":2.0", "\"delay_s\":true"},
+             {"\"pulse_ms\":1.0", "\"pulse_ms\":1.5"},
+             {"\"cooldown_s\":6e1", "\"cooldown_s\":60.25"}}) {
+      auto invalid = decimalIntegers;
+      const auto index = invalid.find(token);
+      assert(index != std::string::npos);
+      invalid.replace(index, token.size(), replacement);
+      checkEncodedProfile(invalid, 400);
+    }
+    portable["description"] = "Keep \"fan's notes: one\" in the path C:\\profiles.";
+    checkProfilePreviews(200);
+    portable["description"] = "Test ventilation rule.";
+    std::string sizedProfile = encodedProfile.c_str();
+    sizedProfile.resize(12 * 1024, ' ');
+    assert(founderProfile::previewBindings(sizedProfile.c_str(), bindings) == 200);
+    sizedProfile.push_back(' ');
+    assert(founderProfile::previewBindings(sizedProfile.c_str(), bindings) == 413);
+    assert(!deserializeJson(simulated, bindings.c_str()) && simulated["error"] == "REQUEST_BODY_TOO_LARGE");
+    testString::rejectConcat = [](const char* data, size_t size) {
+      constexpr char backup[] = "{\"format\":\"grova-core-equipment\"";
+      return size >= sizeof(backup) - 1 && !memcmp(data, backup, sizeof(backup) - 1);
+    };
+    assert(previewProfile() == 200);
+    testString::rejectConcat = nullptr;
+    std::string sizedRequest = request.c_str();
+    sizedRequest.resize(14 * 1024, ' ');
+    assert(founderProfile::previewImport(sizedRequest.c_str(), preview) == 200);
+    sizedRequest.push_back(' ');
+    assert(founderProfile::previewImport(sizedRequest.c_str(), preview) == 413);
+    import["start_plans"] = true;
+    assert(previewProfile() == 400);
+    import.remove("start_plans");
+    auto deepTarget = rule["target"].to<JsonArray>();
+    deepTarget.add(25);
+    checkProfilePreviews(400);
+    rule["target"] = 25;
+
+    portable.remove("id");
+    checkProfilePreviews(400);
+    for (const char* invalid : {"", "1fan", "Fan", "test_fan", "test fan"}) {
+      portable["id"] = invalid;
+      checkProfilePreviews(400);
+    }
+    portable["id"] = std::string(49, 'a');
+    checkProfilePreviews(400);
+    portable["id"] = std::string("fan\0hidden", 10);
+    checkProfilePreviews(400);
+    portable["id"] = std::string(48, 'a');
+    checkProfilePreviews(200);
+    portable["id"] = "test-fan";
+    portable.remove("version");
+    checkProfilePreviews(400);
+    portable["version"] = 1;
+    checkProfilePreviews(400);
+    for (const char* invalid : {"", "1.2", "1..2", "1.2.3.4", "1.2.3-", "1.2.3+meta", "v1.2.3"}) {
+      portable["version"] = invalid;
+      checkProfilePreviews(400);
+    }
+    portable["version"] = std::string("1.2.3-") + std::string(35, 'a');
+    checkProfilePreviews(400);
+    portable["version"] = std::string("1.2.3-") + std::string(34, 'a');
+    checkProfilePreviews(200);
+    portable["version"] = "01.02.003-rc.A-1";
+    checkProfilePreviews(200);
+    portable["version"] = "1.0.0";
+
+    for (const auto& field : std::initializer_list<std::pair<const char*, size_t>>{
+             {"name", 80}, {"description", 1000}, {"category", 48},
+             {"author", 100}, {"license", 40}}) {
+      const auto original = portable[field.first].as<std::string>();
+      portable.remove(field.first);
+      checkProfilePreviews(400);
+      portable[field.first].set(nullptr);
+      checkProfilePreviews(400);
+      portable[field.first] = "";
+      checkProfilePreviews(400);
+      portable[field.first] = std::string(field.second + 1, 'a');
+      checkProfilePreviews(400);
+      portable[field.first] = std::string(field.second, 'a');
+      checkProfilePreviews(200);
+      portable[field.first] = original;
+    }
+    portable["name"] = std::string("\xFC", 1);
+    checkProfilePreviews(400);
+    portable["name"] = "Test fan";
+    portable["minimum_firmware_version"].set(nullptr);
+    checkProfilePreviews(400);
+    portable["minimum_firmware_version"] = "";
+    checkProfilePreviews(400);
+    portable["minimum_firmware_version"] = std::string(65, 'a');
+    checkProfilePreviews(400);
+    portable["minimum_firmware_version"] = std::string(64, 'a');
+    checkProfilePreviews(400, "PROFILE_FIRMWARE");
+    assert(std::string(bindings.c_str()).find("Profile firmware requirement could not be verified") != std::string::npos);
+    portable["minimum_firmware_version"] = GROVA_FIRMWARE_VERSION;
+    checkProfilePreviews(200);
+    portable.remove("minimum_firmware_version");
+    checkProfilePreviews(200);
+
+    portable["unrecognized_field"] = true;
+    checkProfilePreviews(400);
+    portable.remove("unrecognized_field");
+    JsonDocument savedAutomation;
+    savedAutomation.set(portable["automation"].as<JsonObjectConst>());
+    portable.remove("automation");
+    checkProfilePreviews(400);
+    portable["automation"].to<JsonArray>();
+    checkProfilePreviews(400);
+    portable["automation"].set(savedAutomation.as<JsonObjectConst>());
+    optional = portable["automation"]["water"].as<JsonObject>();
+    rule = optional["rules"][0].as<JsonObject>();
+
+    optionalSensor["label"] = std::string(81, 'a');
+    checkProfilePreviews(400);
+    optionalSensor["label"] = std::string(80, 'a');
+    checkProfilePreviews(200);
+    optionalSensor["label"] = "Moisture";
+    optionalSensor["quantity"] = std::string("climate.humidity_pct\0tail", 25);
+    checkProfilePreviews(400);
+    optionalSensor["quantity"] = "climate.humidity_pct";
+    optionalDevice["capability"] = std::string("timed_pulse\0tail", 16);
+    checkProfilePreviews(400);
+    optionalDevice["capability"] = "timed_pulse";
+    auto extraRoles = portable["device_roles"].as<JsonObject>();
+    extraRoles[std::string("alias\0hidden", 12)].set(extraRoles["water"].as<JsonObjectConst>());
+    checkProfilePreviews(400);
+    extraRoles.remove(std::string("alias\0hidden", 12));
+    checkProfilePreviews(200);
+
+    portable.remove("safety_notes");
+    checkProfilePreviews(400);
+    portable["safety_notes"] = "Check the configured fallback.";
+    checkProfilePreviews(400);
+    auto safetyNotes = portable["safety_notes"].to<JsonArray>();
+    checkProfilePreviews(400);
+    safetyNotes.add(1);
+    checkProfilePreviews(400);
+    safetyNotes[0] = "";
+    checkProfilePreviews(400);
+    safetyNotes[0] = std::string("\xED\xA0\x80", 3);  // UTF-8 encoding of a surrogate
+    checkProfilePreviews(400);
+    std::string longNote;
+    for (unsigned i = 0; i < 400; ++i) longNote += "\xF0\x9F\x8C\xB1";
+    safetyNotes[0] = longNote;
+    for (unsigned i = 1; i < 8; ++i) safetyNotes.add("Check the configured fallback.");
+    checkProfilePreviews(200);
+    for (unsigned i = 1; i < 8; ++i) safetyNotes[i] = longNote;
+    checkProfilePreviews(413);
+    assert(request.length() <= 14 * 1024);
+    for (unsigned i = 1; i < 8; ++i) safetyNotes[i] = "Check the configured fallback.";
+    safetyNotes.add("One note too many.");
+    checkProfilePreviews(400);
+    safetyNotes.remove(8);
+    safetyNotes[0] = longNote + "a";
+    checkProfilePreviews(400);
+    safetyNotes[0] = std::string(401, 'a');
+    checkProfilePreviews(400);
+    safetyNotes[0] = "Check the configured fallback.";
+
+    assert(previewProfile() == 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["changes"].size() == 1);
+    assert(simulated["changes"][0]["role"] == "fan");
+    optional["pulse_ms"] = 10000;
+    optional["cooldown_s"] = 86400;
+    assert(previewProfile() == 200);
+
+    const auto rejectFields = [&](JsonObject object,
+                                  std::initializer_list<std::pair<const char*, const char*>> fields) {
+      for (const auto& field : fields) {
+        JsonDocument saved, invalid;
+        saved.set(object[field.first].as<JsonVariantConst>());
+        assert(!deserializeJson(invalid, field.second));
+        object[field.first].set(invalid.as<JsonVariantConst>());
+        checkProfilePreviews(400);
+        if (saved.isNull()) object.remove(field.first);
+        else object[field.first].set(saved.as<JsonVariantConst>());
+      }
+    };
+    rejectFields(optional, {
+        {"fallback_percent", "101"}, {"fallback_percent", "100"},
+        {"demand_policy", "\"unexpected\""}, {"demand_policy", "null"},
+        {"pulse_ms", "0"}, {"pulse_ms", "10001"}, {"pulse_ms", "null"},
+        {"cooldown_s", "59"}, {"cooldown_s", "86401"}, {"cooldown_s", "null"},
+    });
+    rejectFields(rule, {
+        {"sensor_role", "\"unknown\""}, {"direction", "\"hold\""},
+        {"target", "1000001"}, {"target", "-1000001"}, {"target", "\"25\""},
+        {"band", "0"}, {"band", "1000001"}, {"hysteresis", "-1"}, {"hysteresis", "6"},
+        {"delay_s", "301"},
+    });
+    optionalDevice["capability"] = "variable";
+    assert(previewProfile() == 400);
+    optional.remove("pulse_ms");
+    optional.remove("cooldown_s");
+    assert(previewProfile() == 200);
+    rejectFields(optional, {{"pulse_ms", "null"}, {"cooldown_s", "60"}});
+    optionalDevice["capability"] = "switch";
+    rejectFields(optional, {{"fallback_percent", "50"}});
+    optional["fallback_percent"] = 100;
+    assert(previewProfile() == 200);
+    auto fanRule = portable["automation"]["fan"]["rules"][0].as<JsonObject>();
+    fanRule["sensor_role"] = "moisture";
+    String package;
+    serializeJson(portable, package);
+    assert(founderProfile::previewBindings(package, bindings) == 200);
+    assert(previewProfile() == 400);
+    fanRule["sensor_role"] = "air";
+    String afterImport;
+    assert(founderEquipment::backup(afterImport));
+    assert(afterImport == beforeImport.c_str());
+    assert(restMode_isEnabled() && founderEquipment::localRevision() == importRevision);
+    assert(statusJson()["fan_ports"][0]["mode"].as<std::string>() == "manual");
+
+    import["expected_revision"] = importRevision + 1;
+    request = "";
+    serializeJson(import, request);
+    assert(founderProfile::previewImport(request, preview) == 409);
+    assert(!deserializeJson(simulated, preview.c_str()) && simulated["error"] == "EQUIPMENT_REVISION");
+    import["expected_revision"] = importRevision;
+    assert(previewProfile() == 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    auto pausedSave = simulated["configuration"].as<JsonObject>();
+    pausedSave["cmd"] = "configure_equipment";
+    pausedSave["pause_before_save"] = true;
+    const auto submitPausedSave = [&] {
+      String packet;
+      serializeJson(pausedSave, packet);
+      return run(packet.c_str());
+    };
+
+    assert(founderApp::setRest(false));
+    assert(founderEquipment::setLocalLevel(5, 37));
+    founderApp::loop();
+    assert(manualFans[0] == 37);
+    pausedSave["start_plans"] = true;
+    assert(!submitPausedSave());
+    assert(!restMode_isEnabled() && manualFans[0] == 37);
+    pausedSave["start_plans"] = false;
+
+    const auto configBeforeSave = testNvs::data.at("founder-devices/configuration");
+    const auto storageBeforeRejectedSave = testNvs::data;
+    const auto expectRejectedRevision = [&] {
+      assert(!submitPausedSave());
+      assert(!restMode_isEnabled() && manualFans[0] == 37);
+      assert(founderEquipment::localRevision() == importRevision);
+      assert(testNvs::data == storageBeforeRejectedSave);
+    };
+    pausedSave.remove("expected_revision");
+    expectRejectedRevision();
+    pausedSave["expected_revision"].set(nullptr);
+    expectRejectedRevision();
+    pausedSave["expected_revision"] = true;
+    expectRejectedRevision();
+    pausedSave["expected_revision"] = importRevision + 1;
+    expectRejectedRevision();
+    pausedSave["expected_revision"] = importRevision;
+
+    testNvs::failKey = "founder-devices/configuration";
+    assert(!submitPausedSave());
+    testNvs::failKey = "";
+    assert(restMode_isEnabled() && manualFans[0] == 0);
+    assert(founderEquipment::localRevision() == importRevision);
+    assert(testNvs::data.at("founder-devices/configuration") == configBeforeSave);
+    assert(statusJson()["fan_ports"][0]["mode"] == "manual");
+
+    assert(submitPausedSave());
+    assert(founderEquipment::localRevision() == importRevision + 1);
+    founderApp::loop();
+    assert(restMode_isEnabled() && manualFans[0] == 0);
+    assert(statusJson()["fan_ports"][0]["mode"] == "automatic");
+    {
+      String installed;
+      assert(founderEquipment::backup(installed));
+      JsonDocument backup, targetExpression, evidence;
+      assert(!deserializeJson(backup, installed));
+      auto deployed = backup["configuration"]["fan_ports"][0]["automation"];
+      founderAutomation::Config installedRules;
+      String error;
+      assert(founderAutomation::parse(deployed, installedRules, true, false, 0, error, true));
+      assert(installedRules.count && installedRules.rules[0].target == 25);
+      assert(!deserializeJson(targetExpression, R"({"op":"eq","rule":0,"right_target_rule":0,"offset":2})"));
+      assert(founderAutomation::parseCondition(targetExpression.as<JsonObjectConst>(), installedRules, installedRules.condition));
+      founderAutomation::Decision decision{};
+      decision.rules[0].input = {27, true, 0};
+      founderAutomation::ConditionTrace trace;
+      trace.evidenceOwner = evidence.to<JsonObject>();
+      founderAutomation::applyConfiguredCondition(installedRules, decision, {}, &trace);
+      assert(decision.conditionResult == founderAutomation::ConditionResult::True);
+      auto row = evidence["target_operands"][0].as<JsonObjectConst>();
+      assert(row["target"] == 25 && row["offset"] == 2 && row["comparison_value"] == 27);
+    }
+    assert(!submitPausedSave());  // The successful save consumed the reviewed revision.
+    assert(founderEquipment::localRevision() == importRevision + 1);
+
+    JsonDocument restoreProfileBackup;
+    restoreProfileBackup["cmd"] = "restore_equipment";
+    restoreProfileBackup["expected_revision"] = importRevision + 1;
+    JsonDocument originalEquipment;
+    assert(!deserializeJson(originalEquipment, beforeImport.c_str()));
+    restoreProfileBackup["backup"].set(originalEquipment.as<JsonObjectConst>());
+    request = "";
+    serializeJson(restoreProfileBackup, request);
+    assert(run(request.c_str()));
+    assert(founderEquipment::localRevision() == importRevision + 2);
+    assert(restMode_isEnabled() && manualFans[0] == 0);
+    String restoredEquipment;
+    assert(founderEquipment::backup(restoredEquipment));
+    assert(!deserializeJson(simulated, restoredEquipment.c_str()));
+    simulated["configuration"].as<JsonObject>().remove("revision");
+    originalEquipment["configuration"].as<JsonObject>().remove("revision");
+    assert(simulated["configuration"].as<JsonObjectConst>() ==
+           originalEquipment["configuration"].as<JsonObjectConst>());
+
+    founderDevices::signalCatalog = previousCatalog;
+    JsonDocument advanced;
+    assert(!deserializeJson(advanced, cfg));
+    auto fan = advanced["fan_ports"][0]["automation"].as<JsonObject>();
+    fan["fallback_percent"] = 35;
+    JsonDocument gate;
+    assert(!deserializeJson(gate,
+        R"({"op":"and","args":[{"op":"lt","rule":0,"value":27},{"op":"not","args":[{"op":"is_invalid","rule":0}]}]})"));
+    fan["condition"].set(gate.as<JsonObjectConst>());
+    request = "";
+    serializeJson(advanced, request);
+    assert(run(request.c_str()));
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 26, "test-sensor");
+    founderApp::loop();
+    assert(manualFans[0] == 50);
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 28, "test-sensor");
+    founderApp::loop();
+    assert(manualFans[0] == 0);
+    assert(statusJson()["fan_ports"][0]["automation_status"]["reason"].as<std::string>() == "CONDITION_FALSE");
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 35, "test-sensor");
+    founderApp::loop();
+    assert(manualFans[0] == 100);
+    signalRegistry_invalidate(SIGNAL_CLIMATE_TEMPERATURE_C);
+    nowMs += 12000;
+    founderApp::loop();
+    assert(manualFans[0] == 35);
+    String backup;
+    assert(founderEquipment::backup(backup));
+    JsonDocument exported;
+    assert(!deserializeJson(exported, backup.c_str()));
+    assert(exported["configuration"]["schema"].as<unsigned>() == 2);
+    assert(exported["configuration"]["fan_ports"][0]["automation"]["condition"] == gate.as<JsonObjectConst>());
+    JsonDocument stored;
+    const auto& storedBytes = testNvs::data.at("founder-devices/configuration");
+    assert(!deserializeJson(stored, storedBytes.data(), storedBytes.size()));
+    assert(stored["schema"].as<unsigned>() == 2);
+    founderAutomation::Config reloaded;
+    String error;
+    assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
+    assert(reloaded.condition.count == 4);
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    advanced["start_plans"] = false;
+    JsonDocument historicalGate;
+    assert(!deserializeJson(historicalGate, R"({"op":"ge","rule":0,"right_rule":0,"lookback_minutes":1})"));
+    fan["condition"].set(historicalGate.as<JsonObjectConst>());
+    request = "";
+    serializeJson(advanced, request);
+    String laggedReply;
+    const bool savedLookback = founderApp::command(request.c_str(), laggedReply, false);
+    if (!savedLookback) std::cerr << laggedReply.c_str() << "\n";
+    assert(savedLookback);
+    const auto& laggedBytes = testNvs::data.at("founder-devices/configuration");
+    assert(!deserializeJson(stored, laggedBytes.data(), laggedBytes.size()));
+    assert(stored["fan_ports"][0]["automation"]["condition"] == historicalGate.as<JsonObjectConst>());
+    checkSavedPreview(5, 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["historical_operands"].size() == 1 &&
+           simulated["historical_operands"][0]["reason"] == "left_unavailable" &&
+           simulated["historical_operands"][0]["target_uptime_ms"].isUnbound());
+    assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
+    JsonDocument savedTrend;
+    assert(!deserializeJson(savedTrend, R"({"op":"and","args":[{"op":"trend_below","rule":0,"minutes":15,"per_minute":-0.5},{"op":"gt","rule":0,"right_target_rule":0,"offset":2},{"op":"gt","rule":0,"value":25,"median_samples":3},{"op":"mean_below","rule":0,"minutes":5,"value":25}]})"));
+    fan["condition"].set(savedTrend.as<JsonObjectConst>());
+    request = "";
+    serializeJson(advanced, request);
+    assert(run(request.c_str()));
+    const auto& trendBytes = testNvs::data.at("founder-devices/configuration");
+    assert(!deserializeJson(stored, trendBytes.data(), trendBytes.size()));
+    assert(stored["fan_ports"][0]["automation"]["condition"] == savedTrend.as<JsonObjectConst>());
+    assert(founderAutomation::parse(stored["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
+    checkSavedPreview(5, 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["trends"].size() == 1 && simulated["trends"][0]["reason"] == "left_unavailable");
+    assert(simulated["medians"][0]["reason"] == "left_unavailable" && simulated["medians"][0]["samples_required"] == 3);
+    assert(simulated["window_means"][0]["reason"] == "left_unavailable");
+    fan["condition"].set(gate.as<JsonObjectConst>());
+    const auto revisionBeforeInvalidTree = founderEquipment::localRevision();
+    const auto savedBeforeInvalidTree = testNvs::data;
+    fan["condition"]["args"][1]["args"][0]["rule"] = 6;
+    request = "";
+    serializeJson(advanced, request);
+    assert(!run(request.c_str()));
+    assert(founderEquipment::localRevision() == revisionBeforeInvalidTree);
+    assert(testNvs::data == savedBeforeInvalidTree);
+    fan["condition"].set(gate.as<JsonObjectConst>());
+    assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+    fan["demand_policy"] = "priority";
+    advanced["start_plans"] = false;
+    request = "";
+    serializeJson(advanced, request);
+    assert(run(request.c_str()));
+    assert(founderEquipment::backup(backup));
+    assert(!deserializeJson(exported, backup.c_str()));
+    assert(exported["configuration"]["schema"].as<unsigned>() == 3);
+    assert(exported["configuration"]["fan_ports"][0]["automation"]["demand_policy"].as<std::string>() == "priority");
+    fan["demand_policy"] = "exclusive";
+    request = "";
+    serializeJson(advanced, request);
+    assert(run(request.c_str()));
+    assert(founderEquipment::backup(backup));
+    assert(!deserializeJson(exported, backup.c_str()));
+    assert(exported["configuration"]["fan_ports"][0]["automation"]["demand_policy"] == "exclusive");
+    assert(founderAutomation::parse(exported["configuration"]["fan_ports"][0]["automation"], reloaded, true, false, 0, error, true));
+    assert(reloaded.demandPolicy == founderAutomation::DemandPolicy::Exclusive);
+    fan["demand_policy"] = "priority";
+    auto points = fan["rules"][0]["curve"].to<JsonArray>();
+    auto left = points.add<JsonObject>();
+    left["input"] = 20;
+    left["percent"] = 15;
+    auto right = points.add<JsonObject>();
+    right["input"] = 30;
+    right["percent"] = 85;
+    request = "";
+    serializeJson(advanced, request);
+    assert(run(request.c_str()));
+    assert(founderEquipment::backup(backup));
+    assert(!deserializeJson(exported, backup.c_str()));
+    assert(exported["configuration"]["schema"].as<unsigned>() == 4);
+    auto savedCurve = exported["configuration"]["fan_ports"][0]["automation"]["rules"][0]["curve"];
+    assert(savedCurve.size() == 2 && savedCurve[1]["percent"].as<unsigned>() == 85);
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 25, "test-sensor");
+    assert(founderEquipment::previewAutomation(5, preview) == 200);
+    assert(!deserializeJson(simulated, preview.c_str()));
+    assert(simulated["automation_status"]["demand_percent"].as<unsigned>() == 50);
+    signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "test-sensor");
     assert(run(cfg));
     minuteOfDay++;
     testEpoch += 120;
@@ -580,6 +7463,26 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (argc > 1 && !strncmp(argv[1], "--plan-", 7)) {
+    if (changedPlan || changedZone || truncatedIntent || flippedIntent || !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load")) {
+      founderApp::loop();
+      assert(restMode_isEnabled() && !statusJson()["schedule_resume_pending"].as<bool>());
+      for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+      if (changedPlan || changedZone || !strcmp(mode, "--plan-revision-load")) {
+        assert(statusJson()["schedule_resume_error"] == true);
+        assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
+        founderApp::bootSafetyBegin("POWER_ON");
+        founderApp::settingsBegin();
+        founderOutputs::begin();
+        founderEquipment::begin();
+        founderApp::loop();
+        assert(restMode_isEnabled() && !statusJson()["schedule_run_enabled"].as<bool>());
+      } else {
+        assert(!founderApp::setRest(false));
+        assert(founderApp::setRest(true));
+      }
+      assert(founderApp::setRest(false));
+      return 0;
+    }
     if (!strcmp(argv[1], "--plan-no-intent-load") ||
         !strcmp(argv[1], "--plan-corrupt-intent-load") ||
         !strcmp(argv[1], "--plan-release-fail-load")) {
@@ -593,6 +7496,405 @@ int main(int argc, char** argv) {
     }
     const char* config =
         R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Licht","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100},{"start_minute":600,"end_minute":660,"percent":100}]}},{"id":"dev2","profile":"pump","name":"Wasser","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"plan":{"enabled":true,"slots":[{"start_minute":480,"runtime_ms":500},{"start_minute":481,"runtime_ms":500},{"start_minute":482,"runtime_ms":500}]}}]})";
+    if (!strcmp(mode, "--plan-calendar-restart-save") || !strcmp(mode, "--plan-calendar-restart-load")) {
+      constexpr uint32_t janFirstAtEight = 1861945200;  // 2029-01-01 08:00 Europe/Berlin.
+      const auto pumpPin = founder::OUTPUTS[1].pin;
+      nowMs = 600000;
+      if (!strcmp(mode, "--plan-calendar-restart-save")) {
+        simulatedDateKey = 2028365;  // Last day of a leap year.
+        minuteOfDay = 1439;
+        testEpoch = janFirstAtEight - 8 * 3600 - 60;
+        assert(run(config));
+        simulatedDateKey = 2029000;
+        minuteOfDay = 480;
+        testEpoch = janFirstAtEight;
+        founderApp::loop();
+        assert(gpio[pumpPin] == HIGH);
+        nowMs += 500;
+        testTimer::fire();
+        founderApp::loop();
+        const auto report = statusJson();
+        const auto last = report["equipment"][1]["last_run"];
+        assert(last["state"] == "COMPLETED" && last["scheduled_date_key"] == 2029000);
+        saveNvs(argv[2]);
+      } else {
+        const auto consumed = testNvs::data.at("founder-devices/plan-ledger");
+        clockReady = false;
+        founderApp::loop();
+        assert(gpio[pumpPin] == LOW && restMode_isEnabled());
+        clockReady = true;
+        minuteOfDay = 480;
+        for (const auto date : {2028365, 2029000}) {
+          simulatedDateKey = date;
+          testEpoch = date == 2028365 ? janFirstAtEight - 86400 : janFirstAtEight;
+          founderApp::loop();
+          assert(gpio[pumpPin] == LOW && testNvs::data.at("founder-devices/plan-ledger") == consumed);
+        }
+        assert(!restMode_isEnabled());
+        minuteOfDay = 481;
+        testEpoch += 60;
+        nowMs += 60000;
+        founderApp::loop();
+        assert(gpio[pumpPin] == HIGH && statusJson()["equipment"][1]["last_run"]["scheduled_minute"] == 481);
+        std::cout << "Fresh-process new-year clock rollback and recovery consumed each scheduled slot once\n";
+      }
+      return 0;
+    }
+    if (!strcmp(mode, "--plan-next-startup-boundary")) {
+      JsonDocument schedule;
+      assert(!deserializeJson(schedule, config));
+      schedule["equipment"].as<JsonArray>().remove(0);
+      String body;
+      serializeJson(schedule, body);
+      minuteOfDay = 479;
+      testEpoch = testEpoch - testEpoch % 60 + 30;
+      nowMs = 569999;
+      assert(run(body.c_str()));
+      const auto before = testNvs::data;
+      assert(statusJson()["next_action"]["minute"] == 481);
+      nowMs = 570000;
+      assert(statusJson()["next_action"]["minute"] == 480);
+      assert(testNvs::data == before && founderOutputs::applied(1) == 0);
+      minuteOfDay = 480;
+      testEpoch += 30;
+      nowMs += 30000;
+      founderApp::loop();
+      assert(founderOutputs::applied(1) == 100);
+      return 0;
+    }
+    if (!strcmp(mode, "--plan-next-unconsumed")) {
+      JsonDocument schedule;
+      assert(!deserializeJson(schedule, config));
+      schedule["equipment"].as<JsonArray>().remove(0);
+      String body;
+      serializeJson(schedule, body);
+      minuteOfDay = 479;
+      nowMs = 600000;
+      assert(run(body.c_str()));
+      minuteOfDay = 480;
+      founderApp::loop();
+      nowMs += 500;
+      testTimer::fire();
+      founderApp::loop();
+      const auto ledger = testNvs::data.at("founder-devices/plan-ledger");
+      minuteOfDay = 478;
+      const auto state = statusJson();
+      assert(state["next_action"]["minute"] == 481 && state["next_action"]["pulse"] == true);
+      assert(testNvs::data.at("founder-devices/plan-ledger") == ledger && founderOutputs::applied(1) == 0);
+      assert(founderSchedule::consumedWaitMinutes(founderSchedule::token(2029000, 480), 2028365, 479) == 1441);
+      assert(founderSchedule::consumedWaitMinutes(founderSchedule::token(2029000, 480), 2028365, 481) == 1439);
+      assert(founderApp::setRest(true));
+      schedule["equipment"][0]["plan"]["slots"][0]["runtime_ms"] = 600;
+      simulatedDateKey = 2029000;
+      minuteOfDay = 0;
+      body = "";
+      serializeJson(schedule, body);
+      assert(run(body.c_str()));
+      simulatedDateKey = 2028365;
+      minuteOfDay = 481;
+      const auto yearEnd = statusJson();
+      assert(yearEnd["next_action"]["minute"] == 480 && yearEnd["next_action"]["tomorrow"] == true);
+      std::cout << "Next pump preview skipped a consumed slot after rollback and respected the leap-year boundary\n";
+      return 0;
+    }
+    if (!strcmp(mode, "--plan-pump-budget")) {
+      JsonDocument limited;
+      assert(!deserializeJson(limited, config));
+      limited["equipment"][1]["max_daily_runtime_ms"] = 1000;
+      minuteOfDay = 479;
+      String body;
+      serializeJson(limited, body);
+      assert(run(body.c_str()));
+      nowMs = 600000;
+      for (minuteOfDay = 480; minuteOfDay <= 482; ++minuteOfDay) {
+        founderApp::loop();
+        assert(founderOutputs::applied(1) == (minuteOfDay < 482 ? 100 : 0));
+        nowMs += 500;
+        testTimer::fire();
+        founderApp::loop();
+        assert(founderOutputs::applied(1) == 0);
+      }
+      assert(statusJson()["equipment"][1]["runtime_budget_reserved_ms"] == 1000);
+      assert(statusJson()["equipment"][1]["reason"] == "PUMP_DAILY_LIMIT");
+      assert(founderApp::setRest(true));
+      // Changing the logical slot must preserve the physical port's consumption.
+      JsonDocument manual;
+      assert(!deserializeJson(manual, rebootConfig));
+      manual["expected_revision"] = founderEquipment::localRevision();
+      manual["equipment"][0]["max_daily_runtime_ms"] = 1000;
+      body = "";
+      serializeJson(manual, body);
+      assert(run(body.c_str()) && founderApp::setRest(false));
+      assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":1,"event_id":"remapped"})"));
+      assert(founderOutputs::applied(1) == 0);
+      return 0;
+    }
+    if (!strcmp(mode, "--plan-http-send-stall")) {
+      constexpr unsigned pumpChannel = 1;
+      const auto pumpPin = founder::OUTPUTS[pumpChannel].pin;
+      minuteOfDay = 479;
+      assert(run(config) && !restMode_isEnabled());
+      nowMs = 600000;
+      minuteOfDay = 480;
+      founderApp::loop();
+      assert(gpio[pumpPin] == HIGH && founderOutputs::remainingMs(pumpChannel) == 500);
+      const auto startedLedger = testNvs::data.at("founder-devices/plan-ledger");
+
+      founderWeb::begin();
+      assert(testWeb::started);
+      auto& server = *testWeb::started;
+      testWeb::afterSend = [] {
+        const auto pin = founder::OUTPUTS[1].pin;
+        nowMs += 499;
+        testTimer::fire();
+        assert(gpio[pin] == HIGH);
+        ++nowMs;
+        testTimer::fire();
+        assert(gpio[pin] == LOW);
+        nowMs += 1000;
+      };
+      server.request("/api/v1/status", HTTP_GET);
+      testWeb::afterSend = nullptr;
+      JsonDocument inFlight;
+      assert(server.code == 200 && !deserializeJson(inFlight, server.body));
+      assert(inFlight["equipment"][1]["last_run"]["state"] == "STARTED");
+      assert(inFlight["timed_digital_cutoff"]["deadline_count"] == 0);
+      assert(inFlight["timed_digital_cutoff"]["last_lag_us"] == 0);
+      assert(inFlight["timed_digital_cutoff"]["max_lag_us"] == 0);
+      assert(gpio[pumpPin] == LOW && testNvs::data.at("founder-devices/plan-ledger") == startedLedger);
+
+      founderApp::loop();
+      const auto recovered = statusJson();
+      const auto run = recovered["equipment"][1]["last_run"];
+      assert(run["state"] == "COMPLETED" && run["command_elapsed_ms"] == 500);
+      assert(recovered["status_http_timing"]["last_send_us"] == 1500000);
+      assert(recovered["outputs"][1]["percent"] == 0);
+      assert(recovered["outputs"][1]["commanded_usage_since_boot"]["on_ms"] == 500);
+      assert(recovered["outputs"][1]["commanded_usage_since_boot"]["starts"] == 1);
+      assert(recovered["timed_digital_cutoff"]["deadline_count"] == 1);
+      assert(recovered["timed_digital_cutoff"]["last_lag_us"] == 0);
+      assert(recovered["timed_digital_cutoff"]["max_lag_us"] == 0);
+      const auto completedLedger = testNvs::data.at("founder-devices/plan-ledger");
+      assert(completedLedger != startedLedger);
+      founderApp::loop();
+      assert(gpio[pumpPin] == LOW && testNvs::data.at("founder-devices/plan-ledger") == completedLedger);
+      std::cout << "Scheduled pump: timed ISR cutoff during HTTP send and no ledger replay passed\n";
+      return 0;
+    }
+    if (!strncmp(mode, "--plan-dst-", 11)) {
+      const bool gap = strcmp(mode, "--plan-dst-fold") != 0;
+      const bool catchUp = !strcmp(mode, "--plan-dst-catchup");
+      // Berlin starts at 01:59 in spring and at the first 02:29 in autumn.
+      simulatedDateKey = gap ? 2026087 : 2026297;
+      minuteOfDay = gap ? 119 : 149;
+      testEpoch = gap ? 1774745940 : 1792888140;
+      JsonDocument request;
+      assert(!deserializeJson(request, config));
+      auto plan = request["equipment"][1]["plan"];
+      plan["catch_up_minutes"] = catchUp ? 30 : gap ? 29 : 0;
+      auto slots = plan["slots"].to<JsonArray>();
+      auto slot = slots.add<JsonObject>();
+      slot["start_minute"] = 150;
+      slot["runtime_ms"] = 500;
+      String body;
+      serializeJson(request, body);
+      assert(run(body.c_str()) && !restMode_isEnabled());
+      const auto pumpPin = founder::OUTPUTS[1].pin;
+      nowMs = 600000;
+      founderApp::loop();
+      assert(gpio[pumpPin] == LOW);
+      assert(statusJson()["equipment"][1]["last_run"]["state"] == "NONE");
+
+      nowMs += 60000;
+      testEpoch += 60;
+      minuteOfDay = gap ? 180 : 150;
+      founderApp::loop();
+      const bool started = !gap || catchUp;
+      assert(gpio[pumpPin] == (started ? HIGH : LOW));
+      const auto occurrence = statusJson();
+      assert(occurrence["equipment"][1]["last_run"]["scheduled_minute"] == 150);
+      assert(occurrence["equipment"][1]["last_run"]["state"] == (started ? "STARTED" : "SKIPPED"));
+      if (started) {
+        nowMs += 500;
+        testTimer::fire();
+        founderApp::loop();
+        assert(gpio[pumpPin] == LOW);
+        assert(statusJson()["equipment"][1]["last_run"]["state"] == "COMPLETED");
+      }
+
+      const auto consumed = testNvs::data.at("founder-devices/plan-ledger");
+      if (!gap) {
+        nowMs += 1800000;
+        testEpoch = 1792890000;  // 02:00 after the clock goes back.
+        minuteOfDay = 120;
+        founderApp::loop();
+        assert(gpio[pumpPin] == LOW);
+        nowMs += 1800000;
+        testEpoch = 1792891800;  // The second 02:30.
+        minuteOfDay = 150;
+      }
+      founderApp::loop();
+      assert(gpio[pumpPin] == LOW && testNvs::data.at("founder-devices/plan-ledger") == consumed);
+      std::cout << "Berlin DST ledger passed: " << mode << "\n";
+      return 0;
+    }
+    if (!strcmp(argv[1], "--plan-interlocks")) {
+      constexpr unsigned pumpChannel = 1;
+      const auto pumpPin = founder::OUTPUTS[pumpChannel].pin;
+      const char* runPump =
+          R"({"cmd":"run_device","id":"dev2","runtime_ms":500,"event_id":"manual-pump"})";
+      auto pumpOff = [&] {
+        return founderOutputs::applied(pumpChannel) == 0 && gpio[pumpPin] == LOW;
+      };
+      auto pumpOn = [&] {
+        return founderOutputs::applied(pumpChannel) == 100 && gpio[pumpPin] == HIGH;
+      };
+      auto runState = [] {
+        return statusJson()["equipment"][1]["last_run"]["state"].as<std::string>();
+      };
+
+      minuteOfDay = 450;
+      assert(run(config));
+      nowMs = 600000;
+      minuteOfDay = 480;
+      setup = true;
+      founderOutputs::interlock(restMode_isEnabled(), setup);
+      founderApp::loop();
+      assert(pumpOff() && runState() == "NONE");
+      assert(!founderApp::setRest(false) && !run(runPump));
+
+      setup = false;
+      assert(founderApp::setRest(false));
+      assert(!run(runPump));  // A manual command cannot take ownership of a planned pump.
+      founderApp::loop();
+      assert(pumpOn() && runState() == "STARTED");
+      nowMs += 100;
+      assert(run(R"({"cmd":"set_rest_mode","enabled":true})"));
+      assert(restMode_isEnabled() && pumpOff() && runState() == "INTERRUPTED");
+      assert(!run(runPump));
+      founderApp::loop();
+      assert(pumpOff());
+      assert(founderApp::setRest(false));
+      founderApp::loop();
+      assert(pumpOff() && runState() == "INTERRUPTED");  // No replay in the same minute.
+
+      nowMs += 60000;
+      minuteOfDay = 481;
+      founderApp::loop();
+      assert(pumpOn() && runState() == "STARTED");
+      nowMs += 100;
+      // Model the safety actions of the OTA start callback on the real output driver.
+      founderOutputs::inhibit();
+      fan_forceOff();
+      restMode_setEnabled(true, false);
+      assert(founderOutputs::inhibited() && pumpOff());  // Before the next app loop.
+      assert(!founderApp::setRest(false) && !run(runPump));
+      founderApp::loop();
+      assert(pumpOff() && runState() == "INTERRUPTED");
+
+      nowMs += 60000;
+      minuteOfDay = 482;
+      founderOutputs::interlock(false, false);
+      assert(!founderOutputs::pulseDevice(1, pumpChannel, 500));  // OTA latch overrides release.
+      founderApp::loop();
+      assert(restMode_isEnabled() && pumpOff() && runState() == "INTERRUPTED");
+      assert(statusJson()["equipment"][1]["last_run"]["scheduled_minute"].as<unsigned>() == 481);
+      std::cout << "Scheduled pump: ownership, setup, Pause, no replay and OTA latch passed\n";
+      return 0;
+    }
+    if (!strcmp(mode, "--plan-baseline-write-failure")) {
+      clockReady = false;
+      minuteOfDay = 450;
+      assert(run(config));
+      assert(!restMode_isEnabled());
+      const auto old = testNvs::data.at("founder-devices/configuration");
+      nowMs = 600000;
+      minuteOfDay = 480;
+      clockReady = true;
+      testString::rejectConcat = [](const char* data, size_t size) {
+        constexpr char Prefix[] = "{\"revision\":";
+        return size >= sizeof(Prefix) - 1 && !memcmp(data, Prefix, sizeof(Prefix) - 1);
+      };
+      founderApp::loop();
+      testString::rejectConcat = nullptr;
+      assert(restMode_isEnabled() && !founderEquipment::settingsReady());
+      assert(testNvs::data.at("founder-devices/configuration") == old);
+      assert(founderOutputs::applied(1) == 0 && gpio[founder::OUTPUTS[1].pin] == LOW);
+      assert(!founderApp::setRest(false));
+      std::cout << "Timed baseline write failure: prior settings preserved and pump held off\n";
+      return 0;
+    }
+    if (!strcmp(argv[1], "--plan-clock-step")) {
+      constexpr unsigned pumpChannel = 1;
+      const auto pumpPin = founder::OUTPUTS[pumpChannel].pin;
+      minuteOfDay = 450;
+      const unsigned reads = calendarReads;
+      assert(run(config));
+      assert(calendarReads == reads + 1);
+      const auto& saved = testNvs::data.at("founder-devices/configuration");
+      JsonDocument baseline;
+      assert(!deserializeJson(baseline, saved.data(), saved.size()));
+      assert(baseline["equipment"][1]["plan"]["since_token"] == founderSchedule::token(getDateKey(), 450));
+      const auto action = founderEquipment::nextAction(founderClock::calendar());
+      assert(calendarReads == reads + 2 && action.minute == 480 && action.minutesUntil == 30);
+      assert(!action.tomorrow);
+      minuteOfDay = 1439;
+      const auto tomorrow = statusJson();
+      assert(calendarReads == reads + 3);
+      assert(tomorrow["time_synced"] == true && tomorrow["epoch_s"] == testEpoch);
+      assert(tomorrow["next_action"]["minute"] == 480);
+      assert(tomorrow["next_action"]["tomorrow"] == true);
+      clockReady = false;
+      assert(!founderEquipment::nextAction(founderClock::calendar()).name);
+      clockReady = true;
+      nowMs = 600000;
+      minuteOfDay = 480;
+      const uint32_t reservedAt = testEpoch;
+      bool steppedDuringReservation = false;
+      testNvs::afterWrite = [&](const std::string& key) {
+        if (key == "founder-devices/plan-ledger" && !steppedDuringReservation) {
+          testEpoch -= 30;
+          steppedDuringReservation = true;
+        }
+      };
+      founderApp::loop();
+      testNvs::afterWrite = {};
+      assert(steppedDuringReservation);
+      assert(gpio[pumpPin] == HIGH && founderOutputs::remainingMs(pumpChannel) == 500);
+      const auto started = statusJson();
+      assert(started["equipment"][1]["last_run"]["command_started_at_s"] == reservedAt);
+      assert(started["equipment"][1]["last_run"]["recorded_at_s"] == reservedAt);
+
+      testEpoch -= 3600;
+      minuteOfDay -= 60;
+      nowMs += 499;
+      testTimer::fire();
+      founderApp::loop();
+      assert(gpio[pumpPin] == HIGH && founderOutputs::remainingMs(pumpChannel) == 1);
+
+      ++nowMs;
+      testTimer::fire();
+      assert(gpio[pumpPin] == LOW);
+      founderApp::loop();
+      const auto completed = statusJson();
+      const auto run = completed["equipment"][1]["last_run"];
+      assert(run["state"] == "COMPLETED" && run["command_elapsed_ms"] == 500);
+      assert(run["recorded_at_s"] == reservedAt);
+
+      testEpoch += 3630;
+      minuteOfDay = 480;
+      founderApp::loop();
+      assert(gpio[pumpPin] == LOW);
+      assert(statusJson()["equipment"][1]["last_run"]["state"] == "COMPLETED");
+      ++minuteOfDay;
+      testEpoch += 60;
+      nowMs += 60000;
+      founderApp::loop();
+      assert(gpio[pumpPin] == HIGH);
+      assert(statusJson()["equipment"][1]["last_run"]["scheduled_minute"] == 481);
+      std::cout << "Scheduled pump: monotonic cutoff and no replay after a wall-clock step passed\n";
+      return 0;
+    }
     if (!strcmp(argv[1], "--plan-reserved-load")) {
       auto status = statusJson();
       auto r = status["equipment"][1]["last_run"];
@@ -728,18 +8030,45 @@ int main(int argc, char** argv) {
       saveNvs(argv[2]);
       return 0;
     }
-    if (!strcmp(argv[1], "--plan-load") || !strcmp(argv[1], "--plan-paused-load")) {
+    if (!strcmp(argv[1], "--plan-load") || !strcmp(argv[1], "--plan-paused-load") ||
+        legacyRevision || legacyTimezone || legacyFingerprint || !strcmp(mode, "--plan-legacy-intent-load")) {
       assert(restMode_isEnabled() && founderOutputs::applied(0) == 0 &&
              founderOutputs::applied(1) == 0);
+      const bool stayPaused = !strcmp(argv[1], "--plan-paused-load");
       clockReady = false;
       founderApp::loop();
       assert(restMode_isEnabled());
+      const auto withoutClock = statusJson();
+      assert(withoutClock["time_source"] == "none" && withoutClock["time_synced"] == false);
+      assert(withoutClock["rtc"]["last_read_ok"] == true);
+      assert(withoutClock["schedule_resume_pending"] == !stayPaused);
+      if (stayPaused) {
+        assert(withoutClock["schedule_resume_blocker"].isUnbound());
+      } else {
+        assert(withoutClock["schedule_resume_blocker"] == "WAIT_TIME");
+        clockReady = true;
+        setup = true;
+        founderApp::loop();
+        assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+        assert(statusJson()["schedule_resume_blocker"] == "SETUP");
+        setup = false;
+        founderOutputs::interlock(restMode_isEnabled(), setup);  // Main-loop gate before OLED input.
+        assert(founderOutputTest::start(3, 25));
+        founderApp::loop();
+        assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
+        assert(statusJson()["schedule_resume_blocker"] == "OUTPUT_TEST");
+        founderOutputTest::stop();
+        assert(statusJson()["schedule_resume_blocker"].isUnbound());
+      }
       clockReady = true;
       founderApp::loop();
-      if (!strcmp(argv[1], "--plan-paused-load")) {
+      if (stayPaused) {
         assert(restMode_isEnabled() && founderOutputs::applied(0) == 0);
         return 0;
       }
+      assert(statusJson()["schedule_resume_pending"] == false);
+      assert(testNvs::data.at("founder-app/operation").size() == 10 * sizeof(uint32_t));
+      assert(statusJson()["time_source"] == "ntp");
       assert(statusJson()["equipment"][1]["last_run"]["state"].as<std::string>() ==
              "INTERRUPTED_UNKNOWN");
       assert(statusJson()["equipment"][1]["last_run"]["command_elapsed_ms"].isNull());
@@ -777,7 +8106,7 @@ int main(int argc, char** argv) {
     if (!strcmp(argv[1], "--plan-local")) {
       assert(!founderEquipment::setLocalLevel(1, 100));  // Timed starts remain unavailable.
       minuteOfDay = 500;
-      assert(founderEquipment::nextAction().minute == 540);
+      assert(founderEquipment::nextAction(founderClock::calendar()).minute == 540);
       assert(founderEquipment::setLocalLevel(0, 0));
       founderApp::loop();
       assert(founderOutputs::applied(0) == 0);
@@ -792,20 +8121,52 @@ int main(int argc, char** argv) {
       assert(founderOutputs::applied(0) == 100);
       assert(statusJson()["equipment"][0]["override_remaining_s"] == 0);
       assert(founderEquipment::setLocalLevel(0, 0));
-      assert(founderApp::setRest(true));
+      assert(run(R"({"cmd":"stop_all","cmd_id":"stop-override","expires_at_s":1800000010})", true));
       assert(!founderEquipment::setLocalLevel(0, 100));
-      assert(!founderEquipment::nextAction().name);
+      assert(!founderEquipment::nextAction(founderClock::calendar()).name);
       assert(statusJson()["equipment"][0]["override_remaining_s"] == 0);
+      assert(founderOutputTest::start(3, 40));
+      const auto pausedStore = testNvs::data;
+      JsonDocument release;
+      release["cmd"] = "set_rest_mode";
+      release["enabled"] = false;
+      release["cmd_id"] = "release-during-test";
+      release["expires_at_s"] = testEpoch + 10;
+      release["boot_session_id"] = founderApp::bootSession();
+      String body;
+      serializeJson(release, body);
+      assert(!run(body.c_str(), true));
+      assert(!run(R"({"cmd":"set_rest_mode","enabled":false})"));
+      assert(testNvs::data == pausedStore && restMode_isEnabled());
+      assert(founderOutputTest::running() && founderOutputs::applied(3) == 40);
+      assert(run(R"({"cmd":"stop_all"})"));
+      assert(!founderOutputTest::running() && founderOutputs::applied(3) == 0);
+      assert(!run(body.c_str(), true));  // The rejected remote release cannot replay after Stop.
+      assert(founderOutputTest::start(5, 30) && fan_testing());
+      assert(run(R"({"cmd":"set_rest_mode","enabled":true,"cmd_id":"stop-test","expires_at_s":1800000010})", true));
+      assert(!founderOutputTest::running() && !fan_testing() && restMode_isEnabled());
+      assert(run(R"({"cmd":"set_rest_mode","enabled":false})"));
       std::cout << "Local override, expiry, pause, pump start prevention and next action passed\n";
       return 0;
     }
     if (!strcmp(argv[1], "--plan-integration")) {
+      founderNetwork::brokerConnected = true;
+      assert(statusJson()["mqtt_connected"] == true);
+      founderNetwork::brokerConnected = false;
       minuteOfDay = 540;
       founderApp::loop();
-      assert(founderOutputs::applied(0) == 0);
+      assert(statusJson()["mqtt_connected"] == false && founderOutputs::applied(0) == 0);
+      stationConnected = false;
+      setupPortalActive = true;  // Commissioned passive recovery keeps station retries active.
       minuteOfDay = 600;
       founderApp::loop();
+      assert(statusJson()["wifi_connected"] == false && !restMode_isEnabled());
       assert(founderOutputs::applied(0) == 100);
+      stationConnected = true;
+      setupPortalActive = false;
+      founderNetwork::brokerConnected = true;
+      founderApp::loop();
+      assert(statusJson()["mqtt_connected"] == true && founderOutputs::applied(0) == 100);
       clockReady = false;
       founderApp::loop();
       assert(founderOutputs::applied(0) == 0);
@@ -853,8 +8214,31 @@ int main(int argc, char** argv) {
     saveNvs(argv[2]);
     return 0;
   }
+  if (concurrentFaults) {
+    const auto check = [](const JsonDocument& status) {
+      const auto faults = status["active_faults"].as<JsonArrayConst>();
+      assert(!status["healthy"].as<bool>() && status["warning"] == "SETTINGS");
+      assert(faults.size() == 2 && faults[0] == "SETTINGS" && faults[1] == "OUTPUT_INIT");
+      assert(status["outputs_ready"] == false && status["settings_checks"]["application"] == false);
+      assert(status["task_count"] == fakeTaskCount);
+    };
+    fakeTaskCount = 17;
+    check(statusJson());
+    JsonDocument telemetry;
+    assert(!deserializeJson(telemetry, founderApp::status(founderApp::StatusView::Mqtt)));
+    check(telemetry);
+    assert(founderApp::hasFault() && restMode_isEnabled() && !founderApp::setRest(false));
+    return 0;
+  }
   if (argc > 1 &&
       (!strcmp(argv[1], "--driver-failure") || !strcmp(argv[1], "--app-storage-failure"))) {
+    const bool driverFailure = !strcmp(argv[1], "--driver-failure");
+    const auto diagnostics = statusJson();
+    assert(diagnostics["settings_ok"] == driverFailure);
+    assert(diagnostics["settings_checks"]["application"] == driverFailure);
+    assert(diagnostics["settings_checks"]["equipment"] == true);
+    assert(diagnostics["outputs_ready"] == !driverFailure);
+    assert(diagnostics["healthy"] == false);
     assert(restMode_isEnabled());
     assert(!founderApp::setRest(false));
     for (unsigned i = 0; i < 5; ++i) {
@@ -890,6 +8274,66 @@ int main(int argc, char** argv) {
       assert(!f["enabled"].as<bool>());
     }
     if (!strcmp(argv[1], "--blank")) {
+      assert(j["ota_last_error"].isUnbound() && j["ota_failure_count"] == 0);
+      otaLastError = "RECEIVE";
+      otaFailures = 2;
+      const auto failedOta = statusJson();
+      assert(failedOta["ota_last_error"] == "RECEIVE" && failedOta["ota_failure_count"] == 2);
+      otaLastError = nullptr;
+      otaFailures = 0;
+      assert(j["firmware_elf_sha256"] == fakeElfSha256);
+      appDescription = nullptr;
+      assert(statusJson()["firmware_elf_sha256"].isUnbound());
+      appDescription = &fakeAppDescription;
+      assert(j["firmware_ota"]["running_slot"] == "ota_0");
+      assert(j["firmware_ota"]["state"] == "not_recorded");
+      runningPartition = &fakeOta1;
+      runningStateResult = ESP_OK;
+      const struct { esp_ota_img_states_t value; const char* name; } states[] = {
+          {ESP_OTA_IMG_NEW, "new"}, {ESP_OTA_IMG_PENDING_VERIFY, "pending_verify"},
+          {ESP_OTA_IMG_VALID, "valid"}, {ESP_OTA_IMG_INVALID, "invalid"},
+          {ESP_OTA_IMG_ABORTED, "aborted"}, {ESP_OTA_IMG_UNDEFINED, "undefined"},
+      };
+      for (const auto& state : states) {
+        runningState = state.value;
+        const auto current = statusJson();
+        assert(current["firmware_ota"]["running_slot"] == "ota_1");
+        assert(current["firmware_ota"]["state"] == state.name);
+      }
+      runningStateResult = ESP_ERR_NOT_SUPPORTED;
+      assert(statusJson()["firmware_ota"]["state"] == "unavailable");
+      runningPartition = &fakeFactoryApp;
+      assert(statusJson()["firmware_ota"].isUnbound());
+      runningPartition = nullptr;
+      assert(statusJson()["firmware_ota"].isUnbound());
+      runningPartition = &fakeOta0;
+      runningStateResult = ESP_ERR_NOT_FOUND;
+      assert(j["minimum_free_loop_stack"] == 4096);
+      fakeStackHighWaterMark = 0;
+      assert(statusJson()["minimum_free_loop_stack"] == 0);
+      fakeStackHighWaterMark = 4096;
+      assert(j["wifi_rssi_dbm"].isUnbound());
+      assert(j["healthy"] == true && j["warning"] == "OK");
+      assert(j["active_faults"].is<JsonArrayConst>() && j["active_faults"].size() == 0);
+      assert(j["ota_ready"] == true && j["ota_hostname"] == "GROVA-CCDDEEFF1234");
+      otaAvailable = false;
+      const auto withoutOta = statusJson();
+      assert(withoutOta["ota_ready"] == false && withoutOta["ota_hostname"].isUnbound());
+      otaAvailable = true;
+      stationRssi = -62;
+      assert(statusJson()["wifi_rssi_dbm"] == -62);
+      stationConnected = false;
+      assert(statusJson()["wifi_rssi_dbm"].isUnbound());
+      stationConnected = true;
+      stationRssi = 0;
+      assert(j["psram_bytes"] == 8388608 && j["free_psram"] == 6291456);
+      assert(j["minimum_free_psram"] == 5242880 && j["largest_free_psram_block"] == 4194304);
+      ESP.psramBytes = 0;
+      const auto noPsram = statusJson();
+      assert(noPsram["psram_bytes"] == 0);
+      assert(noPsram["free_psram"].isUnbound() && noPsram["minimum_free_psram"].isUnbound() &&
+             noPsram["largest_free_psram_block"].isUnbound());
+      ESP.psramBytes = 8388608;
       std::cout << founderApp::status().c_str() << "\n";
       return 0;
     }
@@ -1020,13 +8464,45 @@ int main(int argc, char** argv) {
   assert(!run(packet, true));
   assert(founderApp::setRest(true));
   float previous = getTargetTemp();
+  constexpr char targetCommand[] = R"({"cmd":"set_targets","temperature_c":30,"humidity_pct":60})";
+  const auto settingsBeforeTrailing = testNvs::data;
+  for (const auto* suffix : {" {}", "\n[]", " extra"}) {
+    String request(targetCommand);
+    request += suffix;
+    assert(!run(request.c_str()));
+  }
+  String withZero(targetCommand), response;
+  assert(withZero.concat('\0'));
+  assert(!founderApp::command(withZero, response));
+  for (const auto* invalid : {
+      R"({"cmd":"set_targets\u0000suffix","temperature_c":30,"humidity_pct":60})",
+      R"({"cmd":"set_targets","cmd_id":4,"temperature_c":30,"humidity_pct":60})",
+      R"({"cmd":"set_targets","cmd_id":"founder-id\u0000suffix","temperature_c":30,"humidity_pct":60})"}) {
+    assert(!run(invalid));
+  }
+  assert(getTargetTemp() == previous && testNvs::data == settingsBeforeTrailing);
   testNvs::failWrites = true;
   assert(!run(R"({"cmd":"set_targets","temperature_c":30,"humidity_pct":60})"));
   assert(getTargetTemp() == previous);
   assert(!founderApp::setRest(false));
   testNvs::failWrites = false;
-  assert(run(R"({"cmd":"set_targets","temperature_c":30,"humidity_pct":60})"));
+  String withSpace(targetCommand);
+  withSpace += " \r\n\t";
+  assert(run(withSpace.c_str()));
   assert(getTargetTemp() == 30);
+  constexpr char validIdentity[] =
+      R"({"cmd":"set_targets","cmd_id":"founder-id","temperature_c":30,"humidity_pct":60})";
+  assert(run(validIdentity) && !run(validIdentity));
+  JsonDocument identified;
+  assert(!deserializeJson(identified, targetCommand));
+  const std::string maximumId(founderApp::CommandIdMaxBytes, 'x');
+  identified["cmd_id"] = maximumId + "x";
+  String identifiedBody;
+  serializeJson(identified, identifiedBody);
+  assert(!run(identifiedBody.c_str()));
+  identified["cmd_id"] = maximumId;
+  serializeJson(identified, identifiedBody);
+  assert(run(identifiedBody.c_str()));
   signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 22, "test");
   JsonDocument status;
   String body = founderApp::status();
@@ -1036,11 +8512,45 @@ int main(int argc, char** argv) {
   assert(status["signals"][1]["value"].isNull());
   assert(status["environment"]["temperature_c"].as<float>() == 22);
   assert(status["automation_supported"].as<bool>());
+  const auto emptyScan = status["i2c_root_scan"];
+  assert(emptyScan["mux_state"] == "available" && status["mux_present"] == true);
+  assert(emptyScan["completed_count"] == 0 && emptyScan["inventory_age_ms"].isNull());
+  founderDevices::scanStatus = {2, 3, 4, uint32_t(nowMs) - 123};
+  founderBus::muxState = "isolation_required";
+  const auto observedScan = statusJson();
+  const auto scan = observedScan["i2c_root_scan"];
+  assert(scan["mux_state"] == "isolation_required" && observedScan["mux_present"] == false);
+  assert(scan["completed_count"] == 2 && scan["scope_failure_count"] == 3);
+  assert(scan["transport_failure_count"] == 4 && scan["inventory_age_ms"] == 123);
+  founderDevices::scanStatus = {};
+  founderBus::muxState = "available";
 
   // Assignment is atomic, local-only, persisted and electrically validated.
   const char* assignment =
       R"({"cmd":"configure_equipment","equipment":[{"id":"dev1","profile":"pump","name":"Pumpe","output":"OUT5_1","voltage":5,"max_runtime_ms":2000},{"id":"dev2","profile":"light_0_10v","name":"Licht","output":"0_10V_OUT_1","power_output":"OUT12_1","power_voltage":12}]})";
+  const auto originalEvents = status["event_log"]["events"].as<JsonArrayConst>();
+  const auto originalBoot = originalEvents[originalEvents.size() - 1];
+  assert(originalBoot["sequence"] == 1 && originalBoot["type"] == "BOOT");
+  assert(originalBoot["reset_reason"] == status["reset_reason"].as<const char*>());
   assert(run(assignment));
+  const auto changed = statusJson();
+  const auto changedEvents = changed["event_log"]["events"].as<JsonArrayConst>();
+  String eventResponse;
+  JsonDocument eventSnapshot;
+  assert(founderEvents::snapshot(eventResponse));
+  assert(!deserializeJson(eventSnapshot, eventResponse));
+  assert(eventSnapshot["event_log"].as<JsonObjectConst>() == changed["event_log"].as<JsonObjectConst>());
+  assert(eventSnapshot.as<JsonObjectConst>().size() == 1);
+  assert(changedEvents[0]["type"] == "CONFIGURATION_SAVED" && changedEvents[0]["revision"] == 1);
+  unsigned bootCount = 0;
+  for (const auto event : changedEvents) {
+    if (event["type"] != "BOOT") continue;
+    ++bootCount;
+    assert(event["sequence"] == 1 &&
+           event["uptime_ms"] == originalBoot["uptime_ms"].as<uint32_t>() &&
+           event["reset_reason"] == originalBoot["reset_reason"].as<const char*>());
+  }
+  assert(bootCount == 1);
   assert(!run(R"({"cmd":"configure_equipment","expected_revision":0,"equipment":[]})"));
   assert(!run(R"({"cmd":"configure_equipment","expected_revision":"1","equipment":[]})"));
   assert(!run(
@@ -1073,6 +8583,10 @@ int main(int argc, char** argv) {
   assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"write-fails"})"));
   assert(founderOutputs::applied(1) == 0);
   testNvs::failKey = "";
+  const auto beforeInvalidTimedId = testNvs::data;
+  assert(!run(R"({"cmd":"run_device","id":"dev1\u0000other","runtime_ms":100,"event_id":"pulse-1"})"));
+  assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pulse-1\u0000other"})"));
+  assert(testNvs::data == beforeInvalidTimedId);
   assert(run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pulse-1"})"));
   assert(founderOutputs::applied(1) == 100 && gpio[5] == HIGH);
   assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":1000,"event_id":"extend"})"));
@@ -1085,16 +8599,26 @@ int main(int argc, char** argv) {
   assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pulse-1"})"));
   founderEquipment::begin();  // Already-consumed event also rejected after reload.
   assert(!run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pulse-1"})"));
-  assert(!run(
-      R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"far","cmd_id":"far","expires_at_s":1800000061})",
-      true));
+  const std::string currentBoot = statusJson()["boot_session_id"] | "";
+  const auto boundRun = [&](const char* payload) {
+    JsonDocument command;
+    assert(!deserializeJson(command, payload));
+    command["boot_session_id"] = currentBoot;
+    String body;
+    serializeJson(command, body);
+    return run(body.c_str(), true);
+  };
+  assert(!boundRun(
+      R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"far","cmd_id":"far","expires_at_s":1800000061})"));
   assert(run(R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"pulse-2"})"));
   assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
   assert(founderOutputs::applied(1) == 0);
   const char* remotePulse =
-      R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"remote-pulse","cmd_id":"remote-pulse","expires_at_s":1800000010})";
-  assert(run(remotePulse, true));
-  assert(!run(remotePulse, true));
+      R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"remote-pulse","cmd_id":"remote-pulse","expires_at_s":1800000060})";
+  const auto epochsBeforePulse = commandEpochReads;
+  assert(boundRun(remotePulse));
+  assert(commandEpochReads == epochsBeforePulse + 1);
+  assert(!boundRun(remotePulse));
   assert(run(R"({"cmd":"stop_device","id":"dev1"})"));
   assert(run(R"({"cmd":"set_device","id":"dev2","percent":42})"));
   assert(founderOutputs::applied(0) == 100 && founderOutputs::applied(3) == 42);
@@ -1141,6 +8665,25 @@ int main(int argc, char** argv) {
   assert(founderEquipment::hasAssignments());
   founderEquipment::begin();
   assert(founderEquipment::fanEnabled(1));
+  const auto cleanConfiguration = testNvs::data.at("founder-devices/configuration");
+  const std::string storedConfiguration(cleanConfiguration.begin(), cleanConfiguration.end());
+  for (const auto& damaged : {
+      storedConfiguration + "{}",
+      storedConfiguration + std::string(1, '\0'),
+      "{\"schema\":1," + storedConfiguration.substr(1),
+  }) {
+    auto& record = testNvs::data["founder-devices/configuration"];
+    record.assign(damaged.begin(), damaged.end());
+    founderEquipment::begin();
+    assert(!founderEquipment::settingsReady() && !founderEquipment::hasAssignments());
+    assert(!founderEquipment::fanEnabled(1) && !founderApp::setRest(false) && restMode_isEnabled());
+    for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+    assert(record == std::vector<uint8_t>(damaged.begin(), damaged.end()));
+    record = cleanConfiguration;
+    founderEquipment::begin();
+    assert(founderEquipment::settingsReady() && founderEquipment::fanEnabled(1));
+  }
+  std::cout << "Stored equipment JSON: exact byte boundary, duplicate, trailing data and recovery passed\n";
   testNvs::failKey = "founder-devices/configuration";
   assert(!run(
       R"({"cmd":"configure_equipment","equipment":[],"fan_ports":[{"enabled":false,"name":"Zuluft"},{"enabled":false,"name":"Abluft"}]})"));
@@ -1163,6 +8706,462 @@ int main(int argc, char** argv) {
 
   founderOutputs::inhibit();
   assert(!run(R"({"cmd":"set_rest_mode","enabled":false})"));
+  // Advance the host clock across an entire monthly ring, then parse the
+  // production response for a series that is sampled throughout the run.
+  founderHistory::begin();
+  const uint32_t firstMonthlySample = nowMs;
+  constexpr uint32_t HourMs = 3600000;
+  constexpr unsigned MonthlyHours = 720;
+  for (unsigned hour = 0; hour <= MonthlyHours; ++hour) {
+    nowMs = firstMonthlySample + hour * HourMs;
+    founderHistory::loop();
+  }
+  String fullMonth;
+  assert(founderHistory::monthlyJson("FAN1", "actuation.percent", fullMonth) == 200);
+  JsonDocument fullMonthReport;
+  assert(!deserializeJson(fullMonthReport, fullMonth));
+  const auto fullMonthBuckets = fullMonthReport["buckets"].as<JsonArrayConst>();
+  assert(fullMonthBuckets.size() == MonthlyHours);
+  const auto monthlySummary = fullMonthReport["summary"];
+  assert(monthlySummary["window_hours"] == 168 && monthlySummary["complete_window"] == true);
+  assert(monthlySummary["buckets_available"] == 168 && monthlySummary["buckets_expected"] == 168);
+  assert(monthlySummary["captures"] == 168 && monthlySummary["valid"] == 168);
+  assert(monthlySummary["samples_expected"] == 20160 && monthlySummary["samples_required"] == 10080);
+  assert(monthlySummary["minimum"].isNull() && monthlySummary["maximum"].isNull() && monthlySummary["mean"].isNull());
+
+  founderHistory::begin();
+  constexpr uint32_t SampleMs = 30000;
+  for (unsigned n = 0; n <= 6 * HourMs / SampleMs; ++n) {
+    nowMs = firstMonthlySample + n * SampleMs;
+    founderHistory::loop();
+  }
+  String fullDaySummary;
+  assert(founderHistory::dailyJson("FAN1", "actuation.percent", fullDaySummary) == 200);
+  JsonDocument fullDayReport;
+  assert(!deserializeJson(fullDayReport, fullDaySummary));
+  const auto sixHours = fullDayReport["summary"];
+  assert(sixHours["complete_window"] == true && sixHours["valid"] == 720);
+  assert(sixHours["samples_expected"] == 720 && sixHours["samples_required"] == 360);
+  assert(sixHours["minimum"] == 0 && sixHours["maximum"] == 0 && sixHours["mean"] == 0);
+  for (unsigned hour = 0; hour < MonthlyHours; ++hour) {
+    const auto bucket = fullMonthBuckets[hour];
+    assert(bucket["uptime_ms"] == uint32_t(firstMonthlySample + (hour + 1) * HourMs));
+    assert(bucket["captures"] == 1 && bucket["valid"] == 1 && bucket["mean"] == 0);
+    assert(bucket["time_consistent"].is<bool>());
+  }
+  std::cout << "Full monthly history response and rollover passed\n";
+  founderHistory::begin();
+  founderDevices::historyCapacityFixture = true;
+  for (unsigned hour = 0; hour < MonthlyHours; ++hour) {
+    nowMs = firstMonthlySample + hour * HourMs;
+    founderHistory::loop();
+  }
+  founderDevices::historyCapacityFixture = false;
+  constexpr const char* wideSource = "history-probe-00-00000000000000000000";
+  String maximumLive;
+  testString::largestReserve = 0;
+  assert(founderHistory::liveJson(maximumLive) == 200);
+  const size_t liveReservation = testString::largestReserve;
+  JsonDocument maximumReport;
+  assert(!deserializeJson(maximumReport, maximumLive));
+  assert(maximumReport["samples"].size() == 120 && maximumReport["series"].size() == 64);
+  assert(maximumReport["omitted"] == 1);
+  for (const auto series : maximumReport["series"].as<JsonArrayConst>()) {
+    assert(series["values"].size() == 120);
+    if (series["source"] == wideSource) {
+      assert(series["values"][0].as<double>() < -1e38 && isfinite(series["values"][0].as<double>()));
+    }
+  }
+  String maximumBuckets;
+  testString::largestReserve = 0;
+  assert(founderHistory::monthlyJson(wideSource, "climate.temperature_c", maximumBuckets) == 200);
+  const size_t bucketReservation = testString::largestReserve;
+  assert(!deserializeJson(maximumReport, maximumBuckets));
+  assert(maximumReport["buckets"].size() == MonthlyHours);
+  assert(maximumReport["buckets"][719]["minimum"].as<double>() < -1e38);
+  assert(maximumLive.length() <= liveReservation && liveReservation <= 384 * 1024);
+  assert(maximumBuckets.length() <= bucketReservation && bucketReservation <= 192 * 1024);
+  std::cout << "History full-capacity bytes (payload / largest reservation): live "
+            << maximumLive.length() << " / " << liveReservation << ", monthly "
+            << maximumBuckets.length() << " / " << bucketReservation << '\n';
+
+  String historyFailure;
+  testString::reserveLimit = 64;
+  assert(founderHistory::liveJson(historyFailure) == 503);
+  assert(historyFailure == R"({"error":"HISTORY_MEMORY"})");
+  assert(founderHistory::monthlyJson(wideSource, "climate.temperature_c", historyFailure) == 503);
+  assert(historyFailure == R"({"error":"HISTORY_MEMORY"})");
+  testString::reserveLimit = testString::NoLimit;
+  testString::appendLimit = 2048;
+  assert(founderHistory::liveJson(historyFailure) == 503);
+  assert(historyFailure == R"({"error":"HISTORY_MEMORY"})");
+  assert(founderHistory::monthlyJson(wideSource, "climate.temperature_c", historyFailure) == 503);
+  assert(historyFailure == R"({"error":"HISTORY_MEMORY"})");
+  testString::appendLimit = testString::NoLimit;
+  founderHistory::begin();
+  const auto savedEpoch = testEpoch;
+  const bool savedClockReady = clockReady;
+  clockReady = true;
+  const uint32_t clockTestStart = nowMs;
+  for (unsigned offset : {0U, 30U, 300U, 330U, 900U}) {
+    nowMs = clockTestStart + offset * 1000;
+    testEpoch = savedEpoch + offset + (offset == 330 ? 60 : 0);
+    founderHistory::loop();
+  }
+  String clockBuckets;
+  assert(founderHistory::dailyJson("FAN1", "actuation.percent", clockBuckets) == 200);
+  JsonDocument clockReport;
+  assert(!deserializeJson(clockReport, clockBuckets));
+  const auto buckets = clockReport["buckets"].as<JsonArrayConst>();
+  assert(buckets.size() == 4 && buckets[0]["time_consistent"] == true);
+  assert(buckets[1]["time_consistent"] == false && buckets[1]["epoch_s"] == savedEpoch + 300);
+  assert(buckets[2]["time_consistent"] == false && buckets[2]["epoch_s"].isNull());
+  assert(buckets[3]["time_consistent"] == true);
+  founderHistory::begin();
+  const std::time_t reference = savedEpoch;
+  auto localMidnight = *std::localtime(&reference);
+  localMidnight.tm_hour = localMidnight.tm_min = localMidnight.tm_sec = 0;
+  localMidnight.tm_isdst = -1;
+  const auto today = uint32_t(std::mktime(&localMidnight));
+  --localMidnight.tm_mday;
+  localMidnight.tm_isdst = -1;
+  const auto yesterday = uint32_t(std::mktime(&localMidnight));
+  for (uint32_t n = 0; n <= today - yesterday; n += 60) {
+    nowMs = clockTestStart + n * 1000;
+    testEpoch = yesterday + n;
+    founderHistory::loop();
+  }
+  assert(founderHistory::weeklyJson("FAN1", "actuation.percent", clockBuckets) == 200);
+  assert(!deserializeJson(clockReport, clockBuckets));
+  const auto calendar = clockReport["calendar_yesterday"];
+  assert(calendar["start_epoch_s"] == yesterday && calendar["end_epoch_s"] == today);
+  assert(calendar["samples_expected"] == (today - yesterday) / 30);
+  assert(calendar["samples_valid"] == (today - yesterday) / 60 && calendar["mean"] == 0);
+  assert(calendar["previous_day"]["samples_valid"] == 0 && calendar["mean_delta"].isNull());
+  --localMidnight.tm_mday;
+  localMidnight.tm_isdst = -1;
+  const auto twoDaysAgo = uint32_t(std::mktime(&localMidnight));
+  assert(calendar["previous_day"]["start_epoch_s"] == twoDaysAgo);
+  assert(calendar["previous_day"]["end_epoch_s"] == yesterday);
+
+  founderHistory::begin();
+  for (uint32_t n = 0; n <= today - twoDaysAgo; n += 60) {
+    nowMs = clockTestStart + n * 1000;
+    testEpoch = twoDaysAgo + n;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, testEpoch < yesterday ? 21 : 23, "calendar-probe");
+    founderHistory::loop();
+  }
+  assert(founderHistory::weeklyJson("calendar-probe", "climate.temperature_c", clockBuckets) == 200);
+  assert(!deserializeJson(clockReport, clockBuckets));
+  const auto comparison = clockReport["calendar_yesterday"];
+  assert(comparison["mean"] == 23 && comparison["previous_day"]["mean"] == 21);
+  assert(comparison["previous_day"]["samples_expected"] == (yesterday - twoDaysAgo) / 30);
+  assert(comparison["mean_delta"] == 2);
+  assert(comparison["light_sampled_lux_hours"].isUnbound());
+  founderHistory::begin();
+  for (uint32_t n = 0; n <= today - twoDaysAgo; n += 30) {
+    nowMs = clockTestStart + n * 1000;
+    testEpoch = twoDaysAgo + n;
+    const auto sample = n / 30;
+    const bool recentDay = testEpoch >= yesterday;
+    const bool valid = sample % 4 < (recentDay ? 3U : 2U);
+    signalRegistry_publish(SIGNAL_LIGHT_LUX, valid ? 120.f : NAN, "calendar-light");
+    founderHistory::loop();
+  }
+  assert(founderHistory::weeklyJson("calendar-light", "light.lux", clockBuckets) == 200);
+  assert(!deserializeJson(clockReport, clockBuckets));
+  const auto lightDay = clockReport["calendar_yesterday"];
+  const auto sampledSeconds = (today - yesterday) * 3 / 4;
+  assert(lightDay["light_sampled_s"] == sampledSeconds);
+  assert(std::abs(lightDay["light_sampled_lux_hours"].as<double>() - 120.0 * sampledSeconds / 3600) < 0.01);
+  assert(lightDay["previous_day"]["light_sampled_s"] == (yesterday - twoDaysAgo) / 2);
+  assert(lightDay["previous_day"]["light_sampled_lux_hours"].isNull());
+  std::tm monday{};
+  monday.tm_year = 2027 - 1900;
+  monday.tm_mon = 0;
+  monday.tm_mday = 4;
+  monday.tm_isdst = -1;
+  const auto weekEnd = uint32_t(std::mktime(&monday));
+  monday.tm_mday -= 7;
+  monday.tm_isdst = -1;
+  const auto weekStart = uint32_t(std::mktime(&monday));
+  founderHistory::begin();
+  for (uint32_t n = 0; n <= weekEnd - weekStart; n += 60) {
+    nowMs = clockTestStart + n * 1000;
+    testEpoch = weekStart + n;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, n < weekEnd - weekStart ? 20 : 40, "calendar-probe");
+    founderHistory::loop();
+  }
+  assert(founderHistory::monthlyJson("calendar-probe", "climate.temperature_c", clockBuckets) == 200);
+  assert(!deserializeJson(clockReport, clockBuckets));
+  const auto week = clockReport["calendar_last_week"];
+  assert(week["start_epoch_s"] == weekStart && week["end_epoch_s"] == weekEnd);
+  assert(week["samples_expected"] == (weekEnd - weekStart) / 30);
+  assert(week["samples_valid"] == (weekEnd - weekStart) / 60 && week["mean"] == 20);
+  uint32_t elapsedThisWeek = 24 * 3600;
+  nowMs += elapsedThisWeek * 1000;
+  testEpoch += elapsedThisWeek;
+  founderHistory::loop();
+  assert(founderHistory::monthlyJson("calendar-probe", "climate.temperature_c", clockBuckets) == 200);
+  assert(!deserializeJson(clockReport, clockBuckets));
+  assert(clockReport["calendar_last_week"]["start_epoch_s"] == weekStart);
+  assert(clockReport["calendar_last_week"]["mean"] == 20);
+  for (const unsigned days : {28U, 29U, 31U}) {
+    std::tm monthBoundary{};
+    monthBoundary.tm_year = (days == 29 ? 2028 : 2027) - 1900;
+    monthBoundary.tm_mon = days == 31 ? 0 : 2;
+    monthBoundary.tm_mday = 1;
+    monthBoundary.tm_isdst = -1;
+    const auto monthEnd = uint32_t(std::mktime(&monthBoundary));
+    --monthBoundary.tm_mon;
+    monthBoundary.tm_isdst = -1;
+    const auto monthStart = uint32_t(std::mktime(&monthBoundary));
+    assert(monthEnd - monthStart == days * 86400);
+    founderHistory::begin();
+    for (uint32_t n = 0; n <= monthEnd - monthStart; n += 3600) {
+      nowMs = clockTestStart + n * 1000;
+      testEpoch = monthStart + n;
+      signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, "calendar-probe");
+      founderHistory::loop();
+    }
+    assert(founderHistory::monthlyJson("calendar-probe", "climate.temperature_c", clockBuckets) == 200);
+    assert(!deserializeJson(clockReport, clockBuckets));
+    const auto month = clockReport["calendar_last_month"];
+    const unsigned retained = days == 31 ? MonthlyHours - 1 : days * 24;
+    assert(month["start_epoch_s"] == monthStart && month["end_epoch_s"] == monthEnd);
+    assert(month["samples_expected"] == days * 2880 && month["buckets_expected"] == days * 24);
+    assert(month["buckets_retained"] == retained && month["buckets_used"] == retained);
+    assert(month["samples_valid"] == retained && month["mean"].isNull());
+  }
+  clockReady = false;
+  assert(founderHistory::weeklyJson("FAN1", "actuation.percent", clockBuckets) == 200);
+  assert(!deserializeJson(clockReport, clockBuckets));
+  assert(!clockReport["calendar_yesterday"].isUnbound() && clockReport["calendar_yesterday"].isNull());
+  assert(founderHistory::monthlyJson("calendar-probe", "climate.temperature_c", clockBuckets) == 200);
+  assert(!deserializeJson(clockReport, clockBuckets));
+  assert(!clockReport["calendar_last_week"].isUnbound() && clockReport["calendar_last_week"].isNull());
+  assert(!clockReport["calendar_last_month"].isUnbound() && clockReport["calendar_last_month"].isNull());
+  testEpoch = savedEpoch;
+  clockReady = savedClockReady;
+  founderHistory::begin();
+  signalRegistry_publish(SIGNAL_LIGHT_LUX, 120, "light-probe");
+  founderHistory::loop();
+  String exposure;
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure) == 200);
+  JsonDocument lightReport;
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["light_exposure"]["lux_hours"].isNull());
+  assert(lightReport["light_exposure"]["latest_lux"] == 120);
+  nowMs += 30000;
+  signalRegistry_publish(SIGNAL_LIGHT_LUX, 240, "light-probe");
+  founderHistory::loop();
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure) == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["light_exposure"]["observed_s"] == 30);
+  assert(lightReport["light_exposure"]["unknown_s"] == 30);
+  assert(lightReport["light_exposure"]["lux_hours"] == 1.5);
+  assert(lightReport["light_exposure"]["latest_lux"] == 240);
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "100", "200", exposure, "180") == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["light_exposure"]["threshold_lux"] == 180);
+  assert(lightReport["light_exposure"]["at_or_above_s"] == 15);
+  assert(lightReport["light_exposure"]["below_s"] == 15);
+  assert(lightReport["light_exposure"]["transitions"]["count"] == 0);
+  assert(lightReport["light_exposure"]["unknown_s"] == 30);
+  assert(lightReport["target"]["inside_s"] == 20);
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure, "-1") == 400);
+  assert(founderHistory::summaryJson("light-probe", "climate.temperature_c", "1", "", "", exposure, "180") == 400);
+  nowMs += 60000;  // A stopped recorder cannot report current exposure.
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure) == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["current"] == false && lightReport["light_exposure"]["lux_hours"].isNull());
+  assert(lightReport["light_exposure"]["latest_lux"].isNull());
+  assert(lightReport["light_exposure"]["observed_s"] == 0);
+  assert(lightReport["light_exposure"]["unknown_s"] == 60);
+  for (const float raw : {0.f, NAN, -1.f}) {
+    nowMs += 30000;
+    signalRegistry_publish(SIGNAL_LIGHT_LUX, raw, "light-probe");
+    founderHistory::loop();
+    assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure) == 200);
+    assert(!deserializeJson(lightReport, exposure));
+    auto latest = lightReport["light_exposure"]["latest_lux"];
+    if (raw == 0) assert(latest.is<float>() && latest == 0);
+    else assert(!latest.isUnbound() && latest.isNull());
+  }
+  founderHistory::begin();
+  for (const float lux : {120.f, 130.f, 230.f, 240.f}) {
+    nowMs += SampleMs;
+    signalRegistry_publish(SIGNAL_LIGHT_LUX, lux, "light-probe");
+    founderHistory::loop();
+  }
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "180") == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  const auto lightTransitions = lightReport["light_exposure"]["transitions"];
+  assert(lightTransitions["checked"] == 1 && lightTransitions["count"] == 1);
+  assert(lightTransitions["latest"]["direction"] == "rising");
+  assert(lightTransitions["latest"]["before_lux"] == 130 && lightTransitions["latest"]["after_lux"] == 230);
+  assert(lightTransitions["latest"]["uptime_ms"] == nowMs - SampleMs);
+  founderHistory::begin();
+  for (unsigned n = 0; n < 10; ++n) {
+    nowMs += SampleMs;
+    signalRegistry_publish(SIGNAL_LIGHT_LUX, 120 + 3 * n, "light-probe");
+    founderHistory::loop();
+  }
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure) == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["current"] == true && lightReport["samples_valid"] == 10);
+  assert(fabs(lightReport["trend_per_minute"].as<double>() - 6) < 0.00001);
+  assert(lightReport["trailing_filter"].isUnbound());
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "", "5") == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["trailing_filter"]["samples"] == 5 && lightReport["trailing_filter"]["raw"] == 147 &&
+         lightReport["trailing_filter"]["median"] == 141);
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "", "4") == 400);
+
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "1") == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["spikes"]["minimum_delta"] == 1 && lightReport["spikes"]["checked"] == 6);
+  assert(lightReport["spikes"]["count"] == 0 && lightReport["spikes"]["latest"].isNull());
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "0") == 400);
+  assert(founderHistory::summaryJson("FAN1", "actuation.percent", "5", "", "", exposure, "", "1") == 400);
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "1", "", "", exposure) == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(!lightReport["trend_per_minute"].isUnbound() && lightReport["trend_per_minute"].isNull());
+  for (unsigned n = 10; n < 14; ++n) {
+    nowMs += SampleMs;
+    signalRegistry_publish(SIGNAL_LIGHT_LUX, 120 + 3 * n + (n == 11 ? 40 : 0), "light-probe");
+    founderHistory::loop();
+  }
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "10") == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["spikes"]["count"] == 1 && lightReport["spikes"]["latest"]["value"] == 193);
+  assert(lightReport["spikes"]["latest"]["baseline"] == 153);
+  nowMs += 60000;
+  assert(founderHistory::summaryJson("light-probe", "light.lux", "5", "", "", exposure, "", "1") == 200);
+  assert(!deserializeJson(lightReport, exposure));
+  assert(lightReport["current"] == false && lightReport["trend_per_minute"].isNull());
+  assert(lightReport["spikes"]["checked"] == 0 && lightReport["spikes"]["latest"].isNull());
+  founderHistory::begin();
+  for (unsigned n = 0; n < 10; ++n) {
+    nowMs += SampleMs;
+    signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20.0f + n * 0.1f, "temperature-probe");
+    founderHistory::loop();
+  }
+  String estimate;
+  assert(founderHistory::summaryJson("temperature-probe", "climate.temperature_c", "5", "", "", estimate) == 200);
+  JsonDocument estimateReport;
+  assert(!deserializeJson(estimateReport, estimate));
+  assert(estimateReport["temperature_estimate"]["ahead_s"] == 300);
+  assert(fabs(estimateReport["temperature_estimate"]["value"].as<double>() - 21.9) < 0.0001);
+  assert(founderHistory::summaryJson("temperature-probe", "climate.temperature_c", "15", "", "", estimate) == 200);
+  assert(!deserializeJson(estimateReport, estimate) && estimateReport["temperature_estimate"].isUnbound());
+  nowMs += 60000;
+  assert(founderHistory::summaryJson("temperature-probe", "climate.temperature_c", "5", "", "", estimate) == 200);
+  assert(!deserializeJson(estimateReport, estimate));
+  assert(estimateReport["temperature_estimate"]["ahead_s"] == 300 &&
+         estimateReport["temperature_estimate"]["value"].isNull());
+  nowMs = 12345;
+  simulatedTimerOffsetUs = (int64_t(UINT32_MAX) + 1) * 1000;
+  JsonDocument uptimeReport;
+  assert(!deserializeJson(uptimeReport, founderApp::status()));
+  assert(uptimeReport["uptime_s"] == 4294979);
+  const std::string bootSession = uptimeReport["boot_session_id"] | "";
+  assert(bootSession.size() == 16 && bootSession.find_first_not_of("0123456789abcdef") == std::string::npos);
+  simulatedTimerOffsetUs = 0;
+  using founderApp::LoopStage;
+  founderApp::recordLoopStage(LoopStage::Web, 250);
+  founderApp::recordLoopDuration(300, LoopStage::Web, 250);
+  founderApp::recordLoopStage(LoopStage::Web, 50);
+  founderApp::recordLoopStage(LoopStage::Mqtt, 60);
+  founderApp::recordLoopDuration(120, LoopStage::Mqtt, 60);
+  const auto loopReport = statusJson();
+  assert(loopReport["loop_timing"]["last_us"] == 120);
+  assert(loopReport["loop_timing"]["max_us"] == 300);
+  assert(loopReport["loop_timing"]["max_loop_stage"] == "web");
+  assert(loopReport["loop_timing"]["max_stage_us"]["web"] == 250);
+  assert(loopReport["loop_timing"]["max_stage_us"]["mqtt"] == 60);
+  assert(loopReport["loop_timing"]["max_loop_stage_us"] == 250);
+  assert(loopReport["loop_timing"]["oled_frame"].isNull());
+  founderApp::recordOledFrame(301, 500, true);
+  founderApp::recordOledFrame(25, 800, false);
+  const auto displayReport = statusJson();
+  const auto frame = displayReport["loop_timing"]["oled_frame"];
+  assert(frame["last_render_us"] == 25);
+  assert(frame["last_flush_us"] == 800);
+  assert(frame["last_flush_ok"] == false);
+  assert(frame["max_render_us"] == 301);
+  assert(frame["max_flush_us"] == 800);
+  checkHistoryHttpTiming();
+  assert(statusJson()["boot_session_id"] == bootSession.c_str());
+  assert(restMode_setEnabled(false, true));
+  founderApp::bootSafetyBegin("BROWNOUT");
+  assert(statusJson()["boot_session_id"] != bootSession.c_str());
+  assert(restMode_isEnabled());
+  Preferences storedPause;
+  assert(storedPause.begin("vgrow-rest", true) && storedPause.getBool("enabled", false));
+  founderApp::bootSafetyBegin("POWER_ON");
+  founderApp::settingsBegin();
+  assert(restMode_isEnabled() && statusJson()["schedule_resume_pending"] == false);
+
+  assert(restMode_setEnabled(false, true));
+  const uint32_t releaseRecord[] = {0x47525631U, ~0x47525631U};
+  const auto* releaseBytes = reinterpret_cast<const uint8_t*>(releaseRecord);
+  testNvs::data["founder-app/operation"].assign(releaseBytes, releaseBytes + sizeof(releaseRecord));
+  founderApp::bootSafetyBegin("UNKNOWN");
+  founderApp::settingsBegin();
+  assert(restMode_isEnabled() && statusJson()["schedule_resume_pending"] == false);
+  assert(storedPause.getBool("enabled", false));
+  for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+
+  assert(restMode_setEnabled(false, true));
+  testNvs::data["founder-app/operation"].assign(releaseBytes, releaseBytes + sizeof(releaseRecord));
+  testNvs::failKey = "vgrow-rest/enabled";
+  founderApp::bootSafetyBegin("TASK_WATCHDOG");
+  founderApp::settingsBegin();
+  founderApp::loop();
+  const auto failedFaultPause = statusJson();
+  const auto& faultIntent = testNvs::data.at("founder-app/operation");
+  uint32_t persistedMarker = 0;
+  memcpy(&persistedMarker, faultIntent.data(), sizeof(persistedMarker));
+  assert(persistedMarker == 0x50415553U);
+  assert(restMode_isEnabled() && failedFaultPause["schedule_resume_pending"] == false);
+  assert(failedFaultPause["schedule_resume_error"] == true && failedFaultPause["warning"] == "RESUME_FAILED");
+  founderApp::bootSafetyBegin("POWER_ON");
+  founderApp::settingsBegin();
+  assert(restMode_isEnabled() && statusJson()["schedule_resume_pending"] == false);
+  for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+  testNvs::failKey = "";
+
+  assert(restMode_setEnabled(false, true));
+  testNvs::data["founder-app/operation"].assign(releaseBytes, releaseBytes + sizeof(releaseRecord));
+  const auto persistedBeforeFault = testNvs::data;
+  testNvs::failWrites = true;
+  founderApp::bootSafetyBegin("PANIC");
+  founderApp::settingsBegin();
+  founderApp::loop();
+  const auto doubleFailure = statusJson();
+  assert(restMode_isEnabled() && doubleFailure["schedule_resume_pending"] == false);
+  assert(doubleFailure["schedule_resume_error"] == true && doubleFailure["warning"] == "RESUME_FAILED");
+  for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+  assert(testNvs::data == persistedBeforeFault);
+  testNvs::failWrites = false;
+  founderEvents::begin();
+  for (unsigned revision = 1; revision <= 80; ++revision) {
+    founderEvents::configuration(revision);
+  }
+  String fullEventResponse;
+  assert(founderEvents::snapshot(fullEventResponse));
+  JsonDocument fullEventSnapshot;
+  assert(!deserializeJson(fullEventSnapshot, fullEventResponse));
+  const auto eventLog = fullEventSnapshot["event_log"].as<JsonObjectConst>();
+  const auto eventRows = eventLog["events"].as<JsonArrayConst>();
+  assert(eventLog["capacity"] == 64 && eventLog["count"] == 64 && eventRows.size() == 64);
+  assert(eventLog["total"] == 81 && eventLog["overwritten"] == 17);
+  assert(eventRows[0]["revision"] == 80 && eventRows[63]["revision"] == 17);
+  assert(eventRows[0]["sequence"] == 81 && eventRows[63]["sequence"] == 18);
+  const auto fullEventStatus = statusJson();
+  assert(fullEventStatus["event_log"].as<JsonObjectConst>() == eventLog);
+
   std::cout << "Founder production command parsing, deadlines, duplicate suppression, storage "
                "rollback and status JSON passed\n";
 }
@@ -1172,7 +9171,7 @@ const char* controller() {
   return "SSD1317";
 }
 bool present() {
-  return true;
+  return oledPresent;
 }
 unsigned rotation() {
   return 0;

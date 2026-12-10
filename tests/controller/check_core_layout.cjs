@@ -1,0 +1,162 @@
+// Exercise the embedded HTML with an isolated status fixture. Optional screenshot capture.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const args = {};
+for (let i = 2; i < process.argv.length; i += 2) args[process.argv[i]] = process.argv[i + 1];
+const playwright = require(args['--playwright'] || 'playwright');
+const engine = args['--engine'] || 'chromium';
+
+(async () => {
+  const html = fs.readFileSync(args['--page'] || 'src/controller/page.h','utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+  const status = JSON.parse(fs.readFileSync(args['--blank'],'utf8'));
+  const sensors = [
+    ['SHT4x',3,68,'climate.temperature_c','C',23.4],
+    ['SHT4x',3,68,'climate.humidity_pct','%',63.2],
+    ['SCD41',2,98,'climate.co2_ppm','ppm',812],
+    ['VEML7700',1,16,'light.lux','lx',8540],
+  ];
+  const samples = Array.from({length:11},(_,i)=>({uptime_ms:i*30000}));
+  const series = [];
+  status.signals = [];
+  for(const [type,channel,address,id,unit,value] of sensors){
+    const source=type+'@ch'+channel+'/0x'+address.toString(16).toUpperCase();
+    let device=status.devices.find(d=>d.source===source);
+    if(!device){device={source,type,channel,address,ready:true,signals:[]};status.devices.push(device);}
+    const reading={source,id,unit,value,age_ms:1200,valid:true,quality:'OK'};
+    device.signals.push(reading);status.signals.push(reading);
+    const offsets=[-.6,-.4,-.2,-.3,-.4,-.2,0,.1,0,-.1,0];
+    series.push({kind:'sensor',source,signal:id,unit,values:offsets.map(n=>value+n*(unit==='ppm'||unit==='lx'?30:1))});
+  }
+  for(const [index,name,profile,output] of [[1,'Pumpe','pump','OUT5_1'],[2,'Licht','light_0_10v','0_10V_OUT_1']]){
+    status.equipment.push({id:'dev'+index,name,profile,output,enabled:true,mode:'manual',plan:{enabled:false,slots:[]},
+      applied_percent:0,requested_percent:0,max_runtime_ms:10000,reason:'REST'});
+    status.outputs.find(o=>o.id===output).assigned=true;
+  }
+  Object.assign(status.virtual_climate,{quality:'OK',source:status.signals[0].source,air_vpd_kpa:1.06,dew_point_c:16,absolute_humidity_g_m3:13.3,wet_bulb_estimated_c:18.7});
+  const browser=await playwright[engine].launch({headless:true,executablePath:args['--browser']});
+  try{
+    const page=await browser.newPage({viewport:{width:390,height:844},colorScheme:'light',isMobile:true,hasTouch:true});
+    const errors=[],writes=[];let offline=false;
+    page.on('pageerror',error=>errors.push(error.message));
+    await page.route('**/*',route=>{
+      const url=new URL(route.request().url());
+      assert.equal(url.origin,'http://grova.test');
+      if(route.request().method()!=='GET'){writes.push(url.pathname);return route.abort();}
+      if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
+      if(url.pathname==='/api/v1/status')return route.fulfill({status:offline?503:200,json:status});
+      if(url.pathname==='/api/v1/history')return route.fulfill({json:{capacity:120,interval_s:30,samples,series}});
+      return route.fulfill({status:404,json:{}});
+    });
+    await page.goto('http://grova.test/');
+    await page.waitForFunction(()=>connected&&historyData&&!historyBusy);
+    const capture=async name=>{
+      if(args['--screenshots']){
+        fs.mkdirSync(args['--screenshots'],{recursive:true});
+        await page.screenshot({path:path.join(args['--screenshots'],name+'.png')});
+      }
+    };
+    if(args['--page']){
+      await capture('uebersicht');
+      await page.click('#nav-manage');
+      await capture('geraete');
+      return;
+    }
+    status.rest_mode.enabled=false;
+    status.schedule_run_enabled=true;
+    for(const device of status.equipment)device.reason='MANUAL';
+    await page.evaluate(()=>refresh());
+    assert.equal(await page.locator('#rest').innerText(),'Alles pausieren');
+    const climateBox=await page.locator('#virtualClimate').boundingBox();
+    const mobileNav=await page.locator('nav').boundingBox();
+    assert(climateBox.y+climateBox.height<=mobileNav.y);
+    await capture('uebersicht');
+    status.rest_mode.enabled=true;status.schedule_run_enabled=false;
+    for(const device of status.equipment)device.reason='REST';
+    await page.evaluate(()=>refresh());
+    await page.click('#nav-manage');
+    const card=page.locator('#deviceLinks button').first();
+    assert.match(await card.innerText(),/Pumpe[\s\S]*Aus[\s\S]*Controller pausiert/);
+    await card.click();await page.locator('#wizardHeader').waitFor();await page.click('#wizardCancel');
+    await page.click('#nav-overview');
+    const fits=()=>page.evaluate(()=>{
+      const nav=document.querySelector('nav').getBoundingClientRect();
+      return [...document.querySelectorAll('#lockState,#signals article,#virtualClimate')].every(node=>{
+        const box=node.getBoundingClientRect();return box.top>=0&&box.bottom<=nav.top&&box.height>0;
+      });
+    });
+    assert.equal(await page.locator('#signals article').count(),4);assert(await fits());
+    await page.click('#rest');await page.locator('#resumeDialog').waitFor();
+    await page.getByRole('button',{name:'Abbrechen',exact:true}).click();
+    for(const width of [320,820,1440]){
+      await page.setViewportSize({width,height:width===820?1180:width===320?844:900});
+      const columns=width===1440?4:2;
+      for(const selector of ['#signals','#virtualClimateValues']){
+        const tracks=await page.locator(selector).evaluate(grid=>getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+        assert.equal(tracks,columns,selector+' at '+width);
+      }
+      for(const view of ['manage','sensors','history','settings','overview']){
+        await page.click('#nav-'+view);
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),view+' at '+width);
+      }
+    }
+    await page.locator('#nav-overview').evaluate(node=>node.blur());
+    await capture('desktop');
+    const rows=page.locator('.device-row'),original=await rows.nth(1).boundingBox();
+    await rows.first().locator(':scope > summary').click();
+    assert.equal((await rows.nth(1).boundingBox()).height,original.height);
+    assert(await rows.first().locator('input').isVisible());
+    await page.click('#climateInputSettings summary');
+    assert(await page.locator('#climateTemperatureSource').isVisible());
+    await page.click('#editLayout');
+    const climateWidget=page.getByRole('checkbox',{name:'Berechnetes Raumklima',exact:true});
+    const scheduleWidget=page.getByRole('checkbox',{name:'Nächste Aktion',exact:true});
+    await climateWidget.uncheck();
+    await scheduleWidget.uncheck();
+    await page.evaluate(()=>refresh());
+    assert(await page.locator('#virtualClimate').isHidden());
+    assert(await page.locator('#nextAction').isHidden());
+    assert(await page.locator('#operationState').isVisible());
+    await page.evaluate(()=>{
+      const saved=JSON.parse(localStorage.getItem(dashboardCardsStorageKey(state.cube_id)));
+      if(!saved.hidden.includes('widget.climate')||!saved.hidden.includes('widget.schedule'))throw Error('Missing widget IDs');
+      saved.hidden.push('widget.unknown');
+      applyDashboardCards(saved);
+      renderSensors(state);
+    });
+    assert.equal(await page.locator('#dashboardWidgetChoices input').count(),2);
+    assert.equal(await climateWidget.isChecked(),false);
+    await climateWidget.check();
+    await scheduleWidget.check();
+    await page.getByRole('button',{name:'In diesem Browser speichern'}).click();
+    assert.match(await page.locator('#dashboardLayoutStatus').innerText(),/in diesem Browser gespeichert/);
+    await page.getByRole('button',{name:'Fertig',exact:true}).click();
+    status.schedule_resume_pending=true;
+    await page.evaluate(()=>refresh());
+    assert.match(await page.locator('#lockState').innerText(),/Wiederanlauf ausstehend/);
+    status.schedule_resume_pending=false;
+    status.rest_mode.enabled=false;
+    status.schedule_run_enabled=false;
+    await page.evaluate(()=>refresh());
+    assert.match(await page.locator('#lockState').innerText(),/Manuell freigegeben · Zeitpläne pausiert/);
+    assert.match(await page.locator('#nextAction').innerText(),/Zeitpläne pausiert/);
+    status.time_synced=true;
+    status.schedule_run_enabled=true;status.equipment[1].mode='automatic';
+    status.equipment[1].reason='MANUAL';status.equipment[1].automation_status={reason:'TARGET_CONTROL',execution_block:'NONE'};status.equipment[1].applied_percent=45;
+    await page.evaluate(()=>refresh());assert.match(await page.locator('#lockState').innerText(),/Automatik freigegeben/);
+    assert.match(await page.locator('#nextAction').innerText(),/Keine geplante Aktion/);
+    await page.click('#nav-manage');assert.match(await page.locator('#deviceLinks').innerText(),/45 %[\s\S]*Zielregelung/);
+    offline=true;await page.evaluate(()=>refresh());assert.match(await card.innerText(),/Unbekannt/);
+    assert.equal(await page.locator('#rest').isDisabled(),true);
+    offline=false;status.equipment=[];status.signals[0].quality='STALE';status.signals[0].valid=false;
+    status.signals[1].quality='MISSING';status.signals[1].value=null;status.signals[1].valid=false;
+    await page.evaluate(()=>refresh());assert.match(await page.locator('#deviceLinks').innerText(),/Noch keine Geräte/);
+    await page.click('#nav-overview');
+    const cards=page.locator('#signals article');
+    assert.match(await cards.nth(0).innerText(),/Messwert veraltet/);
+    assert.match(await cards.nth(1).innerText(),/Kein aktueller Messwert/);
+    for(const index of [0,1])assert.equal(await cards.nth(index).locator('.metric').innerText(),'—');
+    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
+    console.log('Core layout passed: 320/390/820/1440, status, history, empty, stale, offline, read-only navigation and details.');
+  }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

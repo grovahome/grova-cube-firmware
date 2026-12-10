@@ -8,21 +8,37 @@ permissions:
   contents: read
 
 jobs:
+  event-webhook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Verify event webhook delivery on loopback
+        run: |
+          python tests/controller/event_webhook_test.py
+          python tests/controller/event_webhook_interop.py
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
-          python-version: "3.x"
+          python-version: "3.11"
+
+      - name: Check Founder HTTP route documentation
+        run: python tests/controller/http_routes_test.py
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: npm
@@ -33,8 +49,57 @@ jobs:
       - name: Install Chromium and system dependencies
         run: npx playwright install --with-deps chromium
 
-      - name: Install PlatformIO
-        run: python -m pip install --upgrade platformio
+      - name: Install PlatformIO and profile validation dependency
+        run: python -m pip install platformio==6.1.19 jsonschema==4.25.1
+
+      - name: Test bench recorder with simulated status
+        run: python tests/controller/record_soak_test.py
+
+      - name: Test pinned sensor redundancy recording and replay
+        run: python tests/controller/record_redundancy_test.py
+
+      - name: Verify same-fixture bench comparison
+        run: python tests/controller/compare_soak_test.py
+
+      - name: Verify Board 2 soak verdict reconciliation
+        run: python tests/controller/soak_audit_test.py
+
+      - name: Verify bench update evidence against the pinned image and backup
+        run: python tests/controller/soak_update_test.py
+
+      - name: Test offline actuator history comparison
+        run: python tests/controller/actuation_history_test.py
+
+      - name: Test offline opening and watering patterns
+        run: python tests/controller/history_patterns_test.py
+
+      - name: Test private cycle journal and summary export
+        run: python tests/controller/cycle_journal_test.py
+
+      - name: Test temperature baseline and reference review
+        run: python tests/controller/temperature_baseline_test.py
+
+      - name: Test prospective temperature comparisons
+        run: python tests/controller/temperature_estimate_test.py
+
+      - name: Test typed virtual-signal recipes
+        run: python tests/controller/history_recipe_test.py
+
+      - name: Test fixed-rate digital usage estimates
+        run: python tests/controller/digital_usage_test.py
+
+      - name: Test Founder OTA status check
+        run: python tests/controller/check_ota_test.py
+
+      - name: Test Founder package verification offline
+        run: python tests/controller/package_firmware_test.py
+
+      - name: Validate portable profile format
+        run: |
+          python tools/validate_profiles.py
+          python tools/validate_profiles.py --catalog
+          python tests/controller/profile_format_test.py
+          node tests/controller/check_profile_hub.cjs
 
       - name: Compile pump safety bench tests (no upload or execution)
         run: pio test -e grova_core_v1 -f test_pump_safety --without-uploading --without-testing
@@ -51,13 +116,38 @@ jobs:
       - name: Build Core S3 application
         run: pio run -e grova_founder_s3
 
+      - name: Verify MQTT permissions, TLS and external readings on loopback
+        run: |
+          # The unprivileged container compiler reads these two PlatformIO libraries.
+          deps=.pio/libdeps/grova_founder_s3
+          chmod a+x .pio .pio/libdeps "$deps" "$deps/ArduinoJson" "$deps/PubSubClient"
+          chmod -R a+rX "$deps/ArduinoJson/src" "$deps/PubSubClient/src"
+          docker run --rm --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
+            --workdir /workspace python:3.11-slim-bookworm sh -ec '
+              apt-get update -qq
+              apt-get install -y --no-install-recommends mosquitto g++ openssl libmbedtls-dev
+              python -m pip install --quiet paho-mqtt==2.1.0
+              runuser -u nobody -- python tests/controller/mqtt_acl_test.py
+              runuser -u nobody -- python tests/controller/mqtt_tls_interop.py
+              runuser -u nobody -- python tests/controller/mqtt_input_interop.py
+            '
+
+      - name: Verify the standalone Founder OTA image
+        run: python tools/firmware_image.py .pio/build/grova_founder_s3/firmware.bin --require-embedded-version
+
+      - name: Assemble and verify the Founder first-flash package
+        run: |
+          python tools/package_firmware.py --skip-build --output-dir .cache/first-flash
+          digest=$(sha256sum .pio/build/grova_founder_s3/firmware.bin | cut -d ' ' -f 1)
+          python tools/package_firmware.py --verify .cache/first-flash --expect-application-sha256 "$digest"
+
       - name: Test controller device services and commands on host
         run: |
           mkdir -p .cache/browser
-          python tests/controller/run_tests.py --blank-output .cache/browser/blank.json
+          python tests/controller/run_tests.py --blank-output .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz
 
       - name: Check embedded web JavaScript
         run: python tests/controller/check_web.py
 
       - name: Run hardware-free browser acceptance suites
-        run: npm run test:browser -- --blank .cache/browser/blank.json
+        run: npm run test:browser -- --blank .cache/browser/blank.json --dashboard-gzip .cache/browser/dashboard.html.gz

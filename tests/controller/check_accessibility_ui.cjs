@@ -1,0 +1,119 @@
+// Check the rendered accessibility tree and touch/keyboard paths without a controller.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const args = {};
+for (let index = 2; index < process.argv.length; index += 2) args[process.argv[index]] = process.argv[index + 1];
+const {chromium} = require(args['--playwright'] || 'playwright');
+
+// Measure rendered text over solid CSS background layers. Image-backed controls are
+// covered separately by the layout tests. Disabled controls are not actionable.
+async function checkTextContrast(page, view, theme) {
+  await page.emulateMedia({colorScheme: theme});
+  const {count, failures} = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d', {willReadFrequently: true});
+    const luminance = () => {
+      const rgb = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(channel => {
+        const s = channel / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    };
+    const paint = color => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); };
+    let count = 0;
+    const failures = [];
+    for (const el of document.querySelectorAll('h1,h2,h3,h4,p,label,summary,button,a,dt,dd,th,td')) {
+      if (!el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}) || el.matches(':disabled')) continue;
+      if (!el.getClientRects().length || ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+      const layers = [];
+      let solid = true;
+      for (let parent = el; parent; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        if (style.backgroundImage !== 'none' || Number(style.opacity) !== 1) { solid = false; break; }
+        layers.unshift(style.backgroundColor);
+        if (style.backgroundColor.startsWith('rgb(')) break;
+      }
+      if (!solid) continue;
+      paint('white');
+      for (const layer of layers) paint(layer);
+      const bg = luminance();
+      const style = getComputedStyle(el);
+      paint(style.color);
+      const fg = luminance();
+      const ratio = (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+      const large = parseFloat(style.fontSize) >= 24 ||
+        (Number(style.fontWeight) >= 700 && parseFloat(style.fontSize) >= 18.67);
+      if (ratio < (large ? 3 : 4.5)) failures.push([el.id || el.innerText.slice(0, 48), ratio.toFixed(2)]);
+      ++count;
+    }
+    return {count, failures};
+  });
+  assert(count >= 8, view + ' did not render enough text to check');
+  assert.deepEqual(failures, [], view + '/' + theme + ': ' + JSON.stringify(failures));
+}
+
+(async () => {
+  const status = JSON.parse(fs.readFileSync(args['--blank'], 'utf8'));
+  status.equipment.push(
+    {id: 'dev1', name: 'Regallicht', profile: 'light_switch', output: 'OUT12_1', voltage: 12,
+     mode: 'scheduled', plan: {enabled: true, slots: [{start_minute: 480, end_minute: 540, percent: 100}]},
+     applied_percent: 0, requested_percent: 0, reason: 'REST'},
+    {id: 'dev2', name: 'Pumpe', profile: 'pump', output: 'OUT5_1', voltage: 5,
+     mode: 'manual', plan: {enabled: false, slots: []}, max_runtime_ms: 1000,
+     applied_percent: 0, requested_percent: 0, reason: 'REST'});
+  for (const output of status.outputs) output.assigned = status.equipment.some(d => d.output === output.id);
+  const html = fs.readFileSync('src/controller/page.h', 'utf8').match(/R"HTML\(([\s\S]*)\)HTML"/)[1];
+  const browser = await chromium.launch({headless: true, executablePath: args['--browser']});
+  try {
+    const page = await browser.newPage({hasTouch: true, viewport: {width: 390, height: 844}});
+    const writes = [];
+    await page.route('http://grova.test/**', route => {
+      const request = route.request();
+      if (request.method() !== 'GET') writes.push(request.url());
+      const path = new URL(request.url()).pathname;
+      if (path === '/') return route.fulfill({contentType: 'text/html', body: html});
+      if (path === '/api/v1/status') return route.fulfill({json: status});
+      return route.fulfill({json: {samples: [], series: [], events: []}});
+    });
+    await page.goto('http://grova.test/');
+    const nav = page.getByRole('navigation', {name: 'Hauptnavigation'});
+    await page.waitForFunction(() => connected && !statusBusy);
+    const unnamed = [];
+    for (const name of ['Übersicht', 'Geräte', 'Sensoren', 'Verlauf', 'System']) {
+      const tab = nav.getByRole('button', {name, exact: true});
+      await tab.tap();
+      assert.equal(await tab.getAttribute('aria-current'), 'page');
+      for (const theme of ['light', 'dark']) await checkTextContrast(page, name, theme);
+      for (const role of ['button', 'link', 'textbox', 'combobox', 'checkbox', 'slider', 'spinbutton']) {
+        const missing = await page.getByRole(role, {name: /^\s*$/}).evaluateAll(nodes =>
+          nodes.map(node => node.id || node.outerHTML.slice(0, 90)));
+        for (const id of missing) unnamed.push(name + ' / ' + role + ' / ' + id);
+      }
+    }
+    await nav.getByRole('button', {name: 'Übersicht'}).tap();
+    const release = page.locator('#rest');
+    await release.tap();
+    const review = page.getByRole('dialog', {name: 'Betrieb fortsetzen?'});
+    assert(await review.isVisible());
+    const cdp = await page.context().newCDPSession(page);
+    const tree = await cdp.send('Accessibility.getFullAXTree');
+    const dialog = tree.nodes.find(node => node.role.value === 'dialog');
+    assert.equal(dialog.name.value, 'Betrieb fortsetzen?');
+    const description = await page.locator('#resumeDescription').innerText();
+    assert(description && dialog.description.value.includes(description));
+    assert(dialog.description.value.includes('Regallicht'));
+    await cdp.detach();
+    assert(await review.getByRole('button', {name: 'Abbrechen'}).evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Tab');
+    assert(await review.getByRole('button', {name: 'Betrieb freigeben'}).evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Escape');
+    assert(!await review.isVisible());
+    assert(await release.evaluate(el => el === document.activeElement));
+    assert.deepEqual(writes, []);
+    assert.deepEqual(unnamed, []);
+    console.log('Accessibility: five touch destinations, accessible control names, release focus and write-free cancellation passed');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

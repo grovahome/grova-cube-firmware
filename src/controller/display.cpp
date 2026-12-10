@@ -4,15 +4,18 @@
 #include <Wire.h>
 #include <cstdio>
 #include <cstring>
+#include <esp_timer.h>
 
 #include "boards/grova_core_s3.h"
 #include "drivers/ssd1317.h"
 #include "controller/app.h"
 #include "controller/boot_animation.h"
+#include "controller/clock.h"
 #include "controller/equipment.h"
 #include "controller/i2c_bus.h"
 #include "controller/output_test.h"
 #include "controller/outputs.h"
+#include "controller/virtual_sensors.h"
 #include "modules/fan.h"
 #include "modules/rest_mode.h"
 #include "modules/signal_registry.h"
@@ -56,6 +59,9 @@ static const Panel* findPanel(const char* name) {
   return nullptr;
 }
 static bool ready = false;
+static bool preparing = false, powerOnPending = false, framePending = false;
+static constexpr unsigned PagesPerLoop = 2;
+static uint32_t preparedAt = 0;
 static uint8_t activeAddress = 0;
 static founderBoot::Sequence welcome;
 static bool lastFrameWelcome = false;
@@ -64,13 +70,18 @@ bool present() {
 }
 enum class Screen {
   Home, Menu, Detail, Operation, ConfirmOperation, Devices, Device, Settings,
-  IdleSettings, Brightness, Service, TestPorts, TestLevel
+  IdleSettings, CarouselSettings, Brightness, Service, TestPorts, TestLevel
 };
 enum class Detail { Climate, Outputs, Fans, Network };
 static constexpr const char* menuItems[] = {"Back to Home", "Climate", "Operation", "Devices", "Settings", "Service"};
-static constexpr const char* settingsItems[] = {"Back", "Idle Mode", "Brightness", "Network"};
+static constexpr const char* settingsItems[] = {"Back", "Idle Mode", "Brightness", "Network", "Idle Pages"};
 static constexpr const char* serviceItems[] = {"Back", "Output Test", "Outputs", "Fans"};
 static constexpr const char* brightnessItems[] = {"Back", "Low", "Medium", "High"};
+enum class IdlePage : uint8_t { Home, Climate, Outputs, Fans, AirValues, Count };
+static constexpr unsigned IdlePageCount = static_cast<unsigned>(IdlePage::Count);
+static constexpr uint8_t DefaultPageMask = 0x0f;
+static uint8_t pageMask = DefaultPageMask;
+static bool lastPageRequired = false;
 static constexpr int MenuCount = sizeof(menuItems) / sizeof(menuItems[0]);
 static constexpr int LeftInset = 2;
 static Screen screen = Screen::Home;
@@ -80,6 +91,11 @@ static uint8_t brightness = 2;
 static bool brightnessPending = false;
 static Screen detailBack = Screen::Menu;
 static Detail detailPage = Detail::Climate;
+static int climatePage = 0;
+static constexpr int BuiltinClimatePages = 2;
+static int climatePageCount() {
+  return BuiltinClimatePages + 2 * founderVirtualSensors::namedCount();
+}
 static uint32_t reviewRevision = 0;
 static bool reviewPause = false, draftPending = false, timedStopPending = false, deviceRejected = false;
 static unsigned deviceIndex = 0, draftPercent = 0;
@@ -105,11 +121,12 @@ static DeviceList devices(bool automatedOnly = false) {
   return list;
 }
 static bool testRejected = false, idleSaveFailed = false, panelOff = false;
-enum class IdleMode : uint8_t { Off, Grova, AlwaysOn };
+enum class IdleMode : uint8_t { Off, Grova, AlwaysOn, Carousel };
 static IdleMode idleMode = IdleMode::Off;
 static constexpr uint32_t IdleTimeoutMs = 60000;
 static uint32_t drawAt = 0, probeAt = 0, lastInputAt = 0;
-static constexpr const char* idleItems[] = {"Back", "Screen Off", "GROVA Saver", "Always On"};
+static constexpr const char* idleItems[] = {"Back", "Screen Off", "GROVA Saver", "Always On", "Carousel"};
+static constexpr int IdleItemCount = sizeof(idleItems) / sizeof(idleItems[0]);
 static constexpr const char* portLabels[] = {"12V 1", "5V 1", "12V 2", "0-10V 1", "0-10V 2"};
 static constexpr const char* testItems[] = {"Back", portLabels[0], portLabels[1], portLabels[2],
     portLabels[3], portLabels[4], "Fan 1", "Fan 2"};
@@ -133,6 +150,8 @@ static bool apply(unsigned rotation, unsigned offset, const Panel* selected) {
   rotate = rotation;
   rowOffset = offset;
   oled.setRotation(rotate);
+  preparing = framePending = false;
+  powerOnPending = false;
   ready = false;
   lastInputAt = millis();
   probeAt = lastInputAt - 10000;
@@ -147,6 +166,8 @@ bool selectController(const char* name) {
   return selected && apply(rotate, selected->defaultOffset, selected);
 }
 void begin() {
+  preparing = framePending = false;
+  powerOnPending = false;
   ready = false;
   activeAddress = 0;
   founderOutputTest::stop();
@@ -162,9 +183,14 @@ void begin() {
   idleMode = IdleMode::Off;
   if (storageReady && displaySettings.getBytesLength("idle") == sizeof(idle) &&
       displaySettings.getBytes("idle", &idle, sizeof(idle)) == sizeof(idle) &&
-      idle <= static_cast<uint8_t>(IdleMode::AlwaysOn)) {
+      idle <= static_cast<uint8_t>(IdleMode::Carousel)) {
     idleMode = static_cast<IdleMode>(idle);
   }
+  uint8_t savedMask = 0;
+  pageMask = DefaultPageMask;
+  if (storageReady && displaySettings.getBytesLength("pages") == sizeof(savedMask) &&
+      displaySettings.getBytes("pages", &savedMask, sizeof(savedMask)) == sizeof(savedMask) &&
+      savedMask > 0 && savedMask < (1U << IdlePageCount)) pageMask = savedMask;
   brightness = 2;
   uint8_t storedBrightness = 2;
   if (storageReady && displaySettings.getBytesLength("brightness") == sizeof(storedBrightness) &&
@@ -232,6 +258,7 @@ static void navigateTest(int turn, bool pressed) {
 
 static void showDetail(Detail page, Screen back) {
   detailPage = page;
+  climatePage = 0;
   detailBack = back;
   screen = Screen::Detail;
 }
@@ -296,7 +323,7 @@ static void navigateDevice(int turn, bool pressed) {
 }
 
 void navigate(int turn, bool pressed, bool held) {
-  if ((!turn && !pressed && !held) || wifiOTA_setupActive()) {
+  if ((!turn && !pressed && !held) || wifiOTA_provisioningActive()) {
     return;
   }
   const uint32_t now = millis();
@@ -338,7 +365,12 @@ void navigate(int turn, bool pressed, bool held) {
       }
       break;
     case Screen::Detail:
-      if (pressed) screen = detailBack;
+      if (pressed) {
+        screen = detailBack;
+      } else if (detailPage == Detail::Climate && turn) {
+        const int count = climatePageCount();
+        climatePage = cycle(climatePage < count ? climatePage : 0, turn, count);
+      }
       break;
     case Screen::Operation:
       if (turn) deviceRejected = false;
@@ -372,7 +404,7 @@ void navigate(int turn, bool pressed, bool held) {
       navigateDevice(turn, pressed);
       break;
     case Screen::Settings:
-      subSelection = cycle(subSelection, turn, 4);
+      subSelection = cycle(subSelection, turn, 5);
       if (pressed) {
         switch (subSelection) {
           case 0: screen = Screen::Menu; break;
@@ -387,6 +419,25 @@ void navigate(int turn, bool pressed, bool held) {
             screen = Screen::Brightness;
             break;
           case 3: showDetail(Detail::Network, Screen::Settings); break;
+          case 4:
+            idleSelection = 0;
+            idleSaveFailed = lastPageRequired = false;
+            screen = Screen::CarouselSettings;
+            break;
+        }
+      }
+      break;
+    case Screen::CarouselSettings:
+      idleSelection = cycle(idleSelection, turn, IdlePageCount + 1);
+      if (turn) idleSaveFailed = lastPageRequired = false;
+      if (pressed && idleSelection == 0) screen = Screen::Settings;
+      else if (pressed) {
+        const uint8_t next = pageMask ^ (1U << (idleSelection - 1));
+        lastPageRequired = next == 0;
+        if (!lastPageRequired) {
+          idleSaveFailed = !storageReady ||
+              displaySettings.putBytes("pages", &next, sizeof(next)) != sizeof(next);
+          if (!idleSaveFailed) pageMask = next;
         }
       }
       break;
@@ -418,7 +469,7 @@ void navigate(int turn, bool pressed, bool held) {
       }
       break;
     case Screen::IdleSettings:
-      idleSelection = cycle(idleSelection, turn, 4);
+      idleSelection = cycle(idleSelection, turn, IdleItemCount);
       if (pressed) {
         if (idleSelection == 0) {
           screen = Screen::Settings;
@@ -505,14 +556,14 @@ static void climateInfo(bool wide) {
       text(0, 26, status);
     }
   }
-  text(0, 16, source);
+  text(0, wide ? 14 : 16, source);
   const auto seconds = uint32_t(millis() - climate.sampledAt) / 1000;
   const char* label = !climate.valid ? "Offline" : seconds >= 4 ? "Last" : "Age";
   snprintf(status, sizeof(status), "%s %lus", label, static_cast<unsigned long>(seconds));
   text(wide ? 48 : 0, wide ? 5 : 36, status);
 }
 
-static void home() {
+static void home(bool carousel = false) {
   const bool wide = oled.width() >= 128;
   const bool paused = restMode_isEnabled();
   for (unsigned i = 0; i < 5; ++i) {
@@ -525,8 +576,9 @@ static void home() {
   divider(wide ? 16 : 34);
 
   char value[22];
-  if (isTimeSynced()) {
-    snprintf(value, sizeof(value), "%02d:%02d", getHour(), getMinute());
+  const auto calendar = founderClock::calendar();
+  if (calendar.epoch) {
+    snprintf(value, sizeof(value), "%02u:%02u", calendar.minute / 60, calendar.minute % 60);
   } else {
     snprintf(value, sizeof(value), "--:--");
   }
@@ -542,7 +594,7 @@ static void home() {
   } else if (paused) {
     text(0, wide ? 44 : 100, wide ? "Schedule paused" : "Paused");
   } else {
-    const auto action = founderEquipment::nextAction();
+    const auto action = founderEquipment::nextAction(calendar);
     if (action.name) {
       char target[6];
       if (action.pulse || !action.percent || !action.variable) {
@@ -558,10 +610,11 @@ static void home() {
       }
       text(0, wide ? 44 : 100, value);
     } else {
-      text(0, wide ? 44 : 100, wifiOTA_isConnected() ? "Wi-Fi on" : "No Wi-Fi");
+      text(0, wide ? 44 : 100, wifiOTA_isConnected() ? "Wi-Fi on" :
+           wifiOTA_directMode() && wifiOTA_setupActive() ? "Direct AP" : "No Wi-Fi");
     }
   }
-  footer(wide ? "Press: Menu" : "Press Menu");
+  footer(carousel ? "Turn/Press" : wide ? "Press: Menu" : "Press Menu");
 }
 
 static void list(const char* title, const char* const* entries, int count, int selected,
@@ -688,10 +741,22 @@ static void brightnessScreen() {
   footer(idleSaveFailed ? "Save error" : "Press Save");
 }
 
+static void carouselSettings() {
+  static constexpr const char* names[] = {"Home", "Climate", "Outputs", "Fans", "Air values"};
+  static_assert(sizeof(names) / sizeof(names[0]) == IdlePageCount, "Every idle page needs a label");
+  char rows[IdlePageCount][16];
+  const char* entries[IdlePageCount + 1] = {"Back"};
+  for (unsigned i = 0; i < IdlePageCount; ++i) {
+    snprintf(rows[i], sizeof(rows[i]), "%c %s", pageMask & (1U << i) ? '+' : '-', names[i]);
+    entries[i + 1] = rows[i];
+  }
+  list("Idle Pages", entries, IdlePageCount + 1, idleSelection);
+  footer(idleSaveFailed ? "Save error" : lastPageRequired ? "Keep 1 page" : "Press Toggle");
+}
 static void idleSettings() {
   const bool wide = oled.width() >= 128;
-  static constexpr const char* narrow[] = {"Back", "Screen Off", "GROVA", "Always On"};
-  list(wide ? "Idle after 1 min" : "Idle 1 min", wide ? idleItems : narrow, 4, idleSelection,
+  static constexpr const char* narrow[] = {"Back", "Screen Off", "GROVA", "Always On", "Carousel"};
+  list(wide ? "Idle after 1 min" : "Idle 1 min", wide ? idleItems : narrow, IdleItemCount, idleSelection,
        static_cast<int>(idleMode) + 1);
   footer(idleSaveFailed ? "Save error" : wide ? "Press: Save   * Saved" : "Press Save");
 }
@@ -732,31 +797,127 @@ static void testLevel() {
   }
 }
 
-static void detail() {
+static void calculatedClimate(bool wide, int page, bool idle = false) {
+  grovaClimate::AirValues values;
+  founderVirtualSensors::LeafAndCondensation measurements;
+  const int namedPage = page - BuiltinClimatePages;
+  const auto namedCount = static_cast<int>(founderVirtualSensors::namedCount());
+  const bool extraPage = namedPage >= namedCount && namedCount > 0;
+  const char* name = namedPage >= 0
+                         ? founderVirtualSensors::readClimatePage(
+                               extraPage ? namedPage - namedCount : namedPage, values,
+                               extraPage ? &measurements : nullptr)
+                         : nullptr;
+  if (name && extraPage) {
+    text(0, 5, name);
+    divider(13);
+    text(0, 17, measurements.estimatedLeaf ? "Leaf VPD*" : "Leaf VPD");
+    text(0, wide ? 32 : 52, "Dew margin");
+    char value[16];
+    snprintf(value, sizeof(value), isfinite(measurements.leafVpd) ? "%.2f kPa" : "-- kPa",
+             measurements.leafVpd);
+    text(wide ? 65 : 0, wide ? 17 : 30, value);
+    snprintf(value, sizeof(value), isfinite(measurements.dewPointMargin) ? "%.1f K" : "-- K",
+             measurements.dewPointMargin);
+    text(wide ? 65 : 0, wide ? 32 : 62, value);
+    if (measurements.estimatedLeaf) text(0, wide ? 24 : 41, "*Estimate");
+    snprintf(value, sizeof(value), isfinite(values.vaporKpa) ? "%.2f kPa" : "-- kPa",
+             values.vaporKpa);
+    text(0, wide ? 40 : 73, "Vapor");
+    text(wide ? 65 : 0, wide ? 40 : 83, value);
+    snprintf(value, sizeof(value), isfinite(values.saturationKpa) ? "%.2f kPa" : "-- kPa",
+             values.saturationKpa);
+    text(0, wide ? 48 : 94, "Sat vapor");
+    text(wide ? 65 : 0, wide ? 48 : 104, value);
+    footer(wide ? "Turn: Page Press:Back" : "Turn/Back");
+    return;
+  }
+  if (!name) {
+    name = wide ? "Calculated climate" : "Calculated";
+    values = founderApp::climatePreviewValues();
+  }
+  text(0, 5, name);
+  divider(13);
+  const char* labels[] = {"Air VPD", "Dew point", "Abs humid.", wide ? "Wet bulb" : "Wet bulb*"};
+  const char* units[] = {"kPa", "C", "g/m3", "C"};
+  const float samples[] = {values.vpdKpa, values.dewPointC, values.absoluteHumidityGm3,
+                           values.wetBulbEstimatedC};
+  for (unsigned i = 0; i < 4; ++i) {
+    char value[16];
+    const char* suffix = wide && i == 3 ? " est" : "";
+    if (isfinite(samples[i])) {
+      snprintf(value, sizeof(value), i == 0 ? "%.2f %s%s" : "%.1f %s%s", samples[i], units[i], suffix);
+    } else {
+      snprintf(value, sizeof(value), "-- %s%s", units[i], suffix);
+    }
+    const int y = 17 + int(i) * (wide ? 9 : 20);
+    text(0, y, labels[i]);
+    text(wide ? 65 : 0, wide ? y : y + 9, value);
+  }
+  if (!wide) text(0, 103, "*Estimate");
+  footer(idle ? "Turn/Press" : wide ? "Turn: Page Press:Back" : "Turn/Back");
+}
+
+static void accessPointDetails(bool commissioning) {
+  const char* lines[] = {commissioning ? "GROVA Wi-Fi Setup" : "", wifiOTA_setupSSID(),
+                         wifiOTA_setupPassword(), wifiOTA_setupIP(),
+                         commissioning ? wifiOTA_setupState() : "",
+                         commissioning && wifiOTA_isConnected() ? wifiOTA_getIP() : ""};
+  const size_t width = (oled.width() - LeftInset) / 6;
+  const int bottom = oled.height() - (commissioning ? 0 : 11);
+  int y = commissioning ? 5 : 17;
+  for (const char* line : lines) {
+    for (size_t i = 0, length = strlen(line); i < length; i += width) {
+      if (y + 8 > bottom) return;
+      text(0, y, line + i);
+      y += 8;
+    }
+  }
+}
+
+static void detail(Detail page, bool carousel = false) {
+  const bool wide = oled.width() >= 128;
+  if (page == Detail::Climate && !carousel) {
+    if (climatePage >= climatePageCount()) climatePage = 0;
+    if (climatePage > 0) {
+      calculatedClimate(wide, climatePage);
+      return;
+    }
+  }
   static constexpr const char* titles[] = {"Climate", "Outputs", "Fans", "Network"};
-  text(0, 5, titles[static_cast<unsigned>(detailPage)]);
+  const bool directNetwork = page == Detail::Network && wifiOTA_directMode() && wifiOTA_setupActive();
+  text(0, 5, directNetwork ? "Direct AP" : titles[static_cast<unsigned>(page)]);
   divider(13);
   char value[24];
-  const bool wide = oled.width() >= 128;
-  switch (detailPage) {
-    case Detail::Climate:
+  switch (page) {
+    case Detail::Climate: {
       climateInfo(wide);
+      const float vpd = founderApp::climatePreviewValues().vpdKpa;
+      char vpdText[16];
+      if (isfinite(vpd)) {
+        snprintf(vpdText, sizeof(vpdText), "%.2f kPa", vpd);
+      } else {
+        snprintf(vpdText, sizeof(vpdText), "-- kPa");
+      }
       if (!wide) {
         reading(value, sizeof(value), SIGNAL_CLIMATE_TEMPERATURE_C, " C");
-        text(0, 48, "Temp"); text(0, 57, value);
+        text(0, 45, "Temp"); text(0, 53, value);
         reading(value, sizeof(value), SIGNAL_CLIMATE_HUMIDITY_PCT, " %");
-        text(0, 69, "Humidity"); text(0, 78, value);
+        text(0, 64, "Humidity"); text(0, 72, value);
         reading(value, sizeof(value), SIGNAL_CLIMATE_PRESSURE_HPA, " hPa");
-        text(0, 90, "Pressure"); text(0, 99, value);
+        text(0, 83, "Pressure"); text(0, 91, value);
+        text(0, 102, "Air VPD"); text(0, 110, vpdText);
       } else {
         reading(value, sizeof(value), SIGNAL_CLIMATE_TEMPERATURE_C, " C");
-        text(0, 25, "Temperature"); text(76, 25, value);
+        text(0, 22, "Temperature"); text(72, 22, value);
         reading(value, sizeof(value), SIGNAL_CLIMATE_HUMIDITY_PCT, " %");
-        text(0, 34, "Humidity"); text(76, 34, value);
+        text(0, 30, "Humidity"); text(72, 30, value);
         reading(value, sizeof(value), SIGNAL_CLIMATE_PRESSURE_HPA, " hPa");
-        text(0, 43, "Pressure"); text(76, 43, value);
+        text(0, 38, "Pressure"); text(72, 38, value);
+        text(0, 46, "Air VPD"); text(72, 46, vpdText);
       }
       break;
+    }
     case Detail::Outputs: {
       text(wide ? 48 : 0, wide ? 5 : 106, "Setpoints");
       for (unsigned i = 0; i < sizeof(portLabels) / sizeof(portLabels[0]); ++i) {
@@ -790,7 +951,9 @@ static void detail() {
       }
       break;
     case Detail::Network:
-      if (wifiOTA_isConnected()) {
+      if (directNetwork) {
+        accessPointDetails(false);
+      } else if (wifiOTA_isConnected()) {
         text(0, 17, wide ? "Wi-Fi connected" : "Wi-Fi OK");
         text(0, 29, wide ? "Open in browser" : "Web IP");
         const char* ip = wifiOTA_getIP();
@@ -808,23 +971,12 @@ static void detail() {
       }
       break;
   }
-  footer(wide ? "Press: Back Hold:Home" : "Press Back");
-}
-
-static void setupScreen() {
-  const char* lines[] = {"GROVA Wi-Fi Setup", wifiOTA_setupSSID(), wifiOTA_setupPassword(),
-                         wifiOTA_setupIP(), wifiOTA_setupState(),
-                         wifiOTA_isConnected() ? wifiOTA_getIP() : ""};
-  const size_t width = (oled.width() - LeftInset) / 6;
-  int y = 5;
-  for (const char* line : lines) {
-    for (size_t i = 0, length = strlen(line); i < length; i += width) {
-      if (y + 8 > oled.height()) {
-        return;
-      }
-      text(0, y, line + i);
-      y += 8;
-    }
+  if (carousel) {
+    footer("Turn/Press");
+  } else if (page == Detail::Climate) {
+    footer(wide ? "Turn: Page Press:Back" : "Turn/Back");
+  } else {
+    footer(wide ? "Press: Back Hold:Home" : "Press Back");
   }
 }
 
@@ -842,28 +994,73 @@ static void saver(uint32_t idleMs) {
   }
 }
 
-void loop() {
+static void carousel(uint32_t idleMs) {
+  if (founderApp::hasFault()) {
+    text(0, 5, "Warning");
+    divider(13);
+    text(0, 20, oled.width() >= 128 ? "Check System" : "See System");
+    text(0, 32, restMode_isEnabled() ? "PAUSED" : "ACTIVE");
+    footer("Turn/Press");
+    return;
+  }
+  IdlePage selected[IdlePageCount];
+  unsigned count = 0;
+  for (unsigned page = 0; page < IdlePageCount; ++page) {
+    if (pageMask & (1U << page)) selected[count++] = static_cast<IdlePage>(page);
+  }
+  switch (selected[(idleMs / 5000U) % count]) {
+    case IdlePage::Home: home(true); break;
+    case IdlePage::Climate: detail(Detail::Climate, true); break;
+    case IdlePage::Outputs: detail(Detail::Outputs, true); break;
+    case IdlePage::Fans: detail(Detail::Fans, true); break;
+    case IdlePage::AirValues: calculatedClimate(oled.width() >= 128, 1, true); break;
+    case IdlePage::Count: break;
+  }
+}
+
+void loop(bool synchronousBoot) {
+  using Flush = GrovaSSD1317::Flush;
+  const bool displayWasReady = ready;
   founderOutputTest::loop();
   updateClimate();
-  const bool setup = wifiOTA_setupActive();
+  const bool setup = wifiOTA_provisioningActive();
   if (setup) {
     lastInputAt = millis();
   }
-  if (!ready && millis() - probeAt >= 10000) {
+  if (preparing) {
+    founderBus::Scope bus;
+    if (!bus) return;
+    const Flush result = oled.flush(PagesPerLoop);
+    preparing = result == Flush::Pending;
+    powerOnPending = result == Flush::Complete;
+    if (powerOnPending) preparedAt = millis();
+    return;
+  }
+  if (powerOnPending && millis() - preparedAt >= GrovaSSD1317::PowerOnDelayMs) {
+    founderBus::Scope bus;
+    if (bus) {
+      powerOnPending = false;
+      ready = oled.setPower(true);
+    }
+  } else if (!ready && !powerOnPending && millis() - probeAt >= 10000) {
     probeAt = millis();
     founderBus::Scope bus;
     if (bus) {
-      uint8_t address = founderBus::probe(0x3C) ? 0x3C : founderBus::probe(0x3D) ? 0x3D : 0;
-      activeAddress = address;
-      if (address) {
-        ready = oled.begin(address, rowOffset, panel->profile);
-        if (ready) {
-          panelOff = false;
-          brightnessPending = brightness != 2;
-          welcome.found(millis());
+      activeAddress = founderBus::probe(0x3C) ? 0x3C : founderBus::probe(0x3D) ? 0x3D : 0;
+      if (activeAddress) {
+        if (synchronousBoot) {
+          ready = oled.begin(activeAddress, rowOffset, panel->profile);
+        } else {
+          preparing = oled.prepare(activeAddress, rowOffset, panel->profile);
         }
       }
     }
+  }
+  if (ready && !displayWasReady) {
+    panelOff = false;
+    framePending = false;
+    brightnessPending = brightness != 2;
+    welcome.found(millis());
   }
   const uint32_t now = millis();
   const bool idle = !setup && idleDue(now);
@@ -871,19 +1068,22 @@ void loop() {
   const bool showingWelcome = welcome.active(now);
   const uint32_t interval = showingWelcome ? founderBoot::FrameMs :
                             lastFrameWelcome ? 0 : idle ? 250 : 500;
-  if (!ready || (screenOff && panelOff) || (now - drawAt < interval && !panelOff)) {
+  if (!ready || (screenOff && panelOff) ||
+      (!framePending && now - drawAt < interval && !panelOff)) {
     return;
   }
-  drawAt = now;
+  if (!framePending) drawAt = now;
   founderBus::Scope bus;
   if (!bus || !founderBus::probe(activeAddress)) {
     founderOutputTest::stop();
     if (bus) {
       ready = false;
+      framePending = false;
     }
     return;
   }
   if (screenOff) {
+    framePending = false;
     panelOff = oled.setPower(false);
     ready = panelOff;
     founderOutputTest::stop();
@@ -893,45 +1093,59 @@ void loop() {
   if (brightnessPending) {
     if (!oled.setContrast(brightness)) {
       ready = false;
+      framePending = false;
       founderOutputTest::stop();
       return;
     }
     brightnessPending = false;
   }
-  oled.clearDisplay();
-  lastFrameWelcome = showingWelcome;
-  if (showingWelcome) {
-    founderBoot::draw(oled, welcome.elapsed(now), LeftInset);
-  } else if (idle) {
-    saver(now - lastInputAt - IdleTimeoutMs);
-  } else if (setup) {
-    setupScreen();
-  } else {
-    switch (screen) {
-      case Screen::Home: home(); break;
-      case Screen::Menu: menu(); break;
-      case Screen::Detail: detail(); break;
-      case Screen::Operation: operation(); break;
-      case Screen::ConfirmOperation: operationReview(); break;
-      case Screen::Devices: deviceList(); break;
-      case Screen::Device: deviceScreen(); break;
-      case Screen::Settings:
-        list("Settings", settingsItems, 4, subSelection);
-        footer("Turn/Press");
-        break;
-      case Screen::Brightness: brightnessScreen(); break;
-      case Screen::Service: {
-        static constexpr const char* narrow[] = {"Back", "Out Test", "Outputs", "Fans"};
-        list("Service", oled.width() >= 128 ? serviceItems : narrow, 4, subSelection);
-        footer("Turn/Press");
-        break;
+  const uint32_t renderStarted = esp_timer_get_time();
+  if (!framePending) {
+    oled.clearDisplay();
+    lastFrameWelcome = showingWelcome;
+    if (showingWelcome) {
+      founderBoot::draw(oled, welcome.elapsed(now), LeftInset);
+    } else if (idle) {
+      const uint32_t idleMs = now - lastInputAt - IdleTimeoutMs;
+      if (idleMode == IdleMode::Carousel) carousel(idleMs);
+      else saver(idleMs);
+    } else if (setup) {
+      accessPointDetails(true);
+    } else {
+      switch (screen) {
+        case Screen::Home: home(); break;
+        case Screen::Menu: menu(); break;
+        case Screen::Detail: detail(detailPage); break;
+        case Screen::Operation: operation(); break;
+        case Screen::ConfirmOperation: operationReview(); break;
+        case Screen::Devices: deviceList(); break;
+        case Screen::Device: deviceScreen(); break;
+        case Screen::Settings:
+          list("Settings", settingsItems, 5, subSelection);
+          footer("Turn/Press");
+          break;
+        case Screen::Brightness: brightnessScreen(); break;
+        case Screen::CarouselSettings: carouselSettings(); break;
+        case Screen::Service: {
+          static constexpr const char* narrow[] = {"Back", "Out Test", "Outputs", "Fans"};
+          list("Service", oled.width() >= 128 ? serviceItems : narrow, 4, subSelection);
+          footer("Turn/Press");
+          break;
+        }
+        case Screen::IdleSettings: idleSettings(); break;
+        case Screen::TestPorts: testPorts(); break;
+        case Screen::TestLevel: testLevel(); break;
       }
-      case Screen::IdleSettings: idleSettings(); break;
-      case Screen::TestPorts: testPorts(); break;
-      case Screen::TestLevel: testLevel(); break;
     }
   }
-  if (!oled.display() || (panelOff && !oled.setPower(true))) {
+  const uint32_t flushStarted = esp_timer_get_time();
+  const Flush result = synchronousBoot ? (oled.display() ? Flush::Complete : Flush::Failed)
+                                       : oled.flush(PagesPerLoop);
+  founderApp::recordOledFrame(framePending ? 0 : flushStarted - renderStarted,
+                            uint32_t(esp_timer_get_time()) - flushStarted, result != Flush::Failed);
+  framePending = result == Flush::Pending;
+  if (framePending) return;
+  if (result == Flush::Failed || (panelOff && !oled.setPower(true))) {
     ready = false;
     founderOutputTest::stop();
   }

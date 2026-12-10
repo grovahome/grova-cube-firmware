@@ -1,0 +1,196 @@
+"""Select and verify a Founder OTA application from a trusted local release manifest."""
+
+import argparse
+from datetime import datetime
+import json
+from pathlib import Path
+import re
+from zipfile import BadZipFile, ZipFile
+import zlib
+
+from firmware_image import FOUNDER_OTA_SLOT_BYTES, parse_application_digest, verify_ota_image, verify_ota_image_data
+from manifest_signature import MAX_SIGNATURE_BYTES, OTA_SIGNATURE_NAMESPACE, verify_manifest_signature, verify_signature_bytes
+from package_firmware import MAX_MANIFEST_BYTES, TARGET, parse_manifest, read_manifest_bytes
+
+CHANNELS = ("stable", "beta")
+RELEASE_FILENAME = re.compile(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,91}\.bin")
+
+
+def release_version(version):
+    if isinstance(version, str):
+        if stable := re.fullmatch(r"v([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})", version):
+            return "stable", tuple(map(int, stable.groups()))
+        if beta := re.fullmatch(r"founder-dev\.([0-9]{8})\.([0-9]{1,10})", version):
+            date, revision = beta.groups()
+            datetime.strptime(date, "%Y%m%d")
+            return "beta", (int(date), int(revision))
+    raise ValueError("Invalid Founder release version")
+
+
+def installed_from_receipt(path, board_id):
+    if not board_id or not re.fullmatch(r"grova-core-[0-9A-Fa-f]{12}", board_id):
+        raise ValueError("A Founder --board-id is required with the installed receipt")
+    record = parse_manifest(read_manifest_bytes(path))
+    if (not isinstance(record, dict) or record.get("cube_id") != board_id or
+            record.get("hardware_profile") != TARGET["environment"] or
+            not all(record.get(flag) is True for flag in ("ota_ready", "paused", "all_outputs_off"))):
+        raise ValueError("Expected an OTA preflight receipt for the selected Founder")
+    boot, elf = record.get("boot_session_id"), record.get("firmware_elf_sha256")
+    if (not isinstance(boot, str) or not re.fullmatch(r"[0-9a-f]{16}", boot) or
+            not isinstance(elf, str) or not re.fullmatch(r"[0-9a-f]{64}", elf) or elf == "0" * 64):
+        raise ValueError("Preflight receipt requires a boot ID and ELF fingerprint")
+    version = record.get("firmware_version")
+    release_version(version)
+    observation = {"cube_id": board_id, "boot_session_id": boot, "firmware_version": version, "firmware_elf_sha256": elf}
+    if "application_sha256" in record:
+        observation["application_sha256"] = parse_application_digest(record["application_sha256"])
+    return observation
+
+
+def select_entry(raw, channel, installed, allow_switch):
+    manifest = parse_manifest(raw)
+    if (not isinstance(manifest, dict) or set(manifest) != {"format", "version", "target", "channels"} or
+            manifest["format"] != "grova-founder-ota-catalog" or type(manifest["version"]) is not int or
+            manifest["version"] != 1 or manifest["target"] != TARGET):
+        raise ValueError("Invalid Founder OTA manifest format or target")
+    entries = manifest["channels"]
+    if not isinstance(entries, dict) or not entries or entries.keys() - set(CHANNELS):
+        raise ValueError("Manifest requires stable or beta channel entries")
+    versions = {}
+    for name, entry in entries.items():
+        if not isinstance(entry, dict) or set(entry) != {"version", "file", "sha256"}:
+            raise ValueError(f"Invalid {name} release entry")
+        version_channel, version_key = release_version(entry["version"])
+        if version_channel != name:
+            raise ValueError(f"Release version does not belong to the {name} channel")
+        filename, digest = entry["file"], entry["sha256"]
+        if (not isinstance(filename, str) or not RELEASE_FILENAME.fullmatch(filename) or
+                not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            raise ValueError(f"Invalid {name} artifact filename or SHA-256")
+        versions[name] = version_key
+    if channel not in entries:
+        raise ValueError(f"No {channel} release in the manifest")
+
+    entry = entries[channel]
+    transition = "uncompared"
+    if installed is not None:
+        installed_channel, installed_key = release_version(installed)
+        if installed_channel != channel and not allow_switch:
+            raise ValueError("Selecting a different installed channel requires --allow-channel-switch")
+        if installed_channel != channel:
+            transition = "channel_switch"
+        elif versions[channel] < installed_key:
+            raise ValueError("Selected release is older than the installed firmware")
+        else:
+            transition = "current" if versions[channel] == installed_key else "upgrade"
+
+    return entries, transition
+
+
+def release_report(image, channel, entry, transition, verified, require_embedded_version):
+    if image["application_sha256"] != entry["sha256"]:
+        raise ValueError("Release image SHA-256 does not match the manifest")
+    embedded_version = image.get("firmware_version")
+    if embedded_version is None and require_embedded_version:
+        raise ValueError("Founder firmware version is missing from the release image")
+    if embedded_version is not None and embedded_version != entry["version"]:
+        raise ValueError("Firmware version in the release image does not match the manifest")
+    return {"channel": channel, "version": entry["version"], "file": entry["file"],
+            "transition": transition, "catalog_signature_verified": verified, **image}
+
+
+def verify_release_manifest(path, channel="stable", installed=None, allow_switch=False, *,
+                            require_embedded_version=False, signature=None, publisher_key=None):
+    raw = read_manifest_bytes(path)
+    verified = verify_manifest_signature(raw, signature, publisher_key, OTA_SIGNATURE_NAMESPACE)
+    entries, transition = select_entry(raw, channel, installed, allow_switch)
+    entry = entries[channel]
+    application = path.parent.resolve() / entry["file"]
+    if application.resolve() != application:
+        raise ValueError("Release image resolves through a link")
+    image = verify_ota_image(application)
+    return release_report(image, channel, entry, transition, verified, require_embedded_version)
+
+
+def verify_release_bundle(path, channel="stable", installed=None, allow_switch=False, *, publisher_key=None):
+    limits = {"releases.json": MAX_MANIFEST_BYTES, "releases.json.sig": MAX_SIGNATURE_BYTES,
+              "stable.bin": FOUNDER_OTA_SLOT_BYTES, "beta.bin": FOUNDER_OTA_SLOT_BYTES}
+    # Bound the complete input, including the ZIP central directory, before opening it.
+    with path.open("rb") as source:
+        if source.seek(0, 2) > sum(limits.values()) + 65536:
+            raise ValueError("OTA bundle exceeds the two-channel package size")
+        with ZipFile(source) as archive:
+            names = set()
+            for member in archive.infolist():
+                name = member.filename
+                if name in names or name not in limits or not 0 < member.file_size <= limits[name]:
+                    raise ValueError("Invalid or duplicate OTA bundle member")
+                names.add(name)
+            if "releases.json" not in names:
+                raise ValueError("Catalog missing from OTA bundle")
+            raw = archive.read("releases.json")
+            signed = "releases.json.sig" in names
+            if signed != (publisher_key is not None):
+                raise ValueError("A signed bundle and trusted publisher key are required together")
+            if signed:
+                verify_signature_bytes(raw, archive.read("releases.json.sig"), publisher_key, OTA_SIGNATURE_NAMESPACE)
+            entries, transition = select_entry(raw, channel, installed, allow_switch)
+            files = {key + ".bin" for key in entries}
+            catalog_names_match = all(value["file"] == key + ".bin" for key, value in entries.items())
+            if not catalog_names_match or files != names - {"releases.json", "releases.json.sig"}:
+                raise ValueError("Bundle applications do not match the catalog channels")
+            entry = entries[channel]
+            image = verify_ota_image_data(archive.read(entry["file"]), entry["file"])
+            return release_report(image, channel, entry, transition, signed, True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("--bundle", action="store_true", help="Read a distribution ZIP directly")
+    parser.add_argument("--channel", choices=CHANNELS, default="stable")
+    installed = parser.add_mutually_exclusive_group()
+    installed.add_argument("--installed-version")
+    installed.add_argument("--installed-receipt", type=Path, help="Use the installed version and ELF from a saved check_ota.py receipt")
+    parser.add_argument("--board-id", help="Expected Founder ID for --installed-receipt")
+    parser.add_argument("--allow-channel-switch", action="store_true")
+    parser.add_argument("--require-embedded-version", action="store_true")
+    parser.add_argument("--expect-application-sha256", metavar="HEX",
+                        help="Require the selected channel to match an independently measured application digest")
+    parser.add_argument("--signature", type=Path, help="Detached OpenSSH signature for the release catalog")
+    parser.add_argument("--publisher-key", type=Path, help="Trusted OpenSSH Ed25519 publisher public key")
+    args = parser.parse_args()
+    try:
+        expected = parse_application_digest(args.expect_application_sha256) if args.expect_application_sha256 is not None else None
+        observed = None
+        version = args.installed_version
+        if args.installed_receipt:
+            observed = installed_from_receipt(args.installed_receipt, args.board_id)
+            version = observed["firmware_version"]
+        elif args.board_id is not None:
+            raise ValueError("--board-id requires --installed-receipt")
+        if args.bundle:
+            if args.signature:
+                raise ValueError("Use the signature inside the distribution ZIP with --publisher-key")
+            report = verify_release_bundle(args.manifest, args.channel, version, args.allow_channel_switch,
+                                           publisher_key=args.publisher_key)
+        else:
+            report = verify_release_manifest(args.manifest, args.channel, version, args.allow_channel_switch,
+                                             require_embedded_version=args.require_embedded_version or observed is not None,
+                                             signature=args.signature, publisher_key=args.publisher_key)
+        if expected is not None and report["application_sha256"] != expected:
+            raise ValueError("Selected release differs from the expected application SHA-256")
+        if observed:
+            if report["transition"] == "current" and report["firmware_elf_sha256"] != observed["firmware_elf_sha256"]:
+                raise ValueError("Same release version has a different ELF fingerprint from the installed receipt")
+            if (report["transition"] == "current" and "application_sha256" in observed and
+                    report["application_sha256"] != observed["application_sha256"]):
+                raise ValueError("Same release version differs from the application SHA-256 in the installed receipt")
+            report["installed_observation"] = observed
+    except (BadZipFile, OSError, ValueError, RuntimeError, zlib.error) as error:
+        parser.error(str(error))
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

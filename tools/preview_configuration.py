@@ -1,0 +1,137 @@
+"""Check a saved configuration archive against its original Founder's current firmware."""
+
+import argparse
+from http.client import HTTPException
+import json
+from pathlib import Path
+from zipfile import BadZipFile
+
+from check_ota import (BACKUP_MAX_BYTES, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES, RESTORE_PREVIEW_PATH,
+                       VIRTUAL_SENSORS_PATH, get_status, request_json)
+from configuration_backup import (check_receipt, dashboard_layout_digest, read_climate_inputs, read_climate_targets, read_schedule_timezone,
+                                  read_verified_backup, virtual_sensor_digest)
+from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX
+
+
+def checkpoint(status, board_id):
+    if (not isinstance(status, dict) or status.get("cube_id") != board_id or
+            status.get("hardware_profile") != FOUNDER_PROFILE):
+        raise ValueError("Backup and target must identify the same Founder controller")
+    boot = status.get("boot_session_id")
+    virtual = status.get("virtual_sensors")
+    equipment = status.get("equipment_revision")
+    sensors = virtual.get("revision") if isinstance(virtual, dict) else None
+    if (not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot) or
+            any(type(value) is not int or not 0 <= value <= UINT32_MAX for value in (equipment, sensors))):
+        raise ValueError("Controller must report its boot session and both current revisions")
+    return boot, equipment, sensors
+
+
+def missing_rule_sensors(origin, board_id, configuration, sensors):
+    sources = {
+        rule["source"]
+        for device in configuration["equipment"] + configuration["fan_ports"]
+        for rule in device.get("automation", {}).get("rules", [])
+        if rule.get("source", "").startswith("virtual/")
+    }
+    if not sources:
+        return []
+    installed = request_json(origin, VIRTUAL_SENSORS_PATH, BACKUP_MAX_BYTES)
+    virtual_sensor_digest(installed, board_id)
+    missing = sources.difference(item["source"] for item in installed["items"])
+    names = {item["source"]: item["name"] for item in sensors["items"]}
+    return [{"source": source, "name": names.get(source)} for source in sorted(missing)]
+
+
+def preview_configuration(archive, origin, *, capture_receipt=None):
+    manifest, equipment, sensors, layout = read_verified_backup(archive)
+    if capture_receipt is not None:
+        check_receipt(manifest, capture_receipt)
+    board_id = manifest["cube_id"]
+    first_status = get_status(origin)
+    initial = checkpoint(first_status, board_id)
+    archived_targets = manifest.get("climate_targets")
+    if archived_targets is not None:
+        current_targets = read_climate_targets(first_status)
+    archived_inputs = manifest.get("climate_inputs")
+    if archived_inputs is not None:
+        current_inputs = read_climate_inputs(first_status)
+    zone = manifest.get("schedule_timezone")
+    if zone is not None:
+        active_zone = read_schedule_timezone(first_status)
+        if zone not in first_status["schedule_timezones"]:
+            raise ValueError("Archived schedule timezone is unavailable on the target")
+    boot, equipment_revision, sensor_revision = initial
+    scopes = [("virtual_sensors", sensor_revision, sensors), ("equipment", equipment_revision, equipment)]
+    if layout is not None:
+        current = request_json(origin, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES)
+        layout_digest = dashboard_layout_digest(current)
+        scopes.append(("dashboard_layout", current["revision"],
+                       {"format": "grova-dashboard-layout", "version": 1, "layout": layout}))
+    result = {}
+    missing = []
+    for scope, revision, backup in scopes:
+        if scope == "equipment":
+            missing = missing_rule_sensors(origin, board_id, equipment["configuration"], sensors)
+            if missing:
+                result[scope] = {"status": "blocked", "missing_virtual_sensors": missing,
+                                 "checked_revision": revision}
+                continue
+        reply = request_json(origin, RESTORE_PREVIEW_PATH, 1024,
+                             preview={"expected_revision": revision, "backup": backup})
+        if (not isinstance(reply, dict) or reply.get("valid") is not True or reply.get("scope") != scope or
+                type(reply.get("expected_revision")) is not int or reply["expected_revision"] != revision or
+                reply.get("boot_session_id") != boot):
+            raise ValueError(f"Unexpected controller preview evidence for {scope}")
+        result[scope] = {"validated_revision": revision}
+    if layout is not None:
+        current = request_json(origin, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES)
+        if dashboard_layout_digest(current) != layout_digest:
+            raise ValueError("Controller dashboard changed during preview")
+    last_status = get_status(origin)
+    if checkpoint(last_status, board_id) != initial:
+        raise ValueError("Controller boot or configuration changed during preview")
+    if zone is not None and (read_schedule_timezone(last_status) != active_zone or zone not in last_status["schedule_timezones"]):
+        raise ValueError("Schedule timezone or available choices changed during preview")
+    if archived_targets is not None and read_climate_targets(last_status) != current_targets:
+        raise ValueError("Climate targets changed during preview")
+    if archived_inputs is not None and read_climate_inputs(last_status) != current_inputs:
+        raise ValueError("Climate inputs changed during preview")
+    report = {"archive_valid": True, "compatible": not missing,
+              "cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
+              "archive_dashboard": "previewed" if layout is not None else "unset"}
+    if missing:
+        external = [item["source"] for item in missing if item["name"] is None]
+        instruction = "Restore the virtual sensors first, then rerun the equipment and rules preview."
+        if external:
+            instruction = ("Obtain a same-Core sensor backup covering all required sources. "
+                           f"This ZIP lacks definitions for {', '.join(external)}. " + instruction)
+        report["next_step"] = instruction
+    if archived_targets is not None:
+        report["climate_targets"] = {"current": current_targets, "archived": archived_targets,
+                                    "matches": archived_targets == current_targets}
+    if zone is not None:
+        report["schedule_timezone"] = {"current": active_zone, "archived": zone, "matches": active_zone == zone}
+    if archived_inputs is not None:
+        report["climate_inputs"] = {"current": current_inputs, "archived": archived_inputs,
+                                   "matches": current_inputs == archived_inputs}
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("origin", help="HTTP origin of the controller identified by the archive")
+    parser.add_argument("--capture-receipt", type=Path, help="Match the archive to its original receipt before contacting the controller")
+    args = parser.parse_args()
+    try:
+        report = preview_configuration(args.archive, args.origin, capture_receipt=args.capture_receipt)
+        print(json.dumps(report, indent=2))
+        if not report["compatible"]:
+            parser.exit(1)
+    except (BadZipFile, HTTPException, OSError, ValueError, RuntimeError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

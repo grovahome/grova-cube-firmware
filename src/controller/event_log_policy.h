@@ -17,7 +17,12 @@ enum class Type : uint8_t {
   LimitCleared,
   FallbackRequired,
   FallbackActive,
-  FallbackEnded
+  FallbackEnded,
+  OverrideActive,
+  OverrideEnded,
+  NormalConflict,
+  NormalConflictEnded,
+  Count
 };
 struct Event {
   uint64_t sequence = 0;
@@ -37,6 +42,7 @@ struct RuleTrack {
 struct DeviceTrack {
   RuleTrack rules[founderAutomation::MaxRules];
   uint8_t fallback = 0;
+  bool normalConflict = false;
 };
 class Recorder {
  public:
@@ -44,6 +50,7 @@ class Recorder {
   unsigned count = 0, next = 0;
   uint64_t total = 0;
   DeviceTrack tracks[Devices];
+  uint8_t observedOverrides[Devices] = {};  // Zero means inactive, otherwise percent + 1.
   bool restKnown = false, rest = true;
   void add(Type type, uint32_t now, uint32_t epoch, int device = -1, const char* name = "",
            int rule = -1, const founderAutomation::Rule* config = nullptr,
@@ -71,8 +78,7 @@ class Recorder {
                     ? config->minimum
                     : config->maximum;
     }
-    if (input && input->valid && isfinite(input->value) &&
-        input->ageMs < founderAutomation::InputMaxAgeMs) {
+    if (input && founderAutomation::quality(*input) == grovaSignal::Quality::Valid) {
       e.value = input->value;
       e.hasValue = true;
     }
@@ -88,16 +94,30 @@ class Recorder {
     count = next = 0;
     total = 0;
     restKnown = false;
+    memset(observedOverrides, 0, sizeof(observedOverrides));
     for (auto& t : tracks) {
       t = DeviceTrack{};
     }
     add(Type::Boot, now, epoch);
   }
   void configuration(uint32_t revision, uint32_t now, uint32_t epoch) {
+    memset(observedOverrides, 0, sizeof(observedOverrides));
     for (auto& t : tracks) {
       t = DeviceTrack{};
     }
     add(Type::ConfigurationSaved, now, epoch, -1, "", -1, nullptr, nullptr, 0, 0, revision);
+  }
+  void overrideState(unsigned slot, const char* name, bool active, unsigned percent, uint32_t now, uint32_t epoch) {
+    const unsigned state = active ? percent + 1 : 0;
+    if (slot >= Devices || percent > 100 || observedOverrides[slot] == state) return;
+    observedOverrides[slot] = state;
+    add(active ? Type::OverrideActive : Type::OverrideEnded, now, epoch, slot, name,
+        -1, nullptr, nullptr, percent);
+  }
+  void normalConflict(unsigned slot, const char* name, bool active, uint32_t now, uint32_t epoch) {
+    if (slot >= Devices || tracks[slot].normalConflict == active) return;
+    tracks[slot].normalConflict = active;
+    add(active ? Type::NormalConflict : Type::NormalConflictEnded, now, epoch, slot, name);
   }
   void operation(bool paused, uint32_t now, uint32_t epoch) {
     if (!restKnown || rest != paused) {
@@ -122,15 +142,14 @@ class Recorder {
       const auto& r = c.rules[n];
       auto& s = t.rules[n];
       const auto input = read(r.signal, r.source);
-      const bool available =
-          input.valid && isfinite(input.value) && input.ageMs < founderAutomation::InputMaxAgeMs;
+      const auto quality = founderAutomation::quality(input);
+      const bool available = quality == grovaSignal::Quality::Valid;
       if (!available) {
         missing = true;
         if (!s.known || s.available) {
           add(Type::InputLost, now, epoch, device, name, n, &r, nullptr, 0,
-              input.ageMs == UINT32_MAX                         ? 1
-              : input.ageMs >= founderAutomation::InputMaxAgeMs ? 2
-                                                                : 3);
+              quality == grovaSignal::Quality::Missing ? 1
+              : quality == grovaSignal::Quality::Stale ? 2 : 3);
         }
         s.known = true;
         s.available = false;

@@ -1,0 +1,81 @@
+"""Check that a bench capture is tied to the selected image and all three configuration scopes."""
+
+import sys
+from pathlib import Path
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from verify_soak_update import verify_update, DIGEST_FIELDS, SCOPE_FIELDS
+
+
+class SoakUpdateTest(unittest.TestCase):
+    def setUp(self):
+        self.board = "grova-core-001122334455"
+        self.image = {"firmware_version": ".318", "firmware_elf_sha256": "a" * 64, "application_sha256": "b" * 64}
+        self.before = {"cube_id": self.board, "boot_session_id": "11" * 8, "firmware_version": ".317",
+                       "firmware_elf_sha256": "c" * 64, **dict.fromkeys(SCOPE_FIELDS, 0),
+                       **dict.fromkeys(DIGEST_FIELDS, "d" * 64)}
+        self.after = {**self.before, **self.image, "boot_session_id": "22" * 8, "hardware_profile": "grova_founder_s3",
+                      "firmware_ota": {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted"},
+                      "ota_ready": True, "paused": True, "all_outputs_off": True, "healthy": True, "settings_ok": True,
+                      "analog_setpoints_v": {"0_10V_OUT_1": 0.0, "0_10V_OUT_2": 0}}
+
+    def check(self, post):
+        return verify_update(self.before, post, self.image, self.board, "ota_1")
+
+    def test_updated_and_already_current_images(self):
+        self.assertIn(self.after["firmware_elf_sha256"], self.check(self.after)["recording_args"])
+        self.before = dict(self.after)
+        self.assertEqual(self.check(self.after)["boot_session_id"], self.after["boot_session_id"])
+
+    def test_extended_backup_requires_timezone_evidence(self):
+        self.before["schedule_timezone"] = "UTC"
+        for post in (self.after, {**self.after, "schedule_timezone": "Europe/Berlin"}):
+            with self.assertRaisesRegex(ValueError, "schedule_timezone"):
+                self.check(post)
+        self.check({**self.after, "schedule_timezone": "UTC"})
+
+    def test_optional_runtime_evidence_in_verified_postflight(self):
+        metrics = dict(reset_reason="SOFTWARE", task_count=11, free_heap=183432, minimum_free_heap=174252,
+                       minimum_free_loop_stack=4388)
+        def checked(post):
+            return verify_update(self.before, post, self.image, self.board, "ota_1", expected_reset="SOFTWARE")
+        self.assertNotIn("runtime_diagnostics", self.check(self.after))
+        result = checked({**self.after, "runtime_diagnostics": {**metrics, "unrelated": "omit"}})
+        self.assertEqual(result["runtime_diagnostics"], metrics)
+        for invalid in (None, [], {**metrics, "reset_reason": "BROWNOUT"}, {**metrics, "task_count": False},
+                        {**metrics, "minimum_free_loop_stack": -1}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                checked({**self.after, "runtime_diagnostics": invalid})
+
+    def test_optional_climate_targets_must_survive_update(self):
+        targets = {"temperature_c": 25, "humidity_pct": 0}
+        self.before["climate_targets"] = targets
+        self.check({**self.after, "climate_targets": targets})
+        for bad in (None, {**targets, "humidity_pct": False}, {**targets, "temperature_c": 24}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.check({**self.after, "climate_targets": bad})
+
+    def test_optional_climate_input_assignments_must_survive_update(self):
+        fixed = {"mode": "fixed", "temperature_source": "SHT4x@ch1/0x44", "humidity_source": "SCD41@ch2/0x62"}
+        for selection in (fixed, {"mode": "auto"}):
+            self.before["climate_inputs"] = selection
+            self.check({**self.after, "climate_inputs": selection})
+            for invalid in (None, {**fixed, "humidity_source": fixed["temperature_source"]},
+                            {"mode": "auto", "temperature_source": fixed["temperature_source"]}):
+                with self.subTest(selection=selection, invalid=invalid), self.assertRaises(ValueError):
+                    self.check({**self.after, "climate_inputs": invalid})
+
+    def test_partial_or_mismatched_update_is_rejected(self):
+        for field, value in [
+                *((key, "0" * 64) for key in DIGEST_FIELDS), *((key, False) for key in SCOPE_FIELDS),
+                *((key, False) for key in ("paused", "healthy", "all_outputs_off", "ota_ready", "settings_ok")),
+                *((key, "different") for key in self.image),
+                ("analog_setpoints_v", {"0_10V_OUT_1": 0}), ("cube_id", "other"), ("firmware_ota", {}),
+                ("boot_session_id", self.before["boot_session_id"])]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.check({**self.after, field: value})
+
+
+if __name__ == "__main__":
+    unittest.main()

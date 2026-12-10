@@ -21,6 +21,9 @@ a{color:var(--accent)}.card{padding:16px;border:1px solid var(--line);border-rad
 <p>Verbinde den Core mit deinem 2,4-GHz-WLAN. Die Bedienung bleibt lokal.</p>
 <p id="step"></p><section class="card">
 <p id="message" role="status">Status wird geladen …</p>
+<section id="directChoice" hidden><h2>Direkt verbinden</h2>
+<p>Bediene den Core über sein GROVA-WLAN. Die Ausgänge bleiben bis zur Freigabe pausiert.</p>
+<button id="directStart" type="button">Direktmodus starten</button></section>
 <form id="wifiForm"><div id="keyGroup" hidden><label for="key">Passwort des GROVA-WLANs</label>
 <input id="key" type="password" maxlength="12" autocomplete="off"></div>
 <section id="networkStep"><h2>WLAN auswählen</h2>
@@ -38,6 +41,7 @@ a{color:var(--accent)}.card{padding:16px;border:1px solid var(--line);border-rad
 <script>
 const el=id=>document.getElementById(id);
 let stage=1,busy=false,scanning=false,storageReady=false,refreshing=false,connectedIp='',pendingSsid='',attemptAt=0;
+let directIp='',directAvailable=false,directBusy=false,pendingOnboarding=false;
 const errors={
  connection_failed:'Verbindung fehlgeschlagen. Prüfe WLAN-Name, Passwort und Reichweite.',
  storage_failed:'Speichern fehlgeschlagen. Bisherige Zugangsdaten bleiben erhalten.',
@@ -48,8 +52,11 @@ const errors={
 };
 const radioErrors={201:'Das WLAN wurde nicht gefunden.',202:'Die Anmeldung wurde abgelehnt. Prüfe das Passwort.',203:'Der Router hat die Verbindung abgelehnt.',204:'Der WLAN-Schlüsselaustausch hat zu lange gedauert.',15:'Der WLAN-Schlüsselaustausch ist fehlgeschlagen.'};
 function controls(){
- el('scan').disabled=busy||scanning;el('next').disabled=busy||scanning;
- el('save').disabled=busy||scanning||!storageReady;el('back').disabled=busy;
+ const pending=busy||directBusy;
+ el('scan').disabled=pending||scanning;el('next').disabled=pending||scanning;
+ el('save').disabled=pending||scanning||!storageReady;el('back').disabled=pending;
+ el('directChoice').hidden=stage!==1||!directAvailable;
+ el('directStart').disabled=pending||scanning||!storageReady;
  el('wifiForm').hidden=stage===3;el('networkStep').hidden=stage!==1;
  el('passwordStep').hidden=stage!==2;el('resultStep').hidden=stage!==3;
  el('step').textContent='Schritt '+stage+' von 3';
@@ -66,18 +73,20 @@ async function api(path,options={}){
  finally{clearTimeout(timer);}
 }
 async function refresh(){
- if(refreshing)return;
+ if(refreshing||directBusy)return;
  refreshing=true;
  try{
   const s=await api('/api/v1/wifi');
+  directIp=/^(?:\d{1,3}\.){3}\d{1,3}$/.test(s.setup_ip)?s.setup_ip:'';
+  directAvailable=s.direct_available===true&&Boolean(directIp);
   storageReady=s.storage_ready;el('keyGroup').hidden=!s.requires_key;el('key').required=s.requires_key;
-  el('returnLink').hidden=!s.connected||!s.requires_key||stage===3;
+  el('returnLink').hidden=stage===3||!(s.direct===true||(s.connected&&s.requires_key));
   busy=s.testing;
   if(pendingSsid&&s.connected&&s.state==='saved'&&s.ssid===pendingSsid){
    pendingSsid='';connectedIp=s.ip;stage=3;el('password').value='';el('returnLink').hidden=true;
    el('message').textContent='Verbunden mit '+s.ssid+'. Die WLAN-Daten wurden gespeichert.';
    el('destination').textContent=s.requires_key?'Öffne den Core im gewählten WLAN.':'Wechsle mit deinem Handy ins gewählte WLAN. Öffne den Core anschließend über den Link.';
-   if(connectedIp&&connectedIp!=='-'){el('appLink').href='http://'+connectedIp+'/';el('appLink').textContent='Core öffnen · '+connectedIp;el('appLink').hidden=false;}
+   if(connectedIp&&connectedIp!=='-'){el('appLink').href='http://'+connectedIp+'/'+(pendingOnboarding?'#onboarding':'');el('appLink').textContent='Core öffnen · '+connectedIp;el('appLink').hidden=false;}
   }else if(s.error){
    pendingSsid='';
    el('message').textContent=((s.error==='connection_failed'&&radioErrors[s.disconnect_reason])||errors[s.error]||s.error);
@@ -88,7 +97,8 @@ async function refresh(){
   }else if(pendingSsid){
    pendingSsid='';el('message').textContent='Keine neue Verbindung bestätigt. Du kannst den Test erneut starten.';
   }else if(!scanning&&stage===1){
-   el('message').textContent=s.connected?'Aktuelles WLAN: '+s.ssid:'Wähle dein WLAN oder gib den Namen ein.';
+   el('message').textContent=s.direct?'Der Direktmodus ist aktiv. Hier kannst du ein Heim-WLAN hinzufügen.':
+     s.connected?'Aktuelles WLAN: '+s.ssid:'Wähle dein WLAN oder gib den Namen ein.';
   }
  }catch(e){
   if(connectedIp){el('message').textContent='Wechsle ins gewählte WLAN und öffne den Core unter '+connectedIp+'.';}
@@ -98,6 +108,20 @@ async function refresh(){
   }
  }finally{refreshing=false;controls();}
 }
+el('directStart').onclick=async()=>{
+ if(!directAvailable||busy||directBusy||scanning||!storageReady)return;
+ directBusy=true;controls();
+ const address=directIp;
+ try{
+  await api('/api/v1/wifi/direct',{method:'POST'});
+  stage=3;el('returnLink').hidden=true;
+  el('message').textContent='Direktmodus gespeichert. Die Ausgänge sind pausiert.';
+  el('destination').textContent='Bleib mit dem GROVA-WLAN verbunden und öffne den Core.';
+  el('appLink').href='http://'+address+'/#onboarding';el('appLink').textContent='Core öffnen · '+address;el('appLink').hidden=false;
+ }catch(e){
+  el('message').textContent=e.rejected?e.message:'Antwort fehlt. Prüfe den Direktmodus am Core unter '+address+'.';
+ }finally{directBusy=false;controls();}
+};
 async function scanResults(started){
  if(Date.now()-started>25000)throw Error('Die WLAN-Suche dauert zu lange. Bitte erneut suchen.');
  const data=await api('/api/v1/wifi/scan');
@@ -109,7 +133,7 @@ async function scanResults(started){
  el('message').textContent=seen.size?'Wähle ein gefundenes WLAN.':'Keine Netzwerke gefunden. Gib den WLAN-Namen von Hand ein.';
 }
 el('scan').onclick=async()=>{
- if(busy||scanning||!el('key').reportValidity())return;
+ if(busy||directBusy||scanning||!el('key').reportValidity())return;
  scanning=true;controls();el('message').textContent='Suche nach 2,4-GHz-Netzwerken …';
  try{await api('/api/v1/wifi/scan',{method:'POST'});await scanResults(Date.now());}
  catch(e){el('message').textContent=e.message;}
@@ -117,7 +141,7 @@ el('scan').onclick=async()=>{
 };
 el('networks').onchange=()=>{if(el('networks').value)el('ssid').value=el('networks').value;};
 el('next').onclick=()=>{
- if(busy||scanning||!el('ssid').reportValidity()||!el('key').reportValidity())return;
+ if(busy||directBusy||scanning||!el('ssid').reportValidity()||!el('key').reportValidity())return;
  if(new TextEncoder().encode(el('ssid').value).length>32){el('message').textContent='Der WLAN-Name darf maximal 32 UTF-8-Bytes haben.';return;}
  stage=2;el('selectedNetwork').textContent='Gewähltes WLAN: '+el('ssid').value;el('message').textContent='';controls();el('password').focus();
 };
@@ -125,9 +149,9 @@ el('back').onclick=()=>{stage=1;el('password').value='';el('message').textConten
 el('wifiForm').onsubmit=async e=>{
  e.preventDefault();
  if(stage===1){el('next').click();return;}
- if(busy||scanning||!storageReady)return;
+ if(busy||directBusy||scanning||!storageReady)return;
  const ssid=el('ssid').value,password=el('password').value;
- pendingSsid=ssid;attemptAt=Date.now();busy=true;controls();
+ pendingSsid=ssid;pendingOnboarding=directAvailable;attemptAt=Date.now();busy=true;controls();
  el('message').textContent='Der Core prüft die Verbindung. Das kann bis zu 30 Sekunden dauern.';
  try{await api('/api/v1/wifi',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({ssid,password})});await refresh();}
  catch(e){
@@ -151,11 +175,32 @@ static String quoted(const String& value) {
   out += '"'; return out;
 }
 
+static bool onSetupAp(WebServer& server) {
+  return wifiOTA_setupActive() && server.client().localIP() == WiFi.softAPIP();
+}
+
+static bool onDirectAddress(WebServer& server) {
+  if (!onSetupAp(server)) return false;
+  const String host = server.header("Host");
+  String address = WiFi.softAPIP().toString();
+  return address.length() && (host == address.c_str() || (address.concat(":80") && host == address.c_str()));
+}
+
+static bool rejectDirectAddress(WebServer& server) {
+  if (!wifiOTA_directMode() || onDirectAddress(server)) return false;
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(403, "application/json",
+                R"({"message":"Use the controller's direct IP address","error":"WIFI_DIRECT_ADDRESS"})");
+  return true;
+}
+
 bool wifiWeb_setupRequest(WebServer& server) {
-  return wifiOTA_requiresSetup() || (wifiOTA_setupActive() && server.client().localIP() == WiFi.softAPIP());
+  if (wifiOTA_directMode()) return !onDirectAddress(server);
+  return wifiOTA_requiresSetup() || onSetupAp(server);
 }
 
 void wifiWeb_page(WebServer& server) {
+  if (rejectDirectAddress(server)) return;
   server.sendHeader("Cache-Control", "no-store");
   server.sendHeader("X-Content-Type-Options", "nosniff");
   server.send_P(200, "text/html; charset=utf-8", PAGE);
@@ -163,37 +208,51 @@ void wifiWeb_page(WebServer& server) {
 
 static bool apAuthorization(WebServer& server) {
 #if defined(GROVA_FOUNDER_APP)
-  return wifiOTA_setupActive() && server.client().localIP() == WiFi.softAPIP();
+  return onSetupAp(server);
 #else
   (void)server;
   return false;
 #endif
 }
 static bool authorize(WebServer& server) {
+  if (rejectDirectAddress(server)) return false;
   // AP clients already know the WPA password. Retain a non-simple header to
   // reject browser cross-origin form requests; do not allow CORS preflights.
   if (apAuthorization(server)) {
     if (server.header("X-GROVA-Setup-Request") == "1") return true;
-    server.send(403, "application/json", "{\"message\":\"Bitte die GROVA-Einrichtungsseite neu laden.\"}");
+    server.send_P(403, "application/json",
+                  R"({"message":"Bitte die GROVA-Einrichtungsseite neu laden.","error":"WIFI_SETUP_REQUEST"})");
     return false;
   }
   static unsigned failures = 0;
   static uint32_t failedAt = 0;
   if (millis() - failedAt >= 30000UL) failures = 0;
-  if (failures >= 5) { server.send(429, "application/json", "{\"message\":\"Zu viele Versuche. Bitte 30 Sekunden warten.\"}"); return false; }
+  if (failures >= 5) {
+    server.send_P(429, "application/json",
+                  R"({"message":"Zu viele Versuche. Bitte 30 Sekunden warten.","error":"WIFI_SETUP_THROTTLED"})");
+    return false;
+  }
   // Custom header is never permitted by CORS and secrets are not placed in URLs.
   if (server.header("X-GROVA-Setup-Key") != wifiOTA_setupPassword()) {
     ++failures; failedAt = millis();
-    server.send(403, "application/json", "{\"message\":\"Setup-Passwort vom OLED eingeben (System-Seite).\"}"); return false;
+    server.send_P(403, "application/json",
+                  R"({"message":"Setup-Passwort vom OLED eingeben (System-Seite).","error":"WIFI_SETUP_KEY"})");
+    return false;
   }
   failures = 0; return true;
 }
 
 void wifiWeb_register(WebServer& server) {
-  static const char* headers[] = {"X-GROVA-Setup-Key", "Content-Type", "X-GROVA-Setup-Request"};
-  server.collectHeaders(headers, 3);
+  static const char* headers[] = {
+      "Host", "X-GROVA-Setup-Key", "Content-Type", "X-GROVA-Setup-Request", "X-GROVA-Local-Request",
+#if defined(GROVA_FOUNDER_APP)
+      "Origin", "Accept-Encoding",
+#endif
+  };
+  server.collectHeaders(headers, sizeof(headers) / sizeof(*headers));
   server.on("/wifi", HTTP_GET, [&server]() { wifiWeb_page(server); });
   server.on("/api/v1/wifi", HTTP_GET, [&server]() {
+    if (rejectDirectAddress(server)) return;
     server.sendHeader("Cache-Control", "no-store");
     String json = "{\"requires_key\":"; json += apAuthorization(server) ? "false" : "true";
     json += ",\"state\":"; json += quoted(wifiOTA_setupState());
@@ -204,6 +263,12 @@ void wifiWeb_register(WebServer& server) {
     json += ",\"storage_ready\":"; json += wifiOTA_storageReady() ? "true" : "false";
     json += ",\"setup_close_delay_s\":"; json += wifiOTA_setupCloseDelayMs() / 1000;
     json += ",\"setup_ssid\":"; json += quoted(wifiOTA_setupSSID());
+#if defined(GROVA_FOUNDER_APP)
+    json += ",\"direct\":"; json += wifiOTA_directMode() ? "true" : "false";
+    json += ",\"direct_available\":"; json += wifiOTA_requiresSetup() && apAuthorization(server) &&
+      wifiOTA_storageReady() && !wifiOTA_isTesting() ? "true" : "false";
+    json += ",\"setup_ip\":"; json += quoted(wifiOTA_setupIP());
+#endif
     json += ",\"ssid\":"; json += quoted(wifiOTA_savedSSID());
     json += ",\"ip\":"; json += quoted(wifiOTA_getIP()); json += "}";
     server.send(200, "application/json", json);
@@ -213,13 +278,36 @@ void wifiWeb_register(WebServer& server) {
     String ssid = server.arg("ssid"), password = server.arg("password");
     if (ssid.length() != strlen(ssid.c_str()) || password.length() != strlen(password.c_str()) ||
         !wifiOTA_submit(ssid.c_str(), password.c_str())) {
-      server.send(400, "application/json", "{\"message\":\"Ungueltige WLAN-Daten, Speicher nicht bereit oder Scan/Verbindungstest laeuft bereits.\"}"); return;
+      server.send_P(400, "application/json",
+                    R"({"message":"Ungueltige WLAN-Daten, Speicher nicht bereit oder Scan/Verbindungstest laeuft bereits.","error":"WIFI_SETUP_REJECTED"})");
+      return;
     }
     server.send(202, "application/json", "{\"ok\":true}");
   });
+#if defined(GROVA_FOUNDER_APP)
+  server.on("/api/v1/wifi/direct", HTTP_POST, [&server]() {
+    server.sendHeader("Cache-Control", "no-store");
+    if (!apAuthorization(server)) {
+      server.send_P(403, "application/json",
+                    R"({"message":"Mit dem GROVA-WLAN verbinden.","error":"WIFI_DIRECT_INTERFACE"})");
+      return;
+    }
+    if (!authorize(server)) return;
+    if (!wifiOTA_useDirect()) {
+      server.send_P(409, "application/json",
+                    R"({"message":"Direktmodus derzeit nicht verfügbar.","error":"WIFI_DIRECT_UNAVAILABLE"})");
+      return;
+    }
+    server.send(200, "application/json", R"({"ok":true})");
+  });
+#endif
   server.on("/api/v1/wifi/scan", HTTP_POST, [&server]() {
     if (!authorize(server)) return;
-    if (!wifiOTA_startScan()) { server.send(409, "application/json", "{\"message\":\"Scan/Verbindung laeuft oder Scan zu schnell wiederholt. Bitte warten.\"}"); return; }
+    if (!wifiOTA_startScan()) {
+      server.send_P(409, "application/json",
+                    R"({"message":"Scan/Verbindung laeuft oder Scan zu schnell wiederholt. Bitte warten.","error":"WIFI_SCAN_UNAVAILABLE"})");
+      return;
+    }
     server.send(202, "application/json", "{\"ok\":true}");
   });
   server.on("/api/v1/wifi/scan", HTTP_GET, [&server]() {
