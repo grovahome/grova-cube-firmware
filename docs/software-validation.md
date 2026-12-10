@@ -9,6 +9,15 @@ fails even when that channel also has a valid catalog entry.
 The .344 beta ZIP and first-flash package both matched the built S3 application
 with digest `dd66293eaee9ecb24e9fe6ba8f487206842daf0c49cb91dfb4cf5cb21cda75b2`.
 
+On the clean checkout at `3078115`, packaging the existing S3 build with
+`--skip-build` reproduced the 1,888,704-byte factory image found in all
+three retained .344 packages. Its SHA-256 was
+`8473dd6d36a0007c5d36203ca49894eb0d9cd18a91e38f4421f2a5f57bc49b8e`.
+The separately hashed build ELF matched the descriptor in the selected
+beta application. The first-flash manifest's `source_commit` and
+`source_dirty` describe the checkout during packaging. This check reused
+the existing compiler outputs and exercised only local assembly and verification.
+
 ## Founder .344 aggregate count bounds
 
 The live recorder admits one capture every 30 seconds at most. A series

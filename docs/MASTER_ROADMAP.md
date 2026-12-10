@@ -77,6 +77,12 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-002 · .344 package handoff.** Clean-checkout assembly from the
+  existing S3 components reproduced the factory image from all three saved
+  .344 packages. The independently hashed application matched each package
+  and the selected beta ZIP. The build ELF matched the embedded fingerprint.
+  Physical installation and recovery remain open. [Hashes and scope](software-validation.md#pinning-the-selected-distribution-application)
+
 - **INS-007 · matching recorded clocks.** The original and later Board 1
   histories agreed on wall time for all 109 shared SHT4x captures and 110
   shared SCD41 captures. Replay rejects a changed time or a timestamp
