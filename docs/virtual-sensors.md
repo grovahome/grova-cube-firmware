@@ -324,6 +324,12 @@ change, or a sampling gap exceeding twice the requested interval.
 one contiguous primary/fallback/primary cycle. Additional errors and quorum
 losses remain visible in the report.
 
+Replay compares the selected value with the observation for the first eligible
+source and checks the reported spread against the fresh source values, allowing
+for their JSON rounding. A single fresh source must have zero spread. A blocked
+decision carrying a selected value or a response declaring a different skew
+limit cannot count as recovery evidence.
+
 For SHT4x or SCD41 fixtures, add `--record-serials` to the record command.
 The recorder reads the descriptor endpoint before the first preview and after
 the final preview. It retains only the selected sources' serials and per-boot

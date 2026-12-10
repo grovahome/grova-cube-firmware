@@ -79,6 +79,42 @@ class BenchTest(unittest.TestCase):
             self.assertFalse(report["failover_recoveries"])
         self.assertEqual(replay(p, preview("fallback", "12" * 8))["events"][1]["kind"], "boot_changed")
 
+    def test_replay_requires_the_selected_source_value(self):
+        for state in ("primary", "fallback"):
+            sample = preview(state)
+            selected = next(row for row in sample["observations"] if row["source"] == sample["selected_source"])
+            selected["value"] = sample["value"] = 0
+            if state == "primary":
+                sample["observations"][1]["value"] = sample["spread"] = 1
+            self.assertEqual(replay(sample)["states"], {state: 1})
+            for wrong in (1, False, "0", None):
+                with self.subTest(state=state, wrong=wrong), self.assertRaisesRegex(ValueError, "Selected value"):
+                    replay({**sample, "value": wrong})
+        for state in ("below_quorum", "sample_skew", "disagreement"):
+            sample = preview("below_quorum" if state == "below_quorum" else "primary")
+            if state == "sample_skew":
+                sample["observations"][1]["age_ms"] += 2001
+                sample["sample_skew_ms"] = 2001
+            if state == "disagreement":
+                sample["observations"][1]["value"] += 3
+                sample["spread"] = 3
+            sample.pop("selected_source", None)
+            with self.subTest(state=state), self.assertRaisesRegex(ValueError, "without a source"):
+                replay({**sample, "state": state, "value": 0})
+        for limit in (2001, True, None):
+            with self.subTest(limit=limit), self.assertRaisesRegex(ValueError, "skew limit"):
+                replay({**preview("primary"), "max_sample_skew_ms": limit})
+
+    def test_replay_checks_spread_across_rounded_observations(self):
+        sample = preview("primary")
+        sample["value"] = sample["observations"][0]["value"] = 24.56789
+        sample["observations"][1]["value"] = 24.5679
+        sample["spread"] = 0.000007629395
+        self.assertEqual(replay(sample)["states"], {"primary": 1})
+        for sample, spread in ((sample, 1.2), (preview("fallback"), 1e-12), (preview("below_quorum"), 0)):
+            with self.subTest(spread=spread), self.assertRaisesRegex(ValueError, "spread"):
+                replay({**sample, "spread": spread})
+
     def test_fixture_validation(self):
         for key, value in [("cube_id", "wrong"), ("quorum", True), ("signal", "unknown"),
                            ("boot_session_id", ""), ("valid_sources", 0), ("selected_source", SOURCES[1]),

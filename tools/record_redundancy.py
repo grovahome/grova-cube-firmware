@@ -103,8 +103,21 @@ def decision(reply, fixture):
             valid.append(row)
     if type(reply.get("valid_sources")) is not int or reply["valid_sources"] != len(valid):
         raise ValueError("Invalid source count")
+    if "max_sample_skew_ms" in reply and (type(reply["max_sample_skew_ms"]) is not int or reply["max_sample_skew_ms"] != 2000):
+        raise ValueError("Unexpected sample skew limit")
     ages = [row["age_ms"] for row in valid]
     skew = max(ages) - min(ages) if ages else None
+    if "spread" in reply:
+        values = [row["value"] for row in valid]
+        spread = reply["spread"]
+        if not values or not finite(spread) or spread < 0:
+            raise ValueError("Invalid measured spread")
+        low, high = min(values), max(values)
+        # The observations are serialized floats (six decimal places near one).
+        # Subtracting rounded observations can lose precision near equal readings.
+        rounding = max(1, abs(low), abs(high), spread) * 1.5e-6 if len(values) > 1 else 0
+        if abs((high - low) - spread) > rounding:
+            raise ValueError("Reported spread differs from observed source values")
     if "sample_skew_ms" in reply and (type(reply["sample_skew_ms"]) is not int or reply["sample_skew_ms"] != skew):
         raise ValueError("Reported sample skew differs from observed source ages")
     state = reply.get("state")
@@ -125,8 +138,13 @@ def decision(reply, fixture):
         else:
             selected = valid[0]["source"]
             expected = "primary" if selected == policy["sources"][0] else "fallback"
-    if state != expected or reply.get("selected_source") != selected or (selected and not finite(reply.get("value"))):
+    if state != expected or reply.get("selected_source") != selected:
         raise ValueError("Decision inconsistent with observations")
+    if selected is None:
+        if reply.get("value") is not None:
+            raise ValueError("Unexpected selected value without a source")
+    elif not finite(reply.get("value")) or reply["value"] != valid[0]["value"]:
+        raise ValueError("Selected value differs from the selected source observation")
     return reply["boot_session_id"], state, selected, skew if len(valid) >= 2 else None
 
 
