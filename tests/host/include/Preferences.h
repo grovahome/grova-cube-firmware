@@ -6,6 +6,7 @@
 namespace testNvs {
 inline std::map<std::string, std::vector<uint8_t>> data;
 inline bool failWrites = false;
+inline unsigned writeAttempts = 0;
 inline std::function<void(const std::string&)> afterWrite;
 inline std::string failBegin;
 inline std::string failKey;
@@ -29,6 +30,7 @@ public:
     memcpy(output, bytes.data(), bytes.size()); return bytes.size();
   }
   size_t putBytes(const char* k, const void* input, size_t size) {
+    ++testNvs::writeAttempts;
     if (testNvs::failWrites || testNvs::failKey == key(k)) return 0;
     const auto* bytes = static_cast<const uint8_t*>(input);
     testNvs::data[key(k)] = std::vector<uint8_t>(bytes, bytes + size); if(testNvs::afterWrite)testNvs::afterWrite(key(k)); return size;

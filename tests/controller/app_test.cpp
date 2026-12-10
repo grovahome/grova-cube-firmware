@@ -3741,6 +3741,7 @@ int main(int argc, char** argv) {
     const auto stored = testNvs::data;
     const auto writes = outputDriverWrites;
     const auto registryRevision = statusJson()["virtual_sensors"]["revision"].as<uint32_t>();
+    const auto nvsWrites = testNvs::writeAttempts;
     for (bool named : {false, true}) {
       String native;
       assert(named ? founderVirtualSensors::backup(native) : founderEquipment::backup(native));
@@ -3756,6 +3757,7 @@ int main(int argc, char** argv) {
         JsonDocument reply;
         assert(server.code == code && !deserializeJson(reply, server.body));
         assert(reply["valid"] == (code == 200) && testNvs::data == stored && outputDriverWrites == writes);
+        assert(testNvs::writeAttempts == nvsWrites);
         assert(!restMode_isEnabled() && founderEquipment::localRevision() == 1);
         if (code == 200) {
           assert(reply["scope"] == (named ? "virtual_sensors" : "equipment") && reply["expected_revision"] == revision);
@@ -3781,6 +3783,7 @@ int main(int argc, char** argv) {
       assert(founderApp::previewRestore(body, response) == (ok ? 200 : 400));
       JsonDocument reply;
       assert(!deserializeJson(reply, response) && reply["valid"] == ok && reply["scope"] == "dashboard_layout");
+      assert(testNvs::writeAttempts == nvsWrites);
       assert(testNvs::data == stored && outputDriverWrites == writes && !restMode_isEnabled());
     };
     checkLayout(true);
@@ -4918,6 +4921,7 @@ int main(int argc, char** argv) {
       envelope["backup"]["configuration"]["fan_ports"].set(request["fan_ports"]);
       auto rule = envelope["backup"]["configuration"]["fan_ports"][0]["automation"]["rules"][0];
       const auto stored = testNvs::data;
+      const auto nvsWrites = testNvs::writeAttempts;
       const auto writes = outputDriverWrites;
       const bool paused = restMode_isEnabled();
       const auto check = [&](int code, const char* message) {
@@ -4927,6 +4931,7 @@ int main(int argc, char** argv) {
         JsonDocument reply;
         assert(!deserializeJson(reply, response) && reply["valid"] == (code == 200));
         if (message) assert(reply["message"].as<std::string>().find(message) != std::string::npos);
+        assert(testNvs::writeAttempts == nvsWrites);
         assert(testNvs::data == stored && outputDriverWrites == writes && restMode_isEnabled() == paused);
       };
       check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen");
