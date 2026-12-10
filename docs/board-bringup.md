@@ -1059,6 +1059,22 @@ cover this workload only. Pump operation, 72-hour, seven-day and 30-day
 qualification remain open. Individual changes in .327 cannot be isolated
 from this capture.
 
+The status polls alternated between 1,601 identity attempts (1,599 successful)
+and 1,600 deflate attempts (all successful). The four failures below use UTC.
+Counter changes compare the successful status samples immediately before and
+after each failure on the same boot.
+
+| UTC | Failed read | Client observation | Firmware counter changes in the window |
+| --- | --- | --- | --- |
+| 9 Dec 16:22:06 | Weekly history | `URLError` after 5,006 ms | Weekly responses stayed at 99 and send failures stayed at zero. |
+| 9 Dec 19:20:15 | Identity status | 5,642 of 17,915 bytes in 2,299 ms | Status responses increased by three and send failures by one. The retained body-write deadline recorded the same 5,642 accepted bytes. More than one response occurred in this window. |
+| 10 Dec 06:35:18 | Identity status | `URLError` after 5,005 ms | Status responses increased by two. The send-failure count stayed at two. |
+| 10 Dec 08:45:21 | Selected sensor history | `URLError` after 5,005 ms | Selected-series responses stayed at 315 and send failures stayed at zero. |
+
+The second status send-failure increment had already occurred between
+20:34:01 and 20:34:28 UTC on 9 December. The captured URL exceptions lack
+their underlying socket error, so the cause of those three reads remains open.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed

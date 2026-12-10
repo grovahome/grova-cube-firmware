@@ -66,6 +66,9 @@ by wall clock (limit 45 s). Weekly history and selected sensor history each
 reached 540.00 s (limit 300 s). Minimum loop-stack reserve passed at 2,588
 bytes (floor 1,024). Pump operation and longer stages remain unqualified.
 The run does not isolate individual .327 changes.
+The short status body matched the retained body-write deadline byte count in
+a shared response window. Neither failed history read advanced its route's
+response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
