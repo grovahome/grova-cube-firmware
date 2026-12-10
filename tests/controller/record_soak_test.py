@@ -6,7 +6,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -1701,7 +1701,30 @@ class RecordSoakTest(unittest.TestCase):
             self.assertEqual(report["http_client_failures"], {
                 "status": {"failed_reads": 2, "http_503": 1, "failures_without_status": 1},
                 "history/live": {"failed_reads": 1, "http_503": 1, "failures_without_status": 0}})
+            self.assertEqual(report["http_transport_failures_by_route"], {"status": {"timeout": 1}})
             self.assertFalse(report["status_checks_passed"])
+
+    def test_transport_error_evidence_is_typed_and_route_specific(self):
+        self.assertEqual(record_soak.transport_evidence(record_soak.RemoteDisconnected()),
+                         {"transport_error": "remote_disconnected"})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "transport.jsonl"
+            marker = "private host name"
+            responses = [status_response({**PAUSED_STATUS, "uptime_s": 100}),
+                         URLError(TimeoutError(marker)), URLError(ConnectionRefusedError(marker)),
+                         URLError(marker), status_response({**PAUSED_STATUS, "uptime_s": 115})]
+            code, _, rows = self.record_responses(path, responses, 15, 5, ("--history-route", "weekly"))
+            self.assertEqual(code, 1)
+            self.assertNotIn(marker, path.read_text(encoding="utf-8"))
+            failures = [row for row in rows if row["type"] == "error" or row.get("error")]
+            self.assertEqual([row.get("transport_error") for row in failures], ["timeout", "connection_refused", None])
+            report = record_soak.summarize(path)
+            self.assertEqual(report["http_transport_failures_by_route"],
+                             {"history/weekly": {"timeout": 1}, "status": {"connection_refused": 1}})
+            self.assertEqual(report["http_client_failures"]["status"]["failed_reads"], 2)
+            for row in failures:
+                row.pop("transport_error", None)
+            self.assertEqual(record_soak.summarize_rows(rows[0], rows[1:])["http_transport_failures_by_route"], {})
 
     def test_history_workload_records_errors_and_aborts_on_state_change(self):
         with tempfile.TemporaryDirectory() as directory:

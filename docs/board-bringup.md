@@ -1075,6 +1075,13 @@ The second status send-failure increment had already occurred between
 20:34:01 and 20:34:28 UTC on 9 December. The captured URL exceptions lack
 their underlying socket error, so the cause of those three reads remains open.
 
+Later recorder versions retain a `transport_error` category when Python
+reports a typed timeout, refused, reset or aborted connection, remote
+disconnect, broken pipe or name-resolution failure. Offline replay counts
+these categories under `http_transport_failures_by_route`. The original
+error and HTTP status keep their existing meanings. Unclassified errors
+remain in the route's failed-read total.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed

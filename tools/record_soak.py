@@ -5,15 +5,16 @@ import hashlib
 import json
 import math
 import re
+import socket
 import time
 import zlib
 from collections import Counter, deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from http.client import HTTPException
+from http.client import HTTPException, RemoteDisconnected
 from pathlib import Path
 from statistics import median
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -211,6 +212,25 @@ def encoding_evidence(headers):
     return {}
 
 
+TRANSPORT_ERRORS = {
+    TimeoutError: "timeout",
+    ConnectionRefusedError: "connection_refused",
+    RemoteDisconnected: "remote_disconnected",
+    ConnectionResetError: "connection_reset",
+    ConnectionAbortedError: "connection_aborted",
+    BrokenPipeError: "broken_pipe",
+    socket.gaierror: "name_resolution",
+}
+
+
+def transport_evidence(error):
+    cause = error.reason if isinstance(error, URLError) else error
+    for error_type, label in TRANSPORT_ERRORS.items():
+        if isinstance(cause, error_type):
+            return {"transport_error": label}
+    return {}
+
+
 def read_status(get, url, deflate=False):
     started = time.monotonic()
     request = Request(url + "?compression=deflate", headers={"Accept-Encoding": "deflate"}) if deflate else url
@@ -367,7 +387,7 @@ def probe_workload(get, url, *, equipment_fixture=None, measure_memory=False, se
     except ResponseBodyError as error:
         return {"status": status, "error": str(error), **error.measurements}
     except (OSError, HTTPException, ValueError) as error:
-        return {"status": status, "error": type(error).__name__}
+        return {"status": status, "error": type(error).__name__, **transport_evidence(error)}
 
 
 def uint32_fields(row, fields):
@@ -804,6 +824,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     client_failed_reads = Counter()
     client_503s = Counter()
     client_uncoded_failures = Counter()
+    transport_failures = {}
 
     body_length_failures = {}
     pending_short_reads = pending_status_errors = 0
@@ -821,6 +842,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
 
     def count_client_failure(route, row, reason):
         status = row.get("status")
+        transport_error = row.get("transport_error")
+        if transport_error in TRANSPORT_ERRORS.values():
+            transport_failures.setdefault(route, Counter())[transport_error] += 1
         if reason == "body_length":
             totals = body_length_failures.setdefault(route, {
                 "count": 0, "measured": 0, "max_shortfall_bytes": None,
@@ -1417,6 +1441,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "status_short_read_windows": {
             **short_read_windows, "unbracketed_short_reads": short_read_windows["unbracketed_short_reads"] + pending_short_reads
         },
+        "http_transport_failures_by_route": transport_failures,
         "http_client_failures": {
             route: {"failed_reads": client_failed_reads[route], "http_503": client_503s[route],
                     "failures_without_status": client_uncoded_failures[route]}
@@ -2649,6 +2674,7 @@ def main():
                     reason = str(error)
                 else:
                     reason = type(error).__name__
+                    http_status.update(transport_evidence(error))
                 record(type="error", elapsed_s=round(elapsed, 2), reason=reason, requested_encoding=status_encoding,
                        read_ms=round((time.monotonic() - status_started) * 1000), **http_status)
                 if samples == 0:
