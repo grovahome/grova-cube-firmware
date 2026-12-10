@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SENS-006 · Multiple reserve sources.** A six-observation replay followed the primary, first reserve, second reserve, first reserve and recovered primary. It recorded both reserve changes, suppressed a duplicate event while the second reserve stayed selected and counted one complete recovery. All ten recorder tests passed. Physical multi-sensor failover remains open.
+
 - **SENS-006 · Reasons for selecting a fallback.** Offline replay counts the observed reason for each skipped higher-priority source. A three-source test selected the third source when the first was stale and the second had an unknown measurement time. An intervening timeout added no source diagnosis. Nine recorder tests passed, including rejection of contradictory exact ages and values. Physical failover remains open.
 
 - **SENS-006 · Timing of observed failover and recovery.** Replay now retains the actual request-start times of the last primary, first and last fallback and recovered primary observations. Eight tests passed, including two cycles at irregular cadence, a single fallback observation, and interrupted sequences. Physical disconnect/reconnect latency remains open. [Recorder evidence](virtual-sensors.md)

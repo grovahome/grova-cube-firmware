@@ -336,6 +336,11 @@ higher-priority sources were skipped. It uses their recorded quality or
 upper bound alone cannot establish a fresh measurement. Requests without
 a usable preview contribute no source-level diagnosis.
 
+When the preferred source remains unavailable and the selected reserve
+changes, the event list records the old and new source IDs even though both
+decisions have state `fallback`. Returning to the first configured source
+completes the recovery cycle.
+
 Replay compares the selected value with the observation for the first eligible
 source and checks the reported spread against the fresh source values, allowing
 for their JSON rounding. A single fresh source must have zero spread. A blocked

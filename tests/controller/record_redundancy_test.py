@@ -114,6 +114,29 @@ class BenchTest(unittest.TestCase):
                            c["last_fallback_elapsed_s"], c["recovery_elapsed_s"]) for c in cycles],
                          [(4.2, 10.6, 10.6, 15.1), (15.1, 21.9, 27, 34.7)])
 
+    def test_switching_between_reserves_preserves_one_recovery(self):
+        sources = [*SOURCES, "SHT4x@ch2/0x44"]
+        fixture = {**FIXTURE, "planned_samples": 6, "policy": {**FIXTURE["policy"], "sources": sources}}
+        rows = [fixture]
+        for seq, chosen in enumerate((0, 1, 2, 2, 1, 0), 1):
+            observations = [{"source": source, "quality": "MISSING"} if i < chosen else
+                            {"source": source, "quality": "OK", "value": 20, "age_ms": 100}
+                            for i, source in enumerate(sources)]
+            sample = {**preview("primary" if chosen == 0 else "fallback"),
+                      "selected_source": sources[chosen], "valid_sources": len(sources) - chosen,
+                      "observations": observations}
+            rows.append({"sequence": seq, "elapsed_s": 5 * seq, "preview": sample})
+        report = recorder.replay(iter(map(json.dumps, rows)))
+        self.assertTrue(report["complete"])
+        self.assertEqual([(event["sequence"], event["previous_source"], event["selected_source"])
+                          for event in report["events"] if event["kind"] == "transition"],
+                         [(2, sources[0], sources[1]), (3, sources[1], sources[2]),
+                          (5, sources[2], sources[1]), (6, sources[1], sources[0])])
+        self.assertEqual([(cycle["fallback_sequence"], cycle["recovery_sequence"])
+                          for cycle in report["failover_recoveries"]], [(2, 6)])
+        self.assertEqual(report["fallback_skips_by_source"],
+                         {sources[0]: {"MISSING": 4}, sources[1]: {"MISSING": 2}})
+
     def test_replay_requires_the_selected_source_value(self):
         for state in ("primary", "fallback"):
             sample = preview(state)
