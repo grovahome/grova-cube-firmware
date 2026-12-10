@@ -1038,8 +1038,9 @@ bench milestone is a separate 24-hour run on the verified .327 configuration.
 
 #### Founder .327 24-hour workload on 10 December 2026
 
-**FAIL.** The recorder finalized `board2-perf003-20261209-327` at 10:40:41
-Swiss time. The selected-series auditor replayed `perf-003.jsonl` and reconciled
+**FAIL.** The capture for `board2-perf003-20261209-327` ended at 10:40:37
+Swiss time. The result receipt was timestamped 10:40:41. The selected-series
+auditor replayed `perf-003.jsonl` and reconciled
 it with `report.json` and `result.json`. The auditor, recorder and report all
 returned exit 1. The capture covered 86,400.06 s on boot `e9062396dbfea71c`.
 
