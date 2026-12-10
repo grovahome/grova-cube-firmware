@@ -12,6 +12,7 @@ import sys
 import time
 
 from check_ota import IDENTIFIED_HISTORY_PATH, request_json
+from export_history_influx import point_line, series_prefix
 from record_soak import BOOT_SESSION_HEX
 from compare_actuation_history import CUBE_ID, MAX_HISTORY_BYTES, check_capture_identity, read_history, selected_dated_series
 
@@ -202,7 +203,9 @@ def ingest_history(path, history, controller, selection, now, *, cube_id, boot):
     return counts
 
 
-def export_window(path, selection, start, end, now, stream, *, cube_id=None, boot=None):
+def export_window(path, selection, start, end, now, stream, *, cube_id=None, boot=None, output_format="jsonl"):
+    if output_format not in ("jsonl", "influx"):
+        raise ValueError("Expected jsonl or influx export format")
     if cube_id is not None and not CUBE_ID.fullmatch(cube_id):
         raise ValueError("Invalid export controller identity")
     if boot is not None and (cube_id is None or not BOOT_SESSION_HEX.fullmatch(boot)):
@@ -212,12 +215,12 @@ def export_window(path, selection, start, end, now, stream, *, cube_id=None, boo
         raise ValueError("Select a series and a nonempty half-open time interval")
     # Keep a consistent snapshot while allowing imports to commit during slow output.
     with SpooledTemporaryFile(mode="w+", encoding="utf-8", newline="\n", max_size=64 * 1024) as pending:
-        write_export_snapshot(path, keys, start, end, now, pending, cube_id, boot)
+        write_export_snapshot(path, keys, start, end, now, pending, cube_id, boot, output_format)
         pending.seek(0)
         copyfileobj(pending, stream, length=16 * 1024)
 
 
-def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot):
+def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, output_format):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
         controller, days = archive_settings(db)
@@ -239,11 +242,18 @@ def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot):
         for source, signal in keys:
             points = db.execute(f"SELECT epoch,uptime,kind,unit,value,{age_column},{provenance} FROM points "
                                 f"WHERE {filters} ORDER BY epoch", (source, signal, first, stop, *identity))
-            for epoch, uptime, kind, unit, value, age, cube_id, boot in points:
+            for epoch, uptime, kind, unit, value, age, point_cube, point_boot in points:
+                if output_format == "influx":
+                    if value is not None:
+                        capture = None if point_cube is None and point_boot is None else {
+                            "cube_id": point_cube, "boot_session_id": point_boot}
+                        prefix = series_prefix(controller, source, signal, unit)
+                        stream.write(point_line(prefix, value, uptime, epoch, age, capture))
+                    continue
                 record = {"controller": controller, "source": source, "signal": signal, "kind": kind,
                           "unit": unit, "epoch_s": epoch, "uptime_ms": uptime, "value": value}
-                if cube_id is not None:
-                    record.update(cube_id=cube_id, boot_session_id=boot)
+                if point_cube is not None:
+                    record.update(cube_id=point_cube, boot_session_id=point_boot)
                 if age is not None:
                     record.update(sample_age_ms=age, sampled_at_ms=(uptime - age) & 0xffffffff)
                 stream.write(json.dumps(record, allow_nan=False, separators=(",", ":")) + "\n")
@@ -272,8 +282,10 @@ def main():
     live.add_argument("--expect-boot", help="Require this embedded boot session")
     live.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     commands.add_parser("prune", help="Apply the saved retention period").add_argument("archive", type=Path)
-    export = commands.add_parser("export", help="Write retained points in a half-open UTC window as JSON Lines")
+    export = commands.add_parser("export", help="Write retained points in a half-open UTC window")
     export.add_argument("archive", type=Path)
+    export.add_argument("--format", choices=("jsonl", "influx"), default="jsonl",
+                        help="Output JSON Lines (default) or local InfluxDB line protocol")
     export.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     export.add_argument("--cube-id", help="Select only points with this embedded controller ID")
     export.add_argument("--boot", help="Within --cube-id, select only points from this boot")
@@ -284,7 +296,7 @@ def main():
     try:
         if args.command == "export":
             export_window(args.archive, args.series, args.from_epoch, args.until_epoch, now, sys.stdout,
-                          cube_id=args.cube_id, boot=args.boot)
+                          cube_id=args.cube_id, boot=args.boot, output_format=args.format)
             return
         if args.command == "configure":
             report = configure(args.archive, args.controller, args.days, now, max_kib=args.max_kib)

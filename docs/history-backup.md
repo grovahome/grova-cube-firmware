@@ -481,6 +481,15 @@ python tools/archive_history.py export board1.sqlite --series OUT12_1 actuation.
 
 Add `--cube-id grova-core-7C4FADB7F060` to select points with that recorded controller identity. Add `--boot a00ed3fb7a3bfa4c` to restrict the export to one of its boots. An identity-filtered export produces zero rows for an unknown boot or an archive predating provenance. The archive label alone does not establish provenance.
 
+Add `--format influx` to write local InfluxDB line protocol for the same
+series, UTC window and saved retention period. Each numeric point uses the
+`grova_history` measurement with the snapshot export's controller, source,
+signal and unit tags. Timestamps use nanoseconds. Recorded controller and boot
+IDs appear as string fields on identified points. Measured ages and original
+sample ticks are included when available. Missing values produce no line.
+An offline replay of the identified Board 1 SHT4x archive matched all 120
+values, timestamps, measurement ages and identities against its JSON Lines export.
+
 The exporter stages one consistent result before delivering JSON Lines. Results larger than 64 KiB spill to a temporary file on the host. The SQLite read lock is released before delivery, so a slow pipe or disconnected consumer cannot hold up subsequent archive writes. Allow temporary space for the selected export.
 
 The start is inclusive and the end exclusive. Export enforces the saved

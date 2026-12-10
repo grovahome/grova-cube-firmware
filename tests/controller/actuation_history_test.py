@@ -11,6 +11,7 @@ from contextlib import closing
 from unittest.mock import patch
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -42,6 +43,47 @@ def snapshot(first_tick=0):
 
 
 class ActuationHistoryTest(unittest.TestCase):
+    def test_archive_influx_export_respects_retention_identity_and_missing_values(self):
+        now = int(time.time())
+        board, boot = "grova-core-001122334455", "01" * 8
+        history = snapshot(50)
+        key = (SENSOR, QUANTITY)
+        series = history["series"][0]
+        series["values"][:4] = [0, None, 21, 22]
+        series["sample_age_ms"] = [90, None] + [0] * 9
+        with tempfile.TemporaryDirectory() as directory:
+            archive, source = Path(directory) / "board.sqlite", Path(directory) / "live.json"
+            configure(archive, "board 1", 1, now)
+
+            def store():
+                source.write_text(json.dumps(history), encoding="utf-8")
+                ingest(archive, source, "board 1", [key], now)
+
+            history["samples"][3]["epoch_s"] = now - 10
+            store()  # A legacy snapshot with no boot identity.
+            history["capture"] = {"cube_id": board, "boot_session_id": boot}
+            for i in range(3):
+                history["samples"][i]["epoch_s"] = now - 100 + 30 * i
+            store()
+            args = [sys.executable, str(ROOT / "tools/archive_history.py"), "export", str(archive), "--series", *key]
+
+            def export(*extra):
+                return subprocess.run([*args, *extra], capture_output=True, text=True, check=True).stdout.splitlines()
+
+            self.assertEqual(len(export()), 4)
+            lines = export("--format", "influx")
+            self.assertEqual(len(lines), 3)
+            self.assertIn(r"controller=board\ 1", lines[0])
+            self.assertIn("value=0.0,uptime_ms=50i,sample_age_ms=90i,sampled_at_ms=4294967256i", lines[0])
+            self.assertIn(f'cube_id="{board}",boot_session_id="{boot}"', lines[0])
+            self.assertTrue(lines[0].endswith(f" {(now - 100) * 10**9}"))
+            self.assertNotIn("cube_id", lines[-1])
+            self.assertEqual(export("--format", "influx", "--cube-id", board, "--boot", boot,
+                                    "--from-epoch", str(now-100), "--until-epoch", str(now-40)), lines[:1])
+            expired = io.StringIO()
+            export_window(archive, [key], None, None, now + 86400, expired, output_format="influx")
+            self.assertEqual(expired.getvalue(), "")
+
     def test_selected_influx_series_preserves_zeros_gaps_and_clock_wrap(self):
         history = snapshot(UINT32_MAX - 15000)
         for i, sample in enumerate(history["samples"][1:]):

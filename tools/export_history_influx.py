@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -15,13 +16,29 @@ def tag(text):
     return text.replace("\\", "\\\\").replace(",", "\\,").replace("=", "\\=").replace(" ", "\\ ")
 
 
+def series_prefix(controller, source, signal, unit):
+    return f"grova_history,controller={tag(controller)},signal={tag(signal)},source={tag(source)},unit={tag(unit)}"
+
+
+def point_line(prefix, value, tick, epoch, age, capture=None):
+    if (type(value) not in (int, float) or not math.isfinite(value) or type(tick) is not int or
+            type(epoch) is not int or (age is not None and type(age) is not int)):
+        raise ValueError("Invalid numeric field in history point")
+    fields = f"value={value},uptime_ms={tick}i"
+    if age is not None:
+        fields += f",sample_age_ms={age}i,sampled_at_ms={(tick - age) & 0xffffffff}i"
+    if capture is not None:
+        check_capture_identity({"capture": capture})
+        fields += f',cube_id="{capture["cube_id"]}",boot_session_id="{capture["boot_session_id"]}"'
+    return f"{prefix} {fields} {epoch * 1_000_000_000}\n"
+
+
 def export_history(source, destination, controller, selection, *, cube_id=None, boot=None):
     if destination.resolve() == source.resolve():
         raise ValueError("Export needs a separate output file")
     history = read_history(source)
     check_capture_identity(history, cube_id, boot)
     ticks, epochs, selected = selected_dated_series(history, selection)
-    controller = tag(controller)
     counters = {"series": len(selected), "written_points": 0, "undated_samples": epochs.count(None),
                 "missing_values_at_dated_samples": 0}
     temporary = None
@@ -30,8 +47,7 @@ def export_history(source, destination, controller, selection, *, cube_id=None, 
                                 prefix=".grova-history-", delete=False) as stream:
             temporary = Path(stream.name)
             for series in selected:
-                prefix = (f"grova_history,controller={controller},signal={tag(series['signal'])},"
-                          f"source={tag(series['source'])},unit={tag(series['unit'])}")
+                prefix = series_prefix(controller, series["source"], series["signal"], series["unit"])
                 ages = series.get("sample_age_ms", [None] * len(ticks))
                 for tick, epoch, value, age in zip(ticks, epochs, series["values"], ages):
                     if epoch is None:
@@ -39,10 +55,7 @@ def export_history(source, destination, controller, selection, *, cube_id=None, 
                     if value is None:
                         counters["missing_values_at_dated_samples"] += 1
                         continue
-                    fields = f"value={value},uptime_ms={tick}i"
-                    if age is not None:
-                        fields += f",sample_age_ms={age}i,sampled_at_ms={(tick - age) & 0xffffffff}i"
-                    stream.write(f"{prefix} {fields} {epoch * 1_000_000_000}\n")
+                    stream.write(point_line(prefix, value, tick, epoch, age))
                     counters["written_points"] += 1
         if not counters["written_points"]:
             raise ValueError("No timestamped numeric points in selected series")
