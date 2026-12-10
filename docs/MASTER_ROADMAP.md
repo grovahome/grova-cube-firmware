@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SENS-006 · request timing during failover.** New captures retain host completion times for successful and failed preview attempts. A delayed-response fixture bounded the observed switch to fallback between 0 and 9.9 seconds and recovery between 5 and 14 seconds. Eleven recorder tests passed, including loopback capture and older start-only records. Physical switching latency remains open.
+
 - **HIST-005 · atomic archive export to a host file.** JSON Lines and InfluxDB file exports matched the previous stdout results. A host process exited after writing a complete staged point and before publishing it. The prior destination survived and a retry published the staged bytes. Simulated flush and replacement failures preserved the old result. All 27 tests passed. Controller flash wear and power-loss behaviour remain open.
 
 - **PERF-003 · incomplete responses.** The audit now reports the byte measurements present in both the saved report and the raw replay. The .327 status response contained 5,642 of 17,915 advertised bytes. The eight auditor tests include older reports with only a shortfall and multiple short reads whose individual advertised sizes cannot be recovered from extrema.

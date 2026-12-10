@@ -166,6 +166,7 @@ def replay(lines):
     endpoints = {}
     observed_boots = set()
     previous_time = -1
+    previous_end = -1
     for line in lines:
         row = parse_controller_json(line)
         if not isinstance(row, dict) or type(row.get("sequence")) is not int or row["sequence"] != report["observations"] + 1:
@@ -175,13 +176,19 @@ def replay(lines):
                 if row["sequence"] == sequence:
                     endpoints[field] = row.get("descriptors_" + field)
         elapsed = row.get("elapsed_s")
-        if not finite(elapsed) or elapsed < 0 or elapsed < previous_time:
+        if not finite(elapsed) or elapsed < 0 or elapsed < previous_end:
             raise ValueError("Invalid observation time")
+        end = row.get("request_end_elapsed_s", elapsed)
+        if not finite(end) or end < elapsed:
+            raise ValueError("Invalid observation completion time")
+        previous_end = end
         prior_elapsed = previous_time
         gap = prior_elapsed >= 0 and elapsed - prior_elapsed > 2 * fixture["interval_s"]
         previous_time = elapsed
         report["observations"] += 1
         event = {"sequence": row["sequence"], "elapsed_s": elapsed}
+        if "request_end_elapsed_s" in row:
+            event["request_end_elapsed_s"] = end
         if gap:
             report["events"].append(dict(event, kind="sampling_gap"))
             previous = cycle_start = None
@@ -217,9 +224,14 @@ def replay(lines):
         if previous and previous[0] == "primary" and state == "fallback":
             cycle_start = {"boot_session_id": boot, "fallback_sequence": row["sequence"],
                            "last_primary_elapsed_s": prior_elapsed, "first_fallback_elapsed_s": elapsed}
+            if "request_end_elapsed_s" in row:
+                cycle_start["first_fallback_request_end_s"] = end
         if cycle_start is not None and state == "primary":
-            report["failover_recoveries"].append({**cycle_start, "recovery_sequence": row["sequence"],
-                                                  "last_fallback_elapsed_s": prior_elapsed, "recovery_elapsed_s": elapsed})
+            cycle = {**cycle_start, "recovery_sequence": row["sequence"],
+                     "last_fallback_elapsed_s": prior_elapsed, "recovery_elapsed_s": elapsed}
+            if "request_end_elapsed_s" in row:
+                cycle["recovery_request_end_s"] = end
+            report["failover_recoveries"].append(cycle)
         if state != "fallback":
             cycle_start = None
         previous, last_boot = (state, source), boot
@@ -262,6 +274,7 @@ def record(args, fixture):
                 row["preview"] = preview
             except (ValueError, OSError, HTTPException) as error:
                 row["error"] = str(error) or type(error).__name__
+            row["request_end_elapsed_s"] = round(time.monotonic() - started, 6)
             if first_inventory is not None:
                 row["descriptors_before"] = first_inventory
             if index + 1 == fixture["planned_samples"] and fixture.get("record_serials"):

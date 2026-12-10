@@ -330,6 +330,13 @@ primary. With one fallback observation its two timestamps coincide. These
 times locate the observations in the capture. Physical disconnection,
 reconnection and controller switching latency require separate measurements.
 
+New captures also record when the preview attempt finished on the host,
+including response processing. A switch to a reserve was observed between
+the last primary request start and the first fallback request completion.
+The return to primary is bounded by the last fallback request start and the
+recovery request completion. Replay omits completion times for older captures
+and rejects overlapping requests in the sequential recorder trace.
+
 For each fallback decision, `fallback_skips_by_source` counts why the
 higher-priority sources were skipped. It uses their recorded quality or
 `unknown_sample_time` when the controller could only bound the age. An age

@@ -114,6 +114,22 @@ class BenchTest(unittest.TestCase):
                            c["last_fallback_elapsed_s"], c["recovery_elapsed_s"]) for c in cycles],
                          [(4.2, 10.6, 10.6, 15.1), (15.1, 21.9, 27, 34.7)])
 
+    def test_slow_preview_bounds_fallback_and_recovery_observations(self):
+        rows = [FIXTURE]
+        for i, (state, start, end) in enumerate((("primary", 0, 2), ("fallback", 5, 9.9),
+                                                 ("primary", 10, 14)), 1):
+            rows.append({"sequence": i, "elapsed_s": start, "request_end_elapsed_s": end, "preview": preview(state)})
+        def report():
+            return recorder.replay(iter(map(json.dumps, rows)))
+        cycle, = report()["failover_recoveries"]
+        self.assertEqual((cycle["last_primary_elapsed_s"], cycle["first_fallback_request_end_s"]), (0, 9.9))
+        self.assertEqual((cycle["last_fallback_elapsed_s"], cycle["recovery_request_end_s"]), (5, 14))
+        self.assertEqual(report()["events"][-1]["request_end_elapsed_s"], 14)
+        for invalid in (4.9, 10.1, None, True):
+            rows[2]["request_end_elapsed_s"] = invalid
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "observation"):
+                report()
+
     def test_switching_between_reserves_preserves_one_recovery(self):
         sources = [*SOURCES, "SHT4x@ch2/0x44"]
         fixture = {**FIXTURE, "planned_samples": 6, "policy": {**FIXTURE["policy"], "sources": sources}}
@@ -245,6 +261,9 @@ class BenchTest(unittest.TestCase):
                     report = recorder.replay(iter(stream))
                 self.assertTrue(report["complete"])
                 self.assertEqual(len(report["failover_recoveries"]), 1)
+                cycle = report["failover_recoveries"][0]
+                self.assertGreaterEqual(cycle["recovery_request_end_s"], cycle["recovery_elapsed_s"])
+                self.assertGreaterEqual(report["events"][-1]["request_end_elapsed_s"], report["events"][-1]["elapsed_s"])
                 self.assertEqual(report["unavailable"], 1)
                 self.assertEqual(calls, [(recorder.REDUNDANCY_PREVIEW_PATH, origin, fixture["policy"])] * 4)
                 with self.assertRaises(FileExistsError):

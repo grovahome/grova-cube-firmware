@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SENS-006 captures preview completion times so slow requests are visible in failover and recovery reports.
+
 - HIST-005 SQLite exports accept `--output` to publish a complete JSON Lines or InfluxDB file atomically.
 
 - PERF-003 includes corroborated byte counts for incomplete HTTP responses in Board 2 audit summaries.
