@@ -1,5 +1,25 @@
 # Software validation
 
+## Founder .342 history recipe storage
+
+Each compiled node uses one byte for each child index, the subtree height,
+median width and operator. A signed index retains the compiler's failure
+sentinel. The compile-time bounds still permit 32 nodes, eight definitions
+and depth eight. Constants and per-sample arithmetic retain double precision.
+
+| S3 target measurement (bytes) | .341 | .342 |
+| --- | ---: | ---: |
+| One compiled node | 40 | 24 |
+| Storage for 32 nodes | 1,280 | 768 |
+| Complete recipe object | 1,464 | 952 |
+| Recursive compiler visit frame | 176 | 160 |
+| Per-sample evaluation frame | 320 | 320 |
+
+Object sizes come from target debug types. Frame sizes come from the Xtensa
+`entry` instructions. The single allocation per preview shrank by 512 bytes.
+Whole-request stack usage, allocator overhead and timings on a running board
+remain unmeasured.
+
 ## Founder .341 offline qualification
 
 On 10 December 2026 all three PlatformIO targets built at clean commit

@@ -70,15 +70,16 @@ class Recipe {
  private:
   static constexpr unsigned MaxNodes = 32, MaxDefinitions = 8, MaxDepth = 8;
   static constexpr double MaxValue = 3.4028235e38;
-  enum class Op { Constant, Series, Median, Reference, Min, Max, Mean, Difference, Ratio, Scale, Invalid };
+  static_assert(MaxNodes <= INT8_MAX && MaxDepth < UINT8_MAX, "Recipe indices and subtree heights must fit");
+  enum class Op : uint8_t { Constant, Series, Median, Reference, Min, Max, Mean, Difference, Ratio, Scale, Invalid };
   struct Node {
-    Op op = Op::Invalid;
+    double constant = 0;
     const char* unit = nullptr;
     const Series* series = nullptr;
-    unsigned width = 0;
-    double constant = 0;
-    int left = -1, right = -1;
-    unsigned height = 1;
+    int8_t left = -1, right = -1;
+    uint8_t height = 1;
+    uint8_t width = 0;
+    Op op = Op::Invalid;
   };
   struct Definition {
     const char* name = nullptr;

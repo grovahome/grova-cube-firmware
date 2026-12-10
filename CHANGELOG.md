@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .342 uses byte-sized node indices and window widths in the bounded history recipe preview (PERF-001).
+
 - Founder .341 and the offline history evaluator accept three- and five-sample trailing medians as reusable operands in schema-2 recipes (VS-004).
 
 - Founder .340 identifies an absent virtual sensor in equipment previews even when an earlier rule requests an unavailable quantity from an installed sensor (CFG-002).
