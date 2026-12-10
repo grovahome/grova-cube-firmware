@@ -130,6 +130,21 @@ class BenchTest(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "observation"):
                 report()
 
+    def test_slow_recovery_response_breaks_only_the_uncertain_cycle(self):
+        states = ("primary", "fallback", "primary", "fallback", "primary")
+        rows = [{**FIXTURE, "planned_samples": len(states)}]
+        for i, (state, start, end) in enumerate(zip(states, (0, 5, 10, 16, 21), (0, 5, 15, 16, 21)), 1):
+            rows.append({"sequence": i, "elapsed_s": start, "request_end_elapsed_s": end, "preview": preview(state)})
+        def report():
+            return recorder.replay(iter(map(json.dumps, rows)))
+        self.assertEqual([c["recovery_sequence"] for c in report()["failover_recoveries"]], [3, 5])
+        rows[3]["request_end_elapsed_s"] = 15.001
+        result = report()
+        self.assertEqual([c["recovery_sequence"] for c in result["failover_recoveries"]], [5])
+        self.assertEqual([e["kind"] for e in result["events"] if e["sequence"] == 3],
+                         ["observation_timing_uncertain", "baseline"])
+        self.assertEqual(result["states"], {"primary": 3, "fallback": 2})
+
     def test_switching_between_reserves_preserves_one_recovery(self):
         sources = [*SOURCES, "SHT4x@ch2/0x44"]
         fixture = {**FIXTURE, "planned_samples": 6, "policy": {**FIXTURE["policy"], "sources": sources}}

@@ -73,6 +73,12 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SENS-006 · slow recovery responses.** Offline replay at a five-second
+  cadence counted a recovery whose observation window spanned ten seconds.
+  A completion one millisecond later broke continuity. The returned primary
+  still counted and served as the baseline for the next recovery. All 12
+  recorder tests passed. Physical disconnect/reconnect timing remains open.
+
 - **CFG-002 / TEST-005 · backup receipt identity.** Offline verification
   accepted Board 2's version 1 archive from .279 and Board 1's version 3
   archive from .325. The .325 archive matched its capture receipt. Pairing

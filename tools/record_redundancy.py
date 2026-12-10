@@ -183,14 +183,15 @@ def replay(lines):
             raise ValueError("Invalid observation completion time")
         previous_end = end
         prior_elapsed = previous_time
-        gap = prior_elapsed >= 0 and elapsed - prior_elapsed > 2 * fixture["interval_s"]
         previous_time = elapsed
         report["observations"] += 1
         event = {"sequence": row["sequence"], "elapsed_s": elapsed}
         if "request_end_elapsed_s" in row:
             event["request_end_elapsed_s"] = end
-        if gap:
-            report["events"].append(dict(event, kind="sampling_gap"))
+        if prior_elapsed >= 0 and end - prior_elapsed > 2 * fixture["interval_s"]:
+            kind = ("sampling_gap" if elapsed - prior_elapsed > 2 * fixture["interval_s"]
+                    else "observation_timing_uncertain")
+            report["events"].append(dict(event, kind=kind))
             previous = cycle_start = None
         if "error" in row:
             if not isinstance(row["error"], str) or not row["error"] or "preview" in row:

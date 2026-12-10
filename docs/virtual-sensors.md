@@ -336,6 +336,11 @@ the last primary request start and the first fallback request completion.
 The return to primary is bounded by the last fallback request start and the
 recovery request completion. Replay omits completion times for older captures
 and rejects overlapping requests in the sequential recorder trace.
+If request starts meet the cadence but the span from the preceding start to
+the current completion exceeds twice the interval, replay emits
+`observation_timing_uncertain`. The response still counts toward its
+observed state and starts a new baseline. A recovery cannot bridge that
+uncertain interval. Start-only captures retain their original cadence check.
 
 For each fallback decision, `fallback_skips_by_source` counts why the
 higher-priority sources were skipped. It uses their recorded quality or
