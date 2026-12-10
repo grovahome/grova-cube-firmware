@@ -1852,7 +1852,7 @@ function gateControls(){
  for(const id of ['wizardBack','wizardCancel','wizardRemove'])el(id).disabled=busy||equipmentSaving||!!pendingEquipment;
  if(wizard&&conflict&&!pendingEquipment)el('wizardError').textContent='Belegung wurde auf dem Core geändert. Brich den Entwurf ab und öffne das Gerät erneut.';el('rtcToggle').disabled=!connected;el('saveDisplay').disabled=!connected||busy;el('exportConfiguration').disabled=!connected||busy;el('backupFile').disabled=busy||!!pendingEquipment;el('restoreConfiguration').disabled=!connected||busy||!!pendingEquipment||!backupDraft||backupRevision!==state?.equipment_revision;
  el('checkEquipmentBackup').disabled=el('restoreConfiguration').disabled||restoreCheckPending.equipment;
- if(!backupDraft||backupRevision!==state?.equipment_revision)el('equipmentBackupCheck').textContent='';
+ invalidateRestoreCheck('equipment');
  const zoneOptions=state?.schedule_timezones||[],zoneSelect=el('scheduleZone');
  el('timezoneControls').hidden=!zoneOptions.length;
  const zoneSignature=JSON.stringify([zoneOptions,state?.schedule_timezone]);
@@ -3327,7 +3327,7 @@ function gateVirtualBackup(){
  el('restoreVirtualBackup').disabled=!editable||!virtualBackupDraft||
   virtualBackupDraft.revision!==registry.revision;
  el('checkVirtualBackup').disabled=el('restoreVirtualBackup').disabled||restoreCheckPending.virtual;
- if(!virtualBackupDraft||virtualBackupDraft.revision!==registry?.revision)el('virtualBackupCheck').textContent='';
+ invalidateRestoreCheck('virtual');
 }
 async function exportVirtualSensors(){
  if(el('downloadVirtualBackup').disabled)return;
@@ -3338,24 +3338,39 @@ async function exportVirtualSensors(){
  }catch(error){el('virtualBackupStatus').textContent=error.message;}
 }
 const restoreCheckPending={equipment:false,virtual:false};
+const restoreChecks={equipment:null,virtual:null};
+function invalidateRestoreCheck(key){
+ const check=restoreChecks[key];
+ if(!check)return;
+ const virtual=key==='virtual',backup=virtual?virtualBackupDraft?.backup:backupDraft;
+ if(connected&&backup===check.backup&&state?.cube_id===check.cube&&state?.boot_session_id===check.boot&&
+    state?.equipment_revision===check.equipment&&state?.virtual_sensors?.revision===check.sensors)return;
+ restoreChecks[key]=null;
+ el(virtual?'virtualBackupCheck':'equipmentBackupCheck').textContent='';
+}
 async function checkRestoreBackup(virtual){
  const key=virtual?'virtual':'equipment',scope=virtual?'virtual_sensors':'equipment';
  if(el(virtual?'checkVirtualBackup':'checkEquipmentBackup').disabled)return;
- const selected=()=>virtual?virtualBackupDraft?.backup:backupDraft;
- const revision=()=>virtual?state?.virtual_sensors?.revision:state?.equipment_revision;
- const backup=selected(),expected=revision(),cube=state.cube_id,boot=state.boot_session_id;
+ const backup=virtual?virtualBackupDraft.backup:backupDraft,boot=state.boot_session_id;
+ const check={backup,boot,cube:state.cube_id,equipment:state.equipment_revision,sensors:state.virtual_sensors?.revision};
+ const expected=virtual?check.sensors:check.equipment;
  const label=el(virtual?'virtualBackupCheck':'equipmentBackupCheck');
- const current=()=>connected&&backup===selected()&&expected===revision()&&state.cube_id===cube&&state.boot_session_id===boot;
+ if(!/^[0-9a-f]{16}$/.test(boot)||!check.cube||
+    ![check.equipment,check.sensors].every(n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff)){
+  label.textContent='Core, Boot-Sitzung oder Konfigurationsrevision fehlt. Status erneut laden.';return;
+ }
+ restoreChecks[key]=check;
  restoreCheckPending[key]=true;gateControls();
  label.textContent='Sicherung wird auf dem Core geprüft …';
  try{
   const {response,data}=await apiRequest('/api/v1/configuration/restore/preview',{method:'POST',
    headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_revision:expected,backup})});
-  if(!current())return;
+  invalidateRestoreCheck(key);
+  if(restoreChecks[key]!==check)return;
   if(!response.ok||data.valid!==true||data.scope!==scope||data.expected_revision!==expected||data.boot_session_id!==boot)
    throw Error(typeof data.message==='string'?data.message:'Keine gültige Prüfantwort erhalten.');
   label.textContent='Bei Revision '+expected+' geprüft. Die Sicherung kann wiederhergestellt werden.';
- }catch(error){if(current())label.textContent='Prüfung fehlgeschlagen. '+error.message;}
+ }catch(error){if(restoreChecks[key]===check)label.textContent='Prüfung fehlgeschlagen. '+error.message;}
  finally{restoreCheckPending[key]=false;gateControls();}
 }
 async function previewVirtualBackup(file){

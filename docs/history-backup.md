@@ -363,6 +363,10 @@ controller runs its restore validator with the expected revision, including
 the current bindings, equipment limits and sensor registry. This check works
 during operation. It leaves outputs, settings and the operating mode unchanged.
 The separate restore action performs the same validation again before saving.
+Starting with Founder .337 the browser clears the check result when it loses
+the connection, sees another Core or boot session, or observes a change to
+either the equipment or virtual-sensor revision. Run the check again to see
+whether the selected backup fits the current configuration.
 
 `POST /api/v1/configuration/restore/preview` accepts a JSON object containing
 `expected_revision` and the native `backup` object. HTTP 200 includes
