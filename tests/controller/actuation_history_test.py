@@ -78,11 +78,62 @@ class ActuationHistoryTest(unittest.TestCase):
             self.assertIn(f'cube_id="{board}",boot_session_id="{boot}"', lines[0])
             self.assertTrue(lines[0].endswith(f" {(now - 100) * 10**9}"))
             self.assertNotIn("cube_id", lines[-1])
+            destination = archive.with_suffix(".export")
+            for fmt in ("influx", "jsonl"):
+                self.assertEqual(export("--format", fmt, "--output", str(destination)), [])
+                self.assertEqual(destination.read_bytes(), ("\n".join(export("--format", fmt)) + "\n").encode())
             self.assertEqual(export("--format", "influx", "--cube-id", board, "--boot", boot,
                                     "--from-epoch", str(now-100), "--until-epoch", str(now-40)), lines[:1])
             expired = io.StringIO()
             export_window(archive, [key], None, None, now + 86400, expired, output_format="influx")
             self.assertEqual(expired.getvalue(), "")
+
+    def test_archive_file_export_preserves_existing_result_on_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "board.sqlite"
+            destination = archive.with_suffix(".jsonl")
+            now = 1700001000
+            configure(archive, "board", 1, now)
+            saved = archive.read_bytes()
+            destination.write_bytes(b"previous result")
+            def export(target):
+                export_window(archive, [(SENSOR, QUANTITY)], None, None, now, target)
+
+            for operation in ("fsync", "replace"):
+                with patch("archive_history.os." + operation, side_effect=OSError("disk unavailable")):
+                    with self.assertRaisesRegex(OSError, "disk unavailable"):
+                        export(destination)
+                self.assertEqual(destination.read_bytes(), b"previous result")
+                self.assertEqual(set(Path(directory).iterdir()), {archive, destination})
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, "separate"):
+                    export(Path(str(archive) + suffix))
+            self.assertEqual(archive.read_bytes(), saved)
+            export(destination)
+            self.assertEqual(destination.read_bytes(), b"")
+
+    def test_process_exit_before_file_export_publication(self):
+        now = int(time.time())
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "board.sqlite"
+            destination = archive.with_suffix(".jsonl")
+            source = archive.with_suffix(".json")
+            configure(archive, "board", 1, now)
+            history = snapshot()
+            history["samples"][0]["epoch_s"] = now
+            source.write_text(json.dumps(history))
+            ingest(archive, source, "board", [(SENSOR, QUANTITY)], now)
+            destination.write_bytes(b"previous result")
+            arguments = ["export", str(archive), "--series", SENSOR, QUANTITY, "--output", str(destination)]
+            script = ("import os,archive_history; "
+                      "archive_history.os.fsync=lambda fd: os._exit(73); archive_history.main()")
+            stopped = subprocess.run([sys.executable, "-c", script, *arguments], cwd=ROOT / "tools", capture_output=True)
+            self.assertEqual(stopped.returncode, 73, stopped.stderr)
+            self.assertEqual(destination.read_bytes(), b"previous result")
+            staged, = Path(directory).glob(".grova-export-*")
+            self.assertEqual(json.loads(staged.read_text())["value"], 18)
+            subprocess.run([sys.executable, ROOT / "tools/archive_history.py", *arguments], check=True)
+            self.assertEqual(destination.read_bytes(), staged.read_bytes())
 
     def test_archive_multi_series_export_matches_ordered_single_series(self):
         now = 1700001000

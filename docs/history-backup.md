@@ -494,6 +494,13 @@ Read retained points as JSON Lines using a read-only SQLite connection:
 python tools/archive_history.py export board1.sqlite --series OUT12_1 actuation.percent --from-epoch 1796491274 --until-epoch 1796491304
 ```
 
+Use `--output retained.jsonl` to replace an existing local export only
+after the new file has been written, flushed and closed. This also works
+with `--format influx`. A successful empty selection publishes an empty
+file. A process killed before publication can leave a `.grova-export-*`
+temporary file in the destination directory. A retry uses a new temporary
+file. Standard output remains available for pipes.
+
 Add `--cube-id grova-core-7C4FADB7F060` to select points with that recorded controller identity. Add `--boot a00ed3fb7a3bfa4c` to restrict the export to one of its boots. An identity-filtered export produces zero rows for an unknown boot or an archive predating provenance. The archive label alone does not establish provenance.
 
 Add `--format influx` to write local InfluxDB line protocol for the same

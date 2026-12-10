@@ -1,13 +1,14 @@
 """Keep selected Founder live-history samples in a local SQLite archive."""
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 from http.client import HTTPException
 import json
+import os
 from pathlib import Path
 import sqlite3
 from shutil import copyfileobj
-from tempfile import SpooledTemporaryFile
+from tempfile import NamedTemporaryFile, SpooledTemporaryFile
 import sys
 import time
 
@@ -203,6 +204,32 @@ def ingest_history(path, history, controller, selection, now, *, cube_id, boot):
     return counts
 
 
+@contextmanager
+def staged_export(archive, destination):
+    if isinstance(destination, Path):
+        database = archive.resolve()
+        reserved = [database.with_name(database.name + suffix) for suffix in ("", "-wal", "-shm", "-journal")]
+        if destination.resolve() in reserved:
+            raise ValueError("Export needs a file separate from the archive and its SQLite sidecars")
+        pending = NamedTemporaryFile("w", encoding="utf-8", newline="\n", dir=destination.parent,
+                                     prefix=".grova-export-", delete=False)
+        temporary = Path(pending.name)
+        try:
+            with pending:
+                yield pending
+                pending.flush()
+                os.fsync(pending.fileno())
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+    else:
+        # Release the archive snapshot before delivering to a potentially slow pipe.
+        with SpooledTemporaryFile(mode="w+", encoding="utf-8", newline="\n", max_size=64 * 1024) as pending:
+            yield pending
+            pending.seek(0)
+            copyfileobj(pending, destination, length=16 * 1024)
+
+
 def export_window(path, selection, start, end, now, stream, *, cube_id=None, boot=None, output_format="jsonl"):
     if output_format not in ("jsonl", "influx"):
         raise ValueError("Expected jsonl or influx export format")
@@ -213,11 +240,8 @@ def export_window(path, selection, start, end, now, stream, *, cube_id=None, boo
     keys = list(dict.fromkeys(tuple(pair) for pair in selection))
     if not keys or start is not None and end is not None and start >= end:
         raise ValueError("Select a series and a nonempty half-open time interval")
-    # Keep a consistent snapshot while allowing imports to commit during slow output.
-    with SpooledTemporaryFile(mode="w+", encoding="utf-8", newline="\n", max_size=64 * 1024) as pending:
+    with staged_export(path, stream) as pending:
         write_export_snapshot(path, keys, start, end, now, pending, cube_id, boot, output_format)
-        pending.seek(0)
-        copyfileobj(pending, stream, length=16 * 1024)
 
 
 def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, output_format):
@@ -296,6 +320,7 @@ def main():
     commands.add_parser("prune", help="Apply the saved retention period").add_argument("archive", type=Path)
     export = commands.add_parser("export", help="Write retained points in a half-open UTC window")
     export.add_argument("archive", type=Path)
+    export.add_argument("--output", type=Path, help="Atomically replace this file with the completed export (default: stdout)")
     export.add_argument("--format", choices=("jsonl", "influx"), default="jsonl",
                         help="Output JSON Lines (default) or local InfluxDB line protocol")
     export.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
@@ -307,7 +332,7 @@ def main():
     now = int(time.time())
     try:
         if args.command == "export":
-            export_window(args.archive, args.series, args.from_epoch, args.until_epoch, now, sys.stdout,
+            export_window(args.archive, args.series, args.from_epoch, args.until_epoch, now, args.output or sys.stdout,
                           cube_id=args.cube_id, boot=args.boot, output_format=args.format)
             return
         if args.command == "configure":

@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **HIST-005 · atomic archive export to a host file.** JSON Lines and InfluxDB file exports matched the previous stdout results. A host process exited after writing a complete staged point and before publishing it. The prior destination survived and a retry published the staged bytes. Simulated flush and replacement failures preserved the old result. All 27 tests passed. Controller flash wear and power-loss behaviour remain open.
+
 - **PERF-003 · incomplete responses.** The audit now reports the byte measurements present in both the saved report and the raw replay. The .327 status response contained 5,642 of 17,915 advertised bytes. The eight auditor tests include older reports with only a shortfall and multiple short reads whose individual advertised sizes cannot be recovered from extrema.
 
 - **PERF-003 · completion receipt time.** The .327 raw capture finished at 10:40:37.706467 Swiss time and its result was dated 10:40:41.329735. Replaying the original three files returned exit 1. Substituting a result dated before the raw finish returned exit 2 with no qualification. Seven auditor tests passed, including equal instants in different time zones and legacy results without a timestamp. Physical workload qualification remains open.
