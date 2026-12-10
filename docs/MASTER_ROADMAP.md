@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **INS-005 · paired dashboard exports.** The offline comparison can join a full live history with an identified single-sensor measurement-age export from the same boot. A shifted fixture across uptime wrap retained three valid readings per window. Wrong controller or boot, conflicting values and skipped captures were rejected. Hardware correlation is pending.
+
 - **INS-005 · offline comparison.** When measurement ages are present, both the capture and the sensor reading must fall in the same comparison window. The host fixture covers a cached reading on each boundary across uptime wrap, unknown age and the three-of-four coverage threshold. Legacy snapshots report capture-only timing. Physical correlation remains open.
 
 - **INS-007 · Forecast history consistency.** Offline replay verified 109 shared SHT4x and 110 shared SCD41 captures across the saved Board 1 history pairs, checking values and measurement ages. The original five-minute errors reproduced at −0.0274 °C and −0.0522 °C. Five tests passed, including contradictory shared history and an ambiguous repeated origin tick. Both measurements come from the same prior room observation.

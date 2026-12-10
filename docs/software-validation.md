@@ -2372,6 +2372,12 @@ a reading only when its capture and measurement both fall in that window.
 A missing age or a reading cached before the window reduces coverage.
 Older snapshots without the age array report `sensor_timing: capture_only`.
 
+To use the normal dashboard exports, enable controller and boot identity
+for both JSON downloads. Pass the full live history as the positional
+argument and the selected sensor export as `--sensor-history FILE`.
+The shared samples must have the same ordering, timestamps and readings.
+Samples outside the overlap contribute no measurement-age evidence.
+
 The fixture suite covers uptime wrap, insufficient and malformed data,
 additional changes on the selected output and changes on another
 output. A live paused Board 1 snapshot returned

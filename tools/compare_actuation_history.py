@@ -96,7 +96,37 @@ def selected_dated_series(history, selection):
     return ticks, epochs, [indexed[key] for key in keys]
 
 
-def compare_history(history, output, source, quantity, window_minutes=5, minimum_change=10):
+def paired_ages(history, ticks, timeline, sensor, selected):
+    identity = check_capture_identity(history)
+    if identity is None:
+        raise ValueError("Pairing requires identified live and selected sensor exports")
+    check_capture_identity(selected, identity["cube_id"], identity["boot_session_id"])
+    other_ticks, other_time, rows = parse_history(selected)
+    row = rows.get((sensor["source"], sensor["signal"]))
+    if (len(rows) != 1 or not row or row["kind"] != "sensor" or row["unit"] != sensor["unit"] or
+            "sample_age_ms" not in row):
+        raise ValueError("Expected the selected sensor export with matching unit and measurement ages")
+    if not timeline or not other_time or max(timeline[-1], other_time[-1]) >= 2**31:
+        raise ValueError("Empty or ambiguous paired history")
+    other_indices = {tick: i for i, tick in enumerate(other_ticks)}
+    shared = [(i, other_indices[tick]) for i, tick in enumerate(ticks) if tick in other_indices]
+    if not shared:
+        raise ValueError("No shared captures in the paired history")
+    start, other_start = shared[0]
+    count = min(len(ticks) - start, len(other_ticks) - other_start)
+    if (min(start, other_start) != 0 or ticks[start:start+count] != other_ticks[other_start:other_start+count]):
+        raise ValueError("Paired histories disagree on the sequence of shared captures")
+    ages = [None] * len(ticks)
+    for i, j in shared:
+        if (sensor["values"][i] != row["values"][j] or
+                history["samples"][i].get("epoch_s") != selected["samples"][j].get("epoch_s") or
+                ("sample_age_ms" in sensor and sensor["sample_age_ms"][i] != row["sample_age_ms"][j])):
+            raise ValueError("Paired histories disagree on a shared reading")
+        ages[i] = row["sample_age_ms"][j]
+    return ages
+
+
+def compare_history(history, output, source, quantity, window_minutes=5, minimum_change=10, *, sensor_history=None):
     if (output not in FOUNDER_OUTPUT_IDS or type(window_minutes) is not int or not 2 <= window_minutes <= 15 or
             type(minimum_change) is not int or not 0 < minimum_change <= 100):
         raise ValueError("Choose a Founder output, a 2–15-minute window and a positive change of at most 100 points")
@@ -110,6 +140,8 @@ def compare_history(history, output, source, quantity, window_minutes=5, minimum
         raise ValueError("The selected sensor and output series must both be retained in the snapshot")
     if any(value is not None and not 0 <= value <= 100 for values in duty.values() for value in values):
         raise ValueError("Invalid output percentage in the live history")
+    ages = (measurement.get("sample_age_ms") if sensor_history is None else
+            paired_ages(history, ticks, timeline, measurement, sensor_history))
 
     report = {
         "output": output, "sensor_source": source, "quantity": quantity, "unit": measurement["unit"],
@@ -155,8 +187,6 @@ def compare_history(history, output, source, quantity, window_minutes=5, minimum
         return {**report, "status": "concurrent_output_changes", "concurrent_outputs": concurrent}
 
     measured = measurement["values"]
-    ages = measurement.get("sample_age_ms")
-
     def window_values(indices, start):
         # A cached reading can predate the sampled output state at a window edge.
         return [measured[i] for i in indices if measured[i] is not None and
@@ -179,13 +209,15 @@ def main():
     parser.add_argument("history", type=Path, help="Saved GET /api/v1/history JSON from the controller")
     parser.add_argument("--output", required=True, choices=sorted(FOUNDER_OUTPUT_IDS))
     parser.add_argument("--sensor-source", required=True)
+    parser.add_argument("--sensor-history", type=Path, help="Identified single-sensor export with measurement ages")
     parser.add_argument("--quantity", required=True)
     parser.add_argument("--window-minutes", type=int, default=5)
     parser.add_argument("--minimum-change-pp", type=int, default=10)
     args = parser.parse_args()
     try:
         report = compare_history(read_history(args.history), args.output, args.sensor_source,
-                                 args.quantity, args.window_minutes, args.minimum_change_pp)
+                                 args.quantity, args.window_minutes, args.minimum_change_pp,
+                                 sensor_history=read_history(args.sensor_history) if args.sensor_history else None)
     except (OSError, ValueError, OverflowError, RecursionError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2, allow_nan=False))

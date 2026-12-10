@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- INS-005 can read measurement ages from the separate identified sensor export alongside the full live history.
+
 - INS-005 offline actuator comparisons use recorded measurement ages to exclude sensor readings cached before each comparison window.
 
 - INS-007 temperature forecast replay checks all shared captures for conflicting temperature values and measurement ages.

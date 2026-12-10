@@ -603,6 +603,33 @@ archive.configure(Path(sys.argv[2]), "board", 1, int(sys.argv[3]), max_kib=256)
         sensor["sample_age_ms"][5] = 0
         self.assertEqual(self.compare(history)["status"], "observed")
 
+    def test_pairs_shifted_identified_exports_using_only_shared_readings(self):
+        history = snapshot(UINT32_MAX - 140_000)
+        history["capture"] = {"cube_id": "grova-core-001122334455", "boot_session_id": "01" * 8}
+        selected = snapshot(UINT32_MAX - 140_000)
+        selected["capture"] = dict(history["capture"])
+        selected["series"] = [selected["series"][0]]
+        row = selected["series"][0]
+        del selected["samples"][:2]
+        del row["values"][:2]
+        row["sample_age_ms"] = [1] * 9
+
+        def compare():
+            return compare_history(history, OUTPUT, SENSOR, QUANTITY, 2, sensor_history=selected)
+
+        report = compare()
+        self.assertEqual((report["before_samples"], report["after_samples"], report["observed_difference"]), (3, 3, 4))
+        for field, other in (("cube_id", "grova-core-001122334456"), ("boot_session_id", "02" * 8)):
+            with patch.dict(selected["capture"], {field: other}), self.assertRaisesRegex(ValueError, "identity"):
+                compare()
+        row["values"][0] += 1
+        with self.assertRaisesRegex(ValueError, "shared reading"):
+            compare()
+        row["values"][0] -= 1
+        del selected["samples"][2], row["values"][2], row["sample_age_ms"][2]
+        with self.assertRaisesRegex(ValueError, "sequence"):
+            compare()
+
     def test_withholds_the_difference_when_another_output_changes(self):
         history = snapshot()
         fan = next(row for row in history["series"] if row["source"] == "FAN1")
