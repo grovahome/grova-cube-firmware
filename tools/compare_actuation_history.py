@@ -155,8 +155,16 @@ def compare_history(history, output, source, quantity, window_minutes=5, minimum
         return {**report, "status": "concurrent_output_changes", "concurrent_outputs": concurrent}
 
     measured = measurement["values"]
-    previous_values = [measured[i] for i in before if measured[i] is not None]
-    following_values = [measured[i] for i in after if measured[i] is not None]
+    ages = measurement.get("sample_age_ms")
+
+    def window_values(indices, start):
+        # A cached reading can predate the sampled output state at a window edge.
+        return [measured[i] for i in indices if measured[i] is not None and
+                (ages is None or (ages[i] is not None and timeline[i] - ages[i] >= start))]
+
+    previous_values = window_values(before, low)
+    following_values = window_values(after, center)
+    report["sensor_timing"] = "measurement_age" if ages is not None else "capture_only"
     required = math.ceil(span / SAMPLE_INTERVAL_MS * MIN_COVERAGE)
     report.update(before_samples=len(previous_values), after_samples=len(following_values), required_samples_per_window=required)
     if min(len(previous_values), len(following_values)) < required:

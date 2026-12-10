@@ -2367,6 +2367,11 @@ The output includes the two uptime readings that bound the observed
 transition. It withholds the difference when the windows have gaps,
 insufficient evidence or overlapping output changes.
 
+If the selected series includes measurement ages, the offline tool counts
+a reading only when its capture and measurement both fall in that window.
+A missing age or a reading cached before the window reduces coverage.
+Older snapshots without the age array report `sensor_timing: capture_only`.
+
 The fixture suite covers uptime wrap, insufficient and malformed data,
 additional changes on the selected output and changes on another
 output. A live paused Board 1 snapshot returned

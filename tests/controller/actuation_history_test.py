@@ -587,6 +587,22 @@ archive.configure(Path(sys.argv[2]), "board", 1, int(sys.argv[3]), max_kib=256)
         self.assertEqual((report["before_samples"], report["after_samples"], report["required_samples_per_window"]),
                          (4, 4, 3))
 
+    def test_excludes_measurements_predating_either_window_across_wrap(self):
+        history = snapshot(UINT32_MAX - 140_000)
+        self.assertEqual(self.compare(history)["sensor_timing"], "capture_only")
+        sensor = history["series"][0]
+        sensor["sample_age_ms"] = [1] * 11
+        report = self.compare(history)
+        self.assertEqual(report["sensor_timing"], "measurement_age")
+        self.assertEqual((report["before_samples"], report["after_samples"]), (3, 3))
+        self.assertEqual((report["before_median"], report["after_median"]), (20, 24))
+        sensor["sample_age_ms"][7] = None
+        report = self.compare(history)
+        self.assertEqual(report["status"], "insufficient_sensor_samples")
+        self.assertNotIn("observed_difference", report)
+        sensor["sample_age_ms"][5] = 0
+        self.assertEqual(self.compare(history)["status"], "observed")
+
     def test_withholds_the_difference_when_another_output_changes(self):
         history = snapshot()
         fan = next(row for row in history["series"] if row["source"] == "FAN1")

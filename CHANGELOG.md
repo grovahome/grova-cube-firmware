@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- INS-005 offline actuator comparisons use recorded measurement ages to exclude sensor readings cached before each comparison window.
+
 - INS-007 temperature forecast replay checks all shared captures for conflicting temperature values and measurement ages.
 
 - SENS-006 failover replay reports why higher-priority sources were skipped and recognises the controller's unknown-sample-time observations.
