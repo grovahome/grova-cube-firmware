@@ -63,17 +63,31 @@ def connect(path, *, write=False):
     return db
 
 
-def observe(path, epoch, kind, note, attachment=None):
+def observe(path, epoch, kind, note, attachment=None, *, event_id=None):
     if kind not in KINDS or len(note) > 2048 or (attachment is not None and len(attachment) > 1024):
         raise ValueError("Invalid observation kind or text length")
     if kind == "note" and not note.strip():
         raise ValueError("Supply the text for this note")
+    if event_id is not None and not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", event_id):
+        raise ValueError("Use 1 to 80 letters, digits, dots, underscores or hyphens for the event ID")
     with closing(connect(path, write=True)) as db, db:
+        if event_id is not None:
+            db.execute("CREATE TABLE IF NOT EXISTS observation_ids(event_id TEXT PRIMARY KEY, "
+                       "observation_id INTEGER NOT NULL UNIQUE REFERENCES observations(id))")
+            recorded = db.execute("SELECT epoch,kind,note,attachment FROM observation_ids "
+                                  "JOIN observations ON observations.id=observation_id WHERE event_id=?",
+                                  (event_id,)).fetchone()
+            if recorded is not None:
+                if recorded != (epoch, kind, note, attachment):
+                    raise ValueError("The event ID already belongs to a different observation")
+                return
         start, end = db.execute("SELECT start,end FROM cycle WHERE id=1").fetchone()
         if end is not None or epoch < start:
             raise ValueError("The observation must belong to an open cycle")
-        db.execute("INSERT INTO observations(epoch,kind,note,attachment) VALUES(?,?,?,?)",
-                   (epoch, kind, note, attachment))
+        cursor = db.execute("INSERT INTO observations(epoch,kind,note,attachment) VALUES(?,?,?,?)",
+                            (epoch, kind, note, attachment))
+        if event_id is not None:
+            db.execute("INSERT INTO observation_ids VALUES(?,?)", (event_id, cursor.lastrowid))
 
 
 def load_phase_plan(path):
@@ -204,6 +218,7 @@ def main():
     add.add_argument("kind", choices=KINDS)
     add.add_argument("--note", default="")
     add.add_argument("--attachment", help="Private reference only, recorded verbatim")
+    add.add_argument("--event-id", help="Reuse this private ID for retries of the same observation")
     export.add_argument("--share", action="store_true", help="Output only cycle state, duration and counts")
     args = parser.parse_args()
     try:
@@ -214,7 +229,7 @@ def main():
                 phases, profile = [(name, int(duration)) for name, duration in args.phase], None
             initialize(args.journal, args.title, args.epoch, args.cube_id, phases, profile)
         elif args.command == "observe":
-            observe(args.journal, args.epoch, args.kind, args.note, args.attachment)
+            observe(args.journal, args.epoch, args.kind, args.note, args.attachment, event_id=args.event_id)
         elif args.command == "phase-status":
             with closing(connect(args.journal)) as db:
                 print(json.dumps(phase_state(db, args.epoch)))

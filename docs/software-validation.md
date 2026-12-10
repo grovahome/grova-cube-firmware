@@ -2088,12 +2088,15 @@ Unix seconds. Supply the time of the observation for a later entry.
 ```sh
 python tools/cycle_journal.py start cycle.sqlite --title "December pilot" --epoch 1796688000 --cube-id grova-core-001122334455
 python tools/cycle_journal.py observe cycle.sqlite opening --epoch 1796688300 --note "Door opened"
-python tools/cycle_journal.py observe cycle.sqlite watering --epoch 1796688600 --attachment "local/photo.jpg"
+python tools/cycle_journal.py observe cycle.sqlite watering --epoch 1796688600 --attachment "local/photo.jpg" --event-id watering-42
 python tools/cycle_journal.py summary cycle.sqlite
 python tools/cycle_journal.py finish cycle.sqlite --epoch 1796774400
 python tools/cycle_journal.py summary cycle.sqlite --share
 ```
 
+The optional event ID belongs to one journal. Retrying the same observation
+with its original ID succeeds even after the cycle closes. Reusing the ID
+with changed content fails. Without an ID, each entry counts separately.
 The private JSON includes the title, times, chronological notes and
 attachment references. The tool stores the reference as text and leaves
 the referenced file with the operator. The share command prints only

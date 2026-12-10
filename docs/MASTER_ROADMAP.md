@@ -73,6 +73,11 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **HUB-006 · repeated observations.** A private event ID lets the local
+  journal count one observation across concurrent submissions and retries.
+  CLI tests cover a conflicting attachment, retry after closure and a separate
+  manual entry at the same time. Independent pilot observations remain open.
+
 - INS-006 offline opening replay now checks whether the CO2 readings bracket
   the measured dark-to-bright transition. Regression coverage includes cached
   values on either side, incomplete ages, uptime wrap and mismatched boot.

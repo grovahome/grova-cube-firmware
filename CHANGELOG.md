@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Local cycle journals accept an optional observation ID for retrying an entry without counting it twice.
+
 - INS-006 opening replay checks the order of light and CO2 measurements when sensor ages are available.
 
 - INS-006 watering replay can use recorded humidity measurement ages to check whether readings followed the first observed off command.

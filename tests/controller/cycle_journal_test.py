@@ -127,6 +127,21 @@ class CycleJournalTest(unittest.TestCase):
             db.execute("INSERT INTO observations(epoch,kind,note) VALUES(0,?,?)", ("private label", "note"))
         self.assertEqual(self.cli("summary", "--share", success=False), "")
 
+    def test_keyed_observation_retries_are_atomic_and_private(self):
+        self.cli("start", "--title", "cycle", "--epoch", "100")
+        args = ["watering", "--epoch", "160", "--event-id", "private-42", "--note", "north bed"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda _: self.cli("observe", *args), range(2)))
+        self.cli("observe", *args, "--attachment", "other.jpg", success=False)
+        self.cli("observe", "watering", "--epoch", "160", "--note", "north bed")
+        self.cli("finish", "--epoch", "170")
+        self.cli("observe", *args)
+        self.cli("observe", "watering", "--epoch", "160", "--event-id", "new", success=False)
+        self.assertEqual(len(json.loads(self.cli("summary"))["observations"]), 2)
+        shared = self.cli("summary", "--share")
+        self.assertEqual(json.loads(shared)["counts"]["watering"], 2)
+        self.assertNotIn("private-42", shared)
+
     def test_missing_foreign_existing_and_empty_cycles(self):
         self.cli("summary", success=False)
         self.cli("start", "--title", "bad", "--epoch", str(2**63), success=False)
