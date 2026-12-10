@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import zlib
 from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
@@ -202,8 +203,11 @@ def read_document(archive, name, limit):
     info = archive.getinfo(name)
     if info.file_size > limit:
         raise ValueError(f"{name} exceeds its size limit")
-    with archive.open(info) as stream:
-        raw = stream.read(limit + 1)
+    try:
+        with archive.open(info) as stream:
+            raw = stream.read(limit + 1)
+    except (BadZipFile, EOFError, zlib.error) as error:
+        raise ValueError(f"Damaged configuration backup member: {name}") from error
     if not raw or len(raw) != info.file_size:
         raise ValueError(f"Incomplete {name}")
     return parse_controller_json(raw.decode("utf-8"))

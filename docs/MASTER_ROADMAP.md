@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-002 · damaged ZIP member.** Local verification and restore preview both exited with code 1 and named the damaged compressed manifest. The preview made zero controller requests and the archive bytes stayed unchanged. All 42 OTA checker and configuration backup tests passed. Same-Core hardware recovery remains open.
+
 - **TEST-005 · offline regression at `a6d14a3`.** Python discovery ran 369 controller tests. 368 passed; Windows skipped the package symbolic-link fixture because the process lacked the link creation privilege. Recounting the 116 distinct matrix IDs reproduced the status table above. Replaying the original three .327 completion files returned auditor exit 1 with matching artifacts.
 
 - **HIST-005 · identified snapshot export.** With explicit identity inclusion, the direct SHT4x export produced 120 points from a saved Board 1 snapshot. All 115 timestamps shared with the separately saved SQLite archive had identical InfluxDB lines, including values, age, uptime and boot identity. The other five points of each export lay outside the overlap. All 25 archive and actuation-history tests passed. Controller-side persistence and interrupted flash writes remain open.

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-002 reports a damaged compressed backup member by filename during local verification and preview.
+
 - HIST-005 direct InfluxDB export can include recorded controller and boot IDs on request.
 
 - INS-005 can read measurement ages from the separate identified sensor export alongside the full live history.

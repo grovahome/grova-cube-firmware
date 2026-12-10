@@ -899,6 +899,27 @@ class CheckOtaTest(unittest.TestCase):
                     bundles.write_backup(path, receipt, equipment, registry, record)
                 self.assertEqual(path.read_bytes(), saved)
 
+    def test_damaged_compressed_member_stops_both_clis_before_controller_access(self):
+        path = self.image.with_suffix(".zip")
+        with ZipFile(path, "w", compression=bundles.ZIP_DEFLATED) as archive:
+            archive.writestr(bundles.MANIFEST, '{"format":"grova-configuration-backup","version":1}')
+            info = archive.getinfo(bundles.MANIFEST)
+            start = info.header_offset + len(info.FileHeader())
+        damaged = bytearray(path.read_bytes())
+        damaged[start] |= 0b110  # Damaged block type in the compressed member.
+        path.write_bytes(damaged)
+        for cli, args in ((bundles, [str(path)]), (preflight, [str(path), "http://unused.test"])):
+            with (self.subTest(cli=cli.__name__), patch.object(sys, "argv", [cli.__name__, *args]),
+                  patch.object(sys, "stdout", new_callable=io.StringIO) as out,
+                  patch.object(sys, "stderr", new_callable=io.StringIO) as err,
+                  patch.object(preflight, "get_status") as read_status, self.assertRaises(SystemExit) as exit_status):
+                cli.main()
+            self.assertEqual(exit_status.exception.code, 1)
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(err.getvalue().strip(), "Damaged configuration backup member: manifest.json")
+            read_status.assert_not_called()
+        self.assertEqual(path.read_bytes(), damaged)
+
     def test_configuration_archive_publishes_only_complete_scopes(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "virtual_sensors": {"settings_ok": True, "revision": 4}}
         registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
