@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-002 archive verification and preview can match a ZIP to the original configuration capture receipt.
+
 - OTA-002 checks the same-version application's SHA-256 when the saved Founder receipt includes the compared image digest.
 
 - HIST-005 validates stored controller and boot IDs before exporting a selected archive point or merging an overlapping import.

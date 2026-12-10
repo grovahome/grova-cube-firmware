@@ -367,6 +367,13 @@ release and WLAN/MQTT settings are outside the three exported scopes.
 
 ### Check a backup against the controller
 
+With the original JSON receipt from `check_ota.py --configuration-backup`,
+run `python tools/configuration_backup.py backup.zip --capture-receipt preflight.json`
+to compare the archived Core, boot, firmware, revisions, scope digests and
+optional settings offline. The same option on `preview_configuration.py`
+checks the capture before its first controller request. The subsequent preview
+uses the target's current boot and revisions.
+
 After selecting an equipment or named-sensor file, choose **Gerätesicherung
 auf diesem Core prüfen** or **Klimasicherung auf diesem Core prüfen**. The
 controller runs its restore validator with the expected revision, including

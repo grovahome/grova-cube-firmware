@@ -292,7 +292,9 @@ def verify(path):
     return manifest
 
 
-def write_backup(path, receipt, equipment, virtual, dashboard):
+def manifest_from_receipt(receipt):
+    if not isinstance(receipt, dict):
+        raise ValueError("Expected a configuration capture receipt")
     missing = [key for key in (*IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS) if receipt.get(key) is None]
     if missing:
         raise ValueError("Backup requires a complete controller identity and all three scopes")
@@ -307,6 +309,19 @@ def write_backup(path, receipt, equipment, virtual, dashboard):
     if "climate_inputs" in receipt:
         inputs = validate_climate_inputs(receipt["climate_inputs"])
         manifest.update(version=4, climate_inputs=inputs, climate_inputs_sha256=json_digest(inputs))
+    return manifest
+
+
+def check_receipt(manifest, path):
+    receipt = parse_controller_json(path.read_text(encoding="utf-8-sig"))
+    expected = manifest_from_receipt(receipt)
+    for key in sorted(manifest.keys() | expected.keys()):
+        if key not in manifest or key not in expected or json_digest(manifest[key]) != json_digest(expected[key]):
+            raise ValueError(f"Archive differs from capture receipt at {key}")
+
+
+def write_backup(path, receipt, equipment, virtual, dashboard):
+    manifest = manifest_from_receipt(receipt)
     documents = {MANIFEST: manifest, EQUIPMENT: equipment, VIRTUAL: virtual}
     if dashboard["revision"]:
         documents[DASHBOARD] = {"format": "grova-dashboard-layout", "version": 1, "layout": dashboard["layout"]}
@@ -325,8 +340,13 @@ def write_backup(path, receipt, equipment, virtual, dashboard):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--capture-receipt", type=Path, help="Match the archive to the original check_ota.py capture receipt")
+    args = parser.parse_args()
     try:
-        print(json.dumps(verify(parser.parse_args().archive), indent=2))
+        manifest = verify(args.archive)
+        if args.capture_receipt is not None:
+            check_receipt(manifest, args.capture_receipt)
+        print(json.dumps(manifest, indent=2))
     except (BadZipFile, OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
 

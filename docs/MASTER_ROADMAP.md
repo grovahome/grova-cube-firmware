@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-002 · match ZIP to capture receipt.** The saved Board 1 version 3 archive matched its original .325 preflight receipt. The later .336 postflight receipt failed at the boot ID. Both local verification and preview accept the original receipt; mismatched metadata stops preview before contacting the controller. All 43 checker and configuration tests passed. Two-board hardware recovery remains open.
+
 - **OTA-002 · application identity in saved receipts.** Offline selection reproduced the Board 1 .336 application digest and identified the .344 beta ZIP as an upgrade. Plain catalog and ZIP tests rejected different bytes with the same embedded version and ELF when the receipt included the application digest. Older receipts still use the version and ELF. Of 58 package tests, 57 passed and the Windows symlink test skipped. Physical installation and production trust remain open.
 
 - **HIST-005 · stored point identity.** Both export formats rejected incomplete or malformed Core/boot pairs, including on a null reading. Reimport rolled back an earlier insertion in the same transaction. Both exports retained the correct identity on all 120 points in the saved Board 1 archive. All 28 archive and actuation-history tests passed. Controller-side persistence remains open.

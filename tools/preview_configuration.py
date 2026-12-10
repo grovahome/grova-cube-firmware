@@ -8,7 +8,7 @@ from zipfile import BadZipFile
 
 from check_ota import (BACKUP_MAX_BYTES, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES, RESTORE_PREVIEW_PATH,
                        VIRTUAL_SENSORS_PATH, get_status, request_json)
-from configuration_backup import (dashboard_layout_digest, read_climate_inputs, read_climate_targets, read_schedule_timezone,
+from configuration_backup import (check_receipt, dashboard_layout_digest, read_climate_inputs, read_climate_targets, read_schedule_timezone,
                                   read_verified_backup, virtual_sensor_digest)
 from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX
 
@@ -43,8 +43,10 @@ def missing_rule_sensors(origin, board_id, configuration, sensors):
     return [{"source": source, "name": names.get(source)} for source in sorted(missing)]
 
 
-def preview_configuration(archive, origin):
+def preview_configuration(archive, origin, *, capture_receipt=None):
     manifest, equipment, sensors, layout = read_verified_backup(archive)
+    if capture_receipt is not None:
+        check_receipt(manifest, capture_receipt)
     board_id = manifest["cube_id"]
     first_status = get_status(origin)
     initial = checkpoint(first_status, board_id)
@@ -120,9 +122,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("origin", help="HTTP origin of the controller identified by the archive")
+    parser.add_argument("--capture-receipt", type=Path, help="Match the archive to its original receipt before contacting the controller")
     args = parser.parse_args()
     try:
-        report = preview_configuration(args.archive, args.origin)
+        report = preview_configuration(args.archive, args.origin, capture_receipt=args.capture_receipt)
         print(json.dumps(report, indent=2))
         if not report["compatible"]:
             parser.exit(1)

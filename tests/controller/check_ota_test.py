@@ -920,6 +920,38 @@ class CheckOtaTest(unittest.TestCase):
             read_status.assert_not_called()
         self.assertEqual(path.read_bytes(), damaged)
 
+    def test_optional_capture_receipt_checks_identity_revisions_and_scopes_offline(self):
+        archive = self.image.with_suffix(".zip")
+        receipt = self.image.with_suffix(".json")
+        status = {**STATUS, "boot_session_id": "01" * 8, "virtual_sensors": {"settings_ok": True, "revision": 4},
+                  "schedule_timezone": "UTC", "schedule_timezones": ["UTC"]}
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 1, "items": []}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": STATUS["hardware_profile"],
+                     "firmware_version": STATUS["firmware_version"],
+                     "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        code, output, error = self.run_check(status, "--configuration-backup", str(archive), "--schedule-timezone",
+                                             equipment=equipment, virtual=registry,
+                                             dashboard={"version": 1, "revision": 0, "layout": None})
+        self.assertEqual(code, 0, error)
+        original = json.loads(output)
+        receipt.write_text(output, encoding="utf-8-sig")
+        cmd = [sys.executable, bundles.__file__, str(archive), "--capture-receipt", str(receipt)]
+        self.assertEqual(json.loads(subprocess.check_output(cmd)), bundles.verify(archive))
+        for field, value in (("cube_id", "grova-core-FFFFFFFFFFFF"), ("boot_session_id", "02" * 8),
+                             ("equipment_revision", False), ("equipment_sha256", "ab" * 32),
+                             ("schedule_timezone", "Asia/Tokyo"), ("climate_inputs", {"mode": "auto"})):
+            receipt.write_text(json.dumps({**original, field: value}))
+            with self.subTest(field=field), patch.object(preflight, "get_status") as fetch:
+                with self.assertRaisesRegex(ValueError, "differs from capture receipt"):
+                    preflight.preview_configuration(archive, "http://unused.test", capture_receipt=receipt)
+                fetch.assert_not_called()
+        without_zone = dict(original)
+        del without_zone["schedule_timezone"]
+        receipt.write_text(json.dumps(without_zone))
+        failed = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual((failed.returncode, failed.stdout), (1, ""))
+
     def test_configuration_archive_publishes_only_complete_scopes(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "virtual_sensors": {"settings_ok": True, "revision": 4}}
         registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
