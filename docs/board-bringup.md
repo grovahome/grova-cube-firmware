@@ -1389,6 +1389,10 @@ New first-flash manifests include `application_identity.firmware_elf_sha256`
 and, for applications with an embedded version, `firmware_version` in the
 same object. Verification derives these fields from the packaged application.
 Older manifests without the identity object remain readable.
+During assembly, if the selected PlatformIO build directory contains
+`firmware.elf`, its SHA-256 must match the fingerprint in `firmware.bin`.
+This catches a stale binary paired with a different debug executable.
+Component-only build directories remain usable.
 The verifier also checks that the application header declares ESP32-S3
 and that the merged image contains the same application at `0x10000`.
 The merged bootloader at `0x0` must match the standalone ESP32-S3

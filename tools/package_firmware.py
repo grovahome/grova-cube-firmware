@@ -30,7 +30,11 @@ MAX_MANIFEST_BYTES = 16 * 1024
 
 
 def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(128 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def package_file(directory, filename):
@@ -280,6 +284,10 @@ def assemble_package(package, packages):
         if not source.is_file():
             raise ValueError(f"Missing build component: {source}")
         shutil.copyfile(source, package / name)
+    identity = application_identity(read_ota_image(package / "firmware.bin"))
+    elf = build / "firmware.elf"
+    if elf.exists() and (not elf.is_file() or sha(elf) != identity["firmware_elf_sha256"]):
+        raise ValueError("Build firmware.elf differs from the ELF fingerprint embedded in firmware.bin")
     factory = package / FACTORY_NAME
     # The ROM bootloader header uses DIO even with QIO application flash.
     command = [sys.executable, str(packages / "tool-esptoolpy/esptool.py"), "--chip", "esp32s3", "merge_bin",
@@ -293,7 +301,7 @@ def assemble_package(package, packages):
         "source_commit": source_commit,
         "source_dirty": source_dirty,
         "physical_acceptance": "OPEN",
-        "application_identity": application_identity(read_ota_image(package / "firmware.bin")),
+        "application_identity": identity,
         "factory_image": {"file": factory.name, "offset": "0x0", "sha256": sha(factory)},
         "components": [{"file": name, "offset": hex(offset), "sha256": sha(package / name)}
                        for name, offset in COMPONENT_OFFSETS.items()],

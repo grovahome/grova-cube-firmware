@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-002 · Build ELF consistency.** The packager verified the independent SHA-256 of the selected .344 ELF against the application descriptor before assembling the factory image. Tests accepted matching and component-only builds and rejected a mismatched ELF in the selected build directory. The .344 factory image passed application-pinned verification. Of 57 package tests, 56 passed and one Windows symlink test skipped. Physical recovery remains open.
+
 - **OTA-002 · First-flash application identity.** The .344 package manifest records the verified application's embedded version and ELF fingerprint. The 1,888,704-byte factory image matched the separately selected application and had SHA-256 `8473dd6d36a0007c5d36203ca49894eb0d9cd18a91e38f4421f2a5f57bc49b8e`. Packages with and without the new identity object passed offline verification. The verifier rejected mismatched identity fields. Of 57 package tests, 56 passed and the Windows symlink case skipped. Physical first-flash and recovery remain open.
 
 - **PERF-001 / HIST-004 · History PSRAM budget in offline replay.** The reporter can check the .344 fixed budget of 1,159,176 bytes on every memory read alongside the full-allocation check. Tests covered the exact limit, an earlier snapshot one byte over, partial allocation and missing evidence. All 119 recorder tests, ten comparator tests and six auditor tests passed. The .327 log contains no memory-block reads. Physical .344 budget and fragmentation measurements remain open. [Replay options](software-validation.md#founder-fixed-history-allocation)

@@ -187,6 +187,8 @@ class PackageFirmwareTest(unittest.TestCase):
             for name in PARTS.keys() - {"boot_app0.bin"}:
                 shutil.copyfile(self.package / name, directory / package_firmware.ENV / name)
         (root / ".pio/build" / package_firmware.ENV / "firmware.bin").write_bytes(b"stale")
+        selected_elf = root / "isolated build" / package_firmware.ENV / "firmware.elf"
+        selected_elf.write_bytes(b"test ELF")
         for index, selected in enumerate(("isolated build", str(root / "isolated build"), "missing build", "")):
             with self.subTest(selected=selected):
                 stage = self.package / f"staged-{index}"
@@ -207,6 +209,10 @@ class PackageFirmwareTest(unittest.TestCase):
                         self.assertEqual((stage / "firmware.bin").read_bytes(), (self.package / "firmware.bin").read_bytes())
                         manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
                         self.assertEqual(manifest["application_identity"], {"firmware_elf_sha256": hashlib.sha256(b"test ELF").hexdigest()})
+                        selected_elf.write_bytes(b"another build")
+                        with self.assertRaisesRegex(ValueError, "ELF fingerprint"):
+                            package_firmware.assemble_package(stage, packages)
+                        selected_elf.unlink()  # Component-only builds remain supported.
 
     def test_rejected_staging_preserves_the_existing_package(self):
         marker = b"existing package"
