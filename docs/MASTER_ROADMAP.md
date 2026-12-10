@@ -73,6 +73,15 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-002 / TEST-005 · backup receipt identity.** Offline verification
+  accepted Board 2's version 1 archive from .279 and Board 1's version 3
+  archive from .325. The .325 archive matched its capture receipt. Pairing
+  that receipt with the Board 2 archive reported the Core mismatch before
+  differences in boot or revisions. All 43 backup and OTA checker tests
+  passed. Full controller Python discovery at `c2ac532` passed 385 of 386
+  tests, with one Windows symlink test skipped for lack of permission.
+  Recovery on two physical boards remains open.
+
 - **HUB-006 · repeated observations.** A private event ID lets the local
   journal count one observation across concurrent submissions and retries.
   CLI tests cover a conflicting attachment, retry after closure and a separate

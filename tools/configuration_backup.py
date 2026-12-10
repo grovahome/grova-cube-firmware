@@ -315,6 +315,8 @@ def manifest_from_receipt(receipt):
 def check_receipt(manifest, path):
     receipt = parse_controller_json(path.read_text(encoding="utf-8-sig"))
     expected = manifest_from_receipt(receipt)
+    if manifest["cube_id"] != expected["cube_id"]:
+        raise ValueError("Archive differs from capture receipt at cube_id: the receipt belongs to another Core")
     for key in sorted(manifest.keys() | expected.keys()):
         if key not in manifest or key not in expected or json_digest(manifest[key]) != json_digest(expected[key]):
             raise ValueError(f"Archive differs from capture receipt at {key}")

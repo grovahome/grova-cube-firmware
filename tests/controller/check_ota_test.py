@@ -952,6 +952,12 @@ class CheckOtaTest(unittest.TestCase):
         receipt.write_text(output, encoding="utf-8-sig")
         cmd = [sys.executable, bundles.__file__, str(archive), "--capture-receipt", str(receipt)]
         self.assertEqual(json.loads(subprocess.check_output(cmd)), bundles.verify(archive))
+        receipt.write_text(json.dumps({**original, "cube_id": "grova-core-FFFFFFFFFFFF",
+                                       "boot_session_id": "02" * 8, "equipment_revision": 8}))
+        with patch.object(preflight, "get_status") as fetch:
+            with self.assertRaisesRegex(ValueError, "cube_id: the receipt belongs to another Core"):
+                preflight.preview_configuration(archive, "http://unused.test", capture_receipt=receipt)
+            fetch.assert_not_called()
         for field, value in (("cube_id", "grova-core-FFFFFFFFFFFF"), ("boot_session_id", "02" * 8),
                              ("equipment_revision", False), ("equipment_sha256", "ab" * 32),
                              ("schedule_timezone", "Asia/Tokyo"), ("climate_inputs", {"mode": "auto"})):
