@@ -231,32 +231,44 @@ def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, ou
         provenance = "cube_id,boot_session_id" if version >= 3 else "NULL,NULL"
         if cube_id is not None and version < POINTS_VERSION:
             return  # Legacy archives contain no identified samples.
-        filters = "source=? AND signal=? AND epoch>=? AND epoch<?"
-        identity = []
+        table = "points"
+        filters = "epoch>=? AND epoch<?"
+        order = "epoch"
+        parameters = [first, stop]
+        if len(keys) == 1:
+            filters += " AND source=? AND signal=?"
+            parameters.extend(keys[0])
+        else:
+            db.execute("CREATE TEMP TABLE selected(source TEXT,signal TEXT,position INTEGER,"
+                       "PRIMARY KEY(source,signal)) WITHOUT ROWID")
+            db.executemany("INSERT INTO selected VALUES(?,?,?)",
+                           ((source, signal, i) for i, (source, signal) in enumerate(keys)))
+            # Scan the time range once; probe the temporary selection for each point.
+            table = "points CROSS JOIN selected USING(source,signal)"
+            order = "position,epoch"
         if cube_id is not None:
             filters += " AND cube_id=?"
-            identity.append(cube_id)
+            parameters.append(cube_id)
         if boot is not None:
             filters += " AND boot_session_id=?"
-            identity.append(boot)
-        for source, signal in keys:
-            points = db.execute(f"SELECT epoch,uptime,kind,unit,value,{age_column},{provenance} FROM points "
-                                f"WHERE {filters} ORDER BY epoch", (source, signal, first, stop, *identity))
-            for epoch, uptime, kind, unit, value, age, point_cube, point_boot in points:
-                if output_format == "influx":
-                    if value is not None:
-                        capture = None if point_cube is None and point_boot is None else {
-                            "cube_id": point_cube, "boot_session_id": point_boot}
-                        prefix = series_prefix(controller, source, signal, unit)
-                        stream.write(point_line(prefix, value, uptime, epoch, age, capture))
-                    continue
-                record = {"controller": controller, "source": source, "signal": signal, "kind": kind,
-                          "unit": unit, "epoch_s": epoch, "uptime_ms": uptime, "value": value}
-                if point_cube is not None:
-                    record.update(cube_id=point_cube, boot_session_id=point_boot)
-                if age is not None:
-                    record.update(sample_age_ms=age, sampled_at_ms=(uptime - age) & 0xffffffff)
-                stream.write(json.dumps(record, allow_nan=False, separators=(",", ":")) + "\n")
+            parameters.append(boot)
+        points = db.execute(f"SELECT source,signal,epoch,uptime,kind,unit,value,{age_column},{provenance} "
+                            f"FROM {table} WHERE {filters} ORDER BY {order}", parameters)
+        for source, signal, epoch, uptime, kind, unit, value, age, point_cube, point_boot in points:
+            if output_format == "influx":
+                if value is not None:
+                    capture = None if point_cube is None and point_boot is None else {
+                        "cube_id": point_cube, "boot_session_id": point_boot}
+                    prefix = series_prefix(controller, source, signal, unit)
+                    stream.write(point_line(prefix, value, uptime, epoch, age, capture))
+                continue
+            record = {"controller": controller, "source": source, "signal": signal, "kind": kind,
+                      "unit": unit, "epoch_s": epoch, "uptime_ms": uptime, "value": value}
+            if point_cube is not None:
+                record.update(cube_id=point_cube, boot_session_id=point_boot)
+            if age is not None:
+                record.update(sample_age_ms=age, sampled_at_ms=(uptime - age) & 0xffffffff)
+            stream.write(json.dumps(record, allow_nan=False, separators=(",", ":")) + "\n")
 
 
 def main():

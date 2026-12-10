@@ -508,6 +508,9 @@ Lines export for boot `a00ed3fb7a3bfa4c`. This check used the saved archive.
 
 The exporter stages one consistent result before delivering JSON Lines. Results larger than 64 KiB spill to a temporary file on the host. The SQLite read lock is released before delivery, so a slow pipe or disconnected consumer cannot hold up subsequent archive writes. Allow temporary space for the selected export.
 
+Multi-series export scans the selected time window once. SQLite uses a
+temporary selection table and sorts matching points by requested series
+order and then timestamp. Allow temporary space for that sort as well.
 The start is inclusive and the end exclusive. Export enforces the saved
 retention window at read time even if no prune has run. An interrupted import
 or full database rolls back the complete transaction, including its expiry.

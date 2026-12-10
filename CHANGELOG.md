@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-005 host archive export scans the time range once for a multi-series selection while preserving series and timestamp order.
+
 - PERF-003 offline replay reports firmware response and send-failure counter changes around failed history and snapshot reads.
 
 - PERF-003 equal-window soak comparisons now identify the selected history source and signal for each capture.

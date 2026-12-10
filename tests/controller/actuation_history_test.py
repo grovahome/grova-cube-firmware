@@ -84,6 +84,34 @@ class ActuationHistoryTest(unittest.TestCase):
             export_window(archive, [key], None, None, now + 86400, expired, output_format="influx")
             self.assertEqual(expired.getvalue(), "")
 
+    def test_archive_multi_series_export_matches_ordered_single_series(self):
+        now = 1700001000
+        board, boot = "grova-core-001122334455", "01" * 8
+        keys = [(SENSOR, QUANTITY), (OUTPUT, "actuation.percent")]
+        history = snapshot()
+        history["capture"] = {"cube_id": board, "boot_session_id": boot}
+        history["series"][0]["values"][2] = None
+        for i, sample in enumerate(history["samples"]):
+            sample["epoch_s"] = now - 300 + i * 30
+        with tempfile.TemporaryDirectory() as directory:
+            archive, src = Path(directory) / "board.sqlite", Path(directory) / "snapshot.json"
+            configure(archive, "board", 2, now)
+            src.write_text(json.dumps(history), encoding="utf-8")
+            ingest(archive, src, "board", keys, now)
+            saved = archive.read_bytes()
+            def export(selection, fmt, session):
+                output = io.StringIO()
+                export_window(archive, selection, now - 270, now - 150, now, output,
+                              cube_id=board, boot=session, output_format=fmt)
+                return output.getvalue()
+            selection = [keys[1], ("absent", QUANTITY), keys[0], keys[1]]
+            for fmt in ("jsonl", "influx"):
+                expected = export([keys[1]], fmt, boot) + export([keys[0]], fmt, boot)
+                self.assertEqual(len(expected.splitlines()), 8 if fmt == "jsonl" else 7)
+                self.assertEqual(export(selection, fmt, boot), expected)
+                self.assertEqual(export(selection, fmt, "02" * 8), "")
+            self.assertEqual(archive.read_bytes(), saved)
+
     def test_selected_influx_series_preserves_zeros_gaps_and_clock_wrap(self):
         history = snapshot(UINT32_MAX - 15000)
         for i, sample in enumerate(history["samples"][1:]):
