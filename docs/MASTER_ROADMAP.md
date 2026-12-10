@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **HIST-005 · stored point identity.** Both export formats rejected incomplete or malformed Core/boot pairs, including on a null reading. Reimport rolled back an earlier insertion in the same transaction. Both exports retained the correct identity on all 120 points in the saved Board 1 archive. All 28 archive and actuation-history tests passed. Controller-side persistence remains open.
+
 - **SENS-006 · request timing during failover.** New captures retain host completion times for successful and failed preview attempts. A delayed-response fixture bounded the observed switch to fallback between 0 and 9.9 seconds and recovery between 5 and 14 seconds. Eleven recorder tests passed, including loopback capture and older start-only records. Physical switching latency remains open.
 
 - **HIST-005 · atomic archive export to a host file.** JSON Lines and InfluxDB file exports matched the previous stdout results. A host process exited after writing a complete staged point and before publishing it. The prior destination survived and a retry published the staged bytes. Simulated flush and replacement failures preserved the old result. All 27 tests passed. Controller flash wear and power-loss behaviour remain open.

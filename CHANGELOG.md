@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-005 validates stored controller and boot IDs before exporting a selected archive point or merging an overlapping import.
+
 - SENS-006 captures preview completion times so slow requests are visible in failover and recovery reports.
 
 - HIST-005 SQLite exports accept `--output` to publish a complete JSON Lines or InfluxDB file atomically.

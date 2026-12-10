@@ -30,6 +30,12 @@ def archive_version(db):
     return db.execute("PRAGMA user_version").fetchone()[0]
 
 
+def stored_identity(cube, boot):
+    if cube is None and boot is None:
+        return None
+    return check_capture_identity({"capture": {"cube_id": cube, "boot_session_id": boot}})
+
+
 def validate_controller(controller):
     if not isinstance(controller, str) or not controller or not controller.isprintable() or len(controller.encode()) > 128:
         raise ValueError("Invalid controller label")
@@ -190,12 +196,13 @@ def ingest_history(path, history, controller, selection, now, *, cube_id, boot):
                     existing = db.execute("SELECT unit,kind,uptime,value,sample_age_ms,cube_id,boot_session_id FROM points "
                                           "WHERE epoch=? AND source=? AND signal=?", point[:3]).fetchone()
                     stored_age = existing[4]
-                    if capture and existing[5] is not None and existing[5:] != provenance:
+                    prior_capture = stored_identity(*existing[5:])
+                    if capture and prior_capture and prior_capture != capture:
                         raise ValueError("Conflicting controller or boot identity for an existing sample")
                     if existing[:4] != point[3:-1] or (stored_age is not None and age is not None and stored_age != age):
                         raise ValueError("Conflicting sample for an existing source, signal and timestamp")
                     if stored_age is None and age is not None:
-                        if existing[5] is not None and not capture:
+                        if prior_capture and not capture:
                             raise ValueError("Timing enrichment requires the stored controller and boot identity")
                         db.execute("UPDATE points SET sample_age_ms=? WHERE epoch=? AND source=? AND signal=?",
                                    (age, *point[:3]))
@@ -279,17 +286,16 @@ def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, ou
         points = db.execute(f"SELECT source,signal,epoch,uptime,kind,unit,value,{age_column},{provenance} "
                             f"FROM {table} WHERE {filters} ORDER BY {order}", parameters)
         for source, signal, epoch, uptime, kind, unit, value, age, point_cube, point_boot in points:
+            capture = stored_identity(point_cube, point_boot)
             if output_format == "influx":
                 if value is not None:
-                    capture = None if point_cube is None and point_boot is None else {
-                        "cube_id": point_cube, "boot_session_id": point_boot}
                     prefix = series_prefix(controller, source, signal, unit)
                     stream.write(point_line(prefix, value, uptime, epoch, age, capture))
                 continue
             record = {"controller": controller, "source": source, "signal": signal, "kind": kind,
                       "unit": unit, "epoch_s": epoch, "uptime_ms": uptime, "value": value}
-            if point_cube is not None:
-                record.update(cube_id=point_cube, boot_session_id=point_boot)
+            if capture:
+                record.update(capture)
             if age is not None:
                 record.update(sample_age_ms=age, sampled_at_ms=(uptime - age) & 0xffffffff)
             stream.write(json.dumps(record, allow_nan=False, separators=(",", ":")) + "\n")

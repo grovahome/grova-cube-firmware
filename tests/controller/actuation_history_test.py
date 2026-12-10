@@ -428,6 +428,35 @@ class ActuationHistoryTest(unittest.TestCase):
             self.assertEqual(export(cube_id=board, boot=boot), [before[1]])
             self.assertEqual(export(cube_id=board, boot="03" * 8), [])
 
+    def test_incomplete_saved_identity_blocks_export_and_rolls_back_reimport(self):
+        now = 1700001000
+        keys = [(SENSOR, QUANTITY)]
+        history = snapshot()
+        board, boot = "grova-core-001122334455", "01" * 8
+        history["capture"] = {"cube_id": board, "boot_session_id": boot}
+        history["samples"][1]["epoch_s"] = now
+        history["series"][0]["values"][1] = None
+        with tempfile.TemporaryDirectory() as directory:
+            archive, src = Path(directory) / "board.sqlite", Path(directory) / "live.json"
+            configure(archive, "board", 1, now)
+            src.write_text(json.dumps(history))
+            ingest(archive, src, "board", keys, now)
+            history["samples"][0]["epoch_s"] = now - 30
+            src.write_text(json.dumps(history))
+            for cube, session in ((None, boot), (board, None), ("bad", boot), (board, "")):
+                with closing(sqlite3.connect(archive)) as db, db:
+                    db.execute("UPDATE points SET cube_id=?,boot_session_id=?", (cube, session))
+                for fmt in ("jsonl", "influx"):
+                    stream = io.StringIO()
+                    with self.subTest(cube=cube, session=session, fmt=fmt), self.assertRaisesRegex(ValueError, "identity"):
+                        export_window(archive, keys, None, None, now, stream, output_format=fmt)
+                    self.assertEqual(stream.getvalue(), "")
+                with self.assertRaisesRegex(ValueError, "identity"):
+                    ingest(archive, src, "board", keys, now)
+                with closing(sqlite3.connect(archive)) as db:
+                    self.assertEqual(db.execute("SELECT epoch,cube_id,boot_session_id FROM points").fetchall(),
+                                     [(now, cube, session)])
+
     def test_archive_interrupted_import_rolls_back_after_reopen(self):
         now = 1700001000
         history = snapshot()
