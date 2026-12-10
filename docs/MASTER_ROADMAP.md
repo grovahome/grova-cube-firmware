@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-002 · First-flash application identity.** The .344 package manifest records the verified application's embedded version and ELF fingerprint. The 1,888,704-byte factory image matched the separately selected application and had SHA-256 `8473dd6d36a0007c5d36203ca49894eb0d9cd18a91e38f4421f2a5f57bc49b8e`. Packages with and without the new identity object passed offline verification. The verifier rejected mismatched identity fields. Of 57 package tests, 56 passed and the Windows symlink case skipped. Physical first-flash and recovery remain open.
+
 - **PERF-001 / HIST-004 · History PSRAM budget in offline replay.** The reporter can check the .344 fixed budget of 1,159,176 bytes on every memory read alongside the full-allocation check. Tests covered the exact limit, an earlier snapshot one byte over, partial allocation and missing evidence. All 119 recorder tests, ten comparator tests and six auditor tests passed. The .327 log contains no memory-block reads. Physical .344 budget and fragmentation measurements remain open. [Replay options](software-validation.md#founder-fixed-history-allocation)
 
 - **TEST-005 · Founder .344 offline checks.** Three PlatformIO builds, both host runners and 13 browser suites passed. Of 359 Python tests, 358 passed and the Windows symlink case skipped. The visibility test initially counted one extra history request. It now waits for the panel toggle handler and the resulting foreground read before measuring hidden-tab traffic. The affected suite passed three more consecutive runs. Physical qualification remains open.

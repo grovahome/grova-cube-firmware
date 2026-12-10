@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-002 first-flash manifests record the application's ELF fingerprint and its embedded version when present. Package verification checks both against firmware.bin.
+
 - PERF-001 soak replay can enforce a byte ceiling on the fixed history PSRAM budget reported by every memory snapshot.
 
 - Founder .344 saves another 84 KiB of history PSRAM using byte-sized per-bucket counts bounded by the recorder cadence (HIST-004).

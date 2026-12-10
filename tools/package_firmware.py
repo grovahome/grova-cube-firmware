@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from stat import S_ISREG
 from tempfile import TemporaryDirectory
 
-from firmware_image import verify_image_header, verify_image_segments, verify_ota_image_data
+from firmware_image import read_ota_image, verify_image_header, verify_image_segments, verify_ota_image_data
 from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, verify_manifest_signature
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -51,9 +51,12 @@ def verify_artifact(directory, entry, filename, offset):
         raise ValueError(f"{filename} exceeds the Founder S3 flash capacity")
     if entry.get("sha256") != hashlib.sha256(data).hexdigest():
         raise ValueError(f"SHA-256 mismatch for {filename}")
-    if filename == "firmware.bin":
-        verify_ota_image_data(data, filename)
     return data
+
+
+def application_identity(data):
+    image = verify_ota_image_data(data, "firmware.bin")
+    return {key: image[key] for key in ("firmware_elf_sha256", "firmware_version") if key in image}
 
 
 def verify_partition_layout(table, application_offset, application_size, ota_data_offset):
@@ -215,6 +218,9 @@ def verify_package(directory, *, signature=None, publisher_key=None, expected_ap
             directory, entry, filename, COMPONENT_OFFSETS[filename])
     merged = verify_artifact(directory, manifest.get("factory_image"), FACTORY_NAME, 0)
     application = verified_components["firmware.bin"]
+    identity = application_identity(application)
+    if "application_identity" in manifest and manifest["application_identity"] != identity:
+        raise ValueError("Manifest application identity differs from firmware.bin")
     if expected_application_sha256 is not None and hashlib.sha256(application).hexdigest() != expected_application_sha256.lower():
         raise ValueError("Packaged firmware.bin differs from the expected application SHA-256")
     offset = COMPONENT_OFFSETS["firmware.bin"]
@@ -287,6 +293,7 @@ def assemble_package(package, packages):
         "source_commit": source_commit,
         "source_dirty": source_dirty,
         "physical_acceptance": "OPEN",
+        "application_identity": application_identity(read_ota_image(package / "firmware.bin")),
         "factory_image": {"file": factory.name, "offset": "0x0", "sha256": sha(factory)},
         "components": [{"file": name, "offset": hex(offset), "sha256": sha(package / name)}
                        for name, offset in COMPONENT_OFFSETS.items()],

@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import package_firmware
 from create_ota_catalog import create_catalog
-from firmware_image import verify_ota_image_data
+from firmware_image import FOUNDER_VERSION_PREFIX, verify_ota_image_data
 from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, OTA_SIGNATURE_NAMESPACE
 from select_ota_release import verify_release_bundle, verify_release_manifest
 
@@ -133,6 +133,24 @@ class PackageFirmwareTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Verified", result.stdout)
 
+    def test_manifest_identity_matches_embedded_application(self):
+        digest = hashlib.sha256(b"test ELF").hexdigest()
+        for version in (None, "v1.2.0"):
+            marker = b"" if version is None else FOUNDER_VERSION_PREFIX + version.encode() + b"\x00"
+            data = application_image(9, marker)
+            identity = {"firmware_elf_sha256": digest}
+            if version is not None:
+                identity["firmware_version"] = version
+            self.assertEqual(package_firmware.application_identity(data), identity)
+        self.manifest["application_identity"] = {"firmware_elf_sha256": digest}
+        self.assertEqual(self.verify().returncode, 0)
+        for invalid in (None, {}, {"firmware_elf_sha256": "aa" * 32},
+                        {"firmware_elf_sha256": digest, "firmware_version": "v1.2.0"}):
+            self.manifest["application_identity"] = invalid
+            result = self.verify()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("application identity", result.stderr)
+
     @unittest.skipUnless(shutil.which("ssh-keygen"), "OpenSSH is needed for the optional manifest signature")
     def test_first_flash_verification_requires_its_own_signature_namespace(self):
         key = self.package / "publisher"
@@ -187,6 +205,8 @@ class PackageFirmwareTest(unittest.TestCase):
                     else:
                         package_firmware.assemble_package(stage, packages)
                         self.assertEqual((stage / "firmware.bin").read_bytes(), (self.package / "firmware.bin").read_bytes())
+                        manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
+                        self.assertEqual(manifest["application_identity"], {"firmware_elf_sha256": hashlib.sha256(b"test ELF").hexdigest()})
 
     def test_rejected_staging_preserves_the_existing_package(self):
         marker = b"existing package"
