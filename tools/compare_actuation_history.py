@@ -87,15 +87,20 @@ def parse_history(history):
     return ticks, timeline, indexed
 
 
+def observed_epoch(sample):
+    epoch = sample.get("epoch_s")
+    if epoch is not None and (type(epoch) is not int or not 0 < epoch <= UINT32_MAX):
+        raise ValueError("Invalid observed epoch in live history")
+    return epoch
+
+
 def selected_dated_series(history, selection):
     ticks, _, indexed = parse_history(history)
     keys = list(dict.fromkeys(tuple(key) for key in selection))
     if not keys or any(key not in indexed for key in keys):
         raise ValueError("Choose an existing source and signal from the snapshot")
-    epochs = [sample.get("epoch_s") for sample in history["samples"]]
+    epochs = [observed_epoch(sample) for sample in history["samples"]]
     dated = [epoch for epoch in epochs if epoch is not None]
-    if any(type(epoch) is not int or not 0 < epoch <= UINT32_MAX for epoch in dated):
-        raise ValueError("Invalid observed epoch in live history")
     if len(set(dated)) != len(dated):
         raise ValueError("Repeated observed timestamp would overwrite points")
     return ticks, epochs, [indexed[key] for key in keys]
@@ -124,7 +129,7 @@ def paired_ages(history, ticks, timeline, sensor, selected):
     ages = [None] * len(ticks)
     for i, j in shared:
         if (sensor["values"][i] != row["values"][j] or
-                history["samples"][i].get("epoch_s") != selected["samples"][j].get("epoch_s") or
+                observed_epoch(history["samples"][i]) != observed_epoch(selected["samples"][j]) or
                 ("sample_age_ms" in sensor and sensor["sample_age_ms"][i] != row["sample_age_ms"][j])):
             raise ValueError("Paired histories disagree on a shared reading")
         ages[i] = row["sample_age_ms"][j]

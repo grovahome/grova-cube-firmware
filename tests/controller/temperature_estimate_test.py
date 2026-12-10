@@ -74,6 +74,17 @@ class TemperatureEstimateTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "window coverage"):
                 evaluate(summary, invalid, later)
 
+    def test_shared_clock_evidence_survives_rollover_and_partial_overlap(self):
+        origin = snapshot([-60000, -30000, 0], [19, 20, 21], [100, 250, 1000])
+        later = snapshot([-30000, 0, 301000], [20, 21, 22], [250, 1000, 2000])
+        origin["samples"][1]["epoch_s"] = 1700000000
+        later["samples"][0]["epoch_s"] = 1700000000
+        self.assertEqual(evaluate(self.summary, origin, later)["matching_history_captures"], 2)
+        for recorded in (None, 1700000001, 1700000000.0):
+            later["samples"][0]["epoch_s"] = recorded
+            with self.subTest(recorded=recorded), self.assertRaises(ValueError):
+                evaluate(self.summary, origin, later)
+
     def test_nonoverlapping_forecasts_and_persistence_via_cli(self):
         command = [sys.executable, str(Path(__file__).resolve().parents[2] / "tools/check_temperature_estimate.py"),
                    "--require-summary-identity"]

@@ -77,6 +77,12 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **INS-007 · matching recorded clocks.** The original and later Board 1
+  histories agreed on wall time for all 109 shared SHT4x captures and 110
+  shared SCD41 captures. Replay rejects a changed time or a timestamp
+  present in only one copy. Two undated copies can still be compared by
+  uptime. All 50 forecast, archive and history-pattern tests passed.
+
 - **PERF-003 · planned qualification stage.** The 24-hour auditor now
   checks the declared run duration and, for selected-series runs, the
   alternating status encoding. The saved .327 pretest supplied as a

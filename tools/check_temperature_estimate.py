@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 from statistics import fmean
 
-from compare_actuation_history import MAX_SAMPLE_VALUE, SAMPLE_INTERVAL_MS, check_capture_identity, parse_history, read_history
+from compare_actuation_history import (MAX_SAMPLE_VALUE, SAMPLE_INTERVAL_MS, check_capture_identity,
+                                       observed_epoch, parse_history, read_history)
 
 
 HORIZON_MS = 300_000
@@ -62,6 +63,9 @@ def evaluate(summary, original, later, *, require_summary_identity=False):
     overlap = slice(origin + 1 - matching_points, origin + 1)
     if original_ticks[-matching_points:] != ticks[overlap]:
         raise ValueError("Overlapping forecast history differs in capture sequence")
+    if any(observed_epoch(before) != observed_epoch(after) for before, after in
+           zip(original["samples"][-matching_points:], later["samples"][overlap])):
+        raise ValueError("Overlapping forecast history differs in recorded wall time")
     if any(first[field][-matching_points:] != second[field][overlap] for field in ("values", "sample_age_ms")):
         raise ValueError("Overlapping forecast history differs in value or measurement age")
     target = timeline[origin] + HORIZON_MS
