@@ -59,6 +59,21 @@ class TemperatureEstimateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Ambiguous forecast origin"):
             evaluate(self.summary, self.origin, snapshot(offsets, [21] * 6, [1000] * 6))
 
+    def test_reported_fit_coverage_matches_the_original_window(self):
+        summary = {**self.summary, "samples_valid": 10, "samples_expected": 10, "complete_window": True}
+        offsets = list(range(-300000, 1, 30000))
+        original = snapshot(offsets, [None] + [21] * 10, [None] + [1000] * 10)
+        later = snapshot([0, 300000], [21, 22], [1000, 0])
+        self.assertEqual(evaluate(summary, original, later)["verified_fit_samples"], 10)
+        self.assertIsNone(evaluate(self.summary, self.origin, later)["verified_fit_samples"])
+        for change in ({"samples_valid": 9}, {"samples_expected": True}, {"complete_window": False}):
+            with self.assertRaisesRegex(ValueError, "window coverage"):
+                evaluate({**summary, **change}, original, later)
+        for invalid in (snapshot(offsets, [21] * 3 + [None] + [21] * 7, [1000] * 3 + [None] + [1000] * 7),
+                        snapshot(offsets[:3] + [-194999] + offsets[4:], [21] * 11, [1000] * 11)):
+            with self.assertRaisesRegex(ValueError, "window coverage"):
+                evaluate(summary, invalid, later)
+
     def test_nonoverlapping_forecasts_and_persistence_via_cli(self):
         command = [sys.executable, str(Path(__file__).resolve().parents[2] / "tools/check_temperature_estimate.py"),
                    "--require-summary-identity"]

@@ -73,6 +73,12 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **INS-007 · forecast input coverage.** Replay confirmed ten readings in
+  each saved Board 1 five-minute forecast window. The observed errors were
+  −0.0274 °C (SHT4x) and −0.0522 °C (SCD41). All six replay tests passed,
+  including rejection of missing input values, inconsistent counts and a
+  45,001 ms gap. The two same-room observations give no general accuracy bound.
+
 - **SENS-006 · slow recovery responses.** Offline replay at a five-second
   cadence counted a recovery whose observation window spanned ten seconds.
   A completion one millisecond later broke continuity. The returned primary

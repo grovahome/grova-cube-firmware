@@ -7043,6 +7043,12 @@ boot, series and matching origin reading, handles uptime wrap and accepts a
 physical reading within five seconds of the target. Local evidence is in
 `.cache/board1-ins007/`.
 
+For a summary with sample counts, replay checks the five-minute fit window
+against the original history. Both Board 1 summaries had ten temperature
+values in that window. Missing values, an interval over 45 seconds or an
+inconsistent count prevent scoring. Older summary inputs without coverage
+fields report `verified_fit_samples: null`.
+
 For repeated observations from one Core and temperature source, append
 `--also SUMMARY ORIGINAL LATER` for each additional forecast. Each triple
 undergoes the same identity and physical sample checks. Within one boot the

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from statistics import fmean
 
-from compare_actuation_history import MAX_SAMPLE_VALUE, check_capture_identity, parse_history, read_history
+from compare_actuation_history import MAX_SAMPLE_VALUE, SAMPLE_INTERVAL_MS, check_capture_identity, parse_history, read_history
 
 
 HORIZON_MS = 300_000
@@ -30,7 +30,7 @@ def evaluate(summary, original, later, *, require_summary_identity=False):
     if type(predicted) not in (float, int) or not -MAX_SAMPLE_VALUE <= predicted <= MAX_SAMPLE_VALUE:
         raise ValueError("No finite estimate available")
     key = (summary["source"], summary["signal"])
-    original_ticks, _, original_series = parse_history(original)
+    original_ticks, original_time, original_series = parse_history(original)
     ticks, timeline, later_series = parse_history(later)
     tick = summary.get("latest_uptime_ms")
     if type(tick) is not int or not original_ticks or tick != original_ticks[-1] or tick not in ticks:
@@ -43,6 +43,17 @@ def evaluate(summary, original, later, *, require_summary_identity=False):
         if not row or row["kind"] != "sensor" or row["unit"] != "C" or "sample_age_ms" not in row:
             raise ValueError("Expected the same physical Celsius series with measurement ages")
     first, second = original_series[key], later_series[key]
+    fit_samples = None
+    if any(field in summary for field in ("samples_valid", "samples_expected", "complete_window")):
+        fit = [i for i, stamp in enumerate(original_time) if original_time[-1] - stamp < HORIZON_MS]
+        expected = HORIZON_MS // SAMPLE_INTERVAL_MS
+        if (summary.get("complete_window") is not True or original_time[-1] < HORIZON_MS - SAMPLE_INTERVAL_MS
+                or type(summary.get("samples_expected")) is not int or summary["samples_expected"] != expected
+                or type(summary.get("samples_valid")) is not int or summary["samples_valid"] != len(fit)
+                or len(fit) < expected or any(first["values"][i] is None for i in fit)
+                or any(original_time[b] - original_time[a] > 3 * SAMPLE_INTERVAL_MS // 2 for a, b in zip(fit, fit[1:]))):
+            raise ValueError("Forecast window coverage disagrees with the original temperature history")
+        fit_samples = len(fit)
     baseline = first["values"][-1]
     if (baseline is None or first["sample_age_ms"][-1] is None or baseline != second["values"][origin] or
             first["sample_age_ms"][-1] != second["sample_age_ms"][origin]):
@@ -69,7 +80,8 @@ def evaluate(summary, original, later, *, require_summary_identity=False):
     _, index, offset = min(matches)
     measured = second["values"][index]
     return {**identity, "source": key[0], "signal": key[1], "origin_uptime_ms": tick,
-            "matching_history_captures": matching_points, "horizon_s": HORIZON_MS // 1000, "measurement_offset_ms": offset,
+            "matching_history_captures": matching_points, "verified_fit_samples": fit_samples,
+            "horizon_s": HORIZON_MS // 1000, "measurement_offset_ms": offset,
             "measured_capture_uptime_ms": ticks[index], "sample_age_ms": second["sample_age_ms"][index],
             "predicted_c": predicted, "measured_c": measured, "prediction_minus_measured_c": predicted - measured,
             "origin_c": baseline, "persistence_minus_measured_c": baseline - measured}
