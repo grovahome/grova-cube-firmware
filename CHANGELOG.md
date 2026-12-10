@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- INS-007 rejects forecast comparisons when the overlapping history snapshots disagree on their capture sequence.
+
 - INS-008 calibration reports show the range of measured rates across repeated windows at each output setting.
 
 - PERF-003 Board 2 audits distinguish failed reads without a recorded HTTP status from HTTP 503 responses for each affected route.

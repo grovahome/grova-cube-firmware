@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **INS-007 · shared capture sequence.** Forecast replay now compares the retained sequence ending at the forecast origin, including all timestamps, values and ages. Tests rejected an interior omission and a one-millisecond timestamp change. All five tests passed. The saved Board 1 histories matched across 109 SHT4x and 110 SCD41 captures, reproducing errors of −0.0274 °C and −0.0522 °C in that room.
+
 - **INS-008 · variation across calibration windows.** The offline holdout report shows the training duration, meter total and observed range of rates at each command setting. Two synthetic full-command windows measured 30 W and 75 W. Their total of 1.5 Wh over 90 seconds gave a fitted 60 W. Sixteen usage tests passed, including flow units and holdout isolation. Physical meter qualification remains open.
 
 - **PERF-003 · client failures by route.** The .327 audit matched two failed status reads, one weekly history read and one selected-series read. All four lacked a recorded HTTP status code. No HTTP 503 was recorded. The original transport cause remains unknown for the three URL errors. Nine auditor tests passed, including partial route evidence and historical reports without route counters.

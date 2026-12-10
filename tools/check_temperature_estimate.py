@@ -30,7 +30,7 @@ def evaluate(summary, original, later, *, require_summary_identity=False):
     if type(predicted) not in (float, int) or not -MAX_SAMPLE_VALUE <= predicted <= MAX_SAMPLE_VALUE:
         raise ValueError("No finite estimate available")
     key = (summary["source"], summary["signal"])
-    original_ticks, original_timeline, original_series = parse_history(original)
+    original_ticks, _, original_series = parse_history(original)
     ticks, timeline, later_series = parse_history(later)
     tick = summary.get("latest_uptime_ms")
     if type(tick) is not int or not original_ticks or tick != original_ticks[-1] or tick not in ticks:
@@ -47,15 +47,12 @@ def evaluate(summary, original, later, *, require_summary_identity=False):
     if (baseline is None or first["sample_age_ms"][-1] is None or baseline != second["values"][origin] or
             first["sample_age_ms"][-1] != second["sample_age_ms"][origin]):
         raise ValueError("Forecast origin differs or lacks a physical reading")
-    original_points = {t - original_timeline[-1]: (value, age) for t, value, age in
-                       zip(original_timeline, first["values"], first["sample_age_ms"])}
-    matching_points = 0
-    for index in range(origin + 1):
-        offset = timeline[index] - timeline[origin]
-        if offset in original_points:
-            if original_points[offset] != (second["values"][index], second["sample_age_ms"][index]):
-                raise ValueError("Overlapping forecast history differs in value or measurement age")
-            matching_points += 1
+    matching_points = min(len(original_ticks), origin + 1)
+    overlap = slice(origin + 1 - matching_points, origin + 1)
+    if original_ticks[-matching_points:] != ticks[overlap]:
+        raise ValueError("Overlapping forecast history differs in capture sequence")
+    if any(first[field][-matching_points:] != second[field][overlap] for field in ("values", "sample_age_ms")):
+        raise ValueError("Overlapping forecast history differs in value or measurement age")
     target = timeline[origin] + HORIZON_MS
     if timeline[-1] < target:
         raise ValueError("The later capture has not reached the forecast horizon")

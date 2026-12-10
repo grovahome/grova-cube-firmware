@@ -51,6 +51,10 @@ class TemperatureEstimateTest(unittest.TestCase):
             else:
                 with self.assertRaisesRegex(ValueError, "Overlapping forecast history"):
                     evaluate(self.summary, origin, later)
+        for bad in (snapshot([-60000, 0, 301000], [None, 21, 22], [None, 1000, 2000]),
+                    snapshot([-60000, -30001, 0, 301000], [None, 20, 21, 22], [None, 250, 1000, 2000])):
+            with self.assertRaisesRegex(ValueError, "capture sequence"):
+                evaluate(self.summary, origin, bad)
         offsets = [0, 2**30, 2**31, 3 * 2**30, 2**32, 2**32 + 300000]
         with self.assertRaisesRegex(ValueError, "Ambiguous forecast origin"):
             evaluate(self.summary, self.origin, snapshot(offsets, [21] * 6, [1000] * 6))
