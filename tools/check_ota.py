@@ -8,7 +8,8 @@ import time
 from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
 
-from configuration_backup import dashboard_layout_digest, read_climate_targets, read_schedule_timezone, validate_equipment_export, virtual_sensor_digest, write_backup
+from configuration_backup import (dashboard_layout_digest, read_climate_inputs, read_climate_targets,
+                                  read_schedule_timezone, validate_equipment_export, virtual_sensor_digest, write_backup)
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
@@ -234,6 +235,7 @@ def main():
     parser.add_argument("--schedule-timezone", action="store_true",
                         help="Check the active schedule timezone and include it in any configuration backup")
     parser.add_argument("--climate-targets", action="store_true", help="Check and include the two active climate targets")
+    parser.add_argument("--climate-inputs", action="store_true", help="Check and include automatic or fixed climate input selection")
     args = parser.parse_args()
     if not args.board_id.strip():
         parser.error("--board-id must be nonempty")
@@ -289,6 +291,8 @@ def main():
                                   require_zero_analog_setpoints=args.require_zero_analog_setpoints)
             if args.climate_targets:
                 status["climate_targets"] = read_climate_targets(snapshot)
+            if args.climate_inputs:
+                status["climate_inputs"] = read_climate_inputs(snapshot)
             if args.schedule_timezone:
                 status["schedule_timezone"] = read_schedule_timezone(snapshot)
             if embedded_version is not None and status["firmware_version"] != embedded_version:

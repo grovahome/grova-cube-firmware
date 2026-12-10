@@ -759,6 +759,60 @@ class CheckOtaTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Climate target digest"):
             bundles.verify(archive)
 
+        fixed = {"temperature_source": "SHT4x@ch0/0x44", "humidity_source": "SCD41@ch2/0x62"}
+        for snapshot, mode in ((capture_routes[status_path], "fixed"), (target_status, "auto")):
+            snapshot["virtual_climate"] = {"input_mode": mode, **fixed}
+            snapshot["optional_settings_checks"]["climate_inputs"] = True
+        for options in ([], ["--climate-targets"], ["--schedule-timezone"], ["--climate-targets", "--schedule-timezone"]):
+            with endpoint(capture_routes) as (source, reads), endpoint({status_path: target_status}) as (target, previews):
+                cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0", "--configuration-backup",
+                    str(archive), "--climate-inputs", *options)
+                manifest = cli("configuration_backup.py", str(archive))
+                self.assertEqual((manifest["version"], manifest["climate_inputs"]), (4, {"mode": "fixed", **fixed}))
+                self.assertEqual("climate_targets" in manifest, "--climate-targets" in options)
+                self.assertEqual("schedule_timezone" in manifest, "--schedule-timezone" in options)
+                report = cli("preview_configuration.py", str(archive), target)
+                self.assertEqual(report["climate_inputs"], dict(current={"mode": "auto"}, archived=manifest["climate_inputs"],
+                                                               matches=False))
+                self.assertEqual([method for method, *_ in reads], ["GET"] * 5)
+                self.assertEqual([request[:2] for request in previews], [
+                    ("GET", status_path), ("POST", check_ota.RESTORE_PREVIEW_PATH),
+                    ("POST", check_ota.RESTORE_PREVIEW_PATH), ("GET", status_path)])
+        with ZipFile(archive) as bundle:
+            members = {name: bundle.read(name) for name in bundle.namelist()}
+        manifest["climate_inputs"] = {"mode": "auto"}
+        with ZipFile(archive, "w") as bundle:
+            for name, data in members.items():
+                bundle.writestr(name, json.dumps(manifest) if name == bundles.MANIFEST else data)
+        with self.assertRaisesRegex(ValueError, "Climate input digest"):
+            bundles.verify(archive)
+
+    def test_climate_inputs_distinguish_configuration_from_selected_readings(self):
+        pair = dict(input_mode="fixed", temperature_source="SHT4x@root/0x44", humidity_source="SCD41@ch2/0x62")
+        status = {**STATUS, "optional_settings_checks": {"climate_inputs": True}, "virtual_climate": pair}
+        layout = {"version": 1, "revision": 0, "layout": None}
+        def capture(first, last):
+            return self.run_check(first, "--climate-inputs", "--dashboard-layout", dashboard=layout, after_status=last)
+        for changed in ({"input_mode": "auto"}, {"humidity_source": "SHT4x@root/0x44"},
+                        {"humidity_source": "x"*40}, {"temperature_source": None}, {"input_mode": "unknown"}):
+            self.assertEqual(capture(status, {**status, "virtual_climate": {**pair, **changed}})[0], 2)
+        self.assertEqual(capture(status, {**status, "optional_settings_checks": {"climate_inputs": False}})[0], 2)
+        auto = {**status, "virtual_climate": {**pair, "input_mode": "auto"}}
+        code, stdout, error = capture(auto, {**auto, "virtual_climate": {"input_mode": "auto", "humidity_source": None}})
+        self.assertEqual(code, 0, error)
+        self.assertEqual(json.loads(stdout)["climate_inputs"], {"mode": "auto"})
+
+        first = {**auto, "boot_session_id": "ab"*8, "virtual_sensors": {"revision": 2}}
+        equipment = {"configuration": {"equipment": [], "fan_ports": []}}
+        bundle = ({"cube_id": BOARD, "climate_inputs": {"mode": "auto"}}, equipment, {}, None)
+        replies = [dict(valid=True, scope=scope, expected_revision=revision, boot_session_id=first["boot_session_id"])
+                   for scope, revision in (("virtual_sensors", 2), ("equipment", 0))]
+        with (patch.object(preflight, "read_verified_backup", return_value=bundle),
+              patch.object(preflight, "get_status", side_effect=[first, {**first, "virtual_climate": pair}]),
+              patch.object(preflight, "request_json", side_effect=replies),
+              self.assertRaisesRegex(ValueError, "Climate inputs changed")):
+            preflight.preview_configuration(None, "http://fixture")
+
     def test_climate_target_scope_checks_types_and_readiness(self):
         targets = {"humidity_pct": 0, "temperature_c": -20}
         first = {**STATUS, "targets": targets, "optional_settings_checks": {"targets": True}}

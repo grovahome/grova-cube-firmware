@@ -43,6 +43,16 @@ class SoakUpdateTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.check({**self.after, "climate_targets": bad})
 
+    def test_optional_climate_input_assignments_must_survive_update(self):
+        fixed = {"mode": "fixed", "temperature_source": "SHT4x@ch1/0x44", "humidity_source": "SCD41@ch2/0x62"}
+        for selection in (fixed, {"mode": "auto"}):
+            self.before["climate_inputs"] = selection
+            self.check({**self.after, "climate_inputs": selection})
+            for invalid in (None, {**fixed, "humidity_source": fixed["temperature_source"]},
+                            {"mode": "auto", "temperature_source": fixed["temperature_source"]}):
+                with self.subTest(selection=selection, invalid=invalid), self.assertRaises(ValueError):
+                    self.check({**self.after, "climate_inputs": invalid})
+
     def test_partial_or_mismatched_update_is_rejected(self):
         for field, value in [
                 *((key, "0" * 64) for key in DIGEST_FIELDS), *((key, False) for key in SCOPE_FIELDS),

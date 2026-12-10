@@ -56,8 +56,29 @@ def read_climate_targets(status):
     return validate_climate_targets(status.get("targets"))
 
 
-def virtual_source_id(value):
+def source_id(value):
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9@/]{1,39}", value) is not None
+
+
+def validate_climate_inputs(inputs):
+    if inputs == {"mode": "auto"}:
+        return inputs
+    if (not isinstance(inputs, dict) or set(inputs) != {"mode", "temperature_source", "humidity_source"}
+            or inputs["mode"] != "fixed" or not source_id(inputs["temperature_source"])
+            or not source_id(inputs["humidity_source"])):
+        raise ValueError("Invalid climate input selection")
+    return inputs
+
+
+def read_climate_inputs(status):
+    checks = status.get("optional_settings_checks")
+    climate = status.get("virtual_climate")
+    if not isinstance(checks, dict) or checks.get("climate_inputs") is not True or not isinstance(climate, dict):
+        raise ValueError("Climate input settings are unavailable")
+    inputs = {"mode": climate.get("input_mode")}
+    if inputs["mode"] == "fixed":
+        inputs.update(temperature_source=climate.get("temperature_source"), humidity_source=climate.get("humidity_source"))
+    return validate_climate_inputs(inputs)
 
 
 def unsigned_32(value):
@@ -71,7 +92,7 @@ def valid_virtual_option(field, value):
         return False
     if field == "margin":
         return (set(value) == {"surface_temperature_source", "surface_signal", "dew_point_source_id", "dew_point_signal"}
-                and virtual_source_id(value["surface_temperature_source"])
+                and source_id(value["surface_temperature_source"])
                 and value["surface_signal"] == "climate.temperature_c" and value["dew_point_signal"] == "climate.dew_point_c"
                 and unsigned_32(value["dew_point_source_id"]) and value["dew_point_source_id"] > 0)
     if field == "leaf_vpd":
@@ -79,15 +100,15 @@ def valid_virtual_option(field, value):
             return (set(value) == {"mode", "offset_k"} and type(value["offset_k"]) in (float, int)
                     and -100 <= value["offset_k"] <= 100)
         return (set(value) == {"mode", "temperature_source", "temperature_signal"} and value["mode"] == "measured"
-                and virtual_source_id(value["temperature_source"]) and value["temperature_signal"] == "climate.temperature_c")
+                and source_id(value["temperature_source"]) and value["temperature_signal"] == "climate.temperature_c")
     if field == "co2_comparison":
-        return set(value) == {"source", "reference_source"} and all(virtual_source_id(source) for source in value.values())
+        return set(value) == {"source", "reference_source"} and all(source_id(source) for source in value.values())
     if field == "drying_potential":
         if value.get("pressure_mode") == "standard":
             return set(value) == {"pressure_mode"}
         return (set(value) == {"pressure_mode", "pressure_source", "reference_pressure_source"}
-                and value["pressure_mode"] == "measured" and virtual_source_id(value["pressure_source"])
-                and virtual_source_id(value["reference_pressure_source"]))
+                and value["pressure_mode"] == "measured" and source_id(value["pressure_source"])
+                and source_id(value["reference_pressure_source"]))
     return False
 
 
@@ -105,7 +126,7 @@ def valid_virtual_item(item, backup):
              if item["token_high"] or item["token_low"] else backup["controller"])
     name = item["name"]
     return (item["source"] == f'virtual/{token}/{item["id"]}'
-            and all(virtual_source_id(item[key]) and not item[key].startswith("virtual/") for key in ("temperature_source", "humidity_source"))
+            and all(source_id(item[key]) and not item[key].startswith("virtual/") for key in ("temperature_source", "humidity_source"))
             and isinstance(name, str) and 0 < len(name.encode("utf-8")) < 40 and name == name.strip(" ")
             and all(ord(char) >= 32 and ord(char) != 127 for char in name))
 
@@ -190,11 +211,13 @@ def read_verified_backup(path):
         manifest = read_document(archive, MANIFEST, 4096)
         fields = {"format", "version", *IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS}
         version = manifest.get("version") if isinstance(manifest, dict) else None
-        if type(version) is not int or version not in (1, 2, 3):
+        if type(version) is not int or version not in (1, 2, 3, 4):
             raise ValueError("Unexpected configuration backup manifest")
-        if version == 3:
+        if version == 4:
+            fields.update(("climate_inputs", "climate_inputs_sha256"))
+        if version == 3 or (version == 4 and "climate_targets" in manifest):
             fields.update(("climate_targets", "climate_targets_sha256"))
-        if version == 2 or (version == 3 and "schedule_timezone" in manifest):
+        if version == 2 or (version >= 3 and "schedule_timezone" in manifest):
             fields.update(("schedule_timezone", "schedule_timezone_sha256"))
         if (manifest.keys() != fields or
                 manifest["format"] != "grova-configuration-backup"):
@@ -206,7 +229,9 @@ def read_verified_backup(path):
                         for key in (*DIGEST_FIELDS, "firmware_elf_sha256")) or
                 not all(type(manifest[key]) is int and 0 <= manifest[key] <= UINT32_MAX for key in SCOPE_FIELDS)):
             raise ValueError("Invalid configuration backup identity, digest or revision")
-        if version == 3 and json_digest(validate_climate_targets(manifest["climate_targets"])) != manifest["climate_targets_sha256"]:
+        if version == 4 and json_digest(validate_climate_inputs(manifest["climate_inputs"])) != manifest["climate_inputs_sha256"]:
+            raise ValueError("Climate input digest mismatch")
+        if "climate_targets" in manifest and json_digest(validate_climate_targets(manifest["climate_targets"])) != manifest["climate_targets_sha256"]:
             raise ValueError("Climate target digest mismatch")
         if "schedule_timezone" in manifest and timezone_digest(manifest["schedule_timezone"]) != manifest["schedule_timezone_sha256"]:
             raise ValueError("Schedule timezone digest mismatch")
@@ -252,6 +277,9 @@ def write_backup(path, receipt, equipment, virtual, dashboard):
     if "climate_targets" in receipt:
         targets = validate_climate_targets(receipt["climate_targets"])
         manifest.update(version=3, climate_targets=targets, climate_targets_sha256=json_digest(targets))
+    if "climate_inputs" in receipt:
+        inputs = validate_climate_inputs(receipt["climate_inputs"])
+        manifest.update(version=4, climate_inputs=inputs, climate_inputs_sha256=json_digest(inputs))
     documents = {MANIFEST: manifest, EQUIPMENT: equipment, VIRTUAL: virtual}
     if dashboard["revision"]:
         documents[DASHBOARD] = {"format": "grova-dashboard-layout", "version": 1, "layout": dashboard["layout"]}

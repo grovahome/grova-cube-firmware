@@ -343,6 +343,14 @@ digest. The preview reports the archived and target values and whether they
 match. It leaves the target settings untouched. For an update comparison,
 include `--climate-targets` in the later receipt as well.
 
+Add `--climate-inputs` to capture the climate input selection in archive
+format 4. Automatic selection records only the mode. Fixed selection also
+records the assigned temperature and humidity source IDs, even if a sensor is
+currently offline. The target and timezone flags remain independently optional.
+The ZIP preview compares the archived selection with the current selection
+on the original Core. Add the same flag to the post-update receipt to check
+that the assignments survived an update. This comparison does not measure sensor health.
+
 The loopback regression runs the capture, verification and preview CLIs
 as separate processes. The simulated source reports Asia/Tokyo. A second
 endpoint represents the same Core with UTC and a newer equipment revision.

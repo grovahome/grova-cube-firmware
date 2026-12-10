@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from zipfile import BadZipFile
 
-from configuration_backup import DIGEST_FIELDS, SCOPE_FIELDS, read_verified_backup, validate_climate_targets
+from configuration_backup import DIGEST_FIELDS, SCOPE_FIELDS, read_verified_backup, validate_climate_inputs, validate_climate_targets
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE,
                          OTA_SLOTS, exact_zero_readings, parse_controller_json)
@@ -38,6 +38,8 @@ def verify_update(manifest, post, image, board, slot):
     if "climate_targets" in manifest:
         if validate_climate_targets(post.get("climate_targets")) != manifest["climate_targets"]:
             raise ValueError("Configuration changed across the update at climate_targets")
+    if "climate_inputs" in manifest and validate_climate_inputs(post.get("climate_inputs")) != manifest["climate_inputs"]:
+        raise ValueError("Configuration changed across the update at climate_inputs")
     for key in fields:
         if type(post.get(key)) is not type(manifest[key]) or post[key] != manifest[key]:
             raise ValueError(f"Configuration changed across the update at {key}")
