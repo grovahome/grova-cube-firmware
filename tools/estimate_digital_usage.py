@@ -134,9 +134,13 @@ def record_window(path, before, port, owner, first, last, times, watts, flow):
                         not 0 <= b[1] - a[1] <= (gap + 1) * 1000):
                     raise ValueError("Overlapping windows or inconsistent counter boundaries")
             db.execute("INSERT INTO windows VALUES(?,?,?,?,?,?,?)", (boot, start, *values))
-        windows, boots, seconds, on_ms, starts = db.execute("""SELECT COUNT(*),COUNT(DISTINCT boot),
-            SUM(end_s-start_s),SUM(last_ms-first_ms),SUM(last_starts-first_starts) FROM windows""").fetchone()
-        totals = dict(windows=windows, observed_boots=boots, observed_uptime_s=seconds,
+        windows, boots, seconds, gap_seconds, on_ms, starts = db.execute("""
+            SELECT SUM(n), COUNT(*), SUM(seconds), SUM(span - seconds), SUM(on_ms), SUM(starts)
+            FROM (SELECT COUNT(*) AS n, SUM(end_s - start_s) AS seconds,
+                         MAX(end_s) - MIN(start_s) AS span, SUM(last_ms - first_ms) AS on_ms,
+                         SUM(last_starts - first_starts) AS starts FROM windows GROUP BY boot)
+        """).fetchone()
+        totals = dict(windows=windows, observed_boots=boots, observed_uptime_s=seconds, gap_uptime_s=gap_seconds,
                       commanded_on_ms=on_ms, commanded_starts=starts)
         return with_estimates(totals, watts, flow)
 

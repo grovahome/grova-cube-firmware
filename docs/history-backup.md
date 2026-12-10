@@ -550,6 +550,20 @@ Version 1 and 2 archives remain readable and upgrade on the next successful impo
 On 8 December Board 1 supplied 120 identified SHT4x temperature points with
 measured sensor ages. A second pull recognized all 120 as existing.
 
+### Estimated use of a fixed-rate digital load
+
+Use two saved status captures from the same boot and an unchanged output assignment.
+
+```sh
+python tools/estimate_digital_usage.py before.json after.json --output OUT12_1 --watts 4 --ledger usage.sqlite
+```
+
+The ledger sums recorded command durations. `gap_uptime_s` counts uncovered
+seconds between the first and last recorded windows within each boot. A later
+import can fill a gap. Replaying a window keeps the totals unchanged.
+The report cannot measure downtime between boots or periods before the first
+and after the last observation.
+
 ### Estimated use of a variable load
 
 For an installed fan or 0–10 V load, supply the rate measured at each command

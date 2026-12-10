@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **INS-008 · coverage of digital usage windows.** The host ledger reports uncovered uptime between windows within each boot. A 100-second gap fell to zero after the bridge was imported. Two simultaneous overlapping writers committed exactly one window and retrying it preserved the totals. All 17 usage tests passed. Physical load and meter validation remain open.
+
 - **AI-001 · daily reference comparison.** Replay identifies the actual training blocks and compares the seven-day reference with the preceding day's mean on identical eligible days. In a synthetic warming series with one missing day, two paired blocks gave mean absolute errors of 5.5 °C and 2 °C respectively. The saved Board 1 block had 60 observed slots but zero qualifying training days. All nine baseline and review tests passed. Representative multi-day measurements remain open.
 
 - **INS-007 · shared capture sequence.** Forecast replay now compares the retained sequence ending at the forecast origin, including all timestamps, values and ages. Tests rejected an interior omission and a one-millisecond timestamp change. All five tests passed. The saved Board 1 histories matched across 109 SHT4x and 110 SCD41 captures, reproducing errors of −0.0274 °C and −0.0522 °C in that room.

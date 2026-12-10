@@ -1,9 +1,11 @@
 import copy
+from concurrent.futures import ThreadPoolExecutor
 import json
 import sqlite3
 import subprocess
 import sys
 import tempfile
+from threading import Barrier
 import unittest
 from pathlib import Path
 
@@ -285,11 +287,13 @@ class DigitalUsageTest(unittest.TestCase):
             end = snap(4000, 1825000, 9)
             separated = run(third, end)
             self.assertEqual((separated["windows"], separated["observed_uptime_s"]), (2, 3800))
+            self.assertEqual(separated["gap_uptime_s"], 100)
             contiguous = run(self.after, third)
             self.assertEqual(contiguous["observed_uptime_s"], 3900)
+            self.assertEqual(contiguous["gap_uptime_s"], 0)
             second_boot = "1" * 16
             rebooted = run(snap(10, 100, 1, second_boot), snap(20, 350, 2, second_boot))
-            self.assertEqual(rebooted, dict(windows=4, observed_boots=2, observed_uptime_s=3910,
+            self.assertEqual(rebooted, dict(windows=4, observed_boots=2, observed_uptime_s=3910, gap_uptime_s=0,
                              commanded_on_ms=1822250, commanded_starts=9, fixed_power_w=4,
                              estimated_energy_wh=4 * (1822250 / 3600000), fixed_flow_ml_per_s=.5,
                              estimated_volume_ml=911.125))
@@ -302,6 +306,25 @@ class DigitalUsageTest(unittest.TestCase):
                     run(a, b)
             self.assertEqual(run(self.before, self.after), rebooted)
             self.assertNotIn(b"private", ledger.read_bytes())
+
+    def test_concurrent_overlapping_writers_publish_one_window(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory) / "usage.sqlite"
+            gate = Barrier(2)
+            def store(start):
+                gate.wait(timeout=5)
+                try:
+                    return estimate(start, self.after, self.port, 4, ledger=ledger)["recorded_windows"]
+                except ValueError as error:
+                    self.assertIn("Overlapping", str(error))
+                    return None
+            starts = [self.before, {**self.before, "uptime_s": self.before["uptime_s"] + 10}]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes = list(pool.map(store, starts))
+            winner, = [i for i, outcome in enumerate(outcomes) if outcome is not None]
+            retry = estimate(starts[winner], self.after, self.port, 4, ledger=ledger)["recorded_windows"]
+            self.assertEqual(retry, outcomes[winner])
+            self.assertEqual((retry["windows"], retry["gap_uptime_s"]), (1, 0))
 
     def test_ledger_cli_survives_restart_and_ignores_foreign_database(self):
         with tempfile.TemporaryDirectory() as directory:
