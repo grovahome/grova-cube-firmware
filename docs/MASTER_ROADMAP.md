@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-002 · Final status evidence.** With climate targets in the archive, the CLI rejected a null final status, a foreign Core and a different boot before interpreting the final climate settings. Each case exited 1 with an identity diagnostic and no compatibility report. All 41 archive/OTA tests passed. Four archived Board 1 and Board 2 configuration ZIPs from .252, .279, .310 and .325 verified offline. Their registries were empty, so the named-sensor recovery evidence comes from the simulated tests.
+
 - **CFG-002 · Incomplete set of archived sensor definitions.** A valid ZIP had one missing device-rule source with an archived name and a second missing source referenced by both fans. The read-only CLI identified both once and listed only the unarchived source in its recovery instruction. The unchanged archive passed a new preview after both definitions were installed in the fixture at a new revision. All 40 archive/OTA tests passed. Physical recovery remains open.
 
 - **TEST-005 · Founder .342 offline qualification.** Three firmware builds, both host suites and 13 browser suites passed. Of 355 Python tests, 354 passed and one required Windows symlink privileges. Image and first-flash package verification passed. Board 2 qualification still refers to the .327 evidence above. [Build and test evidence](software-validation.md#founder-342-history-recipe-storage)

@@ -682,6 +682,29 @@ class CheckOtaTest(unittest.TestCase):
                     r = preflight.preview_configuration(None, "http://fixture")
                     self.assertEqual(r["schedule_timezone"], dict(current="UTC", archived="Asia/Tokyo", matches=False))
 
+    def test_preview_checks_final_identity_before_climate_settings(self):
+        targets = {"temperature_c": 24, "humidity_pct": 65}
+        boot = "01" * 8
+        status = {**STATUS, "boot_session_id": boot, "virtual_sensors": {"revision": 2},
+                  "optional_settings_checks": {"targets": True}, "targets": targets}
+        source = ({"cube_id": BOARD, "climate_targets": targets},
+                  {"configuration": {"equipment": [], "fan_ports": []}}, {}, None)
+        replies = [{"valid": True, "scope": scope, "expected_revision": rev, "boot_session_id": boot}
+                   for scope, rev in (("virtual_sensors", 2), ("equipment", 0))]
+        for last, message in ((None, "same Founder"), ({"cube_id": "another-board"}, "same Founder"),
+                              ({**status, "boot_session_id": "02" * 8, "targets": {}}, "boot or configuration changed")):
+            with (self.subTest(last=last), patch.object(sys, "argv", ["preview", "backup.zip", "http://fixture"]),
+                  patch.object(sys, "stdout", new_callable=io.StringIO) as out,
+                  patch.object(sys, "stderr", new_callable=io.StringIO) as err,
+                  patch.object(preflight, "read_verified_backup", return_value=source),
+                  patch.object(preflight, "get_status", side_effect=[status, last]),
+                  patch.object(preflight, "request_json", side_effect=replies)):
+                with self.assertRaises(SystemExit) as failure:
+                    preflight.main()
+                self.assertEqual(failure.exception.code, 1)
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn(message, err.getvalue())
+
     def test_timezone_archive_cli_roundtrip_on_separate_loopback_origins(self):
         boot = "1234567890abcdef"
         status = {**STATUS, "boot_session_id": boot, "schedule_timezone": "Asia/Tokyo",

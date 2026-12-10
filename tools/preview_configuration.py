@@ -87,14 +87,14 @@ def preview_configuration(archive, origin):
         if dashboard_layout_digest(current) != layout_digest:
             raise ValueError("Controller dashboard changed during preview")
     last_status = get_status(origin)
+    if checkpoint(last_status, board_id) != initial:
+        raise ValueError("Controller boot or configuration changed during preview")
     if zone is not None and (read_schedule_timezone(last_status) != active_zone or zone not in last_status["schedule_timezones"]):
         raise ValueError("Schedule timezone or available choices changed during preview")
     if archived_targets is not None and read_climate_targets(last_status) != current_targets:
         raise ValueError("Climate targets changed during preview")
     if archived_inputs is not None and read_climate_inputs(last_status) != current_inputs:
         raise ValueError("Climate inputs changed during preview")
-    if checkpoint(last_status, board_id) != initial:
-        raise ValueError("Controller boot or configuration changed during preview")
     report = {"archive_valid": True, "compatible": not missing,
               "cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
               "archive_dashboard": "previewed" if layout is not None else "unset"}
