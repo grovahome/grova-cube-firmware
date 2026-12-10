@@ -50,6 +50,19 @@ class SoakAuditTest(unittest.TestCase):
         result["recorder_exit"] = 0
         self.assertEqual(reconcile(replay, result, replay, 1)["qualification"], "FAIL")
 
+    def test_dated_result_cannot_predate_the_raw_finish(self):
+        finish = "2026-12-10T09:40:37.706467+00:00"
+        replay = {**self.replay, "finished_at_utc": finish}
+        for issued in ("2026-12-10T10:40:37.706467+01:00", "2026-12-10T09:40:41.329735+00:00"):
+            summary = reconcile(replay, {**self.result, "finished_utc": issued}, replay, 0)
+            self.assertEqual((summary["finished_at_utc"], summary["result_finished_utc"]), (finish, issued))
+        for issued in ("2026-12-10T09:40:37.706466+00:00", None, 123, "2026-12-10T09:40:41"):
+            with self.subTest(issued=issued), self.assertRaises(ValueError):
+                reconcile(replay, {**self.result, "finished_utc": issued}, replay, 0)
+        with self.assertRaises(ValueError):
+            reconcile(self.replay, {**self.result, "finished_utc": finish}, self.replay, 0)
+        self.assertNotIn("result_finished_utc", reconcile(replay, self.result, replay, 0))
+
     def test_history_failure_without_status_failure(self):
         self.replay["history_workload"]["errors"] = 1
         result = {"result": "FAIL", "report_exit": 1, "recorder_exit": 1}

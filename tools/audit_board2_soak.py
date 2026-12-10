@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from firmware_image import verify_ota_image
-from record_soak import parse_controller_json
+from record_soak import parse_controller_json, parse_timestamp
 
 
 BOARD = "grova-core-7C4FADB7F400"
@@ -44,6 +44,15 @@ def reconcile(server, result, replay, replay_exit):
         if key not in server:
             raise ValueError(f"Missing server evidence: {key}")
     verify_fields(server, replay)
+    timestamps = {}
+    if "finished_utc" in result:
+        capture_finish = parse_timestamp(replay.get("finished_at_utc"))
+        receipt_finish = parse_timestamp(result["finished_utc"])
+        if capture_finish is None or receipt_finish is None:
+            raise ValueError("Expected dated capture and result completion times with timezone")
+        if receipt_finish < capture_finish:
+            raise ValueError("Result completion predates the finished raw capture")
+        timestamps = {"finished_at_utc": replay["finished_at_utc"], "result_finished_utc": result["finished_utc"]}
     for key in gates | {"max_workload_route_gaps_s"}:
         verify_fields(replay[key], server[key], key)
     workloads = {}
@@ -68,7 +77,7 @@ def reconcile(server, result, replay, replay_exit):
             if failed:
                 failed_checks[key] = failed
     return {"artifacts_agree": True, "qualification": outcome, "firmware": replay["firmware"],
-            "failed_checks": failed_checks,
+            "failed_checks": failed_checks, **timestamps,
             "samples": replay["samples"], "status_errors": replay["errors"],
             **workloads, "body_length_failures_by_route": short_bodies,
             "max_sample_gap_s": replay["max_sample_gap_s"], "max_wall_clock_gap_s": replay["max_wall_clock_gap_s"],

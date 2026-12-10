@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 · completion receipt time.** The .327 raw capture finished at 10:40:37.706467 Swiss time and its result was dated 10:40:41.329735. Replaying the original three files returned exit 1. Substituting a result dated before the raw finish returned exit 2 with no qualification. Seven auditor tests passed, including equal instants in different time zones and legacy results without a timestamp. Physical workload qualification remains open.
+
 - **CFG-002 · damaged ZIP member.** Local verification and restore preview both exited with code 1 and named the damaged compressed manifest. The preview made zero controller requests and the archive bytes stayed unchanged. All 42 OTA checker and configuration backup tests passed. Same-Core hardware recovery remains open.
 
 - **TEST-005 · offline regression at `a6d14a3`.** Python discovery ran 369 controller tests. 368 passed; Windows skipped the package symbolic-link fixture because the process lacked the link creation privilege. Recounting the 116 distinct matrix IDs reproduced the status table above. Replaying the original three .327 completion files returned auditor exit 1 with matching artifacts.
