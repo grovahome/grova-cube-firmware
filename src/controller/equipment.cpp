@@ -1012,13 +1012,15 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
   }
   return configure(next.as<JsonObjectConst>(), message, validateOnly, true);
 }
-static unsigned countMissingNamedSignals(const founderAutomation::Config& config, const char** firstSource = nullptr) {
+static unsigned countMissingNamedSignals(const founderAutomation::Config& config, const char** absentSource = nullptr) {
   unsigned missing = 0;
   for (unsigned n = 0; n < config.count; ++n) {
     const auto& rule = config.rules[n];
     if (founderVirtualSensors::isNamedSource(rule.source) &&
         !founderAutomation::knowsNamedSignal(rule.signal, rule.source)) {
-      if (!missing && firstSource) *firstSource = rule.source;
+      if (absentSource && !*absentSource && founderVirtualSensors::sourceMissingFromRegistry(rule.source)) {
+        *absentSource = rule.source;
+      }
       ++missing;
     }
   }
@@ -1141,29 +1143,29 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
   if (!parseFans(request, nextFans, message) || !parse(request, next, message)) {
     return false;
   }
-  const auto validateRuleReferences = [&](const founderAutomation::Config& config) {
-    const char* source = nullptr;
-    if (countMissingNamedSignals(config, &source)) {
-      if (restoringBackup && validateOnly && founderVirtualSensors::sourceMissingFromRegistry(source)) {
-        message = "Virtueller Sensor fehlt: ";
-        message += source;
-        message += ". Zuerst die virtuellen Sensoren wiederherstellen, danach die Geräte und Regeln erneut prüfen.";
-      } else {
-        message = "The selected virtual signal is not configured on this controller";
-      }
-      return false;
+  const char* absentSource = nullptr;
+  const char* referenceError = nullptr;
+  const auto checkReferences = [&](const founderAutomation::Config& config) {
+    const auto missing = countMissingNamedSignals(config, restoringBackup && validateOnly ? &absentSource : nullptr);
+    if (referenceError) return;
+    if (missing) referenceError = "The selected virtual signal is not configured on this controller";
+    else if (restoringBackup && countUnsupportedPhysicalReferences(config)) {
+      referenceError = "Unsupported physical rule reference in device backup";
     }
-    if (restoringBackup && countUnsupportedPhysicalReferences(config)) {
-      message = "Unsupported physical rule reference in device backup";
-      return false;
-    }
-    return true;
   };
-  for (const auto& fan : nextFans) {
-    if (!validateRuleReferences(fan.automation)) return false;
-  }
+  for (const auto& fan : nextFans) checkReferences(fan.automation);
   for (const auto& device : next) {
-    if (device.profile && !validateRuleReferences(device.automation)) return false;
+    if (device.profile) checkReferences(device.automation);
+  }
+  if (absentSource) {
+    message = "Virtueller Sensor fehlt: ";
+    message += absentSource;
+    message += ". Zuerst die virtuellen Sensoren wiederherstellen, danach die Geräte und Regeln erneut prüfen.";
+    return false;
+  }
+  if (referenceError) {
+    message = referenceError;
+    return false;
   }
   const auto calendar = founderClock::calendar();
   for (unsigned i = 0; i < Count; ++i) {

@@ -408,6 +408,12 @@ before restoring devices and rules. If the ZIP lacks a referenced definition,
 supply it separately. A report describes only the boot session and revisions
 it records. Run the preview again after a restart or configuration change.
 
+The native equipment-file preview also checks the rules on both fans and
+all configured devices. If one rule requests an unavailable quantity and
+another references an absent virtual sensor, the preview identifies the
+absent sensor first. After restoring the sensor definitions, repeat the
+preview to check the quantities against the installed definitions.
+
 ### Export selected live series for InfluxDB
 
 Save **Live-Verlauf als JSON** and choose the source and signal to export.

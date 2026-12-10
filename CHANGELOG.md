@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .340 identifies an absent virtual sensor in equipment previews even when an earlier rule requests an unavailable quantity from an installed sensor (CFG-002).
+
 - Founder .339 identifies the missing virtual source in a native equipment backup preview and explains when to repeat the check after restoring sensors (CFG-002).
 
 - Founder .338 builds the System diagnostic rows on demand. Opening the panel or following a warning shows the latest status sample (UI-013).

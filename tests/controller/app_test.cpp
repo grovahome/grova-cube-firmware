@@ -4942,6 +4942,14 @@ int main(int argc, char** argv) {
       check(200, nullptr);
       rule["signal"] = "climate.dew_point_margin_k";
       check(400, "The selected virtual signal is not configured");
+      auto fans = envelope["backup"]["configuration"]["fan_ports"].as<JsonArray>();
+      auto rules = fans[0]["automation"]["rules"].as<JsonArray>();
+      rules.add(request["fan_ports"][0]["automation"]["rules"][0]);
+      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen");
+      rules.remove(1);
+      fans[1].set(request["fan_ports"][0]);
+      fans[1]["name"] = "Second fan";
+      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen");
     }
     assert(!saveFan());  // A foreign or unknown named sensor cannot be assigned.
     request["fan_ports"][0]["automation"]["rules"][0]["source"] = source.c_str();
