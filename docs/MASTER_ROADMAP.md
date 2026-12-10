@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 · client failures by route.** The .327 audit matched two failed status reads, one weekly history read and one selected-series read. All four lacked a recorded HTTP status code. No HTTP 503 was recorded. The original transport cause remains unknown for the three URL errors. Nine auditor tests passed, including partial route evidence and historical reports without route counters.
+
 - **CFG-002 · match ZIP to capture receipt.** The saved Board 1 version 3 archive matched its original .325 preflight receipt. The later .336 postflight receipt failed at the boot ID. Both local verification and preview accept the original receipt; mismatched metadata stops preview before contacting the controller. All 43 checker and configuration tests passed. Two-board hardware recovery remains open.
 
 - **OTA-002 · application identity in saved receipts.** Offline selection reproduced the Board 1 .336 application digest and identified the .344 beta ZIP as an upgrade. Plain catalog and ZIP tests rejected different bytes with the same embedded version and ELF when the receipt included the application digest. Older receipts still use the version and ELF. Of 58 package tests, 57 passed and the Windows symlink test skipped. Physical installation and production trust remain open.

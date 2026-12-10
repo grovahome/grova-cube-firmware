@@ -74,6 +74,15 @@ def reconcile(server, result, replay, replay_exit):
         if sizes:
             body_sizes[route] = sizes
     workload_errors = sum(row["failed"] for row in workloads.values())
+    client_summary = {}
+    if "http_client_failures" in server:
+        failures = {}
+        for route, row in replay["http_client_failures"].items():
+            counts = {key: row[key] for key in ("failed_reads", "http_503", "failures_without_status")}
+            verify_fields({route: counts}, server["http_client_failures"], "http_client_failures")
+            if counts["failed_reads"]:
+                failures[route] = counts
+        client_summary["client_failures_by_route"] = failures
     recorder_exit = int(bool(workload_errors or replay["errors"] or replay["unhealthy_samples"] or replay["uptime_discontinuities"]))
     outcome = "FAIL" if recorder_exit or replay_exit else "PASS"
     verify_fields({"result": outcome, "recorder_exit": recorder_exit, "report_exit": replay_exit}, result, "result")
@@ -87,7 +96,7 @@ def reconcile(server, result, replay, replay_exit):
             if failed:
                 failed_checks[key] = failed
     return {"artifacts_agree": True, "qualification": outcome, "firmware": replay["firmware"],
-            "failed_checks": failed_checks, **timestamps,
+            "failed_checks": failed_checks, **timestamps, **client_summary,
             "samples": replay["samples"], "status_errors": replay["errors"],
             **workloads, "body_length_failures_by_route": short_bodies, "body_length_evidence_by_route": body_sizes,
             "max_sample_gap_s": replay["max_sample_gap_s"], "max_wall_clock_gap_s": replay["max_wall_clock_gap_s"],

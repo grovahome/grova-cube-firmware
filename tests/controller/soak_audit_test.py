@@ -68,6 +68,21 @@ class SoakAuditTest(unittest.TestCase):
         result = {"result": "FAIL", "report_exit": 1, "recorder_exit": 1}
         self.assertEqual(reconcile(self.replay, result, self.replay, 1)["qualification"], "FAIL")
 
+    def test_route_failures_distinguish_http_503_from_absent_status(self):
+        clean = {"failed_reads": 0, "http_503": 0, "failures_without_status": 0}
+        routes = {"status": {**clean, "failed_reads": 1, "failures_without_status": 1},
+                  "history/live": {**clean, "failed_reads": 1, "http_503": 1}, "snapshot/events": clean}
+        raw = {**self.replay, "errors": 1, "http_client_failures": routes,
+               "history_workload": {**self.replay["history_workload"], "errors": 1}}
+        result = {"result": "FAIL", "recorder_exit": 1, "report_exit": 1}
+        audit = reconcile(raw, result, raw, 1)
+        self.assertEqual(audit["client_failures_by_route"], {key: routes[key] for key in ("status", "history/live")})
+        for partial in ({}, {**routes, "status": {"failed_reads": 1}}, {**routes, "history/live": clean}):
+            with self.subTest(partial=partial), self.assertRaises(ValueError):
+                reconcile({**raw, "http_client_failures": partial}, result, raw, 1)
+        legacy = {key: value for key, value in raw.items() if key != "http_client_failures"}
+        self.assertNotIn("client_failures_by_route", reconcile(legacy, result, raw, 1))
+
     def test_body_size_evidence_uses_only_corroborated_measurements(self):
         sizes = {"count": 1, "measured": 1, "min_received_bytes": 5642,
                  "max_received_bytes": 5642, "max_shortfall_bytes": 12273}
