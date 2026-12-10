@@ -22,7 +22,7 @@ no separate bench check. The other 55 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 16 have reached software-tested status and
-12 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .342 passed offline qualification. Pump operation and the longer workload stages remain open.
+12 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -72,6 +72,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **TEST-005 · offline regression at `a6d14a3`.** Python discovery ran 369 controller tests. 368 passed; Windows skipped the package symbolic-link fixture because the process lacked the link creation privilege. Recounting the 116 distinct matrix IDs reproduced the status table above. Replaying the original three .327 completion files returned auditor exit 1 with matching artifacts.
 
 - **HIST-005 · identified snapshot export.** With explicit identity inclusion, the direct SHT4x export produced 120 points from a saved Board 1 snapshot. All 115 timestamps shared with the separately saved SQLite archive had identical InfluxDB lines, including values, age, uptime and boot identity. The other five points of each export lay outside the overlap. All 25 archive and actuation-history tests passed. Controller-side persistence and interrupted flash writes remain open.
 
