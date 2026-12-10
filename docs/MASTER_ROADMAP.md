@@ -77,6 +77,11 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **INS-008 · variable-load capture timing.** Across uptime rollover, a
+  30,000 ms meter window qualified and a 29,999 ms window was rejected for
+  calibration, estimation and independent comparison. All 19 usage tests
+  passed. Physical power and flow meter comparisons remain open.
+
 - **AI-002 · reviewed reference after evidence changes.** A new archive
   reading changed a previously accepted proposal. Offline preview showed
   the new proposal separately from the accepted 20 °C receipt. After

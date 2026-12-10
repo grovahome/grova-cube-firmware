@@ -4,8 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
-from compare_actuation_history import SAMPLE_INTERVAL_MS, parse_history, read_history
-from estimate_variable_usage import VARIABLE_PORTS, checked_curve, estimate, meter_delta, read_document
+from compare_actuation_history import SAMPLE_INTERVAL_MS, read_history
+from estimate_variable_usage import VARIABLE_PORTS, checked_curve, command_history, estimate, meter_delta, read_document
 
 
 def add_meter_interval(intervals, meter):
@@ -26,16 +26,13 @@ def calibrate(windows, port, unit, *, holdout=None):
     intervals = {}
     factor = 3_600_000 if unit == "Wh" else 1000
     for history, meter in windows:
-        ticks, timeline, series = parse_history(history)
+        ticks, timeline, commands = command_history(history, port)
         measured = meter_delta(history, meter, port, unit, ticks)
         if cube is not None and meter["cube_id"] != cube:
             raise ValueError("Use observations from one Core and installed load")
         cube = meter["cube_id"]
-        row = series.get((port, "actuation.percent"))
-        if not row or row["kind"] != "output" or row["unit"] != "%":
-            raise ValueError("Missing the selected output command series")
-        duty = row["values"][0]
-        if duty is None or not 0 <= duty <= 100 or any(value != duty for value in row["values"]):
+        duty = commands[0]
+        if duty is None or not 0 <= duty <= 100 or any(value != duty for value in commands):
             raise ValueError("Each calibration window needs a single known command percentage")
         if any(b - a > SAMPLE_INTERVAL_MS * 1.5 for a, b in zip(timeline, timeline[1:])):
             raise ValueError("A calibration window contains a capture gap")

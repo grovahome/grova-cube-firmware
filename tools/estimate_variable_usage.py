@@ -14,6 +14,16 @@ from record_soak import FOUNDER_ANALOG_OUTPUT_IDS, parse_controller_json
 VARIABLE_PORTS = sorted({"FAN1", "FAN2", *FOUNDER_ANALOG_OUTPUT_IDS})
 
 
+def command_history(history, port):
+    ticks, timeline, series = parse_history(history)
+    row = series.get((port, "actuation.percent"))
+    if not row or row["unit"] != "%" or row["kind"] != "output":
+        raise ValueError("Expected the selected output command series in percent")
+    if any(b - a < SAMPLE_INTERVAL_MS for a, b in zip(timeline, timeline[1:])):
+        raise ValueError("Output history contains captures less than 30 seconds apart")
+    return ticks, timeline, row["values"]
+
+
 def read_document(path, label):
     with path.open("rb") as stream:
         raw = stream.read(8193)
@@ -126,15 +136,12 @@ def estimate(history, curve, meter=None, *, review_tolerance=None, acknowledge=N
         if not isinstance(curve["cube_id"], str):
             raise ValueError("Expected a controller ID in the calibration curve")
         check_capture_identity(history, curve["cube_id"])
-    ticks, timeline, series = parse_history(history)
-    row = series.get((curve["port"], "actuation.percent"))
-    if not row or row["unit"] != "%" or row["kind"] != "output":
-        raise ValueError("Expected the curve's exact output command series in percent")
+    ticks, timeline, commands = command_history(history, curve["port"])
     spans = {"covered": 0, "capture_gap": 0, "missing_command": 0, "outside_curve": 0}
     integral = 0.0
     for i in range(1, len(timeline)):
         duration = timeline[i] - timeline[i - 1]
-        first, last = row["values"][i - 1:i + 1]
+        first, last = commands[i - 1:i + 1]
         if duration > SAMPLE_INTERVAL_MS * 1.5:
             spans["capture_gap"] += duration
         elif first is None or last is None:
@@ -153,7 +160,7 @@ def estimate(history, curve, meter=None, *, review_tolerance=None, acknowledge=N
         report["meter_comparison"] = compare_meter(history, meter, curve["port"], "Wh" if energy else "mL",
                                                    ticks, spans, amount)
         if review_tolerance is not None:
-            report["meter_review"] = review_meter(report["meter_comparison"], meter, curve, ticks, row["values"],
+            report["meter_review"] = review_meter(report["meter_comparison"], meter, curve, ticks, commands,
                                                   amount, review_tolerance, acknowledge)
     return report
 

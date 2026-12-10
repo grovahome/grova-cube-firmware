@@ -579,6 +579,9 @@ Run `python tools/estimate_variable_usage.py grova-verlauf-live.json curve.json`
 
 The estimate linearly interpolates the command between successive samples,
 integrates across every crossed calibration segment and reports Wh or mL.
+Two output captures less than 30 seconds apart contradict the firmware's
+minimum recording interval. Estimation, calibration and holdout comparison
+reject such a history, including across uptime rollover.
 Null endpoints, spans over 45 seconds and commands outside the calibrated range
 have separate uncovered durations. An entirely uncovered series yields a null
 estimate. Short changes between captures cannot be reconstructed from history.

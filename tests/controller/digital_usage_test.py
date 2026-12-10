@@ -30,6 +30,21 @@ class CalibrationTest(unittest.TestCase):
                  "start_uptime_ms": ticks[0], "end_uptime_ms": ticks[-1]}
         return history, meter
 
+    def test_estimate_calibration_and_holdout_enforce_minimum_capture_spacing(self):
+        first = self.window(2**32 - 20000, 0, 30, 0, "mL")
+        second = self.window(10000, 100, 30, 30, "mL")
+        windows = [first, second]
+        curve = calibrate(windows, "FAN1", "mL")
+        self.assertTrue(estimate_variable(first[0], curve, first[1])["meter_comparison"]["coverage_complete"])
+        first[0]["samples"][-1]["uptime_ms"] -= 1
+        first[1]["end_uptime_ms"] -= 1
+        with self.assertRaisesRegex(ValueError, "less than 30 seconds"):
+            estimate_variable(first[0], curve, first[1])
+        with self.assertRaisesRegex(ValueError, "less than 30 seconds"):
+            calibrate(windows, "FAN1", "mL")
+        with self.assertRaisesRegex(ValueError, "less than 30 seconds"):
+            calibrate([self.window(50000, 0, 30, 0, "mL"), second], "FAN1", "mL", holdout=first)
+
     def test_cli_weighted_calibration_and_independent_meter(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
