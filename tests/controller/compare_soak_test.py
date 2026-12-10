@@ -54,6 +54,17 @@ class CompareSoakTest(unittest.TestCase):
             self.assertEqual((run["samples"], run["errors"], run["max_sample_gap_s"]), (2, 1, 4))
             self.assertEqual(run["memory_minimums"]["loop_stack_low_water_min_bytes"], {"minimum_bytes": None, "samples": 0})
             self.assertEqual(run["status_poll_slots"], {"scheduled": 5, "observed": 3, "missing": 2, "repeated_attempts": 0})
+            self.assertIsNone(run["history_series"])
+            selected = Path(directory) / "selected.jsonl"
+            source = "SHT4x@ch3/0x44"
+            for signal, target in (("climate.temperature_c", path), ("climate.humidity_pct", selected)):
+                series_start = {**start, "history_routes": ["sensor_series"], "history_series": [source, signal]}
+                target.write_text("".join(json.dumps(row) + "\n" for row in
+                                          [series_start, *rows[1:], {**error, "elapsed_s": 5}]), encoding="utf-8")
+            comparison = compare_status_windows(path, selected, 5)["runs"]
+            self.assertEqual(comparison["before"]["history_routes"], comparison["after"]["history_routes"])
+            self.assertEqual(comparison["before"]["history_series"], [source, "climate.temperature_c"])
+            self.assertEqual(comparison["after"]["history_series"], [source, "climate.humidity_pct"])
             # Five attempts can occupy just three slots. An attempt at the window boundary belongs to the next window.
             write([*rows, {**error, "elapsed_s": 3.1}, {**error, "elapsed_s": 3.9}, {**error, "elapsed_s": 5}])
             repeated = compare_status_windows(path, path, 5)["runs"]["before"]

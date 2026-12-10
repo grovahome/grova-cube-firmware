@@ -169,6 +169,7 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
         if max_route_gap_s is not None:
             runs[label]["workload_route_gap_checks"] = workload_gap_checks(report, max_route_gap_s)
         runs[label]["history_routes"] = report["history_workload"]["routes"]
+        runs[label]["history_series"] = report["history_workload"]["series"]
         runs[label]["snapshot_routes"] = report["snapshot_workload"]["routes"]
     return {"elapsed_start_s": 0, "elapsed_end_exclusive_s": seconds, "fixture": fixture, "runs": runs}
 

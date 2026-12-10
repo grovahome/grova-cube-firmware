@@ -850,7 +850,10 @@ attempts within an interval. `workload_route_gap_windows_s` identifies
 the elapsed start and end of the first widest gap between successful route
 reads, including the edges of the comparison window. The comparator
 checks the recorded board, equipment revision, inventory, cadence, Pause and
-within-run boot continuity. The ordinary completed-run comparator retains its
+within-run boot continuity. Each run's `history_series` gives the recorded
+source ID and signal, or null when the recorder did not specify a series.
+This distinguishes different measurements requested through the same route.
+The ordinary completed-run comparator retains its
 stricter workload and success requirements.
 
 ```sh
