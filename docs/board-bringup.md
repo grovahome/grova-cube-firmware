@@ -1082,6 +1082,26 @@ these categories under `http_transport_failures_by_route`. The original
 error and HTTP status keep their existing meanings. Unclassified errors
 remain in the route's failed-read total.
 
+#### Board 2 memory floors during the .327 workload
+
+All 3,199 successful status samples contained the five memory measurements
+used by the report. Each showed two valid sensors, zero configured equipment,
+zero automatic rules and MQTT disconnected. Recomputing the minima from the
+final JSONL reproduced every memory gate in `report.json`.
+
+| Metric (bytes) | First sample | Minimum | Last sample | Required minimum | Margin |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Heap low-water mark | 168,424 | 167,940 | 167,940 | 131,072 | 36,868 |
+| Largest free heap block | 172,020 | 163,828 | 163,828 | 98,304 | 65,524 |
+| Loop-stack low-water mark | 2,588 | 2,588 | 2,588 | 1,024 | 1,564 |
+| PSRAM low-water mark | 6,756,523 | 6,747,211 | 6,747,211 | 4,194,304 | 2,552,907 |
+| Largest free PSRAM block | 6,946,804 | 6,946,804 | 6,946,804 | 4,194,304 | 2,752,500 |
+
+The lowest heap and PSRAM low-water marks first appeared at 76,896 s and
+58,536 s respectively. Largest-block values describe sampling instants.
+All five floors passed for this paused, unpopulated fixture. Measuring peak
+allocation and fragmentation with a fully populated controller remains open.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed
