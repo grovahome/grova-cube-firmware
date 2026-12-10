@@ -725,6 +725,29 @@ class OtaReleaseManifestTest(unittest.TestCase):
         upgrade = select({**observation, "firmware_version": "v1.1.0"}, "--board-id", board)
         self.assertEqual(json.loads(upgrade.stdout)["transition"], "upgrade")
 
+    def test_selection_pins_only_the_requested_channel_in_both_formats(self):
+        applications = {}
+        for channel, version in (("stable", "v1.2.0"), ("beta", "founder-dev.20261210.344")):
+            path = self.manifest_path.parent / (channel + ".bin")
+            path.write_bytes(application_image(9, FOUNDER_VERSION_PREFIX + version.encode() + b"\x00"))
+            applications[channel] = path
+        digest = hashlib.sha256(applications["beta"].read_bytes()).hexdigest().upper()
+        bundle = self.manifest_path.with_suffix(".zip")
+        for path, options in ((self.manifest_path, []), (bundle, ["--bundle"])):
+            create_catalog(path, applications, bundle=bool(options))
+            for channel, pin, error in (("beta", digest, None), ("stable", digest, "differs from the expected"),
+                                        ("beta", digest[:-1], "64-digit")):
+                result = subprocess.run([sys.executable, str(ROOT / "tools/select_ota_release.py"), str(path),
+                                         *options, "--channel", channel, "--expect-application-sha256", pin],
+                                        capture_output=True, text=True)
+                if error:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(error, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["application_sha256"], digest.lower())
+
     def test_cross_channel_and_older_selection_policy(self):
         self.assertEqual(self.verify(installed="v1.1.9")["transition"], "upgrade")
         self.assertEqual(self.verify(installed="v1.2.0")["transition"], "current")

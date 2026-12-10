@@ -1,11 +1,11 @@
 """Build, package or verify the first-flash S3 image on the host."""
 from pathlib import Path
-import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys
+import argparse, hashlib, json, os, shutil, struct, subprocess, sys
 from datetime import datetime, timezone
 from stat import S_ISREG
 from tempfile import TemporaryDirectory
 
-from firmware_image import read_ota_image, verify_image_header, verify_image_segments, verify_ota_image_data
+from firmware_image import parse_application_digest, read_ota_image, verify_image_header, verify_image_segments, verify_ota_image_data
 from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, verify_manifest_signature
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -198,8 +198,8 @@ def parse_manifest(raw):
 
 
 def verify_package(directory, *, signature=None, publisher_key=None, expected_application_sha256=None):
-    if expected_application_sha256 is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", expected_application_sha256):
-        raise ValueError("Expected a 64-digit hexadecimal application SHA-256")
+    if expected_application_sha256 is not None:
+        expected_application_sha256 = parse_application_digest(expected_application_sha256)
     raw = read_manifest_bytes(package_file(directory, "manifest.json"))
     signature_verified = verify_manifest_signature(raw, signature, publisher_key, FIRST_FLASH_SIGNATURE_NAMESPACE)
     manifest = parse_manifest(raw)
@@ -225,7 +225,7 @@ def verify_package(directory, *, signature=None, publisher_key=None, expected_ap
     identity = application_identity(application)
     if "application_identity" in manifest and manifest["application_identity"] != identity:
         raise ValueError("Manifest application identity differs from firmware.bin")
-    if expected_application_sha256 is not None and hashlib.sha256(application).hexdigest() != expected_application_sha256.lower():
+    if expected_application_sha256 is not None and hashlib.sha256(application).hexdigest() != expected_application_sha256:
         raise ValueError("Packaged firmware.bin differs from the expected application SHA-256")
     offset = COMPONENT_OFFSETS["firmware.bin"]
     if merged[offset:offset + len(application)] != application:

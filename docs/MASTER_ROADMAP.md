@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-002 · Application pin across distribution formats.** Both the .344 first-flash package and the beta channel selected from its OTA ZIP matched the independently hashed S3 application. Tests exercised plain and ZIP catalogs, an exact digest, the other channel's digest and an invalid digest. Of 58 package tests, 57 passed and the Windows symlink case skipped. The workflows now check their build outputs against the application digest. The checks were run locally. [Offline selection](software-validation.md#pinning-the-selected-distribution-application)
+
 - **OTA-002 · Build ELF consistency.** The packager verified the independent SHA-256 of the selected .344 ELF against the application descriptor before assembling the factory image. Tests accepted matching and component-only builds and rejected a mismatched ELF in the selected build directory. The .344 factory image passed application-pinned verification. Of 57 package tests, 56 passed and one Windows symlink test skipped. Physical recovery remains open.
 
 - **OTA-002 · First-flash application identity.** The .344 package manifest records the verified application's embedded version and ELF fingerprint. The 1,888,704-byte factory image matched the separately selected application and had SHA-256 `8473dd6d36a0007c5d36203ca49894eb0d9cd18a91e38f4421f2a5f57bc49b8e`. Packages with and without the new identity object passed offline verification. The verifier rejected mismatched identity fields. Of 57 package tests, 56 passed and the Windows symlink case skipped. Physical first-flash and recovery remain open.

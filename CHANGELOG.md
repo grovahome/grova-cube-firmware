@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-002 release selection can pin a channel in a plain catalog or ZIP to the SHA-256 of the selected application build.
+
 - OTA-002 first-flash assembly compares the selected PlatformIO ELF with the application descriptor when both build files are available.
 
 - OTA-002 first-flash manifests record the application's ELF fingerprint and its embedded version when present. Package verification checks both against firmware.bin.

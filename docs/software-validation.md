@@ -1,5 +1,14 @@
 # Software validation
 
+## Pinning the selected distribution application
+
+Use `--expect-application-sha256 HEX` with either the first-flash verifier
+or the OTA selector. For OTA, supply the independently selected application's
+digest and choose the intended channel. A digest for a different channel
+fails even when that channel also has a valid catalog entry.
+The .344 beta ZIP and first-flash package both matched the built S3 application
+with digest `dd66293eaee9ecb24e9fe6ba8f487206842daf0c49cb91dfb4cf5cb21cda75b2`.
+
 ## Founder .344 aggregate count bounds
 
 The live recorder admits one capture every 30 seconds at most. A series

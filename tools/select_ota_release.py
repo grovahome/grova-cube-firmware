@@ -8,7 +8,7 @@ import re
 from zipfile import BadZipFile, ZipFile
 import zlib
 
-from firmware_image import FOUNDER_OTA_SLOT_BYTES, verify_ota_image, verify_ota_image_data
+from firmware_image import FOUNDER_OTA_SLOT_BYTES, parse_application_digest, verify_ota_image, verify_ota_image_data
 from manifest_signature import MAX_SIGNATURE_BYTES, OTA_SIGNATURE_NAMESPACE, verify_manifest_signature, verify_signature_bytes
 from package_firmware import MAX_MANIFEST_BYTES, TARGET, parse_manifest, read_manifest_bytes
 
@@ -152,10 +152,13 @@ def main():
     parser.add_argument("--board-id", help="Expected Founder ID for --installed-receipt")
     parser.add_argument("--allow-channel-switch", action="store_true")
     parser.add_argument("--require-embedded-version", action="store_true")
+    parser.add_argument("--expect-application-sha256", metavar="HEX",
+                        help="Require the selected channel to match an independently measured application digest")
     parser.add_argument("--signature", type=Path, help="Detached OpenSSH signature for the release catalog")
     parser.add_argument("--publisher-key", type=Path, help="Trusted OpenSSH Ed25519 publisher public key")
     args = parser.parse_args()
     try:
+        expected = parse_application_digest(args.expect_application_sha256) if args.expect_application_sha256 is not None else None
         observed = None
         version = args.installed_version
         if args.installed_receipt:
@@ -172,6 +175,8 @@ def main():
             report = verify_release_manifest(args.manifest, args.channel, version, args.allow_channel_switch,
                                              require_embedded_version=args.require_embedded_version or observed is not None,
                                              signature=args.signature, publisher_key=args.publisher_key)
+        if expected is not None and report["application_sha256"] != expected:
+            raise ValueError("Selected release differs from the expected application SHA-256")
         if observed:
             if report["transition"] == "current" and report["firmware_elf_sha256"] != observed["firmware_elf_sha256"]:
                 raise ValueError("Same release version has a different ELF fingerprint from the installed receipt")

@@ -22,6 +22,12 @@ FOUNDER_VERSION_PREFIX = b"\x1eGROVA-FOUNDER-S3:"
 FOUNDER_VERSION = re.compile(rb"[A-Za-z0-9][A-Za-z0-9_.-]{0,30}\x00")
 
 
+def parse_application_digest(value):
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+        raise ValueError("Expected a 64-digit hexadecimal application SHA-256")
+    return value.lower()
+
+
 def verify_image_header(data, filename):
     # Espressif images have an eight-byte common header and a 16-byte extended header.
     if len(data) < IMAGE_HEADER_SIZE or data[0] != 0xe9:

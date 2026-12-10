@@ -138,7 +138,8 @@ jobs:
       - name: Assemble and verify the Founder first-flash package
         run: |
           python tools/package_firmware.py --skip-build --output-dir .cache/first-flash
-          python tools/package_firmware.py --verify .cache/first-flash
+          digest=$(sha256sum .pio/build/grova_founder_s3/firmware.bin | cut -d ' ' -f 1)
+          python tools/package_firmware.py --verify .cache/first-flash --expect-application-sha256 "$digest"
 
       - name: Test controller device services and commands on host
         run: |
