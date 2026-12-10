@@ -412,8 +412,20 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await page.locator('#rest').isDisabled(),false);
   assert.equal(packets.length,beforeVisibility);
   // The hidden timer stays idle even without a request in progress.
-  await page.evaluate(()=>{showView('overview');el('dailyHistory').open=true;});
-  await page.waitForFunction(()=>!historyBusy&&el('dailyHistoryStatus').textContent==='Verlauf nicht verfügbar.');
+  await page.evaluate(()=>showView('overview'));
+  const openHistoryPanels=async ids=>{
+   await page.evaluate(async ids=>{
+    await Promise.all(ids.map(id=>{
+     const panel=el(id);
+     if(panel.open)return;
+     const toggled=new Promise(resolve=>panel.addEventListener('toggle',resolve,{once:true}));
+     panel.open=true;
+     return toggled;
+    }));
+   },ids);
+   await page.waitForFunction(()=>!historyBusy&&el('dailyHistoryStatus').textContent==='Verlauf nicht verfügbar.');
+  };
+  await openHistoryPanels(['dailyHistory']);
   const requestsBeforeHiddenTick=[statusRequests,historyRequests];
   await page.evaluate(async()=>{
    Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
@@ -427,8 +439,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   assert.deepEqual([statusRequests,historyRequests],requestsBeforeHiddenTick);
   // A status reply started in the foreground must not start history reads after hiding.
-  await page.evaluate(()=>{el('trendHistory').open=true;el('dailyHistory').open=true;});
-  await page.waitForFunction(()=>!historyBusy&&el('dailyHistoryStatus').textContent==='Verlauf nicht verfügbar.');
+  await openHistoryPanels(['trendHistory','dailyHistory']);
   d.boot_session_id='0000000000000003';
   mode='hold-status';
   const statusBeforeHiding=new Promise(resolve=>{notifyHeldStatus=resolve;});
