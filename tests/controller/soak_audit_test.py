@@ -15,7 +15,10 @@ class SoakAuditTest(unittest.TestCase):
                        "cube_id": "grova-core-7C4FADB7F400", "samples": 2881, "errors": 0,
                        "uptime_discontinuities": 0, "unhealthy_samples": 0, "recorded_duration_s": 86400.1,
                        "max_sample_gap_s": 30.1, "max_workload_route_gaps_s": {"history/live": 270.1},
-                       "history_workload": {"routes": ["live"], "errors": 0}, "snapshot_workload": {"routes": [], "errors": 0},
+                       "max_wall_clock_gap_s": 30.2, "loop_stack_low_water_min_bytes": 2340,
+                       "http_body_length_failures": {},
+                       "history_workload": {"routes": ["live"], "requests": 2880, "errors": 0},
+                       "snapshot_workload": {"routes": [], "requests": 0, "errors": 0},
                        "workload_route_gap_checks": {"history/live": {"passed": True}}}
         self.result = {"result": "PASS", "report_exit": 0, "recorder_exit": 0}
 
@@ -47,6 +50,28 @@ class SoakAuditTest(unittest.TestCase):
                            ("expected_equipment_sha256", None)):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 verify_pretest({**start, key: wrong}, image)
+
+    def test_read_counts_and_reserves_require_matching_server_evidence(self):
+        self.replay["history_workload"]["errors"] = 3
+        self.replay["http_body_length_failures"] = {"history/live": {"count": 2, "measured": 1}}
+        result = {"result": "FAIL", "report_exit": 1, "recorder_exit": 1}
+        limit = {"passed": False, "required_min_bytes": 1024, "measured_bytes": 540}
+        self.replay.update(workload_checks_passed=False, memory_floor_checks={"loop_stack": limit, "heap": {"passed": True}},
+                           sample_gap_check={"measured_s": 30.1, "required_max_s": 20, "passed": False})
+        summary = reconcile(self.replay, result, self.replay, 1)
+        self.assertEqual(summary["failed_checks"], {"workload_checks_passed": False,
+                         "memory_floor_checks": {"loop_stack": limit}, "sample_gap_check": self.replay["sample_gap_check"]})
+        self.assertEqual(summary["history_workload"], {"successful": 2877, "failed": 3})
+        self.assertEqual(summary["snapshot_workload"], {"successful": 0, "failed": 0})
+        self.assertEqual(summary["body_length_failures_by_route"], {"history/live": 2})
+        for field in ("max_sample_gap_s", "max_wall_clock_gap_s", "max_workload_route_gaps_s", "loop_stack_low_water_min_bytes"):
+            self.assertEqual(summary[field], self.replay[field])
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                reconcile({k: v for k, v in self.replay.items() if k != field}, result, self.replay, 1)
+        for changed in ({"history_workload": {"errors": 3}}, {"snapshot_workload": {}},
+                        {"http_body_length_failures": {}}, {"http_body_length_failures": {"history/live": {}}}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                reconcile({**self.replay, **changed}, result, self.replay, 1)
 
     def test_mutated_missing_or_partial_evidence(self):
         for field, wrong in (("samples", 2000), ("errors", False), ("workload_route_gap_checks", {}),

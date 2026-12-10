@@ -38,19 +38,42 @@ def reconcile(server, result, replay, replay_exit):
     if gates.difference(server):
         raise ValueError("Server report is missing acceptance gates: " + ", ".join(sorted(gates.difference(server))))
     for key in ("terminal_record", "completion_failure", "firmware", "firmware_elf_sha256", "boot_session_id",
-                "cube_id", "samples", "errors", "uptime_discontinuities", "recorded_duration_s",
-                "max_sample_gap_s", "max_workload_route_gaps_s", "history_workload", "snapshot_workload"):
+                "cube_id", "samples", "errors", "uptime_discontinuities", "unhealthy_samples", "recorded_duration_s",
+                "max_sample_gap_s", "max_wall_clock_gap_s", "max_workload_route_gaps_s", "http_body_length_failures",
+                "loop_stack_low_water_min_bytes", "history_workload", "snapshot_workload"):
         if key not in server:
             raise ValueError(f"Missing server evidence: {key}")
     verify_fields(server, replay)
     for key in gates | {"max_workload_route_gaps_s"}:
         verify_fields(replay[key], server[key], key)
-    workload_errors = replay["history_workload"]["errors"] + replay["snapshot_workload"]["errors"]
+    workloads = {}
+    for key in ("history_workload", "snapshot_workload"):
+        attempts, errors = replay[key]["requests"], replay[key]["errors"]
+        verify_fields({"requests": attempts, "errors": errors}, server[key], key)
+        workloads[key] = {"successful": attempts - errors, "failed": errors}
+    short_bodies = {route: row["count"] for route, row in replay["http_body_length_failures"].items()}
+    for route, count in short_bodies.items():
+        verify_fields({route: {"count": count}}, server["http_body_length_failures"], "http_body_length_failures")
+    workload_errors = sum(row["failed"] for row in workloads.values())
     recorder_exit = int(bool(workload_errors or replay["errors"] or replay["unhealthy_samples"] or replay["uptime_discontinuities"]))
     outcome = "FAIL" if recorder_exit or replay_exit else "PASS"
     verify_fields({"result": outcome, "recorder_exit": recorder_exit, "report_exit": replay_exit}, result, "result")
+    failed_checks = {}
+    for key in sorted(gates):
+        check = replay[key]
+        if check is False or isinstance(check, dict) and check.get("passed") is False:
+            failed_checks[key] = check
+        elif isinstance(check, dict):
+            failed = {name: row for name, row in check.items() if isinstance(row, dict) and row.get("passed") is False}
+            if failed:
+                failed_checks[key] = failed
     return {"artifacts_agree": True, "qualification": outcome, "firmware": replay["firmware"],
+            "failed_checks": failed_checks,
             "samples": replay["samples"], "status_errors": replay["errors"],
+            **workloads, "body_length_failures_by_route": short_bodies,
+            "max_sample_gap_s": replay["max_sample_gap_s"], "max_wall_clock_gap_s": replay["max_wall_clock_gap_s"],
+            "max_workload_route_gaps_s": replay["max_workload_route_gaps_s"],
+            "loop_stack_low_water_min_bytes": replay["loop_stack_low_water_min_bytes"],
             "recorded_duration_s": replay["recorded_duration_s"], "recorder_exit": recorder_exit,
             "report_exit": replay_exit}
 
