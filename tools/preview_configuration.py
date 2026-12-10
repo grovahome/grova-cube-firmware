@@ -99,9 +99,12 @@ def preview_configuration(archive, origin):
               "cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
               "archive_dashboard": "previewed" if layout is not None else "unset"}
     if missing:
-        report["next_step"] = ("Restore the virtual sensors first, then rerun the equipment and rules preview."
-                               if all(item["name"] for item in missing) else
-                               "Supply the missing virtual sensor definitions, then rerun the equipment and rules preview.")
+        external = [item["source"] for item in missing if item["name"] is None]
+        instruction = "Restore the virtual sensors first, then rerun the equipment and rules preview."
+        if external:
+            instruction = ("Obtain a same-Core sensor backup covering all required sources. "
+                           f"This ZIP lacks definitions for {', '.join(external)}. " + instruction)
+        report["next_step"] = instruction
     if archived_targets is not None:
         report["climate_targets"] = {"current": current_targets, "archived": archived_targets,
                                     "matches": archived_targets == current_targets}

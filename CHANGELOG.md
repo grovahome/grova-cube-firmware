@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-002 ZIP preview lists the exact rule sources that require a separate same-Core sensor backup.
+
 - CFG-002 offline ZIP verification checks the full saved dashboard layout against the firmware's 8 KiB limit.
 
 - Founder .342 uses byte-sized node indices and window widths in the bounded history recipe preview (PERF-001).

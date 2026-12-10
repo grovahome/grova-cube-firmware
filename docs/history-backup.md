@@ -407,7 +407,8 @@ sensor is missing, the report shows `archive_valid: true`, `compatible: false`
 and the missing source ID with its archived name when available. The CLI exits
 with status 1. Restore the virtual sensors first, then rerun the ZIP preview
 before restoring devices and rules. If the ZIP lacks a referenced definition,
-supply it separately. A report describes only the boot session and revisions
+the next step lists the source IDs that need another same-Core sensor backup.
+The sensor backup used for recovery must cover all required sources. A report describes only the boot session and revisions
 it records. Run the preview again after a restart or configuration change.
 
 The native equipment-file preview also checks the rules on both fans and

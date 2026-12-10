@@ -617,6 +617,28 @@ class CheckOtaTest(unittest.TestCase):
                                                        "equipment": {"validated_revision": 7}})
         self.assertEqual(archive.read_bytes(), original)
 
+        # One absent definition is archived, the other is shared by both fans.
+        external = {**VIRTUAL_ITEM, "id": 3, "source": "virtual/001122AABBCC/3", "name": "external-zone"}
+        for fan in configuration["fan_ports"]:
+            fan.update(automation={"rules": [{**rule, "source": external["source"]}]})
+        code, _, error = self.run_check(status, "--configuration-backup", str(archive), virtual=registry,
+                                        equipment=equipment, dashboard={"version": 1, "revision": 0, "layout": None})
+        self.assertEqual(code, 0, error)
+        original = archive.read_bytes()
+        installed = {**registry, "items": []}
+        blocked = check(live, True)
+        self.assertTrue(blocked["archive_valid"])
+        self.assertFalse(blocked["compatible"])
+        self.assertEqual(blocked["controller_previews"]["equipment"]["missing_virtual_sensors"], [
+            {"source": VIRTUAL_ITEM["source"], "name": VIRTUAL_ITEM["name"]},
+            {"source": external["source"], "name": None}])
+        self.assertIn(external["source"], blocked["next_step"])
+        self.assertNotIn(VIRTUAL_ITEM["source"], blocked["next_step"])
+        installed = {**registry, "next_id": 4, "items": [VIRTUAL_ITEM, external]}
+        live = {**live, "virtual_sensors": {"settings_ok": True, "revision": 6}}
+        self.assertTrue(check(live, False)["compatible"])
+        self.assertEqual(archive.read_bytes(), original)
+
     def test_saved_dashboard_preflight_rechecks_layout_between_status_reads(self):
         origin = "http://controller.test"
         boot = "1234567890abcdef"
