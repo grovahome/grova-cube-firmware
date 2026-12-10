@@ -29,7 +29,16 @@ struct BucketSeries {
   uint32_t lastTick;
   uint8_t metric;
   bool used;
-  BucketValues buckets[BucketCount];
+  struct Statistics { float minimum, maximum, mean; };
+  Statistics statistics[BucketCount];
+  uint16_t validCounts[BucketCount];
+
+  BucketValues bucketAt(unsigned slot) const {
+    const uint16_t valid = validCounts[slot];
+    if (!valid) return {NAN, NAN, NAN, 0};
+    const auto& values = statistics[slot];
+    return {values.minimum, values.maximum, values.mean, valid};
+  }
 };
 
 struct BucketStamp {
@@ -75,7 +84,7 @@ class BucketRecorder {
     double total = 0;
     for (unsigned n = end - result.buckets; n < end; ++n) {
       const unsigned slot = position(n);
-      accumulateBucket(result, total, stamps[slot], selected.buckets[slot]);
+      accumulateBucket(result, total, stamps[slot], selected.bucketAt(slot));
     }
     if (result.valid) result.mean = total / result.valid;
     return result;
@@ -101,7 +110,7 @@ class BucketRecorder {
       ++result.bucketsRetained;
       if (!corroborated) continue;
       ++result.buckets;
-      accumulateBucket(result, total, stamp, selected.buckets[slot]);
+      accumulateBucket(result, total, stamp, selected.bucketAt(slot));
     }
     if (result.valid) result.mean = total / result.valid;
     return result;
@@ -133,7 +142,7 @@ class BucketRecorder {
         }
         if (!saved.used) continue;
         for (unsigned n = 0; n < clear; ++n) {
-          saved.buckets[(tick + BucketCount - n) % BucketCount].valid = 0;
+          saved.validCounts[(tick + BucketCount - n) % BucketCount] = 0;
         }
       }
     }
@@ -190,7 +199,7 @@ class BucketRecorder {
     }
     // Until the ring fills, retained slots are 0..count-1. Each later slot is
     // cleared for all active series when capture() advances the ring.
-    for (unsigned i = 0; i < count; ++i) vacant->buckets[i].valid = 0;
+    for (unsigned i = 0; i < count; ++i) vacant->validCounts[i] = 0;
     memcpy(vacant->source, incoming.source, sizeof(vacant->source));
     vacant->metric = incoming.metric;
     vacant->used = true;
@@ -199,23 +208,25 @@ class BucketRecorder {
 
   void accumulate(SavedSeries& saved, float value, unsigned slot) {
     saved.lastTick = tick;
-    auto& bucket = saved.buckets[slot];
-    if (!bucket.valid) {
-      bucket = {value, value, value, 1};
+    auto& bucket = saved.statistics[slot];
+    auto& valid = saved.validCounts[slot];
+    if (!valid) {
+      bucket = {value, value, value};
+      valid = 1;
     } else {
       bucket.minimum = fminf(bucket.minimum, value);
       bucket.maximum = fmaxf(bucket.maximum, value);
-      ++bucket.valid;
-      bucket.mean = float(double(bucket.mean) + (double(value) - bucket.mean) / bucket.valid);
+      ++valid;
+      bucket.mean = float(double(bucket.mean) + (double(value) - bucket.mean) / valid);
     }
   }
 };
 
 using DailyRecorder = BucketRecorder<DailyCapacity, DailyIntervalMs>;
 using MonthlyRecorder = BucketRecorder<MonthlyCapacity, MonthlyIntervalMs>;
-static_assert(sizeof(MonthlyRecorder) <= 736 * 1024, "Monthly history PSRAM budget");
+static_assert(sizeof(MonthlyRecorder) <= 642 * 1024, "Monthly history PSRAM budget");
 using WeeklyRecorder = BucketRecorder<WeeklyCapacity, WeeklyIntervalMs>;
-static_assert(sizeof(DailyRecorder) <= 304 * 1024, "Daily history PSRAM budget");
-static_assert(sizeof(WeeklyRecorder) <= 344 * 1024, "Weekly history PSRAM budget");
+static_assert(sizeof(DailyRecorder) <= 260 * 1024, "Daily history PSRAM budget");
+static_assert(sizeof(WeeklyRecorder) <= 302 * 1024, "Weekly history PSRAM budget");
 
 }  // namespace founderHistory

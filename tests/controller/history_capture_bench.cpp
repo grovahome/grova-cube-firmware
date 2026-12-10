@@ -57,9 +57,9 @@ int main(int argc, char** argv) {
     us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count();
     if (daily.omitted || weekly.omitted || monthly.omitted) return 1;
     for (unsigned i = 0; i < MaxSeries; ++i) {
-      if (daily.series[i].buckets[daily.tick % DailyCapacity].mean != i ||
-          weekly.series[i].buckets[weekly.tick % WeeklyCapacity].mean != i ||
-          monthly.series[i].buckets[monthly.tick % MonthlyCapacity].mean != i) return 1;
+      if (daily.series[i].bucketAt(daily.tick % DailyCapacity).mean != i ||
+          weekly.series[i].bucketAt(weekly.tick % WeeklyCapacity).mean != i ||
+          monthly.series[i].bucketAt(monthly.tick % MonthlyCapacity).mean != i) return 1;
     }
   }
   std::sort(timings.begin(), timings.end());

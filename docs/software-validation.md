@@ -1,5 +1,27 @@
 # Software validation
 
+## Founder .343 aggregate history storage
+
+The S3 ELF reports the following fixed PSRAM requests in bytes. Each tier
+stores its 16-bit count separately from its three 32-bit floating-point
+statistics, saving two alignment bytes per series per bucket. The number
+of series, bucket capacities and calculation precision stay the same.
+
+| Allocation | .342 | .343 |
+| --- | ---: | ---: |
+| Daily (288 × 64) | 301,528 | 264,664 |
+| Weekly (336 × 64) | 351,256 | 308,248 |
+| Monthly (720 × 64) | 749,080 | 656,920 |
+| Live sample ages | 15,360 | 15,360 |
+| Total | 1,417,224 | 1,245,192 |
+
+The complete Founder host suite passed, including weighted means, missing
+measurements, ring rollover, slot reuse, partial PSRAM allocation and full
+monthly HTTP output. Both full-width capture benchmarks (aligned and reversed
+slots) completed. The S3 build and application image check passed. The
+172,032-byte difference measures allocation sizes. Physical free-block
+sizes and capture latency under sustained load still require board evidence.
+
 ## Founder .342 history recipe storage
 
 Each compiled node uses one byte for each child index, the subtree height,

@@ -82,10 +82,10 @@ static void checkBucketSeriesIdentity() {
   live.begin();  // Reassign live slots while the aggregate tier retains its series.
   frame(1, true);
   frame(2, true);
-  assert(tier.series[0].buckets[0].mean == float(22.0 / 3));
-  assert(tier.series[1].buckets[0].mean == float(64.0 / 3));
-  assert(tier.series[2].buckets[0].mean == float(106.0 / 3));
-  for (unsigned i = 0; i < 3; ++i) assert(tier.series[i].buckets[0].valid == 3);
+  assert(tier.series[0].bucketAt(0).mean == float(22.0 / 3));
+  assert(tier.series[1].bucketAt(0).mean == float(64.0 / 3));
+  assert(tier.series[2].bucketAt(0).mean == float(106.0 / 3));
+  for (unsigned i = 0; i < 3; ++i) assert(tier.series[i].bucketAt(0).valid == 3);
   assert(!tier.series[3].used && tier.omitted == 0);
 }
 
@@ -94,7 +94,8 @@ static void checkNewSeriesClearsRetainedBuckets() {
   BucketRecorder<5, IntervalMs> tier{};
   // Old PSRAM values can remain behind a reset or an expired series.
   for (auto& saved : tier.series) {
-    for (auto& bucket : saved.buckets) bucket = {99, 99, 99, 7};
+    for (auto& values : saved.statistics) values = {99, 99, 99};
+    for (auto& valid : saved.validCounts) valid = 7;
   }
   tier.reset();
   live.begin();
@@ -105,7 +106,7 @@ static void checkNewSeriesClearsRetainedBuckets() {
     if (n >= 2) {
       for (unsigned j = 0; j < tier.count; ++j) {
         const unsigned time = n + 1 - tier.count + j;
-        const auto& bucket = tier.series[0].buckets[tier.position(j)];
+        const auto& bucket = tier.series[0].bucketAt(tier.position(j));
         assert(bucket.valid == unsigned(time == 2 || time == 6));
         if (bucket.valid) assert(bucket.mean == 8);
       }
@@ -408,26 +409,26 @@ int main() {
   }
   assert(daily.count == 2 && daily.stamps[0].time.uptime == dailyOrigin);
   assert(daily.stamps[0].time.epoch == 100000 && daily.stamps[0].captures == 10);
-  const auto& old = daily.series[0].buckets[0];
+  const auto& old = daily.series[0].bucketAt(0);
   assert(!daily.stamps[0].timeConsistent);  // First capture had no clock.
   assert(old.valid == 9 && old.minimum == 0 && old.maximum == 9);
   assert(fabs(old.mean - 43.0f / 9) < 0.00001);
-  const auto& current = daily.series[0].buckets[1];
+  const auto& current = daily.series[0].bucketAt(1);
   assert(daily.stamps[1].timeConsistent);
   assert(current.valid == 2 && current.mean == 10.5f);
   assert(h.start(dailyOrigin + 3 * DailyIntervalMs, 999));
   h.put("other", 0, 100);
   daily.capture(h);
   assert(daily.count == 4 && daily.stamps[2].captures == 0 &&
-         !daily.series[0].buckets[2].valid);
-  assert(daily.series[1].used && daily.series[1].buckets[3].mean == 100);
+         !daily.series[0].bucketAt(2).valid);
+  assert(daily.series[1].used && daily.series[1].bucketAt(3).mean == 100);
   assert(h.start(dailyOrigin + (DailyCapacity + 4) * DailyIntervalMs, 0));
   h.put("replacement", 1, 77);
   daily.capture(h);
   assert(daily.count == DailyCapacity && daily.position(DailyCapacity - 1) == 4);
   assert(!strcmp(daily.series[0].source, "replacement") && !daily.series[1].used);
-  assert(daily.stamps[daily.position(0)].captures == 0 && !daily.series[0].buckets[0].valid);
-  assert(daily.series[0].buckets[4].valid == 1 && daily.series[0].buckets[4].mean == 77);
+  assert(daily.stamps[daily.position(0)].captures == 0 && !daily.series[0].bucketAt(0).valid);
+  assert(daily.series[0].bucketAt(4).valid == 1 && daily.series[0].bucketAt(4).mean == 77);
   h.begin();
   daily.reset();
   const uint32_t epoch = 100000;
@@ -453,10 +454,10 @@ int main() {
     weekly.capture(h);
   }
   assert(weekly.count == 2 && weekly.stamps[0].captures == 60);
-  const auto& firstWeekBucket = weekly.series[0].buckets[0];
+  const auto& firstWeekBucket = weekly.series[0].bucketAt(0);
   assert(firstWeekBucket.valid == 50 && firstWeekBucket.minimum == 20 && firstWeekBucket.maximum == 30);
   assert(fabs(firstWeekBucket.mean - 28) < 0.0001);
-  assert(weekly.series[0].buckets[1].valid == 6);
+  assert(weekly.series[0].bucketAt(1).valid == 6);
   const auto closedWeek = weekly.summarizeCompleted(weekly.series[0], 12);
   assert(closedWeek.buckets == 1 && closedWeek.captures == 60 && closedWeek.valid == 50);
   assert(closedWeek.minimum == 20 && closedWeek.maximum == 30);
@@ -474,8 +475,8 @@ int main() {
   h.put("after-week", 0, 42);
   weekly.capture(h);
   assert(weekly.count == WeeklyCapacity && !strcmp(weekly.series[0].source, "after-week"));
-  assert(weekly.series[0].buckets[weekly.position(0)].valid == 0);
-  assert(weekly.series[0].buckets[weekly.position(WeeklyCapacity - 1)].mean == 42);
+  assert(weekly.series[0].bucketAt(weekly.position(0)).valid == 0);
+  assert(weekly.series[0].bucketAt(weekly.position(WeeklyCapacity - 1)).mean == 42);
   for (const uint32_t civilHours : {23U, 24U, 25U}) {
     h.begin();
     weekly.reset();
@@ -501,12 +502,12 @@ int main() {
   assert(h.start(0, 0)); h.put("probe", 0, 18); monthly.capture(h);
   assert(h.start(IntervalMs, 0)); monthly.capture(h);
   assert(h.start(2 * IntervalMs, 0)); h.put("probe", 0, 24); monthly.capture(h);
-  assert(monthly.stamps[0].captures == 3 && monthly.series[0].buckets[0].valid == 2);
-  assert(monthly.series[0].buckets[0].mean == 21);
+  assert(monthly.stamps[0].captures == 3 && monthly.series[0].bucketAt(0).valid == 2);
+  assert(monthly.series[0].bucketAt(0).mean == 21);
   assert(h.start(MonthlyCapacity * MonthlyIntervalMs, 0));
   h.put("probe", 0, 30); monthly.capture(h);
   assert(monthly.count == 720 && monthly.stamps[monthly.position(0)].captures == 0);
-  assert(monthly.series[0].buckets[monthly.position(719)].mean == 30);
+  assert(monthly.series[0].bucketAt(monthly.position(719)).mean == 30);
   monthly.reset();
   h.begin();
   assert(h.start(0, 0));
@@ -517,7 +518,7 @@ int main() {
   assert(monthly.omitted == 0);
   for (unsigned metric = 0; metric < MaxSeries; ++metric) {
     assert(monthly.series[metric].used && monthly.series[metric].metric == metric);
-    assert(monthly.series[metric].buckets[0].mean == float(metric));
+    assert(monthly.series[metric].bucketAt(0).mean == float(metric));
   }
 
   h.begin();
@@ -526,18 +527,18 @@ int main() {
   h.put("overflow", 0, 99);
   monthly.capture(h);
   assert(monthly.omitted == 1);
-  assert(monthly.series[0].buckets[0].mean == 0);
-  assert(monthly.series[0].buckets[1].mean == 100);
-  assert(monthly.series[MaxSeries - 1].buckets[0].mean == float(MaxSeries - 1));
+  assert(monthly.series[0].bucketAt(0).mean == 0);
+  assert(monthly.series[0].bucketAt(1).mean == 100);
+  assert(monthly.series[MaxSeries - 1].bucketAt(0).mean == float(MaxSeries - 1));
 
   assert(h.start(MonthlyCapacity * MonthlyIntervalMs, 0));
   h.put("overflow", 0, 99);
   monthly.capture(h);
   assert(monthly.omitted == 1);
   assert(!strcmp(monthly.series[0].source, "full"));
-  assert(monthly.series[0].buckets[monthly.position(0)].mean == 100);
+  assert(monthly.series[0].bucketAt(monthly.position(0)).mean == 100);
   assert(!strcmp(monthly.series[1].source, "overflow"));
-  assert(monthly.series[1].buckets[monthly.position(MonthlyCapacity - 1)].mean == 99);
+  assert(monthly.series[1].bucketAt(monthly.position(MonthlyCapacity - 1)).mean == 99);
   for (const uint32_t civilHours : {167U, 168U, 169U}) {
     h.begin();
     monthly.reset();

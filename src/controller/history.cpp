@@ -561,7 +561,7 @@ static void appendTemperatureReference(JsonObject report, const BucketRecorder<C
     if (distance >= tier.count || anchor <= day * 86400U) break;
     const unsigned pos = tier.position(tier.count - 1 - distance);
     const auto& stamp = tier.stamps[pos];
-    const auto& values = selected.buckets[pos];
+    const auto& values = selected.bucketAt(pos);
     if (!stamp.timeConsistent || !aligned(stamp.time.epoch, anchor - day * 86400U) ||
         values.valid < minimumSamples || values.valid > stamp.captures || !isfinite(values.mean)) continue;
     total += values.mean;
@@ -671,7 +671,7 @@ static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
       if (n) out += ',';
       const unsigned position = tier->position(n);
       const auto& stamp = tier->stamps[position];
-      const auto& values = selected->buckets[position];
+      const auto& values = selected->bucketAt(position);
       out += "{\"uptime_ms\":";
       out += stamp.time.uptime;
       out += ",\"epoch_s\":";
