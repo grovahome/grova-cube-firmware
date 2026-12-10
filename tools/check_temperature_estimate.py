@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+from statistics import fmean
 
 from compare_actuation_history import MAX_SAMPLE_VALUE, check_capture_identity, parse_history, read_history
 
@@ -66,16 +67,44 @@ def evaluate(summary, original, later, *, require_summary_identity=False):
             "origin_c": baseline, "persistence_minus_measured_c": baseline - measured}
 
 
+def compare_windows(results):
+    first = results[0]
+    intervals = {}
+    for row in results:
+        if (row["cube_id"], row["source"]) != (first["cube_id"], first["source"]):
+            raise ValueError("Compare forecasts from the same controller and temperature source")
+        start = row["origin_uptime_ms"]
+        duration = HORIZON_MS + max(0, row["measurement_offset_ms"])
+        stop = start + duration
+        spans = [(start, min(stop, 2**32))]
+        if stop > 2**32:
+            spans.append((0, stop - 2**32))
+        previous = intervals.setdefault(row["boot_session_id"], [])
+        if any(a < d and c < b for a, b in spans for c, d in previous):
+            raise ValueError("Forecast windows overlap in the same boot")
+        previous.extend(spans)
+    metrics = {}
+    for method, key in (("forecast", "prediction_minus_measured_c"), ("persistence", "persistence_minus_measured_c")):
+        errors = [row[key] for row in results]
+        metrics[method] = {"bias_c": fmean(errors), "mean_absolute_error_c": fmean(abs(e) for e in errors)}
+    return {"cube_id": first["cube_id"], "source": first["source"], "windows": len(results),
+            **metrics, "comparisons": results}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("summary", "original", "later"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--require-summary-identity", action="store_true",
                         help="Require a summary captured with identity=1 on Founder .319 or newer")
+    parser.add_argument("--also", nargs=3, action="append", type=Path, metavar=("SUMMARY", "ORIGINAL", "LATER"),
+                        help="Compare an additional nonoverlapping forecast window for the same controller and source")
     args = parser.parse_args()
     try:
-        result = evaluate(read_history(args.summary), read_history(args.original), read_history(args.later),
-                          require_summary_identity=args.require_summary_identity)
+        files = [(args.summary, args.original, args.later), *(args.also or [])]
+        results = [evaluate(*(read_history(path) for path in window), require_summary_identity=args.require_summary_identity)
+                   for window in files]
+        result = compare_windows(results) if args.also else results[0]
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2, allow_nan=False))

@@ -6858,6 +6858,15 @@ boot, series and matching origin reading, handles uptime wrap and accepts a
 physical reading within five seconds of the target. Local evidence is in
 `.cache/board1-ins007/`.
 
+For repeated observations from one Core and temperature source, append
+`--also SUMMARY ORIGINAL LATER` for each additional forecast. Each triple
+undergoes the same identity and physical sample checks. Within one boot the
+forecast horizons must be disjoint, accounting for uptime rollover and any
+measurement taken after the nominal endpoint. The report retains each
+comparison and gives the signed mean error and mean absolute error in °C
+for the forecast and for holding the origin reading constant. The two Board 1
+observations above came from different sources and are evaluated separately.
+
 ## Founder .318 qualification on 8 December 2026
 
 Commit `efe6763` passed all three PlatformIO builds, Founder host checks, the

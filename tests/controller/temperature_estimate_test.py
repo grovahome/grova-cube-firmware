@@ -1,11 +1,14 @@
 """Match prospective temperature estimates to timed physical readings across uptime wrap."""
 
+import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from check_temperature_estimate import evaluate
+from check_temperature_estimate import compare_windows, evaluate
 
 
 def snapshot(offsets, values, ages, boot="ab" * 8):
@@ -38,6 +41,35 @@ class TemperatureEstimateTest(unittest.TestCase):
         for field, wrong in (("cube_id", "grova-core-001122334456"), ("boot_session_id", "cd" * 8)):
             with self.assertRaises(ValueError):
                 evaluate({**identified, "capture": {**identified["capture"], field: wrong}}, self.origin, later)
+
+    def test_nonoverlapping_forecasts_and_persistence_via_cli(self):
+        command = [sys.executable, str(Path(__file__).resolve().parents[2] / "tools/check_temperature_estimate.py"),
+                   "--require-summary-identity"]
+        with tempfile.TemporaryDirectory() as root:
+            for i, offset in enumerate((0, 330000)):
+                original = snapshot([offset], [21], [1000])
+                later = snapshot([offset, offset + 300000], [21, 22 - 2 * i], [1000, 0])
+                summary = {**self.summary, "capture": original["capture"],
+                           "latest_uptime_ms": original["samples"][0]["uptime_ms"]}
+                if i:
+                    command.append("--also")
+                for name, doc in (("summary", summary), ("origin", original), ("later", later)):
+                    path = Path(root) / f"{name}-{i}.json"
+                    path.write_text(json.dumps(doc), encoding="utf-8")
+                    command.append(str(path))
+            report = json.loads(subprocess.check_output(command))
+            self.assertEqual(report["windows"], 2)
+            self.assertEqual(report["forecast"], {"bias_c": .5, "mean_absolute_error_c": 1})
+            self.assertEqual(report["persistence"], {"bias_c": 0, "mean_absolute_error_c": 1})
+            first, second = report["comparisons"]
+            for change in ({"cube_id": "grova-core-001122334456"}, {"source": "SCD41"},
+                           {"origin_uptime_ms": 25}, {"origin_uptime_ms": first["origin_uptime_ms"]}):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    compare_windows([first, {**second, **change}])
+            with self.assertRaisesRegex(ValueError, "overlap"):
+                compare_windows([{**second, "origin_uptime_ms": (first["origin_uptime_ms"] + 300000) % 2**32},
+                                 {**first, "measurement_offset_ms": 1}])
+            self.assertEqual(compare_windows([first, {**first, "boot_session_id": "cd" * 8}])["windows"], 2)
 
     def test_identity_gaps_age_and_forecast_availability(self):
         for later in (snapshot([0, 301000], [21, 22], [1000, 2000], boot="cd" * 8),
