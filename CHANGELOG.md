@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- AI-001 daily temperature replay reports the contributing training days and compares against the previous day's mean on matched observations.
+
 - INS-007 rejects forecast comparisons when the overlapping history snapshots disagree on their capture sequence.
 
 - INS-008 calibration reports show the range of measured rates across repeated windows at each output setting.

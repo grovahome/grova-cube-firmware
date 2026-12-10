@@ -100,6 +100,20 @@ class TemperatureBaselineTest(unittest.TestCase):
         self.assertEqual(score()["scored_days"], 0)
         self.assertIsNone(score()["mean_error_c"])
 
+    def test_previous_day_and_weekly_reference_score_identical_eligible_days(self):
+        for day, value in ((6, 16), (5, 18), (4, 20), (2, 22), (1, 24), (0, 26)):
+            self.put(day, range(0, WINDOW, 30), value)
+        report = evaluate(self.path, CUBE, SOURCE, NOW, NOW + WINDOW, 3)
+        unpaired, middle, last = report["daily_blocks"]
+        self.assertIsNone(unpaired["previous_day_error_c"])
+        self.assertEqual(unpaired["error_c"], -4)
+        self.assertEqual(last["training_block_epochs"], [last["start_epoch"] - d * DAY for d in (6, 5, 4, 2, 1)])
+        self.assertEqual((middle["previous_day_c"], last["previous_day_c"]), (22, 24))
+        self.assertEqual(report["scored_days"], 3)
+        self.assertEqual(report["paired_comparison"], {"scored_days": 2, "reference_mae_c": 5.5, "previous_day_mae_c": 2})
+        empty = evaluate(self.path, CUBE, SOURCE, NOW - 2 * DAY, NOW + WINDOW, 1)["paired_comparison"]
+        self.assertEqual(empty, {"scored_days": 0, "reference_mae_c": None, "previous_day_mae_c": None})
+
     def test_daily_evaluation_rejects_incomplete_or_unbounded_requests(self):
         for at, count in [(NOW, 1), (NOW - DAY, 0), (NOW - DAY, 32)]:
             with self.subTest(at=at, count=count), self.assertRaises(ValueError):

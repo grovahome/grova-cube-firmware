@@ -741,6 +741,11 @@ The score measures data coverage. Neither is a prediction interval.
 
 #### Evaluate daily temperature references
 
+Each scored block lists the UTC start times of the training blocks that supplied its reference.
+The report also compares that reference with carrying forward the preceding day's measured
+mean for the same UTC half-hour. Both mean absolute errors in `paired_comparison` use only
+days for which the target and both references have sufficient observations.
+
 Add `--evaluate-days 7` to the temperature baseline command to score seven
 completed daily blocks at the same UTC half-hour. Use `--at-epoch` to
 select the last block, or omit it for the most recently completed half-hour.

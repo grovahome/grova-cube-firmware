@@ -87,18 +87,26 @@ def evaluate(path, cube, source, at, now, count):
     blocks = day_blocks(path, cube, source, at, now, 1 - count - DAYS, 0)
     results, errors = [], []
     for i in range(DAYS, len(blocks)):
-        prior = [day["mean_c"] for day in blocks[i-DAYS:i] if day["mean_c"] is not None]
-        reference = fmean(prior) if len(prior) >= MIN_DAYS else None
+        prior = [day for day in blocks[i-DAYS:i] if day["mean_c"] is not None]
+        reference = fmean(day["mean_c"] for day in prior) if len(prior) >= MIN_DAYS else None
         observed = blocks[i]["mean_c"]
+        previous = blocks[i - 1]["mean_c"]
         error = None
         if observed is not None and reference is not None:
             error = reference - observed
             errors.append(error)
         results.append(dict(start_epoch=blocks[i]["start_epoch"], training_days=len(prior),
+                            training_block_epochs=[day["start_epoch"] for day in prior],
+                            previous_day_c=previous,
+                            previous_day_error_c=previous - observed if previous is not None and observed is not None else None,
                             reference_c=reference, observed_c=observed, error_c=error,
                             observed_slots=blocks[i]["observed_slots"], qualified_bins=blocks[i]["qualified_bins"]))
+    paired = [row for row in results if row["error_c"] is not None and row["previous_day_error_c"] is not None]
+    comparison = {"scored_days": len(paired),
+                  "reference_mae_c": fmean(abs(row["error_c"]) for row in paired) if paired else None,
+                  "previous_day_mae_c": fmean(abs(row["previous_day_error_c"]) for row in paired) if paired else None}
     return dict(cube_id=cube, source=source, signal="climate.temperature_c", unit="C",
-                requested_days=count, scored_days=len(errors), daily_blocks=results,
+                requested_days=count, scored_days=len(errors), daily_blocks=results, paired_comparison=comparison,
                 mean_error_c=fmean(errors) if errors else None,
                 mean_absolute_error_c=fmean(map(abs, errors)) if errors else None,
                 max_absolute_error_c=max(map(abs, errors)) if errors else None)
