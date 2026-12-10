@@ -802,6 +802,11 @@ and UTC block is final in that journal. Repeating it returns the original
 receipt. The journal is created beside the chosen path's temporary staging
 directory using a hard link; use a local filesystem supporting hard links.
 
+A later preview reports `already_reviewed` when the proposal ID still
+matches the receipt. If new measurements change the proposal or retention
+removes its supporting days, `prior_review_differs` shows the current status
+and the earlier decision with its original value, time and ID.
+
 ```sh
 python tools/review_temperature_reference.py history --reviews reviews.sqlite --cube-id grova-core-001122334455 --source SHT4x@ch2/0x44
 ```

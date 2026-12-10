@@ -201,6 +201,22 @@ class TemperatureBaselineTest(unittest.TestCase):
         cli("reject", "--reviews", str(self.path), "--id", item["id"], ok=False)
         self.assertEqual(self.path.read_bytes(), original)
 
+        self.put(1, [5], 24)
+        updated = cli("preview", *journal)
+        self.assertEqual((updated["status"], updated["current_status"]), ("prior_review_differs", "proposed"))
+        self.assertNotEqual(updated["id"], item["id"])
+        self.assertNotIn("decision", updated)
+        self.assertEqual(updated["prior_review"], {"id": item["id"], "decision": "accept", "value_c": 20,
+                                                  "reviewed_epoch": NOW + 60})
+        cli("accept", *journal, "--id", updated["id"], ok=False)
+        configure(self.path, "fixture", 1, NOW + 60)
+        unavailable = cli("preview", *journal)
+        self.assertEqual((unavailable["status"], unavailable["current_status"]),
+                         ("prior_review_differs", "insufficient_days"))
+        self.assertNotIn("decision", unavailable)
+        self.assertNotIn("id", unavailable)
+        self.assertEqual(cli("history", *journal), [receipt])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -77,6 +77,13 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **AI-002 · reviewed reference after evidence changes.** A new archive
+  reading changed a previously accepted proposal. Offline preview showed
+  the new proposal separately from the accepted 20 °C receipt. After
+  retention removed training days it reported insufficient coverage and
+  preserved that receipt. All nine baseline and review tests passed.
+  Installation validation remains open.
+
 - **HIST-005 · archived measurement integrity.** JSON Lines and Influx
   export now check retained values and timestamps before publishing any
   selected rows. Regression tests rejected text and out-of-range readings

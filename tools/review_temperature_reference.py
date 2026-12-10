@@ -120,9 +120,15 @@ def main():
             if args.action == "preview" and args.reviews:
                 prior = history(args.reviews, args.cube_id, args.source, result["evidence"]["utc_block_start_epoch"])
                 if prior:
-                    result["status"] = "already_reviewed"
-                    result["decision"] = prior[0]["decision"]
-                    result["reviewed_id"] = prior[0]["proposal"]["id"]
+                    receipt = prior[0]
+                    reviewed = receipt["proposal"]
+                    if result.get("id") == reviewed["id"]:
+                        result.update(status="already_reviewed", decision=receipt["decision"], reviewed_id=reviewed["id"])
+                    else:
+                        result.update(current_status=result["status"], status="prior_review_differs",
+                                      prior_review={"id": reviewed["id"], "decision": receipt["decision"],
+                                                    "value_c": reviewed["proposed_value_c"],
+                                                    "reviewed_epoch": receipt["reviewed_epoch"]})
             elif args.action != "preview":
                 if not args.reviews or not args.id:
                     parser.error("A decision requires --reviews and --id")
