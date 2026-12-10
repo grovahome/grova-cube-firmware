@@ -1,5 +1,27 @@
 # Software validation
 
+## Founder .339 offline qualification
+
+On 10 December 2026, `grova_core_v1`, `grova_founder_s3_bringup` and
+`grova_founder_s3` built locally. The application identifies itself as
+`founder-dev.20261210.339`. Verification of the assembled first-flash
+package used the SHA-256 of the standalone application as its expected digest.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Founder S3 application | 1,822,416 | `f8abce299daeb4dd13d5be20964a05e7cb73178b5b0d77c07afda6e560210729` |
+| Combined first-flash image | 1,887,952 | `84608052ee2c5650d1e64adc38a25315d79488650fc2bc03e6939fa2abd81930` |
+
+The Founder and V1 host runners passed. The hardware-free browser runner used
+a newly generated blank fixture and the compiled dashboard gzip. All twelve
+interface suites passed. The transport suite loaded 102,595 compressed bytes
+in each of two concurrent clients, decoding to 372,538 bytes per client.
+Python discovery completed 349 cases with one Windows symlink-permission skip
+using the project test environment and a disposable loopback broker. Five
+route documentation checks and the embedded JavaScript syntax check passed.
+These measurements cover local software and package verification. Board
+installation, physical backup recovery and output acceptance remain open.
+
 ## Combined signal capacity on Founder .336
 
 Two existing full configurations included five devices, two fans, a full event log, eight named virtual sensors and four MQTT humidity inputs. Each external input used an 18-character ID and a fresh reading, including a valid zero. The host exercised the production Signals route and compared all four rows with the production MQTT reading serializer. Both Signals bodies were 6,880 bytes. The local status responses were 52,633 and 57,682 bytes. Virtual telemetry was 6,119 bytes and the compact MQTT status responses were 4,624 and 4,625 bytes. A simulated append failure one byte before the complete Signals length yielded HTTP 503. The next request recovered the complete original JSON. These are host response sizes. S3 low-water marks and fragmentation still require measurements.
