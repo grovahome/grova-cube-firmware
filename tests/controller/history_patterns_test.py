@@ -36,6 +36,27 @@ class WateringPatternsTest(unittest.TestCase):
         self.assertEqual(rows[0]["sustained_rise_pp"], 3)
         self.assertLess(rows[0]["first_off_ms"], rows[0]["first_on_ms"])
 
+    def test_measured_humidity_after_the_first_off_capture(self):
+        history = capture([0, 0, 100, 0, 0, 0], [40, 40, 42, 51, 50, 49])
+        history["capture"] = {"cube_id": "grova-core-001122334455", "boot_session_id": "ab" * 8}
+        sensor = {**history["series"][1], "sample_age_ms": [1] * 6}
+        selected = {**history, "series": [sensor]}
+        def assess():
+            return watering_patterns(history, "OUT12_1", sensor["source"], 3, sensor_history=selected)["pulses"][0]
+        pulse = assess()
+        self.assertEqual(pulse["assessment"], "possible_watering")
+        self.assertEqual(pulse["after_rh_pct"], [50, 49])
+        self.assertEqual(pulse["humidity_measurement_uptimes_ms"],
+                         [(history["samples"][i]["uptime_ms"] - 1) & 0xffffffff for i in (0, 1, 4, 5)])
+        sensor["sample_age_ms"][5] = None
+        self.assertEqual(assess()["assessment"], "insufficient_evidence")
+        sensor["sample_age_ms"][5] = 1
+        history["series"][2]["values"][5] = 20
+        self.assertEqual(assess()["assessment"], "other_output_changed")
+        sensor["sample_age_ms"][3] = 0
+        self.assertEqual(assess()["after_rh_pct"], [51, 50])
+        self.assertEqual(assess()["assessment"], "possible_watering")
+
     def test_one_spike_dip_or_missing_baseline(self):
         for readings, expected in [([50, 50, 50, 57, 50], "no_sustained_rise"),
                                    ([50, 44, 50, 51, 51], "no_sustained_rise"),

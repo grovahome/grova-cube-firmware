@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- INS-006 watering replay can use recorded humidity measurement ages to check whether readings followed the first observed off command.
+
 - INS-005 offline actuator comparisons check command units and the minimum interval between live captures.
 
 - INS-008 rejects duplicate fields and non-finite numbers in saved digital-load status captures before booking a window.

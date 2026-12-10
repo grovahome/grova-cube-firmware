@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **INS-006 · measured humidity after a pump command.** The offline watering analysis can use an identified humidity export to distinguish measurement time from capture time. A cached reading at the first off command moved the assessment to the next two readings. A competing output change in that extended interval suppressed the hypothesis. Eleven pattern and 30 actuation/archive tests passed. Independent physical observations of watering remain open.
+
 - **INS-005 · units and capture spacing.** The offline actuator comparison now requires percentage units for the selected and competing ports. A synthetic capture interval of 29,999 ms suppressed the comparison; the 30,000 ms boundary passed across uptime wrap. All 30 archive and actuation-history tests passed. Physical correlation remains open.
 
 - **CFG-002 · partial sensor recovery.** A verified ZIP referenced two missing sensors. After one definition was supplied in the simulated installed registry, the new preview reported only the remaining source and kept equipment blocked at revision 8. A concurrent equipment revision change invalidated the result. Once both sources were present, a fresh preview succeeded at sensor revision 7 and equipment revision 8. The CLI used only status, registry and preview calls. All 43 checker and backup tests passed. Two-board recovery remains open.

@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 import sqlite3
 
-from compare_actuation_history import SAMPLE_INTERVAL_MS, check_capture_identity, parse_history, read_history
+from compare_actuation_history import SAMPLE_INTERVAL_MS, check_capture_identity, paired_ages, parse_history, read_history
 from estimate_digital_usage import DIGITAL
 from cycle_journal import connect as connect_journal
 from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX
@@ -52,7 +52,7 @@ def output_evidence(series, start, end, exclude=None):
     return None
 
 
-def watering_patterns(history, pump, sensor, minimum_rise):
+def watering_patterns(history, pump, sensor, minimum_rise, *, sensor_history=None):
     if pump not in DIGITAL:
         raise ValueError("Select the digital output connected to the pump")
     if not math.isfinite(minimum_rise) or not 0 < minimum_rise <= 100:
@@ -64,13 +64,16 @@ def watering_patterns(history, pump, sensor, minimum_rise):
         raise ValueError("Missing digital pump history")
     if not humidity or (humidity["kind"], humidity["unit"]) != ("sensor", "%"):
         raise ValueError("Missing air-humidity history for the selected sensor")
+    ages = (humidity.get("sample_age_ms") if sensor_history is None else
+            paired_ages(history, ticks, timeline, humidity, sensor_history))
+    measured = timeline if ages is None else [None if age is None else stamp - age for stamp, age in zip(timeline, ages)]
     duty, rh = output["values"], humidity["values"]
     if any(v not in (0, 100, None) for v in duty):
         raise ValueError("Expected on/off commands for the selected pump")
     if any(v is not None and not 0 <= v <= 100 for v in rh):
         raise ValueError("Invalid relative humidity")
     report = dict(capture=check_capture_identity(history), pump_output=pump, humidity_source=sensor,
-                  minimum_rise_pp=minimum_rise, pulses=[])
+                  minimum_rise_pp=minimum_rise, sensor_timing="capture_only" if ages is None else "measurement_age", pulses=[])
     for start in range(1, len(ticks)):
         if duty[start - 1:start + 1] != [0, 100]:
             continue
@@ -85,22 +88,30 @@ def watering_patterns(history, pump, sensor, minimum_rise):
                      previous_off_ms=ticks[start - 1], first_off_ms=ticks[stop],
                      assessment="insufficient_evidence")
         report["pulses"].append(pulse)
-        if start < 2 or stop + 1 >= len(ticks) or duty[start - 2] != 0 or duty[stop + 1] != 0:
+        after_start = stop
+        if measured[stop] is None or measured[stop] < timeline[stop]:
+            after_start += 1
+        end = after_start + 1
+        if start < 2 or end >= len(ticks) or duty[start - 2] != 0 or any(value != 0 for value in duty[stop:end + 1]):
             continue
-        before, after = rh[start - 2:start], rh[stop:stop + 2]
-        if None in before + after or not consecutive(timeline, start - 2, stop + 1):
+        before, after = rh[start - 2:start], rh[after_start:end + 1]
+        if (None in before + after or None in measured[start - 2:start] + measured[after_start:end + 1]
+                or not consecutive(timeline, start - 2, end)):
             continue
         # Both later readings must exceed both baseline readings by the selected margin.
         rise = min(after) - max(before)
         pulse.update(before_rh_pct=before, after_rh_pct=after, sustained_rise_pp=rise,
                      transition_time=observed_time(history, timeline, start - 1, stop),
-                     evidence_time=observed_time(history, timeline, start - 2, stop + 1))
+                     evidence_time=observed_time(history, timeline, start - 2, end))
+        if ages is not None:
+            pulse["humidity_measurement_uptimes_ms"] = [(ticks[i] - ages[i]) & UINT32_MAX
+                                                        for i in (start - 2, start - 1, after_start, end)]
         if rise < minimum_rise:
             pulse["assessment"] = "no_sustained_rise"
-        elif trend_explains_change(before, after, timeline, start - 2, stop, 1):
+        elif trend_explains_change(before, after, measured, start - 2, after_start, 1):
             pulse["assessment"] = "humidity_already_rising"
         else:
-            pulse["assessment"] = output_evidence(series, start - 2, stop + 1, exclude=pump) or "possible_watering"
+            pulse["assessment"] = output_evidence(series, start - 2, end, exclude=pump) or "possible_watering"
     return report
 
 
@@ -184,6 +195,7 @@ def main():
     water.add_argument("snapshot", type=Path)
     water.add_argument("--pump-output", required=True, choices=DIGITAL)
     water.add_argument("--humidity-source", required=True)
+    water.add_argument("--sensor-history", type=Path, help="Identified humidity export with measurement ages")
     water.add_argument("--minimum-rise-pp", required=True, type=float)
     opening = modes.add_parser("opening", help="Find sustained brightening accompanied by a CO2 drop")
     opening.add_argument("snapshot", type=Path)
@@ -197,7 +209,8 @@ def main():
     try:
         history = read_history(args.snapshot)
         if args.mode == "watering":
-            report = watering_patterns(history, args.pump_output, args.humidity_source, args.minimum_rise_pp)
+            report = watering_patterns(history, args.pump_output, args.humidity_source, args.minimum_rise_pp,
+                                       sensor_history=read_history(args.sensor_history) if args.sensor_history else None)
         else:
             report = opening_patterns(history, args.light_source, args.co2_source,
                                       args.threshold_lux, args.minimum_drop_ppm)

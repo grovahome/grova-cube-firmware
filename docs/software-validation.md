@@ -685,7 +685,13 @@ python tools/analyze_history_patterns.py opening history.json --light-source BH1
 The JSON lists the observed pulse or brightening, its sample uptimes and
 the readings used to assess it. Watering requires two off samples, one
 or more on samples and two off samples. Both later humidity readings
-must exceed both baseline readings by the selected margin. Opening
+must exceed both baseline readings by the selected margin. With
+`watering --sensor-history humidity.json`, both exports must carry the
+same Core and boot identity. A cached humidity value predating the
+first observed off command moves the comparison to the next pair of
+readings. All outputs are checked through the later pair. The report
+retains the four measured uptimes and labels legacy capture-only timing.
+Opening
 requires two dark samples followed by two bright samples, with both
 later CO2 readings below both earlier readings by the selected margin.
 Each inference requires 27–45 seconds between adjacent captures and
