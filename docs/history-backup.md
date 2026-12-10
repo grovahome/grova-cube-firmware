@@ -485,6 +485,9 @@ requested series and prunes against the host's UTC clock. Archived points
 include the source, signal, unit, kind, observed epoch, uptime and nullable
 numeric value. Undated samples are counted separately. Replaying overlapping
 snapshots is idempotent. Conflicts roll back the entire import and its expiry.
+Export checks the numeric range of stored measurements, capture timestamps
+and sensor ages before publishing the result. Missing measurements still
+require a valid capture uptime.
 Stored provenance must either contain both valid IDs or have both absent,
 as in older anonymous rows. A partial or malformed pair stops a selected
 export or an overlapping import, including for a missing sensor value.

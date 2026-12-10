@@ -14,8 +14,9 @@ import time
 
 from check_ota import IDENTIFIED_HISTORY_PATH, request_json
 from export_history_influx import point_line, series_prefix
-from record_soak import BOOT_SESSION_HEX
-from compare_actuation_history import CUBE_ID, MAX_HISTORY_BYTES, check_capture_identity, read_history, selected_dated_series
+from record_soak import BOOT_SESSION_HEX, UINT32_MAX
+from compare_actuation_history import (CUBE_ID, MAX_HISTORY_BYTES, check_capture_identity, read_history,
+                                       selected_dated_series, valid_sample_age, valid_sample_value)
 
 
 APPLICATION_ID = 0x47524831  # GRH1
@@ -287,6 +288,10 @@ def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, ou
                             f"FROM {table} WHERE {filters} ORDER BY {order}", parameters)
         for source, signal, epoch, uptime, kind, unit, value, age, point_cube, point_boot in points:
             capture = stored_identity(point_cube, point_boot)
+            if (type(uptime) is not int or not 0 <= uptime <= UINT32_MAX or type(epoch) is not int
+                    or not 0 < epoch <= UINT32_MAX or not valid_sample_value(value)
+                    or not valid_sample_age(age, value) or (age is not None and kind != "sensor")):
+                raise ValueError("Invalid stored history measurement or timestamp")
             if output_format == "influx":
                 if value is not None:
                     prefix = series_prefix(controller, source, signal, unit)

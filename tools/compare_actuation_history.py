@@ -41,6 +41,14 @@ def check_capture_identity(history, cube_id=None, boot=None):
     return {key: evidence[key] for key in ("cube_id", "boot_session_id")}
 
 
+def valid_sample_value(value):
+    return value is None or (type(value) in (int, float) and -MAX_SAMPLE_VALUE <= value <= MAX_SAMPLE_VALUE)
+
+
+def valid_sample_age(age, value):
+    return age is None or (type(age) is int and 0 <= age < 10000 and value is not None)
+
+
 def parse_history(history):
     if not isinstance(history, dict) or history.get("volatile") is not True or history.get("interval_s") != 30:
         raise ValueError("Expected a Founder live history snapshot")
@@ -68,15 +76,12 @@ def parse_history(history):
         key = (row["source"], row["signal"])
         values = row.get("values")
         if (key in indexed or not isinstance(values, list) or len(values) != len(ticks) or
-                any(value is not None and (type(value) not in (int, float) or
-                    not -MAX_SAMPLE_VALUE <= value <= MAX_SAMPLE_VALUE)
-                    for value in values)):
+                not all(valid_sample_value(value) for value in values)):
             raise ValueError("Duplicate or malformed live history series")
         if "sample_age_ms" in row:
             ages = row["sample_age_ms"]
             if (row["kind"] != "sensor" or not isinstance(ages, list) or len(ages) != len(ticks) or
-                    any(age is not None and (type(age) is not int or not 0 <= age < 10000 or value is None)
-                        for age, value in zip(ages, values))):
+                    not all(valid_sample_age(age, value) for age, value in zip(ages, values))):
                 raise ValueError("Invalid sensor measurement ages in live history")
         indexed[key] = row
     return ticks, timeline, indexed

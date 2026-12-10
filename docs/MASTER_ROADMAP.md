@@ -77,6 +77,13 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **HIST-005 · archived measurement integrity.** JSON Lines and Influx
+  export now check retained values and timestamps before publishing any
+  selected rows. Regression tests rejected text and out-of-range readings
+  and invalid uptimes, including a missing reading. The saved Board 1 SHT4x
+  archive exported 120 temperature points at its recorded end time. All 31
+  actuation and archive tests passed. Controller storage qualification remains open.
+
 - **INS-007 · forecast input coverage.** Replay confirmed ten readings in
   each saved Board 1 five-minute forecast window. The observed errors were
   −0.0274 °C (SHT4x) and −0.0522 °C (SCD41). All six replay tests passed,

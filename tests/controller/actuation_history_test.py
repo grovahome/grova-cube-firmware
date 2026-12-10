@@ -457,6 +457,26 @@ class ActuationHistoryTest(unittest.TestCase):
                     self.assertEqual(db.execute("SELECT epoch,cube_id,boot_session_id FROM points").fetchall(),
                                      [(now, cube, session)])
 
+    def test_export_rejects_invalid_stored_values_and_uptimes_even_on_gaps(self):
+        now = 1700001000
+        keys = [(SENSOR, QUANTITY)]
+        history = snapshot()
+        for i in range(2):
+            history["samples"][i]["epoch_s"] = now - 1 + i
+        with tempfile.TemporaryDirectory() as directory:
+            archive, src = Path(directory) / "board.sqlite", Path(directory) / "live.json"
+            configure(archive, "board", 1, now)
+            src.write_text(json.dumps(history))
+            ingest(archive, src, "board", keys, now)
+            for uptime, value in ((30000, "missing"), (30000, 1e100), (-1, 21), (2**32, None)):
+                with closing(sqlite3.connect(archive)) as db, db:
+                    db.execute("UPDATE points SET uptime=?,value=? WHERE epoch=?", (uptime, value, now))
+                for fmt in ("jsonl", "influx"):
+                    stream = io.StringIO()
+                    with self.subTest(uptime=uptime, value=value, fmt=fmt), self.assertRaisesRegex(ValueError, "stored"):
+                        export_window(archive, keys, None, None, now, stream, output_format=fmt)
+                    self.assertEqual(stream.getvalue(), "")
+
     def test_archive_interrupted_import_rolls_back_after_reopen(self):
         now = 1700001000
         history = snapshot()
