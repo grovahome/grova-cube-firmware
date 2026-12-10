@@ -9,7 +9,7 @@ import sqlite3
 from pathlib import Path
 
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_AUX_OUTPUT_IDS,
-                         SHA256_HEX, STATUS_MAX_BODY, UINT32_MAX, command_usage)
+                         SHA256_HEX, STATUS_MAX_BODY, UINT32_MAX, command_usage, parse_controller_json)
 
 DIGITAL = sorted(FOUNDER_AUX_OUTPUT_IDS - FOUNDER_ANALOG_OUTPUT_IDS)
 
@@ -19,7 +19,7 @@ def read_status(path):
         data = source.read(STATUS_MAX_BODY + 1)
     if len(data) > STATUS_MAX_BODY:
         raise ValueError("Status exceeds the recorder size limit")
-    return json.loads(data)
+    return parse_controller_json(data)
 
 
 def observed_port(status, port):

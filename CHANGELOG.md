@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- INS-008 rejects duplicate fields and non-finite numbers in saved digital-load status captures before booking a window.
+
 - PERF-003 Board 2 replay reports the endpoints of the widest status and workload coverage gaps relative to the capture start.
 
 - INS-008 digital usage ledgers report uncovered uptime between recorded windows within each boot.

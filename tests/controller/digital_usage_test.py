@@ -270,6 +270,27 @@ class DigitalUsageTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read_status(files[0])
 
+    def test_ambiguous_status_does_not_change_existing_ledger(self):
+        with tempfile.TemporaryDirectory() as directory:
+            start, end, ledger = (Path(directory) / name for name in ("start.json", "end.json", "ledger.sqlite"))
+            start.write_text(json.dumps(self.before))
+            valid = json.dumps(self.after)
+            end.write_text(valid)
+            cmd = [sys.executable, ROOT / "tools/estimate_digital_usage.py", start, end,
+                   "--output", self.port, "--watts", "4", "--ledger", ledger]
+            subprocess.run(cmd, check=True, capture_output=True)
+            previous = ledger.read_bytes()
+            for raw in (valid.replace('"boot_session_id":', '"boot_session_id":"ambiguous","boot_session_id":'),
+                        valid.replace('"on_ms":', '"on_ms":0,"on_ms":'),
+                        valid.replace('"starts":', '"starts":NaN,"starts":'),
+                        valid.replace('"uptime_s": 3700', '"uptime_s": 1e400')):
+                with self.subTest(raw=raw):
+                    end.write_text(raw)
+                    result = subprocess.run(cmd, text=True, capture_output=True)
+                    self.assertEqual((result.returncode, result.stdout), (1, ""))
+                    self.assertRegex(result.stderr, "Duplicate field|Non-finite number")
+                    self.assertEqual(ledger.read_bytes(), previous)
+
     def test_ledger_retry_restart_and_disjoint_windows(self):
         with tempfile.TemporaryDirectory() as directory:
             ledger = Path(directory) / "usage.sqlite"

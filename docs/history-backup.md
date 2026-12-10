@@ -561,6 +561,8 @@ python tools/estimate_digital_usage.py before.json after.json --output OUT12_1 -
 The ledger sums recorded command durations. `gap_uptime_s` counts uncovered
 seconds between the first and last recorded windows within each boot. A later
 import can fill a gap. Replaying a window keeps the totals unchanged.
+Both status captures must contain unique JSON fields and finite numbers.
+The estimator checks the files before opening the ledger.
 The report cannot measure downtime between boots or periods before the first
 and after the last observation.
 
