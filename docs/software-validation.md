@@ -1,5 +1,27 @@
 # Software validation
 
+## Founder .341 offline qualification
+
+On 10 December 2026 all three PlatformIO targets built at clean commit
+`a2b7c0f`. The Founder host suite, 25 legacy lifecycle and 17 Wi-Fi
+scenarios passed. Python discovery ran 354 cases, with one Windows
+symlink-permission skip. All 13 browser suites passed using the compiled
+dashboard gzip and a fresh blank fixture. The embedded JavaScript and five
+HTTP route documentation checks passed.
+
+| Verified artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Founder S3 application | 1,822,720 | `fa32b51501f9903c41b313b84f58370816d68f25c50019fd8d56c8177ccdbb07` |
+| Combined first-flash image | 1,888,256 | `12495ff7c501024732fcb9678c7797e2c3296695c19ca9104e77189834cb6a83` |
+
+The package verifier matched the application against its independently
+computed digest. The linked S3 ELF reports a 1,464-byte recipe object,
+including 1,280 bytes for 32 nodes and 160 bytes for eight definitions.
+The Xtensa function entry frames are 176 bytes for `Recipe::visit`, 32 for
+`resolve`, 144 for `compile` and 320 for `sample`. These per-function
+sizes describe the compiled target. Peak stack across the request and
+concurrent controller load still require bench measurements.
+
 ## Founder .339 offline qualification
 
 On 10 December 2026, `grova_core_v1`, `grova_founder_s3_bringup` and
