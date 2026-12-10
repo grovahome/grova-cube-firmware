@@ -77,6 +77,13 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 · planned qualification stage.** The 24-hour auditor now
+  checks the declared run duration and, for selected-series runs, the
+  alternating status encoding. The saved .327 pretest supplied as a
+  24-hour run produced exit 2. Replaying the .279, .310 and .327 full runs
+  produced their established FAIL verdicts (exit 1). All 11 auditor tests
+  passed. The longer qualification stages remain open.
+
 - **TEST-005 · integrated offline regression at `f50efa7`.** Python
   discovery ran 392 tests. 391 passed and Windows skipped one package test
   because the process could not create symbolic links. The Founder C++ host

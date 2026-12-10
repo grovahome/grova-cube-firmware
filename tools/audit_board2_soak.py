@@ -142,6 +142,8 @@ def audit(directory, selected_series, pretest_image=None):
     if pretest_image is not None:
         verify_pretest(start, verify_ota_image(pretest_image))
         selected_series = True
+    elif start.get("duration_s") != 86400:
+        raise ValueError("Expected a recording planned for the 24-hour Board 2 qualification")
     history = [*HISTORY, *(["sensor_series"] if selected_series else [])]
     if start.get("history_routes") != history or start.get("snapshot_routes") != list(SNAPSHOTS):
         raise ValueError("Recording does not match the selected Board 2 route rotation")
@@ -155,6 +157,8 @@ def audit(directory, selected_series, pretest_image=None):
             "--min-largest-psram-block-bytes", "4194304", "--min-loop-stack-low-water-bytes", "1024",
             "--require-no-http-unavailable"]
     if selected_series:
+        if start.get("status_encoding") != "alternating":
+            raise ValueError("Selected-series qualification requires alternating status encoding in the run plan")
         if start.get("history_series") != ["SHT4x@ch3/0x44", "climate.temperature_c"]:
             raise ValueError("Unexpected Board 2 physical history series")
         args.extend(["--alternate-status-encoding", "--require-history-sample-ages",

@@ -776,7 +776,10 @@ After the .310 server job finishes, copy `perf-003.jsonl`, `report.json` and
 recorder replays the raw log against the Board 2 acceptance limits. The auditor
 compares the server report and exit codes to that replay. Exit 0 means consistent
 PASS, exit 1 consistent FAIL, and exit 2 missing, incomplete or conflicting
-evidence. Replaying .279 yielded consistent FAIL with 46 errors and 2,835
+evidence. The default audit requires a run planned for 86,400 seconds.
+Selected-series qualification also requires alternating status encoding in
+the recorded plan. Use the separate pretest command for a 35-minute run.
+Replaying .279 yielded consistent FAIL with 46 errors and 2,835
 successful status reads.
 
 The .279 recorder finished at 05:14:47 UTC on 8 December after 86,400.13 s.

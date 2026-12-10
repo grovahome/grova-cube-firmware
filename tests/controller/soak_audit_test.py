@@ -1,5 +1,6 @@
 """Verify Board 2 report reconciliation distinguishes a failed run from inconsistent evidence."""
 
+import json
 import sys
 from pathlib import Path
 import subprocess
@@ -7,10 +8,26 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from audit_board2_soak import reconcile, verify_pretest
+from audit_board2_soak import BOARD, HISTORY, SNAPSHOTS, reconcile, verify_pretest
 
 
 class SoakAuditTest(unittest.TestCase):
+    def test_cli_rejects_a_different_planned_workload_before_qualification(self):
+        auditor = Path(__file__).resolve().parents[2] / "tools" / "audit_board2_soak.py"
+        header = {"type": "start", "expected_cube_id": BOARD, "expected_slot": "ota_1",
+                  "expected_boot_session_id": "ab" * 8, "expected_equipment_revision": 0,
+                  "expected_elf_sha256": "ab" * 32, "duration_s": 86400, "status_encoding": "alternating",
+                  "history_routes": [*HISTORY, "sensor_series"], "snapshot_routes": list(SNAPSHOTS)}
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for name in ("report.json", "result.json"):
+                (directory / name).write_text("{}", encoding="utf-8")
+            for change, reason in (({"duration_s": 2100}, "24-hour"), ({"status_encoding": "identity"}, "alternating")):
+                (directory / "perf-003.jsonl").write_text(json.dumps({**header, **change}) + "\n", encoding="utf-8")
+                proc = subprocess.run([sys.executable, auditor, directory, "--selected-series"], text=True, capture_output=True)
+                self.assertEqual((proc.returncode, proc.stdout), (2, ""))
+                self.assertIn(reason, proc.stderr)
+
     def test_cli_requires_both_completion_documents_before_opening_raw_capture(self):
         auditor = Path(__file__).resolve().parents[2] / "tools" / "audit_board2_soak.py"
         with tempfile.TemporaryDirectory() as temp:
