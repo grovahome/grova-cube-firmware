@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- INS-008 calibration reports show the range of measured rates across repeated windows at each output setting.
+
 - PERF-003 Board 2 audits distinguish failed reads without a recorded HTTP status from HTTP 503 responses for each affected route.
 
 - CFG-002 archive verification and preview can match a ZIP to the original configuration capture receipt.

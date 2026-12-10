@@ -24,6 +24,7 @@ def calibrate(windows, port, unit, *, holdout=None):
     cube = None
     totals = {}
     intervals = {}
+    factor = 3_600_000 if unit == "Wh" else 1000
     for history, meter in windows:
         ticks, timeline, series = parse_history(history)
         measured = meter_delta(history, meter, port, unit, ticks)
@@ -39,11 +40,17 @@ def calibrate(windows, port, unit, *, holdout=None):
         if any(b - a > SAMPLE_INTERVAL_MS * 1.5 for a, b in zip(timeline, timeline[1:])):
             raise ValueError("A calibration window contains a capture gap")
         add_meter_interval(intervals, meter)
-        amount, duration = totals.get(duty, (0, 0))
-        totals[duty] = amount + measured, duration + timeline[-1]
+        duration = timeline[-1]
+        rate = measured * factor / duration
+        group = totals.setdefault(duty, {"windows": 0, "measured_amount": 0, "duration_ms": 0,
+                                         "min_window_rate": rate, "max_window_rate": rate})
+        group["windows"] += 1
+        group["measured_amount"] += measured
+        group["duration_ms"] += duration
+        group["min_window_rate"] = min(group["min_window_rate"], rate)
+        group["max_window_rate"] = max(group["max_window_rate"], rate)
 
-    factor = 3_600_000 if unit == "Wh" else 1000
-    points = [[duty, amount * factor / duration] for duty, (amount, duration) in sorted(totals.items())]
+    points = [[duty, group["measured_amount"] * factor / group["duration_ms"]] for duty, group in sorted(totals.items())]
     curve = {"cube_id": cube, "port": port, "rate_unit": "W" if unit == "Wh" else "mL/s", "points": points}
     checked_curve(curve)
     if holdout is not None:
@@ -54,9 +61,11 @@ def calibrate(windows, port, unit, *, holdout=None):
         if not comparison["meter_comparison"]["coverage_complete"]:
             raise ValueError("Holdout requires complete command coverage within the calibrated range")
         add_meter_interval(intervals, meter)
-        return {"curve": curve, "holdout": {**comparison, "boot_session_id": meter["boot_session_id"],
-                                            "start_uptime_ms": meter["start_uptime_ms"],
-                                            "end_uptime_ms": meter["end_uptime_ms"]}}
+        calibration = {"meter_unit": unit, "rate_unit": curve["rate_unit"],
+                       "commands": [{"command_percent": duty, **group} for duty, group in sorted(totals.items())]}
+        comparison.update(boot_session_id=meter["boot_session_id"], start_uptime_ms=meter["start_uptime_ms"],
+                          end_uptime_ms=meter["end_uptime_ms"])
+        return {"curve": curve, "calibration": calibration, "holdout": comparison}
     return curve
 
 

@@ -632,6 +632,10 @@ For a checked comparison in the same invocation, append
 `--holdout check-history.json check-meter.json` to the calibration command.
 The resulting JSON has a `curve` object and a separate `holdout` report
 with the estimated amount, meter delta and signed difference in Wh or mL.
+Its `calibration` section gives the number of training windows, their total
+duration and measured amount for each command percentage. The minimum and
+maximum window rates show how far repeated observations differed at that
+setting. Rates are in W or mL/s.
 The tool fits the curve solely from the `--window` inputs. The holdout
 must cover the same Core and port, stay within the calibrated range and
 have a complete command history. Overlap with any calibration interval in

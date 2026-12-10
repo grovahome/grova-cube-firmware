@@ -52,6 +52,11 @@ class CalibrationTest(unittest.TestCase):
             self.assertAlmostEqual(report["meter_comparison"]["estimated_minus_measured"], -.01)
             verified = json.loads(subprocess.check_output([*args, "--holdout", *paths]))
             self.assertEqual(verified["curve"], json.loads(curve.read_bytes()))
+            self.assertEqual(verified["calibration"], {"meter_unit": "Wh", "rate_unit": "W", "commands": [
+                {"command_percent": 0, "windows": 1, "measured_amount": 0, "duration_ms": 60000,
+                 "min_window_rate": 0, "max_window_rate": 0},
+                {"command_percent": 100, "windows": 2, "measured_amount": 1.5, "duration_ms": 90000,
+                 "min_window_rate": 30, "max_window_rate": 75}]})
             self.assertEqual(verified["holdout"]["meter_comparison"], report["meter_comparison"])
             self.assertEqual(verified["holdout"]["start_uptime_ms"], 120000)
             reused = subprocess.run([*args, "--holdout", directory / "history-0.json", directory / "meter-0.json"],
@@ -68,6 +73,8 @@ class CalibrationTest(unittest.TestCase):
         for start, boot in ((60000, "ab" * 8), (0, "cd" * 8)):
             checked = calibrate(training, "FAN1", "mL", holdout=self.window(start, 50, 60, 120, "mL", boot))
             self.assertEqual(checked["holdout"]["estimated_volume_ml"], 120)
+            self.assertEqual(checked["calibration"]["rate_unit"], "mL/s")
+            self.assertEqual([row["min_window_rate"] for row in checked["calibration"]["commands"]], [1, 3])
             self.assertEqual(checked["holdout"]["boot_session_id"], boot)
         history, meter = self.window(60000, 50, 60, 120, "mL")
         for commands in ([None, 50, 50], [50, 90, 50]):
