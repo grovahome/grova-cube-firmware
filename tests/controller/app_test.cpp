@@ -4855,15 +4855,41 @@ int main(int argc, char** argv) {
     assert(!submit(restore) && !restMode_isEnabled());
     restore["backup"].set(definition.as<JsonObject>());
     assert(founderApp::setRest(true));
+    String equipmentExport, previewBody;
+    JsonDocument savedEquipment, preview;
+    assert(founderEquipment::backup(equipmentExport) && !deserializeJson(savedEquipment, equipmentExport));
+    preview["backup"].set(savedEquipment.as<JsonObjectConst>());
+    preview["expected_revision"] = founderEquipment::localRevision();
+    serializeJson(preview, previewBody);
+    const auto previewSavedEquipment = [&](bool valid) {
+      const auto stored = testNvs::data;
+      const auto storageWrites = testNvs::writeAttempts;
+      const auto driverWrites = outputDriverWrites;
+      const bool paused = restMode_isEnabled();
+      String response;
+      assert(founderApp::previewRestore(previewBody, response) == (valid ? 200 : 400));
+      JsonDocument reply;
+      assert(!deserializeJson(reply, response) && reply["valid"] == valid);
+      if (valid) {
+        assert(reply["boot_session_id"] == founderApp::bootSession());
+        assert(reply["expected_revision"] == founderEquipment::localRevision());
+      } else {
+        assert(reply["message"].as<std::string>().find(original) != std::string::npos);
+      }
+      assert(testNvs::data == stored && testNvs::writeAttempts == storageWrites);
+      assert(outputDriverWrites == driverWrites && restMode_isEnabled() == paused);
+    };
     testNvs::data.erase("founder-app/virtual-sensors");
     founderApp::settingsBegin();
     assert(run(create));  // Same numeric ID after erase, different source identity.
     const auto newSource = statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>();
     assert(newSource != original);
+    previewSavedEquipment(false);
     assert(!submit(fans));  // Old binding cannot attach to the new entry.
     testNvs::failKey = "founder-app/virtual-sensors";
     assert(!submit(restore) && restMode_isEnabled());
     assert(statusJson()["virtual_sensors"]["items"][0]["source"].as<std::string>() == newSource);
+    previewSavedEquipment(false);
     testNvs::failKey = "";
     testNvs::data["founder-app/virtual-sensors"] = {1, 2, 3};
     founderApp::settingsBegin();
@@ -4876,6 +4902,7 @@ int main(int argc, char** argv) {
     const auto restoredStatus = statusJson();
     assert(restoredStatus["virtual_sensors"]["items"][0]["source"].as<std::string>() == original);
     assert(restoredStatus["virtual_sensors"]["items"][0]["signals"][0]["quality"] == "MISSING");
+    previewSavedEquipment(true);
     signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, physical);
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, physical);
     assert(submit(fans));
