@@ -35,6 +35,19 @@ class SoakUpdateTest(unittest.TestCase):
                 self.check(post)
         self.check({**self.after, "schedule_timezone": "UTC"})
 
+    def test_optional_runtime_evidence_in_verified_postflight(self):
+        metrics = dict(reset_reason="SOFTWARE", task_count=11, free_heap=183432, minimum_free_heap=174252,
+                       minimum_free_loop_stack=4388)
+        def checked(post):
+            return verify_update(self.before, post, self.image, self.board, "ota_1", expected_reset="SOFTWARE")
+        self.assertNotIn("runtime_diagnostics", self.check(self.after))
+        result = checked({**self.after, "runtime_diagnostics": {**metrics, "unrelated": "omit"}})
+        self.assertEqual(result["runtime_diagnostics"], metrics)
+        for invalid in (None, [], {**metrics, "reset_reason": "BROWNOUT"}, {**metrics, "task_count": False},
+                        {**metrics, "minimum_free_loop_stack": -1}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                checked({**self.after, "runtime_diagnostics": invalid})
+
     def test_optional_climate_targets_must_survive_update(self):
         targets = {"temperature_c": 25, "humidity_pct": 0}
         self.before["climate_targets"] = targets

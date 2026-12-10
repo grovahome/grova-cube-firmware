@@ -5,13 +5,14 @@ import json
 from pathlib import Path
 from zipfile import BadZipFile
 
+from check_ota import RESET_REASONS, runtime_diagnostics
 from configuration_backup import DIGEST_FIELDS, SCOPE_FIELDS, read_verified_backup, validate_climate_inputs, validate_climate_targets
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE,
                          OTA_SLOTS, exact_zero_readings, parse_controller_json)
 
 
-def verify_update(manifest, post, image, board, slot):
+def verify_update(manifest, post, image, board, slot, *, expected_reset=None):
     if not isinstance(post, dict) or manifest["cube_id"] != board or post.get("cube_id") != board:
         raise ValueError("Preflight and postflight must identify the commissioned board")
     if post.get("hardware_profile") != FOUNDER_PROFILE or any(post.get(key) is not True for key in
@@ -43,12 +44,19 @@ def verify_update(manifest, post, image, board, slot):
     for key in fields:
         if type(post.get(key)) is not type(manifest[key]) or post[key] != manifest[key]:
             raise ValueError(f"Configuration changed across the update at {key}")
-    return {"cube_id": board, "boot_session_id": boot, "running_slot": slot,
+    result = {"cube_id": board, "boot_session_id": boot, "running_slot": slot,
             "firmware_version": image["firmware_version"], "application_sha256": image["application_sha256"],
             "recording_args": ["--version", image["firmware_version"], "--cube-id", board, "--expect-slot", slot,
                                "--expect-boot-session", boot, "--expect-elf-sha256", image["firmware_elf_sha256"],
                                "--expect-equipment-revision", str(post["equipment_revision"]),
                                "--expect-equipment-sha256", post["equipment_sha256"], "--require-zero-analog-setpoints"]}
+    if expected_reset is not None:
+        diagnostics = post.get("runtime_diagnostics")
+        if not isinstance(diagnostics, dict):
+            raise ValueError("Postflight lacks runtime diagnostics")
+        result["runtime_diagnostics"] = runtime_diagnostics(
+            {**diagnostics, "boot_session_id": boot, "firmware_elf_sha256": image["firmware_elf_sha256"]}, expected_reset)
+    return result
 
 
 if __name__ == "__main__":
@@ -58,11 +66,14 @@ if __name__ == "__main__":
     parser.add_argument("application", type=Path, help="Qualified standalone firmware.bin for this run")
     parser.add_argument("--board-id", required=True)
     parser.add_argument("--expect-slot", choices=OTA_SLOTS, required=True)
+    parser.add_argument("--expect-reset-reason", choices=RESET_REASONS,
+                        help="Require the postflight receipt's runtime measurements for the expected reset cause")
     args = parser.parse_args()
     try:
         manifest, *_ = read_verified_backup(args.backup)
         post = parse_controller_json(args.postflight.read_text(encoding="utf-8-sig"))
-        result = verify_update(manifest, post, verify_ota_image(args.application), args.board_id, args.expect_slot)
+        result = verify_update(manifest, post, verify_ota_image(args.application), args.board_id, args.expect_slot,
+                               expected_reset=args.expect_reset_reason)
     except (ValueError, OSError, BadZipFile) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, indent=2))

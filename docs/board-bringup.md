@@ -16,6 +16,17 @@ analog setpoints at 0 V and zero OTA failures. Equipment (revision 31),
 virtual sensor and dashboard layout digests matched the preflight. Climate
 targets and schedule timezone also matched.
 
+The postflight receipt for boot `8bb388372254d9d5` reports the expected
+`SOFTWARE` reset cause, 11 tasks, 183,432 bytes free heap, 174,252 bytes
+minimum free heap and 4,388 bytes minimum free loop stack. The preceding
+.325 receipt records boot `2c8cbea560e01e09`. On 10 December the offline
+verifier matched the saved ZIP, .336 application and postflight receipt with
+`--expect-slot ota_0 --expect-reset-reason SOFTWARE`. The SHA-256 of
+`postflight.json` is `e6db7e89d200f40628ac735cfa8e208650e7133c81a1d986abdec8647d2a936c`.
+The receipt provides one identified set of controller measurements. An
+independent comparison with the System view or diagnostic export on this boot
+remains open.
+
 ### Earlier checkpoints
 
 Both Founder boards were updated via application-only ArduinoOTA on
