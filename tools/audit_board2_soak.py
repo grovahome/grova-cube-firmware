@@ -75,6 +75,13 @@ def reconcile(server, result, replay, replay_exit):
             body_sizes[route] = sizes
     workload_errors = sum(row["failed"] for row in workloads.values())
     client_summary = {}
+    if server.get("alternating_status") is not None:
+        transport = replay["alternating_status"]
+        counts = {mode: {key: side[key] for key in ("attempts", "samples", "failures", "short_bodies")}
+                  for mode, side in transport["modes"].items()}
+        evidence = {"order_and_measurements_complete": transport["order_and_measurements_complete"], "modes": counts}
+        verify_fields(evidence, server["alternating_status"], "alternating_status")
+        client_summary["alternating_status"] = evidence
     if "http_client_failures" in server:
         failures = {}
         for route, row in replay["http_client_failures"].items():

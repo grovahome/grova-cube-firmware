@@ -60,6 +60,10 @@ on 9 December at 09:40:37 UTC (run `board2-perf003-20261209-327`). It uses
 ten routes at 27 s and alternating status encodings. **24-hour workload FAIL.**
 The three final files agreed (selected-series auditor exit 1). In 86,400.06 s,
 3,199 status reads succeeded and two failed, including one incomplete response.
+The server report and raw replay agreed on 1,599 of 1,601 successful
+identity reads and 1,600 of 1,600 successful deflate reads. The incomplete
+response occurred on an identity read. Ten auditor tests passed, including
+the check for incomplete per-encoding counts.
 History had 1,918 successes and two failures. All 1,278 snapshots succeeded.
 The largest status gaps were 54.00 s on the recorder timeline and 54.01 s
 by wall clock (limit 45 s). Weekly history and selected sensor history each

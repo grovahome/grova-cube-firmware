@@ -83,6 +83,21 @@ class SoakAuditTest(unittest.TestCase):
         legacy = {key: value for key, value in raw.items() if key != "http_client_failures"}
         self.assertNotIn("client_failures_by_route", reconcile(legacy, result, raw, 1))
 
+    def test_status_encoding_counts_require_corroboration(self):
+        counts = {"attempts": 4, "samples": 2, "failures": 2, "short_bodies": 1}
+        clean = {"attempts": 3, "samples": 3, "failures": 0, "short_bodies": 0}
+        modes = {"identity": counts, "deflate": clean}
+        evidence = {"order_and_measurements_complete": True, "modes": modes}
+        raw = {**self.replay, "errors": 2, "samples": 5, "alternating_status": evidence}
+        failed = {"result": "FAIL", "recorder_exit": 1, "report_exit": 1}
+        self.assertEqual(reconcile(raw, failed, raw, 1)["alternating_status"], evidence)
+        for partial in ({"identity": counts}, {**modes, "identity": {"attempts": 4}}):
+            server = {**raw, "alternating_status": {**evidence, "modes": partial}}
+            with self.assertRaisesRegex(ValueError, "alternating_status"):
+                reconcile(server, failed, raw, 1)
+        legacy = {key: value for key, value in raw.items() if key != "alternating_status"}
+        self.assertNotIn("alternating_status", reconcile(legacy, failed, raw, 1))
+
     def test_body_size_evidence_uses_only_corroborated_measurements(self):
         sizes = {"count": 1, "measured": 1, "min_received_bytes": 5642,
                  "max_received_bytes": 5642, "max_shortfall_bytes": 12273}
