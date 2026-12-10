@@ -2,6 +2,8 @@
 
 import sys
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -9,6 +11,20 @@ from audit_board2_soak import reconcile, verify_pretest
 
 
 class SoakAuditTest(unittest.TestCase):
+    def test_cli_requires_both_completion_documents_before_opening_raw_capture(self):
+        auditor = Path(__file__).resolve().parents[2] / "tools" / "audit_board2_soak.py"
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for missing in ("report.json", "result.json", "perf-003.jsonl"):
+                with self.subTest(missing=missing):
+                    result = subprocess.run([sys.executable, auditor, directory, "--selected-series"],
+                                            text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(missing, result.stderr)
+                    if missing != "perf-003.jsonl":
+                        (directory / missing).write_text("{}", encoding="utf-8")
+
     def setUp(self):
         self.replay = {"terminal_record": "finished", "completion_failure": None, "firmware": ".310",
                        "firmware_elf_sha256": "a" * 64, "boot_session_id": "b" * 16,

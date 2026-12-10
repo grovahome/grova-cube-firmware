@@ -68,6 +68,7 @@ When all three final artifacts are available, run
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 · Incomplete recorder runs.** The auditor reads both completion documents before opening the raw capture. Its CLI returned exit 2 and named the first missing file for each of the three missing-artifact cases. Six auditor tests passed. Offline replays retained exit 1 for the completed .310 24-hour run and exit 0 for the .327 35-minute pretest.
 - **CFG-002 · Read-only preview.** The host storage adapter counts every attempted write, including a repeated write of the same bytes. Equipment, named virtual sensors and dashboard layout previews made zero write attempts in the success and rejection cases. The missing named fan-rule sensor case also kept the operating mode and driver-write count unchanged. The Founder and V1 host suites passed.
 - **TEST-005 · Branch CI coverage.** The PlatformIO workflow now includes the Board 2 soak auditor, the bench update evidence verifier and the prospective temperature comparison. Their 15 offline tests passed locally. A hosted workflow run is still pending.
 - **UI-013 · Founder .338.** The browser defers building System diagnostic rows when the section is closed or another view is active. Opening the section or following a warning uses the latest status sample. The simulated status update under a closed section caused zero mutations in its diagnostic rows. Controller loop latency with concurrent physical clients remains open. [Browser evidence](software-validation.md#founder-dashboard-background-polling)

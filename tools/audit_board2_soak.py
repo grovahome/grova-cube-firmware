@@ -88,6 +88,11 @@ def verify_pretest(start, image):
 
 
 def audit(directory, selected_series, pretest_image=None):
+    # A recorder publishes these only at completion. Avoid replaying an active capture.
+    report = parse_controller_json((directory / "report.json").read_text(encoding="utf-8"))
+    recorded_result = parse_controller_json((directory / "result.json").read_text(encoding="utf-8"))
+    if not isinstance(report, dict) or not isinstance(recorded_result, dict):
+        raise ValueError("Expected report and result objects")
     raw = directory / "perf-003.jsonl"
     with raw.open(encoding="utf-8") as source:
         start = parse_controller_json(source.readline())
@@ -119,9 +124,7 @@ def audit(directory, selected_series, pretest_image=None):
                             capture_output=True, text=True)
     if replay.returncode not in (0, 1) or not replay.stdout.strip():
         raise ValueError("Local recorder could not replay the raw capture")
-    result = reconcile(parse_controller_json((directory / "report.json").read_text(encoding="utf-8")),
-                       parse_controller_json((directory / "result.json").read_text(encoding="utf-8")),
-                       parse_controller_json(replay.stdout), replay.returncode)
+    result = reconcile(report, recorded_result, parse_controller_json(replay.stdout), replay.returncode)
     if pretest_image is not None:
         result["pretest"] = result.pop("qualification")
     return result
