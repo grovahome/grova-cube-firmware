@@ -28,6 +28,7 @@
 #include "controller/event_log.h"
 #include "controller/event_log_policy.h"
 #include "controller/history.h"
+#include "controller/history_policy.h"
 #include "controller/mqtt_inputs.h"
 #include "controller/storage_checksum.h"
 #include "controller/json_response.h"
@@ -2078,7 +2079,12 @@ int main(int argc, char** argv) {
     const auto writes = outputDriverWrites;
     auto& server = *testWeb::started;
     server.requestHeaders["Content-Type"] = "application/json";
-    for (auto temperature : {24.0f, 0.0f, 21.0f}) {
+    // Place the five readings across the end of the physical history ring.
+    for (unsigned n = 0; n < founderHistory::Capacity - 2; ++n) {
+      founderHistory::loop();
+      nowMs += 30000;
+    }
+    for (auto temperature : {24.0f, 0.0f, 21.0f, 19.0f, 25.0f}) {
       signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, temperature, "climate-probe");
       founderHistory::loop();
       nowMs += 30000;

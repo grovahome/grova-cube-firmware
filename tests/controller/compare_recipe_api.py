@@ -30,6 +30,10 @@ def main(binary):
         for op in ("min", "max", "mean", "difference", "ratio", "scale"):
             for right in (unit, "1", "unknown"):
                 cases.append(recipe(operation(op, literal(4, unit), literal(2, right))))
+    for width in (3, 5, 4, True, "3"):
+        leaf = {**probe, "median_samples": width}
+        cases.append(recipe(leaf))
+        cases.append({**recipe(operation("difference", probe, {"ref": "filtered"}), filtered=leaf), "schema": 2})
     for invalid in (None, 0, True, [], {}, {"ref": 0}, {"ref": "result\0other"},
                     {"op": "mean", "args": []}, {"value": 2, "unit": "C", "extra": 1}):
         cases.append(recipe(invalid))

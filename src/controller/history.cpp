@@ -885,11 +885,11 @@ int recipeJson(const String& body, String& output, const char* cube, const char*
   JsonDocument request;
   auto recipe = std::unique_ptr<Recipe>(new (std::nothrow) Recipe);
   if (!recipe) { output = HistoryMemoryError; return 503; }
-  const auto lookup = [](const char* source, const char* signal, const char*& unit) -> const float* {
+  const auto lookup = [](const char* source, const char* signal, const char*& unit) -> const Series* {
     for (const auto& row : history.series) {
       if (row.used && !strcmp(source, row.source) && !strcmp(signal, metricName(row.metric))) {
         unit = metricUnit(row.metric);
-        return row.values;
+        return &row;
       }
     }
     return nullptr;
@@ -911,7 +911,7 @@ int recipeJson(const String& body, String& output, const char* cube, const char*
     const auto position = history.position(i);
     const auto uptime = history.stamps[position].uptime;
     double value;
-    if (const char* error = recipe->sample(position, value)) {
+    if (const char* error = recipe->sample(history, i, value)) {
       report.clear();
       report["error"] = error;
       report["uptime_ms"] = uptime;

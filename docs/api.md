@@ -1107,6 +1107,14 @@ HTTP 400. A zero divisor or out-of-range calculation returns HTTP 400 with
 the affected uptime. Oversized bodies return HTTP 413. The read-only preview
 uses the same schema as the [offline evaluator](software-validation.md#typed-virtual-signal-recipes).
 
+Founder .341 also accepts schema-2 recipes. Add `"median_samples": 3` or
+`5` to a source/signal node to use the trailing median as an operand.
+All readings in the window must be finite and adjacent captures must be
+at most 45 seconds apart. The first two or four values and any window
+crossing a gap return null. The result retains the source unit. References
+can reuse a named median definition. The response uses schema 1 for both
+recipe versions.
+
 `POST /api/v1/history/climate-score` evaluates one to three distinct
 retained climate series over the same recent window. Send a JSON object
 with `window_min` (1, 5, 15, 30 or 60) and a `components` array. Each

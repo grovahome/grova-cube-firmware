@@ -26,6 +26,19 @@ def recipe(expr, **definitions):
 
 
 class HistoryRecipeTest(unittest.TestCase):
+    def test_trailing_median_respects_gaps_missing_values_and_uptime_wrap(self):
+        history = snapshot(UINT32_MAX - 15000)
+        history["series"][0]["values"] = [24, 0, 20, 2, 0, None, 4, 0, 3, 2, 7]
+        for stamp in history["samples"][9:]:
+            stamp["uptime_ms"] += 15001
+        leaf = {"source": SENSOR, "signal": QUANTITY, "median_samples": 3}
+        result = evaluate({**recipe(leaf), "schema": 2}, history)
+        self.assertEqual(result["values"], [None, None, 20, 2, 2, None, None, None, 3, None, None])
+        leaf["median_samples"] = 5
+        self.assertEqual(evaluate({**recipe(leaf), "schema": 2}, history)["values"], [None]*4 + [2] + [None]*6)
+        with self.assertRaises(ValueError):
+            evaluate(recipe(leaf), history)
+
     def test_references_units_gaps_identity_and_wrap(self):
         h = snapshot(UINT32_MAX - 15000)
         h["capture"] = {"cube_id": "grova-core-001122334455", "boot_session_id": "0123456789abcdef"}

@@ -5,6 +5,7 @@ import json
 import operator
 from pathlib import Path
 import re
+from statistics import median
 
 from compare_actuation_history import MAX_SAMPLE_VALUE, check_capture_identity, parse_history, read_history
 from record_soak import parse_controller_json
@@ -36,10 +37,10 @@ def unit_for(op, left, right):
 
 
 def evaluate(recipe, history):
-    ticks, _, series = parse_history(history)
+    ticks, timeline, series = parse_history(history)
     if (not isinstance(recipe, dict) or recipe.keys() != {"schema", "definitions", "result"} or
-            type(recipe["schema"]) is not int or recipe["schema"] != 1):
-        raise ValueError("Expected a schema-1 virtual-signal recipe")
+            type(recipe["schema"]) is not int or recipe["schema"] not in (1, 2)):
+        raise ValueError("Expected a schema-1 or schema-2 virtual-signal recipe")
     definitions = recipe["definitions"]
     if (not isinstance(definitions, dict) or not 1 <= len(definitions) <= MAX_DEFINITIONS or
             any(not isinstance(k, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", k) for k in definitions)):
@@ -70,13 +71,24 @@ def evaluate(recipe, history):
         if keys == {"ref"}:
             unit, values, height = resolve(node["ref"])
             height += 1
-        elif keys == {"source", "signal"}:
-            if not all(isinstance(x, str) for x in node.values()):
+        elif keys == {"source", "signal"} or (recipe["schema"] == 2 and keys == {"source", "signal", "median_samples"}):
+            if not all(isinstance(node[key], str) for key in ("source", "signal")):
                 raise ValueError("Expected a source and signal identifier")
             row = series.get((node["source"], node["signal"]))
             if row is None or row["unit"] not in UNITS:
                 raise ValueError("Series is absent or its unit is unsupported")
-            return row["unit"], row["values"], 1
+            if "median_samples" not in node:
+                return row["unit"], row["values"], 1
+            width = node["median_samples"]
+            if type(width) is not int or width not in (3, 5):
+                raise ValueError("A trailing median requires three or five samples")
+            values = [None] * len(ticks)
+            for end in range(width, len(ticks) + 1):
+                start = end - width
+                window = row["values"][start:end]
+                if None not in window and all(timeline[i] - timeline[i - 1] <= 45000 for i in range(start + 1, end)):
+                    values[end - 1] = median(window)
+            return row["unit"], values, 1
         elif keys == {"value", "unit"}:
             value, unit = node["value"], node["unit"]
             if (not isinstance(unit, str) or unit not in UNITS or type(value) not in (int, float) or

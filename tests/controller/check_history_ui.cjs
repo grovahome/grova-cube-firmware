@@ -100,6 +100,11 @@ const {chromium}=require(args['--playwright']||'playwright');
     assert.equal(req.method(),'POST');
     const payload=req.postDataJSON();
     if(payload.result==='zero')return route.fulfill({status:400,json:{error:'DIVISION_BY_ZERO',uptime_ms:0}});
+    if(payload.schema===2){
+     assert.equal(payload.definitions.filtered.median_samples,3);
+     return route.fulfill({json:{schema:1,signal:payload.result,unit:'C',
+      capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id},uptimes_ms:[10,30010,60010],values:[null,null,21]}});
+    }
     return route.fulfill({json:{schema:1,signal:'messwert',unit:'C',
      capture:{cube_id:d.cube_id,boot_session_id:d.boot_session_id},uptimes_ms:[10,30010,60010],values:[0,21,null]}});
    }
@@ -152,6 +157,11 @@ const {chromium}=require(args['--playwright']||'playwright');
   await recipe.getByRole('button').click();
   await page.waitForFunction(()=>el('historyRecipeResult').textContent.includes('2 von 3'));
   assert.match(await recipe.getByRole('status').innerText(),/Letzter Messpunkt: unbekannt.*Minimum: 0/);
+  await recipeInput.fill(JSON.stringify({schema:2,definitions:{filtered:{
+   source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',median_samples:3}},result:'filtered'}));
+  await recipe.getByRole('button').click();
+  await page.waitForFunction(()=>el('historyRecipeResult').textContent.includes('1 von 3'));
+  assert.match(await recipe.getByRole('status').innerText(),/filtered.*Letzter Messpunkt: 21/);
   await recipeInput.fill('{"result":"zero"}');
   await recipe.getByRole('button').click();
   await page.waitForFunction(()=>el('historyRecipeResult').textContent.includes('Division durch null bei 0 ms'));

@@ -3,17 +3,20 @@
 #include <ArduinoJson.h>
 #include <cmath>
 #include <cstring>
+#include "history_policy.h"
 
 namespace founderHistory {
 
 // Compile once per preview into postorder. Each retained sample then visits each node once.
 class Recipe {
  public:
-  using Lookup = const float* (*)(const char* source, const char* signal, const char*& unit);
+  using Lookup = const Series* (*)(const char* source, const char* signal, const char*& unit);
 
   bool compile(JsonObjectConst document, Lookup lookup) {
-    if (document.size() != 3 || !document["schema"].is<unsigned>() || document["schema"] != 1)
+    if (document.size() != 3 || !document["schema"].is<unsigned>() ||
+        (document["schema"] != 1 && document["schema"] != 2))
       return false;
+    allowMedian_ = document["schema"] == 2;
     auto definitions = document["definitions"].as<JsonObjectConst>();
     if (!definitions.size() || definitions.size() > MaxDefinitions) return false;
     for (auto member : definitions) {
@@ -33,11 +36,13 @@ class Recipe {
 
   const char* unit() const { return nodes_[result_].unit; }
 
-  const char* sample(unsigned position, double& result) const {
+  const char* sample(const Recorder& history, unsigned index, double& result) const {
     double values[MaxNodes];
+    const unsigned position = history.position(index);
     for (unsigned i = 0; i < count_; ++i) {
       const auto& node = nodes_[i];
-      if (node.op == Op::Series) values[i] = node.series[position];
+      if (node.op == Op::Series) values[i] = node.series->values[position];
+      else if (node.op == Op::Median) values[i] = history.trailingMedian(*node.series, node.width, index + 1);
       else if (node.op == Op::Constant) values[i] = node.constant;
       else if (node.op == Op::Reference) values[i] = values[node.left];
       else {
@@ -65,11 +70,12 @@ class Recipe {
  private:
   static constexpr unsigned MaxNodes = 32, MaxDefinitions = 8, MaxDepth = 8;
   static constexpr double MaxValue = 3.4028235e38;
-  enum class Op { Constant, Series, Reference, Min, Max, Mean, Difference, Ratio, Scale, Invalid };
+  enum class Op { Constant, Series, Median, Reference, Min, Max, Mean, Difference, Ratio, Scale, Invalid };
   struct Node {
     Op op = Op::Invalid;
     const char* unit = nullptr;
-    const float* series = nullptr;
+    const Series* series = nullptr;
+    unsigned width = 0;
     double constant = 0;
     int left = -1, right = -1;
     unsigned height = 1;
@@ -85,6 +91,7 @@ class Recipe {
   unsigned count_ = 0, definitionsCount_ = 0;
   int result_ = -1;
   Lookup lookup_ = nullptr;
+  bool allowMedian_ = false;
 
   static const char* text(JsonVariantConst value) {
     auto s = value.as<JsonString>();
@@ -135,12 +142,19 @@ class Recipe {
       node.op = Op::Reference;
       node.height += nodes_[node.left].height;
       node.unit = nodes_[node.left].unit;
-    } else if (expression.size() == 2 && expression["source"].is<const char*>()) {
+    } else if (expression["source"].is<const char*>()) {
       const char* source = text(expression["source"]), *signal = text(expression["signal"]);
       if (!source || !signal) return -1;
       node.series = lookup_(source, signal, node.unit);
       if (!node.series || !supported(node.unit)) return -1;
       node.op = Op::Series;
+      if (expression.size() != 2) {
+        auto width = expression["median_samples"];
+        if (!allowMedian_ || expression.size() != 3 || !width.is<unsigned>() || (width != 3 && width != 5))
+          return -1;
+        node.width = width.as<unsigned>();
+        node.op = Op::Median;
+      }
     } else if (expression.size() == 2 && expression["value"].is<double>()) {
       node.constant = expression["value"].as<double>();
       node.unit = text(expression["unit"]);
