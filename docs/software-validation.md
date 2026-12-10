@@ -6900,6 +6900,35 @@ comparison and gives the signed mean error and mean absolute error in °C
 for the forecast and for holding the origin reading constant. The two Board 1
 observations above came from different sources and are evaluated separately.
 
+### Retrospective replay of the archived Board 1 temperatures
+
+On 10 December, the host replayed the 120 recorded values and uptime ticks
+in each origin snapshot through the .340 production `founderHistory::Recorder`.
+At each tick it called `summarize(series, ShortEstimateMs)` and
+`temperatureEstimate` before feeding in the next reading. For each source,
+six consecutive blocks of 20 captures defined the test windows. Capture 10
+in each block was the forecast origin and capture 20 contained the target
+measurement. All twelve forecasts were available. The existing physical-time
+comparison used the recorded sample age and its five-second tolerance.
+
+| Source | Measured range (°C) | Horizons | Forecast bias / mean absolute error (°C) | Persistence bias / mean absolute error (°C) | Target measurement offset (ms) |
+| --- | --- | ---: | --- | --- | --- |
+| SHT4x@ch2/0x44 | 22.121–22.172 | 6 | +0.00166 / 0.01084 | −0.00133 / 0.01200 | −2,111 to −66 |
+| SCD41@ch3/0x62 | 22.335–22.402 | 6 | −0.00232 / 0.01842 | −0.00433 / 0.01767 | −4,232 to −1,396 |
+
+The sensors observed nearly the same hour on boot `a00ed3fb7a3bfa4c`.
+The replay uses exported temperature values rounded to three decimals.
+At the last tick the reconstructed estimates differed from the recorded
+on-board summaries by +0.00068 °C (SHT4x) and −0.00020 °C (SCD41).
+The forecast had lower mean absolute error on SHT4x and higher mean
+absolute error on SCD41 in this stable room. Performance under larger
+temperature changes and across more installations remains open.
+
+| Replay input | SHA-256 |
+| --- | --- |
+| `forecast-history.json` | `b01cf7bad232f30aa10b2886798b0197512cf2e16678173d900584282c945144` |
+| `scd-origin.json` | `cf4814c9451048fb27fa84c7356add3157d4b92e3859a193de30e3a3f97c9ee9` |
+
 ## Founder .318 qualification on 8 December 2026
 
 Commit `efe6763` passed all three PlatformIO builds, Founder host checks, the
