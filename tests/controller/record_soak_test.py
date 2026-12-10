@@ -550,7 +550,8 @@ class RecordSoakTest(unittest.TestCase):
             rows.append(dict(type="snapshot_request", route="memory_blocks", elapsed_s=i, **evidence))
         report = record_soak.summarize_rows({"firmware": "test", "interval_s": 1, "duration_s": 3}, rows, interim=True)
         self.assertEqual(report["fixed_history_storage"],
-                         {"samples": 2, "fully_allocated_samples": 1, "max_psram_shortfall_bytes": 10})
+                         {"samples": 2, "fully_allocated_samples": 1, "max_psram_shortfall_bytes": 10,
+                          "max_psram_budget_bytes": 40})
         for invalid in (None, {**sizes, "psram_budget_bytes": 1}, {**sizes, "daily_bytes": True}):
             result = record_soak.probe_workload(lambda *a, **k: status_response({**base, "history_storage": invalid}),
                                                  "unused", measure_memory=True)
@@ -573,12 +574,39 @@ class RecordSoakTest(unittest.TestCase):
                 check = json.loads(output.getvalue())["history_storage_check"]
                 self.assertEqual(check["passed"], index == 0)
                 self.assertEqual(check["required_reads"], 2)
+                with patch.object(sys, "argv", ["record_soak.py", "--report", str(path),
+                                                "--max-history-psram-bytes", "40"]), redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(record_soak.main(), int(index in (1, 3)))
+                budget = json.loads(output.getvalue())["history_psram_budget_check"]
+                self.assertEqual(budget["passed"], index in (0, 2))
+                self.assertEqual(budget["samples"], 2 if index in (0, 2) else 1)
             path = Path(directory) / "no-snapshots"
             self.record_responses(path, [status_response({**PAUSED_STATUS, "uptime_s": t}) for t in (100,105,110)],
                                   10, 5, [])
             with patch.object(sys, "argv", ["record_soak.py", "--report", str(path), "--require-full-history-storage"]), redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(record_soak.main(), 1)
             self.assertEqual(json.loads(output.getvalue())["history_storage_check"]["required_reads"], 0)
+
+    def test_history_psram_ceiling_checks_earlier_snapshots_and_exact_byte_limit(self):
+        region = {"free_bytes": 100, "largest_block_bytes": 70, "free_blocks": 4}
+        def memory(monthly):
+            sizes = {"daily_bytes": 246232, "weekly_bytes": 286744, "monthly_bytes": monthly, "sample_ages_bytes": 15360}
+            return status_response({"version": 1, "internal_8bit": region, "psram_8bit": region,
+                                    "history_storage": {**sizes, "psram_budget_bytes": sum(sizes.values()), "live_ring_bytes": 34528}})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "memory.jsonl"
+            responses = [status_response({**PAUSED_STATUS, "uptime_s": 100}), memory(610841),
+                         status_response({**PAUSED_STATUS, "uptime_s": 105}), memory(610840),
+                         status_response({**PAUSED_STATUS, "uptime_s": 110})]
+            self.record_responses(path, responses, 10, 5, ["--snapshot-route", "memory_blocks"])
+            for limit, code in ((1159177, 0), (1159176, 1)):
+                with patch.object(sys, "argv", ["record_soak.py", "--report", str(path), "--require-full-history-storage",
+                                                "--max-history-psram-bytes", str(limit)]), redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(record_soak.main(), code)
+                report = json.loads(output.getvalue())
+                self.assertTrue(report["history_storage_check"]["passed"])
+                self.assertEqual(report["history_psram_budget_check"], {"required_reads": 2, "samples": 2,
+                                 "max_bytes": 1159177, "required_max_bytes": limit, "passed": code == 0})
 
     def test_snapshot_workload_shares_cadence_and_records_only_size_and_status(self):
         paths = ["/api/v1/history", "/api/v1/events", "/api/v1/signals", "/api/v1/configuration",

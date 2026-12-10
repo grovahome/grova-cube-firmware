@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-001 / HIST-004 · History PSRAM budget in offline replay.** The reporter can check the .344 fixed budget of 1,159,176 bytes on every memory read alongside the full-allocation check. Tests covered the exact limit, an earlier snapshot one byte over, partial allocation and missing evidence. All 119 recorder tests, ten comparator tests and six auditor tests passed. The .327 log contains no memory-block reads. Physical .344 budget and fragmentation measurements remain open. [Replay options](software-validation.md#founder-fixed-history-allocation)
+
 - **TEST-005 · Founder .344 offline checks.** Three PlatformIO builds, both host runners and 13 browser suites passed. Of 359 Python tests, 358 passed and the Windows symlink case skipped. The visibility test initially counted one extra history request. It now waits for the panel toggle handler and the resulting foreground read before measuring hidden-tab traffic. The affected suite passed three more consecutive runs. Physical qualification remains open.
 
 - **HIST-004 / PERF-001 · Founder .344.** The 30-second capture interval bounds each hourly series count at 120. Byte counts save another 84 KiB in the S3 history allocation. The complete Founder host suite verified three full hours, a 360-value summary and uptime wrap. The S3 image verified. Physical PSRAM fragmentation and capture latency remain open. [Count bounds and target sizes](software-validation.md#founder-344-aggregate-count-bounds)

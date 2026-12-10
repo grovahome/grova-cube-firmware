@@ -1261,6 +1261,13 @@ The gate requires at least one memory read, a complete diagnostic for every
 read, and all four allocated objects adding up to the advertised PSRAM budget
 in every snapshot. Older firmware without the fields cannot pass this gate.
 
+For .344 add `--max-history-psram-bytes 1159176` to check its compiled
+fixed allocation budget. This option checks the largest declared budget
+across all memory reads. It requires complete evidence on each read. Use
+both options to verify the budget and that the objects were fully allocated.
+The .327 workload contained no memory-block reads, so replay reports zero
+samples and a null maximum for this check.
+
 On 9 December 2026 the S3 ELF type sizes were measured with the target
 debugger offline. The live ring occupies 34,528 bytes. The daily, weekly,
 monthly and sample-age objects request 301,528, 351,256, 749,080 and 15,360

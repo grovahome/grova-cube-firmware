@@ -900,6 +900,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     block_reads = block_snapshots = 0
     storage_samples = full_storage_samples = 0
     max_storage_shortfall = None
+    max_history_budget = None
     block_extrema = {}
     encoding_attempts = Counter()
     encode_us_peak = None
@@ -1042,6 +1043,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     storage_samples += 1
                     full_storage_samples += int(missing == 0 and all(sizes[key] for key in HISTORY_ALLOCATIONS))
                     max_storage_shortfall = max(max_storage_shortfall or 0, missing)
+                    max_history_budget = max(max_history_budget or 0, sizes["psram_budget_bytes"])
                 for name, region in regions.items():
                     current = block_extrema.setdefault(name, {})
                     free, largest = region["free_bytes"], region["largest_block_bytes"]
@@ -1465,7 +1467,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
         "max_wall_clock_gap_s": max_wall_gap,
         "status_read_peak_ms": status_read_peak,
         "fixed_history_storage": {"samples": storage_samples, "fully_allocated_samples": full_storage_samples,
-                                  "max_psram_shortfall_bytes": max_storage_shortfall},
+                                  "max_psram_shortfall_bytes": max_storage_shortfall,
+                                  "max_psram_budget_bytes": max_history_budget},
         "byte_addressable_memory": {"reads": block_reads, "snapshots": block_snapshots, "regions": block_extrema},
         "status_encoder": {"attempts_by_outcome": dict(encoding_attempts), "peak_us": encode_us_peak},
         "status_transfer": {"samples_by_encoding": dict(transfer_samples), "wire_bytes": wire_total,
@@ -1894,6 +1897,8 @@ def main():
                              "read_ms peak during recording, on status, history/ROUTE or snapshot/ROUTE")
     parser.add_argument("--require-full-history-storage", action="store_true",
                         help="Require all four PSRAM history allocations on every memory snapshot (report)")
+    parser.add_argument("--max-history-psram-bytes", type=int, metavar="BYTES",
+                        help="Limit the fixed history PSRAM budget reported on every memory snapshot")
     parser.add_argument("--min-region-block", nargs=2, action="append", default=[], metavar=("REGION", "BYTES"),
                         help="Require a largest byte-addressable block floor on every memory snapshot (report)")
     parser.add_argument("--max-memory-drop-bytes", nargs=2, action="append", default=[],
@@ -2030,6 +2035,9 @@ def main():
         parser.error("Loop latency requires --report and an unsigned microsecond limit below saturation")
     if args.require_full_history_storage and not args.report:
         parser.error("--require-full-history-storage requires --report")
+    history_budget_limit = args.max_history_psram_bytes
+    if history_budget_limit is not None and (not args.report or not 0 < history_budget_limit <= UINT32_MAX):
+        parser.error("--max-history-psram-bytes requires --report and a positive unsigned 32-bit byte count")
     region_floors = {}
     for region, raw_limit in args.min_region_block:
         if not args.report or region not in MEMORY_REGIONS or region in region_floors:
@@ -2164,12 +2172,20 @@ def main():
                 "passed": age is not None and 0 <= age <= interim_age_limit,
             }
             required_checks.append(report["interim_age_check"]["passed"])
-        if args.require_full_history_storage:
+        if args.require_full_history_storage or history_budget_limit is not None:
             reads = report["byte_addressable_memory"]["reads"]
             sizes = report["fixed_history_storage"]
-            passed = reads > 0 and reads == sizes["samples"] == sizes["fully_allocated_samples"]
-            report["history_storage_check"] = {"required_reads": reads, **sizes, "passed": passed}
-            required_checks.append(passed)
+            covered = reads > 0 and reads == sizes["samples"]
+            if args.require_full_history_storage:
+                passed = covered and reads == sizes["fully_allocated_samples"]
+                report["history_storage_check"] = {"required_reads": reads, **sizes, "passed": passed}
+                required_checks.append(passed)
+            if history_budget_limit is not None:
+                observed = sizes["max_psram_budget_bytes"]
+                passed = covered and observed is not None and observed <= history_budget_limit
+                report["history_psram_budget_check"] = {"required_reads": reads, "samples": sizes["samples"],
+                    "max_bytes": observed, "required_max_bytes": history_budget_limit, "passed": passed}
+                required_checks.append(passed)
         if region_floors:
             memory = report["byte_addressable_memory"]
             checks = {}
