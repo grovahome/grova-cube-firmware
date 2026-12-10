@@ -77,6 +77,14 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-002 · second fan port over loopback HTTP.** The archive CLI
+  identified the missing named sensor in a rule on the second fan port
+  and exited 1 with a valid archive. After simulated registry recovery
+  it exited 0 using the target boot, sensor revision 5 and equipment
+  revision 7. The recorded HTTP traffic contained only status and registry
+  reads and scope previews. The ZIP retained its original bytes. All 44
+  checker and backup tests passed. Physical recovery remains open.
+
 - **INS-008 · variable-load capture timing.** Across uptime rollover, a
   30,000 ms meter window qualified and a 29,999 ms window was rejected for
   calibration, estimation and independent comparison. All 19 usage tests

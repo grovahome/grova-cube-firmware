@@ -62,6 +62,47 @@ def ota_image(chip_id=9, descriptor_magic=0xabcd5432, elf=bytes.fromhex(ELF_SHA2
     return data + hashlib.sha256(data).digest()
 
 
+@contextmanager
+def endpoint(routes, boot):
+    received = []
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, data):
+            if data is None:
+                self.send_error(404)
+                return
+            raw = json.dumps(data).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            received.append(("GET", self.path))
+            self.reply(routes.get(self.path))
+
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            received.append(("POST", self.path, request))
+            scope = {"grova-virtual-climate": "virtual_sensors", "grova-core-equipment": "equipment"}
+            if self.path != check_ota.RESTORE_PREVIEW_PATH:
+                self.send_error(404)
+                return
+            self.reply({"valid": True, "scope": scope[request["backup"]["format"]],
+                        "expected_revision": request["expected_revision"], "boot_session_id": boot})
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", received
+        finally:
+            server.shutdown()
+            worker.join()
+
+
 class CheckOtaTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -216,7 +257,7 @@ class CheckOtaTest(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "dashboard layout"):
                 check_ota.dashboard_layout_digest(record)
         for key, value in (("hidden", [""]), ("wide", ["a" * 101]), ("order", ["bad space"]),
-                           ("sourceCards", ["é"]), ("sources", [["id", "a" * 81]])):
+                           ("sourceCards", ["Ã©"]), ("sources", [["id", "a" * 81]])):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "dashboard layout"):
                 check_ota.dashboard_layout_digest({"version": 1, "revision": 1, "layout": {**empty, key: value}})
         allowed = ["aA09._-@/|" * 10]
@@ -719,6 +760,49 @@ class CheckOtaTest(unittest.TestCase):
                 self.assertEqual(out.getvalue(), "")
                 self.assertIn(message, err.getvalue())
 
+    def test_missing_fan_rule_sensor_roundtrip_over_loopback(self):
+        boot = "ab" * 8
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 2, "items": [VIRTUAL_ITEM]}
+        rule = {"source": VIRTUAL_ITEM["source"], "signal": "climate.air_vpd_kpa", "direction": "lower",
+                "target": 1.5, "band": 1, "delay_s": 0}
+        fans = [{"enabled": False, "name": "Unused"}, {"enabled": True, "name": "Vent", "mode": "automatic",
+                "automation": {"fallback_percent": 25, "rules": [rule]}}]
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": STATUS["hardware_profile"],
+                     "firmware_version": STATUS["firmware_version"],
+                     "configuration": {"revision": 0, "equipment": [], "fan_ports": fans}}
+        status = {**STATUS, "boot_session_id": boot, "virtual_sensors": {"revision": 4, "settings_ok": True}}
+        archive = self.image.with_suffix(".zip")
+        code, _, error = self.run_check(status, "--configuration-backup", str(archive), equipment=equipment,
+                                        virtual=registry, dashboard={"revision": 0, "version": 1, "layout": None})
+        self.assertEqual(code, 0, error)
+        original = archive.read_bytes()
+        target_boot = "bc" * 8
+        status = {**status, "boot_session_id": target_boot, "equipment_revision": 7, "rest_mode": {"enabled": False}}
+        routes = {check_ota.STATUS_PATH: status, check_ota.VIRTUAL_SENSORS_PATH: {**registry, "items": []}}
+        with endpoint(routes, target_boot) as (target, requests):
+            args = [sys.executable, preflight.__file__, str(archive), target]
+            for recovered in (False, True):
+                if recovered:
+                    routes[check_ota.VIRTUAL_SENSORS_PATH] = registry
+                    status["virtual_sensors"] = {"revision": 5, "settings_ok": True}
+                result = subprocess.run(args, capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 0 if recovered else 1, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertTrue(report["archive_valid"])
+                self.assertEqual((report["compatible"], report["boot_session_id"]), (recovered, target_boot))
+                expected = [("GET", check_ota.STATUS_PATH), ("POST", check_ota.RESTORE_PREVIEW_PATH,
+                            {"expected_revision": status["virtual_sensors"]["revision"], "backup": registry}),
+                            ("GET", check_ota.VIRTUAL_SENSORS_PATH)]
+                if recovered:
+                    expected.append(("POST", check_ota.RESTORE_PREVIEW_PATH, {"expected_revision": 7, "backup": equipment}))
+                else:
+                    self.assertEqual(report["controller_previews"]["equipment"]["missing_virtual_sensors"],
+                                     [{"source": VIRTUAL_ITEM["source"], "name": VIRTUAL_ITEM["name"]}])
+                self.assertEqual(requests, [*expected, ("GET", check_ota.STATUS_PATH)])
+                requests.clear()
+        self.assertEqual(archive.read_bytes(), original)
+
     def test_timezone_archive_cli_roundtrip_on_separate_loopback_origins(self):
         boot = "1234567890abcdef"
         status = {**STATUS, "boot_session_id": boot, "schedule_timezone": "Asia/Tokyo",
@@ -729,46 +813,6 @@ class CheckOtaTest(unittest.TestCase):
         virtual = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
                    "next_id": 1, "items": []}
         layout = {"version": 1, "revision": 0, "layout": None}
-
-        @contextmanager
-        def endpoint(routes):
-            received = []
-            class Handler(BaseHTTPRequestHandler):
-                def log_message(self, *args):
-                    pass
-
-                def reply(self, data):
-                    if data is None:
-                        self.send_error(404)
-                        return
-                    raw = json.dumps(data).encode()
-                    self.send_response(200)
-                    self.send_header("Content-Length", str(len(raw)))
-                    self.end_headers()
-                    self.wfile.write(raw)
-
-                def do_GET(self):
-                    received.append(("GET", self.path))
-                    self.reply(routes.get(self.path))
-
-                def do_POST(self):
-                    request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                    received.append(("POST", self.path, request))
-                    scope = {"grova-virtual-climate": "virtual_sensors", "grova-core-equipment": "equipment"}
-                    if self.path != check_ota.RESTORE_PREVIEW_PATH:
-                        self.send_error(404)
-                        return
-                    self.reply({"valid": True, "scope": scope[request["backup"]["format"]],
-                                "expected_revision": request["expected_revision"], "boot_session_id": boot})
-
-            with HTTPServer(("127.0.0.1", 0), Handler) as server:
-                worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05})
-                worker.start()
-                try:
-                    yield f"http://127.0.0.1:{server.server_port}", received
-                finally:
-                    server.shutdown()
-                    worker.join()
 
         def cli(script, *args):
             path = Path(check_ota.__file__).with_name(script)
@@ -781,7 +825,7 @@ class CheckOtaTest(unittest.TestCase):
                           check_ota.VIRTUAL_SENSORS_PATH: virtual, check_ota.DASHBOARD_LAYOUT_PATH: layout}
         target_status = {**status, "schedule_timezone": "UTC", "equipment_revision": 7}
         archive = self.image.with_name("timezone.zip")
-        with endpoint(capture_routes) as (source, reads), endpoint({status_path: target_status}) as (target, previews):
+        with endpoint(capture_routes, boot) as (source, reads), endpoint({status_path: target_status}, boot) as (target, previews):
             cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0",
                 "--configuration-backup", str(archive), "--schedule-timezone")
             manifest = cli("configuration_backup.py", str(archive))
@@ -799,7 +843,7 @@ class CheckOtaTest(unittest.TestCase):
         capture_routes[status_path] = {**status, "targets": targets, "optional_settings_checks": {"targets": True}}
         target_status.update(targets=current, optional_settings_checks={"targets": True})
         for options in ([], ["--schedule-timezone"]):
-            with endpoint(capture_routes) as (source, reads), endpoint({status_path: target_status}) as (target, previews):
+            with endpoint(capture_routes, boot) as (source, reads), endpoint({status_path: target_status}, boot) as (target, previews):
                 cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0", "--configuration-backup",
                     str(archive), "--climate-targets", *options)
                 manifest = cli("configuration_backup.py", str(archive))
@@ -823,7 +867,7 @@ class CheckOtaTest(unittest.TestCase):
             snapshot["virtual_climate"] = {"input_mode": mode, **fixed}
             snapshot["optional_settings_checks"]["climate_inputs"] = True
         for options in ([], ["--climate-targets"], ["--schedule-timezone"], ["--climate-targets", "--schedule-timezone"]):
-            with endpoint(capture_routes) as (source, reads), endpoint({status_path: target_status}) as (target, previews):
+            with endpoint(capture_routes, boot) as (source, reads), endpoint({status_path: target_status}, boot) as (target, previews):
                 cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0", "--configuration-backup",
                     str(archive), "--climate-inputs", *options)
                 manifest = cli("configuration_backup.py", str(archive))
@@ -1136,7 +1180,7 @@ class CheckOtaTest(unittest.TestCase):
                        {**base, "items": [VIRTUAL_ITEM, VIRTUAL_ITEM]},
                        *({**base, "items": [{**VIRTUAL_ITEM, **change}]} for change in
                          ({"token_low": True}, {"source": "virtual/other/1"}, {"token_low": 1},
-                          {"name": {"password": "private"}}, {"name": "ü" * 20}, {"password": "private"}))):
+                          {"name": {"password": "private"}}, {"name": "Ã¼" * 20}, {"password": "private"}))):
             with self.assertRaises(ValueError):
                 bundles.virtual_sensor_digest(record, BOARD)
 
