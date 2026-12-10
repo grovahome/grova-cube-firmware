@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-002 · partial sensor recovery.** A verified ZIP referenced two missing sensors. After one definition was supplied in the simulated installed registry, the new preview reported only the remaining source and kept equipment blocked at revision 8. A concurrent equipment revision change invalidated the result. Once both sources were present, a fresh preview succeeded at sensor revision 7 and equipment revision 8. The CLI used only status, registry and preview calls. All 43 checker and backup tests passed. Two-board recovery remains open.
+
 - **INS-008 / TEST-005 · digital usage input and offline regression.** The estimator now uses the recorder's JSON reader for both status files. Duplicate boot or counter fields and non-finite numbers caused exit 1 before the existing ledger changed. All 18 usage tests passed. Full Python discovery ran 381 tests: 380 passed and Windows skipped the package symlink test because the process lacked link creation privileges. Physical meter qualification remains open.
 
 - **PERF-003 · timing of the widest gaps.** Replaying .327 located the widest status gap from 34,749 to 34,803 elapsed seconds. The independent wall-clock endpoints were 34,749.055428 and 34,803.062099 seconds after start. Weekly history had its 540-second gap at 23,814.06–24,354.06 seconds and the selected series at 82,809.06–83,349.06. All 119 recorder and nine auditor tests passed. These are intervals between successful reads; the physical cause remains open.

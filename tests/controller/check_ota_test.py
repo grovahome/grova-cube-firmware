@@ -573,7 +573,7 @@ class CheckOtaTest(unittest.TestCase):
             revision = live["virtual_sensors"]["revision"]
             scopes = [("virtual_sensors", revision, registry)]
             if not blocked:
-                scopes.append(("equipment", 7, equipment))
+                scopes.append(("equipment", live["equipment_revision"], equipment))
             replies = [dict(valid=True, scope=scope, expected_revision=rev, boot_session_id=live["boot_session_id"])
                        for scope, rev, _ in scopes]
             replies.insert(1, installed)
@@ -634,9 +634,23 @@ class CheckOtaTest(unittest.TestCase):
             {"source": external["source"], "name": None}])
         self.assertIn(external["source"], blocked["next_step"])
         self.assertNotIn(VIRTUAL_ITEM["source"], blocked["next_step"])
+        installed = registry
+        live = {**live, "equipment_revision": 8, "virtual_sensors": {"settings_ok": True, "revision": 6}}
+        partial = check(live, True)
+        self.assertTrue(partial["archive_valid"])
+        self.assertFalse(partial["compatible"])
+        self.assertEqual(partial["controller_previews"], {
+            "virtual_sensors": {"validated_revision": 6},
+            "equipment": {"status": "blocked", "checked_revision": 8,
+                          "missing_virtual_sensors": [{"source": external["source"], "name": None}]}})
+        self.assertIn(external["source"], partial["next_step"])
+        check({**live, "equipment_revision": 9}, True)
         installed = {**registry, "next_id": 4, "items": [VIRTUAL_ITEM, external]}
-        live = {**live, "virtual_sensors": {"settings_ok": True, "revision": 6}}
-        self.assertTrue(check(live, False)["compatible"])
+        live = {**live, "virtual_sensors": {"settings_ok": True, "revision": 7}}
+        recovered = check(live, False)
+        self.assertTrue(recovered["compatible"])
+        self.assertEqual(recovered["controller_previews"],
+                         {"virtual_sensors": {"validated_revision": 7}, "equipment": {"validated_revision": 8}})
         self.assertEqual(archive.read_bytes(), original)
 
     def test_saved_dashboard_preflight_rechecks_layout_between_status_reads(self):
