@@ -519,6 +519,10 @@ bool isNamedSource(const char* source) {
   return source && !strncmp(source, "virtual/", 8);
 }
 
+bool sourceMissingFromRegistry(const char* source) {
+  return settingsValid && isNamedSource(source) && findSource(source) == Capacity;
+}
+
 bool knowsSignal(const char* source, Quantity quantity) {
   const unsigned slot = findSource(source);
   founderDevices::SignalSample sample;

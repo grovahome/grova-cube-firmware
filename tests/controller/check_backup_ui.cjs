@@ -187,6 +187,18 @@ const {chromium}=require(args['--playwright']||'playwright');
   const choose=async value=>{await page.locator('#backupFile').setInputFiles({name:'grova-backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});await page.waitForFunction(()=>!el('backupPreview').textContent.startsWith('Sicherung wird geprüft'));};
   await choose({...backup,hardware_profile:'wrong'});assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);assert((await page.locator('#backupPreview').innerText()).includes('Nicht geladen'));assert.equal(packets.length,0);
   await choose({...backup,configuration:{...backup.configuration,equipment:[null]}});assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);assert.equal(packets.length,0);
+  const missing='virtual/000000000000/777';
+  const fanWithRule={...backup.configuration.fan_ports[0],enabled:true,mode:'automatic',
+   automation:{fallback_percent:25,rules:[{source:missing,signal:'climate.air_vpd_kpa',target:1.5,direction:'lower',band:1}]}};
+  await choose({...backup,configuration:{...backup.configuration,fan_ports:[fanWithRule,backup.configuration.fan_ports[1]]}});
+  await page.route('**/configuration/restore/preview',route=>route.fulfill({status:400,json:{
+   valid:false,scope:'equipment',error:'RESTORE_PREVIEW_INVALID',
+   message:'Virtueller Sensor fehlt: virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen, danach die Geräte und Regeln erneut prüfen.'
+  }}),{times:1});
+  await page.locator('#checkEquipmentBackup').click();
+  await page.waitForFunction(()=>el('equipmentBackupCheck').textContent.includes('virtual/000000000000/777'));
+  assert.match(await page.locator('#equipmentBackupCheck').innerText(),/virtuellen Sensoren wiederherstellen.*erneut prüfen/);
+  assert.equal(packets.length,0);
   await choose(backup);
   await page.locator('#checkEquipmentBackup').click();
   await page.waitForFunction(()=>el('equipmentBackupCheck').textContent.includes('geprüft.'));

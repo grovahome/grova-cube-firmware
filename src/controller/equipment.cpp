@@ -1012,12 +1012,13 @@ bool restoreBackup(JsonObjectConst request, String& message, bool validateOnly) 
   }
   return configure(next.as<JsonObjectConst>(), message, validateOnly, true);
 }
-static unsigned countMissingNamedSignals(const founderAutomation::Config& config) {
+static unsigned countMissingNamedSignals(const founderAutomation::Config& config, const char** firstSource = nullptr) {
   unsigned missing = 0;
   for (unsigned n = 0; n < config.count; ++n) {
     const auto& rule = config.rules[n];
     if (founderVirtualSensors::isNamedSource(rule.source) &&
         !founderAutomation::knowsNamedSignal(rule.signal, rule.source)) {
+      if (!missing && firstSource) *firstSource = rule.source;
       ++missing;
     }
   }
@@ -1141,8 +1142,15 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     return false;
   }
   const auto validateRuleReferences = [&](const founderAutomation::Config& config) {
-    if (countMissingNamedSignals(config)) {
-      message = "The selected virtual signal is not configured on this controller";
+    const char* source = nullptr;
+    if (countMissingNamedSignals(config, &source)) {
+      if (restoringBackup && validateOnly && founderVirtualSensors::sourceMissingFromRegistry(source)) {
+        message = "Virtueller Sensor fehlt: ";
+        message += source;
+        message += ". Zuerst die virtuellen Sensoren wiederherstellen, danach die Geräte und Regeln erneut prüfen.";
+      } else {
+        message = "The selected virtual signal is not configured on this controller";
+      }
       return false;
     }
     if (restoringBackup && countUnsupportedPhysicalReferences(config)) {

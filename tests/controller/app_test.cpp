@@ -4909,6 +4909,35 @@ int main(int argc, char** argv) {
       serializeJson(request, body);
       return run(body.c_str());
     };
+    {
+      JsonDocument envelope, native;
+      String exported;
+      assert(founderEquipment::backup(exported) && !deserializeJson(native, exported));
+      envelope["backup"].set(native.as<JsonObjectConst>());
+      envelope["expected_revision"] = founderEquipment::localRevision();
+      envelope["backup"]["configuration"]["fan_ports"].set(request["fan_ports"]);
+      auto rule = envelope["backup"]["configuration"]["fan_ports"][0]["automation"]["rules"][0];
+      const auto stored = testNvs::data;
+      const auto writes = outputDriverWrites;
+      const bool paused = restMode_isEnabled();
+      const auto check = [&](int code, const char* message) {
+        String body, response;
+        serializeJson(envelope, body);
+        assert(founderApp::previewRestore(body, response) == code);
+        JsonDocument reply;
+        assert(!deserializeJson(reply, response) && reply["valid"] == (code == 200));
+        if (message) assert(reply["message"].as<std::string>().find(message) != std::string::npos);
+        assert(testNvs::data == stored && outputDriverWrites == writes && restMode_isEnabled() == paused);
+      };
+      check(400, "virtual/000000000000/777. Zuerst die virtuellen Sensoren wiederherstellen");
+      envelope["expected_revision"] = founderEquipment::localRevision() + 1;
+      check(400, "Configuration changed");
+      envelope["expected_revision"] = founderEquipment::localRevision();
+      rule["source"] = source.c_str();
+      check(200, nullptr);
+      rule["signal"] = "climate.dew_point_margin_k";
+      check(400, "The selected virtual signal is not configured");
+    }
     assert(!saveFan());  // A foreign or unknown named sensor cannot be assigned.
     request["fan_ports"][0]["automation"]["rules"][0]["source"] = source.c_str();
     assert(saveFan());

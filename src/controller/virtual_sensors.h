@@ -10,6 +10,7 @@ class Preferences;
 namespace founderVirtualSensors {
 void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix);
 bool isNamedSource(const char* source);
+bool sourceMissingFromRegistry(const char* source);
 enum class Quantity : uint8_t {
   AirVpd, DewPoint, AbsoluteHumidity, WetBulb, TemperatureDifference, HumidityDifference, Co2Difference,
   DryingPotential, EstimatedDryingPotential, DewPointMargin, LeafVpd, EstimatedLeafVpd,
