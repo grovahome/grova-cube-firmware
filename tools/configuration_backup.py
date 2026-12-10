@@ -16,6 +16,7 @@ MANIFEST = "manifest.json"
 EQUIPMENT = "grova-geraete-regeln.json"
 VIRTUAL = "grova-klimasensoren.json"
 DASHBOARD = "grova-dashboard-layout.json"
+DASHBOARD_LAYOUT_MAX_BYTES = 8 * 1024
 SCOPE_FIELDS = ("equipment_revision", "virtual_sensors_revision", "dashboard_layout_revision")
 DIGEST_FIELDS = ("equipment_sha256", "virtual_sensors_sha256", "dashboard_layout_sha256")
 IDENTITY_FIELDS = ("cube_id", "boot_session_id", "firmware_version", "firmware_elf_sha256")
@@ -192,6 +193,8 @@ def dashboard_layout_digest(record):
                 any(not isinstance(pair, list) or len(pair) != 2 or
                     any(not valid_dashboard_identifier(value, 80) for value in pair) for pair in layout["sources"])):
             raise ValueError("Invalid saved Founder dashboard layout")
+    if len(json.dumps(record, separators=(",", ":")).encode("utf-8")) > DASHBOARD_LAYOUT_MAX_BYTES:
+        raise ValueError("Saved Founder dashboard layout exceeds 8 KiB including its revision")
     return json_digest(record)
 
 

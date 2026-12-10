@@ -8,7 +8,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
 
-from configuration_backup import (dashboard_layout_digest, read_climate_inputs, read_climate_targets,
+from configuration_backup import (DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_climate_inputs, read_climate_targets,
                                   read_schedule_timezone, validate_equipment_export, virtual_sensor_digest, write_backup)
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
@@ -21,7 +21,6 @@ EQUIPMENT_PATH = "/api/v1/configuration"
 VIRTUAL_SENSORS_PATH = "/api/v1/virtual-sensors/configuration"
 DASHBOARD_LAYOUT_PATH = "/api/v1/dashboard/layout"
 BACKUP_MAX_BYTES = 16 * 1024
-DASHBOARD_LAYOUT_MAX_BYTES = 8 * 1024
 OTA_ERRORS = ("AUTH", "BEGIN", "CONNECT", "RECEIVE", "END", "UNKNOWN")
 
 

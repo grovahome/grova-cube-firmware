@@ -303,6 +303,8 @@ and current equipment revision. The optional archive contains the normal
 equipment and named-sensor JSON exports. For a saved shared layout it also
 contains the browser-compatible dashboard file. A shared layout that has
 never been saved has revision zero in the manifest and no layout file.
+Offline verification applies the firmware's 8 KiB limit to the compact saved
+layout record, including its version and revision.
 Browser-local dashboard preferences stay on the originating browser.
 
 ```sh

@@ -826,6 +826,34 @@ class CheckOtaTest(unittest.TestCase):
                                           dashboard={"version": 1, "revision": 0, "layout": None}, after_status=changed)
         self.assertEqual((result, output), (2, ""))
 
+    def test_archive_layout_limit_includes_the_saved_revision(self):
+        cards = {key: [] for key in ("hidden", "order", "wide", "sources", "sourceCards")}
+        record = {"version": 1, "revision": 9, "layout": cards}
+        cards["order"] = ["a" * 100] * 78 + ["z"]
+        remaining = 8192 - len(json.dumps(record, separators=(",", ":")))
+        self.assertLessEqual(1 + remaining, 100)
+        cards["order"][-1] += "z" * remaining
+        self.assertEqual(len(json.dumps(record, separators=(",", ":"))), 8192)
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                     "firmware_version": STATUS["firmware_version"], "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 1, "items": []}
+        receipt = {"cube_id": BOARD, "firmware_version": STATUS["firmware_version"], "firmware_elf_sha256": ELF_SHA256,
+                   "boot_session_id": "01" * 8, "equipment_revision": 0, "virtual_sensors_revision": 0,
+                   "equipment_sha256": bundles.json_digest(equipment["configuration"]), "virtual_sensors_sha256": bundles.json_digest(registry)}
+        path = self.image.with_suffix(".zip")
+        for revision in (9, 10):
+            record["revision"] = revision
+            receipt.update(dashboard_layout_revision=revision, dashboard_layout_sha256=bundles.json_digest(record))
+            if revision == 9:
+                bundles.write_backup(path, receipt, equipment, registry, record)
+                self.assertEqual(bundles.read_verified_backup(path)[3], cards)
+                saved = path.read_bytes()
+            else:
+                with self.assertRaisesRegex(ValueError, "8 KiB"):
+                    bundles.write_backup(path, receipt, equipment, registry, record)
+                self.assertEqual(path.read_bytes(), saved)
+
     def test_configuration_archive_publishes_only_complete_scopes(self):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "virtual_sensors": {"settings_ok": True, "revision": 4}}
         registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
