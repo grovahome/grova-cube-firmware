@@ -61,6 +61,12 @@ jobs:
       - name: Verify same-fixture bench comparison
         run: python tests/controller/compare_soak_test.py
 
+      - name: Verify Board 2 soak verdict reconciliation
+        run: python tests/controller/soak_audit_test.py
+
+      - name: Verify bench update evidence against the pinned image and backup
+        run: python tests/controller/soak_update_test.py
+
       - name: Test offline actuator history comparison
         run: python tests/controller/actuation_history_test.py
 
@@ -72,6 +78,9 @@ jobs:
 
       - name: Test temperature baseline and reference review
         run: python tests/controller/temperature_baseline_test.py
+
+      - name: Test prospective temperature comparisons
+        run: python tests/controller/temperature_estimate_test.py
 
       - name: Test typed virtual-signal recipes
         run: python tests/controller/history_recipe_test.py
