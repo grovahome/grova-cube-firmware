@@ -60,6 +60,10 @@ def source_id(value):
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9@/]{1,39}", value) is not None
 
 
+def physical_source_id(value):
+    return source_id(value) and not value.startswith("virtual/")
+
+
 def validate_climate_inputs(inputs):
     if inputs == {"mode": "auto"}:
         return inputs
@@ -92,7 +96,7 @@ def valid_virtual_option(field, value):
         return False
     if field == "margin":
         return (set(value) == {"surface_temperature_source", "surface_signal", "dew_point_source_id", "dew_point_signal"}
-                and source_id(value["surface_temperature_source"])
+                and physical_source_id(value["surface_temperature_source"])
                 and value["surface_signal"] == "climate.temperature_c" and value["dew_point_signal"] == "climate.dew_point_c"
                 and unsigned_32(value["dew_point_source_id"]) and value["dew_point_source_id"] > 0)
     if field == "leaf_vpd":
@@ -100,15 +104,16 @@ def valid_virtual_option(field, value):
             return (set(value) == {"mode", "offset_k"} and type(value["offset_k"]) in (float, int)
                     and -100 <= value["offset_k"] <= 100)
         return (set(value) == {"mode", "temperature_source", "temperature_signal"} and value["mode"] == "measured"
-                and source_id(value["temperature_source"]) and value["temperature_signal"] == "climate.temperature_c")
+                and physical_source_id(value["temperature_source"]) and value["temperature_signal"] == "climate.temperature_c")
     if field == "co2_comparison":
-        return set(value) == {"source", "reference_source"} and all(source_id(source) for source in value.values())
+        return (set(value) == {"source", "reference_source"} and all(physical_source_id(source) for source in value.values())
+                and value["source"] != value["reference_source"])
     if field == "drying_potential":
         if value.get("pressure_mode") == "standard":
             return set(value) == {"pressure_mode"}
         return (set(value) == {"pressure_mode", "pressure_source", "reference_pressure_source"}
-                and value["pressure_mode"] == "measured" and source_id(value["pressure_source"])
-                and source_id(value["reference_pressure_source"]))
+                and value["pressure_mode"] == "measured" and physical_source_id(value["pressure_source"])
+                and physical_source_id(value["reference_pressure_source"]))
     return False
 
 
@@ -126,7 +131,7 @@ def valid_virtual_item(item, backup):
              if item["token_high"] or item["token_low"] else backup["controller"])
     name = item["name"]
     return (item["source"] == f'virtual/{token}/{item["id"]}'
-            and all(source_id(item[key]) and not item[key].startswith("virtual/") for key in ("temperature_source", "humidity_source"))
+            and all(physical_source_id(item[key]) for key in ("temperature_source", "humidity_source"))
             and isinstance(name, str) and 0 < len(name.encode("utf-8")) < 40 and name == name.strip(" ")
             and all(ord(char) >= 32 and ord(char) != 127 for char in name))
 
@@ -141,8 +146,23 @@ def virtual_sensor_digest(backup, board_id):
         raise ValueError("Expected the virtual sensor export for this Founder controller")
     items = backup["items"]
     if (len(items) > 8 or not all(valid_virtual_item(item, backup) for item in items) or
-            len({item["id"] for item in items}) != len(items)):
+            len({item["id"] for item in items}) != len(items) or len({item["name"] for item in items}) != len(items)):
         raise ValueError("Invalid fields or identity in virtual sensor backup")
+    definitions = {item["id"]: item for item in items}
+    for item in items:
+        reference = item.get("comparison_reference_id")
+        if ((reference is not None and (reference == item["id"] or reference not in definitions)) or
+                ("drying_potential" in item and reference is None)):
+            raise ValueError("Invalid comparison reference in virtual sensor backup")
+        # Founder permits at most three definitions in a dew-point dependency chain.
+        node = item
+        depth = 1
+        while "margin" in node:
+            dependency = node["margin"]["dew_point_source_id"]
+            depth += 1
+            if dependency not in definitions or depth > 3:
+                raise ValueError("Invalid dew-point dependency chain in virtual sensor backup")
+            node = definitions[dependency]
     return json_digest(backup)
 
 

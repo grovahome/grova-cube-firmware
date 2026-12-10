@@ -964,7 +964,7 @@ class CheckOtaTest(unittest.TestCase):
                 "next_id": 2, "items": [VIRTUAL_ITEM], "version": 1}
         temp = VIRTUAL_ITEM["temperature_source"]
         options = ((2, "margin", {"surface_temperature_source": temp, "surface_signal": "climate.temperature_c",
-                                  "dew_point_source_id": 1, "dew_point_signal": "climate.dew_point_c"}),
+                                  "dew_point_source_id": 2, "dew_point_signal": "climate.dew_point_c"}),
                    (3, "leaf_vpd", {"mode": "estimated", "offset_k": -2.5}),
                    (3, "leaf_vpd", {"mode": "measured", "temperature_source": temp, "temperature_signal": "climate.temperature_c"}),
                    (4, "comparison_reference_id", 2),
@@ -974,13 +974,16 @@ class CheckOtaTest(unittest.TestCase):
         for version, field, option in options:
             with self.subTest(version=version, option=option):
                 item = {**VIRTUAL_ITEM, field: option}
-                record = {**base, "version": version, "items": [item]}
+                reference = {**VIRTUAL_ITEM, "id": 2, "source": "virtual/001122AABBCC/2", "name": "reference"}
+                if field == "drying_potential":
+                    item["comparison_reference_id"] = 2
+                record = {**base, "version": version, "next_id": 3, "items": [item, reference]}
                 self.assertEqual(bundles.virtual_sensor_digest(record, BOARD), bundles.json_digest(record))
                 with self.assertRaises(ValueError):
                     bundles.virtual_sensor_digest({**record, "version": version - 1}, BOARD)
                 extra = {**option, "password": "private"} if isinstance(option, dict) else {"password": "private"}
                 with self.assertRaises(ValueError):
-                    bundles.virtual_sensor_digest({**record, "items": [{**item, field: extra}]}, BOARD)
+                    bundles.virtual_sensor_digest({**record, "items": [{**item, field: extra}, reference]}, BOARD)
         token = {**VIRTUAL_ITEM, "token_low": 15, "source": "virtual/000000000000000F/1"}
         self.assertTrue(bundles.virtual_sensor_digest({**base, "items": [token]}, BOARD))
         for record in ({**base, "password": "private"}, {**base, "items": [VIRTUAL_ITEM] * 9},
@@ -990,6 +993,38 @@ class CheckOtaTest(unittest.TestCase):
                           {"name": {"password": "private"}}, {"name": "ü" * 20}, {"password": "private"}))):
             with self.assertRaises(ValueError):
                 bundles.virtual_sensor_digest(record, BOARD)
+
+    def test_archive_virtual_sensor_dependencies_follow_founder_registry_limits(self):
+        def sensor(identity, **options):
+            return {**VIRTUAL_ITEM, "id": identity, "source": f"virtual/001122AABBCC/{identity}",
+                    "name": f"zone {identity}", **options}
+
+        def margin(identity):
+            return {"surface_temperature_source": VIRTUAL_ITEM["temperature_source"], "surface_signal": "climate.temperature_c",
+                    "dew_point_source_id": identity, "dew_point_signal": "climate.dew_point_c"}
+
+        def verify(*items):
+            record = {"format": "grova-virtual-climate", "version": 6, "controller": "001122AABBCC",
+                      "next_id": 5, "items": list(items)}
+            return bundles.virtual_sensor_digest(record, BOARD)
+
+        self.assertTrue(verify(sensor(1, margin=margin(2)), sensor(2, margin=margin(3)), sensor(3)))
+        self.assertTrue(verify(sensor(1, comparison_reference_id=2), sensor(2, comparison_reference_id=1)))
+        for items in ([sensor(1), sensor(2, name="zone 1")], [sensor(1, comparison_reference_id=1)],
+                      [sensor(1, comparison_reference_id=2)], [sensor(1, drying_potential={"pressure_mode": "standard"})],
+                      [sensor(1, margin=margin(2))], [sensor(1, margin=margin(2)), sensor(2, margin=margin(1))],
+                      [sensor(i, margin=margin(i + 1)) for i in (1, 2, 3)] + [sensor(4)]):
+            with self.subTest(items=items), self.assertRaises(ValueError):
+                verify(*items)
+        named = VIRTUAL_ITEM["source"]
+        for options in ({"margin": {**margin(2), "surface_temperature_source": named}},
+                        {"leaf_vpd": {"mode": "measured", "temperature_signal": "climate.temperature_c", "temperature_source": named}},
+                        {"co2_comparison": {"source": named, "reference_source": VIRTUAL_ITEM["temperature_source"]}},
+                        {"co2_comparison": dict.fromkeys(("source", "reference_source"), VIRTUAL_ITEM["temperature_source"])},
+                        {"drying_potential": {"pressure_mode": "measured", "pressure_source": named,
+                                              "reference_pressure_source": VIRTUAL_ITEM["humidity_source"]}}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                verify(sensor(1, comparison_reference_id=2, **options), sensor(2))
 
     def test_virtual_snapshot_is_pinned_and_compared_without_exposing_content(self):
         expected = {"settings_ok": True, "revision": 4}
