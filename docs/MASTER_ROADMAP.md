@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **INS-005 · units and capture spacing.** The offline actuator comparison now requires percentage units for the selected and competing ports. A synthetic capture interval of 29,999 ms suppressed the comparison; the 30,000 ms boundary passed across uptime wrap. All 30 archive and actuation-history tests passed. Physical correlation remains open.
+
 - **CFG-002 · partial sensor recovery.** A verified ZIP referenced two missing sensors. After one definition was supplied in the simulated installed registry, the new preview reported only the remaining source and kept equipment blocked at revision 8. A concurrent equipment revision change invalidated the result. Once both sources were present, a fresh preview succeeded at sensor revision 7 and equipment revision 8. The CLI used only status, registry and preview calls. All 43 checker and backup tests passed. Two-board recovery remains open.
 
 - **INS-008 / TEST-005 · digital usage input and offline regression.** The estimator now uses the recorder's JSON reader for both status files. Duplicate boot or counter fields and non-finite numbers caused exit 1 before the existing ledger changed. All 18 usage tests passed. Full Python discovery ran 381 tests: 380 passed and Windows skipped the package symlink test because the process lacked link creation privileges. Physical meter qualification remains open.

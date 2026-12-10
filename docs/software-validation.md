@@ -2374,6 +2374,11 @@ The output includes the two uptime readings that bound the observed
 transition. It withholds the difference when the windows have gaps,
 insufficient evidence or overlapping output changes.
 
+For offline comparisons, every output command series must use percent.
+The comparison also checks that consecutive captures inside the window are
+at least 30 seconds apart, matching the Founder's capture scheduler. Faster
+samples would overweight a short interval in the median and coverage count.
+
 If the selected series includes measurement ages, the offline tool counts
 a reading only when its capture and measurement both fall in that window.
 A missing age or a reading cached before the window reduces coverage.

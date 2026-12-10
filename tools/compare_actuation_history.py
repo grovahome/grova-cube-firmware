@@ -133,11 +133,11 @@ def compare_history(history, output, source, quantity, window_minutes=5, minimum
     ticks, timeline, series = parse_history(history)
     duty = {
         port: row["values"] for port in sorted(FOUNDER_OUTPUT_IDS)
-        if (row := series.get((port, "actuation.percent"))) is not None and row["kind"] == "output"
+        if (row := series.get((port, "actuation.percent"))) is not None and (row["kind"], row["unit"]) == ("output", "%")
     }
     measurement = series.get((source, quantity))
     if measurement is None or measurement["kind"] != "sensor" or output not in duty:
-        raise ValueError("The selected sensor and output series must both be retained in the snapshot")
+        raise ValueError("The snapshot must retain the selected sensor and a percentage series for the selected output")
     if any(value is not None and not 0 <= value <= 100 for values in duty.values() for value in values):
         raise ValueError("Invalid output percentage in the live history")
     ages = (measurement.get("sample_age_ms") if sensor_history is None else
@@ -173,6 +173,8 @@ def compare_history(history, output, source, quantity, window_minutes=5, minimum
     stamps = [low, *(timeline[i] for i in window), high]
     if not before or not after or any(right - left > 2 * SAMPLE_INTERVAL_MS for left, right in zip(stamps, stamps[1:])):
         return {**report, "status": "capture_gap"}
+    if any(timeline[right] - timeline[left] < SAMPLE_INTERVAL_MS for left, right in zip(window, window[1:])):
+        return {**report, "status": "captures_too_close"}
 
     incomplete = {port for port, values in duty.items() if any(values[i] is None for i in window)}
     missing = sorted((FOUNDER_OUTPUT_IDS - duty.keys()) | incomplete)

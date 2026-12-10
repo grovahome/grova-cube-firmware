@@ -745,6 +745,27 @@ archive.configure(Path(sys.argv[2]), "board", 1, int(sys.argv[3]), max_kib=256)
         selected["values"][2] = 1
         self.assertEqual(self.compare(history)["status"], "additional_selected_output_changes")
 
+    def test_requires_percent_units_on_selected_and_competing_ports(self):
+        history = snapshot()
+        selected = next(row for row in history["series"] if row["source"] == OUTPUT)
+        selected["unit"] = "V"
+        with self.assertRaisesRegex(ValueError, "percentage series"):
+            self.compare(history)
+        selected["unit"] = "%"
+        next(row for row in history["series"] if row["source"] == "FAN1")["unit"] = "W"
+        report = self.compare(history)
+        self.assertEqual(report["outputs_without_complete_evidence"], ["FAN1"])
+        self.assertNotIn("observed_difference", report)
+
+    def test_too_close_captures_cannot_satisfy_window_coverage(self):
+        history = snapshot(UINT32_MAX - 140_000)
+        history["samples"][7]["uptime_ms"] -= 1
+        report = self.compare(history)
+        self.assertEqual(report["status"], "captures_too_close")
+        self.assertNotIn("observed_difference", report)
+        history["samples"][7]["uptime_ms"] += 1
+        self.assertEqual(self.compare(history)["status"], "observed")
+
     def test_requires_known_outputs_and_enough_valid_sensor_samples(self):
         history = snapshot()
         history["series"] = [row for row in history["series"] if row["source"] != "FAN2"]
