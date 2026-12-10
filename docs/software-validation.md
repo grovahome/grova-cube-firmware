@@ -1288,6 +1288,17 @@ Founder build and standalone image checks passed.
 
 ## Founder dashboard background polling
 
+Founder .338 also defers building the System diagnostic rows while another
+view is active or an enclosing disclosure is closed. Status acquisition and
+the warning list continue. A Chromium mutation observer on the diagnostic
+rows recorded zero changes during a status update under a closed disclosure.
+Opening the panel displayed the current rule-input counts. Following a warning
+from Overview displayed the updated missing-reference count and focused the
+diagnostic rows. These browser checks use simulated controller responses.
+All twelve UI suites passed. Two additional browser contexts loaded the gzip
+dashboard from the successful Founder S3 build (102,501 bytes compressed,
+372,538 bytes decoded). Loop timing on a physical Core remains to be measured.
+
 Founder `.191` skips automatic status and history requests while the
 dashboard tab is hidden. Returning to the tab gates the controls until
 a fresh status response arrives. When a previous status read is still

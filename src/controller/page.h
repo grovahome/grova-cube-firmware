@@ -465,6 +465,7 @@ function showView(view){
  }
  if(['overview','history'].includes(view)&&connected)refreshHistory();
  if(state)renderEvents(state);
+ if(view==='settings')renderSystemDiagnostics();
  if(view==='history'){drawHistory();refreshDailyHistory();}
 }
 const row=(parent,name,value)=>{const d=document.createElement('div');d.className='row';const a=document.createElement('span'),b=document.createElement('span');a.textContent=name;b.textContent=value;d.append(a,b);parent.append(d);return d;};
@@ -1936,6 +1937,25 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  renderEvents(d);
  el('wifiStatus').textContent=d.wifi_direct?'GROVA-Direktmodus · '+d.ip:d.wifi_connected?'Verbunden · '+d.ip:'Nicht verbunden';el('displayStatus').textContent=(d.oled_present?'I²C-Verbindung aktiv':'Kein Display erreichbar')+' · '+(d.display.controller||'SSD1317');el('clock').replaceChildren();row(el('clock'),'Uhrzeit',d.time_synced?new Date(d.epoch_s*1000).toLocaleString('de-DE',{timeZone:d.schedule_timezone||'Europe/Berlin'}):'Noch nicht synchronisiert');row(el('clock'),'Hardware-Uhr',!d.rtc.enabled?'Deaktiviert':d.rtc.present?(d.rtc.valid?'Bereit':'Zeit prüfen'):'Nicht erkannt');el('rtcToggle').textContent=d.rtc.enabled?'Hardware-Uhr deaktivieren':'Hardware-Uhr aktivieren';
  if(d.time_source==='manual')row(el('clock'),'Zeitquelle','Manuell bis zum nächsten NTP-Abgleich oder Neustart');
+ systemDiagnosticsDirty=true;renderSystemDiagnostics();gateControls();
+ if(['overview','history'].includes(currentView)){
+  if(!wasConnected||restarted){refreshHistory();refreshDailyHistory();}
+  else if(el('trendHistory').open){
+   if(historyConfigChanged||(historyEventsChanged&&el('trendEvents').open))drawHistory();
+   if(historyConfigChanged)refreshHistorySummary();
+  }
+ }
+ }catch(e){
+  if(visibilityEpoch===statusVisibilityEpoch)showOffline();
+  return false;
+ }finally{
+  statusBusy=false;
+  if(visibilityEpoch!==statusVisibilityEpoch&&!document.hidden)refresh();
+ }}
+let systemDiagnosticsDirty=true;
+function renderSystemDiagnostics(){
+ if(!state||!systemDiagnosticsDirty||currentView!=='settings'||el('system').closest('details:not([open])'))return;
+ const d=state;
  el('system').replaceChildren();row(el('system'),'Board-ID',d.cube_id);row(el('system'),'Firmware',d.firmware_version||'Unbekannt');row(el('system'),'Build',(d.firmware_build_date||'')+' '+(d.firmware_build_time||''));row(el('system'),'OTA',d.ota_ready?'Bereit im Heimnetz':'Nicht bereit');row(el('system'),'Softwarestatus',d.warning);row(el('system'),'Ausgangstreiber',d.outputs_ready?'Bereit':'Initialisierung fehlgeschlagen');row(el('system'),'Zeitquelle',d.time_source);row(el('system'),'Batterieumschaltung',d.rtc.backup_configured?'Konfiguriert':'Nicht konfiguriert');
  const scan=i2cRootDiagnostics(d.i2c_root_scan);
  row(el('system'),'I²C-Multiplexer',muxLabels[scan?.mux_state]??(d.mux_present?'Erkannt':'Nicht erkannt'));
@@ -2095,21 +2115,12 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  if(d.ota_ready===true&&typeof d.ota_hostname==='string'&&/^GROVA-[0-9A-F]{12}$/.test(d.ota_hostname)){
   row(el('system'),'OTA-Hostname',d.ota_hostname+'.local');
  }
- el('devices').textContent=JSON.stringify(d.devices,null,2);gateControls();
- if(['overview','history'].includes(currentView)){
-  if(!wasConnected||restarted){refreshHistory();refreshDailyHistory();}
-  else if(el('trendHistory').open){
-   if(historyConfigChanged||(historyEventsChanged&&el('trendEvents').open))drawHistory();
-   if(historyConfigChanged)refreshHistorySummary();
-  }
- }
- }catch(e){
-  if(visibilityEpoch===statusVisibilityEpoch)showOffline();
-  return false;
- }finally{
-  statusBusy=false;
-  if(visibilityEpoch!==statusVisibilityEpoch&&!document.hidden)refresh();
- }}
+ el('devices').textContent=JSON.stringify(d.devices,null,2);
+ systemDiagnosticsDirty=false;
+}
+el('view-settings').addEventListener('toggle',event=>{
+ if(event.target.open&&event.target.contains(el('system')))renderSystemDiagnostics();
+},true);
 function pollStatus(){if(!document.hidden)refresh();}
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)return;
@@ -3296,7 +3307,7 @@ function renderWarnings(d){const entries=warningEntries(d);el('warningPanel').hi
  for(let parent=system.parentElement;parent;parent=parent.parentElement){
   if(parent.tagName==='DETAILS')parent.open=true;
  }
- system.focus();
+ renderSystemDiagnostics();system.focus();
 });else if(w.id)button(box,'Zur Regeldiagnose',()=>{
  showView('overview');
  const target=el('diagnosis_'+w.id);
