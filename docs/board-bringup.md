@@ -1067,6 +1067,14 @@ and 1,600 deflate attempts (all successful). The four failures below use UTC.
 Counter changes compare the successful status samples immediately before and
 after each failure on the same boot.
 
+Offline replay reports these history and snapshot comparisons per route under
+`workload_failure_windows`. Multiple failed reads between the same status
+samples share one window and one set of counter deltas. Missing endpoints,
+changed controller or boot IDs, and missing, decreasing or saturated counters
+leave those reads unbracketed. An explicit untouched-route marker supplies
+a zero baseline. Counters cover every client that used the route in that
+window, so a delta cannot identify which request produced it.
+
 | UTC | Failed read | Client observation | Firmware counter changes in the window |
 | --- | --- | --- | --- |
 | 9 Dec 16:22:06 | Weekly history | `URLError` after 5,006 ms | Weekly responses stayed at 99 and send failures stayed at zero. |

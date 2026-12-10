@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003 offline replay reports firmware response and send-failure counter changes around failed history and snapshot reads.
+
 - PERF-003 equal-window soak comparisons now identify the selected history source and signal for each capture.
 
 - CFG-002 archive preview checks the final Core, boot and revisions before interpreting optional climate settings.

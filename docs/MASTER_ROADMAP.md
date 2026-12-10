@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 · Firmware counters around failed workload reads.** The offline reporter grouped .327's two failed history reads into one same-boot window per route. Neither window showed an additional firmware response or send failure. The cause of the client errors remains open. All 118 recorder tests, ten comparator tests and six auditor tests passed. The selected-series auditor reproduced the 24-hour FAIL. [Counter evidence and limits](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
+
 - **PERF-003 · Selected history series in elapsed-window comparisons.** The comparator reports the source and signal selected by each recorder. The first 2,100 seconds of the .327 pretest and the 24-hour recording both selected `SHT4x@ch3/0x44` temperature and had 78 successful status reads, zero status errors and a 27 s maximum elapsed status gap. The full 24-hour qualification failed. All ten comparator tests passed, including different signals requested through the same route.
 
 - **CFG-002 · Final status evidence.** With climate targets in the archive, the CLI rejected a null final status, a foreign Core and a different boot before interpreting the final climate settings. Each case exited 1 with an identity diagnostic and no compatibility report. All 41 archive/OTA tests passed. Four archived Board 1 and Board 2 configuration ZIPs from .252, .279, .310 and .325 verified offline. Their registries were empty, so the named-sensor recovery evidence comes from the simulated tests.

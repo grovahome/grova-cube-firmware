@@ -447,14 +447,18 @@ def compare_short_body(counts, before, after, advertised, received):
     group["equal" if detail["accepted_bytes"] == received else "different"] += 1
 
 
-def status_failure_delta(before, after):
+def same_controller_boot(before, after):
     if before is None:
-        return None
+        return False
     boot = after.get("boot_session_id")
-    if not isinstance(boot, str) or not BOOT_SESSION_HEX.fullmatch(boot) or before.get("boot_session_id") != boot:
-        return None
     cube = after.get("cube_id")
-    if not isinstance(cube, str) or not cube or before.get("cube_id") != cube:
+    return (isinstance(boot, str) and BOOT_SESSION_HEX.fullmatch(boot) is not None and
+            before.get("boot_session_id") == boot and isinstance(cube, str) and bool(cube) and
+            before.get("cube_id") == cube)
+
+
+def status_failure_delta(before, after):
+    if not same_controller_boot(before, after):
         return None
     first, last = before.get(STATUS_SEND_FAILURE_FIELD), after.get(STATUS_SEND_FAILURE_FIELD)
     if type(first) is int and type(last) is int and 0 <= first <= last < UINT32_MAX:
@@ -533,6 +537,19 @@ def untouched_http_routes(status, history_routes, snapshot_routes):
             if missing:
                 untouched[group] = missing
     return untouched or None
+
+
+def workload_send_counts(sample, group, route):
+    raw = sample.get(f"{group}_http_timing", {})
+    untouched = sample.get("untouched_http_routes")
+    if isinstance(raw, dict) and route not in raw and isinstance(untouched, dict):
+        routes = untouched.get(group)
+        if isinstance(routes, list) and route in routes:
+            return 0, 0
+    timing = route_timings(raw, (route,)).get(route, {})
+    if "send_failure_count" in timing:
+        return timing["response_count"], timing["send_failure_count"]
+    return None
 
 
 def mqtt_telemetry_timing(row):
@@ -825,6 +842,8 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     client_503s = Counter()
     client_uncoded_failures = Counter()
     transport_failures = {}
+    pending_workload_failures = Counter()
+    workload_failure_windows = {}
 
     body_length_failures = {}
     pending_short_reads = pending_status_errors = 0
@@ -1045,6 +1064,12 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                 client_reads[key] += 1
                 if not successful:
                     count_client_failure(key, row, row.get("error"))
+                    pending_workload_failures[key] += 1
+                    totals = workload_failure_windows.setdefault(key, {
+                        "unbracketed_reads": 0, "bracketed_reads": 0, "windows": 0,
+                        "unchanged_windows": 0, "responses_in_windows": 0, "send_failures_in_windows": 0,
+                    })
+                    totals["unbracketed_reads"] += 1
                 client_timed_reads[key] += has_read_time
                 if has_read_time:
                     peaks = workload_read_peaks[kind]
@@ -1109,6 +1134,21 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
                     reasons[detail["reason"]] = reasons.get(detail["reason"], 0) + 1
         pending_short_reads = pending_status_errors = 0
         advertised_last = received_last = None
+        if pending_workload_failures and same_controller_boot(last_sample, row):
+            for key, reads in pending_workload_failures.items():
+                group, route = key.split("/", 1)
+                before = workload_send_counts(last_sample, group, route)
+                after = workload_send_counts(row, group, route)
+                if before is None or after is None or any(not a <= b < UINT32_MAX for a, b in zip(before, after)):
+                    continue
+                totals = workload_failure_windows[key]
+                totals["unbracketed_reads"] -= reads
+                totals["bracketed_reads"] += reads
+                totals["windows"] += 1
+                totals["unchanged_windows"] += before == after
+                totals["responses_in_windows"] += after[0] - before[0]
+                totals["send_failures_in_windows"] += after[1] - before[1]
+        pending_workload_failures.clear()
         last_sample = row
         usage = row.get("output_command_usage")
         if isinstance(usage, dict):
@@ -1442,6 +1482,7 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             **short_read_windows, "unbracketed_short_reads": short_read_windows["unbracketed_short_reads"] + pending_short_reads
         },
         "http_transport_failures_by_route": transport_failures,
+        "workload_failure_windows": workload_failure_windows,
         "http_client_failures": {
             route: {"failed_reads": client_failed_reads[route], "http_503": client_503s[route],
                     "failures_without_status": client_uncoded_failures[route]}

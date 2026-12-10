@@ -1571,6 +1571,33 @@ class RecordSoakTest(unittest.TestCase):
         self.assertFalse(report["status_checks_passed"])
         self.assertFalse(report["workload_checks_passed"])
 
+    def test_workload_failures_share_only_adjacent_same_boot_route_counters(self):
+        start = {"firmware": "test", "duration_s": 60, "interval_s": 5,
+                 "history_routes": ["weekly"], "snapshot_routes": ["events"]}
+        failed = {"type": "history_request", "route": "weekly", "error": "URLError"}
+        failed_snapshot = {"type": "snapshot_request", "route": "events", "status": 503}
+        sample = {"type": "sample", "healthy": True, "cube_id": "board2", "boot_session_id": "1234567890abcdef"}
+        def timing(responses, failures):
+            return {**dict.fromkeys(record_soak.HTTP_TIMING_FIELDS, 1), "last_status": 200,
+                    "unavailable_count": 0, "response_count": responses, "send_failure_count": failures}
+        first = {**sample, "untouched_http_routes": {"history": ["weekly"], "snapshot": ["events"]}}
+        seen = {**sample, "history_http_timing": {"weekly": timing(4, 1)}}
+        rows = [failed, first, failed, failed_snapshot, failed, seen, failed, seen, failed]
+        def report(rows):
+            return record_soak.summarize_rows(start, [dict(row, elapsed_s=i) for i, row in enumerate(rows)],
+                                              interim=True)["workload_failure_windows"]
+        result = report(rows)
+        self.assertEqual(result["history/weekly"], {"bracketed_reads": 3, "unbracketed_reads": 2, "windows": 2,
+                         "unchanged_windows": 1, "responses_in_windows": 4, "send_failures_in_windows": 1})
+        self.assertEqual(result["snapshot/events"]["unbracketed_reads"], 1)
+        self.assertEqual(result["snapshot/events"]["windows"], 0)
+        for final in ({**seen, "cube_id": "other"}, {**seen, "boot_session_id": "0" * 16}, sample,
+                      {**sample, "history_http_timing": {"weekly": timing(3, 1)}},
+                      {**sample, "history_http_timing": {"weekly": timing(record_soak.UINT32_MAX, 1)}}):
+            with self.subTest(final=final):
+                result = report([seen, failed, final, seen])["history/weekly"]
+                self.assertEqual((result["windows"], result["unbracketed_reads"]), (0, 1))
+
     def test_status_short_read_windows_require_matching_board_boot_and_usable_counters(self):
         start = {"firmware": "test", "duration_s": 60, "interval_s": 5}
         error = {"type": "error", "reason": "body_length"}
