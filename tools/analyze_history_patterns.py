@@ -115,7 +115,7 @@ def watering_patterns(history, pump, sensor, minimum_rise, *, sensor_history=Non
     return report
 
 
-def opening_patterns(history, light_source, co2_source, threshold, minimum_drop):
+def opening_patterns(history, light_source, co2_source, threshold, minimum_drop, *, light_history=None, co2_history=None):
     if not all(math.isfinite(v) and v > 0 for v in (threshold, minimum_drop)):
         raise ValueError("Supply positive finite light and CO2 thresholds")
     ticks, timeline, series = parse_history(history)
@@ -127,8 +127,14 @@ def opening_patterns(history, light_source, co2_source, threshold, minimum_drop)
         raise ValueError("Missing CO2 history for the selected sensor")
     if any(v is not None and v < 0 for row in (light, co2) for v in row["values"]):
         raise ValueError("Negative illuminance or CO2")
+    light_ages = (light.get("sample_age_ms") if light_history is None else
+                  paired_ages(history, ticks, timeline, light, light_history))
+    co2_ages = (co2.get("sample_age_ms") if co2_history is None else
+                paired_ages(history, ticks, timeline, co2, co2_history))
+    timed = light_ages is not None or co2_ages is not None
     report = dict(capture=check_capture_identity(history), light_source=light_source, co2_source=co2_source,
-                  threshold_lux=threshold, minimum_drop_ppm=minimum_drop, brightenings=[])
+                  threshold_lux=threshold, minimum_drop_ppm=minimum_drop,
+                  sensor_timing="measurement_age" if timed else "capture_only", brightenings=[])
     for i in range(2, len(ticks) - 1):
         lux = light["values"][i - 2:i + 2]
         if None in lux or not max(lux[:2]) < threshold <= min(lux[2:]):
@@ -142,11 +148,26 @@ def opening_patterns(history, light_source, co2_source, threshold, minimum_drop)
         readings = co2["values"][i - 2:i + 2]
         if None in readings:
             continue
+        co2_time = timeline[i - 2:i + 2]
+        if timed:
+            if (light_ages is None or co2_ages is None or
+                    None in light_ages[i - 2:i + 2] + co2_ages[i - 2:i + 2]):
+                continue
+            light_time = [timeline[j] - light_ages[j] for j in range(i - 2, i + 2)]
+            co2_time = [timeline[j] - co2_ages[j] for j in range(i - 2, i + 2)]
+            event["light_measurement_uptimes_ms"] = [(ticks[0] + t) & UINT32_MAX for t in light_time]
+            event["co2_measurement_uptimes_ms"] = [(ticks[0] + t) & UINT32_MAX for t in co2_time]
+            if event["transition_time"]:
+                # Narrow the journal window to whole seconds inside the measured light transition.
+                event["transition_time"]["first_epoch_s"] -= light_ages[i - 1] // 1000
+                event["transition_time"]["last_epoch_s"] -= (light_ages[i] + 999) // 1000
+            if co2_time[1] > light_time[1] or co2_time[2] < light_time[2]:
+                continue
         drop = min(readings[:2]) - max(readings[2:])
         event.update(co2_ppm=readings, sustained_drop_ppm=drop)
         if drop < minimum_drop:
             event["assessment"] = "no_sustained_drop"
-        elif trend_explains_change(readings[:2], readings[2:], timeline, i - 2, i, -1):
+        elif trend_explains_change(readings[:2], readings[2:], co2_time, 0, 2, -1):
             event["assessment"] = "co2_already_falling"
         else:
             event["assessment"] = output_evidence(series, i - 2, i + 1) or "possible_opening"
@@ -201,6 +222,8 @@ def main():
     opening.add_argument("snapshot", type=Path)
     opening.add_argument("--light-source", required=True)
     opening.add_argument("--co2-source", required=True)
+    opening.add_argument("--light-history", type=Path, help="Identified illuminance export with measurement ages")
+    opening.add_argument("--co2-history", type=Path, help="Identified CO2 export with measurement ages")
     opening.add_argument("--threshold-lux", required=True, type=float)
     opening.add_argument("--minimum-drop-ppm", required=True, type=float)
     for mode in (water, opening):
@@ -213,7 +236,9 @@ def main():
                                        sensor_history=read_history(args.sensor_history) if args.sensor_history else None)
         else:
             report = opening_patterns(history, args.light_source, args.co2_source,
-                                      args.threshold_lux, args.minimum_drop_ppm)
+                                      args.threshold_lux, args.minimum_drop_ppm,
+                                      light_history=read_history(args.light_history) if args.light_history else None,
+                                      co2_history=read_history(args.co2_history) if args.co2_history else None)
         if args.journal is not None:
             compare_observations(args.journal, history, report, args.mode)
     except (OSError, ValueError, RecursionError, OverflowError, sqlite3.Error) as exc:

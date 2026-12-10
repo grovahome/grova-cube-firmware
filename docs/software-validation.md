@@ -694,6 +694,13 @@ retains the four measured uptimes and labels legacy capture-only timing.
 Opening
 requires two dark samples followed by two bright samples, with both
 later CO2 readings below both earlier readings by the selected margin.
+Use `opening --light-history light.json --co2-history co2.json` with the
+identified sensor exports from the same Core and boot. When either series
+supplies ages, all four readings of both series need measured times. The
+last baseline CO2 reading must be at or before the last dark measurement,
+and the first later CO2 reading at or after the first bright measurement.
+The CO2 trend uses measured intervals. The journal onset window rounds
+the light transition inward to whole seconds.
 Each inference requires 27–45 seconds between adjacent captures and
 complete, stable readings for every other output in the evidence window.
 If continuing the pre-event humidity rise or CO2 decline at its observed

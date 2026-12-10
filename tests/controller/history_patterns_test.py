@@ -180,6 +180,32 @@ class OpeningPatternsTest(unittest.TestCase):
         self.assertEqual(event["co2_ppm"], readings)
         self.assertEqual(event["sustained_drop_ppm"], 50)
 
+    def test_measurements_bracket_light_transition_across_rollover(self):
+        history = capture([0] * 4, [55] * 4)
+        history["capture"] = {"cube_id": "grova-core-001122334455", "boot_session_id": "ab" * 8}
+        for i, sample in enumerate(history["samples"]):
+            sample["epoch_s"] = 100 + 30 * i
+        light = dict(kind="sensor", source="light", signal="light.lux", unit="lx", values=[0, 0, 120, 120])
+        air = dict(kind="sensor", source="air", signal="climate.co2_ppm", unit="ppm", values=[800, 800, 700, 700])
+        history["series"].extend([light, air])
+        lx = {**history, "series": [{**light, "sample_age_ms": [1500] * 4}]}
+        ages = [2000, 2000, 1000, 1000]
+        ppm = {**history, "series": [{**air, "sample_age_ms": ages}]}
+        def event(selected):
+            return opening_patterns(history, "light", "air", 100, 50, light_history=lx,
+                                    co2_history=selected)["brightenings"][0]
+        result = event(ppm)
+        self.assertEqual(result["assessment"], "possible_opening")
+        self.assertEqual(result["transition_time"], {"first_epoch_s": 129, "last_epoch_s": 158})
+        self.assertEqual(result["co2_measurement_uptimes_ms"][-1], (0xffff0000 + 90000 - 1000) & 0xffffffff)
+        self.assertEqual(event(None)["assessment"], "insufficient_evidence")
+        for before, after in [(1000, 1000), (2000, 2000), (None, 1000)]:
+            ages[1:3] = [before, after]
+            self.assertEqual(event(ppm)["assessment"], "insufficient_evidence")
+        ppm["capture"] = {**ppm["capture"], "boot_session_id": "bc" * 8}
+        with self.assertRaises(ValueError):
+            event(ppm)
+
     def test_spikes_coverage_and_alternative_causes(self):
         lux, co2 = [90, 90, 110, 115], [800, 800, 700, 700]
         self.assertFalse(self.event([90, 90, 110, 85], co2))
