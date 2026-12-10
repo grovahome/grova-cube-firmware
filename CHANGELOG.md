@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003 Board 2 replay reports the endpoints of the widest status and workload coverage gaps relative to the capture start.
+
 - INS-008 digital usage ledgers report uncovered uptime between recorded windows within each boot.
 
 - AI-001 daily temperature replay reports the contributing training days and compares against the previous day's mean on matched observations.

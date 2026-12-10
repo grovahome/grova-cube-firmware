@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-003 · timing of the widest gaps.** Replaying .327 located the widest status gap from 34,749 to 34,803 elapsed seconds. The independent wall-clock endpoints were 34,749.055428 and 34,803.062099 seconds after start. Weekly history had its 540-second gap at 23,814.06–24,354.06 seconds and the selected series at 82,809.06–83,349.06. All 119 recorder and nine auditor tests passed. These are intervals between successful reads; the physical cause remains open.
+
 - **INS-008 · coverage of digital usage windows.** The host ledger reports uncovered uptime between windows within each boot. A 100-second gap fell to zero after the bridge was imported. Two simultaneous overlapping writers committed exactly one window and retrying it preserved the totals. All 17 usage tests passed. Physical load and meter validation remain open.
 
 - **AI-001 · daily reference comparison.** Replay identifies the actual training blocks and compares the seven-day reference with the preceding day's mean on identical eligible days. In a synthetic warming series with one missing day, two paired blocks gave mean absolute errors of 5.5 °C and 2 °C respectively. The saved Board 1 block had 60 observed slots but zero qualifying training days. All nine baseline and review tests passed. Representative multi-day measurements remain open.

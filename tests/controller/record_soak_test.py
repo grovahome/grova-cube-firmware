@@ -691,6 +691,12 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(report["sample_gap_check"], {
                         "measured_s": measured, "required_max_s": float(limit), "passed": expected == 0,
                     })
+                    window = report["sample_gap_window_s"]
+                    if measured is None:
+                        self.assertIsNone(window)
+                    else:
+                        self.assertEqual(window[1] - window[0], measured)
+                    self.assertIsNone(report["wall_clock_gap_window_s"])
 
     def test_route_plan_leaves_room_for_jitter_before_opening_capture(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1014,6 +1020,9 @@ class RecordSoakTest(unittest.TestCase):
                     self.assertEqual(report["wall_clock_gap_check"], {
                         "measured_s": measured, "required_max_s": 6.0, "passed": expected,
                     })
+                    self.assertEqual(report["sample_gap_window_s"], [0, 5])
+                    expected_window = {5: [0, 5], 120: [5, 125], 12: [0, 12], 13: [10, 23]}
+                    self.assertEqual(report["wall_clock_gap_window_s"], expected_window.get(measured))
 
     def test_report_requires_observed_http_responses_without_new_unavailable_counts(self):
         def timing(responses, unavailable=0):

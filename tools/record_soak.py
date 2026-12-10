@@ -1377,9 +1377,9 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
     if window_end_s is not None:
         coverage_end = window_end_s
     coverage_wall_end = wall_elapsed(last, started_at) if has_coverage_end else None
-    max_wall_gap = None
+    widest_wall_window = None
     if not has_coverage_end or coverage_wall_end is not None:
-        max_wall_gap = wall_gaps.maximum(coverage_wall_end, minimum_samples=2)
+        widest_wall_window = wall_gaps.bounds(coverage_wall_end, minimum_samples=2)
     healthy_samples = counts["sample"] > 0 and not (errors or unhealthy_samples or discontinuities)
     history_routes = start.get("history_routes", [])
     snapshot_routes = start.get("snapshot_routes", [])
@@ -1464,7 +1464,10 @@ def summarize_rows(start, rows, required_sensor_sources=(), expected_identity=No
             "advance_s": last_uptime - first_uptime if same_uptime_session and uptime_samples > 1 else None,
         },
         "max_sample_gap_s": status_gaps.maximum(coverage_end, minimum_samples=2),
-        "max_wall_clock_gap_s": max_wall_gap,
+        "sample_gap_window_s": status_gaps.bounds(coverage_end, minimum_samples=2),
+        "wall_clock_gap_window_s": widest_wall_window,
+        "max_wall_clock_gap_s": (round(widest_wall_window[1] - widest_wall_window[0], 2)
+                                 if widest_wall_window is not None else None),
         "status_read_peak_ms": status_read_peak,
         "fixed_history_storage": {"samples": storage_samples, "fully_allocated_samples": full_storage_samples,
                                   "max_psram_shortfall_bytes": max_storage_shortfall,
