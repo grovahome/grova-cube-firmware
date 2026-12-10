@@ -68,6 +68,22 @@ class SoakAuditTest(unittest.TestCase):
         result = {"result": "FAIL", "report_exit": 1, "recorder_exit": 1}
         self.assertEqual(reconcile(self.replay, result, self.replay, 1)["qualification"], "FAIL")
 
+    def test_body_size_evidence_uses_only_corroborated_measurements(self):
+        sizes = {"count": 1, "measured": 1, "min_received_bytes": 5642,
+                 "max_received_bytes": 5642, "max_shortfall_bytes": 12273}
+        result = {**self.result, "result": "FAIL", "recorder_exit": 1, "report_exit": 1}
+        def evidence(server_sizes, raw_sizes):
+            raw = {**self.replay, "errors": raw_sizes["count"], "http_body_length_failures": {"status": raw_sizes}}
+            server = {**raw, "http_body_length_failures": {"status": server_sizes}}
+            return reconcile(server, result, raw, 1)["body_length_evidence_by_route"]
+        self.assertEqual(evidence(sizes, sizes)["status"]["advertised_bytes"], 17915)
+        legacy = {"count": 1, "measured": 1, "max_shortfall_bytes": 12273}
+        self.assertEqual(evidence(legacy, sizes)["status"], {"measured": 1, "max_shortfall_bytes": 12273})
+        many = {**sizes, "count": 2, "measured": 2, "max_received_bytes": 8000}
+        self.assertNotIn("advertised_bytes", evidence(many, many)["status"])
+        with self.assertRaises(ValueError):
+            evidence({**sizes, "min_received_bytes": 0}, sizes)
+
     def test_pretest_contract(self):
         image = {"firmware_version": ".327", "firmware_elf_sha256": "a" * 64}
         start = {"firmware": ".327", "expected_elf_sha256": "a" * 64, "duration_s": 2100,

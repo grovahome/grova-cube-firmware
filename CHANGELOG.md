@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003 includes corroborated byte counts for incomplete HTTP responses in Board 2 audit summaries.
+
 - PERF-003 checks a dated Board 2 completion receipt against the finish time of the raw capture.
 
 - CFG-002 reports a damaged compressed backup member by filename during local verification and preview.

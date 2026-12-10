@@ -63,6 +63,16 @@ def reconcile(server, result, replay, replay_exit):
     short_bodies = {route: row["count"] for route, row in replay["http_body_length_failures"].items()}
     for route, count in short_bodies.items():
         verify_fields({route: {"count": count}}, server["http_body_length_failures"], "http_body_length_failures")
+    body_sizes = {}
+    for route, row in server["http_body_length_failures"].items():
+        # Only publish byte measurements retained by both the server and the replay.
+        sizes = {key: row[key] for key in ("measured", "min_received_bytes", "max_received_bytes", "max_shortfall_bytes")
+                 if key in row}
+        if sizes.get("measured") == 1 and all(type(sizes.get(key)) is int for key in
+                                              ("min_received_bytes", "max_shortfall_bytes")):
+            sizes["advertised_bytes"] = sizes["min_received_bytes"] + sizes["max_shortfall_bytes"]
+        if sizes:
+            body_sizes[route] = sizes
     workload_errors = sum(row["failed"] for row in workloads.values())
     recorder_exit = int(bool(workload_errors or replay["errors"] or replay["unhealthy_samples"] or replay["uptime_discontinuities"]))
     outcome = "FAIL" if recorder_exit or replay_exit else "PASS"
@@ -79,7 +89,7 @@ def reconcile(server, result, replay, replay_exit):
     return {"artifacts_agree": True, "qualification": outcome, "firmware": replay["firmware"],
             "failed_checks": failed_checks, **timestamps,
             "samples": replay["samples"], "status_errors": replay["errors"],
-            **workloads, "body_length_failures_by_route": short_bodies,
+            **workloads, "body_length_failures_by_route": short_bodies, "body_length_evidence_by_route": body_sizes,
             "max_sample_gap_s": replay["max_sample_gap_s"], "max_wall_clock_gap_s": replay["max_wall_clock_gap_s"],
             "max_workload_route_gaps_s": replay["max_workload_route_gaps_s"],
             "loop_stack_low_water_min_bytes": replay["loop_stack_low_water_min_bytes"],
