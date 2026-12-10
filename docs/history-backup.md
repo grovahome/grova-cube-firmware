@@ -573,6 +573,17 @@ gap limit. The output curve is pinned to the Core and port. A change
 between samples is invisible in recorded history. Verify the load and
 steady operating state during collection and recalibrate after replacement.
 
+For a checked comparison in the same invocation, append
+`--holdout check-history.json check-meter.json` to the calibration command.
+The resulting JSON has a `curve` object and a separate `holdout` report
+with the estimated amount, meter delta and signed difference in Wh or mL.
+The tool fits the curve solely from the `--window` inputs. The holdout
+must cover the same Core and port, stay within the calibrated range and
+have a complete command history. Overlap with any calibration interval in
+the same boot is rejected, including across uptime rollover. Adjacent windows
+may share an endpoint. Use the physical meter and installed load recorded
+for the calibration when interpreting the difference.
+
 ### Identify the source of a live snapshot
 
 Founder .296 can include its controller and boot IDs in a fresh live-history

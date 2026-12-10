@@ -5,16 +5,25 @@ import json
 from pathlib import Path
 
 from compare_actuation_history import SAMPLE_INTERVAL_MS, parse_history, read_history
-from estimate_variable_usage import VARIABLE_PORTS, checked_curve, meter_delta, read_document
+from estimate_variable_usage import VARIABLE_PORTS, checked_curve, estimate, meter_delta, read_document
 
 
-def calibrate(windows, port, unit):
+def add_meter_interval(intervals, meter):
+    # Use half-open intervals on the 32-bit uptime clock, including rollover.
+    start, end = meter["start_uptime_ms"], meter["end_uptime_ms"]
+    spans = [(start, end)] if end > start else [(start, 2**32), (0, end)]
+    previous = intervals.setdefault(meter["boot_session_id"], [])
+    if any(max(a, c) < min(b, d) for a, b in spans for c, d in previous):
+        raise ValueError("Overlapping meter windows for the same boot")
+    previous.extend(spans)
+
+
+def calibrate(windows, port, unit, *, holdout=None):
     if port not in VARIABLE_PORTS or unit not in ("Wh", "mL"):
         raise ValueError("Choose a variable output and a Wh or mL meter")
     cube = None
     totals = {}
     intervals = {}
-    modulus = 2**32
     for history, meter in windows:
         ticks, timeline, series = parse_history(history)
         measured = meter_delta(history, meter, port, unit, ticks)
@@ -29,12 +38,7 @@ def calibrate(windows, port, unit):
             raise ValueError("Each calibration window needs a single known command percentage")
         if any(b - a > SAMPLE_INTERVAL_MS * 1.5 for a, b in zip(timeline, timeline[1:])):
             raise ValueError("A calibration window contains a capture gap")
-        # Compare half-open intervals on the 32-bit uptime clock, including rollover.
-        spans = [(ticks[0], ticks[-1])] if ticks[-1] > ticks[0] else [(ticks[0], modulus), (0, ticks[-1])]
-        previous = intervals.setdefault(meter["boot_session_id"], [])
-        if any(max(a, c) < min(b, d) for a, b in spans for c, d in previous):
-            raise ValueError("Overlapping meter windows for the same boot")
-        previous.extend(spans)
+        add_meter_interval(intervals, meter)
         amount, duration = totals.get(duty, (0, 0))
         totals[duty] = amount + measured, duration + timeline[-1]
 
@@ -42,6 +46,17 @@ def calibrate(windows, port, unit):
     points = [[duty, amount * factor / duration] for duty, (amount, duration) in sorted(totals.items())]
     curve = {"cube_id": cube, "port": port, "rate_unit": "W" if unit == "Wh" else "mL/s", "points": points}
     checked_curve(curve)
+    if holdout is not None:
+        history, meter = holdout
+        if not isinstance(meter, dict):
+            raise ValueError("Expected a holdout meter reading pair")
+        comparison = estimate(history, curve, meter)
+        if not comparison["meter_comparison"]["coverage_complete"]:
+            raise ValueError("Holdout requires complete command coverage within the calibrated range")
+        add_meter_interval(intervals, meter)
+        return {"curve": curve, "holdout": {**comparison, "boot_session_id": meter["boot_session_id"],
+                                            "start_uptime_ms": meter["start_uptime_ms"],
+                                            "end_uptime_ms": meter["end_uptime_ms"]}}
     return curve
 
 
@@ -50,10 +65,16 @@ def main():
     parser.add_argument("--port", choices=VARIABLE_PORTS, required=True)
     parser.add_argument("--unit", choices=("Wh", "mL"), required=True)
     parser.add_argument("--window", action="append", nargs=2, type=Path, metavar=("HISTORY", "METER"), required=True)
+    parser.add_argument("--holdout", nargs=2, type=Path, metavar=("HISTORY", "METER"),
+                        help="Report the fitted curve and its comparison with a separate measured window")
     args = parser.parse_args()
     try:
         windows = ((read_history(history), read_document(meter, "Meter record")) for history, meter in args.window)
-        print(json.dumps(calibrate(windows, args.port, args.unit), indent=2, allow_nan=False))
+        holdout = None
+        if args.holdout:
+            history, meter = args.holdout
+            holdout = read_history(history), read_document(meter, "Meter record")
+        print(json.dumps(calibrate(windows, args.port, args.unit, holdout=holdout), indent=2, allow_nan=False))
     except (ValueError, OSError) as error:
         parser.exit(1, f"{error}\n")
 

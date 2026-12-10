@@ -50,6 +50,33 @@ class CalibrationTest(unittest.TestCase):
             report = json.loads(result.stdout)
             self.assertEqual(report["estimated_energy_wh"], .5)
             self.assertAlmostEqual(report["meter_comparison"]["estimated_minus_measured"], -.01)
+            verified = json.loads(subprocess.check_output([*args, "--holdout", *paths]))
+            self.assertEqual(verified["curve"], json.loads(curve.read_bytes()))
+            self.assertEqual(verified["holdout"]["meter_comparison"], report["meter_comparison"])
+            self.assertEqual(verified["holdout"]["start_uptime_ms"], 120000)
+            reused = subprocess.run([*args, "--holdout", directory / "history-0.json", directory / "meter-0.json"],
+                                    capture_output=True)
+            self.assertNotEqual(reused.returncode, 0)
+            self.assertEqual(reused.stdout, b"")
+            self.assertIn(b"Overlapping", reused.stderr)
+
+    def test_holdout_matches_the_core_and_is_disjoint_across_uptime_wrap(self):
+        training = [self.window(2**32 - 30000, 20, 60, 60, "mL"), self.window(30000, 80, 30, 90, "mL")]
+        for start in (2**32 - 60000, 2**32 - 10000, 0, 30000):
+            with self.subTest(start=start), self.assertRaisesRegex(ValueError, "Overlapping"):
+                calibrate(training, "FAN1", "mL", holdout=self.window(start, 50, 60, 120, "mL"))
+        for start, boot in ((60000, "ab" * 8), (0, "cd" * 8)):
+            checked = calibrate(training, "FAN1", "mL", holdout=self.window(start, 50, 60, 120, "mL", boot))
+            self.assertEqual(checked["holdout"]["estimated_volume_ml"], 120)
+            self.assertEqual(checked["holdout"]["boot_session_id"], boot)
+        history, meter = self.window(60000, 50, 60, 120, "mL")
+        for commands in ([None, 50, 50], [50, 90, 50]):
+            history["series"][0]["values"] = commands
+            with self.assertRaisesRegex(ValueError, "coverage"):
+                calibrate(training, "FAN1", "mL", holdout=(history, meter))
+        history["capture"]["cube_id"] = meter["cube_id"] = "grova-core-001122AABBCD"
+        with self.assertRaisesRegex(ValueError, "identity"):
+            calibrate(training, "FAN1", "mL", holdout=(history, meter))
 
     def test_flow_units_and_restarted_controller(self):
         windows = [self.window(0, 20, 30, 60, "mL"), self.window(0, 80, 60, 360, "mL", "cd" * 8)]
