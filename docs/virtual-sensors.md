@@ -324,6 +324,12 @@ change, or a sampling gap exceeding twice the requested interval.
 one contiguous primary/fallback/primary cycle. Additional errors and quorum
 losses remain visible in the report.
 
+Each recovery lists the elapsed request-start times for the last primary
+observation, the first and last fallback observations and the recovered
+primary. With one fallback observation its two timestamps coincide. These
+times locate the observations in the capture. Physical disconnection,
+reconnection and controller switching latency require separate measurements.
+
 Replay compares the selected value with the observation for the first eligible
 source and checks the reported spread against the fresh source values, allowing
 for their JSON rounding. A single fresh source must have zero spread. A blocked

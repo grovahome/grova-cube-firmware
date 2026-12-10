@@ -170,7 +170,8 @@ def replay(lines):
         elapsed = row.get("elapsed_s")
         if not finite(elapsed) or elapsed < 0 or elapsed < previous_time:
             raise ValueError("Invalid observation time")
-        gap = previous_time >= 0 and elapsed - previous_time > 2 * fixture["interval_s"]
+        prior_elapsed = previous_time
+        gap = prior_elapsed >= 0 and elapsed - prior_elapsed > 2 * fixture["interval_s"]
         previous_time = elapsed
         report["observations"] += 1
         event = {"sequence": row["sequence"], "elapsed_s": elapsed}
@@ -200,10 +201,11 @@ def replay(lines):
         elif previous != (state, source):
             report["events"].append(dict(event, kind="transition", previous_state=previous[0], previous_source=previous[1]))
         if previous and previous[0] == "primary" and state == "fallback":
-            cycle_start = row["sequence"]
+            cycle_start = {"boot_session_id": boot, "fallback_sequence": row["sequence"],
+                           "last_primary_elapsed_s": prior_elapsed, "first_fallback_elapsed_s": elapsed}
         if cycle_start is not None and state == "primary":
-            report["failover_recoveries"].append({"boot_session_id": boot, "fallback_sequence": cycle_start,
-                                                  "recovery_sequence": row["sequence"]})
+            report["failover_recoveries"].append({**cycle_start, "recovery_sequence": row["sequence"],
+                                                  "last_fallback_elapsed_s": prior_elapsed, "recovery_elapsed_s": elapsed})
         if state != "fallback":
             cycle_start = None
         previous, last_boot = (state, source), boot

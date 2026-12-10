@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SENS-006 · Timing of observed failover and recovery.** Replay now retains the actual request-start times of the last primary, first and last fallback and recovered primary observations. Eight tests passed, including two cycles at irregular cadence, a single fallback observation, and interrupted sequences. Physical disconnect/reconnect latency remains open. [Recorder evidence](virtual-sensors.md)
+
 - **OTA-002 · Application pin across distribution formats.** Both the .344 first-flash package and the beta channel selected from its OTA ZIP matched the independently hashed S3 application. Tests exercised plain and ZIP catalogs, an exact digest, the other channel's digest and an invalid digest. Of 58 package tests, 57 passed and the Windows symlink case skipped. The workflows now check their build outputs against the application digest. The checks were run locally. [Offline selection](software-validation.md#pinning-the-selected-distribution-application)
 
 - **OTA-002 · Build ELF consistency.** The packager verified the independent SHA-256 of the selected .344 ELF against the application descriptor before assembling the factory image. Tests accepted matching and component-only builds and rejected a mismatched ELF in the selected build directory. The .344 factory image passed application-pinned verification. Of 57 package tests, 56 passed and one Windows symlink test skipped. Physical recovery remains open.

@@ -70,7 +70,9 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(report["states"], {"primary": 3, "fallback": 3, "below_quorum": 1})
         self.assertEqual(report["unavailable"], 1)
         self.assertEqual(report["failover_recoveries"], [
-            {"boot_session_id": BOOT, "fallback_sequence": 2, "recovery_sequence": 4}])
+            {"boot_session_id": BOOT, "fallback_sequence": 2, "recovery_sequence": 4,
+             "last_primary_elapsed_s": 5, "first_fallback_elapsed_s": 10,
+             "last_fallback_elapsed_s": 15, "recovery_elapsed_s": 20}])
         self.assertEqual([e["kind"] for e in report["events"]],
                          ["baseline", "transition", "transition", "transition", "unavailable", "baseline", "transition"])
         for report in [replay(p, f, p, gap_at=3), replay(p, f, None, p),
@@ -78,6 +80,17 @@ class BenchTest(unittest.TestCase):
             self.assertFalse(report["complete"])
             self.assertFalse(report["failover_recoveries"])
         self.assertEqual(replay(p, preview("fallback", "12" * 8))["events"][1]["kind"], "boot_changed")
+
+    def test_recovery_reports_recorded_times_at_irregular_cadence(self):
+        rows = [FIXTURE]
+        states = ("primary", "primary", "fallback", "primary", "fallback", "fallback", "primary")
+        times = (0, 4.2, 10.6, 15.1, 21.9, 27, 34.7)
+        for seq, (elapsed, state) in enumerate(zip(times, states), 1):
+            rows.append({"sequence": seq, "elapsed_s": elapsed, "preview": preview(state)})
+        cycles = recorder.replay(iter(map(json.dumps, rows)))["failover_recoveries"]
+        self.assertEqual([(c["last_primary_elapsed_s"], c["first_fallback_elapsed_s"],
+                           c["last_fallback_elapsed_s"], c["recovery_elapsed_s"]) for c in cycles],
+                         [(4.2, 10.6, 10.6, 15.1), (15.1, 21.9, 27, 34.7)])
 
     def test_replay_requires_the_selected_source_value(self):
         for state in ("primary", "fallback"):
