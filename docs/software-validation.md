@@ -167,6 +167,13 @@ The host injected six correctly checksummed records, one impossible date and one
 
 ## Offline release selection from a saved boot
 
+When `check_ota.py --application` supplied the receipt, its application SHA-256
+identifies the local image compared with the controller's reported ELF and version.
+Same-version selection now also checks those application bytes. The saved Board 1
+.336 receipt and a local .336 bundle agreed on
+`43378774524c3fbb20217806564ca00ff02510c7956b74399affee237e14668a`.
+The .344 beta bundle still selected as an upgrade from that receipt.
+
 The selector compared the existing Board 1 .251 preflight receipt (boot `3a585e02d0b44dc4`) with the local .334 beta bundle and reported an upgrade for the specified cube. This replay used the archived observation and performed no installation. The CLI accepted a matching same-version ELF from a manifest and from a ZIP. Both paths rejected a different same-version ELF, another cube, absent boot identity, non-boolean Pause, a downgrade and an unapproved channel switch. Of 49 package tests, 48 passed and the Windows filesystem symlink test skipped. All 35 OTA checker and backup tests passed. Hosted release publication and production trust remain open.
 
 ## Virtual sensor restore fields on Founder .334

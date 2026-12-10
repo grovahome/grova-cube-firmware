@@ -23,7 +23,7 @@ FOUNDER_VERSION = re.compile(rb"[A-Za-z0-9][A-Za-z0-9_.-]{0,30}\x00")
 
 
 def parse_application_digest(value):
-    if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", value):
         raise ValueError("Expected a 64-digit hexadecimal application SHA-256")
     return value.lower()
 

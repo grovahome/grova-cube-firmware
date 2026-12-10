@@ -714,6 +714,17 @@ class OtaReleaseManifestTest(unittest.TestCase):
             report = json.loads(result.stdout)
             self.assertEqual(report["transition"], "current")
             self.assertEqual(report["installed_observation"]["boot_session_id"], "12" * 8)
+            digest = hashlib.sha256(image.read_bytes()).hexdigest()
+            pinned = select({**observation, "application_sha256": digest.upper()}, "--board-id", board, zipped=zipped)
+            self.assertEqual(json.loads(pinned.stdout)["installed_observation"]["application_sha256"], digest)
+            other_image = application_image(9, FOUNDER_VERSION_PREFIX + b"v1.2.0\x00different payload")
+            other = verify_ota_image_data(other_image, "other.bin")
+            self.assertEqual(other["firmware_elf_sha256"], observation["firmware_elf_sha256"])
+            for invalid in (other["application_sha256"], True, None, "abc"):
+                rejected = select({**observation, "application_sha256": invalid}, "--board-id", board, zipped=zipped)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertEqual(rejected.stdout, "")
+                self.assertIn("application SHA-256", rejected.stderr)
             for changed in ({"firmware_elf_sha256": "ab"*32}, {"boot_session_id": None}, {"paused": 1},
                             {"firmware_version": "v1.2.1"}, {"firmware_version": "founder-dev.20261209.334"},
                             {"cube_id": "grova-core-111111111111"}):
@@ -722,7 +733,7 @@ class OtaReleaseManifestTest(unittest.TestCase):
                 self.assertEqual(bad.stdout, "")
         self.assertNotEqual(select(observation).returncode, 0)
         self.assertNotEqual(select(observation, "--board-id", board, "--installed-version", "v1.1.0").returncode, 0)
-        upgrade = select({**observation, "firmware_version": "v1.1.0"}, "--board-id", board)
+        upgrade = select({**observation, "firmware_version": "v1.1.0", "application_sha256": "ab" * 32}, "--board-id", board)
         self.assertEqual(json.loads(upgrade.stdout)["transition"], "upgrade")
 
     def test_selection_pins_only_the_requested_channel_in_both_formats(self):

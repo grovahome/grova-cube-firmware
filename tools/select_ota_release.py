@@ -41,7 +41,10 @@ def installed_from_receipt(path, board_id):
         raise ValueError("Preflight receipt requires a boot ID and ELF fingerprint")
     version = record.get("firmware_version")
     release_version(version)
-    return {"cube_id": board_id, "boot_session_id": boot, "firmware_version": version, "firmware_elf_sha256": elf}
+    observation = {"cube_id": board_id, "boot_session_id": boot, "firmware_version": version, "firmware_elf_sha256": elf}
+    if "application_sha256" in record:
+        observation["application_sha256"] = parse_application_digest(record["application_sha256"])
+    return observation
 
 
 def select_entry(raw, channel, installed, allow_switch):
@@ -180,6 +183,9 @@ def main():
         if observed:
             if report["transition"] == "current" and report["firmware_elf_sha256"] != observed["firmware_elf_sha256"]:
                 raise ValueError("Same release version has a different ELF fingerprint from the installed receipt")
+            if (report["transition"] == "current" and "application_sha256" in observed and
+                    report["application_sha256"] != observed["application_sha256"]):
+                raise ValueError("Same release version differs from the application SHA-256 in the installed receipt")
             report["installed_observation"] = observed
     except (BadZipFile, OSError, ValueError, RuntimeError, zlib.error) as error:
         parser.error(str(error))
