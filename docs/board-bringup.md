@@ -1030,6 +1030,35 @@ validates early stack margin and route cadence. Rare HTTP failures and the
 effect of disabling modem sleep still need full-duration evidence. The next
 bench milestone is a separate 24-hour run on the verified .327 configuration.
 
+#### Founder .327 24-hour workload on 10 December 2026
+
+**FAIL.** The recorder finalized `board2-perf003-20261209-327` at 10:40:41
+Swiss time. The selected-series auditor replayed `perf-003.jsonl` and reconciled
+it with `report.json` and `result.json`. The auditor, recorder and report all
+returned exit 1. The capture covered 86,400.06 s on boot `e9062396dbfea71c`.
+
+| Final artifact | SHA-256 |
+| --- | --- |
+| `perf-003.jsonl` | `fa4ca8541cd7f5bb6148217be2c47ea1382cbb072ad0d2961ea93ae0d9547f7a` |
+| `report.json` | `a01e21d2a352fd771c91b25b2ff6bc0227e3a5aaff29aeb0038433391281dd6f` |
+| `result.json` | `60d2f6cf8fa6edc91008256063ae01c1ee44c50b5322c8d419cea4e19f4eb75d` |
+
+| Request group | Successful | Failed | Recorded failure |
+| --- | ---: | ---: | --- |
+| Status | 3,199 | 2 | One identity response delivered 5,642 of 17,915 advertised bytes. Another status read returned `URLError`. |
+| History | 1,918 | 2 | Weekly history and the selected temperature series each returned one `URLError`. |
+| Snapshots | 1,278 | 0 | All four routes completed their reads. |
+
+The maximum gap between successful status samples was 54.00 s on the recorder
+timeline and 54.01 s by wall clock. Both exceeded 45 s. Weekly history and
+selected sensor history each reached 540.00 s against the 300 s route limit.
+The other eight route maxima ranged from 297.00 to 297.02 s. Minimum loop-stack
+reserve was 2,588 bytes against a 1,024-byte floor. All 3,199 valid samples
+showed Pause, with zero reported uptime discontinuities. The observations
+cover this workload only. Pump operation, 72-hour, seven-day and 30-day
+qualification remain open. Individual changes in .327 cannot be isolated
+from this capture.
+
 ### Board 2 sensor soak
 
 On 7 December, a 300.08 s read-only comparison window on .248 completed
