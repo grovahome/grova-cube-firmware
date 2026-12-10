@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 from zipfile import BadZipFile
 
-from check_ota import DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES, RESTORE_PREVIEW_PATH, get_status, request_json
-from configuration_backup import dashboard_layout_digest, read_climate_targets, read_schedule_timezone, read_verified_backup
+from check_ota import (BACKUP_MAX_BYTES, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES, RESTORE_PREVIEW_PATH,
+                       VIRTUAL_SENSORS_PATH, get_status, request_json)
+from configuration_backup import (dashboard_layout_digest, read_climate_targets, read_schedule_timezone,
+                                  read_verified_backup, virtual_sensor_digest)
 from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX
 
 
@@ -23,6 +25,22 @@ def checkpoint(status, board_id):
             any(type(value) is not int or not 0 <= value <= UINT32_MAX for value in (equipment, sensors))):
         raise ValueError("Controller must report its boot session and both current revisions")
     return boot, equipment, sensors
+
+
+def missing_rule_sensors(origin, board_id, configuration, sensors):
+    sources = {
+        rule["source"]
+        for device in configuration["equipment"] + configuration["fan_ports"]
+        for rule in device.get("automation", {}).get("rules", [])
+        if rule.get("source", "").startswith("virtual/")
+    }
+    if not sources:
+        return []
+    installed = request_json(origin, VIRTUAL_SENSORS_PATH, BACKUP_MAX_BYTES)
+    virtual_sensor_digest(installed, board_id)
+    missing = sources.difference(item["source"] for item in installed["items"])
+    names = {item["source"]: item["name"] for item in sensors["items"]}
+    return [{"source": source, "name": names.get(source)} for source in sorted(missing)]
 
 
 def preview_configuration(archive, origin):
@@ -46,7 +64,14 @@ def preview_configuration(archive, origin):
         scopes.append(("dashboard_layout", current["revision"],
                        {"format": "grova-dashboard-layout", "version": 1, "layout": layout}))
     result = {}
+    missing = []
     for scope, revision, backup in scopes:
+        if scope == "equipment":
+            missing = missing_rule_sensors(origin, board_id, equipment["configuration"], sensors)
+            if missing:
+                result[scope] = {"status": "blocked", "missing_virtual_sensors": missing,
+                                 "checked_revision": revision}
+                continue
         reply = request_json(origin, RESTORE_PREVIEW_PATH, 1024,
                              preview={"expected_revision": revision, "backup": backup})
         if (not isinstance(reply, dict) or reply.get("valid") is not True or reply.get("scope") != scope or
@@ -65,8 +90,13 @@ def preview_configuration(archive, origin):
         raise ValueError("Climate targets changed during preview")
     if checkpoint(last_status, board_id) != initial:
         raise ValueError("Controller boot or configuration changed during preview")
-    report = {"cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
+    report = {"archive_valid": True, "compatible": not missing,
+              "cube_id": board_id, "boot_session_id": boot, "controller_previews": result,
               "archive_dashboard": "previewed" if layout is not None else "unset"}
+    if missing:
+        report["next_step"] = ("Restore the virtual sensors first, then rerun the equipment and rules preview."
+                               if all(item["name"] for item in missing) else
+                               "Supply the missing virtual sensor definitions, then rerun the equipment and rules preview.")
     if archived_targets is not None:
         report["climate_targets"] = {"current": current_targets, "archived": archived_targets,
                                     "matches": archived_targets == current_targets}
@@ -81,7 +111,10 @@ def main():
     parser.add_argument("origin", help="HTTP origin of the controller identified by the archive")
     args = parser.parse_args()
     try:
-        print(json.dumps(preview_configuration(args.archive, args.origin), indent=2))
+        report = preview_configuration(args.archive, args.origin)
+        print(json.dumps(report, indent=2))
+        if not report["compatible"]:
+            parser.exit(1)
     except (BadZipFile, HTTPException, OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
 

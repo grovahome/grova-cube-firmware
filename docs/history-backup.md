@@ -387,6 +387,15 @@ changes during the checks. An archive marked unset requests no layout change. Th
 operating. Each preview sees the currently installed configuration. A successful
 report lists the revisions of the scopes checked on the controller. Applying the files remains a separate action.
 
+For equipment or fan rules bound to a named virtual sensor, the ZIP preview
+reads the installed sensor definitions and compares source IDs. If a referenced
+sensor is missing, the report shows `archive_valid: true`, `compatible: false`
+and the missing source ID with its archived name when available. The CLI exits
+with status 1. Restore the virtual sensors first, then rerun the ZIP preview
+before restoring devices and rules. If the ZIP lacks a referenced definition,
+supply it separately. A report describes only the boot session and revisions
+it records. Run the preview again after a restart or configuration change.
+
 ### Export selected live series for InfluxDB
 
 Save **Live-Verlauf als JSON** and choose the source and signal to export.

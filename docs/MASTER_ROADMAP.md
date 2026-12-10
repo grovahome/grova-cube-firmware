@@ -58,12 +58,17 @@ zero truncated responses and a 2,588-byte minimum loop-stack reserve.
 The largest route gap was 270.03 s. The 24-hour qualification on the same verified image and boot started
 on 9 December at 09:40:37 UTC (run `board2-perf003-20261209-327`). It uses
 ten routes at 27 s and alternating status encodings. Planned finish is
-10 December at 09:40:37 UTC. After the recorder finishes, reconcile the
-three final artifacts with `tools/audit_board2_soak.py DIRECTORY --selected-series`.
+10 December at 09:40:37 UTC (10:40:37 Swiss time). **10 December evidence check:
+pending.** The recorder directory contained `perf-003.jsonl`. Both `report.json`
+and `result.json` were missing. The local selected-series auditor exited 2
+with incomplete evidence. No 24-hour result or metrics can be assigned yet.
+When all three final artifacts are available, run
+`tools/audit_board2_soak.py DIRECTORY --selected-series`.
 [Board 2 procedure and evidence](board-bringup.md#board-2-december-8-workload)
 
 ### Current checkpoint and recent changes
 
+- **CFG-002 · 10 December, archive preview.** The ZIP preflight identifies missing named virtual sensors in equipment and fan rules by source ID and reports their archived names when available. A valid ZIP can return a blocked equipment scope. Restore the virtual sensors first and repeat the preview against the current boot and both revisions. All 37 tests in `check_ota_test.py` passed, including a verified ZIP, a same-name sensor with a different identity, a successful fresh preview after simulated sensor restoration, and rejection of a foreign Core or stale evidence. The compiled Founder host suite also passed. Its restore preview checked NVS, operating mode and driver writes. Physical backup/restore acceptance on two compatible boards remains open.
 - **Founder .336, local software checkpoint.** Equipment restore rejects unexpected envelope fields before Pause and accepts legacy metadata. [Host and browser checks](software-validation.md#equipment-backup-metadata-on-founder-336)
 - **Founder .335.** A checked pump ledger now rejects an impossible day or reservation duration. Paused repair retains representable future reservation days. [Host acceptance](software-validation.md#pump-reservation-value-bounds-on-founder-335)
 - **Founder .334.** Virtual sensor restore validates the same field limits during preview and local control. [Host acceptance](software-validation.md#virtual-sensor-restore-fields-on-founder-334)

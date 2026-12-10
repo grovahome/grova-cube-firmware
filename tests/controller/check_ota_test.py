@@ -499,7 +499,8 @@ class CheckOtaTest(unittest.TestCase):
         status = {**STATUS, "boot_session_id": "1234567890abcdef", "equipment_revision": 9,
                   "virtual_sensors": {"revision": 4}}
         manifest = {"cube_id": BOARD}
-        equipment, registry = {"private": "device"}, {"private": "sensor"}
+        equipment = {"configuration": {"equipment": [], "fan_ports": []}}
+        registry = {"private": "sensor"}
         source = (manifest, equipment, registry, None)
         origin = "http://controller.test"
         def preview(scope, revision):
@@ -545,6 +546,77 @@ class CheckOtaTest(unittest.TestCase):
             check_ota.request_json(origin, check_ota.RESTORE_PREVIEW_PATH, preview={"x": "x" * 16384})
         connection.return_value.request.assert_not_called()
 
+    def test_archive_rule_preview_after_simulated_sensor_restore(self):
+        archive = self.image.with_suffix(".zip")
+        origin = "http://controller.test"
+        boot = "1234567890abcdef"
+        status = {**STATUS, "boot_session_id": boot, "virtual_sensors": {"settings_ok": True, "revision": 4}}
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 2, "items": [VIRTUAL_ITEM]}
+        rule = {"source": VIRTUAL_ITEM["source"], "signal": "climate.air_vpd_kpa", "direction": "lower",
+                "target": 1.5, "band": 1, "delay_s": 0}
+        device = {"id": "dev1", "profile": "fan_0_10v", "output": "0_10V_OUT_1", "name": "Vent",
+                  "mode": "automatic", "automation": {"fallback_percent": 25, "rules": [rule]}}
+        configuration = {"revision": 0, "equipment": [device], "fan_ports": [
+            {"enabled": False, "name": "Zuluft"}, {"enabled": False, "name": "Abluft"}]}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": STATUS["hardware_profile"],
+                     "firmware_version": STATUS["firmware_version"], "configuration": configuration}
+        code, _, error = self.run_check(status, "--configuration-backup", str(archive), virtual=registry,
+                                        equipment=equipment, dashboard={"version": 1, "revision": 0, "layout": None})
+        self.assertEqual(code, 0, error)
+        original = archive.read_bytes()
+        installed = {**registry, "items": [{**VIRTUAL_ITEM, "id": 2, "source": "virtual/001122AABBCC/2"}],
+                     "next_id": 3}
+        live = {**status, "rest_mode": {"enabled": False}, "equipment_revision": 7}
+
+        def check(last, blocked):
+            revision = live["virtual_sensors"]["revision"]
+            scopes = [("virtual_sensors", revision, registry)]
+            if not blocked:
+                scopes.append(("equipment", 7, equipment))
+            replies = [dict(valid=True, scope=scope, expected_revision=rev, boot_session_id=live["boot_session_id"])
+                       for scope, rev, _ in scopes]
+            replies.insert(1, installed)
+            with (patch.object(sys, "argv", ["preview_configuration.py", str(archive), origin]),
+                  patch.object(sys, "stdout", new_callable=io.StringIO) as out,
+                  patch.object(sys, "stderr", new_callable=io.StringIO) as err,
+                  patch.object(preflight, "get_status", side_effect=[live, last]) as reads,
+                  patch.object(preflight, "request_json", side_effect=replies) as requests):
+                if blocked or last != live:
+                    with self.assertRaises(SystemExit) as exit_status:
+                        preflight.main()
+                    self.assertEqual(exit_status.exception.code, 1)
+                else:
+                    preflight.main()
+                self.assertEqual(reads.call_args_list, [call(origin)] * 2)
+                expected = [call(origin, check_ota.RESTORE_PREVIEW_PATH, 1024,
+                                 preview={"expected_revision": rev, "backup": backup}) for _, rev, backup in scopes]
+                expected.insert(1, call(origin, check_ota.VIRTUAL_SENSORS_PATH, check_ota.BACKUP_MAX_BYTES))
+                self.assertEqual(requests.call_args_list, expected)
+                if last != live:
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertIn("changed", err.getvalue())
+                    return
+                return json.loads(out.getvalue())
+
+        blocked = check(live, True)
+        self.assertTrue(blocked["archive_valid"])
+        self.assertFalse(blocked["compatible"])
+        self.assertEqual(blocked["controller_previews"]["equipment"], {
+            "status": "blocked", "checked_revision": 7,
+            "missing_virtual_sensors": [{"source": VIRTUAL_ITEM["source"], "name": VIRTUAL_ITEM["name"]}]})
+        self.assertIn("Restore the virtual sensors first", blocked["next_step"])
+        check({**live, "boot_session_id": "fedcba9876543210"}, True)
+        installed = registry
+        live = {**live, "boot_session_id": "fedcba9876543210", "virtual_sensors": {"settings_ok": True, "revision": 5}}
+        check({**live, "virtual_sensors": {"revision": 6}}, False)
+        after = check(live, False)
+        self.assertTrue(after["compatible"])
+        self.assertEqual(after["boot_session_id"], live["boot_session_id"])
+        self.assertEqual(after["controller_previews"], {"virtual_sensors": {"validated_revision": 5},
+                                                       "equipment": {"validated_revision": 7}})
+        self.assertEqual(archive.read_bytes(), original)
+
     def test_saved_dashboard_preflight_rechecks_layout_between_status_reads(self):
         origin = "http://controller.test"
         boot = "1234567890abcdef"
@@ -553,7 +625,8 @@ class CheckOtaTest(unittest.TestCase):
         current = {"version": 1, "revision": 7, "layout": cards}
         preview = lambda scope, rev: {"valid": True, "expected_revision": rev, "scope": scope, "boot_session_id": boot}
         for last in (current, {**current, "revision": 8}):
-            with (patch.object(preflight, "read_verified_backup", return_value=({"cube_id": BOARD}, {}, {}, cards)),
+            equipment = {"configuration": {"equipment": [], "fan_ports": []}}
+            with (patch.object(preflight, "read_verified_backup", return_value=({"cube_id": BOARD}, equipment, {}, cards)),
                   patch.object(preflight, "get_status", return_value=status),
                   patch.object(preflight, "request_json", side_effect=[current, preview("virtual_sensors", 4),
                                preview("equipment", 0), preview("dashboard_layout", 7), last]) as client):
@@ -570,7 +643,8 @@ class CheckOtaTest(unittest.TestCase):
     def test_schedule_timezone_preview_tracks_choices_and_current_setting(self):
         status = {**STATUS, "boot_session_id": "01"*8, "equipment_revision": 1, "virtual_sensors": {"revision": 2},
                   "schedule_timezones": ["UTC", "Asia/Tokyo"], "schedule_timezone": "UTC"}
-        source = ({"cube_id": BOARD, "schedule_timezone": "Asia/Tokyo"}, {}, {}, None)
+        equipment = {"configuration": {"equipment": [], "fan_ports": []}}
+        source = ({"cube_id": BOARD, "schedule_timezone": "Asia/Tokyo"}, equipment, {}, None)
         replies = [dict(valid=True, scope=scope, expected_revision=revision, boot_session_id=status["boot_session_id"])
                    for scope, revision in (("virtual_sensors", 2), ("equipment", 1))]
         for initial, last, reason in [(status, status, None),
