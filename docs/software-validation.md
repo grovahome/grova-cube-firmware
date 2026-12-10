@@ -20,6 +20,17 @@ Object sizes come from target debug types. Frame sizes come from the Xtensa
 Whole-request stack usage, allocator overhead and timings on a running board
 remain unmeasured.
 
+At clean commit `b92e97a`, all three PlatformIO targets, the Founder host
+suite, 25 legacy lifecycle scenarios, 17 Wi-Fi scenarios and all 13 browser
+suites passed. Python discovery passed 354 of 355 cases. Windows skipped the
+symbolic-link package test because the test process lacks that privilege.
+The JavaScript syntax check passed. The Founder S3 application was
+1,822,736 bytes (SHA-256
+`f3573a4186501ed6baf42665ec95e4136427b6ebb366b365384b576e7496ffb9`).
+The package verifier matched that digest against the application inside the
+1,888,272-byte first-flash image (SHA-256
+`b668a44e7b3d724ae99ed8e739bf2e85bda60288866273287183b4bee995b09a`).
+
 ## Founder .341 offline qualification
 
 On 10 December 2026 all three PlatformIO targets built at clean commit

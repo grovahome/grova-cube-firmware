@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **TEST-005 · Founder .342 offline qualification.** Three firmware builds, both host suites and 13 browser suites passed. Of 355 Python tests, 354 passed and one required Windows symlink privileges. Image and first-flash package verification passed. Board 2 qualification still refers to the .327 evidence above. [Build and test evidence](software-validation.md#founder-342-history-recipe-storage)
+
 - **CFG-002 · Saved dashboard layout size.** Offline ZIP verification accepted a compact 8,192-byte record at revision 9. At revision 10 the same layout grew to 8,193 bytes and was rejected, preserving the previous ZIP. All 40 archive/OTA tests passed and the archived Board 1 preflight ZIP verified. Physical restore remains open.
 
 - **PERF-001 · Founder .342.** The bounded recipe object occupies 952 bytes on S3, down from 1,464. The recursive compiler visit frame decreased from 176 to 160 bytes. The complete host suite passed, including the 32-node/120-capture limit, allocation failure recovery and 213 HTTP/offline comparisons. Five offline recipe tests and the S3 build and image verification passed. Runtime heap and stack under load remain open. [Target measurements](software-validation.md#founder-342-history-recipe-storage)
