@@ -30,12 +30,14 @@ def evaluate(summary, original, later, *, require_summary_identity=False):
     if type(predicted) not in (float, int) or not -MAX_SAMPLE_VALUE <= predicted <= MAX_SAMPLE_VALUE:
         raise ValueError("No finite estimate available")
     key = (summary["source"], summary["signal"])
-    original_ticks, _, original_series = parse_history(original)
+    original_ticks, original_timeline, original_series = parse_history(original)
     ticks, timeline, later_series = parse_history(later)
     tick = summary.get("latest_uptime_ms")
     if type(tick) is not int or not original_ticks or tick != original_ticks[-1] or tick not in ticks:
         raise ValueError("The two histories must contain the forecast origin as the original snapshot's last tick")
     origin = ticks.index(tick)
+    if ticks.count(tick) != 1:
+        raise ValueError("Ambiguous forecast origin across uptime rollovers")
     for series in (original_series, later_series):
         row = series.get(key)
         if not row or row["kind"] != "sensor" or row["unit"] != "C" or "sample_age_ms" not in row:
@@ -45,6 +47,15 @@ def evaluate(summary, original, later, *, require_summary_identity=False):
     if (baseline is None or first["sample_age_ms"][-1] is None or baseline != second["values"][origin] or
             first["sample_age_ms"][-1] != second["sample_age_ms"][origin]):
         raise ValueError("Forecast origin differs or lacks a physical reading")
+    original_points = {t - original_timeline[-1]: (value, age) for t, value, age in
+                       zip(original_timeline, first["values"], first["sample_age_ms"])}
+    matching_points = 0
+    for index in range(origin + 1):
+        offset = timeline[index] - timeline[origin]
+        if offset in original_points:
+            if original_points[offset] != (second["values"][index], second["sample_age_ms"][index]):
+                raise ValueError("Overlapping forecast history differs in value or measurement age")
+            matching_points += 1
     target = timeline[origin] + HORIZON_MS
     if timeline[-1] < target:
         raise ValueError("The later capture has not reached the forecast horizon")
@@ -61,7 +72,7 @@ def evaluate(summary, original, later, *, require_summary_identity=False):
     _, index, offset = min(matches)
     measured = second["values"][index]
     return {**identity, "source": key[0], "signal": key[1], "origin_uptime_ms": tick,
-            "horizon_s": HORIZON_MS // 1000, "measurement_offset_ms": offset,
+            "matching_history_captures": matching_points, "horizon_s": HORIZON_MS // 1000, "measurement_offset_ms": offset,
             "measured_capture_uptime_ms": ticks[index], "sample_age_ms": second["sample_age_ms"][index],
             "predicted_c": predicted, "measured_c": measured, "prediction_minus_measured_c": predicted - measured,
             "origin_c": baseline, "persistence_minus_measured_c": baseline - measured}

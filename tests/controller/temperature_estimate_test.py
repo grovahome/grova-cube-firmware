@@ -42,6 +42,19 @@ class TemperatureEstimateTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 evaluate({**identified, "capture": {**identified["capture"], field: wrong}}, self.origin, later)
 
+    def test_matching_origin_requires_consistent_shared_history(self):
+        origin = snapshot([-90000, -60000, -30000, 0], [18, None, 20, 21], [100, None, 250, 1000])
+        for value, age in ((20, 250), (19, 250), (20, 249), (None, None)):
+            later = snapshot([-60000, -30000, 0, 301000], [None, value, 21, 22], [None, age, 1000, 2000])
+            if (value, age) == (20, 250):
+                self.assertEqual(evaluate(self.summary, origin, later)["matching_history_captures"], 3)
+            else:
+                with self.assertRaisesRegex(ValueError, "Overlapping forecast history"):
+                    evaluate(self.summary, origin, later)
+        offsets = [0, 2**30, 2**31, 3 * 2**30, 2**32, 2**32 + 300000]
+        with self.assertRaisesRegex(ValueError, "Ambiguous forecast origin"):
+            evaluate(self.summary, self.origin, snapshot(offsets, [21] * 6, [1000] * 6))
+
     def test_nonoverlapping_forecasts_and_persistence_via_cli(self):
         command = [sys.executable, str(Path(__file__).resolve().parents[2] / "tools/check_temperature_estimate.py"),
                    "--require-summary-identity"]

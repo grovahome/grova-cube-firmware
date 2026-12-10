@@ -73,6 +73,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **INS-007 · Forecast history consistency.** Offline replay verified 109 shared SHT4x and 110 shared SCD41 captures across the saved Board 1 history pairs, checking values and measurement ages. The original five-minute errors reproduced at −0.0274 °C and −0.0522 °C. Five tests passed, including contradictory shared history and an ambiguous repeated origin tick. Both measurements come from the same prior room observation.
+
 - **SENS-006 · Multiple reserve sources.** A six-observation replay followed the primary, first reserve, second reserve, first reserve and recovered primary. It recorded both reserve changes, suppressed a duplicate event while the second reserve stayed selected and counted one complete recovery. All ten recorder tests passed. Physical multi-sensor failover remains open.
 
 - **SENS-006 · Reasons for selecting a fallback.** Offline replay counts the observed reason for each skipped higher-priority source. A three-source test selected the third source when the first was stale and the second had an unknown measurement time. An intervening timeout added no source diagnosis. Nine recorder tests passed, including rejection of contradictory exact ages and values. Physical failover remains open.

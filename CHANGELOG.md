@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- INS-007 temperature forecast replay checks all shared captures for conflicting temperature values and measurement ages.
+
 - SENS-006 failover replay reports why higher-priority sources were skipped and recognises the controller's unknown-sample-time observations.
 
 - SENS-006 redundancy replay reports the recorded times of the primary and fallback observations on both sides of a recovery.

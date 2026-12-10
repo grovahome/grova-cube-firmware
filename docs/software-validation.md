@@ -6972,6 +6972,13 @@ and all three configuration digests against preflight.
 
 ## Prospective Board 1 temperature estimates on 8 December 2026
 
+Offline replay cross-checks every capture of the selected source that both
+snapshots share up to the forecast origin. Relative uptime aligns the
+captures across counter rollover. Both the value and measured age must
+agree, including missing values. The archived SHT4x pair matched at 109
+captures and the SCD41 pair at 110. A repeated origin uptime in the later
+snapshot is ambiguous and stops the comparison.
+
 Board 1 (.310, boot `a00ed3fb7a3bfa4c`) produced the following five-minute
 estimates before the target measurements were available. Each summary was read
 with its selected physical series history. A second identified history read
