@@ -1,0 +1,89 @@
+"""Check pump trace edge bounds and keep physical flow evidence independent."""
+
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from analyze_pump_trace import analyze
+
+
+def capture(values, **overrides):
+    options = dict(command="5", early="1", late="1", on_level="4", off_level="1", max_gap="1", uncertainty="0")
+    options.update(overrides)
+    csv = "time_ms,load_signal\n" + "".join(f"{tick},{value}\n" for tick, value in values)
+    return analyze(io.StringIO(csv), **options)
+
+
+class TraceTest(unittest.TestCase):
+    def setUp(self):
+        self.values = list(enumerate([0, 0, 5, 5, 5, 5, 5, 0, 0]))
+
+    def test_both_polarities_and_observed_flow_bounds(self):
+        for values, on, off in ((self.values, "4", "1"), ([(t,5-v) for t,v in self.values], "1", "4")):
+            report = capture(values, on_level=on, off_level=off, water_stop=("10","12"))
+            self.assertEqual(report["electrical_verdict"], "PASS")
+            self.assertEqual(report["energized_edge_ms"], [1, 2])
+            self.assertEqual(report["cutoff_edge_ms"], [6, 7])
+            self.assertEqual(report["observed_width_ms"], [4, 6])
+            self.assertEqual(report["water_observation"]["delay_from_electrical_cutoff_ms"], [3,6])
+
+    def test_timing_and_threshold_uncertainty_prevent_false_pass(self):
+        for changes in ({"uncertainty":"0.01"}, {"early":"0.99"}, {"late":"0.99"}):
+            report = capture(self.values, **changes)
+            self.assertEqual(report["reason"], "width_uncertainty_crosses_tolerance")
+        between = [(t,2 if t in (1,6) else v) for t,v in self.values]
+        self.assertEqual(capture(between)["observed_width_ms"], [3,7])
+        for command in ("2","8"):
+            self.assertEqual(capture(self.values,command=command)["electrical_verdict"], "FAIL")
+        retriggered = capture(self.values+[(9,5),(10,0)], water_stop=("12","13"))
+        self.assertEqual(retriggered["reason"], "multiple_observed_starts")
+        self.assertNotIn("delay_from_electrical_cutoff_ms", retriggered["water_observation"])
+        self.assertEqual(capture(self.values,max_gap="0.9")["reason"], "sampling_gap_exceeded")
+        for partial in (self.values[2:], self.values[:7], [(0,0),(1,0)]):
+            self.assertEqual(capture(partial)["electrical_verdict"], "INCONCLUSIVE")
+
+    def test_load_events_include_clock_alignment_and_edge_uncertainty(self):
+        def evaluate(rows, **options):
+            events = io.StringIO("time_ms,uncertainty_ms,protocol\n" + rows)
+            return capture(self.values, events=events, **options)["load_observation"]
+
+        data = "3,0.1,http\n5,0.2,mqtt\n6,0,mqtt\n10,1,http\n"
+        result = evaluate(data, uncertainty="0.25")
+        self.assertTrue(result["both_protocols_observed_during_pulse"])
+        self.assertEqual(result["events"]["mqtt"]["ambiguous"], 1)
+        self.assertEqual(result["events"]["http"]["outside"], 1)
+        for options in ({}, {"max_gap": "0.5"}):
+            self.assertFalse(evaluate("3,0,http\n4,2,mqtt\n", **options)["both_protocols_observed_during_pulse"])
+        self.assertEqual(evaluate(data, max_gap="0.5")["events"]["http"]["unclassified"], 2)
+        for data in ("3,-1,http\n", "3,0,tcp\n", "1e10000000,0,http\n"):
+            with self.assertRaises(ValueError):
+                evaluate(data)
+
+    def test_invalid_or_missing_timing(self):
+        for values in ([(1,0),(1,5)], [(0,"NaN"),(1,0)], [(0,0)]):
+            with self.assertRaises(ValueError):
+                capture(values)
+        for options in ({"on_level":"1"}, {"command":"10001"}, {"uncertainty":"-1"}, {"water_stop":("5","4")}):
+            with self.assertRaises(ValueError):
+                capture(self.values, **options)
+
+    def test_cli_verdict_codes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "electrical.csv"
+            path.write_text("time_ms,load_signal\n"+"".join(f"{t},{v}\n" for t,v in self.values))
+            base = [sys.executable, ROOT/"tools/analyze_pump_trace.py", path, "--early-ms","1","--late-ms","1",
+                    "--on-level","4","--off-level","1","--max-gap-ms","1","--edge-uncertainty-ms","0"]
+            for command, code in (("5",0),("8",1),("5.1",2)):
+                run = subprocess.run([*base,"--command-ms",command], capture_output=True, text=True)
+                self.assertEqual(run.returncode, code, run.stderr)
+                self.assertNotIn("water_observation", json.loads(run.stdout))
+
+
+if __name__ == "__main__":
+    unittest.main()

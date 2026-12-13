@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CORE-003, Board 1 preparation.** Five offline tests covered electrical width at either polarity, uncertainty and missing edges, retriggering, synchronized water-stop bounds, and HTTP/MQTT events during a simulated pulse. The worksheet accepts saved scope and traffic captures. Loaded output, observed flow and analog voltages still require bench measurements.
+
 - **HIST-004 and HIST-005, host archive.** A standalone SQLite backup copies committed history during a writer transaction, expires old records in the copy and checks integrity before publication. Offline tests recovered sample age and boot identity, excluded an uncommitted write, removed expired data, and kept the source intact. File collisions and corrupt retention settings stopped publication.
 - **PERF-003, ten-route plan.** The 24-hour selected-series audit now checks the original 27 s workload cadence, route-gap plan and equipment digest just as the pretest and long stages do. All ten-route stages check that the two commissioned sensors and zero analog setpoints were required during capture. Altered plans were rejected before replay, and the archived .327 result remained FAIL with agreeing artifacts.
 - **CFG-001 and NET-002, Founder .358.** A checked hostname record detects a change from one valid prefix to another. Native recovery preserved damaged bytes at boot, retained valid legacy names, upgraded on explicit save and advertised the saved name through the OTA adapter. The local status flag, browser fault message and Founder S3 build passed offline.

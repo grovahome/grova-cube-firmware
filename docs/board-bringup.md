@@ -1208,6 +1208,21 @@ For .352 or later, save local status before and after and compare the commission
 port in `timed_digital_cutoff.outputs` across the same boot. A previously absent
 port starts at zero. Record its count delta and latest lag alongside the trace.
 
+For a saved scope CSV (`time_ms,load_signal`), enter the agreed tolerances,
+signal thresholds, sampling limit and instrument uncertainty in the offline command:
+
+```powershell
+python tools/analyze_pump_trace.py pulse.csv --command-ms $duration --early-ms $early --late-ms $late --on-level $on --off-level $off --max-gap-ms $gap --edge-uncertainty-ms $edge
+```
+
+Optionally add `--water-stop-ms EARLIEST LATEST` for the visual stop interval and
+`--load-events events.csv` for timestamped HTTP responses and MQTT messages
+(`time_ms,uncertainty_ms,protocol`, protocols `http` and `mqtt`). Align both
+to the scope clock and include synchronization error. Keep the original
+captures. The exit code grades electrical width only (0 pass, 1 fail, 2
+inconclusive or invalid input). Check both protocols occurred inside the pulse
+and record the actual traffic rates separately.
+
 Mark electrical PASS only for a single pulse within the agreed limit under
 documented load. Record continued water flow separately even if the electrical
 test passed. If a trace, timing limit or load overlap is missing, leave acceptance
