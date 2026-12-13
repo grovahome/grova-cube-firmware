@@ -1136,7 +1136,7 @@ controller. On the next run compare attempt time, read duration, code,
 `transport_error`, body lengths and the before/after same-boot route counters.
 For the short .327 status response the enclosing same-boot response counter advanced by three. The single firmware body-write deadline recorded exactly the client’s byte counts. This is a shared window without a request identifier. An absent row alone cannot establish what happened on the wire. New captures mark interrupted body reads with `body_read_interrupted` and retain the number of bytes delivered to the recorder, including partial data supplied by the HTTP reader on failure. A known advertised length allows the auditor to identify a short response.
 
-**Approval pending.** Use the archived `founder-dev.20261209.327` application
+**Approved on 13 December 2026 for the 35-minute pretest and a subsequent 24-hour run on a passing pretest audit.** Use the archived `founder-dev.20261209.327` application
 and the updated recorder to isolate the recorder change. Confirm Board 2 is
 still on the pinned build, in healthy Pause with the two sensors and zero
 outputs. If the build or fixture has changed, record that before selecting a
