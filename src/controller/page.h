@@ -3074,6 +3074,14 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   ['30','Verlauf · 30 Minuten'],['60','Verlauf · 60 Minuten']
  ],'0'):null;
  const rules=device.automation?.rules||[];
+ const policies=rules.flatMap((rule,n)=>rule.source_policy?[[String(n+1),'Regel '+(n+1)+' · '+displaySignalSource(rule.source)]]:[]);
+ const replayRule=mode&&policies.length?selectField(parent,'draftReplayRule','Quellenauswahl im Verlauf',[
+  ['0','Ohne Quellendetails'],...policies
+ ],policies[0][0]):null;
+ if(replayRule){
+  replayRule.parentElement.hidden=true;
+  replayRule.onchange=()=>{result.textContent='';replay.replaceChildren();};
+ }
  const condition=configuration&&rules.length?simulationConditionEditor(parent,rules,()=>{result.textContent='';replay.replaceChildren();},device.automation.condition):null;
  if(configuration&&rules.length){
   const details=document.createElement('details'),summary=document.createElement('summary'),hint=document.createElement('p');
@@ -3093,6 +3101,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   parent.append(details);
   mode.onchange=()=>{
    details.hidden=Number(mode.value)>0;
+   if(replayRule)replayRule.parentElement.hidden=!details.hidden;
    condition?.showVerdicts();
    result.textContent='';
    replay.replaceChildren();
@@ -3109,6 +3118,7 @@ function automationPreviewPanel(parent,slot,device,profile,configuration){
   const minutes=Number(mode?.value)||0,draft={slot,configuration};
   if(minutes){
    draft.replay_minutes=minutes;
+   if(Number(replayRule?.value))draft.replay_rule_priority=Number(replayRule.value);
   }else{
    const testReadings=rules.map(rule=>inputs.get(rule.source+'|'+rule.signal));
    if(testReadings.some(input=>input&&!input.reportValidity()))return;
@@ -3262,6 +3272,12 @@ function renderAutomationReplay(container,report,profile,condition){
    demandText(value,null,profile);
   const verdict=condition?' · Bedingung: '+(labels[frame.condition_result]||'unbekannt'):'';
   row.textContent=time+' · '+demand+reason+verdict;
+  const selection=frame.source_selection,policy=report.source_policy;
+  if(Array.isArray(selection)&&selection.length===3&&Array.isArray(policy?.sources)){
+   const [index,reason,quality]=selection;
+   const source=Number.isInteger(index)&&typeof policy.sources[index]==='string'?displaySignalSource(policy.sources[index]):'Keine Quelle';
+   row.textContent+=' · Regel '+policy.priority+': '+source+' · '+sourceSelectionText({selection_reason:reason,primary_quality:quality},eventLanguages.de);
+  }
   list.append(row);
  }
  details.append(summary,list);

@@ -29,7 +29,8 @@ struct MeasuredWindow {
 MeasuredWindow measuredWindow(const char* source, const char* signal, uint32_t at, unsigned minutes, WindowMetric metric);
 HistoricalReading pastReading(const char* source, const char* signal, uint32_t targetUptime);
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
-                            bool analog, unsigned minutes, const founderAutomation::Condition& condition);
+                            bool analog, unsigned minutes, const founderAutomation::Condition& condition,
+                            unsigned rulePriority = 0);
 int dailyJson(const String& source, const String& signal, String& output);
 int monthlyJson(const String& source, const String& signal, String& output);
 int weeklyJson(const String& source, const String& signal, String& output);

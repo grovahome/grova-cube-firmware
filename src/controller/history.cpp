@@ -367,7 +367,17 @@ MeasuredWindow measuredWindow(const char* source, const char* signal, uint32_t a
 }
 
 void appendAutomationReplay(JsonObject output, const founderAutomation::Config& config,
-                            bool analog, unsigned minutes, const founderAutomation::Condition& condition) {
+                            bool analog, unsigned minutes, const founderAutomation::Condition& condition, unsigned rulePriority) {
+  const auto* policy = rulePriority && rulePriority <= config.count ? config.rules[rulePriority - 1].sourcePolicy.get() : nullptr;
+  if (policy) {
+    auto selection = output["source_policy"].to<JsonObject>();
+    selection["priority"] = rulePriority;
+    selection["signal"] = founderAutomation::quantityName(config.rules[rulePriority - 1].signal);
+    selection["quorum"] = policy->quorum;
+    selection["max_spread"] = policy->maxSpread;
+    auto sources = selection["sources"].to<JsonArray>();
+    for (unsigned i = 0; i < policy->count; ++i) sources.add(static_cast<const char*>(policy->sources[i]));
+  }
   output["minutes"] = minutes;
   output["interval_s"] = IntervalMs / 1000;
   auto frames = output["frames"].to<JsonArray>();
@@ -427,6 +437,14 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
     frame["demand_percent"] = result.percent;
     frame["winning_rule"] = result.winner;
     frame["missing_mask"] = result.missingMask;
+    if (policy) {
+      const auto& reading = result.rules[rulePriority - 1];
+      auto selection = frame["source_selection"].to<JsonArray>();
+      if (reading.selected >= 0) selection.add(reading.selected);
+      else selection.add(nullptr);
+      selection.add(reading.selectionReason);
+      selection.add(reading.primaryQuality);
+    }
     if (result.conditionEvaluated) frame["configured_condition_result"] = founderAutomation::conditionLabel(result.conditionResult);
     if (condition.count) {
       const auto truth = founderAutomation::evaluateCondition(condition, config, result, localTime);

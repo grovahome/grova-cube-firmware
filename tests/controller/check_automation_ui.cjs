@@ -27,6 +27,9 @@ const {chromium}=require(args['--playwright']||'playwright');
       node:0,right_target_rule:0,target:25,offset:2,comparison_value:27}]:undefined,trends:draft.condition?.op==='trend_below'?[{
       node:0,source:'SHT4x@ch0/0x44',reason:'available',samples:11,per_minute:-1.5}]:undefined,historical_operands:draft.condition?.lookback_minutes?[{
       node:0,source:'SHT4x@ch0/0x44',reason:'available',value:16,target_uptime_ms:1000,sampled_at_ms:4294966296}]:undefined,calendar_preview:{inputs:'fixed',until_epoch_s:1800000300,next_epoch_s:1800000000,result:'TRUE'},nodes:['FALSE','TRUE','UNKNOWN','UNKNOWN']}}});
+    if(draft.replay_rule_priority)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
+     history_replay:{minutes:5,interval_s:30,source_policy:{priority:1,sources:['SHT4x@ch0/0x44','SHT4x@ch1/0x44']},
+      frames:[{uptime_ms:1500,demand_percent:25,missing_mask:0,winning_rule:0,source_selection:[1,'fallback','STALE']}]}}});
     if(draft.replay_minutes)return route.fulfill({json:{simulation:true,slot:draft.slot,equipment_revision:d.equipment_revision,
      history_replay:{minutes:draft.replay_minutes,interval_s:30,frames:[
       {uptime_ms:10000,epoch_s:null,demand_percent:35,winning_rule:1,missing_mask:1,condition_result:"UNKNOWN",gated_demand_percent:null},
@@ -99,6 +102,25 @@ const {chromium}=require(args['--playwright']||'playwright');
    return [!!implicit,JSON.stringify(restored)===JSON.stringify(policy),!!reopened.read().rules[0].source_policy];
   });
   assert.deepEqual(assignment,[false,true,false]);
+  await page.evaluate(()=>{
+   const rules=[{source:'SHT4x@ch0/0x44',signal:'climate.temperature_c',target:23,source_policy:{
+    sources:['SHT4x@ch0/0x44','SHT4x@ch1/0x44'],signal:'climate.temperature_c',quorum:1,max_spread:3}}];
+   const device={id:'dev1',automation:{rules}},panel=document.createElement('div');
+   panel.id='ruleReplayCheck';document.body.append(panel);
+   automationPreviewPanel(panel,0,device,{timed:false},{expected_revision:state.equipment_revision,equipment:[device]});
+  });
+  const replayPanel=page.locator('#ruleReplayCheck');
+  assert(await replayPanel.locator('#draftReplayRule').isHidden());
+  await replayPanel.locator('#draftReplayMinutes').selectOption('5');
+  assert(await replayPanel.locator('#draftReplayRule').isVisible());
+  await replayPanel.getByRole('button',{name:'Entwurf simulieren'}).click();
+  await replayPanel.getByText('Ergebnisse pro Messpunkt',{exact:true}).click();
+  const replayText=await replayPanel.locator('ol').innerText();
+  assert.match(replayText,/Regel 1/);
+  assert.match(replayText,/ch1|Kanal 1/i);
+  assert.match(replayText,/veraltet/i);
+  assert.equal(previews.pop().replay_rule_priority,1);
+  await replayPanel.evaluate(node=>node.remove());
   assert((await page.locator('#virtualClimate').innerText()).includes('Kein gültiger Messwert'));
  d.virtual_climate={source:'SHT4x@ch0/0x44',quality:'OK',air_vpd_kpa:1.16672,dew_point_c:9.26,absolute_humidity_g_m3:8.62,wet_bulb_estimated_c:13.699};
  await page.evaluate(()=>refresh());

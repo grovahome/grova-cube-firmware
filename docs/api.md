@@ -444,6 +444,14 @@ In the wizard review, select a **Verlauf** period under **Messwerte für
 die Simulation**. The result shows capture coverage and demand and allows
 inspection of each capture, including missing inputs and the winning rule.
 
+From .356 a replay may include `replay_rule_priority` (1 through 6) for one
+rule with an explicitly assigned source policy. The response's
+`history_replay.source_policy` identifies the priority, signal, ordered source
+IDs, quorum and allowed spread. Every frame then carries `source_selection`
+as an array of the zero-based source index (null if unavailable), selection
+reason and primary quality. The wizard can display these decisions per frame.
+The reconstructed decision reflects the samples available in the RAM ring.
+
 The `time_window` operator takes integer `start_minute` and
 `end_minute` values in local wall-clock minutes. Start is inclusive
 and end exclusive. An end earlier than start wraps through midnight.

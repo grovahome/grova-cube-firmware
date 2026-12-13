@@ -1103,6 +1103,7 @@ struct DraftPreview {
   unsigned slot;
   JsonArrayConst inputs;
   unsigned replayMinutes;
+  unsigned replayRulePriority;
   JsonObjectConst expression;
   int code;
 };
@@ -1191,6 +1192,11 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     const auto expression = preview->expression;
     const auto evaluateDraft = [&](const founderAutomation::Config& config, bool analog, bool timed) {
       if (preview->replayMinutes) {
+        const unsigned priority = preview->replayRulePriority;
+        if (priority && (priority > config.count || !config.rules[priority - 1].sourcePolicy)) {
+          message = "Selected replay rule requires an assigned source policy";
+          return false;
+        }
         founderAutomation::Condition condition;
         if (!expression.isNull() && !founderAutomation::parseCondition(expression, config, condition)) {
           message = "Invalid preview condition";
@@ -1202,7 +1208,7 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
         replay["equipment_revision"] = revision;
         replay["timed"] = timed;
         founderHistory::appendAutomationReplay(replay["history_replay"].to<JsonObject>(), config,
-                                               analog, preview->replayMinutes, condition);
+                                               analog, preview->replayMinutes, condition, priority);
         if (!founderJson::writeBoundedObject(message, replay, MaxAutomationPreviewBytes)) {
           message = "History replay unavailable";
           preview->code = 503;
@@ -1348,13 +1354,19 @@ int previewAutomationDraft(const String& body, String& output) {
              (!request["test_readings"].isNull() && !request["test_readings"].is<JsonArrayConst>()) ||
              (!request["condition"].isNull() && !request["condition"].is<JsonObjectConst>())) {
     message = "Invalid preview draft";
+  } else if (!request["replay_rule_priority"].isUnbound() &&
+             (request["replay_minutes"].isNull() || !request["replay_rule_priority"].is<unsigned>() ||
+              !request["replay_rule_priority"].as<unsigned>() ||
+              request["replay_rule_priority"].as<unsigned>() > founderAutomation::MaxRules)) {
+    message = "Select a replay window and a rule priority from one to six";
   } else if (!request["replay_minutes"].isNull() &&
              (!request["replay_minutes"].is<unsigned>() || request["replay_minutes"].as<unsigned>() < 1 ||
               request["replay_minutes"].as<unsigned>() > 60 || !request["test_readings"].isNull())) {
     message = "Replay requires a 1 to 60 minute window without test readings";
   } else {
     DraftPreview preview{request["slot"].as<unsigned>(), request["test_readings"].as<JsonArrayConst>(),
-                         request["replay_minutes"].as<unsigned>(), request["condition"].as<JsonObjectConst>(), 400};
+                         request["replay_minutes"].as<unsigned>(), request["replay_rule_priority"].as<unsigned>(),
+                         request["condition"].as<JsonObjectConst>(), 400};
     if (processConfiguration(request["configuration"].as<JsonObjectConst>(), message, true, false, &preview)) {
       output = std::move(message);
       return 200;
