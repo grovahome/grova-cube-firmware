@@ -15,6 +15,7 @@ LONG_STAGES = {"72h": 72 * 3600, "7d": 7 * 86400, "30d": 30 * 86400}
 BOARD = "grova-core-7C4FADB7F400"
 HISTORY = ("live", "daily", "weekly", "monthly", "summary")
 SNAPSHOTS = ("events", "signals", "equipment_configuration", "virtual_sensor_configuration")
+REQUIRED_SENSORS = ("SCD41@ch2/0x62", "SHT4x@ch3/0x44")
 
 
 def verify_fields(server, replay, path="report"):
@@ -211,6 +212,12 @@ def verify_pretest(start, image):
 
 def verify_rotation_plan(start, duration):
     verify_fields({"duration_s": duration, "interval_s": 27, "status_encoding": "alternating"}, start, "start")
+    sensors = start.get("required_sensor_sources")
+    minimum = start.get("min_valid_sensors")
+    if (type(minimum) is not int or minimum < len(REQUIRED_SENSORS) or not isinstance(sensors, list)
+            or not all(source in sensors for source in REQUIRED_SENSORS)
+            or start.get("require_zero_analog_setpoints") is not True):
+        raise ValueError("Ten-route recording needs both commissioned sensors and the zero analog setpoint guard")
     digest = start.get("expected_equipment_sha256")
     if start.get("planned_route_gap_s") != 300 or not isinstance(digest, str) or len(digest) != 64 or any(
             c not in "0123456789abcdefABCDEF" for c in digest):
@@ -241,11 +248,13 @@ def audit(directory, selected_series, pretest_image=None, long_stage=None, *, ex
         selected_series = True
     elif start.get("duration_s") != 86400:
         raise ValueError("Expected a recording planned for the 24-hour Board 2 qualification")
+    elif selected_series:
+        verify_rotation_plan(start, duration)
     history = [*HISTORY, *(["sensor_series"] if selected_series else [])]
     if start.get("history_routes") != history or start.get("snapshot_routes") != list(SNAPSHOTS):
         raise ValueError("Recording does not match the selected Board 2 route rotation")
     args = ["--report", str(raw), "--require-completed-recording", "--cube-id", BOARD,
-            "--require-sensor-source", "SCD41@ch2/0x62", "--require-sensor-source", "SHT4x@ch3/0x44",
+            *(arg for source in REQUIRED_SENSORS for arg in ("--require-sensor-source", source)),
             "--min-valid-sensors", "2", "--require-zero-analog-setpoints", "--require-recorded-pause",
             "--min-recorded-duration-s", str(duration), "--max-sample-gap-s", "45", "--max-wall-clock-gap-s", "45",
             "--max-workload-route-gap-s", "300", "--min-heap-low-water-bytes", "131072",

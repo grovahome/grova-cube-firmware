@@ -1184,7 +1184,7 @@ status gaps at most 45 s, every route at most 300 s, loop stack at least
 checks passing. Exit 1 records FAIL. Exit 2 means incomplete or inconsistent
 evidence. A 24-hour run requires separate approval.
 
-For a future completed long stage, run `python tools/audit_board2_soak.py RUN --long-stage 72h` (or `7d`, `30d`). Use the same ten-route plan and report limits above with a duration of 259,200, 604,800 or 2,592,000 seconds respectively. The auditor requires a single completed run for the requested stage. Pretest and 24-hour commands retain their separate meanings. Physical qualification and approval to start each run remain outstanding.
+For a future completed long stage, run `python tools/audit_board2_soak.py RUN --long-stage 72h` (or `7d`, `30d`). Use the same ten-route plan and report limits above with a duration of 259,200, 604,800 or 2,592,000 seconds respectively. The auditor requires a single completed run for the requested stage. For the ten-route 24-hour qualification the auditor also checks the recorded 27 s interval, 300 s planned gap, pinned equipment digest, commissioned sensor requirements and zero analog setpoint guard. Pretest and 24-hour commands retain their separate meanings. Physical qualification and approval to start each run remain outstanding.
 
 #### Board 1 worksheet for CORE-003 and analog outputs
 

@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from audit_board2_soak import BOARD, HISTORY, SNAPSHOTS, audit, explain_gaps, reconcile, verify_pretest
+from audit_board2_soak import BOARD, HISTORY, REQUIRED_SENSORS, SNAPSHOTS, audit, explain_gaps, reconcile, verify_pretest
 
 
 class SoakAuditTest(unittest.TestCase):
@@ -49,12 +49,19 @@ class SoakAuditTest(unittest.TestCase):
         header = {"type": "start", "expected_cube_id": BOARD, "expected_slot": "ota_1",
                   "expected_boot_session_id": "ab" * 8, "expected_equipment_revision": 0,
                   "expected_elf_sha256": "ab" * 32, "duration_s": 86400, "status_encoding": "alternating",
+                  "min_valid_sensors": 2, "required_sensor_sources": list(REQUIRED_SENSORS),
+                  "require_zero_analog_setpoints": True, "expected_equipment_sha256": "cd"*32,
+                  "interval_s": 27, "planned_route_gap_s": 300,
                   "history_routes": [*HISTORY, "sensor_series"], "snapshot_routes": list(SNAPSHOTS)}
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
             for name in ("report.json", "result.json"):
                 (directory / name).write_text("{}", encoding="utf-8")
-            for change, reason in (({"duration_s": 2100}, "24-hour"), ({"status_encoding": "identity"}, "alternating")):
+            for change, reason in (({"duration_s": 2100}, "24-hour"), ({"status_encoding": "identity"}, "status_encoding"),
+                                   ({"interval_s": 3}, "interval_s"), ({"planned_route_gap_s": 320}, "300 s"),
+                                   ({"expected_equipment_sha256": None}, "digest"),
+                                   ({"required_sensor_sources": [REQUIRED_SENSORS[0]]}, "commissioned sensors"),
+                                   ({"require_zero_analog_setpoints": 1}, "setpoint guard")):
                 (directory / "perf-003.jsonl").write_text(json.dumps({**header, **change}) + "\n", encoding="utf-8")
                 proc = subprocess.run([sys.executable, auditor, directory, "--selected-series"], text=True, capture_output=True)
                 self.assertEqual((proc.returncode, proc.stdout), (2, ""))
@@ -64,6 +71,7 @@ class SoakAuditTest(unittest.TestCase):
         start = {"type": "start", "expected_cube_id": BOARD, "expected_slot": "ota_1",
                  "expected_boot_session_id": "ab" * 8, "expected_equipment_revision": 0,
                  "expected_elf_sha256": "ab" * 32, "expected_equipment_sha256": "cd" * 32,
+                 "min_valid_sensors": 2, "required_sensor_sources": list(REQUIRED_SENSORS), "require_zero_analog_setpoints": True,
                  "status_encoding": "alternating", "interval_s": 27, "planned_route_gap_s": 300.0,
                  "history_routes": [*HISTORY, "sensor_series"], "snapshot_routes": list(SNAPSHOTS),
                  "history_series": ["SHT4x@ch3/0x44", "climate.temperature_c"]}
@@ -195,11 +203,12 @@ class SoakAuditTest(unittest.TestCase):
         image = {"firmware_version": ".327", "firmware_elf_sha256": "a" * 64}
         start = {"firmware": ".327", "expected_elf_sha256": "a" * 64, "duration_s": 2100,
                  "interval_s": 27, "status_encoding": "alternating", "planned_route_gap_s": 300.0,
-                 "expected_equipment_sha256": "b" * 64}
+                 "expected_equipment_sha256": "b" * 64, "min_valid_sensors": 2,
+                 "required_sensor_sources": list(reversed(REQUIRED_SENSORS)), "require_zero_analog_setpoints": True}
         verify_pretest(start, image)
         for key, wrong in (("firmware", ".310"), ("expected_elf_sha256", "c" * 64), ("duration_s", 86400),
                            ("interval_s", 30), ("status_encoding", "identity"), ("planned_route_gap_s", None),
-                           ("expected_equipment_sha256", None)):
+                           ("expected_equipment_sha256", None), ("min_valid_sensors", True), ("min_valid_sensors", 1)):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 verify_pretest({**start, key: wrong}, image)
 
