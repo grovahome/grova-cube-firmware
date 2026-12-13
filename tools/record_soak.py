@@ -11,7 +11,7 @@ import zlib
 from collections import Counter, deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from http.client import HTTPException, RemoteDisconnected
+from http.client import HTTPException, IncompleteRead, RemoteDisconnected
 from pathlib import Path
 from statistics import median
 from urllib.error import HTTPError, URLError
@@ -150,13 +150,24 @@ def bounded_chunks(response, max_bytes, started):
     if advertised_size is not None and advertised_size > max_bytes:
         raise ResponseBodyError("body_limit")
     size = 0
+    def interrupted(reason, **extra):
+        details = {"body_read_interrupted": True, "received_bytes": size, **extra}
+        if advertised_size is not None and advertised_size >= 0:
+            details["advertised_bytes"] = advertised_size
+        return ResponseBodyError(reason, **details)
+
     while True:
-        chunk = response.read1(16384)
+        try:
+            chunk = response.read1(16384)
+        except (OSError, HTTPException) as error:
+            if isinstance(error, IncompleteRead):
+                size += len(error.partial)
+            raise interrupted(type(error).__name__, **transport_evidence(error)) from error
         size += len(chunk)
         if size > max_bytes:
             raise ResponseBodyError("body_limit")
         if time.monotonic() - started >= HTTP_BODY_DEADLINE_S:
-            raise ResponseBodyError("body_deadline")
+            raise interrupted("body_deadline")
         if not chunk:
             break
         yield chunk

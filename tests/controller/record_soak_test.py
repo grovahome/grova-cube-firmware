@@ -1,3 +1,4 @@
+from http.client import IncompleteRead
 import io
 import json
 import sys
@@ -1886,6 +1887,25 @@ class RecordSoakTest(unittest.TestCase):
                 self.assertEqual(len(requests), 1)
                 self.assertEqual([row["type"] for row in rows], ["start", "error", "aborted"])
                 self.assertEqual(rows[-1]["reason"], "initial_status_unavailable")
+
+    def test_interrupted_body_retains_http_phase_and_delivered_bytes(self):
+        for headers, failure, count in (({"Content-Length": "10"}, TimeoutError(), 3),
+                                         ({}, IncompleteRead(b"12", 5), 5)):
+            for route in ("status", "weekly"):
+                response = mock_response(b"", headers)
+                with self.subTest(route=route, headers=headers), patch.object(
+                        response, "read1", side_effect=[b"123", failure]), tempfile.TemporaryDirectory() as temp:
+                    if route == "status":
+                        _, _, rows = self.record_responses(Path(temp) / "record.jsonl", [response], 1, 1)
+                        row = rows[1]
+                    else:
+                        row = record_soak.probe_workload(lambda *a, **kw: response, "http://grova.test/weekly")
+                    self.assertEqual(row["status"], 200)
+                    self.assertTrue(row["body_read_interrupted"])
+                    self.assertEqual(row["received_bytes"], count)
+                    self.assertEqual(row.get("advertised_bytes"), 10 if headers else None)
+                    if isinstance(failure, TimeoutError):
+                        self.assertEqual(row["transport_error"], "timeout")
 
     def test_status_body_limits_and_short_read_abort_before_the_first_sample(self):
         cases = (

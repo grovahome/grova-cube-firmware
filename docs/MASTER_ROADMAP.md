@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-003, interrupted body reads.** A simulated timeout after three HTTP body bytes used to discard the byte count. Status and history now preserve the read phase, delivered bytes and advertised length when known. Four interrupted-read cases, the 121 recorder tests and 14 auditor tests passed. Replaying the original .327 artifacts still returned FAIL. Its two uncoded history attempts have no historical evidence of a body read.
+
 - **CORE-003, Board 1 preparation.** Five offline tests covered electrical width at either polarity, uncertainty and missing edges, retriggering, synchronized water-stop bounds, and HTTP/MQTT events during a simulated pulse. The worksheet accepts saved scope and traffic captures. Loaded output, observed flow and analog voltages still require bench measurements.
 
 - **HIST-004 and HIST-005, host archive.** A standalone SQLite backup copies committed history during a writer transaction, expires old records in the copy and checks integrity before publication. Offline tests recovered sample age and boot identity, excluded an uncommitted write, removed expired data, and kept the source intact. File collisions and corrupt retention settings stopped publication.

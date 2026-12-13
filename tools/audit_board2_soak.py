@@ -123,14 +123,17 @@ def reconcile(server, result, replay, replay_exit):
 def gap_attempt(row):
     reason = row.get("reason", row.get("error"))
     expected, received = row.get("advertised_bytes"), row.get("received_bytes")
-    if reason == "body_length" and type(expected) is int and type(received) is int and 0 <= received < expected:
+    interrupted = row.get("body_read_interrupted") is True
+    if (reason == "body_length" or interrupted) and type(expected) is int and type(received) is int and 0 <= received < expected:
         observed = "incomplete_body"
+    elif interrupted:
+        observed = "body_read_interrupted"
     elif type(row.get("status")) is int:
         observed = "http_status_recorded"
     else:
         observed = "no_http_status_recorded"
     return {"observation": observed, "reason": reason, **{key: row[key] for key in
-            ("at", "elapsed_s", "read_ms", "status", "advertised_bytes", "received_bytes", "transport_error")
+            ("at", "elapsed_s", "read_ms", "status", "advertised_bytes", "received_bytes", "body_read_interrupted", "transport_error")
             if key in row}}
 
 

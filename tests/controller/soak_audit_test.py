@@ -9,10 +9,18 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from audit_board2_soak import BOARD, HISTORY, REQUIRED_SENSORS, SNAPSHOTS, audit, explain_gaps, reconcile, verify_pretest
+from audit_board2_soak import BOARD, HISTORY, REQUIRED_SENSORS, SNAPSHOTS, audit, explain_gaps, gap_attempt, reconcile, verify_pretest
 
 
 class SoakAuditTest(unittest.TestCase):
+    def test_body_interrupt_is_distinct_from_missing_headers(self):
+        row = {"status": 200, "reason": "TimeoutError", "received_bytes": 3,
+               "body_read_interrupted": True, "transport_error": "timeout"}
+        self.assertEqual(gap_attempt(row)["observation"], "body_read_interrupted")
+        self.assertEqual(gap_attempt(dict(row, advertised_bytes=10))["observation"], "incomplete_body")
+        self.assertEqual(gap_attempt(dict(row, advertised_bytes=3))["observation"], "body_read_interrupted")
+        self.assertEqual(gap_attempt({"reason": "TimeoutError"})["observation"], "no_http_status_recorded")
+
     def test_gap_evidence_distinguishes_missing_attempt_from_short_or_uncoded_reply(self):
         boot = "ab" * 8
         def sample(elapsed, failures, session=boot):
