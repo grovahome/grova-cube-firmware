@@ -47,6 +47,43 @@ def replay(*replies, gap_at=None):
 
 
 class BenchTest(unittest.TestCase):
+    def test_rule_capture_requires_running_assigned_rule(self):
+        fixture = {**FIXTURE, "format": "grova-running-rule-v1", "rule": {"slot": "dev3", "priority": 1, "revision": 7},
+                   "planned_samples": 3, "interval_s": 0.05}
+        rule = {"source": SOURCES[0], "signal": fixture["policy"]["signal"], "source_policy": fixture["policy"]}
+        def snapshot(state, tick):
+            primary = state == "primary"
+            sample = {"source": SOURCES[0], "signal": rule["signal"], "priority": 1,
+                      "primary_quality": "OK" if primary else "STALE", "selection_reason": state,
+                      "selected_source": SOURCES[0 if primary else 1]}
+            device = {"id": "dev3", "mode": "automatic", "automation": {"rules": [rule]},
+                      "automation_status": {"rules": [sample], "execution_block": "NONE", "evaluated_at_ms": tick,
+                                            "evaluated_age_ms": 0}}
+            return {"cube_id": fixture["cube_id"], "boot_session_id": BOOT, "rest_mode": {"enabled": False},
+                    "equipment_revision": 7, "equipment": [device], "mqtt": {"host": "private"}}
+        primary, fallback, returned = (snapshot(s, n) for n, s in enumerate(("primary", "fallback", "primary")))
+        with tempfile.TemporaryDirectory() as root:
+            args = argparse.Namespace(origin="http://fixture", output=Path(root) / "trace.jsonl")
+            with patch.object(recorder, "get_status", side_effect=[primary, fallback, returned]) as reads:
+                recorder.record(args, fixture)
+            self.assertEqual(reads.call_count, 3)
+            raw = args.output.read_text()
+        self.assertNotIn("private", raw)
+        result = recorder.replay(iter(raw.splitlines()))
+        self.assertEqual(len(result["failover_recoveries"]), 1)
+        self.assertEqual(result["events"][1]["primary_quality"], "STALE")
+        device = primary["equipment"][0]
+        for invalid in ({**primary, "rest_mode": {"enabled": True}}, {**primary, "equipment_revision": 8},
+                        {**primary, "equipment": [device, device]}, {**primary, "equipment": [{**device, "mode": "manual"}]}):
+            with self.assertRaises(ValueError):
+                recorder.running_evidence(invalid, fixture)
+        sample = recorder.running_evidence(primary, fixture)
+        for change in ({"execution_block": "PAUSE"}, {"evaluated_age_ms": 100}, {"priority": True},
+                       {"policy": {**fixture["policy"], "quorum": True}}, {"selected_source": SOURCES[1]},
+                       {"selection_reason": "fallback"}, {"primary_quality": "STALE"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                recorder.running_decision({**sample, **change}, fixture)
+
     def test_fallback_distinguishes_skipped_sources_and_unknown_sample_time(self):
         third = "SHT4x@ch2/0x44"
         fixture = {**FIXTURE, "policy": {**FIXTURE["policy"], "sources": [*SOURCES, third]}}
@@ -289,5 +326,24 @@ class BenchTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) == 3 and sys.argv[1] == "--native-trace":
+        snapshots = [json.loads(line) for line in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines()]
+        first = snapshots[0]
+        fixture = {**FIXTURE, "format": "grova-running-rule-v1", "cube_id": first["cube_id"], "planned_samples": 6,
+                   "rule": {"slot": "FAN1", "priority": 1, "revision": first["equipment_revision"]},
+                   "policy": {**FIXTURE["policy"], "max_spread": 5}}
+        rows = [{"sequence": n, "elapsed_s": n * 5, "rule": recorder.running_evidence(status, fixture)}
+                for n, status in enumerate(snapshots[:6], 1)]
+        report = recorder.replay(iter(map(json.dumps, [fixture, *rows])))
+        case = unittest.TestCase()
+        case.assertTrue(report["complete"])
+        case.assertEqual(report["states"], {"primary": 3, "fallback": 2, "below_quorum": 1})
+        case.assertEqual(len(report["failover_recoveries"]), 1)
+        case.assertEqual(len(snapshots), 8)
+        for status in snapshots[6:]:
+            with case.assertRaisesRegex(ValueError, "identity or assigned policy"):
+                recorder.running_evidence(status, fixture)
+        print("Pinned running-rule capture and replay passed against native Founder status")
+    else:
+        unittest.main()
 

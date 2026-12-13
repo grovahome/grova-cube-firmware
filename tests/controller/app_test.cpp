@@ -5808,6 +5808,11 @@ int main(int argc, char** argv) {
       }
       nowMs = 600000;
       minuteOfDay = 540;
+      std::ofstream trace;
+      if (argc == 3) {
+        trace.open(argv[2], std::ios::binary);
+        assert(trace);
+      }
       const auto tick = [&](unsigned primaryAge, unsigned reserveAge, const char* selected,
                             const char* reason, int demand) {
         nowMs += 10;
@@ -5815,6 +5820,11 @@ int main(int argc, char** argv) {
         founderDevices::secondClimateSample = uint32_t(nowMs - reserveAge);
         founderApp::loop();
         auto snapshot = statusJson();
+        if (trace.is_open()) {
+          String json;
+          serializeJson(snapshot, json);
+          assert(trace << json.c_str() << '\n');
+        }
         auto status = snapshot["fan_ports"][0]["automation_status"];
         auto input = status["rules"][0];
         assert(status["execution_block"] == "NONE" && manualFans[0] == demand);
@@ -5824,6 +5834,7 @@ int main(int argc, char** argv) {
       tick(0, 0, primary, "primary", 50);
       tick(10000, 0, reserve, "fallback", 100);
       tick(10001, 0, reserve, "fallback", 100);
+      tick(0, 0, primary, "primary", 50);
       tick(10000, 10000, nullptr, "below_quorum", 0);
       tick(0, 0, primary, "primary", 50);
       auto snapshot = statusJson();

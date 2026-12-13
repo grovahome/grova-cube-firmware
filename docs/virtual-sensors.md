@@ -353,6 +353,19 @@ change, or a sampling gap exceeding twice the requested interval.
 one contiguous primary/fallback/primary cycle. Additional errors and quorum
 losses remain visible in the report.
 
+To observe a running rule on the commissioned fixture, use the same ordered
+policy arguments and add the rule slot, one-based priority and the equipment
+revision from the installed configuration. For example, add
+`--rule-slot FAN1 --rule-priority 1 --equipment-revision 7` to the record
+command above with a new output filename. Slots are `dev1` through `dev5`
+and `FAN1` or `FAN2`. This mode reads local status and stores only the
+assigned policy, identity and rule decision. A paused unit, blocked execution,
+changed assignment or old evaluation records an unavailable observation.
+An evaluation must be younger than both ten seconds and twice the requested
+poll interval. The same report command counts contiguous recoveries and shows
+the primary quality at each transition. An observed source change documents
+the software decision. Record the physical sensor action and output separately.
+
 Each recovery lists the elapsed request-start times for the last primary
 observation, the first and last fallback observations and the recovered
 primary. With one fallback observation its two timestamps coincide. These

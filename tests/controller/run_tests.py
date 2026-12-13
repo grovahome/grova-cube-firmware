@@ -90,7 +90,10 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         a.dashboard_gzip.write_bytes(compressed.read_bytes())
     print(f"Dashboard HTTP body: {identity.stat().st_size} bytes identity, {compressed.stat().st_size} bytes gzip", flush=True)
     subprocess.run([str(api_binary), '--ota-hostname'], cwd=root, check=True)
-    subprocess.run([str(api_binary), '--auto-source-policy'], cwd=root, check=True)
+    rule_trace = Path(temp) / 'running-rule.jsonl'
+    subprocess.run([str(api_binary), '--auto-source-policy', str(rule_trace)], cwd=root, check=True)
+    subprocess.run([sys.executable, 'tests/controller/record_redundancy_test.py', '--native-trace', str(rule_trace)],
+                   cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-reservation'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-capacity'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-capacity-complex'], cwd=root, check=True)

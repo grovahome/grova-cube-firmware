@@ -77,6 +77,7 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SENS-006, offline recorder.** A read-only [running-rule capture](virtual-sensors.md#recording-physical-failover) pins the slot, rule priority, assigned policy and equipment revision. Replay of native Founder status observed primary, fallback, return and quorum loss, then rejected a changed policy. All 13 recorder tests passed. Physical failover remains open.
 - **PERF-001 and SENS-006, Founder .351.** On failure to allocate an assigned rule policy, the equipment parser rejects the configuration. A simulated allocation failure preserved the previous equipment export and a retry succeeded. The Founder S3 image built offline. Physical memory margins remain open.
 - **CFG-002 and OTA-001, offline tools.** An optional manifest v5 scope captures external MQTT input IDs and signals. A loopback capture, archive verification, preview and simulated postflight checked changed, missing and empty assignments. Telemetry changes do not change the binding digest. See [configuration backup](history-backup.md).
 - **NET-002 and SENS-006, Founder .350.** A local operator in Pause can save an OTA hostname prefix for the next boot. The MAC suffix keeps two simulated units distinct. Rule diagnostics and event history identify the selected source and switch reason. Native hostname checks, diagnostics and event browser checks, and the Founder S3 build passed offline. Physical naming and failover checks remain open.

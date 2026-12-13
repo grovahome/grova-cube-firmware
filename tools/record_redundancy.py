@@ -10,8 +10,8 @@ from pathlib import Path
 import sys
 import time
 
-from check_ota import REDUNDANCY_PREVIEW_PATH, SENSOR_DESCRIPTORS_PATH, request_json
-from record_soak import BOOT_SESSION_HEX, parse_controller_json
+from check_ota import REDUNDANCY_PREVIEW_PATH, SENSOR_DESCRIPTORS_PATH, get_status, request_json
+from record_soak import BOOT_SESSION_HEX, UINT32_MAX, parse_controller_json
 
 
 def finite(value):
@@ -19,10 +19,18 @@ def finite(value):
 
 
 def validate_fixture(fixture):
-    if not isinstance(fixture, dict) or fixture.get("format") != "grova-redundancy-v1":
+    if not isinstance(fixture, dict) or fixture.get("format") not in ("grova-redundancy-v1", "grova-running-rule-v1"):
         raise ValueError("Expected a redundancy fixture header")
     if not isinstance(fixture.get("cube_id"), str) or not fixture["cube_id"].strip():
         raise ValueError("Board ID required")
+    if fixture["format"] == "grova-running-rule-v1":
+        target = fixture.get("rule")
+        if (not isinstance(target, dict) or target.get("slot") not in ("FAN1", "FAN2", "dev1", "dev2", "dev3", "dev4", "dev5")
+                or type(target.get("priority")) is not int or not 1 <= target["priority"] <= 6
+                or type(target.get("revision")) is not int or not 0 <= target["revision"] <= UINT32_MAX):
+            raise ValueError("Running rule requires a slot, priority and pinned equipment revision")
+    elif "rule" in fixture:
+        raise ValueError("Unexpected rule target in preview capture")
     if "record_serials" in fixture and type(fixture["record_serials"]) is not bool:
         raise ValueError("Invalid serial recording flag")
     policy = fixture.get("policy")
@@ -154,12 +162,72 @@ def decision(reply, fixture):
     return reply["boot_session_id"], state, selected, skew if len(valid) >= 2 else None
 
 
+def running_evidence(status, fixture):
+    target = fixture["rule"]
+    if not isinstance(status, dict) or not isinstance(status.get("rest_mode"), dict):
+        raise ValueError("Running status unavailable")
+    slot = target["slot"]
+    if slot.startswith("FAN"):
+        fans = status.get("fan_ports")
+        device = fans[int(slot[-1]) - 1] if isinstance(fans, list) and len(fans) == 2 else None
+        if not isinstance(device, dict) or device.get("enabled") is not True:
+            raise ValueError("Configured fan is unavailable")
+    else:
+        equipment = status.get("equipment")
+        devices = [d for d in equipment if isinstance(d, dict) and d.get("id") == slot] if isinstance(equipment, list) else []
+        device = devices[0] if len(devices) == 1 else None
+    if not isinstance(device, dict) or device.get("mode") != "automatic" or status["rest_mode"].get("enabled") is not False:
+        raise ValueError("Rule is not running automatically")
+    config, decision = device.get("automation"), device.get("automation_status")
+    index = target["priority"] - 1
+    def rule_at(section):
+        rules = section.get("rules") if isinstance(section, dict) else None
+        if not isinstance(rules, list) or index >= len(rules) or not isinstance(rules[index], dict):
+            raise ValueError("Expected assigned rule at the selected priority")
+        return rules[index]
+    rule, sample = rule_at(config), rule_at(decision)
+    evidence = {"cube_id": status.get("cube_id"), "boot_session_id": status.get("boot_session_id"),
+                "revision": status.get("equipment_revision"), "slot": slot, "priority": sample.get("priority"),
+                "policy": rule.get("source_policy"), "source": sample.get("source"), "signal": sample.get("signal"),
+                "execution_block": decision.get("execution_block"), "evaluated_at_ms": decision.get("evaluated_at_ms"),
+                "evaluated_age_ms": decision.get("evaluated_age_ms"), "primary_quality": sample.get("primary_quality"),
+                "selection_reason": sample.get("selection_reason"), "selected_source": sample.get("selected_source")}
+    if "selected_source" not in sample or rule.get("source") != evidence["source"] or rule.get("signal") != evidence["signal"]:
+        raise ValueError("Missing or inconsistent rule diagnostics")
+    running_decision(evidence, fixture)
+    return evidence
+
+
+def running_decision(row, fixture):
+    target, policy = fixture["rule"], fixture["policy"]
+    if (not isinstance(row, dict) or row.get("cube_id") != fixture["cube_id"]
+            or not isinstance(row.get("boot_session_id"), str) or not BOOT_SESSION_HEX.fullmatch(row["boot_session_id"])
+            or row.get("slot") != target["slot"] or type(row.get("priority")) is not int or row["priority"] != target["priority"]
+            or type(row.get("revision")) is not int or row["revision"] != target["revision"]
+            or row.get("source") != policy["sources"][0] or row.get("signal") != policy["signal"]
+            or row.get("policy") != policy or type(row["policy"]["quorum"]) is not int or not finite(row["policy"]["max_spread"])):
+        raise ValueError("Running rule identity or assigned policy changed")
+    if (row.get("execution_block") != "NONE" or type(row.get("evaluated_at_ms")) is not int
+            or not 0 <= row["evaluated_at_ms"] <= UINT32_MAX or type(row.get("evaluated_age_ms")) is not int
+            or not 0 <= row["evaluated_age_ms"] < min(10000, 2000 * fixture["interval_s"])):
+        raise ValueError("Blocked, absent or stale rule evaluation")
+    state, selected, quality = row.get("selection_reason"), row.get("selected_source"), row.get("primary_quality")
+    if ("selected_source" not in row or quality not in ("OK", "MISSING", "INVALID", "STALE", "unknown_sample_time")
+            or state not in ("primary", "fallback", "below_quorum", "sample_skew", "disagreement")
+            or (state == "primary" and (selected != policy["sources"][0] or quality != "OK"))
+            or (state == "fallback" and (selected not in policy["sources"][1:] or quality == "OK"))
+            or (state not in ("primary", "fallback") and selected is not None)):
+        raise ValueError("Inconsistent running source selection")
+    return row["boot_session_id"], state, selected, None
+
+
 def replay(lines):
     fixture = parse_controller_json(next(lines, ""))
     validate_fixture(fixture)
     report = {"fixture": fixture, "observations": 0, "unavailable": 0, "states": {}, "events": []}
     report["fresh_source_skew_ms_by_state"] = {}
     report["fallback_skips_by_source"] = {}
+    running = fixture["format"] == "grova-running-rule-v1"
     cycle_start = None
     report["failover_recoveries"] = []
     previous = last_boot = None
@@ -194,14 +262,18 @@ def replay(lines):
             report["events"].append(dict(event, kind=kind))
             previous = cycle_start = None
         if "error" in row:
-            if not isinstance(row["error"], str) or not row["error"] or "preview" in row:
+            if not isinstance(row["error"], str) or not row["error"] or "preview" in row or "rule" in row:
                 raise ValueError("Invalid error record")
             report["unavailable"] += 1
             report["events"].append(dict(event, kind="unavailable", error=row["error"]))
             previous = cycle_start = None
             continue
-        boot, state, source, skew = decision(row.get("preview"), fixture)
-        if state == "fallback":
+        if running:
+            boot, state, source, skew = running_decision(row.get("rule"), fixture)
+            event.update(primary_quality=row["rule"]["primary_quality"], evaluated_at_ms=row["rule"]["evaluated_at_ms"])
+        else:
+            boot, state, source, skew = decision(row.get("preview"), fixture)
+        if state == "fallback" and not running:
             for observation in row["preview"]["observations"]:
                 if observation["source"] == source:
                     break
@@ -270,9 +342,12 @@ def record(args, fixture):
             sampled = time.monotonic()
             row = {"sequence": index + 1, "elapsed_s": round(sampled - started, 6)}
             try:
-                preview = request_json(args.origin, REDUNDANCY_PREVIEW_PATH, 2048, preview=fixture["policy"])
-                decision(preview, fixture)
-                row["preview"] = preview
+                if fixture["format"] == "grova-running-rule-v1":
+                    row["rule"] = running_evidence(get_status(args.origin), fixture)
+                else:
+                    preview = request_json(args.origin, REDUNDANCY_PREVIEW_PATH, 2048, preview=fixture["policy"])
+                    decision(preview, fixture)
+                    row["preview"] = preview
             except (ValueError, OSError, HTTPException) as error:
                 row["error"] = str(error) or type(error).__name__
             row["request_end_elapsed_s"] = round(time.monotonic() - started, 6)
@@ -296,6 +371,10 @@ def main():
     capture.add_argument("--quorum", type=int, required=True)
     capture.add_argument("--max-spread", type=float, required=True)
     capture.add_argument("--interval", type=float, default=5, metavar="SECONDS")
+    capture.add_argument("--rule-slot", choices=("dev1", "dev2", "dev3", "dev4", "dev5", "FAN1", "FAN2"),
+                         help="Read the last evaluation of an assigned running rule from local status")
+    capture.add_argument("--rule-priority", type=int)
+    capture.add_argument("--equipment-revision", type=int)
     capture.add_argument("--record-serials", action="store_true",
                          help="Read sensor descriptors before the first preview and after the last preview")
     capture.add_argument("--samples", type=int, required=True)
@@ -312,6 +391,9 @@ def main():
                    "planned_samples": args.samples, "started_utc": datetime.now(timezone.utc).isoformat(),
                    "policy": {"signal": args.signal, "sources": args.source, "quorum": args.quorum,
                               "max_spread": args.max_spread}}
+        if any(value is not None for value in (args.rule_slot, args.rule_priority, args.equipment_revision)):
+            fixture.update(format="grova-running-rule-v1", rule={"slot": args.rule_slot, "priority": args.rule_priority,
+                                                                 "revision": args.equipment_revision})
         if args.record_serials:
             fixture["record_serials"] = True
         record(args, fixture)
