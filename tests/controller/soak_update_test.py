@@ -56,6 +56,14 @@ class SoakUpdateTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.check({**self.after, "climate_targets": bad})
 
+    def test_mqtt_bindings_must_survive_update(self):
+        row = {"id": "leaf", "signal": "light.lux"}
+        self.before["mqtt_inputs"] = [row]
+        self.check({**self.after, "mqtt_inputs": [row]})
+        for invalid in (None, [], [row, row], [{**row, "id": "leaf2"}], [{**row, "host": "private"}]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.check({**self.after, "mqtt_inputs": invalid})
+
     def test_optional_climate_input_assignments_must_survive_update(self):
         fixed = {"mode": "fixed", "temperature_source": "SHT4x@ch1/0x44", "humidity_source": "SCD41@ch2/0x62"}
         for selection in (fixed, {"mode": "auto"}):

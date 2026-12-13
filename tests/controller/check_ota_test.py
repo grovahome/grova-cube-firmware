@@ -890,6 +890,42 @@ class CheckOtaTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Climate input digest"):
             bundles.verify(archive)
 
+        binding = {"id": "lux", "signal": "light.lux"}
+        capture_routes[status_path]["mqtt"] = {"inputs_ok": True, "host": "private", "inputs": [
+            {**binding, "source": "mqtt/lux", "value": 300, "quality": "valid"}]}
+        target_status["mqtt"] = {"inputs_ok": True}
+        for options in ([], ["--climate-inputs", "--climate-targets", "--schedule-timezone"]):
+            with endpoint(capture_routes, boot) as (source, reads), endpoint({status_path: target_status}, boot) as (target, previews):
+                cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0",
+                    "--configuration-backup", str(archive), "--mqtt-inputs", *options)
+                manifest = cli("configuration_backup.py", str(archive))
+                self.assertEqual((manifest["version"], manifest["mqtt_inputs"]), (5, [binding]))
+                self.assertEqual("climate_inputs" in manifest, bool(options))
+                report = cli("preview_configuration.py", str(archive), target)
+                self.assertEqual(report["mqtt_inputs"], dict(current=[], archived=[binding], matches=False))
+        with ZipFile(archive) as bundle:
+            members = {name: bundle.read(name) for name in bundle.namelist()}
+        manifest["mqtt_inputs"][0]["signal"] = "climate.temperature_c"
+        with ZipFile(archive, "w") as bundle:
+            for name, data in members.items():
+                bundle.writestr(name, json.dumps(manifest) if name == bundles.MANIFEST else data)
+        with self.assertRaisesRegex(ValueError, "MQTT input digest"):
+            bundles.verify(archive)
+
+    def test_mqtt_input_capture_compares_only_persisted_bindings(self):
+        def capture(first, last):
+            return self.run_check({**STATUS, "mqtt": first}, "--mqtt-inputs", "--dashboard-layout",
+                                  dashboard={"version": 1, "revision": 0, "layout": None}, after_status={**STATUS, "mqtt": last})
+        row = {"id": "lux", "source": "mqtt/lux", "signal": "light.lux", "quality": "missing"}
+        other = {**row, "id": "aux", "source": "mqtt/aux"}
+        first = {"inputs_ok": True, "inputs": [row, other]}
+        code, stdout, err = capture(first, {**first, "inputs": [other, {**row, "quality": "valid", "value": 500}]})
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(stdout)["mqtt_inputs"], [{"id": name, "signal": "light.lux"} for name in ("aux", "lux")])
+        for invalid in ([row], [row, row], [{**row, "source": "wrong"}], [{**row, "signal": "bad"}], None):
+            self.assertEqual(capture(first, {**first, "inputs": invalid})[0], 2)
+        self.assertEqual(capture(first, {**first, "inputs_ok": False})[0], 2)
+
     def test_climate_inputs_distinguish_configuration_from_selected_readings(self):
         pair = dict(input_mode="fixed", temperature_source="SHT4x@root/0x44", humidity_source="SCD41@ch2/0x62")
         status = {**STATUS, "optional_settings_checks": {"climate_inputs": True}, "virtual_climate": pair}

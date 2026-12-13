@@ -87,6 +87,31 @@ def read_climate_inputs(status):
     return validate_climate_inputs(inputs)
 
 
+def validate_mqtt_inputs(rows):
+    if not isinstance(rows, list) or len(rows) > 4:
+        raise ValueError("Expected up to four MQTT input bindings")
+    ids = set()
+    signals = ("climate.temperature_c", "climate.humidity_pct", "climate.pressure_hpa", "climate.co2_ppm", "light.lux")
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) != {"id", "signal"} or not isinstance(row["id"], str)
+                or not re.fullmatch(r"[a-z0-9]{1,18}", row["id"]) or row["id"] in ids or row["signal"] not in signals):
+            raise ValueError("Invalid MQTT input binding")
+        ids.add(row["id"])
+    return sorted(rows, key=lambda row: row["id"])
+
+
+def read_mqtt_inputs(status):
+    mqtt = status.get("mqtt")
+    if not isinstance(mqtt, dict) or mqtt.get("inputs_ok") is not True or not isinstance(mqtt.get("inputs", []), list):
+        raise ValueError("MQTT input settings are unavailable")
+    rows = []
+    for row in mqtt.get("inputs", []):
+        if not isinstance(row, dict) or row.get("source") != f"mqtt/{row.get('id')}":
+            raise ValueError("Inconsistent MQTT input source")
+        rows.append({"id": row.get("id"), "signal": row.get("signal")})
+    return validate_mqtt_inputs(rows)
+
+
 def unsigned_32(value):
     return type(value) is int and 0 <= value <= UINT32_MAX
 
@@ -238,11 +263,13 @@ def read_verified_backup(path):
         manifest = read_document(archive, MANIFEST, 4096)
         fields = {"format", "version", *IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS}
         version = manifest.get("version") if isinstance(manifest, dict) else None
-        if type(version) is not int or version not in (1, 2, 3, 4):
+        if type(version) is not int or version not in (1, 2, 3, 4, 5):
             raise ValueError("Unexpected configuration backup manifest")
-        if version == 4:
+        if version == 5:
+            fields.update(("mqtt_inputs", "mqtt_inputs_sha256"))
+        if version == 4 or (version == 5 and "climate_inputs" in manifest):
             fields.update(("climate_inputs", "climate_inputs_sha256"))
-        if version == 3 or (version == 4 and "climate_targets" in manifest):
+        if version == 3 or (version >= 4 and "climate_targets" in manifest):
             fields.update(("climate_targets", "climate_targets_sha256"))
         if version == 2 or (version >= 3 and "schedule_timezone" in manifest):
             fields.update(("schedule_timezone", "schedule_timezone_sha256"))
@@ -256,7 +283,10 @@ def read_verified_backup(path):
                         for key in (*DIGEST_FIELDS, "firmware_elf_sha256")) or
                 not all(type(manifest[key]) is int and 0 <= manifest[key] <= UINT32_MAX for key in SCOPE_FIELDS)):
             raise ValueError("Invalid configuration backup identity, digest or revision")
-        if version == 4 and json_digest(validate_climate_inputs(manifest["climate_inputs"])) != manifest["climate_inputs_sha256"]:
+        if version == 5 and (validate_mqtt_inputs(manifest["mqtt_inputs"]) != manifest["mqtt_inputs"] or
+                             json_digest(manifest["mqtt_inputs"]) != manifest["mqtt_inputs_sha256"]):
+            raise ValueError("MQTT input digest or order mismatch")
+        if "climate_inputs" in manifest and json_digest(validate_climate_inputs(manifest["climate_inputs"])) != manifest["climate_inputs_sha256"]:
             raise ValueError("Climate input digest mismatch")
         if "climate_targets" in manifest and json_digest(validate_climate_targets(manifest["climate_targets"])) != manifest["climate_targets_sha256"]:
             raise ValueError("Climate target digest mismatch")
@@ -309,6 +339,9 @@ def manifest_from_receipt(receipt):
     if "climate_inputs" in receipt:
         inputs = validate_climate_inputs(receipt["climate_inputs"])
         manifest.update(version=4, climate_inputs=inputs, climate_inputs_sha256=json_digest(inputs))
+    if "mqtt_inputs" in receipt:
+        bindings = validate_mqtt_inputs(receipt["mqtt_inputs"])
+        manifest.update(version=5, mqtt_inputs=bindings, mqtt_inputs_sha256=json_digest(bindings))
     return manifest
 
 

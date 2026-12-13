@@ -353,6 +353,12 @@ The ZIP preview compares the archived selection with the current selection
 on the original Core. Add the same flag to the post-update receipt to check
 that the assignments survived an update. This comparison does not measure sensor health.
 
+Add `--mqtt-inputs` to both receipts to compare external MQTT sensor assignments
+in archive format 5. Each binding contains its ID and signal. Reading quality,
+sample values and broker settings are excluded. The preview reports current
+and archived assignments, including an empty binding list. The other optional
+scopes may be selected independently.
+
 The loopback regression runs the capture, verification and preview CLIs
 as separate processes. The simulated source reports Asia/Tokyo. A second
 endpoint represents the same Core with UTC and a newer equipment revision.

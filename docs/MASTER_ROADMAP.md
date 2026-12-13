@@ -77,6 +77,7 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-002 and OTA-001, offline tools.** An optional manifest v5 scope captures external MQTT input IDs and signals. A loopback capture, archive verification, preview and simulated postflight checked changed, missing and empty assignments. Telemetry changes do not change the binding digest. See [configuration backup](history-backup.md).
 - **NET-002 and SENS-006, Founder .350.** A local operator in Pause can save an OTA hostname prefix for the next boot. The MAC suffix keeps two simulated units distinct. Rule diagnostics and event history identify the selected source and switch reason. Native hostname checks, diagnostics and event browser checks, and the Founder S3 build passed offline. Physical naming and failover checks remain open.
 - **CFG-001, Founder .349.** New MQTT input binding records carry a checksum over the stored binding list. A simulated cold load rejected a syntactically valid changed source ID, preserved a legacy v1 list without a boot write, and upgraded it on an explicit change. The simulated external-input scenario and the Founder S3 build passed. The portable equipment release fingerprint still uses the same byte-wise checksum.
 
