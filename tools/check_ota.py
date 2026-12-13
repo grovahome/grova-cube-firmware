@@ -4,6 +4,7 @@ import argparse
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 from pathlib import Path
+import re
 import time
 from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
@@ -83,7 +84,8 @@ def get_status(origin):
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
                  expected_boot_session=None, previous_boot_session=None, require_accepted=False,
                  require_healthy=False, require_virtual_settings=False, expected_ota_error=None,
-                 after_ota_failure_count=None, require_zero_analog_setpoints=False, require_partial_ota_transfer=False):
+                 after_ota_failure_count=None, require_zero_analog_setpoints=False, require_partial_ota_transfer=False,
+                 expected_ota_hostname=None):
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if status.get("cube_id") != board_id:
@@ -132,6 +134,16 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         "paused": True,
         "all_outputs_off": True,
     }
+    if expected_ota_hostname is not None:
+        prefix = status.get("ota_hostname_prefix")
+        if (status.get("ota_hostname_settings_ok") is not True or not isinstance(prefix, str)
+                or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?)?", prefix)
+                or not re.fullmatch(r"grova-core-[A-Fa-f0-9]{12}", board_id)):
+            raise ValueError("Verified saved OTA hostname prefix and Founder identity required")
+        label = (prefix or "GROVA") + "-" + board_id[-12:].upper()
+        if label != expected_ota_hostname or status.get("ota_hostname") != label:
+            raise ValueError("Saved and active OTA hostname must match the expected board label")
+        report.update(ota_hostname=label, ota_hostname_prefix=prefix, ota_hostname_settings_ok=True)
     if require_zero_analog_setpoints:
         setpoints = reported_analog_setpoints(status)
         if not exact_zero_readings(setpoints, FOUNDER_ANALOG_OUTPUT_IDS):
@@ -214,6 +226,8 @@ def main():
     expected_build = parser.add_mutually_exclusive_group()
     expected_build.add_argument("--expect-elf-sha256", help="Expected running ELF fingerprint after OTA")
     expected_build.add_argument("--application", type=Path, help="Verify this image and match its ELF fingerprint after OTA")
+    parser.add_argument("--expect-ota-hostname", metavar="LABEL",
+                        help="Require the checksummed saved prefix and the active local status label to match (.358+)")
     parser.add_argument("--expect-slot", choices=OTA_SLOTS, help="Expected running OTA slot")
     boot_session = parser.add_mutually_exclusive_group()
     boot_session.add_argument("--expect-boot-session", help="Expected running boot session ID from status")
@@ -297,6 +311,7 @@ def main():
             snapshot = get_status(args.origin)
             status = check_status(snapshot, args.board_id, args.revision, expected_elf,
                                   expected_slot=args.expect_slot, expected_boot_session=args.expect_boot_session,
+                                  expected_ota_hostname=args.expect_ota_hostname,
                                   previous_boot_session=args.previous_boot_session,
                                   require_accepted=args.require_accepted, require_healthy=args.require_healthy,
                                   require_virtual_settings=read_virtual, expected_ota_error=args.expect_ota_error,

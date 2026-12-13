@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001 / NET-002, hostname receipt.** The optional .358 post-boot OTA check verifies the commissioned label against the saved prefix, MAC suffix, active status and prefix health. Defaults and custom names passed. Pending renames, damaged records, wrong board suffixes and missing evidence were rejected. All 48 offline OTA checker tests passed. LAN discovery remains open.
+
 - **SENS-006, rule demand arbitration.** New running captures retain whether the pinned priority won, its requested percent and the equipment demand. The optional selected-recovery check rejected a competing winner at each position in a primary/fallback/fallback/primary sequence and missing arbitration evidence. All 14 recorder tests passed. Native Founder status replay showed 50%, 100%, 100%, 50%, 0% (quorum loss), then 50%. Physical acceptance is open.
 
 - **SENS-006, running decision timing.** Replay brackets fallback and return with the controller's evaluation ticks. An unordered or indistinguishable evaluation can no longer establish a recovery. Wraparound, equal and backwards ticks, the 13 recorder tests and the saved native running-rule trace passed offline. Physical disconnect and return timing remain open.

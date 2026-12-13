@@ -1907,6 +1907,12 @@ prefix remains readable. An explicit save upgrades it. A failed read or
 checksum selects the MAC-derived default for this boot and reports
 `ota_hostname_settings_ok: false` in local status. System allows repair in
 Pause. Firmware .350–.357 uses its default hostname on seeing the new record.
+For a post-boot receipt from .358 or later, add `--expect-ota-hostname LABEL`
+to the usual `check_ota.py` command. The check requires a healthy prefix
+record and agreement between the expected label, the active label in local
+status and the saved prefix with the board's MAC suffix. A prefix queued for
+the next boot cannot pass under the old active label. LAN name resolution is
+a separate physical network check.
 From `.215`, the HTTP status headers and body share one 250 ms socket
 write budget. An incomplete write closes the connection. Clients can
 retry the read after a connection or body error. `last_send_us` measures

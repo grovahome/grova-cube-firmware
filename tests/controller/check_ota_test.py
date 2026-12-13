@@ -104,6 +104,21 @@ def endpoint(routes, boot):
 
 
 class CheckOtaTest(unittest.TestCase):
+    def test_active_ota_hostname_requires_saved_prefix_and_same_board_suffix(self):
+        for prefix in ("", "nursery-4", "a", "z" * 24):
+            label = (prefix or "GROVA") + "-001122AABBCC"
+            status = {**STATUS, "ota_hostname": label, "ota_hostname_prefix": prefix, "ota_hostname_settings_ok": True}
+            args = ("--expect-ota-hostname", label)
+            code, out, err = self.run_check(status, *args)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["ota_hostname"], label)
+            for change in ({"ota_hostname_settings_ok": 1}, {"ota_hostname_settings_ok": False},
+                           {"ota_hostname_prefix": "-bad"}, {"ota_hostname_prefix": "queued"},
+                           {"ota_hostname": "GROVA-000000000001"}, {"ota_hostname_prefix": "x"*25}):
+                self.assertNotEqual(self.run_check({**status, **change}, *args)[0], 0)
+            self.assertNotEqual(self.run_check(status, "--expect-ota-hostname", "other-core")[0], 0)
+        self.assertNotEqual(self.run_check(STATUS, *args)[0], 0)
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
