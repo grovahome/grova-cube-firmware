@@ -5,7 +5,10 @@ struct FakeOTA {
   int begins = 0, ends = 0, handles = 0;
   std::string hostname;
   void setHostname(const char* name) { hostname=name; }
-  std::function<void()> start;
+  std::function<void()> start, finish;
+  std::function<void(unsigned, unsigned)> progress;
+  void onEnd(std::function<void()> callback) { finish = callback; }
+  void onProgress(std::function<void(unsigned, unsigned)> callback) { progress = callback; }
   std::function<void(ota_error_t)> error;
   void onStart(std::function<void()> callback) { start = callback; }
   void onError(std::function<void(ota_error_t)> callback) { error = callback; }

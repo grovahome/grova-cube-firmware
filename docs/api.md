@@ -1238,6 +1238,16 @@ record leaves transport readiness and boot acceptance fields independent.
 From Founder `.244`, `ota_failure_count` is the number of ArduinoOTA
 error callbacks since boot, including repeated errors in the same phase.
 The unsigned counter saturates at its maximum.
+From .353, local status includes `ota_last_failed_transfer` when ArduinoOTA
+reported byte progress for the latest failed transfer. `written_bytes` comes
+from the update writer and `total_bytes` is the announced size. Zero bytes
+distinguish a started transfer without a write, and a full count can precede
+an end-validation error. Authentication and begin errors clear previous byte
+evidence. The values are volatile. For an approved interruption test,
+`check_ota.py --require-partial-ota-transfer` checks that the failed write
+advanced beyond zero and stopped short of its declared size. Combine with
+`--expect-boot-session`, `--after-ota-failure-count` and `--expect-ota-error`
+to tie the observation to one test.
 
 The `uptime_s` field uses the monotonic 64-bit timer and continues past the
 32-bit millisecond rollover. It resets after reboot.

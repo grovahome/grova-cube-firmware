@@ -39,6 +39,7 @@ static bool automaticRecoveryUsed = false;
 static constexpr uint32_t DirectRecordVersion = 2;
 static const char* lastOtaError = nullptr;
 static uint32_t otaFailureCount = 0;
+static OtaTransferProgress transferProgress, failedTransfer;
 #else
 static constexpr unsigned SetupKeyLength = 12;
 #endif
@@ -80,6 +81,7 @@ bool wifiOTA_saveHostnamePrefix(const char* prefix) {
 static void stopFounderOta() {
   if (!otaReady) return;
   ArduinoOTA.end();
+  transferProgress = {};
   otaReady = false;
 }
 #endif
@@ -203,6 +205,7 @@ void wifiOTA_begin() {
   snprintf(activeHostname, sizeof(activeHostname), "%s-%s", *savedPrefix ? savedPrefix : "GROVA", suffix);
   lastOtaError = nullptr;
   otaFailureCount = 0;
+  transferProgress = failedTransfer = {};
 #else
   snprintf(setupName, sizeof(setupName), "GROVA-%06lX", static_cast<unsigned long>(ESP.getEfuseMac() & 0xffffff));
 #endif
@@ -280,6 +283,10 @@ void wifiOTA_loop() {
     if (otaAllowed && !otaReady && !needsSetup) {
 #if defined(GROVA_FOUNDER_APP)
       ArduinoOTA.setHostname(activeHostname);
+      ArduinoOTA.onProgress([](unsigned written, unsigned total) {
+        transferProgress = total && written <= total ? OtaTransferProgress{written, total} : OtaTransferProgress{};
+      });
+      ArduinoOTA.onEnd([]() { transferProgress = {}; });
       ArduinoOTA.onError([](ota_error_t reason) {
         switch (reason) {
           case OTA_AUTH_ERROR: lastOtaError = "AUTH"; break;
@@ -289,6 +296,9 @@ void wifiOTA_loop() {
           case OTA_END_ERROR: lastOtaError = "END"; break;
           default: lastOtaError = "UNKNOWN"; break;
         }
+        const bool started = reason == OTA_CONNECT_ERROR || reason == OTA_RECEIVE_ERROR || reason == OTA_END_ERROR;
+        failedTransfer = started ? transferProgress : OtaTransferProgress{};
+        transferProgress = {};
         if (otaFailureCount < UINT32_MAX) ++otaFailureCount;
       });
 #else
@@ -296,6 +306,7 @@ void wifiOTA_loop() {
 #endif
       ArduinoOTA.onStart([]() {
 #if defined(GROVA_FOUNDER_APP)
+        transferProgress = {};
         founderOutputs::inhibit(); fan_forceOff(); restMode_setEnabled(true,false);
 #else
         pump_inhibit();
@@ -331,6 +342,7 @@ void wifiOTA_loop() {
 }
 
 #if defined(GROVA_FOUNDER_APP)
+OtaTransferProgress wifiOTA_lastFailedTransfer() { return failedTransfer; }
 const char* wifiOTA_lastError() { return lastOtaError; }
 uint32_t wifiOTA_otaFailureCount() { return otaFailureCount; }
 

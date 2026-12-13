@@ -9,6 +9,11 @@ bool wifiOTA_isConnected();
 bool wifiOTA_directMode();
 #if defined(GROVA_FOUNDER_APP)
 bool wifiOTA_useDirect();
+struct OtaTransferProgress {
+  uint32_t writtenBytes;
+  uint32_t totalBytes;
+};
+OtaTransferProgress wifiOTA_lastFailedTransfer();
 const char* wifiOTA_hostname();
 const char* wifiOTA_savedHostnamePrefix();
 bool wifiOTA_saveHostnamePrefix(const char* prefix);

@@ -83,7 +83,7 @@ def get_status(origin):
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
                  expected_boot_session=None, previous_boot_session=None, require_accepted=False,
                  require_healthy=False, require_virtual_settings=False, expected_ota_error=None,
-                 after_ota_failure_count=None, require_zero_analog_setpoints=False):
+                 after_ota_failure_count=None, require_zero_analog_setpoints=False, require_partial_ota_transfer=False):
     if not isinstance(status, dict):
         raise ValueError("Expected a status object")
     if status.get("cube_id") != board_id:
@@ -152,6 +152,17 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         raise ValueError("OTA failure count did not increase")
     if valid_failures:
         report["ota_failure_count"] = failures
+    progress = status.get("ota_last_failed_transfer")
+    if progress is not None:
+        if not isinstance(progress, dict):
+            raise ValueError("Malformed failed OTA transfer")
+        written, total = progress.get("written_bytes"), progress.get("total_bytes")
+        if (type(written) is not int or type(total) is not int or not 0 < total < 2**32 or not 0 <= written <= total
+                or error not in ("CONNECT", "RECEIVE", "END") or not valid_failures or failures == 0):
+            raise ValueError("Inconsistent failed OTA transfer")
+        report["ota_last_failed_transfer"] = {"written_bytes": written, "total_bytes": total}
+    if require_partial_ota_transfer and (progress is None or not 0 < written < total):
+        raise ValueError("Expected a failed OTA transfer with partial write progress")
     if require_virtual_settings:
         virtual = status.get("virtual_sensors")
         virtual_revision = virtual.get("revision") if isinstance(virtual, dict) else None
@@ -235,6 +246,8 @@ def main():
                         help="Check the active schedule timezone and include it in any configuration backup")
     parser.add_argument("--climate-targets", action="store_true", help="Check and include the two active climate targets")
     parser.add_argument("--mqtt-inputs", action="store_true", help="Check and include saved MQTT sensor bindings")
+    parser.add_argument("--require-partial-ota-transfer", action="store_true",
+                        help="Require positive write progress below the declared size of the last failed transfer")
     parser.add_argument("--climate-inputs", action="store_true", help="Check and include automatic or fixed climate input selection")
     args = parser.parse_args()
     if not args.board_id.strip():
@@ -288,6 +301,7 @@ def main():
                                   require_accepted=args.require_accepted, require_healthy=args.require_healthy,
                                   require_virtual_settings=read_virtual, expected_ota_error=args.expect_ota_error,
                                   after_ota_failure_count=args.after_ota_failure_count,
+                                  require_partial_ota_transfer=args.require_partial_ota_transfer,
                                   require_zero_analog_setpoints=args.require_zero_analog_setpoints)
             if args.climate_targets:
                 status["climate_targets"] = read_climate_targets(snapshot)

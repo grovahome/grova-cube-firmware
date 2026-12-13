@@ -219,6 +219,15 @@ class CheckOtaTest(unittest.TestCase):
         receipt = json.loads(output)
         self.assertEqual(receipt["ota_failure_count"], 3)
         self.assertEqual(receipt["ota_last_error"], "RECEIVE")
+        flag = "--require-partial-ota-transfer"
+        field = "ota_last_failed_transfer"
+        partial = {"written_bytes": 1460, "total_bytes": 4096}
+        code, out, err = self.run_check({**failed, field: {**partial, "extra": "omit"}}, *options, flag)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)[field], partial)
+        for invalid in (None, {**partial, "written_bytes": True}, {**partial, "written_bytes": 0},
+                        {**partial, "written_bytes": 4096}, {**partial, "written_bytes": 4097}):
+            self.assertEqual(self.run_check({**failed, field: invalid}, *options, flag)[0], 2)
         for changed, expected in (
             ({"ota_failure_count": 2}, "failure count did not increase"),
             ({"ota_failure_count": None}, "failure count did not increase"),

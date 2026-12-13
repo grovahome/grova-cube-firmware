@@ -790,6 +790,12 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   if (const char* error = wifiOTA_lastError()) j["ota_last_error"] = error;
   if (view == StatusView::Local) {
     j["ip"] = directWifi ? wifiOTA_setupIP() : wifiOTA_getIP();
+    const auto transfer = wifiOTA_lastFailedTransfer();
+    if (transfer.totalBytes) {
+      auto progress = j["ota_last_failed_transfer"].to<JsonObject>();
+      progress["written_bytes"] = transfer.writtenBytes;
+      progress["total_bytes"] = transfer.totalBytes;
+    }
     j["ota_hostname_prefix"] = wifiOTA_savedHostnamePrefix();
     if (otaReady) j["ota_hostname"] = wifiOTA_hostname();
   }

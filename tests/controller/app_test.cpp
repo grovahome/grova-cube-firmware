@@ -48,6 +48,7 @@
 #include "modules/signal_registry.h"
 #include "modules/time_sync.h"
 #include "modules/wifi_web.h"
+#include "modules/wifi_ota.h"
 // Size the fault from the host library's actual make_shared allocation.
 static size_t lastAllocationSize = 0, failAllocationSize = 0;
 void* operator new(size_t bytes) {
@@ -115,6 +116,8 @@ static bool otaAvailable = true;
 bool wifiOTA_otaReady() { return otaAvailable; }
 static const char* otaLastError = nullptr;
 static uint32_t otaFailures = 0;
+static OtaTransferProgress failedTransfer;
+OtaTransferProgress wifiOTA_lastFailedTransfer() { return failedTransfer; }
 const char* wifiOTA_lastError() {
   return otaLastError;
 }
@@ -8420,8 +8423,12 @@ int main(int argc, char** argv) {
       assert(j["ota_last_error"].isUnbound() && j["ota_failure_count"] == 0);
       otaLastError = "RECEIVE";
       otaFailures = 2;
+      failedTransfer = {765, 1000};
       const auto failedOta = statusJson();
       assert(failedOta["ota_last_error"] == "RECEIVE" && failedOta["ota_failure_count"] == 2);
+      assert(failedOta["ota_last_failed_transfer"]["written_bytes"] == 765 &&
+             failedOta["ota_last_failed_transfer"]["total_bytes"] == 1000);
+      failedTransfer = {};
       otaLastError = nullptr;
       otaFailures = 0;
       assert(j["firmware_elf_sha256"] == fakeElfSha256);
