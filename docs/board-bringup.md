@@ -1134,7 +1134,7 @@ underlying socket diagnosis. The unchanged history counters show no counted
 response during those windows. They cannot locate the loss between client and
 controller. On the next run compare attempt time, read duration, code,
 `transport_error`, body lengths and the before/after same-boot route counters.
-An absent row alone cannot establish what happened on the wire. New captures mark interrupted body reads with `body_read_interrupted` and retain the number of bytes delivered to the recorder, including partial data supplied by the HTTP reader on failure. A known advertised length allows the auditor to identify a short response.
+For the short .327 status response the enclosing same-boot response counter advanced by three. The single firmware body-write deadline recorded exactly the client’s byte counts. This is a shared window without a request identifier. An absent row alone cannot establish what happened on the wire. New captures mark interrupted body reads with `body_read_interrupted` and retain the number of bytes delivered to the recorder, including partial data supplied by the HTTP reader on failure. A known advertised length allows the auditor to identify a short response.
 
 **Approval pending.** Use the archived `founder-dev.20261209.327` application
 and the updated recorder to isolate the recorder change. Confirm Board 2 is

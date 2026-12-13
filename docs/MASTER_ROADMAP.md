@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-003, .327 status write evidence.** The offline gap audit now includes the firmware's recorded write details if exactly one new same-boot send failure brackets the attempt. In the 54.01 s wall-clock gap the response counter advanced by three and the failure counter by one. The firmware reported a body deadline at 5,642 of 17,915 bytes, exactly the client's byte counts. The shared window prevents unique request attribution. All 15 auditor tests passed and the original capture still returned exit 1.
+
 - **PERF-003, matched recorder windows.** The archived .327 pretest and first 2,100 seconds of the failed 24-hour capture used the same pinned image, equipment and ten-route workload. Each half-open window contained 78 successful status samples and zero status errors. Maximum wall gaps were 27.02 s (pretest) and 27.11 s (24-hour prefix). The ten comparison tests passed. The complete 24-hour verdict remains FAIL.
 
 - **CFG-001 / NET-002, hostname receipt.** The optional .358 post-boot OTA check verifies the commissioned label against the saved prefix, MAC suffix, active status and prefix health. Defaults and custom names passed. Pending renames, damaged records, wrong board suffixes and missing evidence were rejected. All 48 offline OTA checker tests passed. LAN discovery remains open.

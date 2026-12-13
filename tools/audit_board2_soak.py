@@ -8,7 +8,7 @@ import sys
 
 from firmware_image import verify_ota_image
 from record_soak import (UINT32_MAX, parse_controller_json, parse_timestamp, same_controller_boot,
-                         status_failure_delta, wall_elapsed, workload_send_counts)
+                         status_failure_delta, status_write_failure, uint32_fields, wall_elapsed, workload_send_counts)
 
 
 LONG_STAGES = {"72h": 72 * 3600, "7d": 7 * 86400, "30d": 30 * 86400}
@@ -146,7 +146,15 @@ def counter_window(before, after, route):
         delta = status_failure_delta(before, after)
         if delta is None:
             return None
-        return {**evidence, "send_failure_delta": delta}
+        evidence["send_failure_delta"] = delta
+        old, new = (uint32_fields(row.get("status_http_timing"), ("response_count",)) for row in (before, after))
+        if old and new and old["response_count"] <= new["response_count"] < UINT32_MAX:
+            evidence["response_delta"] = new["response_count"] - old["response_count"]
+        if delta == 1:
+            detail = status_write_failure(after.get("last_status_write_failure"))
+            if detail:
+                evidence["firmware_write_failure"] = detail
+        return evidence
     group, name = route.split("/", 1)
     old, new = (workload_send_counts(row, group, name) for row in (before, after))
     if old is None or new is None or any(not a <= b < UINT32_MAX for a, b in zip(old, new)):

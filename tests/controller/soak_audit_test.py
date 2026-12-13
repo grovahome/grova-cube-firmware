@@ -9,10 +9,24 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from audit_board2_soak import BOARD, HISTORY, REQUIRED_SENSORS, SNAPSHOTS, audit, explain_gaps, gap_attempt, reconcile, verify_pretest
+from audit_board2_soak import BOARD, HISTORY, REQUIRED_SENSORS, SNAPSHOTS, audit, counter_window, explain_gaps, gap_attempt, reconcile, verify_pretest
 
 
 class SoakAuditTest(unittest.TestCase):
+    def test_gap_window_reports_firmware_bytes_without_attributing_shared_requests(self):
+        detail = {"reason": "deadline", "phase": "body", "requested_bytes": 100, "accepted_bytes": 61}
+        before = {"cube_id": BOARD, "boot_session_id": "ab"*8, "status_http_send_failures": 1,
+                  "status_http_timing": {"response_count": 9}}
+        after = {**before, "status_http_send_failures": 2, "status_http_timing": {"response_count": 13},
+                 "last_status_write_failure": detail}
+        evidence = counter_window(before, after, "status")
+        self.assertEqual((evidence["response_delta"], evidence["firmware_write_failure"]), (4, detail))
+        for failures in (1, 3):
+            self.assertNotIn("firmware_write_failure", counter_window(before, dict(after, status_http_send_failures=failures), "status"))
+        for count in (True, 7, 2**32 - 1):
+            self.assertNotIn("response_delta", counter_window(before, dict(after, status_http_timing={"response_count": count}), "status"))
+        self.assertIsNone(counter_window(before, dict(after, boot_session_id="bc"*8), "status"))
+
     def test_body_interrupt_is_distinct_from_missing_headers(self):
         row = {"status": 200, "reason": "TimeoutError", "received_bytes": 3,
                "body_read_interrupted": True, "transport_error": "timeout"}
