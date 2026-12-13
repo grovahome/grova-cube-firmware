@@ -67,6 +67,9 @@ jobs:
       - name: Verify bench update evidence against the pinned image and backup
         run: python tests/controller/soak_update_test.py
 
+      - name: Test electrical pump pulse and load evidence with simulated traces
+        run: python tests/controller/pump_trace_test.py
+
       - name: Test offline actuator history comparison
         run: python tests/controller/actuation_history_test.py
 
