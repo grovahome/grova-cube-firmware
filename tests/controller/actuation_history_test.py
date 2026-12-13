@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from compare_actuation_history import compare_history
 from export_history_influx import export_history
-from archive_history import configure, export_window, ingest, prune, pull
+from archive_history import backup_archive, configure, export_window, ingest, prune, pull
 from record_soak import FOUNDER_OUTPUT_IDS, UINT32_MAX
 
 
@@ -43,6 +43,67 @@ def snapshot(first_tick=0):
 
 
 class ActuationHistoryTest(unittest.TestCase):
+    def test_archive_backup_reads_committed_wal_and_preserves_source_retention(self):
+        now = int(time.time())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            live, saved, fixture = root / "live.sqlite", root / "saved.sqlite", root / "input.json"
+            configure(live, "board1", 1, now, max_kib=256)
+            history = snapshot(50)
+            history["capture"] = {"cube_id": "grova-core-001122334455", "boot_session_id": "01"*8}
+            history["samples"][0]["epoch_s"] = now - 86400
+            history["samples"][1]["epoch_s"] = now
+            history["series"][0]["sample_age_ms"] = [90] * 11
+            fixture.write_text(json.dumps(history), encoding="utf-8")
+            ingest(live, fixture, "board1", [(SENSOR,QUANTITY)], now)
+            with closing(sqlite3.connect(live)) as writer:
+                self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+                writer.execute("UPDATE points SET source='expired-private-probe' WHERE epoch<?", (now,))
+                writer.execute("UPDATE points SET value=19 WHERE epoch=?", (now,))
+                writer.commit()
+                writer.execute("UPDATE points SET value=999 WHERE epoch=?", (now,))
+                result = backup_archive(live, saved, now+1)
+                writer.rollback()
+                self.assertEqual(writer.execute("SELECT count(*) FROM points").fetchone()[0], 2)
+            self.assertEqual(result, {"archive_version":4, "controller":"board1", "retention_days":1,
+                                      "points":1, "expired_points":1, "max_kib":256})
+            self.assertNotIn(b"expired-private-probe", saved.read_bytes())
+            with closing(sqlite3.connect(saved)) as reader:
+                self.assertEqual(reader.execute("PRAGMA journal_mode").fetchone()[0], "delete")
+            out = io.StringIO()
+            export_window(saved, [(SENSOR,QUANTITY)], None,None,now+1,out)
+            row = json.loads(out.getvalue())
+            self.assertEqual((row["value"], row["sample_age_ms"], row["boot_session_id"]), (19,90,"01"*8))
+            self.assertEqual(prune(saved, now+86401)["expired_points"], 1)
+
+    def test_archive_backup_rejects_collisions_and_damaged_settings(self):
+        now = int(time.time())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            live, target = root/"live.sqlite", root/"backup.sqlite"
+            configure(live, "board1", 30, now)
+            for name in ("live.sqlite", "live.sqlite-journal", "live.sqlite-wal", "live.sqlite-shm"):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    backup_archive(live, root/name, now)
+            target.write_bytes(b"original")
+            with self.assertRaises(ValueError):
+                backup_archive(live,target,now)
+            self.assertEqual(target.read_bytes(), b"original")
+            target.unlink()
+            sidecar = root/"backup.sqlite-wal"
+            sidecar.write_bytes(b"stale")
+            with self.assertRaises(ValueError):
+                backup_archive(live,target,now)
+            self.assertFalse(target.exists())
+            sidecar.unlink()
+            with closing(sqlite3.connect(live)) as db, db:
+                db.execute("UPDATE settings SET days=0")
+            result = subprocess.run([sys.executable, ROOT/"tools/archive_history.py", "backup", live, target],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse(target.exists())
+            self.assertEqual(list(root.glob(".grova-backup-*")), [])
+
     def test_archive_influx_export_respects_retention_identity_and_missing_values(self):
         now = int(time.time())
         board, boot = "grova-core-001122334455", "01" * 8

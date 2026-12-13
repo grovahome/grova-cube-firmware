@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import sqlite3
 from shutil import copyfileobj
-from tempfile import NamedTemporaryFile, SpooledTemporaryFile
+from tempfile import NamedTemporaryFile, SpooledTemporaryFile, TemporaryDirectory
 import sys
 import time
 
@@ -212,12 +212,53 @@ def ingest_history(path, history, controller, selection, now, *, cube_id, boot):
     return counts
 
 
+def sqlite_files(path):
+    database = path.resolve()
+    return [database.with_name(database.name + suffix) for suffix in ("", "-wal", "-shm", "-journal")]
+
+
+def backup_archive(path, destination, now):
+    """Publish a consistent, independently readable archive with its saved retention applied."""
+    if destination.resolve() in sqlite_files(path):
+        raise ValueError("Backup needs a file separate from the archive and its SQLite sidecars")
+    def check_destination():
+        if os.path.lexists(destination) or any(os.path.lexists(item) for item in sqlite_files(destination)[1:]):
+            raise ValueError("Choose a new backup path without existing SQLite sidecars")
+    check_destination()
+    with TemporaryDirectory(prefix=".grova-backup-", dir=destination.parent) as directory:
+        pending = Path(directory) / "archive.sqlite"
+        with closing(sqlite3.connect(pending)) as copy:
+            with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+                archive_settings(source)
+                source.backup(copy, pages=128)
+            # A WAL-mode source can be active. Publish one standalone database file.
+            copy.execute("PRAGMA journal_mode=DELETE")
+            controller, days = archive_settings(copy)
+            max_kib = apply_saved_limit(copy)
+            with copy:
+                removed = expire(copy, days, now)
+            # Rebuild even if this invocation removed nothing: old free pages can contain expired data.
+            copy.execute("VACUUM")
+            if copy.execute("PRAGMA integrity_check(1)").fetchone() != ("ok",):
+                raise ValueError("History backup failed SQLite integrity verification")
+            count, = copy.execute("SELECT count(*) FROM points").fetchone()
+            report = {"controller": controller, "archive_version": archive_version(copy), "retention_days": days,
+                      "points": count, "expired_points": removed}
+            if max_kib is not None:
+                report["max_kib"] = max_kib
+        check_destination()
+        # Both publication operations fail if a concurrent publisher won the destination name.
+        if os.name == "nt":
+            os.rename(pending, destination)
+        else:
+            os.link(pending, destination)
+        return report
+
+
 @contextmanager
 def staged_export(archive, destination):
     if isinstance(destination, Path):
-        database = archive.resolve()
-        reserved = [database.with_name(database.name + suffix) for suffix in ("", "-wal", "-shm", "-journal")]
-        if destination.resolve() in reserved:
+        if destination.resolve() in sqlite_files(archive):
             raise ValueError("Export needs a file separate from the archive and its SQLite sidecars")
         pending = NamedTemporaryFile("w", encoding="utf-8", newline="\n", dir=destination.parent,
                                      prefix=".grova-export-", delete=False)
@@ -329,6 +370,9 @@ def main():
     live.add_argument("--expect-boot", help="Require this embedded boot session")
     live.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     commands.add_parser("prune", help="Apply the saved retention period").add_argument("archive", type=Path)
+    backup = commands.add_parser("backup", help="Create a checked, retention-limited copy of an existing archive")
+    backup.add_argument("archive", type=Path)
+    backup.add_argument("destination", type=Path, help="New standalone SQLite archive")
     export = commands.add_parser("export", help="Write retained points in a half-open UTC window")
     export.add_argument("archive", type=Path)
     export.add_argument("--output", type=Path, help="Atomically replace this file with the completed export (default: stdout)")
@@ -348,6 +392,8 @@ def main():
             return
         if args.command == "configure":
             report = configure(args.archive, args.controller, args.days, now, max_kib=args.max_kib)
+        elif args.command == "backup":
+            report = backup_archive(args.archive, args.destination, now)
         elif args.command == "pull":
             report = pull(args.archive, args.origin, args.cube_id, args.series, args.expect_boot, sample_ages=args.sample_ages)
         elif args.command == "ingest":
