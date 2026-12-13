@@ -140,5 +140,27 @@ int main() {
   assert(wifiOTA_setupActive() && !restMode_isEnabled());
   wifiOTA_begin();
   assert(wifiOTA_lastError() == nullptr && wifiOTA_otaFailureCount() == 0);
+  assert(restMode_setEnabled(true, false));
+  const std::string original = wifiOTA_hostname();
+  assert(!wifiOTA_saveHostnamePrefix("-rack") && !wifiOTA_saveHostnamePrefix("rack-"));
+  assert(!wifiOTA_saveHostnamePrefix("rack.local") && !wifiOTA_saveHostnamePrefix("UPPER"));
+  assert(!wifiOTA_saveHostnamePrefix("abcdefghijklmnopqrstuvwxy"));
+  testNvs::failWrites = true;
+  assert(!wifiOTA_saveHostnamePrefix("rack") && !*wifiOTA_savedHostnamePrefix());
+  testNvs::failWrites = false;
+  assert(wifiOTA_saveHostnamePrefix("rack-2") && original == wifiOTA_hostname());
+  wifiOTA_begin();
+  assert(!strcmp(wifiOTA_hostname(), "rack-2-CCBBAA665544") && second == wifiOTA_setupSSID());
+  ESP.mac = 0x112233AABBCCULL;
+  wifiOTA_begin();
+  assert(!strcmp(wifiOTA_hostname(), "rack-2-CCBBAA332211"));
+  assert(restMode_setEnabled(false, false) && !wifiOTA_saveHostnamePrefix("rack"));
+  assert(restMode_setEnabled(true, false) && wifiOTA_saveHostnamePrefix(""));
+  wifiOTA_begin();
+  assert(wifiOTA_hostname() == first);
+  testNvs::data["grova-wifi/ota-prefix"] = {'a', 0, 'b', 0};
+  wifiOTA_begin();
+  assert(wifiOTA_hostname() == first && wifiOTA_saveHostnamePrefix(""));
+  assert(testNvs::data.at("grova-wifi/ota-prefix").size() == 1);
   std::cout << "Founder WLAN and OTA names stay unique for equal MAC manufacturer bytes\n";
 }

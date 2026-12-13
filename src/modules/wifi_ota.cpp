@@ -49,6 +49,34 @@ static const char* state = "starting";
 static const char* error = "";
 
 #if defined(GROVA_FOUNDER_APP)
+static constexpr size_t MaxHostnamePrefix = 24;
+static char savedPrefix[MaxHostnamePrefix + 1] = {};
+static char activeHostname[MaxHostnamePrefix + 1 + 12 + 1] = {};
+static bool hostnameSettingOk = true;
+
+static bool validHostnamePrefix(const char* prefix, size_t length) {
+  if (length > MaxHostnamePrefix || (length && (prefix[0] == '-' || prefix[length - 1] == '-'))) return false;
+  for (size_t i = 0; i < length; ++i) {
+    const char c = prefix[i];
+    if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-') return false;
+  }
+  return true;
+}
+
+const char* wifiOTA_hostname() { return activeHostname; }
+const char* wifiOTA_savedHostnamePrefix() { return savedPrefix; }
+
+bool wifiOTA_saveHostnamePrefix(const char* prefix) {
+  if (!storageReady || !prefix || !restMode_isEnabled()) return false;
+  const size_t length = strlen(prefix);
+  if (!validHostnamePrefix(prefix, length)) return false;
+  if (hostnameSettingOk && !strcmp(savedPrefix, prefix)) return true;
+  if (settings.putBytes("ota-prefix", prefix, length + 1) != length + 1) return false;
+  strcpy(savedPrefix, prefix);
+  hostnameSettingOk = true;
+  return true;
+}
+
 static void stopFounderOta() {
   if (!otaReady) return;
   ArduinoOTA.end();
@@ -163,6 +191,16 @@ void wifiOTA_begin() {
   char suffix[13];
   grovaMacSuffix(ESP.getEfuseMac(), suffix);
   snprintf(setupName, sizeof(setupName), "GROVA-%s", suffix);
+  savedPrefix[0] = 0;
+  hostnameSettingOk = true;
+  if (storageReady && settings.isKey("ota-prefix")) {
+    const size_t size = settings.getBytesLength("ota-prefix");
+    hostnameSettingOk = size && size <= sizeof(savedPrefix) &&
+        settings.getBytes("ota-prefix", savedPrefix, size) == size && savedPrefix[size - 1] == 0 &&
+        validHostnamePrefix(savedPrefix, size - 1);
+    if (!hostnameSettingOk) savedPrefix[0] = 0;
+  }
+  snprintf(activeHostname, sizeof(activeHostname), "%s-%s", *savedPrefix ? savedPrefix : "GROVA", suffix);
   lastOtaError = nullptr;
   otaFailureCount = 0;
 #else
@@ -241,7 +279,7 @@ void wifiOTA_loop() {
 #endif
     if (otaAllowed && !otaReady && !needsSetup) {
 #if defined(GROVA_FOUNDER_APP)
-      ArduinoOTA.setHostname(setupName);
+      ArduinoOTA.setHostname(activeHostname);
       ArduinoOTA.onError([](ota_error_t reason) {
         switch (reason) {
           case OTA_AUTH_ERROR: lastOtaError = "AUTH"; break;

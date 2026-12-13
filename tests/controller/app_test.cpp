@@ -113,6 +113,14 @@ bool wifiOTA_isConnected() {
 bool wifiOTA_directMode() { return directWifi; }
 const char* wifiOTA_setupIP() { return "192.168.4.1"; }
 const char* wifiOTA_setupSSID() { return "GROVA-CCDDEEFF1234"; }
+const char* wifiOTA_hostname() { return wifiOTA_setupSSID(); }
+static std::string hostnamePrefix;
+const char* wifiOTA_savedHostnamePrefix() { return hostnamePrefix.c_str(); }
+bool wifiOTA_saveHostnamePrefix(const char* prefix) {
+  if (!restMode_isEnabled()) return false;
+  hostnamePrefix = prefix;
+  return true;
+}
 static int stationRssi = 0;
 int wifiOTA_signalStrengthDbm() {
   return stationRssi;
@@ -3347,6 +3355,19 @@ int main(int argc, char** argv) {
   assert(!confirmCalls);
   if (!strcmp(mode, "--status-reservation")) {
     checkStatusBufferReservation();
+    return 0;
+  }
+  if (!strcmp(mode, "--ota-hostname")) {
+    const char* change = R"({"cmd":"set_ota_hostname","prefix":"rack-1"})";
+    assert(run(change) && statusJson()["ota_hostname_prefix"] == "rack-1");
+    assert(statusJson()["ota_hostname"] == wifiOTA_hostname());
+    assert(!run(R"({"cmd":"set_ota_hostname","prefix":"rack\u0000extra"})"));
+    assert(!run(R"({"cmd":"set_ota_hostname","prefix":1})"));
+    assert(!run(change, true));
+    assert(founderApp::setRest(false));
+    assert(!run(R"({"cmd":"set_ota_hostname","prefix":""})"));
+    assert(founderApp::setRest(true) && run(R"({"cmd":"set_ota_hostname","prefix":""})"));
+    assert(statusJson()["ota_hostname_prefix"] == "");
     return 0;
   }
   if (!strcmp(mode, "--status-capacity") || !strcmp(mode, "--status-capacity-complex")) {

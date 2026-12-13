@@ -9,6 +9,9 @@ bool wifiOTA_isConnected();
 bool wifiOTA_directMode();
 #if defined(GROVA_FOUNDER_APP)
 bool wifiOTA_useDirect();
+const char* wifiOTA_hostname();
+const char* wifiOTA_savedHostnamePrefix();
+bool wifiOTA_saveHostnamePrefix(const char* prefix);
 #endif
 // Returns the negative station RSSI in dBm, or zero when unavailable.
 int wifiOTA_signalStrengthDbm();

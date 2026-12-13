@@ -1871,6 +1871,10 @@ generation can read these counters without updating them.
 From Founder `.243`, local status includes `ota_hostname` while
 `ota_ready` is true. The field contains the configured mDNS label
 without the `.local` suffix. System shows the full hostname.
+From .350 local status also carries `ota_hostname_prefix`. In Pause, the local
+command `{"cmd":"set_ota_hostname","prefix":"nursery"}` saves a prefix for the
+next boot. Use up to 24 lowercase ASCII letters, digits or internal hyphens.
+An empty string restores the default. The full label includes the MAC suffix.
 From `.215`, the HTTP status headers and body share one 250 ms socket
 write budget. An incomplete write closes the connection. Clients can
 retry the read after a connection or body error. `last_send_us` measures

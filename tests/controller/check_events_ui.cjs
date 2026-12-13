@@ -44,6 +44,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>refresh());
   await page.click('#nav-history');
   assert.equal(await page.locator('#eventList>div').count(),4);const text=await page.locator('#eventList').innerText();assert(text.includes('Grenze: 25 °C'));assert(text.includes('Task-Watchdog'));assert(text.includes('26,5 °C')&&text.includes('Uhrzeit unbekannt')&&text.includes('Ersatzverhalten erforderlich'));assert(text.includes('<script>bad</script>'));assert.equal(await page.locator('#eventList script').count(),0);assert((await page.locator('#eventMeta').innerText()).includes('66 ältere'));
+  const selection=await page.evaluate(()=>{
+   const event={type:'SOURCE_CHANGED',selection_reason:'below_quorum',primary_quality:'unknown_sample_time'};
+   return ['de','en'].map(id=>eventText(event,eventLanguages[id]));
+  });
+  assert.match(selection[0],/Zu wenige gültige Quellen.*Messzeitpunkt unbekannt/);
+  assert.match(selection[1],/Too few valid sources.*Unknown sample time/);
   const language=page.locator('#eventLanguage');
   assert(await page.evaluate(()=>['types','signals','resets'].every(table=>
    JSON.stringify(Object.keys(eventLanguages.de[table]).sort())===JSON.stringify(Object.keys(eventLanguages.en[table]).sort()))));

@@ -779,7 +779,8 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   if (const char* error = wifiOTA_lastError()) j["ota_last_error"] = error;
   if (view == StatusView::Local) {
     j["ip"] = directWifi ? wifiOTA_setupIP() : wifiOTA_getIP();
-    if (otaReady) j["ota_hostname"] = wifiOTA_setupSSID();
+    j["ota_hostname_prefix"] = wifiOTA_savedHostnamePrefix();
+    if (otaReady) j["ota_hostname"] = wifiOTA_hostname();
   }
   j["mqtt_connected"] = founderNetwork::connected();
   j["time_synced"] = calendar.epoch != 0;
@@ -1339,6 +1340,11 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     } else if (!remote && profile.is<const char*>()) {
       ok = founderDisplay::configure(j["rotation"], j["offset"], profile.as<const char*>());
     }
+  } else if (!strcmp(cmd, "set_ota_hostname") && !remote) {
+    const auto prefix = j["prefix"].as<JsonString>();
+    if (!prefix || strlen(prefix.c_str()) != prefix.size() || !wifiOTA_saveHostnamePrefix(prefix.c_str()))
+      return result(response, false, "Check Pause, hostname prefix and storage", "OTA_HOSTNAME");
+    return result(response, true, "Hostname saved for next boot");
   } else if (!strcmp(cmd, "set_schedule_timezone") && !remote) {
     const auto name = j["timezone"].as<JsonString>();
     unsigned index = 0;
