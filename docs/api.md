@@ -1808,7 +1808,10 @@ counts expired channels since boot. `last_lag_us` is the greatest delay between 
 observation by the interrupt handler in the latest expiry tick.
 `max_lag_us` is the peak since boot. Manual stops do not count. The lag
 describes firmware timing. Electrical cutoff latency requires an external
-measurement. Since `.163`, System and the diagnostics download show
+measurement. From .352 local status also includes `outputs` keyed by physical port
+after a timer expiry. Each entry gives the count, latest lag and maximum for
+that port. Ports with zero expirations are omitted. The snapshot uses one
+timer lock for all counters. Since `.163`, System and the diagnostics download show
 the expiration count and firmware timer lag when available.
 The soak recorder retains these fields and reports the observed peak and
 count delta. An offline `--report` with `--max-cutoff-lag-us` requires

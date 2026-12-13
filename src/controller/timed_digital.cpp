@@ -16,29 +16,39 @@ struct State {
   CommandUsageCounter usage;
 };
 static State channels[3];
-static DRAM_ATTR CutoffTiming timing;
+static DRAM_ATTR CutoffSnapshot timing;
 static bool initialized = false, available = false;
+static void IRAM_ATTR recordExpiry(CutoffTiming& counters, uint32_t lag, unsigned count) {
+  counters.lastLagUs = lag;
+  if (lag > counters.maxLagUs) counters.maxLagUs = lag;
+  const uint32_t remaining = UINT32_MAX - counters.deadlineCount;
+  counters.deadlineCount += count < remaining ? count : remaining;
+}
 static bool IRAM_ATTR cutoff(void*) {
   portENTER_CRITICAL_ISR(&lock);
   const int64_t now = esp_timer_get_time();
-  int64_t earliestDeadline = now;
-  unsigned expired = 0;
+  unsigned expiredMask = 0;
   for (unsigned i = 0; i < 3; ++i) {
     if (channels[i].on && channels[i].deadline && now >= channels[i].deadline) {
       REG_WRITE(GPIO_OUT_W1TC_REG, masks[i]);
-      if (channels[i].deadline < earliestDeadline) earliestDeadline = channels[i].deadline;
-      ++expired;
+      expiredMask |= 1U << i;
       channels[i].usage.stop(now);
       channels[i].on = false;
-      channels[i].deadline = 0;
     }
   }
-  if (expired) {
-    const int64_t lag = now - earliestDeadline;
-    timing.lastLagUs = lag > UINT32_MAX ? UINT32_MAX : uint32_t(lag);
-    if (timing.lastLagUs > timing.maxLagUs) timing.maxLagUs = timing.lastLagUs;
-    const uint32_t remaining = UINT32_MAX - timing.deadlineCount;
-    timing.deadlineCount += expired < remaining ? expired : remaining;
+  if (expiredMask) {
+    unsigned expired = 0;
+    uint32_t worstLag = 0;
+    for (unsigned i = 0; i < 3; ++i) {
+      if (!(expiredMask & (1U << i))) continue;
+      const int64_t lag = now - channels[i].deadline;
+      const uint32_t bounded = lag > UINT32_MAX ? UINT32_MAX : uint32_t(lag);
+      recordExpiry(timing.outputs[i], bounded, 1);
+      if (bounded > worstLag) worstLag = bounded;
+      channels[i].deadline = 0;
+      ++expired;
+    }
+    recordExpiry(timing, worstLag, expired);
   }
   portEXIT_CRITICAL_ISR(&lock);
   return false;
@@ -149,7 +159,7 @@ unsigned remainingMs(unsigned i) {
   portEXIT_CRITICAL(&lock);
   return remaining > 0 ? unsigned((remaining + 999) / 1000) : 0;
 }
-CutoffTiming cutoffTiming() {
+CutoffSnapshot cutoffTiming() {
   portENTER_CRITICAL(&lock);
   const auto snapshot = timing;
   portEXIT_CRITICAL(&lock);

@@ -299,6 +299,9 @@ int main(int argc, char**) {
   const auto late = founderDigital::cutoffTiming();
   assert(pins[4] == 0 && pins[6] == 0);
   assert(late.deadlineCount == 3 && late.lastLagUs == 3000 && late.maxLagUs == 3000);
+  assert(late.outputs[0].deadlineCount == 1 && late.outputs[0].lastLagUs == 3000);
+  assert(late.outputs[1].deadlineCount == 1 && late.outputs[1].lastLagUs == 0);
+  assert(late.outputs[2].deadlineCount == 1 && late.outputs[2].lastLagUs == 2000);
   assert(founderDigital::pulse(0, 2));
   founderDigital::set(0, false);
   nowMs += 2;

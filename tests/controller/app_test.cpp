@@ -2995,6 +2995,9 @@ int main(int argc, char** argv) {
     assert(timing["last_status"] == 200 && timing["last_send_us"] == 250000 &&
            timing["send_failure_count"] == 1 && timing["response_count"] == 1);
     assert(fresh["timed_digital_cutoff"]["deadline_count"] == 1);
+    auto expired = fresh["timed_digital_cutoff"]["outputs"];
+    assert(expired.size() == 1 && expired["OUT5_1"]["deadline_count"] == 1);
+    assert(expired["OUT5_1"]["last_lag_us"] == fresh["timed_digital_cutoff"]["last_lag_us"]);
     server.setRequestBody(pulse);
     server.request("/api/v1/control", HTTP_POST);
     assert(server.code == 400 && testNvs::data.at("founder-devices/events") == ledger);

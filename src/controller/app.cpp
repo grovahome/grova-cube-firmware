@@ -689,6 +689,17 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   cutoffRow["deadline_count"] = cutoff.deadlineCount;
   cutoffRow["last_lag_us"] = cutoff.lastLagUs;
   cutoffRow["max_lag_us"] = cutoff.maxLagUs;
+  if (cutoff.deadlineCount && view == StatusView::Local) {
+    auto ports = cutoffRow["outputs"].to<JsonObject>();
+    for (unsigned i = 0; i < 3; ++i) {
+      const auto& counter = cutoff.outputs[i];
+      if (!counter.deadlineCount) continue;
+      auto port = ports[founder::OUTPUTS[i].id].to<JsonObject>();
+      port["deadline_count"] = counter.deadlineCount;
+      port["last_lag_us"] = counter.lastLagUs;
+      port["max_lag_us"] = counter.maxLagUs;
+    }
+  }
   if (oledFrameTiming.measured) {
     auto frame = j["loop_timing"]["oled_frame"].to<JsonObject>();
     frame["last_render_us"] = oledFrameTiming.renderUs;

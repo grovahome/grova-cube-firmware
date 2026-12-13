@@ -1196,6 +1196,10 @@ trace from before energization through cutoff. Keep the two results separate:
 | Electrical cutoff at loaded output | Rising and falling edge, measured pulse width, deviation from command, deadline count/lag before and after, any second energization | |
 | Visible water stop at outlet | Time flow starts and stops on the same timebase, delay after electrical cutoff, continuing flow or residual drips | |
 
+For .352 or later, save local status before and after and compare the commissioned
+port in `timed_digital_cutoff.outputs` across the same boot. A previously absent
+port starts at zero. Record its count delta and latest lag alongside the trace.
+
 Mark electrical PASS only for a single pulse within the agreed limit under
 documented load. Record continued water flow separately even if the electrical
 test passed. If a trace, timing limit or load overlap is missing, leave acceptance

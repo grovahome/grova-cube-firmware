@@ -505,7 +505,9 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.doesNotMatch(await system.textContent(),/MQTT-Adressauflösung|MQTT-Transportfehler|Broker-Adresse wird ermittelt/);
   d.schedule_resume_pending=true;
   d.schedule_resume_blocker='WAIT_TIME';
-  d.timed_digital_cutoff={deadline_count:2,last_lag_us:0,max_lag_us:42,unexpected:'private-text'};
+  d.timed_digital_cutoff={deadline_count:2,last_lag_us:0,max_lag_us:42,unexpected:'private-text',
+   outputs:{OUT5_1:{deadline_count:1,last_lag_us:0,max_lag_us:42,extra:'private-text'},
+    OUT12_1:{deadline_count:3,last_lag_us:0,max_lag_us:42},unknown:'private-text'}};
   await refreshFixture();
   assert.match(await system.textContent(),/Automatischer Wiederanlauf wartetUhrzeit fehlt/);
   assert.equal(await page.evaluate(()=>scheduleResumeBlockerLabel({
@@ -518,7 +520,8 @@ const {chromium}=require(args['--playwright']||'playwright');
   ]);
   const resumeAndCutoff=JSON.parse(fs.readFileSync(await resumeDiagnostics.path(),'utf8'));
   assert.equal(resumeAndCutoff.schedule_resume_blocker,'WAIT_TIME');
-  assert.deepEqual(resumeAndCutoff.timed_digital_cutoff,{deadline_count:2,last_lag_us:0,max_lag_us:42});
+  assert.deepEqual(resumeAndCutoff.timed_digital_cutoff,{deadline_count:2,last_lag_us:0,max_lag_us:42,
+   outputs:{OUT5_1:{deadline_count:1,last_lag_us:0,max_lag_us:42}}});
   d.schedule_resume_pending=false;
   delete d.timed_digital_cutoff;
   await refreshFixture();

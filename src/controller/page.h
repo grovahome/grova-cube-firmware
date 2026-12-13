@@ -2070,6 +2070,9 @@ function renderSystemDiagnostics(){
   row(el('system'),'Digitale Zeitabschaltungen',timedCutoff.deadline_count);
   row(el('system'),'Firmware-Timerverzögerung (zuletzt / Maximum)',
    measure(timedCutoff.last_lag_us,'µs')+' / '+measure(timedCutoff.max_lag_us,'µs'));
+  for(const [id,port] of Object.entries(timedCutoff.outputs||{}))
+   row(el('system'),id+' · Abschaltungen / letzte Timerverzögerung',
+    port.deadline_count+' / '+measure(port.last_lag_us,'µs'));
  }
  const fingerprint=firmwareFingerprint(d);
  if(fingerprint)row(el('system'),'Firmware-Fingerabdruck (ELF SHA-256)',fingerprint);
@@ -3530,10 +3533,21 @@ function httpRouteSendDiagnostics(status){
  }
  return Object.keys(totals).length?totals:null;
 }
-function timedCutoffDiagnostics(cutoff){
+function cutoffCounters(cutoff){
  const count=cutoff?.deadline_count,last=cutoff?.last_lag_us,max=cutoff?.max_lag_us;
  if(!isUint32(count)||count===0||!isUint32(last)||!isUint32(max)||max<last)return null;
  return {deadline_count:count,last_lag_us:last,max_lag_us:max};
+}
+function timedCutoffDiagnostics(cutoff){
+ const total=cutoffCounters(cutoff);
+ if(!total)return null;
+ for(const id of ['OUT12_1','OUT5_1','OUT12_2']){
+  const port=cutoffCounters(cutoff.outputs?.[id]);
+  if(port&&port.deadline_count<=total.deadline_count&&port.max_lag_us<=total.max_lag_us){
+   (total.outputs??={})[id]=port;
+  }
+ }
+ return total;
 }
 function mqttTransportDiagnostics(mqtt){
  const values={};

@@ -8,6 +8,9 @@ struct CutoffTiming {
   uint32_t lastLagUs = 0;
   uint32_t maxLagUs = 0;
 };
+struct CutoffSnapshot : CutoffTiming {
+  CutoffTiming outputs[3];
+};
 bool begin();
 bool ready();
 void set(unsigned channel, bool on);
@@ -19,5 +22,5 @@ struct OutputSnapshot {
 OutputSnapshot snapshot(unsigned channel);
 bool on(unsigned channel);
 unsigned remainingMs(unsigned channel);
-CutoffTiming cutoffTiming();
+CutoffSnapshot cutoffTiming();
 }  // namespace founderDigital
