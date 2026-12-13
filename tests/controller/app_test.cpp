@@ -3627,7 +3627,7 @@ int main(int argc, char** argv) {
     const float vpd = sample["value"];
     assert(vpd > 1.5f && vpd < 1.7f && sample["unit"] == "kPa" && sample["quality"] == "OK");
     assert(sample["sampled_at_ms"] == stamp && sample["age_ms"] == 111);
-    const auto rule = founderAutomation::read(founderAutomation::AirVpdSignal, named.c_str());
+    const auto rule = founderAutomation::ReadingAt{uint32_t(millis())}(founderAutomation::AirVpdSignal, named.c_str());
     assert(rule.valid && fabsf(rule.value - vpd) < 0.001f && rule.ageMs == 111);
     read("SHT4x@ch7/0x44", "climate.temperature_c");
     assert(sample["quality"] == "MISSING" && sample["value"].isNull() && sample["age_ms"].isNull());
@@ -3731,6 +3731,26 @@ int main(int argc, char** argv) {
     check("fallback", fallback);
     signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 29, primary, nowMs);
     check("primary", primary);
+    // A live diagnostic at the skew boundary uses one reference time even as
+    // millis() advances between successive calls and across uptime wrap.
+    founderAutomation::Config config;
+    config.count = 1;
+    auto policy = std::make_shared<founderAutomation::SourcePolicy>();
+    SignalId signal;
+    assert(founderApp::readSourcePolicy(request.as<JsonObjectConst>(), signal, *policy));
+    auto& rule = config.rules[0];
+    strcpy(rule.source, primary);
+    rule.signal = signal;
+    rule.sourcePolicy = policy;
+    nowMs = 1;
+    founderDevices::secondClimateSample = uint32_t(nowMs - 2000);
+    signalRegistry_publishAt(signal, 29, primary, nowMs);
+    millisStep = 1;
+    JsonDocument detail;
+    founderAutomation::appendDecision(detail.to<JsonObject>(), {}, config);
+    millisStep = 0;
+    const auto input = detail["automation_status"]["rules"][0];
+    assert(input["selection_reason"] == "primary" && input["age_ms"] == 0);
     request["sources"][1] = primary;
     check(nullptr, nullptr);
     request["sources"][1] = "VEML7700@ch0/0x10";

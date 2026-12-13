@@ -1048,15 +1048,16 @@ static int writeAutomationPreview(unsigned slot, const founderAutomation::Config
       }
     }
   }
+  const founderAutomation::ReadingAt live{uint32_t(millis())};
   const auto read = [&](unsigned signal, const char* source) -> founderAutomation::Reading {
     for (unsigned i = 0; i < inputs.size(); ++i) {
       if (!inputs[i].isNull() && config.rules[i].signal == signal && !strcmp(config.rules[i].source, source)) {
         return {inputs[i].as<float>(), true, 0};
       }
     }
-    return founderAutomation::read(signal, source);
+    return live(signal, source);
   };
-  auto decision = founderAutomation::evaluate(config, simulationState, millis(), analog, read);
+  auto decision = founderAutomation::evaluate(config, simulationState, live.now, analog, read);
   const auto epoch = getEpochSeconds();
   const auto localTime = founderAutomation::conditionTimeAt(epoch);
   JsonDocument document;
@@ -1649,8 +1650,9 @@ void loop(const founderClock::CalendarTime& calendar) {
     if (fanEnabled(n + 1) && !restMode_isEnabled() && !wifiOTA_requiresSetup() &&
         !wifiOTA_isTesting() && !founderOutputs::inhibited()) {
       if (fan.automatic) {
+        const founderAutomation::ReadingAt read{uint32_t(millis())};
         fanDecision[n] = founderAutomation::evaluate(fan.automation, fanAutomationState[n],
-                                                     millis(), true, founderAutomation::read);
+                                                     read.now, true, read);
         founderAutomation::applyConfiguredCondition(fan.automation, fanDecision[n], localTime);
         founderEvents::observeExclusiveDemand(Count + n, fan.name, fan.automation, fanDecision[n], calendar.epoch);
         value = allowed || clockLossArmed[Count + n] ? fanDecision[n].percent : 0;
@@ -1710,9 +1712,10 @@ void loop(const founderClock::CalendarTime& calendar) {
     const bool sensor = d.profile && d.automatic;
     unsigned sensorDemand = 0;
     if (sensor) {
+      const founderAutomation::ReadingAt read{uint32_t(millis())};
       deviceDecision[i] =
-          founderAutomation::evaluate(d.automation, deviceAutomationState[i], millis(),
-                                      d.profile->analog, founderAutomation::read);
+          founderAutomation::evaluate(d.automation, deviceAutomationState[i], read.now,
+                                      d.profile->analog, read);
       founderAutomation::applyConfiguredCondition(d.automation, deviceDecision[i], localTime);
       founderEvents::observeExclusiveDemand(i, d.name, d.automation, deviceDecision[i], calendar.epoch);
       sensorDemand = deviceDecision[i].percent;

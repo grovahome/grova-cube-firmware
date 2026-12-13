@@ -77,6 +77,10 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SENS-001 / SENS-006, Founder .346.** Each running rule decision, live diagnostic snapshot, preview and event observation now evaluates all its input ages at one monotonic timestamp. Previously each source read could advance the clock and turn a true 2,000 ms difference into an apparent skew violation. A host fixture exercised the exact boundary across uptime wrap with a ticking clock. The running fan policy, preview and override diagnostic scenarios passed. The S3 application built and its version and image were verified offline (SHA-256 `1ab1b173a7cea113b019b85cbbd8856b53422587d3074505439539f01124ca9c`). Physical timing remains open.
+
+- **PERF-003.** The offline auditor can check a completed 72-hour, seven-day or 30-day stage. It requires the ten-route profile at 27 s, a pinned equipment digest, alternating status encodings and the exact planned duration, and passes that same duration to the recorder's acceptance checks. All twelve auditor tests passed. The original .327 24-hour capture supplied as a 72-hour run was rejected before qualification (exit 2). No long-stage capture was started.
+
 - **PERF-003.** Replay of the original .327 files again returned exit 1.
   All three maximum gaps contain failed attempts. The short status body had
   a matching firmware write-deadline byte count; the two history routes

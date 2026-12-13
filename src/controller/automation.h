@@ -18,7 +18,10 @@ bool knowsNamedSignal(unsigned signal, const char* source);
 void append(JsonObject row, const Config& config);
 void appendDecision(JsonObject row, const Decision& decision, const Config& config,
                     const char* block = nullptr);
-Reading read(unsigned signal, const char* source);
+struct ReadingAt {
+  uint32_t now;
+  Reading operator()(unsigned signal, const char* source) const;
+};
 bool parseCondition(JsonObjectConst expression, const Config& config, Condition& condition);
 void appendCondition(JsonObject expression, const Condition& condition);
 struct ConditionTime {

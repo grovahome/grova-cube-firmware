@@ -6,9 +6,10 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from audit_board2_soak import BOARD, HISTORY, SNAPSHOTS, reconcile, verify_pretest
+from audit_board2_soak import BOARD, HISTORY, SNAPSHOTS, audit, reconcile, verify_pretest
 
 
 class SoakAuditTest(unittest.TestCase):
@@ -27,6 +28,34 @@ class SoakAuditTest(unittest.TestCase):
                 proc = subprocess.run([sys.executable, auditor, directory, "--selected-series"], text=True, capture_output=True)
                 self.assertEqual((proc.returncode, proc.stdout), (2, ""))
                 self.assertIn(reason, proc.stderr)
+
+    def test_long_stage_replays_the_requested_duration_and_all_route_limits(self):
+        start = {"type": "start", "expected_cube_id": BOARD, "expected_slot": "ota_1",
+                 "expected_boot_session_id": "ab" * 8, "expected_equipment_revision": 0,
+                 "expected_elf_sha256": "ab" * 32, "expected_equipment_sha256": "cd" * 32,
+                 "status_encoding": "alternating", "interval_s": 27, "planned_route_gap_s": 300.0,
+                 "history_routes": [*HISTORY, "sensor_series"], "snapshot_routes": list(SNAPSHOTS),
+                 "history_series": ["SHT4x@ch3/0x44", "climate.temperature_c"]}
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for name in ("report.json", "result.json"):
+                (directory / name).write_text("{}", encoding="utf-8")
+            raw = directory / "perf-003.jsonl"
+            for stage, duration in (("72h", 259200), ("7d", 604800), ("30d", 2592000)):
+                raw.write_text(json.dumps({**start, "duration_s": duration}), encoding="utf-8")
+                with self.subTest(stage=stage), patch("audit_board2_soak.subprocess.run") as replay, patch(
+                        "audit_board2_soak.reconcile", return_value={"qualification": "FAIL"}):
+                    replay.return_value = subprocess.CompletedProcess([], 1, "{}")
+                    self.assertEqual(audit(directory, False, long_stage=stage)["workload_stage"], stage)
+                    args = replay.call_args.args[0]
+                    for flag, value in (("--min-recorded-duration-s", str(duration)), ("--max-sample-gap-s", "45"),
+                                        ("--max-wall-clock-gap-s", "45"), ("--max-workload-route-gap-s", "300"),
+                                        ("--require-no-route-send-failures", "history/sensor_series")):
+                        self.assertEqual(args[args.index(flag) + 1], value)
+                    raw.write_text(json.dumps({**start, "duration_s": 86400}), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "duration_s"):
+                        audit(directory, False, long_stage=stage)
+                    self.assertEqual(replay.call_count, 1)
 
     def test_cli_requires_both_completion_documents_before_opening_raw_capture(self):
         auditor = Path(__file__).resolve().parents[2] / "tools" / "audit_board2_soak.py"

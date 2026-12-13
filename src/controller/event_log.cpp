@@ -61,8 +61,8 @@ void overrideState(unsigned slot, const char* name, bool active, unsigned percen
 }
 void observe(unsigned device, const char* name, const founderAutomation::Config& config,
              bool enabled, bool canRun) {
-  recorder.observe(device, name, config, enabled, canRun, millis(), epoch(),
-                   founderAutomation::read);
+  const founderAutomation::ReadingAt read{uint32_t(millis())};
+  recorder.observe(device, name, config, enabled, canRun, read.now, epoch(), read);
 }
 static void fillEvent(JsonObject row, const Event& e) {
   struct Kind {

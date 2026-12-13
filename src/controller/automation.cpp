@@ -278,7 +278,8 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
   r["winning_rule"] = d.winner;
   r["warning_mask"] = d.warnings;
   r["execution_block"] = block ? block : (!d.evaluated ? "WAIT_EVALUATION" : "NONE");
-  const uint32_t elapsed = uint32_t(millis() - d.evaluatedAt);
+  const ReadingAt read{uint32_t(millis())};
+  const uint32_t elapsed = read.now - d.evaluatedAt;
   if (d.evaluated) {
     r["evaluated_at_ms"] = d.evaluatedAt;
     r["evaluated_age_ms"] = elapsed;
@@ -821,8 +822,8 @@ founderDevices::SignalSample readSample(unsigned id, const char* source, uint32_
   return id < PhysicalSignalCount ? founderDevices::readInstance({source, static_cast<SignalId>(id)}, now)
                                   : founderDevices::SignalSample{};
 }
-Reading read(unsigned id, const char* source) {
-  const auto sample = readSample(id, source, millis());
+Reading ReadingAt::operator()(unsigned id, const char* source) const {
+  const auto sample = readSample(id, source, now);
   return {sample.value, sample.quality == grovaSignal::Quality::Valid, sample.ageMs, sample.sampleTimeKnown};
 }
 }  // namespace founderAutomation
