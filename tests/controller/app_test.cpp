@@ -2431,6 +2431,51 @@ int main(int argc, char** argv) {
     std::cout << "Saved trend predicates: measured rate, replay, thresholds, gaps and wrap passed\n";
     return 0;
   }
+  if (!strcmp(mode, "--history-replay-policy")) {
+    founderHistory::begin();
+    founderAutomation::Config config{};
+    config.count = founderAutomation::MaxRules;
+    config.fallbackPercent = 7;
+    auto policy = std::make_shared<founderAutomation::SourcePolicy>();
+    policy->count = founderAutomation::MaxPolicySources;
+    policy->quorum = 1;
+    policy->maxSpread = 5;
+    for (unsigned i = 0; i < policy->count; ++i)
+      snprintf(policy->sources[i], sizeof(policy->sources[i]), "SHT4x@ch%u/0x44", i);
+    for (auto& rule : config.rules) {
+      strcpy(rule.source, policy->sources[0]);
+      rule.signal = SIGNAL_CLIMATE_TEMPERATURE_C;
+      rule.sourcePolicy = policy;
+      rule.raise = false;
+      rule.target = 18;
+      rule.band = 8;
+      rule.delaySeconds = 0;
+    }
+    nowMs = UINT32_MAX - 15000;
+    for (float value : {24.f, NAN, 24.f, 24.f}) {
+      founderDevices::replayTemperature = value;
+      founderDevices::replaySensorSkew = 0;
+      founderHistory::loop();
+      nowMs = uint32_t(nowMs + 30000);
+    }
+    founderDevices::replaySensorSkew = -1;
+    founderHistory::loop();
+    const auto replay = [&] {
+      JsonDocument report;
+      founderHistory::appendAutomationReplay(report.to<JsonObject>(), config, true, 5, {});
+      return report;
+    };
+    auto report = replay();
+    auto frames = report["frames"];
+    assert(frames.size() == 5 && frames[0]["demand_percent"] == 75 && frames[1]["demand_percent"] == 25);
+    assert(frames[2]["demand_percent"] == 75 && frames[1]["missing_mask"] == 0);
+    assert(frames[4]["missing_mask"] == 63 && frames[4]["demand_percent"] == 7);
+    config.rules[0].signal = SIGNAL_CLIMATE_HUMIDITY_PCT;
+    report = replay();
+    assert(report["frames"][0]["missing_mask"] == 1 && report["frames"][1]["missing_mask"] == 1);
+    std::cout << "Retained replay: six shared eight-source policies, reserve, missing and distinct quantity passed\n";
+    return 0;
+  }
   if (!strcmp(mode, "--history-replay-skew")) {
     founderHistory::begin();
     founderAutomation::Config config{};

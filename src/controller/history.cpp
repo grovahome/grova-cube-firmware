@@ -374,16 +374,21 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
   if (!history.count) return;
 
   struct InputSeries {
-    const char* source;
-    unsigned signal;
-    const Series* series;
+    uint8_t slot;
+    uint8_t signal;
   };
+  static_assert(MaxSeries <= UINT8_MAX, "Replay series index must fit in a byte");
   InputSeries inputs[founderAutomation::MaxRules * founderAutomation::MaxPolicySources];
   unsigned count = 0;
   for (unsigned i = 0; i < config.count; ++i) {
     const auto& rule = config.rules[i];
     const auto add = [&](const char* source) {
-      inputs[count++] = {source, rule.signal, sensorSeries(source, founderAutomation::quantityName(rule.signal))};
+      const auto* series = sensorSeries(source, founderAutomation::quantityName(rule.signal));
+      if (!series) return;
+      const auto slot = uint8_t(series - history.series);
+      for (unsigned j = 0; j < count; ++j)
+        if (inputs[j].slot == slot && inputs[j].signal == rule.signal) return;
+      inputs[count++] = {slot, rule.signal};
     };
     if (rule.sourcePolicy) {
       for (unsigned n = 0; n < rule.sourcePolicy->count; ++n) add(rule.sourcePolicy->sources[n]);
@@ -401,10 +406,11 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
     const auto read = [&](unsigned signal, const char* source) -> founderAutomation::Reading {
       for (unsigned i = 0; i < count; ++i) {
         const auto& input = inputs[i];
-        if (input.signal != signal || strcmp(input.source, source)) continue;
-        if (input.series && isfinite(input.series->values[index])) {
-          const auto age = history.age(*input.series, index);
-          return {input.series->values[index], true, age == UINT32_MAX ? 0 : age, age != UINT32_MAX};
+        const auto& series = history.series[input.slot];
+        if (input.signal != signal || strcmp(series.source, source)) continue;
+        if (isfinite(series.values[index])) {
+          const auto age = history.age(series, index);
+          return {series.values[index], true, age == UINT32_MAX ? 0 : age, age != UINT32_MAX};
         }
         break;
       }
