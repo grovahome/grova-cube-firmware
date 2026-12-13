@@ -1,6 +1,7 @@
 #pragma once
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <initializer_list>
 #include <memory>
@@ -44,6 +45,14 @@ struct SourcePolicy {
   char sources[MaxPolicySources][40] = {};
   unsigned count = 0, quorum = 0;
   double maxSpread = 0;
+
+  bool operator==(const SourcePolicy& other) const {
+    if (count != other.count || quorum != other.quorum || maxSpread != other.maxSpread) return false;
+    for (unsigned i = 0; i < count; ++i) {
+      if (strcmp(sources[i], other.sources[i])) return false;
+    }
+    return true;
+  }
 };
 struct Rule {
   std::shared_ptr<const SourcePolicy> sourcePolicy;

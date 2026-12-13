@@ -146,7 +146,15 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
       SignalId quantity;
       if (!founderApp::readSourcePolicy(item["source_policy"].as<JsonObjectConst>(), quantity, *policy) ||
           unsigned(quantity) != signal || strcmp(source, policy->sources[0])) return fail();
+      // Rules retain immutable selections; identical validated policies can share their source table.
       r.sourcePolicy = policy;
+      for (unsigned i = 0; i + 1 < next.count; ++i) {
+        const auto& previous = next.rules[i].sourcePolicy;
+        if (previous && *previous == *policy) {
+          r.sourcePolicy = previous;
+          break;
+        }
+      }
     }
     if (!number(item["target"]) || !item["direction"].is<const char*>()) {
       return fail();

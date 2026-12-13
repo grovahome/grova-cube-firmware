@@ -749,8 +749,8 @@ static bool isSecondClimate(SignalRef ref) {
 bool supportsReference(SignalRef ref) {
   if (!ref.source) return false;
   if (ref.quantity == SIGNAL_CLIMATE_TEMPERATURE_C || ref.quantity == SIGNAL_CLIMATE_HUMIDITY_PCT) {
-    return !strcmp(ref.source, "SHT4x@ch0/0x44") || !strcmp(ref.source, "SHT4x@ch1/0x44") ||
-           !strcmp(ref.source, "SHT4x@ch2/0x44");
+    return !strncmp(ref.source, "SHT4x@ch", 8) && ref.source[8] >= '0' && ref.source[8] <= '7' &&
+           !strcmp(ref.source + 9, "/0x44");
   }
   if (ref.quantity == SIGNAL_CLIMATE_CO2_PPM) {
     return !strcmp(ref.source, "SCD41@ch1/0x62") || !strcmp(ref.source, "SCD41@ch2/0x62") ||
@@ -5782,6 +5782,52 @@ int main(int argc, char** argv) {
       "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}}})";
     bool loading = !strcmp(argv[1], "--auto-load");
     const bool clockLoss = !strcmp(mode, "--auto-clock-loss");
+    if (!strcmp(mode, "--auto-policy-capacity")) {
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      auto automation = config["fan_ports"][0]["automation"];
+      auto rules = automation["rules"].as<JsonArray>();
+      auto first = rules[0].as<JsonObject>();
+      first["source"] = "SHT4x@ch0/0x44";
+      auto policy = first["source_policy"].to<JsonObject>();
+      policy["signal"] = first["signal"];
+      for (unsigned i = 0; i < founderAutomation::MaxPolicySources; ++i)
+        policy["sources"].add("SHT4x@ch" + std::to_string(i) + "/0x44");
+      policy["quorum"] = 1;
+      policy["max_spread"] = 5;
+      for (unsigned n = 1; n < founderAutomation::MaxRules; ++n) rules.add(first);
+      rules[3]["source_policy"]["quorum"] = 2;
+      rules[4]["source_policy"]["max_spread"] = 4;
+      rules[5]["source_policy"]["sources"][1] = "SHT4x@ch2/0x44";
+      rules[5]["source_policy"]["sources"][2] = "SHT4x@ch1/0x44";
+      String error;
+      founderAutomation::Config parsed;
+      assert(founderAutomation::parse(automation, parsed, true, false, 0, error));
+      assert(parsed.count == 6 && parsed.rules[0].sourcePolicy.use_count() == 3);
+      for (unsigned n = 0; n < parsed.count; ++n) {
+        assert(parsed.rules[n].sourcePolicy->count == 8);
+        for (unsigned k = 0; k < n; ++k)
+          assert((parsed.rules[n].sourcePolicy == parsed.rules[k].sourcePolicy) == (n < 3));
+      }
+      // Exercise both public status aliases with the same configuration after persistence and reload.
+      String body;
+      serializeJson(config, body);
+      assert(run(body.c_str()) && founderApp::setRest(true));
+      founderEquipment::begin();
+      founderWeb::begin();
+      for (const auto path : {"/api/status", "/api/v1/status"}) {
+        auto& server = *testWeb::started;
+        server.request(path, HTTP_GET);
+        JsonDocument status;
+        assert(server.code == 200 && !deserializeJson(status, server.body));
+        auto fan = status["fan_ports"][0];
+        assert(fan["automation_status"]["rules"].size() == parsed.count);
+        for (unsigned n = 0; n < parsed.count; ++n)
+          assert(fan["automation"]["rules"][n]["source_policy"] == rules[n]["source_policy"]);
+      }
+      std::cout << "Six eight-source rules retained four distinct tables; both HTTP aliases survived reload\n";
+      return 0;
+    }
     if (!strcmp(mode, "--auto-source-policy")) {
       JsonDocument config;
       assert(!deserializeJson(config, cfg));
