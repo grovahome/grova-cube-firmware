@@ -126,7 +126,7 @@ def compare_reports(before, after, mqtt_state=None):
     }
 
 
-def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route_gap_s=None):
+def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route_gap_s=None, same_image_workload=False):
     if max_route_gap_s is not None and (type(max_route_gap_s) not in (int, float) or not 0 < max_route_gap_s < math.inf):
         raise ValueError("The workload route gap limit must be positive and finite")
     runs = {}
@@ -152,12 +152,25 @@ def compare_status_windows(before, after, seconds, mqtt_state=None, *, max_route
         current = {key: report[key] for key in ("cube_id", "equipment_revision", "interval_s", *INVENTORY_MINIMUMS.values())}
         current["verified_equipment_sha256"] = verified_equipment_digest(report)
         current["valid_sensor_sources"] = sensors["first_sources"]
+        if same_image_workload:
+            if (not current["verified_equipment_sha256"] or not report.get("expected_elf_sha256")
+                    or report["expected_elf_sha256"].lower() != report["firmware_elf_sha256"].lower()):
+                raise ValueError("Recorder comparison requires verified equipment and pinned ELF digests")
+            current.update({key: report[key] for key in (
+                "firmware", "firmware_elf_sha256", "planned_route_gap_s", "requested_status_encoding",
+                "require_zero_analog_setpoints", "min_valid_sensors", "min_configured_equipment", "min_automatic_rules")})
+            current.update(history_routes=report["history_workload"]["routes"],
+                           history_series=report["history_workload"]["series"],
+                           snapshot_routes=report["snapshot_workload"]["routes"],
+                           required_sensor_sources=sorted(report["expected_valid_sensor_sources"]))
         if fixture is not None and current != fixture:
-            raise ValueError("Window fixtures differ in board, revision, interval, inventory or equipment digest")
+            differences = [key for key in current if fixture.get(key) != current[key]]
+            raise ValueError("Window fixtures differ (board, revision, interval, inventory, equipment digest or workload): "
+                             + ", ".join(differences))
         fixture = current
         runs[label] = {key: report[key] for key in (
             "firmware", "firmware_elf_sha256", "boot_session_id", "samples", "errors",
-            "max_sample_gap_s", "max_workload_route_gaps_s", "workload_route_gap_windows_s", "status_response_peak_bytes", "http_body_length_failures",
+            "max_sample_gap_s", "max_wall_clock_gap_s", "max_workload_route_gaps_s", "workload_route_gap_windows_s", "status_response_peak_bytes", "http_body_length_failures",
             "requested_status_encoding", "alternating_status", "status_poll_slots", "status_short_read_windows",
             "status_short_body_byte_comparison")}
         runs[label]["memory_minimums"] = {
@@ -184,7 +197,11 @@ def main():
                         help="Describe status results in equal initial elapsed windows, including failed reads")
     parser.add_argument("--max-workload-route-gap-s", type=float, metavar="SECONDS",
                         help="Report per-route gaps against this limit in both status windows (retains stricter recorded limits)")
+    parser.add_argument("--same-image-workload", action="store_true",
+                        help="Require matching pinned image, equipment, route order, series, encoding and capture guards")
     args = parser.parse_args()
+    if args.same_image_workload and args.status_window_s is None:
+        parser.error("--same-image-workload requires --status-window-s")
     if args.max_workload_route_gap_s is not None and args.status_window_s is None:
         parser.error("--max-workload-route-gap-s requires --status-window-s")
     try:
@@ -192,7 +209,7 @@ def main():
             report = compare_reports(summarize(args.before), summarize(args.after), args.mqtt_state)
         else:
             report = compare_status_windows(args.before, args.after, args.status_window_s, args.mqtt_state,
-                                            max_route_gap_s=args.max_workload_route_gap_s)
+                                            max_route_gap_s=args.max_workload_route_gap_s, same_image_workload=args.same_image_workload)
     except (OSError, ValueError, TypeError, KeyError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2, allow_nan=False))

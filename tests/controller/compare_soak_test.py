@@ -93,6 +93,19 @@ class CompareSoakTest(unittest.TestCase):
                 pinned.write_text("".join(json.dumps(row) + "\n" for row in pinned_rows), encoding="utf-8")
             write_pinned([snapshot])
             self.assertEqual(compare_status_windows(pinned, pinned, 5)["fixture"]["verified_equipment_sha256"], pin)
+            baseline = [json.loads(line) for line in pinned.read_text().splitlines()]
+            baseline[0]["expected_elf_sha256"] = sample["firmware_elf_sha256"]
+            pinned.write_text("".join(json.dumps(row) + "\n" for row in baseline))
+            def strict(changes):
+                write([{**baseline[0], **changes}, *baseline[1:]])
+                return compare_status_windows(pinned, path, 5, same_image_workload=True)
+            self.assertEqual(strict({})["fixture"]["history_routes"], [])
+            for changes, reason in (({"firmware":"test2"}, "firmware"), ({"expected_elf_sha256":None}, "pinned ELF"),
+                                    ({"history_routes":["weekly","live"]}, "history_routes"),
+                                    ({"planned_route_gap_s":45}, "planned_route_gap_s")):
+                with self.assertRaisesRegex(ValueError, reason):
+                    strict(changes)
+            write([*rows, {**error, "elapsed_s": 5}])
             def gap_check(limit):
                 report = compare_status_windows(pinned, pinned, 5, max_route_gap_s=limit)
                 return report["runs"]["after"]["workload_route_gap_checks"]["snapshot/equipment_configuration"]

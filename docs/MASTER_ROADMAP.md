@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-003, matched recorder windows.** The archived .327 pretest and first 2,100 seconds of the failed 24-hour capture used the same pinned image, equipment and ten-route workload. Each half-open window contained 78 successful status samples and zero status errors. Maximum wall gaps were 27.02 s (pretest) and 27.11 s (24-hour prefix). The ten comparison tests passed. The complete 24-hour verdict remains FAIL.
+
 - **CFG-001 / NET-002, hostname receipt.** The optional .358 post-boot OTA check verifies the commissioned label against the saved prefix, MAC suffix, active status and prefix health. Defaults and custom names passed. Pending renames, damaged records, wrong board suffixes and missing evidence were rejected. All 48 offline OTA checker tests passed. LAN discovery remains open.
 
 - **SENS-006, rule demand arbitration.** New running captures retain whether the pinned priority won, its requested percent and the equipment demand. The optional selected-recovery check rejected a competing winner at each position in a primary/fallback/fallback/primary sequence and missing arbitration evidence. All 14 recorder tests passed. Native Founder status replay showed 50%, 100%, 100%, 50%, 0% (quorum loss), then 50%. A second native fixture paired the assigned policy with an independent exact-source rule on the same fan. The exact-source rule continued to request 100%; the assigned rule requested 50%, 100% and 50% across failover and return. The winner changed twice while total demand stayed at 100%. Physical acceptance is open.
