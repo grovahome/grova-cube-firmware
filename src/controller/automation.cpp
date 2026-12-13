@@ -136,7 +136,13 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
     }
     strcpy(r.source, source);
     if (!item["source_policy"].isUnbound()) {
-      auto policy = std::make_shared<SourcePolicy>();
+      std::shared_ptr<SourcePolicy> policy;
+      try {
+        policy = std::make_shared<SourcePolicy>();
+      } catch (const std::bad_alloc&) {
+        error = "Not enough memory for sensor source policy";
+        return false;
+      }
       SignalId quantity;
       if (!founderApp::readSourcePolicy(item["source_policy"].as<JsonObjectConst>(), quantity, *policy) ||
           unsigned(quantity) != signal || strcmp(source, policy->sources[0])) return fail();

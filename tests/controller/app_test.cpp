@@ -13,6 +13,7 @@
 
 #include <cassert>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -47,6 +48,19 @@
 #include "modules/signal_registry.h"
 #include "modules/time_sync.h"
 #include "modules/wifi_web.h"
+// Size the fault from the host library's actual make_shared allocation.
+static size_t lastAllocationSize = 0, failAllocationSize = 0;
+void* operator new(size_t bytes) {
+  lastAllocationSize = bytes;
+  if (bytes && bytes == failAllocationSize) {
+    failAllocationSize = 0;
+    throw std::bad_alloc();
+  }
+  if (auto* value = std::malloc(bytes ? bytes : 1)) return value;
+  throw std::bad_alloc();
+}
+void operator delete(void* value) noexcept { std::free(value); }
+void operator delete(void* value, size_t) noexcept { std::free(value); }
 void wifiWeb_register(WebServer&) {}
 static bool webSetupNetwork = false;
 bool wifiWeb_setupRequest(WebServer&) { return webSetupNetwork; }
@@ -5781,6 +5795,17 @@ int main(int argc, char** argv) {
         assert(run(body.c_str()));
       };
       save();
+      {
+        assert(founderApp::setRest(true));
+        String before, after, error;
+        assert(founderEquipment::backup(before));
+        const auto probe = std::make_shared<founderAutomation::SourcePolicy>();
+        failAllocationSize = lastAllocationSize;
+        assert(!founderEquipment::configure(config.as<JsonObjectConst>(), error));
+        assert(!failAllocationSize && error == "Not enough memory for sensor source policy");
+        assert(founderEquipment::backup(after) && before == after.c_str());
+        save();
+      }
       nowMs = 600000;
       minuteOfDay = 540;
       const auto tick = [&](unsigned primaryAge, unsigned reserveAge, const char* selected,
