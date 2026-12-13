@@ -34,6 +34,12 @@ def main(binary):
         leaf = {**probe, "median_samples": width}
         cases.append(recipe(leaf))
         cases.append({**recipe(operation("difference", probe, {"ref": "filtered"}), filtered=leaf), "schema": 2})
+    for field in ("min_samples", "max_samples", "mean_samples", "stddev_samples"):
+        for schema in (1, 2, 3):
+            for width in (3, 5, 4, True):
+                leaf = {**probe, field: width}
+                cases.append({**recipe({"ref": "window"}, window=leaf), "schema": schema})
+    cases.append({**recipe({**probe, "min_samples": 3, "mean_samples": 3}), "schema": 3})
     for invalid in (None, 0, True, [], {}, {"ref": 0}, {"ref": "result\0other"},
                     {"op": "mean", "args": []}, {"value": 2, "unit": "C", "extra": 1}):
         cases.append(recipe(invalid))

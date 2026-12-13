@@ -19,6 +19,7 @@ struct Series {
   uint8_t retainedSamples = 0;
   float values[Capacity];
 };
+enum class TrailingStatistic : uint8_t { Median, Minimum, Maximum, Mean, StandardDeviation };
 struct Summary {
   unsigned valid = 0, expected = 0;
   bool completeWindow = false;
@@ -145,6 +146,9 @@ class Recorder {
     return trailingMedian(selected, width, count);
   }
   float trailingMedian(const Series& selected, unsigned width, unsigned end) const {
+    return trailingStatistic(selected, width, end, TrailingStatistic::Median);
+  }
+  double trailingStatistic(const Series& selected, unsigned width, unsigned end, TrailingStatistic statistic) const {
     if ((width != 3 && width != 5) || end > count || end < width) return NAN;
     float values[5];
     uint32_t previous = 0;
@@ -155,6 +159,20 @@ class Recorder {
       const uint32_t gap = tick - previous;
       if (!isfinite(values[n]) || (n && (!gap || gap > MaxCaptureGapMs))) return NAN;
       previous = tick;
+    }
+    if (statistic == TrailingStatistic::Minimum) return *std::min_element(values, values + width);
+    if (statistic == TrailingStatistic::Maximum) return *std::max_element(values, values + width);
+    if (statistic == TrailingStatistic::Mean || statistic == TrailingStatistic::StandardDeviation) {
+      double sum = 0;
+      for (unsigned n = 0; n < width; ++n) sum += values[n];
+      const double mean = sum / width;
+      if (statistic == TrailingStatistic::Mean) return mean;
+      double squared = 0;
+      for (unsigned n = 0; n < width; ++n) {
+        const double difference = values[n] - mean;
+        squared += difference * difference;
+      }
+      return sqrt(squared / width);
     }
     std::sort(values, values + width);
     return values[width / 2];

@@ -14,9 +14,9 @@ class Recipe {
 
   bool compile(JsonObjectConst document, Lookup lookup) {
     if (document.size() != 3 || !document["schema"].is<unsigned>() ||
-        (document["schema"] != 1 && document["schema"] != 2))
+        (document["schema"] < 1 || document["schema"] > 3))
       return false;
-    allowMedian_ = document["schema"] == 2;
+    schema_ = document["schema"].as<unsigned>();
     auto definitions = document["definitions"].as<JsonObjectConst>();
     if (!definitions.size() || definitions.size() > MaxDefinitions) return false;
     for (auto member : definitions) {
@@ -42,7 +42,8 @@ class Recipe {
     for (unsigned i = 0; i < count_; ++i) {
       const auto& node = nodes_[i];
       if (node.op == Op::Series) values[i] = node.series->values[position];
-      else if (node.op == Op::Median) values[i] = history.trailingMedian(*node.series, node.width, index + 1);
+      else if (node.op == Op::Trailing)
+        values[i] = history.trailingStatistic(*node.series, node.width, index + 1, node.statistic);
       else if (node.op == Op::Constant) values[i] = node.constant;
       else if (node.op == Op::Reference) values[i] = values[node.left];
       else {
@@ -71,7 +72,7 @@ class Recipe {
   static constexpr unsigned MaxNodes = 32, MaxDefinitions = 8, MaxDepth = 8;
   static constexpr double MaxValue = 3.4028235e38;
   static_assert(MaxNodes <= INT8_MAX && MaxDepth < UINT8_MAX, "Recipe indices and subtree heights must fit");
-  enum class Op : uint8_t { Constant, Series, Median, Reference, Min, Max, Mean, Difference, Ratio, Scale, Invalid };
+  enum class Op : uint8_t { Constant, Series, Trailing, Reference, Min, Max, Mean, Difference, Ratio, Scale, Invalid };
   struct Node {
     double constant = 0;
     const char* unit = nullptr;
@@ -80,6 +81,7 @@ class Recipe {
     uint8_t height = 1;
     uint8_t width = 0;
     Op op = Op::Invalid;
+    TrailingStatistic statistic = TrailingStatistic::Median;
   };
   struct Definition {
     const char* name = nullptr;
@@ -92,7 +94,7 @@ class Recipe {
   unsigned count_ = 0, definitionsCount_ = 0;
   int result_ = -1;
   Lookup lookup_ = nullptr;
-  bool allowMedian_ = false;
+  unsigned schema_ = 0;
 
   static const char* text(JsonVariantConst value) {
     auto s = value.as<JsonString>();
@@ -150,11 +152,28 @@ class Recipe {
       if (!node.series || !supported(node.unit)) return -1;
       node.op = Op::Series;
       if (expression.size() != 2) {
-        auto width = expression["median_samples"];
-        if (!allowMedian_ || expression.size() != 3 || !width.is<unsigned>() || (width != 3 && width != 5))
-          return -1;
-        node.width = width.as<unsigned>();
-        node.op = Op::Median;
+        if (schema_ < 2 || expression.size() != 3) return -1;
+        struct WindowField {
+          const char* name;
+          unsigned firstSchema;
+          TrailingStatistic statistic;
+        };
+        static constexpr WindowField fields[] = {
+          {"median_samples", 2, TrailingStatistic::Median}, {"min_samples", 3, TrailingStatistic::Minimum},
+          {"max_samples", 3, TrailingStatistic::Maximum}, {"mean_samples", 3, TrailingStatistic::Mean},
+          {"stddev_samples", 3, TrailingStatistic::StandardDeviation}
+        };
+        for (const auto& field : fields) {
+          const auto width = expression[field.name];
+          if (schema_ >= field.firstSchema && width.is<unsigned>() && (width == 3 || width == 5)) {
+            node.width = width.as<unsigned>();
+            node.statistic = field.statistic;
+            break;
+          }
+        }
+        if (!node.width) return -1;
+        if (node.statistic == TrailingStatistic::StandardDeviation && !strcmp(node.unit, "C")) node.unit = "K";
+        node.op = Op::Trailing;
       }
     } else if (expression.size() == 2 && expression["value"].is<double>()) {
       node.constant = expression["value"].as<double>();

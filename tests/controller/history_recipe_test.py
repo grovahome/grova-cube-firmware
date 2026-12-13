@@ -39,6 +39,25 @@ class HistoryRecipeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate(recipe(leaf), history)
 
+    def test_trailing_statistics_keep_units_and_require_contiguous_finite_values(self):
+        history = snapshot(UINT32_MAX - 15000)
+        history["series"][0]["values"] = [0, 9, -3, 6, 0, None, 4, 0, 8, 10, 0]
+        for stamp in history["samples"][9:]:
+            stamp["uptime_ms"] += 15001
+        for field, expected in (("min_samples", [-3, -3, -3, 0]),
+                                ("max_samples", [9, 9, 6, 8]),
+                                ("mean_samples", [2, 4, 1, 4])):
+            leaf = {"source": SENSOR, "signal": QUANTITY, field: 3}
+            result = evaluate({**recipe(leaf), "schema": 3}, history)
+            self.assertEqual(result["unit"], "C")
+            self.assertEqual(result["values"], [None, None, *expected[:3], None, None, None, expected[3], None, None])
+
+        leaf = {"source": SENSOR, "signal": QUANTITY, "stddev_samples": 3}
+        result = evaluate({**recipe(leaf), "schema": 3}, history)
+        self.assertEqual(result["unit"], "K")
+        self.assertAlmostEqual(result["values"][2], 26 ** 0.5)
+        self.assertIsNone(result["values"][9])
+
     def test_references_units_gaps_identity_and_wrap(self):
         h = snapshot(UINT32_MAX - 15000)
         h["capture"] = {"cube_id": "grova-core-001122334455", "boot_session_id": "0123456789abcdef"}

@@ -5,11 +5,14 @@ import json
 import operator
 from pathlib import Path
 import re
-from statistics import median
+from statistics import median, pstdev
 
 from compare_actuation_history import MAX_SAMPLE_VALUE, check_capture_identity, parse_history, read_history
 from record_soak import parse_controller_json
 
+
+TRAILING = {"median_samples": median, "stddev_samples": pstdev, "min_samples": min, "max_samples": max,
+            "mean_samples": lambda values: sum(values) / len(values)}
 
 MAX_BYTES = 8192
 MAX_NODES = 32
@@ -39,8 +42,8 @@ def unit_for(op, left, right):
 def evaluate(recipe, history):
     ticks, timeline, series = parse_history(history)
     if (not isinstance(recipe, dict) or recipe.keys() != {"schema", "definitions", "result"} or
-            type(recipe["schema"]) is not int or recipe["schema"] not in (1, 2)):
-        raise ValueError("Expected a schema-1 or schema-2 virtual-signal recipe")
+            type(recipe["schema"]) is not int or recipe["schema"] not in (1, 2, 3)):
+        raise ValueError("Expected a schema-1, schema-2 or schema-3 virtual-signal recipe")
     definitions = recipe["definitions"]
     if (not isinstance(definitions, dict) or not 1 <= len(definitions) <= MAX_DEFINITIONS or
             any(not isinstance(k, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", k) for k in definitions)):
@@ -71,24 +74,31 @@ def evaluate(recipe, history):
         if keys == {"ref"}:
             unit, values, height = resolve(node["ref"])
             height += 1
-        elif keys == {"source", "signal"} or (recipe["schema"] == 2 and keys == {"source", "signal", "median_samples"}):
+        elif {"source", "signal"} <= keys:
             if not all(isinstance(node[key], str) for key in ("source", "signal")):
                 raise ValueError("Expected a source and signal identifier")
             row = series.get((node["source"], node["signal"]))
             if row is None or row["unit"] not in UNITS:
                 raise ValueError("Series is absent or its unit is unsupported")
-            if "median_samples" not in node:
+            fields = keys - {"source", "signal"}
+            if not fields:
                 return row["unit"], row["values"], 1
-            width = node["median_samples"]
+            if len(fields) != 1:
+                raise ValueError("Expected one trailing statistic per series operand")
+            field = fields.pop()
+            if field not in TRAILING or recipe["schema"] < (2 if field == "median_samples" else 3):
+                raise ValueError("Unsupported trailing statistic for recipe version")
+            width = node[field]
             if type(width) is not int or width not in (3, 5):
-                raise ValueError("A trailing median requires three or five samples")
+                raise ValueError("A trailing statistic requires three or five samples")
             values = [None] * len(ticks)
             for end in range(width, len(ticks) + 1):
                 start = end - width
                 window = row["values"][start:end]
                 if None not in window and all(timeline[i] - timeline[i - 1] <= 45000 for i in range(start + 1, end)):
-                    values[end - 1] = median(window)
-            return row["unit"], values, 1
+                    values[end - 1] = TRAILING[field](window)
+            unit = "K" if field == "stddev_samples" and row["unit"] == "C" else row["unit"]
+            return unit, values, 1
         elif keys == {"value", "unit"}:
             value, unit = node["value"], node["unit"]
             if (not isinstance(unit, str) or unit not in UNITS or type(value) not in (int, float) or

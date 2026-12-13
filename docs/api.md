@@ -1115,6 +1115,17 @@ crossing a gap return null. The result retains the source unit. References
 can reuse a named median definition. The response uses schema 1 for both
 recipe versions.
 
+Founder .348 accepts schema 3. An exact series node may use one of
+`min_samples`, `max_samples`, `mean_samples`, `stddev_samples` or
+`median_samples`, with width 3 or 5. Each result uses the complete trailing
+window, including the current capture, with the same null and gap rules.
+The mean weights each capture equally. Standard deviation uses the population
+divisor (3 or 5); a spread of Celsius readings is expressed in kelvins.
+Other results keep the source unit. For example, a schema-3 definition
+`{"source":"SHT4x@ch0/0x44","signal":"climate.temperature_c","max_samples":5}`
+returns the warmest of the last five consecutive measured values. The output
+still uses schema 1.
+
 `POST /api/v1/history/climate-score` evaluates one to three distinct
 retained climate series over the same recent window. Send a JSON object
 with `window_min` (1, 5, 15, 30 or 60) and a `components` array. Each
