@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include <initializer_list>
+#include <memory>
 
 #include "modules/signal_quality.h"
 namespace founderAutomation {
@@ -37,7 +38,15 @@ struct CurvePoint {
   float input = 0;
   uint8_t percent = 0;
 };
+constexpr unsigned MaxPolicySources = 8;
+constexpr uint32_t MaxPolicySkewMs = 2000;
+struct SourcePolicy {
+  char sources[MaxPolicySources][40] = {};
+  unsigned count = 0, quorum = 0;
+  double maxSpread = 0;
+};
 struct Rule {
+  std::shared_ptr<const SourcePolicy> sourcePolicy;
   char source[40] = {};
   uint8_t signal = 0;
   bool raise = false, hasMinimum = false, hasMaximum = false;
@@ -92,6 +101,54 @@ struct Reading {
 inline grovaSignal::Quality quality(const Reading& input) {
   return grovaSignal::classify(input.value, input.valid, input.ageMs, InputMaxAgeMs);
 }
+struct SourceSelection {
+  Reading input;
+  int8_t selected = -1;
+  unsigned valid = 0;
+  uint32_t youngest = UINT32_MAX, oldest = 0;
+  float low = 0, high = 0;
+  const char* reason = "primary";
+  const char* primaryQuality = "MISSING";
+  double spread() const { return double(high) - low; }
+};
+template<class Reader>
+SourceSelection selectSources(const SourcePolicy& policy, Reader read) {
+  SourceSelection result;
+  for (unsigned i = 0; i < policy.count; ++i) {
+    const Reading input = read(policy.sources[i]);
+    const auto state = quality(input);
+    if (!i) result.primaryQuality = input.sampleTimeKnown ? grovaSignal::label(state) : "unknown_sample_time";
+    if (!input.sampleTimeKnown || state != grovaSignal::Quality::Valid) continue;
+    if (!result.valid++) {
+      result.selected = i;
+      result.input = input;
+      result.low = result.high = input.value;
+    }
+    if (input.value < result.low) result.low = input.value;
+    if (input.value > result.high) result.high = input.value;
+    if (input.ageMs < result.youngest) result.youngest = input.ageMs;
+    if (input.ageMs > result.oldest) result.oldest = input.ageMs;
+  }
+  if (result.valid < policy.quorum) result.reason = "below_quorum";
+  else if (result.oldest - result.youngest > MaxPolicySkewMs) result.reason = "sample_skew";
+  else if (result.spread() > policy.maxSpread) result.reason = "disagreement";
+  else {
+    result.reason = result.selected ? "fallback" : "primary";
+    return result;
+  }
+  result.input = {};
+  result.selected = -1;
+  return result;
+}
+template<class Reader>
+SourceSelection resolveRule(const Rule& rule, Reader read) {
+  if (rule.sourcePolicy) return selectSources(*rule.sourcePolicy, [&](const char* source) {
+    return read(rule.signal, source);
+  });
+  SourceSelection result;
+  result.input = read(rule.signal, rule.source);
+  return result;
+}
 struct RuleState {
   int8_t zone = 0, pending = 0;
   uint32_t since = 0;
@@ -103,6 +160,9 @@ struct State {
   RuleState rules[MaxRules];
 };
 struct RuleDiagnostic {
+  int8_t selected = -1;
+  const char* selectionReason = nullptr;
+  const char* primaryQuality = nullptr;
   Reading input;
   unsigned normalPercent = 0, requestedPercent = 0;
   int16_t action = -1;
@@ -206,7 +266,11 @@ Decision evaluate(const Config& c, State& state, uint32_t now, bool analog, Read
   }
   Reading values[MaxRules];
   for (unsigned n = 0; n < c.count; ++n) {
-    values[n] = read(c.rules[n].signal, c.rules[n].source);
+    const auto selection = resolveRule(c.rules[n], read);
+    values[n] = selection.input;
+    result.rules[n].selected = selection.selected;
+    result.rules[n].selectionReason = selection.reason;
+    result.rules[n].primaryQuality = selection.primaryQuality;
     result.rules[n].input = values[n];
     if (quality(values[n]) != grovaSignal::Quality::Valid) {
       result.missingMask |= uint8_t(1U << n);

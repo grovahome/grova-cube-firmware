@@ -89,6 +89,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         a.dashboard_gzip.parent.mkdir(parents=True, exist_ok=True)
         a.dashboard_gzip.write_bytes(compressed.read_bytes())
     print(f"Dashboard HTTP body: {identity.stat().st_size} bytes identity, {compressed.stat().st_size} bytes gzip", flush=True)
+    subprocess.run([str(api_binary), '--auto-source-policy'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-reservation'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-capacity'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--status-capacity-complex'], cwd=root, check=True)

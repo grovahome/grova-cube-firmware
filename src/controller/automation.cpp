@@ -135,6 +135,13 @@ bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsign
       }
     }
     strcpy(r.source, source);
+    if (!item["source_policy"].isUnbound()) {
+      auto policy = std::make_shared<SourcePolicy>();
+      SignalId quantity;
+      if (!founderApp::readSourcePolicy(item["source_policy"].as<JsonObjectConst>(), quantity, *policy) ||
+          unsigned(quantity) != signal || strcmp(source, policy->sources[0])) return fail();
+      r.sourcePolicy = policy;
+    }
     if (!number(item["target"]) || !item["direction"].is<const char*>()) {
       return fail();
     }
@@ -224,6 +231,14 @@ void append(JsonObject row, const Config& c) {
     auto v = rules.add<JsonObject>();
     v["source"] = r.source;
     v["signal"] = quantityName(r.signal);
+    if (r.sourcePolicy) {
+      auto policy = v["source_policy"].to<JsonObject>();
+      policy["signal"] = quantityName(r.signal);
+      policy["quorum"] = r.sourcePolicy->quorum;
+      policy["max_spread"] = r.sourcePolicy->maxSpread;
+      auto sources = policy["sources"].to<JsonArray>();
+      for (unsigned i = 0; i < r.sourcePolicy->count; ++i) sources.add(r.sourcePolicy->sources[i]);
+    }
     v["direction"] = r.raise ? "raise" : "lower";
     v["target"] = r.target;
     v["band"] = r.band;
@@ -276,7 +291,8 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
     const auto& rule = config.rules[n];
     const auto& sample = d.rules[n];
     const bool live = block || !d.evaluated;
-    auto input = live ? read(rule.signal, rule.source) : sample.input;
+    const auto observedSelection = live ? resolveRule(rule, read) : SourceSelection{};
+    auto input = live ? observedSelection.input : sample.input;
     if (!live && input.ageMs != UINT32_MAX) {
       input.ageMs =
           uint64_t(input.ageMs) + elapsed >= UINT32_MAX ? UINT32_MAX - 1 : input.ageMs + elapsed;
@@ -285,6 +301,12 @@ void appendDecision(JsonObject row, const Decision& d, const Config& config, con
     const bool valid = quality == grovaSignal::Quality::Valid;
     const char* inputState = grovaSignal::label(quality);
     auto item = rules.add<JsonObject>();
+    if (rule.sourcePolicy) {
+      const int selected = live ? observedSelection.selected : sample.selected;
+      item["selected_source"] = selected >= 0 ? rule.sourcePolicy->sources[selected] : nullptr;
+      item["selection_reason"] = live ? observedSelection.reason : sample.selectionReason;
+      item["primary_quality"] = live ? observedSelection.primaryQuality : sample.primaryQuality;
+    }
     item["priority"] = n + 1;
     item["source"] = rule.source;
     item["signal"] = quantityName(rule.signal);
@@ -548,13 +570,20 @@ Result evaluateNodeValue(const Condition& condition, unsigned index, const Confi
   const auto input = decision.rules[node.rule].input;
   const bool valid = quality(input) == grovaSignal::Quality::Valid;
   if (node.op == Op::Valid || node.op == Op::Invalid) return truth(valid == (node.op == Op::Valid));
+  const auto selectedSource = [&](unsigned index) -> const char* {
+    const auto& rule = config.rules[index];
+    if (!rule.sourcePolicy) return rule.source;
+    const int selected = decision.rules[index].selected;
+    return selected >= 0 ? rule.sourcePolicy->sources[selected] : nullptr;
+  };
   if (measuredWindowPredicate(node.op)) {
     const auto& rule = config.rules[node.rule];
+    const auto source = selectedSource(node.rule);
     const bool mean = meanPredicate(node.op);
     const char* field = mean ? "window_means" : "trends";
     founderHistory::MeasuredWindow window;
     if (valid && input.sampleTimeKnown)
-      window = founderHistory::measuredWindow(rule.source, quantityName(rule.signal), decision.evaluatedAt, unsigned(node.upper),
+      window = founderHistory::measuredWindow(source, quantityName(rule.signal), decision.evaluatedAt, unsigned(node.upper),
           mean ? founderHistory::WindowMetric::Mean : founderHistory::WindowMetric::Slope);
     else window.reason = "left_unavailable";
     if (trace && !trace->evidenceOwner.isNull()) {
@@ -562,7 +591,7 @@ Result evaluateNodeValue(const Condition& condition, unsigned index, const Confi
       if (items.isNull()) items = trace->evidenceOwner[field].to<JsonArray>();
       auto item = items.add<JsonObject>();
       item["node"] = index;
-      item["source"] = rule.source;
+      item["source"] = source;
       item["signal"] = quantityName(rule.signal);
       item["minutes"] = unsigned(node.upper);
       item["reason"] = window.reason;
@@ -582,17 +611,18 @@ Result evaluateNodeValue(const Condition& condition, unsigned index, const Confi
   const bool historical = node.op <= Op::Ne && node.rightRule < MaxRules && node.upper > 0;
   if (historical) {
     const auto& rule = config.rules[node.rightRule];
-    const bool anchored = valid && input.sampleTimeKnown;
+    const auto source = selectedSource(node.rightRule);
+    const bool anchored = valid && input.sampleTimeKnown && source;
     const uint32_t target = decision.evaluatedAt - input.ageMs - uint32_t(node.upper) * 60000U;
     founderHistory::HistoricalReading reading;
-    if (anchored) reading = founderHistory::pastReading(rule.source, quantityName(rule.signal), target);
+    if (anchored) reading = founderHistory::pastReading(source, quantityName(rule.signal), target);
     else reading.reason = "left_unavailable";
     if (trace && !trace->evidenceOwner.isNull()) {
       auto items = trace->evidenceOwner["historical_operands"].as<JsonArray>();
       if (items.isNull()) items = trace->evidenceOwner["historical_operands"].to<JsonArray>();
       auto item = items.add<JsonObject>();
       item["node"] = index;
-      item["source"] = rule.source;
+      item["source"] = source;
       item["signal"] = quantityName(rule.signal);
       item["lookback_minutes"] = unsigned(node.upper);
       item["reason"] = reading.reason;
@@ -607,16 +637,17 @@ Result evaluateNodeValue(const Condition& condition, unsigned index, const Confi
   double value = input.value;
   if (node.medianSamples) {
     const auto& rule = config.rules[node.rule];
+    const auto source = selectedSource(node.rule);
     founderHistory::HistoricalReading median;
     if (valid && input.sampleTimeKnown)
-      median = founderHistory::measuredMedian(rule.source, quantityName(rule.signal), decision.evaluatedAt, node.medianSamples);
+      median = founderHistory::measuredMedian(source, quantityName(rule.signal), decision.evaluatedAt, node.medianSamples);
     else median.reason = "left_unavailable";
     if (trace && !trace->evidenceOwner.isNull()) {
       auto items = trace->evidenceOwner["medians"].as<JsonArray>();
       if (items.isNull()) items = trace->evidenceOwner["medians"].to<JsonArray>();
       auto item = items.add<JsonObject>();
       item["node"] = index;
-      item["source"] = rule.source;
+      item["source"] = source;
       item["signal"] = quantityName(rule.signal);
       item["samples_required"] = node.medianSamples;
       item["reason"] = median.reason;

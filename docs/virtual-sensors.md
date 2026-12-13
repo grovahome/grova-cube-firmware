@@ -269,6 +269,28 @@ and the absolute humidity is 8.62355 g/m³.
 References [Alduchov and Eskridge, Improved Magnus Form Approximation of Saturation Vapor Pressure](https://digital.library.unt.edu/ark:/67531/metadc693874/)
 and [NIST JANAF Thermochemical Tables, water](https://janaf.nist.gov/pdf/JANAF-FourthEd-1998-Hydrogen.pdf).
 
+## Assigning a source policy to a running rule
+
+From Founder .345, an equipment or fan automation rule may include a
+`source_policy` object. Use the same four fields as the preview below.
+The rule's `source` must equal the first policy source and its `signal`
+must match the policy quantity. Configure the rule through the normal equipment
+save path. In the browser, first preview the policy for this Core. Open the
+rule editor, choose its primary measurement and explicitly select the policy
+under **Quellenrichtlinie**. Saving the equipment persists the assignment.
+Selecting the primary-only option removes it. Existing rules default to their
+single exact source.
+
+On each evaluation the first fresh, time-qualified source supplies the rule
+input if quorum, skew and spread pass. A blocked selection enters the rule's
+existing missing-input handling. Status retains the configured primary in
+`source` and exposes `selected_source`, `selection_reason` and
+`primary_quality` for assigned rules. The volatile `SOURCE_CHANGED` event
+records selection changes, including loss and recovery. Source identity in
+the runtime policy is the exact source ID. Browser serial checks apply when
+reviewing saved previews. Physical disconnect, replacement and recovery
+remain pending.
+
 ## Physical source redundancy preview
 
 Founder .301 evaluates one physical quantity across two to eight explicitly

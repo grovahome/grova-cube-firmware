@@ -22,11 +22,14 @@ enum class Type : uint8_t {
   OverrideEnded,
   NormalConflict,
   NormalConflictEnded,
+  SourceChanged,
   Count
 };
 struct Event {
   uint64_t sequence = 0;
   uint32_t uptimeMs = 0, epoch = 0, revision = 0;
+  const char* selectionReason = nullptr;
+  const char* primaryQuality = nullptr;
   Type type = Type::Boot;
   int8_t device = -1, rule = -1;
   uint8_t signal = 0, percent = 0, inputState = 0;
@@ -35,6 +38,7 @@ struct Event {
   bool hasValue = false, hasLimit = false;
 };
 struct RuleTrack {
+  int8_t selected = -1;
   bool known = false, available = false;
   int8_t zone = 0, pending = 0;
   uint32_t since = 0;
@@ -69,7 +73,9 @@ class Recorder {
     e.revision = revision;
     strncpy(e.name, name, sizeof(e.name) - 1);
     if (config) {
-      strncpy(e.source, config->source, sizeof(e.source) - 1);
+      const auto selected = tracks[device].rules[rule].selected;
+      const char* source = config->sourcePolicy && selected >= 0 ? config->sourcePolicy->sources[selected] : config->source;
+      strncpy(e.source, source, sizeof(e.source) - 1);
       e.signal = config->signal;
     }
     if (config && (type == Type::Minimum || type == Type::Maximum || type == Type::LimitCleared)) {
@@ -141,7 +147,17 @@ class Recorder {
     for (unsigned n = 0; n < c.count; ++n) {
       const auto& r = c.rules[n];
       auto& s = t.rules[n];
-      const auto input = read(r.signal, r.source);
+      const auto selection = founderAutomation::resolveRule(r, read);
+      const auto input = selection.input;
+      if (r.sourcePolicy && (!s.known || selection.selected != s.selected)) {
+        add(Type::SourceChanged, now, epoch, device, name, n, &r, &input);
+        auto& event = entries[(next + Capacity - 1) % Capacity];
+        const char* selected = selection.selected < 0 ? "" : r.sourcePolicy->sources[selection.selected];
+        strncpy(event.source, selected, sizeof(event.source) - 1);
+        event.selectionReason = selection.reason;
+        event.primaryQuality = selection.primaryQuality;
+        s.selected = selection.selected;
+      }
       const auto quality = founderAutomation::quality(input);
       const bool available = quality == grovaSignal::Quality::Valid;
       if (!available) {

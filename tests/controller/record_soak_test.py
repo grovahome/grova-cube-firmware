@@ -105,6 +105,7 @@ class RecordSoakTest(unittest.TestCase):
             result, requests, rows = self.record_responses(path, responses, 3, 1, ["--alternate-status-encoding"])
             self.assertEqual(result, 1)
             self.assertEqual([isinstance(call.args[0], record_soak.Request) for call in requests], [False, True] * 2)
+            self.assertEqual(next(row for row in rows if row["type"] == "error")["status"], 200)
             modes = record_soak.summarize_rows(rows[0], rows[1:])["alternating_status"]
             self.assertTrue(modes["order_and_measurements_complete"])
             self.assertEqual(modes["modes"]["identity"]["short_bodies"], 1)
@@ -116,6 +117,22 @@ class RecordSoakTest(unittest.TestCase):
             self.assertTrue(json.loads(out.getvalue())["alternating_status_check"]["passed"])
             next(row for row in rows if row["type"] == "error")["requested_encoding"] = "deflate"
             self.assertFalse(record_soak.summarize_rows(rows[0], rows[1:])["alternating_status"]["order_and_measurements_complete"])
+
+    def test_status_gap_preserves_response_phase_and_missing_poll_slot(self):
+        status = lambda i: status_response({**PAUSED_STATUS, "uptime_s": 100 + i})
+        responses = [status(0), mock_response(b'{}', {"Content-Length": "3"}),
+                     URLError(TimeoutError()), status(4)]
+        with tempfile.TemporaryDirectory() as directory:
+            code, requests, rows = self.record_responses(Path(directory) / "capture",
+                responses, 4, 1, read_delays={2: 1.1})
+        self.assertEqual((code, len(requests)), (1, 4))
+        errors = [row for row in rows if row["type"] == "error"]
+        self.assertEqual([(row["elapsed_s"], row.get("status")) for row in errors], [(1, 200), (2, None)])
+        self.assertEqual(errors[0]["received_bytes"], 2)
+        self.assertEqual(errors[1]["transport_error"], "timeout")
+        self.assertEqual([row["elapsed_s"] for row in rows if row["type"] == "sample"], [0, 4])
+        report = record_soak.summarize_rows(rows[0], rows[1:])
+        self.assertEqual(report["http_client_failures"]["status"]["failures_without_status"], 1)
 
     def test_alternating_pairs_do_not_bridge_errors_reboots_or_missing_intervals(self):
         pair = record_soak.PairedStatusTiming(30)

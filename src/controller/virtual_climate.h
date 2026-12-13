@@ -4,7 +4,7 @@
 #include "modules/climate_math.h"
 
 namespace founderVirtualClimate {
-constexpr uint32_t MaxInputSkewMs = 2000;
+constexpr uint32_t MaxInputSkewMs = founderAutomation::MaxPolicySkewMs;
 struct Reading {
   grovaClimate::AirValues values;
   grovaSignal::Quality quality = grovaSignal::Quality::Missing;

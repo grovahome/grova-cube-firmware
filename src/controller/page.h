@@ -2338,6 +2338,18 @@ function makeSensorEditor(parent,id,p,initial={}){
   const allowClimateSignals=p?.connection==='pwm'||p?.id==='fan_0_10v';
   const options=sensorOptions(allowClimateSignals),selected=rule.source?rule.source+'|'+rule.signal:options[0]?.[0]||'';if(selected&&!options.some(o=>o[0]===selected))options.push([selected,'Nicht verbunden · '+rule.source+' · '+(signalNames[rule.signal]||rule.signal)]);if(!options.length)options.push(['','Noch keine Sensoren erkannt']);
   const source=selectField(row,'','Messwert / Sensor',options,selected);source.className='rule-source';source.dataset.climateSignals=allowClimateSignals?'1':'0';
+  const preview=confirmedRedundancy?.board===state?.cube_id?confirmedRedundancy?.policy:null;
+  const policies=[rule.source_policy,preview].filter(Boolean);
+  if(policies.length){
+   const choices=[['','Nur die gewählte Hauptquelle']];
+   for(const policy of policies){
+    const key=JSON.stringify(policy);
+    if(!choices.some(([value])=>value===key))choices.push([key,policy.sources.join(' / ')+' (Quorum '+policy.quorum+', max. Differenz '+policy.max_spread+')']);
+   }
+   const selector=selectField(row,'','Quellenrichtlinie',choices,rule.source_policy?JSON.stringify(rule.source_policy):'');
+   selector.className='rule-source-policy';selector.onchange=markEquipmentDirty;
+   selector.dataset.board=state.cube_id;
+  }
   const direction=selectField(row,'','Dieses Gerät soll den Messwert',[['lower','Senken'],['raise','Erhöhen']],rule.direction||'lower');direction.className='rule-direction';
   const isPressureRule=key=>[airVpdQuantity,...vaporPressureQuantities,...leafVpdQuantities].includes(key.split('|')[1]);
   const signalOf=key=>key.split('|')[1];
@@ -2468,6 +2480,13 @@ function makeSensorEditor(parent,id,p,initial={}){
     }
     if(deadband.valueAsNumber>0)r.curve_hysteresis=deadband.valueAsNumber;
     if(slew.valueAsNumber>0)r.curve_slew_pct_s=slew.valueAsNumber;
+   }
+   const selection=row.querySelector('.rule-source-policy');
+   if(selection?.value){
+    const assigned=JSON.parse(selection.value);
+    if(selection.dataset.board!==state?.cube_id)throw Error('Quellenrichtlinie erneut am aktuellen Core auswählen.');
+    if(assigned.sources[0]!==r.source||assigned.signal!==r.signal)throw Error('Bitte zuerst die zugewiesene Quellenrichtlinie entfernen.');
+    r.source_policy=assigned;
    }
    config.rules.push(r);
   }
@@ -3258,7 +3277,7 @@ function drawDiagnostics(content,e,p,applied){content.replaceChildren();const st
  row(content,'Geräteanforderung',status.evaluated_age_ms===null||status.evaluated_age_ms===undefined?'Noch nicht ausgewertet':demandText(status.demand_percent,e,p)+(block!=='NONE'?' (letzte Auswertung)':''));
  if(status.cooldown_remaining_s&&!e.remaining_ms)row(content,'Mindestpause','Noch '+status.cooldown_remaining_s+' s');
  if(!status.rules?.length){const hint=document.createElement('p');hint.className='sub';hint.textContent=e.automation?.rules?.length?'Diagnose wird geladen.':'Keine Sensorregeln eingerichtet.';content.append(hint);return;}
- for(const [n,d] of status.rules.entries()){const r=e.automation?.rules?.[n]||{},box=document.createElement('section'),title=document.createElement('h4');title.textContent='Priorität '+(n+1)+' · '+(signalNames[d.signal]||d.signal)+(d.selected?' · maßgeblich':'');box.append(title);row(box,'Sensor',displaySignalSource(d.source));row(box,'Messwert',measure(d.value,d.unit));row(box,'Messwertalter',d.age_ms===null||d.age_ms===undefined?'Unbekannt':measure(d.age_ms/1000,'s'));row(box,'Messwertstatus',d.input_state==='OK'?'Gültig':diagnosticLabels[d.input_state]||'Unbekannt');row(box,'Zielwert',measure(r.target,d.unit)+' · '+(r.direction==='raise'?'erhöhen':'senken'));
+ for(const [n,d] of status.rules.entries()){const r=e.automation?.rules?.[n]||{},box=document.createElement('section'),title=document.createElement('h4');title.textContent='Priorität '+(n+1)+' · '+(signalNames[d.signal]||d.signal)+(d.selected?' · maßgeblich':'');box.append(title);row(box,'Sensor',d.selection_reason&&!d.selected_source?'Keine Quelle':displaySignalSource(d.selected_source||d.source));if(d.selection_reason)row(box,'Quellenauswahl',d.selection_reason+' / Hauptquelle '+d.primary_quality);row(box,'Messwert',measure(d.value,d.unit));row(box,'Messwertalter',d.age_ms===null||d.age_ms===undefined?'Unbekannt':measure(d.age_ms/1000,'s'));row(box,'Messwertstatus',d.input_state==='OK'?'Gültig':diagnosticLabels[d.input_state]||'Unbekannt');row(box,'Zielwert',measure(r.target,d.unit)+' · '+(r.direction==='raise'?'erhöhen':'senken'));
  row(box,'Grenzen',(r.minimum!==undefined?'Min '+measure(r.minimum,d.unit):'Kein Minimum')+' / '+(r.maximum!==undefined?'Max '+measure(r.maximum,d.unit):'Kein Maximum'));row(box,'Normale Anforderung',demandText(d.normal_demand_percent,e,p));
  const limit=d.observed_limit!=='NONE'?d.observed_limit:d.active_limit,action=limit==='BELOW_MINIMUM'?r.below_percent:limit==='ABOVE_MAXIMUM'?r.above_percent:undefined;
  row(box,'Grenzwertaktion',!limit||limit==='NONE'?'Keine aktiv':action===undefined?'Nur Warnung; normale Zielregelung':demandText(action,e,p));row(box,'Regelanforderung',demandText(d.requested_percent,e,p));row(box,'Entscheidung',(diagnosticLabels[d.decision]||d.decision||'Unbekannt')+(d.pending_ms?' · noch '+Math.ceil(d.pending_ms/1000)+' s':''));content.append(box);}
@@ -5081,11 +5100,11 @@ const resetLabels={POWER_ON:'Einschalten',EXTERNAL:'Externer Reset',SOFTWARE:'So
   PANIC:'Firmware-Absturz',INTERRUPT_WATCHDOG:'Interrupt-Watchdog',TASK_WATCHDOG:'Task-Watchdog',
   WATCHDOG:'Watchdog',DEEP_SLEEP:'Aufwachen aus Tiefschlaf',BROWNOUT:'Versorgungsspannung zu niedrig',
   SDIO:'SDIO-Reset'};
-const eventLabels={NORMAL_CONFLICT:'Mehrere Regeln fordern gleichzeitig Leistung',NORMAL_CONFLICT_ENDED:'Regelkonflikt nicht mehr aktiv',OVERRIDE_ACTIVE:'Lokaler Handbetrieb übernommen',OVERRIDE_ENDED:'Lokaler Handbetrieb beendet',BOOT:'Core gestartet – RAM-Protokoll neu begonnen',CONFIGURATION_SAVED:'Geräte und Regeln gespeichert',PAUSED:'Betrieb pausiert',RELEASED:'Betrieb freigegeben',INPUT_LOST:'Messwert nicht verfügbar',INPUT_RECOVERED:'Messwert wieder verfügbar',BELOW_MINIMUM:'Minimum unterschritten',ABOVE_MAXIMUM:'Maximum überschritten',LIMIT_CLEARED:'Vorherige Grenzwertwarnung beendet',FALLBACK_REQUIRED:'Ersatzverhalten erforderlich; Betrieb gesperrt',FALLBACK_ACTIVE:'Ersatzverhalten aktiv',FALLBACK_ENDED:'Ersatzverhalten nicht mehr erforderlich'};
+const eventLabels={SOURCE_CHANGED:'Quellenauswahl aktualisiert',NORMAL_CONFLICT:'Mehrere Regeln fordern gleichzeitig Leistung',NORMAL_CONFLICT_ENDED:'Regelkonflikt nicht mehr aktiv',OVERRIDE_ACTIVE:'Lokaler Handbetrieb übernommen',OVERRIDE_ENDED:'Lokaler Handbetrieb beendet',BOOT:'Core gestartet – RAM-Protokoll neu begonnen',CONFIGURATION_SAVED:'Geräte und Regeln gespeichert',PAUSED:'Betrieb pausiert',RELEASED:'Betrieb freigegeben',INPUT_LOST:'Messwert nicht verfügbar',INPUT_RECOVERED:'Messwert wieder verfügbar',BELOW_MINIMUM:'Minimum unterschritten',ABOVE_MAXIMUM:'Maximum überschritten',LIMIT_CLEARED:'Vorherige Grenzwertwarnung beendet',FALLBACK_REQUIRED:'Ersatzverhalten erforderlich; Betrieb gesperrt',FALLBACK_ACTIVE:'Ersatzverhalten aktiv',FALLBACK_ENDED:'Ersatzverhalten nicht mehr erforderlich'};
 const eventEnglish={
  types:{NORMAL_CONFLICT:'Multiple rules demand output',NORMAL_CONFLICT_ENDED:'Rule conflict no longer active',OVERRIDE_ACTIVE:'Local manual override applied',OVERRIDE_ENDED:'Local manual override ended',BOOT:'Core started – new RAM log',
   CONFIGURATION_SAVED:'Devices and rules saved',PAUSED:'Operation paused',RELEASED:'Operation released',INPUT_LOST:'Reading unavailable',
-  INPUT_RECOVERED:'Reading available again',BELOW_MINIMUM:'Below minimum',ABOVE_MAXIMUM:'Above maximum',
+  SOURCE_CHANGED:'Source selection changed',INPUT_RECOVERED:'Reading available again',BELOW_MINIMUM:'Below minimum',ABOVE_MAXIMUM:'Above maximum',
   LIMIT_CLEARED:'Limit warning cleared',FALLBACK_REQUIRED:'Fallback required, operation blocked',
   FALLBACK_ACTIVE:'Fallback active',FALLBACK_ENDED:'Fallback no longer required'},
  resets:{POWER_ON:'Power on',EXTERNAL:'External reset',SOFTWARE:'Software restart',PANIC:'Firmware crash',

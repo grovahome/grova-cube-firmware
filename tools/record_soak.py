@@ -231,10 +231,12 @@ def transport_evidence(error):
     return {}
 
 
-def read_status(get, url, deflate=False):
+def read_status(get, url, deflate=False, response_evidence=None):
     started = time.monotonic()
     request = Request(url + "?compression=deflate", headers={"Accept-Encoding": "deflate"}) if deflate else url
     with get(request, timeout=5) as response:
+        if response_evidence is not None:
+            response_evidence['status'] = response.status
         if response.status != 200:
             raise HTTPError(url, response.status, "Unexpected status", response.headers, None)
         encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
@@ -2557,8 +2559,9 @@ def main():
             status_attempt += 1
             status_started = time.monotonic()
             elapsed = status_started - started
+            http_status = {}
             try:
-                status, status_bytes, decoded_bytes, encode_evidence = read_status(get, url, deflate)
+                status, status_bytes, decoded_bytes, encode_evidence = read_status(get, url, deflate, http_status)
                 status_read_ms = round((time.monotonic() - status_started) * 1000)
                 identity = status.get("cube_id")
                 if not isinstance(identity, str) or not identity or identity != identity.strip():
@@ -2725,7 +2728,6 @@ def main():
                 samples += 1
             except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
                 failures += 1
-                http_status = {}
                 if isinstance(error, HTTPError):
                     http_status["status"] = error.code
                     error.close()

@@ -87,6 +87,7 @@ static void fillEvent(JsonObject row, const Event& e) {
       {"OVERRIDE_ENDED", "operation", false},
       {"NORMAL_CONFLICT", "automation", true},
       {"NORMAL_CONFLICT_ENDED", "automation", false},
+      {"SOURCE_CHANGED", "automation", false},
   };
   static_assert(sizeof(kinds) / sizeof(*kinds) == unsigned(Type::Count),
                 "Every event type needs a category");
@@ -115,6 +116,10 @@ static void fillEvent(JsonObject row, const Event& e) {
     row["source"] = e.source;
     row["signal"] = founderAutomation::quantityName(e.signal);
     row["unit"] = founderAutomation::quantityUnit(e.signal);
+  }
+  if (e.selectionReason) {
+    row["selection_reason"] = e.selectionReason;
+    row["primary_quality"] = e.primaryQuality;
   }
   if (e.hasLimit) row["limit"] = e.limit;
   if (e.hasValue) {

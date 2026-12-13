@@ -81,6 +81,24 @@ const {chromium}=require(args['--playwright']||'playwright');
   });
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
+  const assignment=await page.evaluate(()=>{
+   const policy={signal:'climate.temperature_c',sources:['SHT4x@ch0/0x44','SHT4x@ch1/0x44'],quorum:1,max_spread:4};
+   confirmedRedundancy={board:state.cube_id,policy};
+   const host=document.createElement('div');
+   const editor=makeSensorEditor(host,'policy_test',{connection:'pwm'},{rules:[
+    {source:policy.sources[0],signal:policy.signal,target:24}
+   ]});
+   const selector=host.querySelector('.rule-source-policy');
+   const implicit=editor.read().rules[0].source_policy;
+   selector.value=JSON.stringify(policy);
+   const assigned=editor.read();
+   confirmedRedundancy=null;
+   const reopened=makeSensorEditor(document.createElement('div'),'policy_reopen',{connection:'pwm'},assigned);
+   const restored=reopened.read().rules[0].source_policy;
+   reopened.box.querySelector('.rule-source-policy').value='';
+   return [!!implicit,JSON.stringify(restored)===JSON.stringify(policy),!!reopened.read().rules[0].source_policy];
+  });
+  assert.deepEqual(assignment,[false,true,false]);
   assert((await page.locator('#virtualClimate').innerText()).includes('Kein gültiger Messwert'));
  d.virtual_climate={source:'SHT4x@ch0/0x44',quality:'OK',air_vpd_kpa:1.16672,dew_point_c:9.26,absolute_humidity_g_m3:8.62,wet_bulb_estimated_c:13.699};
  await page.evaluate(()=>refresh());

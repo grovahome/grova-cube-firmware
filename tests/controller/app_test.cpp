@@ -5721,6 +5721,68 @@ int main(int argc, char** argv) {
       "device_roles":{"fan":{"label":"Fan","capability":"variable","required":true}}})";
     bool loading = !strcmp(argv[1], "--auto-load");
     const bool clockLoss = !strcmp(mode, "--auto-clock-loss");
+    if (!strcmp(mode, "--auto-source-policy")) {
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      const char* primary = "SHT4x@ch0/0x44";
+      const char* reserve = "SHT4x@ch1/0x44";
+      auto rule = config["fan_ports"][0]["automation"]["rules"][0].as<JsonObject>();
+      rule["source"] = primary;
+      auto policy = rule["source_policy"].to<JsonObject>();
+      policy["signal"] = rule["signal"];
+      policy["sources"].add(primary);
+      policy["sources"].add(reserve);
+      policy["quorum"] = 1;
+      policy["max_spread"] = 5;
+      const auto save = [&] {
+        String body;
+        serializeJson(config, body);
+        assert(run(body.c_str()));
+      };
+      save();
+      nowMs = 600000;
+      minuteOfDay = 540;
+      const auto tick = [&](unsigned primaryAge, unsigned reserveAge, const char* selected,
+                            const char* reason, int demand) {
+        nowMs += 10;
+        signalRegistry_publishAt(SIGNAL_CLIMATE_TEMPERATURE_C, 26, primary, uint32_t(nowMs - primaryAge));
+        founderDevices::secondClimateSample = uint32_t(nowMs - reserveAge);
+        founderApp::loop();
+        auto snapshot = statusJson();
+        auto status = snapshot["fan_ports"][0]["automation_status"];
+        auto input = status["rules"][0];
+        assert(status["execution_block"] == "NONE" && manualFans[0] == demand);
+        assert(input["selection_reason"] == reason && input["primary_quality"] == (primaryAge >= 10000 ? "STALE" : "OK"));
+        assert(selected ? input["selected_source"] == selected : input["selected_source"].isNull());
+      };
+      tick(0, 0, primary, "primary", 50);
+      tick(10000, 0, reserve, "fallback", 100);
+      tick(10001, 0, reserve, "fallback", 100);
+      tick(10000, 10000, nullptr, "below_quorum", 0);
+      tick(0, 0, primary, "primary", 50);
+      auto snapshot = statusJson();
+      unsigned changes = 0;
+      for (auto event : snapshot["event_log"]["events"].as<JsonArrayConst>()) {
+        if (event["device"] != "FAN1" || event["type"] != "SOURCE_CHANGED") continue;
+        if (event["selection_reason"] == "fallback") {
+          assert(event["source"] == reserve && event["primary_quality"] == "STALE");
+          ++changes;
+        }
+      }
+      assert(changes == 1);
+      String backup;
+      assert(founderEquipment::backup(backup));
+      JsonDocument exported;
+      assert(!deserializeJson(exported, backup));
+      assert(exported["configuration"]["fan_ports"][0]["automation"]["rules"][0]["source_policy"] == policy);
+      assert(founderApp::setRest(true));
+      policy["quorum"] = 2;
+      save();
+      tick(10000, 0, nullptr, "below_quorum", 0);
+      tick(0, 0, primary, "primary", 50);
+      std::cout << "Running fan rule: explicit reserve, stale primary, quorum and recovery passed\n";
+      return 0;
+    }
     if (!strcmp(mode, "--auto-exclusive-events")) {
       JsonDocument config;
       assert(!deserializeJson(config, cfg));

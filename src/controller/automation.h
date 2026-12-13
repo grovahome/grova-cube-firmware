@@ -3,6 +3,9 @@
 
 #include "controller/automation_policy.h"
 #include "controller/devices.h"
+namespace founderApp {
+bool readSourcePolicy(JsonObjectConst obj, SignalId& signal, founderAutomation::SourcePolicy& policy);
+}
 namespace founderAutomation {
 constexpr unsigned ConfigMaxBytes = 12288;
 bool parse(JsonVariantConst value, Config& next, bool analog, bool pulse, unsigned maxRuntime,

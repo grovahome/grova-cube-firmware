@@ -1097,6 +1097,128 @@ these categories under `http_transport_failures_by_route`. The original
 error and HTTP status keep their existing meanings. Unclassified errors
 remain in the route's failed-read total.
 
+#### Board 2 recorder comparison prepared on 13 December
+
+Offline reproduction from the repository root:
+
+```sh
+python tests/controller/record_soak_test.py
+python tests/controller/soak_audit_test.py
+python tools/audit_board2_soak.py .cache/board2-perf003-20261209-327 --selected-series
+```
+
+The last command runs the recorder's offline report internally. Expected exit 1,
+`artifacts_agree: true`. In seconds from start, successful status polls at
+34,749 and 34,803 bracket the recorded attempt at 34,776. That attempt received
+5,642 of 17,915 bytes. The same-boot deadline evidence above corroborates a
+short body. Weekly reads at 23,814.06 and 24,354.06 bracket the failed attempt
+at 24,084.06. Selected-series reads at 82,809.06 and 83,349.06 bracket the
+failure at 83,079.06. Each history interval spans two normal 270 s rotations.
+All three windows contain a recorded attempt at the expected time. Another
+failed status attempt at 75,276 s produced a separate coverage gap.
+
+The historical status error path discarded the HTTP code after receiving
+headers. The corrected recorder retains that code even if reading or validating
+the body fails. A simulated 200 with a short body, an opening timeout without
+headers and a missed polling slot produce distinct evidence in capture and
+replay. For the three original URL errors there is no recorded HTTP reply or
+underlying socket diagnosis. The unchanged history counters show no counted
+response during those windows. They cannot locate the loss between client and
+controller. On the next run compare attempt time, read duration, code,
+`transport_error`, body lengths and the before/after same-boot route counters.
+An absent row alone cannot establish what happened on the wire.
+
+**Approval pending.** Use the archived `founder-dev.20261209.327` application
+and the updated recorder to isolate the recorder change. Confirm Board 2 is
+still on the pinned build, in healthy Pause with the two sensors and zero
+outputs. If the build or fixture has changed, record that before selecting a
+different comparison. Do not reuse the historical boot ID. Verify the image
+and derive current pins using the pre/post receipts:
+
+```sh
+python tools/firmware_image.py .cache/perf003-candidate-327/firmware.bin --require-embedded-version
+python tools/verify_soak_update.py before.zip after.json .cache/perf003-candidate-327/firmware.bin --board-id grova-core-7C4FADB7F400 --expect-slot SLOT
+```
+
+Use the verified slot. The expected application and ELF SHA-256 values appear
+in the .327 pretest plan above. After explicit approval only, supply the
+verifier's `recording_args` as separate arguments in place of PINS and use
+a fresh run directory in place of RUN:
+
+```sh
+python tools/record_soak.py ORIGIN PINS --output RUN/perf-003.jsonl \
+  --duration 2100 --interval 27 --plan-route-gap-s 300 --alternate-status-encoding \
+  --min-valid-sensors 2 --require-sensor-source SCD41@ch2/0x62 --require-sensor-source SHT4x@ch3/0x44 \
+  --history-route live --history-route daily --history-route weekly --history-route monthly \
+  --history-route summary --history-route sensor_series --history-series SHT4x@ch3/0x44 climate.temperature_c \
+  --snapshot-route events --snapshot-route signals --snapshot-route equipment_configuration --snapshot-route virtual_sensor_configuration
+```
+
+After the approved capture, preserve its exit code. Produce the matching report
+offline in the new run directory:
+
+```sh
+python tools/record_soak.py --report RUN/perf-003.jsonl --require-completed-recording \
+  --cube-id grova-core-7C4FADB7F400 --min-valid-sensors 2 --require-sensor-source SCD41@ch2/0x62 \
+  --require-sensor-source SHT4x@ch3/0x44 --require-zero-analog-setpoints --require-recorded-pause \
+  --min-recorded-duration-s 2100 --max-sample-gap-s 45 --max-wall-clock-gap-s 45 --max-workload-route-gap-s 300 \
+  --min-heap-low-water-bytes 131072 --min-largest-heap-block-bytes 98304 --min-psram-low-water-bytes 4194304 \
+  --min-largest-psram-block-bytes 4194304 --min-loop-stack-low-water-bytes 1024 --require-no-http-unavailable \
+  --alternate-status-encoding --require-history-sample-ages --require-no-route-send-failures history/sensor_series > RUN/report.json
+```
+
+Keep `result.json` with the actual capture/report exit codes, verdict and UTC
+completion timestamp in the original receipt format. Check the finished set offline with
+`python tools/audit_board2_soak.py RUN --pretest-image .cache/perf003-candidate-327/firmware.bin`.
+PASS requires exit 0, a completed 2,100 s capture, zero read failures, both
+status gaps at most 45 s, every route at most 300 s, loop stack at least
+1,024 bytes, and all existing identity, inventory, memory, HTTP and Pause
+checks passing. Exit 1 records FAIL. Exit 2 means incomplete or inconsistent
+evidence. A 24-hour run requires separate approval.
+
+#### Board 1 worksheet for CORE-003 and analog outputs
+
+| Record before the pulse | Bench entry |
+| --- | --- |
+| Board ID, build/ELF, boot, port, pump, supply, fluid circuit | |
+| Commanded duration and configured maximum, allowed cutoff lag and measurement uncertainty | |
+| Scope/current probe, timebase, flow observation or synchronized video | |
+| HTTP routes/cadence and active MQTT traffic; start/end times and counts proving overlap with pulse | |
+
+Use one bounded timed pulse on the commissioned pump port under concurrent
+read-only HTTP and MQTT traffic. Record the command event and attach the load
+trace from before energization through cutoff. Keep the two results separate:
+
+| Observation | Measure | Result / artifact |
+| --- | --- | --- |
+| Electrical cutoff at loaded output | Rising and falling edge, measured pulse width, deviation from command, deadline count/lag before and after, any second energization | |
+| Visible water stop at outlet | Time flow starts and stops on the same timebase, delay after electrical cutoff, continuing flow or residual drips | |
+
+Mark electrical PASS only for a single pulse within the agreed limit under
+documented load. Record continued water flow separately even if the electrical
+test passed. If a trace, timing limit or load overlap is missing, leave acceptance
+open. Return Board 1 to Pause and record final state.
+
+If the analog fixture is ready, record meter, reference, supply, load and
+allowed voltage error, then enter **measured volts** for each output separately:
+
+| Setpoint | 0 V | 2.5 V | 5 V | 7.5 V | 10 V | Return to 0 V |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0_10V_OUT_1 | | | | | | |
+| 0_10V_OUT_2 | | | | | | |
+
+Record maximum absolute error and pass/fail per port against the fixture
+tolerance. Leave an unmeasured port open. The documented light and fan
+baseline checks already stand. Board 2 stays reserved for workload runs.
+
+For physical SENS-006 acceptance on the mixed-sensor Board 1 fixture, record
+both source IDs/serials, rule, quorum and spread, boot ID and timestamps. With
+fresh agreeing readings, verify the primary; disconnect it, wait for expiry,
+and compare the selected reserve and actual rule demand. Check a blocked quorum
+and reconnect the primary. Save the status and source-change events at each
+step, including observed delay. The existing read-only preview baselines
+already cover source enumeration.
+
 #### Board 2 memory floors during the .327 workload
 
 All 3,199 successful status samples contained the five memory measurements

@@ -373,10 +373,21 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
   auto frames = output["frames"].to<JsonArray>();
   if (!history.count) return;
 
-  const Series* sources[founderAutomation::MaxRules] = {};
+  struct InputSeries {
+    const char* source;
+    unsigned signal;
+    const Series* series;
+  };
+  InputSeries inputs[founderAutomation::MaxRules * founderAutomation::MaxPolicySources];
+  unsigned count = 0;
   for (unsigned i = 0; i < config.count; ++i) {
     const auto& rule = config.rules[i];
-    sources[i] = sensorSeries(rule.source, founderAutomation::quantityName(rule.signal));
+    const auto add = [&](const char* source) {
+      inputs[count++] = {source, rule.signal, sensorSeries(source, founderAutomation::quantityName(rule.signal))};
+    };
+    if (rule.sourcePolicy) {
+      for (unsigned n = 0; n < rule.sourcePolicy->count; ++n) add(rule.sourcePolicy->sources[n]);
+    } else add(rule.source);
   }
   founderAutomation::State simulation{};
   const uint32_t latest = history.stamps[history.position(history.count - 1)].uptime;
@@ -388,11 +399,12 @@ void appendAutomationReplay(JsonObject output, const founderAutomation::Config& 
     if (frames.size() && uint32_t(stamp.uptime - previous) > 2 * IntervalMs) simulation = {};
     previous = stamp.uptime;
     const auto read = [&](unsigned signal, const char* source) -> founderAutomation::Reading {
-      for (unsigned i = 0; i < config.count; ++i) {
-        if (config.rules[i].signal != signal || strcmp(config.rules[i].source, source)) continue;
-        if (sources[i] && isfinite(sources[i]->values[index])) {
-          const auto age = history.age(*sources[i], index);
-          return {sources[i]->values[index], true, age == UINT32_MAX ? 0 : age, age != UINT32_MAX};
+      for (unsigned i = 0; i < count; ++i) {
+        const auto& input = inputs[i];
+        if (input.signal != signal || strcmp(input.source, source)) continue;
+        if (input.series && isfinite(input.series->values[index])) {
+          const auto age = history.age(*input.series, index);
+          return {input.series->values[index], true, age == UINT32_MAX ? 0 : age, age != UINT32_MAX};
         }
         break;
       }

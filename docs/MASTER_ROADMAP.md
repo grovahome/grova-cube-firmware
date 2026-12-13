@@ -2,9 +2,9 @@
 
 ## Übergabe für den nächsten Chat
 
-### Status summary on 10 December 2026
+### Status summary on 13 December 2026
 
-**79 of 116 items (68.1%) have reached software testing or hardware validation in the feature matrix.**
+**80 of 116 items (69.0%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. **114 of 116 items (98.3%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
@@ -12,13 +12,13 @@ or bench acceptance still open.
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 5 | 4.3% |
-| Software tested | 74 | 63.8% |
-| Partially implemented | 35 | 30.2% |
+| Software tested | 75 | 64.7% |
+| Partially implemented | 34 | 29.3% |
 | Not started | 2 | 1.7% |
 
 **24 of 116 items (20.7%) have reached their final listed validation milestone.**
 These are the five hardware-validated items and nineteen software-tested items with
-no separate bench check. The other 55 software-tested items carry the **H**
+no separate bench check. The other 56 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 16 have reached software-tested status and
@@ -76,6 +76,27 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **PERF-003.** Replay of the original .327 files again returned exit 1.
+  All three maximum gaps contain failed attempts. The short status body had
+  a matching firmware write-deadline byte count; the two history routes
+  showed no response-counter increment. The underlying cause of three URL
+  errors remains unknown. New captures preserve a received HTTP status on
+  status-body failures. 120 recorder and 11 auditor tests passed.
+  [Board 2 pretest and Board 1 worksheet](board-bringup.md#board-2-recorder-comparison-prepared-on-13-december)
+
+- **SENS-006, Founder .345.** A simulated running fan requested 50% on the
+  primary, 100% on the explicitly assigned reserve after primary expiry, and
+  0% with neither usable or quorum unmet. Recovery restored 50%. The host
+  checked selection diagnostics, a single fallback event over repeated reads,
+  equipment export, preview and the existing single-source override scenario.
+  The automation browser test passed explicit assignment, reload and removal.
+  The Founder S3 target built offline with `pio run -e grova_founder_s3`.
+  `python tools/firmware_image.py .pio/build/grova_founder_s3/firmware.bin --require-embedded-version`
+  verified the 1,832,496-byte image (SHA-256
+  `e01f99fc576efb9e06400436c0173a36be03c07b63707931e3ea3b86480b8e3c`).
+  Physical disconnect/reconnect acceptance remains open.
+  [Rule assignment and diagnostics](virtual-sensors.md#assigning-a-source-policy-to-a-running-rule)
 
 - **OTA-002 · .344 package handoff.** Clean-checkout assembly from the
   existing S3 components reproduced the factory image from all three saved
@@ -1053,7 +1074,7 @@ matched the live capture values. A seven-day hardware run remains open.
 | SENS-003 | P1 | Partially implemented · H, A | Root/mux addressing and known-driver probing exist. Cached SHT4x and SCD4x serials identify replacements on a reused lane. Module EEPROM and physical hot-swap validation remain open. | SENS-001 | devices, i2c_bus; add descriptor readers, bounded and optional | Existing sensors work without metadata; bad descriptors fall back without ID collision | truncated descriptors, CRC, conflicting identity | Qualify EEPROM-equipped modules and hot replacement |
 | SENS-004 | P2 | Partially implemented · A, S | Local SHT4x and SCD4x CO₂ comparisons and a browser-saved, serial-bound reference show raw and corrected previews for a verified instance. A browser reference can be downloaded and restored after a fresh check of Core, serial and measurement channel. The preview needs an explicit save. Durable controller calibration, other sensor-specific methods and physical verification remain open. | SENS-001, SENS-003 | drivers, storage, API/UI; add sensor-specific methods and explicit applied calibration | Raw/corrected status visible; unsuitable calibration commands refused | offset boundaries, storage migration, unsupported operations | Reference instruments and sensor-specific CO₂ checks |
 | SENS-005 | P2 | Software tested · H | The browser overlays a three- or five-capture trailing median on the live series and leaves gaps visible. The controller exposes the latest raw and filtered value for the selected width. Numeric condition gates can use a three- or five-capture median from the exact source. Host and browser tests cover spikes, steps, gaps, replay timing, raw limit precedence and fallback. Physical delay qualification remains open. | SENS-001, CORE-003 | signal processing; bounded raw/filtered paths and quality propagation | Missing data stays missing; safety path meets delay budget | step response, outliers, reset and invalid inputs | Measure latency on real drivers |
-| SENS-006 | P1 | Partially implemented · A, S | The local API and sensor view preview explicitly ordered sources, enforce quorum, sample skew and value spread, and report the selected source or failure. Browser policies warn on a changed source serial when reopened. Automatic controller policy use and physical failover qualification remain open. | SENS-001, SENS-002, VS-003 | signal resolver, automation, events; explicit redundancy policies on top of exact sources | Configured fallback only; transitions emitted and visible; minimum quorum enforced | failover, recovery, stale primary, conflicting values | Disconnect/reconnect mixed sensor sets |
+| SENS-006 | P1 | Software tested · H | Founder .345 applies an explicitly assigned ordered source policy to live automation, enforces quorum, skew and spread, and exposes source changes and primary quality. Browser previews remain board-specific. Physical mixed-sensor failover and recovery remain open. | SENS-001, SENS-002, VS-003 | signal resolver, automation, events; explicit redundancy policies on top of exact sources | Configured fallback only; transitions emitted and visible; minimum quorum enforced | failover, recovery, stale primary, conflicting values | Disconnect/reconnect mixed sensor sets |
 
 ### Virtual sensors
 
