@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SENS-006, running decision timing.** Replay brackets fallback and return with the controller's evaluation ticks. An unordered or indistinguishable evaluation can no longer establish a recovery. Wraparound, equal and backwards ticks, the 13 recorder tests and the saved native running-rule trace passed offline. Physical disconnect and return timing remain open.
+
 - **PERF-003, interrupted body reads.** A simulated timeout after three HTTP body bytes used to discard the byte count. Status and history now preserve the read phase, delivered bytes and advertised length when known. Four interrupted-read cases, the 121 recorder tests and 14 auditor tests passed. Replaying the original .327 artifacts still returned FAIL. Its two uncoded history attempts have no historical evidence of a body read.
 
 - **CORE-003, Board 1 preparation.** Five offline tests covered electrical width at either polarity, uncertainty and missing edges, retriggering, synchronized water-stop bounds, and HTTP/MQTT events during a simulated pulse. The worksheet accepts saved scope and traffic captures. Loaded output, observed flow and analog voltages still require bench measurements.

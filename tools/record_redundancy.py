@@ -230,7 +230,7 @@ def replay(lines):
     running = fixture["format"] == "grova-running-rule-v1"
     cycle_start = None
     report["failover_recoveries"] = []
-    previous = last_boot = None
+    previous = last_boot = previous_tick = None
     endpoints = {}
     observed_boots = set()
     previous_time = -1
@@ -290,6 +290,12 @@ def replay(lines):
         if last_boot is not None and boot != last_boot:
             report["events"].append(dict(event, kind="boot_changed", previous_boot=last_boot))
             previous = cycle_start = None
+        if running and previous is not None:
+            delta = (event["evaluated_at_ms"] - previous_tick) & UINT32_MAX
+            if delta >= 2**31 or (delta == 0 and previous != (state, source)):
+                report["events"].append(dict(event, kind="evaluation_order_uncertain",
+                                             previous_evaluated_at_ms=previous_tick))
+                previous = cycle_start = None
         if previous is None:
             report["events"].append(dict(event, kind="baseline"))
         elif previous != (state, source):
@@ -297,17 +303,23 @@ def replay(lines):
         if previous and previous[0] == "primary" and state == "fallback":
             cycle_start = {"boot_session_id": boot, "fallback_sequence": row["sequence"],
                            "last_primary_elapsed_s": prior_elapsed, "first_fallback_elapsed_s": elapsed}
+            if running:
+                cycle_start["fallback_evaluation_window_ms"] = [previous_tick, event["evaluated_at_ms"]]
             if "request_end_elapsed_s" in row:
                 cycle_start["first_fallback_request_end_s"] = end
         if cycle_start is not None and state == "primary":
             cycle = {**cycle_start, "recovery_sequence": row["sequence"],
                      "last_fallback_elapsed_s": prior_elapsed, "recovery_elapsed_s": elapsed}
+            if running:
+                cycle["recovery_evaluation_window_ms"] = [previous_tick, event["evaluated_at_ms"]]
             if "request_end_elapsed_s" in row:
                 cycle["recovery_request_end_s"] = end
             report["failover_recoveries"].append(cycle)
         if state != "fallback":
             cycle_start = None
         previous, last_boot = (state, source), boot
+        if running:
+            previous_tick = event["evaluated_at_ms"]
         report["states"][state] = report["states"].get(state, 0) + 1
     if not report["observations"]:
         raise ValueError("No observations recorded")

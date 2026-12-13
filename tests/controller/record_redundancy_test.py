@@ -72,6 +72,19 @@ class BenchTest(unittest.TestCase):
         result = recorder.replay(iter(raw.splitlines()))
         self.assertEqual(len(result["failover_recoveries"]), 1)
         self.assertEqual(result["events"][1]["primary_quality"], "STALE")
+        def replay_ticks(ticks):
+            rows = [json.loads(line) for line in raw.splitlines()]
+            for row, tick in zip(rows[1:], ticks):
+                row["rule"]["evaluated_at_ms"] = tick
+            return recorder.replay(iter(map(json.dumps, rows)))
+
+        cycle, = replay_ticks([2**32 - 8, 4, 15])["failover_recoveries"]
+        self.assertEqual(cycle["fallback_evaluation_window_ms"], [2**32 - 8, 4])
+        self.assertEqual(cycle["recovery_evaluation_window_ms"], [4, 15])
+        for ticks in ([10, 9, 12], [10, 10, 12], [9, 10, 10], [1, 1 + 2**31, 2]):
+            unordered = replay_ticks(ticks)
+            self.assertFalse(unordered["failover_recoveries"])
+            self.assertIn("evaluation_order_uncertain", [event["kind"] for event in unordered["events"]])
         device = primary["equipment"][0]
         for invalid in ({**primary, "rest_mode": {"enabled": True}}, {**primary, "equipment_revision": 8},
                         {**primary, "equipment": [device, device]}, {**primary, "equipment": [{**device, "mode": "manual"}]}):

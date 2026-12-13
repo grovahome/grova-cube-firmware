@@ -366,6 +366,13 @@ poll interval. The same report command counts contiguous recoveries and shows
 the primary quality at each transition. An observed source change documents
 the software decision. Record the physical sensor action and output separately.
 
+For running rules, each accepted cycle includes the last primary and first
+fallback evaluation ticks, followed by the last fallback and recovered primary
+ticks. Both pairs are in milliseconds on the same controller boot. Their
+difference uses unsigned 32-bit arithmetic across uptime wrap. A backwards or
+ambiguous tick, or a changed selection at the same millisecond, breaks the
+cycle. Host request times describe when the cached decision was read.
+
 Each recovery lists the elapsed request-start times for the last primary
 observation, the first and last fallback observations and the recovered
 primary. With one fallback observation its two timestamps coincide. These
