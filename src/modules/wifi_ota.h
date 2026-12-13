@@ -16,6 +16,7 @@ struct OtaTransferProgress {
 OtaTransferProgress wifiOTA_lastFailedTransfer();
 const char* wifiOTA_hostname();
 const char* wifiOTA_savedHostnamePrefix();
+bool wifiOTA_hostnameSettingsOk();
 bool wifiOTA_saveHostnamePrefix(const char* prefix);
 #endif
 // Returns the negative station RSSI in dBm, or zero when unavailable.

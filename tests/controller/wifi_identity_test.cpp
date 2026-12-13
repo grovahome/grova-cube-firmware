@@ -173,9 +173,30 @@ int main() {
   assert(restMode_setEnabled(true, false) && wifiOTA_saveHostnamePrefix(""));
   wifiOTA_begin();
   assert(wifiOTA_hostname() == first);
-  testNvs::data["grova-wifi/ota-prefix"] = {'a', 0, 'b', 0};
+  auto& rec = testNvs::data["grova-wifi/ota-prefix"];
+  rec = {'r','a','c','k',0};
+  const auto legacy = rec;
+  wifiOTA_begin();
+  assert(rec == legacy && wifiOTA_hostnameSettingsOk() && !strcmp(wifiOTA_savedHostnamePrefix(),"rack"));
+  assert(wifiOTA_saveHostnamePrefix("rack") && rec.size() > 25);
+  const auto checked = rec;
+  wifiOTA_begin();
+  assert(rec == checked && wifiOTA_hostnameSettingsOk() && !strcmp(wifiOTA_savedHostnamePrefix(), "rack"));
+  ArduinoOTA = {};
+  WiFi.link = WL_CONNECTED;
+  wifiOTA_loop();
+  assert(wifiOTA_otaReady() && ArduinoOTA.hostname == "rack-CCBBAA332211");
+  rec[4] = 'b'; // A valid label with a mismatched stored checksum.
+  const auto damaged = rec;
+  wifiOTA_begin();
+  assert(rec == damaged && !wifiOTA_hostnameSettingsOk() && wifiOTA_hostname() == first);
+  testNvs::failWrites = true;
+  assert(!wifiOTA_saveHostnamePrefix("") && !wifiOTA_hostnameSettingsOk() && rec == damaged);
+  testNvs::failWrites = false;
+  assert(wifiOTA_saveHostnamePrefix("") && wifiOTA_hostnameSettingsOk());
+  rec = {'a', 0, 'b', 0};
   wifiOTA_begin();
   assert(wifiOTA_hostname() == first && wifiOTA_saveHostnamePrefix(""));
-  assert(testNvs::data.at("grova-wifi/ota-prefix").size() == 1);
+  assert(rec.size() == checked.size() && wifiOTA_hostnameSettingsOk());
   std::cout << "Founder WLAN and OTA names stay unique for equal MAC manufacturer bytes\n";
 }

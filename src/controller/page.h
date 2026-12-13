@@ -434,6 +434,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <details id="otaHostnamePanel" hidden><summary>Lokaler OTA-Hostname</summary>
 <form onsubmit="event.preventDefault();saveOtaHostname()"><label>Namenspräfix<input id="otaPrefix" maxlength="24" pattern="[a-z0-9]([a-z0-9\-]{0,22}[a-z0-9])?" aria-describedby="otaPrefixHelp"></label>
 <p class="sub" id="otaPrefixHelp">Kleinbuchstaben, Ziffern und Bindestriche. Leer lassen für GROVA. Die eindeutige Boardkennung folgt automatisch. Wirksam ab dem nächsten Neustart.</p>
+<p id="otaPrefixFault" role="status" hidden>Gespeicherter Namenspräfix nicht lesbar. Der Standardname gilt. Zum Reparieren in Pause speichern.</p>
 <button type="submit" id="saveOtaPrefix" disabled>Namen speichern</button></form></details>
 <details id="mqttInputs" ontoggle="if(this.open)renderMqttInputs()"><summary>Externe MQTT-Messwerte</summary>
 <ul id="mqttInputList"></ul>
@@ -1906,6 +1907,7 @@ function gateControls(){
  gateSensorReferences();
  const hostnameAvailable=typeof state?.ota_hostname_prefix==='string';
  el('otaHostnamePanel').hidden=!hostnameAvailable;
+ el('otaPrefixFault').hidden=state?.ota_hostname_settings_ok!==false;
  el('saveOtaPrefix').disabled=!hostnameAvailable||!connected||busy||state?.rest_mode?.enabled!==true;
  const repair=state?.pump_budget_repair_needed===true;
  el('pumpBudgetRepairPanel').hidden=!repair;

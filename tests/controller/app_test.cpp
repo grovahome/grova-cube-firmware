@@ -132,6 +132,7 @@ const char* wifiOTA_setupIP() { return "192.168.4.1"; }
 const char* wifiOTA_setupSSID() { return "GROVA-CCDDEEFF1234"; }
 const char* wifiOTA_hostname() { return wifiOTA_setupSSID(); }
 static std::string hostnamePrefix;
+bool wifiOTA_hostnameSettingsOk() { return true; }
 const char* wifiOTA_savedHostnamePrefix() { return hostnamePrefix.c_str(); }
 bool wifiOTA_saveHostnamePrefix(const char* prefix) {
   if (!restMode_isEnabled()) return false;

@@ -1902,6 +1902,11 @@ From .350 local status also carries `ota_hostname_prefix`. In Pause, the local
 command `{"cmd":"set_ota_hostname","prefix":"nursery"}` saves a prefix for the
 next boot. Use up to 24 lowercase ASCII letters, digits or internal hyphens.
 An empty string restores the default. The full label includes the MAC suffix.
+From .358 the stored prefix carries a version and checksum. A valid legacy
+prefix remains readable. An explicit save upgrades it. A failed read or
+checksum selects the MAC-derived default for this boot and reports
+`ota_hostname_settings_ok: false` in local status. System allows repair in
+Pause. Firmware .350–.357 uses its default hostname on seeing the new record.
 From `.215`, the HTTP status headers and body share one 250 ms socket
 write budget. An incomplete write closes the connection. Clients can
 retry the read after a connection or body error. `last_send_us` measures

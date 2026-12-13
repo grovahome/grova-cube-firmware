@@ -11,6 +11,7 @@
 #include "modules/wifi_credentials.h"
 #if defined(GROVA_FOUNDER_APP)
 #include "controller/outputs.h"
+#include "controller/storage_checksum.h"
 #include "device_identity.h"
 #include "modules/fan.h"
 #else
@@ -53,7 +54,14 @@ static const char* error = "";
 static constexpr size_t MaxHostnamePrefix = 24;
 static char savedPrefix[MaxHostnamePrefix + 1] = {};
 static char activeHostname[MaxHostnamePrefix + 1 + 12 + 1] = {};
-static bool hostnameSettingOk = true;
+static bool hostnameSettingOk = true, legacyHostname = false;
+struct HostnameRecord {
+  uint32_t version;
+  char prefix[MaxHostnamePrefix + 1];
+  uint8_t reserved[3];
+  uint32_t checksum;
+};
+static_assert(offsetof(HostnameRecord, checksum) == 32 && sizeof(HostnameRecord) == 36, "Hostname record layout");
 
 static bool validHostnamePrefix(const char* prefix, size_t length) {
   if (length > MaxHostnamePrefix || (length && (prefix[0] == '-' || prefix[length - 1] == '-'))) return false;
@@ -64,6 +72,28 @@ static bool validHostnamePrefix(const char* prefix, size_t length) {
   return true;
 }
 
+static bool loadHostnamePrefix() {
+  legacyHostname = false;
+  savedPrefix[0] = 0;
+  if (!storageReady || !settings.isKey("ota-prefix")) return storageReady;
+  const size_t size = settings.getBytesLength("ota-prefix");
+  if (size == sizeof(HostnameRecord)) {
+    HostnameRecord record{};
+    if (settings.getBytes("ota-prefix", &record, size) != size || record.version != 1 ||
+        record.checksum != founderStorage::bytesChecksum(&record, offsetof(HostnameRecord, checksum)) ||
+        !validHostnamePrefix(record.prefix, strnlen(record.prefix, sizeof(record.prefix)))) return false;
+    strcpy(savedPrefix, record.prefix);
+    return true;
+  }
+  char text[sizeof(savedPrefix)]{};
+  if (!size || size > sizeof(text) || settings.getBytes("ota-prefix", text, size) != size ||
+      text[size - 1] != 0 || !validHostnamePrefix(text, size - 1)) return false;
+  strcpy(savedPrefix, text);
+  legacyHostname = true;
+  return true;
+}
+
+bool wifiOTA_hostnameSettingsOk() { return storageReady && hostnameSettingOk; }
 const char* wifiOTA_hostname() { return activeHostname; }
 const char* wifiOTA_savedHostnamePrefix() { return savedPrefix; }
 
@@ -71,8 +101,13 @@ bool wifiOTA_saveHostnamePrefix(const char* prefix) {
   if (!storageReady || !prefix || !restMode_isEnabled()) return false;
   const size_t length = strlen(prefix);
   if (!validHostnamePrefix(prefix, length)) return false;
-  if (hostnameSettingOk && !strcmp(savedPrefix, prefix)) return true;
-  if (settings.putBytes("ota-prefix", prefix, length + 1) != length + 1) return false;
+  if (hostnameSettingOk && !legacyHostname && !strcmp(savedPrefix, prefix)) return true;
+  HostnameRecord record{};
+  record.version = 1;
+  memcpy(record.prefix, prefix, length + 1);
+  record.checksum = founderStorage::bytesChecksum(&record, offsetof(HostnameRecord, checksum));
+  if (settings.putBytes("ota-prefix", &record, sizeof(record)) != sizeof(record)) return false;
+  legacyHostname = false;
   strcpy(savedPrefix, prefix);
   hostnameSettingOk = true;
   return true;
@@ -193,15 +228,7 @@ void wifiOTA_begin() {
   char suffix[13];
   grovaMacSuffix(ESP.getEfuseMac(), suffix);
   snprintf(setupName, sizeof(setupName), "GROVA-%s", suffix);
-  savedPrefix[0] = 0;
-  hostnameSettingOk = true;
-  if (storageReady && settings.isKey("ota-prefix")) {
-    const size_t size = settings.getBytesLength("ota-prefix");
-    hostnameSettingOk = size && size <= sizeof(savedPrefix) &&
-        settings.getBytes("ota-prefix", savedPrefix, size) == size && savedPrefix[size - 1] == 0 &&
-        validHostnamePrefix(savedPrefix, size - 1);
-    if (!hostnameSettingOk) savedPrefix[0] = 0;
-  }
+  hostnameSettingOk = loadHostnamePrefix();
   snprintf(activeHostname, sizeof(activeHostname), "%s-%s", *savedPrefix ? savedPrefix : "GROVA", suffix);
   lastOtaError = nullptr;
   otaFailureCount = 0;

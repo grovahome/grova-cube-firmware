@@ -796,6 +796,7 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
       progress["written_bytes"] = transfer.writtenBytes;
       progress["total_bytes"] = transfer.totalBytes;
     }
+    j["ota_hostname_settings_ok"] = wifiOTA_hostnameSettingsOk();
     j["ota_hostname_prefix"] = wifiOTA_savedHostnamePrefix();
     if (otaReady) j["ota_hostname"] = wifiOTA_hostname();
   }
