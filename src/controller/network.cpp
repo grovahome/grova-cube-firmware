@@ -22,6 +22,7 @@
 
 #include "controller/app.h"
 #include "controller/json_response.h"
+#include "controller/storage_checksum.h"
 #include "controller/virtual_sensors.h"
 #include "modules/wifi_ota.h"
 namespace founderNetwork {
@@ -611,6 +612,24 @@ static bool tlsHostname(const char* host) {
   return label && !allNumeric && host[strlen(host)-1] != '-';
 }
 
+static uint32_t inputsChecksum(JsonVariantConst inputs) {
+  founderStorage::ChecksumWriter writer;
+  serializeJson(inputs, writer);
+  return writer.value;
+}
+
+static bool restoreInputs(JsonObjectConst document, founderMqttInputs::Bank& inputs) {
+  if (!document["v"].is<unsigned>()) return false;
+  const unsigned version = document["v"];
+  if (version == 1) {
+    if (document.size() != 2) return false;
+  } else if (version == 2) {
+    if (document.size() != 3 || !document["checksum"].is<uint32_t>() ||
+        document["checksum"].as<uint32_t>() != inputsChecksum(document["inputs"])) return false;
+  } else return false;
+  return inputs.parse(document["inputs"]);
+}
+
 void begin() {
   ready = prefs.begin("founder-mqtt", false);
   founderMqttInputs::Bank inputs;
@@ -620,9 +639,8 @@ void begin() {
     size_t size = prefs.getBytesLength("inputs");
     JsonDocument document;
     inputsOk = size && size <= sizeof(stored) && prefs.getBytes("inputs", stored, size) == size &&
-               founderJson::readStrictObject(stored, size, document, 3) && document.size() == 2 &&
-               document["v"].is<unsigned>() && document["v"].as<unsigned>() == 1 &&
-               inputs.parse(document["inputs"]);
+               founderJson::readStrictObject(stored, size, document, 3) &&
+               restoreInputs(document.as<JsonObjectConst>(), inputs);
   }
   founderMqttInputs::bank() = inputsOk ? inputs : founderMqttInputs::Bank{};
   configurationOk = ready;
@@ -727,8 +745,9 @@ bool configureInputs(JsonVariantConst list, JsonVariantConst expected) {
     if (existing) input.epoch = existing->epoch;
   }
   JsonDocument document;
-  document["v"] = 1;
+  document["v"] = 2;
   document["inputs"] = list;
+  document["checksum"] = inputsChecksum(list);
   String encoded;
   if (!founderJson::writeBoundedObject(encoded, document, 512) ||
       prefs.putBytes("inputs", encoded.c_str(), encoded.length()) != encoded.length()) return false;

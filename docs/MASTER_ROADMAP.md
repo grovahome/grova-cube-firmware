@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .349.** New MQTT input binding records carry a checksum over the stored binding list. A simulated cold load rejected a syntactically valid changed source ID, preserved a legacy v1 list without a boot write, and upgraded it on an explicit change. The simulated external-input scenario and the Founder S3 build passed. The portable equipment release fingerprint still uses the same byte-wise checksum.
+
 - **VS-004, Founder .348.** Read-only history recipes now provide minimum, maximum, arithmetic mean and population standard deviation over three or five consecutive captures. The host HTTP preview and independent offline evaluator agreed on 262 requests. Six offline recipe tests passed, including missing samples, gaps, negative values, zero and uptime wrap. The Founder S3 build passed. On-target timing and memory measurements remain open. [Recipe semantics](api.md#current-founder-esp32-s3-api)
 
 - **CFG-001 / CFG-002, Founder .347.** Equipment with a source policy now saves and exports schema 8. An older reader limited to schema 7 rejects that configuration before applying a primary-only rule. Existing single-source configurations retain their previous schema. Offline archive validation accepts both new exports and the earlier .345/.346 policy shape, and validates the nested source order, type and bounds. The S3 build, simulated policy export, three archive tests and browser backup workflow passed. Hardware restore remains open.

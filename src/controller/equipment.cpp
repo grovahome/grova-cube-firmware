@@ -946,24 +946,13 @@ bool buildBackupConfiguration(JsonObject config) {
   }
   return true;
 }
-struct ConfigurationHash {
-  uint32_t value = 2166136261U;
-  size_t write(uint8_t byte) {
-    value = (value ^ byte) * 16777619U;
-    return 1;
-  }
-  size_t write(const uint8_t* bytes, size_t size) {
-    for (size_t i = 0; i < size; ++i) write(bytes[i]);
-    return size;
-  }
-};
 bool releaseFingerprint(uint32_t& value) {
   if (!fingerprintReady) {
     JsonDocument doc;
     // The portable configuration omits run-time pulse cursors. Those may advance
     // while waiting for the first valid clock after release.
     if (!buildBackupConfiguration(doc.to<JsonObject>()) || doc.overflowed()) return false;
-    ConfigurationHash hash;
+    founderStorage::ChecksumWriter hash;
     if (!serializeJson(doc, hash)) return false;
     cachedFingerprint = hash.value;
     fingerprintReady = true;

@@ -241,6 +241,24 @@ static void testExternalInputs(JsonDocument& config) {
     row["signal"] = "climate.humidity_pct";
   }
   assert(founderNetwork::configureInputs(full.as<JsonVariantConst>()));
+  auto& storedBindings = testNvs::data.at("founder-mqtt/inputs");
+  const auto intact = storedBindings;
+  std::string document(storedBindings.begin(), storedBindings.end());
+  JsonDocument envelope;
+  assert(!deserializeJson(envelope, document) && envelope["v"] == 2);
+  // "mouth" is still a valid binding ID. Structural validation alone accepts it.
+  document[document.find("south")] = 'm';
+  storedBindings.assign(document.begin(), document.end());
+  founderNetwork::begin();
+  assert(networkStatus()["inputs_ok"] == false && founderMqttInputs::bank().count == 0);
+  const std::string legacy = R"({"v":1,"inputs":[{"id":"old","signal":"light.lux"}]})";
+  storedBindings.assign(legacy.begin(), legacy.end());
+  const auto beforeBoot = testNvs::data;
+  founderNetwork::begin();
+  assert(networkStatus()["inputs_ok"] == true && networkStatus()["inputs"][0]["id"] == "old");
+  assert(testNvs::data == beforeBoot);
+  assert(founderNetwork::configureInputs(full.as<JsonVariantConst>()));
+  assert(storedBindings == intact);
   auto overflow = slots.add<JsonObject>();
   overflow["id"] = "center";
   overflow["signal"] = "light.lux";
