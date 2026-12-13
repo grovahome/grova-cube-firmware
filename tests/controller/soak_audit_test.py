@@ -9,10 +9,41 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from audit_board2_soak import BOARD, HISTORY, SNAPSHOTS, audit, reconcile, verify_pretest
+from audit_board2_soak import BOARD, HISTORY, SNAPSHOTS, audit, explain_gaps, reconcile, verify_pretest
 
 
 class SoakAuditTest(unittest.TestCase):
+    def test_gap_evidence_distinguishes_missing_attempt_from_short_or_uncoded_reply(self):
+        boot = "ab" * 8
+        def sample(elapsed, failures, session=boot):
+            return {"type": "sample", "elapsed_s": elapsed, "boot_session_id": session, "cube_id": BOARD,
+                    "status_http_send_failures": failures, "untouched_http_routes": {"history": ["weekly"]}}
+        evidence = {"replayed_gap_windows_s": {"started_at_utc": None, "status_elapsed": [0, 54],
+                    "status_wall_clock": None, "routes_elapsed": {"history/weekly": [0, 540], "snapshot/events": [0, 540]}}}
+        short = {"type": "error", "elapsed_s": 27, "status": 200, "reason": "body_length",
+                 "received_bytes": 10, "advertised_bytes": 14}
+        error = {"type": "history_request", "elapsed_s": 270, "route": "weekly", "error": "URLError",
+                 "transport_error": "timeout"}
+        with tempfile.TemporaryDirectory() as temp:
+            raw = Path(temp) / "raw"
+            def replay(rows):
+                raw.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                return explain_gaps(raw, evidence)
+            report = replay([sample(0, 1), short, sample(54, 2), error, sample(280, 2)])
+            example = report["status_elapsed"]["examples"][0]
+            self.assertEqual((example["observation"], example["status"], example["received_bytes"]), ("incomplete_body", 200, 10))
+            self.assertEqual(example["counter_window"]["send_failure_delta"], 1)
+            example = report["history/weekly"]["examples"][0]
+            self.assertEqual((example["observation"], example["transport_error"]), ("no_http_status_recorded", "timeout"))
+            self.assertEqual(example["counter_window"]["response_delta"], 0)
+            self.assertEqual(report["snapshot/events"]["failed_attempts"], 0)
+            errors = [dict(error, elapsed_s=60+i, status=503) for i in range(18)]
+            report = replay([sample(54, 1), *errors, {**error, "elapsed_s": None}, sample(280, 2, "cd" * 8)])
+            route = report["history/weekly"]
+            self.assertEqual((route["failed_attempts"], route["untimed_route_errors"], len(route["examples"])), (18, 1, 16))
+            self.assertEqual(route["examples"][0]["observation"], "http_status_recorded")
+            self.assertNotIn("counter_window", route["examples"][0])
+
     def test_cli_rejects_a_different_planned_workload_before_qualification(self):
         auditor = Path(__file__).resolve().parents[2] / "tools" / "audit_board2_soak.py"
         header = {"type": "start", "expected_cube_id": BOARD, "expected_slot": "ota_1",

@@ -1117,6 +1117,14 @@ failure at 83,079.06. Each history interval spans two normal 270 s rotations.
 All three windows contain a recorded attempt at the expected time. Another
 failed status attempt at 75,276 s produced a separate coverage gap.
 
+Add `--explain-gaps` to the audit command to print the recorded failures inside
+each widest over-limit window, including same-boot counter deltas between the
+adjacent status samples when available. Elapsed and wall-clock status windows
+are reported separately. Each window counts all timed failures and lists its
+first 16. Untimed route errors are counted separately. A zero count means the
+file contains no timed failure in that window. The diagnostic option preserves
+the historical verdict and exit code.
+
 The historical status error path discarded the HTTP code after receiving
 headers. The corrected recorder retains that code even if reading or validating
 the body fails. A simulated 200 with a short body, an opening timeout without
