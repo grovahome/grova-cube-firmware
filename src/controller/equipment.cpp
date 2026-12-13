@@ -26,7 +26,7 @@
 #include "modules/time_sync.h"
 #include "modules/wifi_ota.h"
 namespace founderEquipment {
-static constexpr unsigned MaxConfigurationSchema = 7;
+static constexpr unsigned MaxConfigurationSchema = 8;
 static constexpr uint32_t DayMs = 86400000;
 static constexpr uint32_t LastBudgetDay = UINT32_MAX / 86400;
 
@@ -860,6 +860,7 @@ bool settingsReady() {
 static void appendConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
                                 uint32_t version, JsonObject root) {
   unsigned schema = 1;
+  bool usesSourcePolicy = false;
   bool clockLossConfigured = false;
   const auto addClockLoss = [&](JsonObject row, bool enabled) {
     if (!enabled) return;
@@ -869,6 +870,7 @@ static void appendConfiguration(const Device (&next)[Count], const FanPort (&nex
   const auto requireSchema = [&](const founderAutomation::Config& config) {
     for (unsigned n = 0; n < config.count; ++n) {
       const auto& rule = config.rules[n];
+      if (rule.sourcePolicy) usesSourcePolicy = true;
       if (rule.curveHysteresis || rule.curveSlew) schema = 5;
       else if (schema < 4 && rule.curveCount) schema = 4;
     }
@@ -922,7 +924,7 @@ static void appendConfiguration(const Device (&next)[Count], const FanPort (&nex
       }
     }
   }
-  root["schema"] = usesBudget(next) ? 7 : clockLossConfigured ? 6 : schema;
+  root["schema"] = usesSourcePolicy ? 8 : usesBudget(next) ? 7 : clockLossConfigured ? 6 : schema;
 }
 static bool serializeConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
                                    uint32_t version, String& bytes) {

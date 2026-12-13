@@ -278,6 +278,13 @@ must match the policy quantity. Configure the rule through the normal equipment
 save path. In the browser, first preview the policy for this Core. Open the
 rule editor, choose its primary measurement and explicitly select the policy
 under **Quellenrichtlinie**. Saving the equipment persists the assignment.
+Founder .347 writes equipment schema 8 whenever a rule has a policy. Earlier
+firmware with a schema-7 ceiling rejects this equipment configuration. The
+.345/.346 images wrote policies under older schema numbers; use the updated
+backup tools and review the configuration before downgrading. A previously
+released policy configuration can require a new local release after migration
+because its portable fingerprint includes the schema.
+
 Selecting the primary-only option removes it. Existing rules default to their
 single exact source.
 

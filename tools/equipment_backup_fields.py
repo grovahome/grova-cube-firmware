@@ -1,5 +1,8 @@
 """Check nested field boundaries in Founder equipment exports before archiving them."""
 
+import re
+import sys
+
 
 def fields(row, *, text="", numbers="", flags="", objects="", arrays=""):
     if not isinstance(row, dict):
@@ -31,14 +34,32 @@ def condition_nodes(node, depth=1):
     return count
 
 
+def validate_source_policy(rule):
+    policy = rule["source_policy"]
+    if set(policy) != {"signal", "sources", "quorum", "max_spread"}:
+        raise ValueError("Unexpected source policy fields")
+    sources = policy["sources"]
+    quorum = policy["quorum"]
+    spread = policy["max_spread"]
+    if (not isinstance(sources, list) or not 2 <= len(sources) <= 8 or
+            any(not isinstance(s, str) or not re.fullmatch(r"[a-zA-Z0-9@/]{1,39}", s) for s in sources) or
+            len(set(sources)) != len(sources) or sources[0] != rule.get("source") or
+            not isinstance(policy["signal"], str) or policy["signal"] != rule.get("signal") or
+            type(quorum) is not int or not 1 <= quorum <= len(sources) or
+            type(spread) not in (int, float) or not 0 <= spread <= sys.float_info.max):
+        raise ValueError("Invalid source policy in equipment backup")
+
+
 def automation_fields(automation):
     fields(automation, text="demand_policy", numbers="fallback_percent pulse_ms cooldown_s",
            objects="condition", arrays="rules")
     if "condition" in automation:
         condition_nodes(automation["condition"])
     for rule in rows(automation, "rules", 6):
-        fields(rule, text="source signal direction", arrays="curve",
+        fields(rule, text="source signal direction", arrays="curve", objects="source_policy",
                numbers="target band hysteresis delay_s curve_hysteresis curve_slew_pct_s minimum maximum below_percent above_percent")
+        if "source_policy" in rule:
+            validate_source_policy(rule)
         for point in rows(rule, "curve", 6):
             fields(point, numbers="input percent")
 

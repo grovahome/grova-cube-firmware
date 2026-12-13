@@ -1088,14 +1088,14 @@ class CheckOtaTest(unittest.TestCase):
                     with patch.object(preflight, "get_status") as get_status, self.assertRaisesRegex(ValueError, "timestamp"):
                         preflight.preview_configuration(path, "http://unused.test")
                     get_status.assert_not_called()
-            for schema in (1, 7, True, None, 0, 8, {"password": "private"}):
+            for schema in (1, 7, 8, True, None, 0, 9, {"password": "private"}):
                 config = {**equipment["configuration"], "schema": schema}
                 meta = {**manifest, "equipment_sha256": bundles.json_digest(config)}
                 with ZipFile(path, "w") as archive:
                     for name, data in {**members, bundles.MANIFEST: json.dumps(meta),
                                        bundles.EQUIPMENT: json.dumps({**equipment, "configuration": config})}.items():
                         archive.writestr(name, data)
-                if type(schema) is int and 1 <= schema <= 7:
+                if type(schema) is int and 1 <= schema <= 8:
                     self.assertEqual(bundles.verify(path), meta)
                 else:
                     with self.assertRaisesRegex(ValueError, "schema"):
@@ -1148,6 +1148,22 @@ class CheckOtaTest(unittest.TestCase):
                         {"equipment": [{"automation": {"condition": {"op": "or", "args": [condition]*15}}}]}):
             with self.assertRaises(ValueError):
                 bundles.validate_equipment_rows(invalid)
+
+    def test_source_policy_archives_and_legacy_policy_exports(self):
+        sources = ["SHT4x@ch0/0x44", "SHT4x@ch1/0x44"]
+        signal = "climate.temperature_c"
+        policy = {"sources": sources, "signal": signal, "max_spread": 4, "quorum": 1}
+        rule = {"source": sources[0], "signal": signal, "source_policy": policy}
+        config = {"schema": 8, "equipment": [], "fan_ports": [{"automation": {"rules": [rule]}}]}
+        for schema in (1, 8):
+            bundles.validate_equipment_export({"configuration": {**config, "schema": schema}})
+        for change in ({"sources": [sources[1], sources[0]]}, {"sources": [sources[0]] * 2},
+                       {"sources": [sources[0], {}]}, {"sources": sources + ["a"] * 7},
+                       {"max_spread": True}, {"max_spread": float("inf")}, {"quorum": 3},
+                       {"signal": "light.lux"}, {"extra": "private"}):
+            rule["source_policy"] = {**policy, **change}
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                bundles.validate_equipment_export({"configuration": config})
 
     def test_virtual_backup_fields_follow_the_firmware_export_versions(self):
         base = {"format": "grova-virtual-climate", "controller": BOARD.removeprefix("grova-core-"),

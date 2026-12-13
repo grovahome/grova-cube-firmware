@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001 / CFG-002, Founder .347.** Equipment with a source policy now saves and exports schema 8. An older reader limited to schema 7 rejects that configuration before applying a primary-only rule. Existing single-source configurations retain their previous schema. Offline archive validation accepts both new exports and the earlier .345/.346 policy shape, and validates the nested source order, type and bounds. The S3 build, simulated policy export, three archive tests and browser backup workflow passed. Hardware restore remains open.
+
 - **SENS-001 / SENS-006, Founder .346.** Each running rule decision, live diagnostic snapshot, preview and event observation now evaluates all its input ages at one monotonic timestamp. Previously each source read could advance the clock and turn a true 2,000 ms difference into an apparent skew violation. A host fixture exercised the exact boundary across uptime wrap with a ticking clock. The running fan policy, preview and override diagnostic scenarios passed. The S3 application built and its version and image were verified offline (SHA-256 `1ab1b173a7cea113b019b85cbbd8856b53422587d3074505439539f01124ca9c`). Physical timing remains open.
 
 - **PERF-003.** The offline auditor can check a completed 72-hour, seven-day or 30-day stage. It requires the ten-route profile at 27 s, a pinned equipment digest, alternating status encodings and the exact planned duration, and passes that same duration to the recorder's acceptance checks. All twelve auditor tests passed. The original .327 24-hour capture supplied as a 72-hour run was rejected before qualification (exit 2). No long-stage capture was started.

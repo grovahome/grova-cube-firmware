@@ -187,6 +187,16 @@ const {chromium}=require(args['--playwright']||'playwright');
   const choose=async value=>{await page.locator('#backupFile').setInputFiles({name:'grova-backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});await page.waitForFunction(()=>!el('backupPreview').textContent.startsWith('Sicherung wird geprüft'));};
   await choose({...backup,hardware_profile:'wrong'});assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);assert((await page.locator('#backupPreview').innerText()).includes('Nicht geladen'));assert.equal(packets.length,0);
   await choose({...backup,configuration:{...backup.configuration,equipment:[null]}});assert.equal(await page.locator('#restoreConfiguration').isDisabled(),true);assert.equal(packets.length,0);
+  const primary='SHT4x@ch0/0x44', signal='climate.temperature_c';
+  const policy={signal,sources:[primary,'SHT4x@ch1/0x44'],quorum:1,max_spread:2};
+  const assignment={...backup.configuration.fan_ports[0],automation:{rules:[
+   {source:primary,signal,source_policy:policy,target:24,direction:'lower'}]}};
+  const policyBackup={...backup,configuration:{...backup.configuration,schema:8,
+   fan_ports:[assignment,backup.configuration.fan_ports[1]]}};
+  await choose(policyBackup);
+  assert.deepEqual(await page.evaluate(()=>backupDraft.configuration.fan_ports[0].automation.rules[0].source_policy),policy);
+  await choose({...policyBackup,configuration:{...policyBackup.configuration,schema:9}});
+  assert.equal(await page.evaluate(()=>backupDraft),null);
   const missing='virtual/000000000000/777';
   const fanWithRule={...backup.configuration.fan_ports[0],enabled:true,mode:'automatic',
    automation:{fallback_percent:25,rules:[{source:missing,signal:'climate.air_vpd_kpa',target:1.5,direction:'lower',band:1}]}};

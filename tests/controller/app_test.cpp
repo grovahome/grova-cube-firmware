@@ -5794,6 +5794,7 @@ int main(int argc, char** argv) {
       assert(founderEquipment::backup(backup));
       JsonDocument exported;
       assert(!deserializeJson(exported, backup));
+      assert(exported["configuration"]["schema"] == 8);
       assert(exported["configuration"]["fan_ports"][0]["automation"]["rules"][0]["source_policy"] == policy);
       assert(founderApp::setRest(true));
       policy["quorum"] = 2;
