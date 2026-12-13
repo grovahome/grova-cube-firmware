@@ -22,7 +22,7 @@ no separate bench check. The other 56 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 16 have reached software-tested status and
-12 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. Pump operation and the longer workload stages remain open.
+12 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .358 (1,848,176 bytes, SHA-256 `01a7cefcf396a4a19d59a6e786b91ae23cb0e0abbf518173d051663b81b417be`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **SENS-006, rule demand arbitration.** New running captures retain whether the pinned priority won, its requested percent and the equipment demand. The optional selected-recovery check rejected a competing winner at each position in a primary/fallback/fallback/primary sequence and missing arbitration evidence. All 14 recorder tests passed. Native Founder status replay showed 50%, 100%, 100%, 50%, 0% (quorum loss), then 50%. Physical acceptance is open.
 
 - **SENS-006, running decision timing.** Replay brackets fallback and return with the controller's evaluation ticks. An unordered or indistinguishable evaluation can no longer establish a recovery. Wraparound, equal and backwards ticks, the 13 recorder tests and the saved native running-rule trace passed offline. Physical disconnect and return timing remain open.
 

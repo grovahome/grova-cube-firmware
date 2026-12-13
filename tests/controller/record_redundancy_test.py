@@ -5,6 +5,7 @@ import copy
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -47,6 +48,41 @@ def replay(*replies, gap_at=None):
 
 
 class BenchTest(unittest.TestCase):
+    def test_selected_recovery_checks_every_observation_and_accepts_legacy_replay(self):
+        fixture = {**FIXTURE, "format": "grova-running-rule-v1", "planned_samples": 4,
+                   "rule": {"slot": "FAN1", "priority": 2, "revision": 4}}
+        rows = [fixture]
+        for seq, state in enumerate(("primary", "fallback", "fallback", "primary"), 1):
+            primary = state == "primary"
+            percent = 40 if primary else 80
+            rule = {"cube_id": fixture["cube_id"], "boot_session_id": BOOT, "slot": "FAN1", "priority": 2,
+                    "revision": 4, "policy": fixture["policy"], "source": SOURCES[0], "signal": fixture["policy"]["signal"],
+                    "execution_block": "NONE", "evaluated_at_ms": seq*1000, "evaluated_age_ms": 0,
+                    "selection_reason": state, "primary_quality": "OK" if primary else "STALE",
+                    "selected_source": SOURCES[0 if primary else 1],
+                    "arbitration": {"selected": True, "winning_rule": 1, "requested_percent": percent, "demand_percent": percent}}
+            rows.append({"sequence": seq, "elapsed_s": seq, "rule": rule})
+        def cycle(records):
+            return recorder.replay(iter(map(json.dumps, records)))["failover_recoveries"][0]
+        self.assertTrue(cycle(rows)["selected_at_every_observation"])
+        for seq in range(1, len(rows)):
+            competing = copy.deepcopy(rows)
+            competing[seq]["rule"]["arbitration"].update(selected=False, winning_rule=0, demand_percent=90)
+            self.assertFalse(cycle(competing)["selected_at_every_observation"])
+        legacy = copy.deepcopy(rows)
+        del legacy[2]["rule"]["arbitration"]
+        self.assertFalse(cycle(legacy)["selected_at_every_observation"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run.jsonl"
+            for records, result in ((rows, 0), (legacy, 1), (competing, 1)):
+                path.write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
+                command = [sys.executable, recorder.__file__, "report", path, "--require-selected-recovery"]
+                proc = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(proc.returncode, result, proc.stderr)
+        rows[1]["rule"]["arbitration"]["selected"] = 1
+        with self.assertRaisesRegex(ValueError, "arbitration"):
+            cycle(rows)
+
     def test_rule_capture_requires_running_assigned_rule(self):
         fixture = {**FIXTURE, "format": "grova-running-rule-v1", "rule": {"slot": "dev3", "priority": 1, "revision": 7},
                    "planned_samples": 3, "interval_s": 0.05}
@@ -352,6 +388,8 @@ if __name__ == "__main__":
         case.assertTrue(report["complete"])
         case.assertEqual(report["states"], {"primary": 3, "fallback": 2, "below_quorum": 1})
         case.assertEqual(len(report["failover_recoveries"]), 1)
+        case.assertTrue(report["failover_recoveries"][0]["selected_at_every_observation"])
+        case.assertEqual([r["rule"]["arbitration"]["demand_percent"] for r in rows], [50, 100, 100, 50, 0, 50])
         case.assertEqual(len(snapshots), 8)
         for status in snapshots[6:]:
             with case.assertRaisesRegex(ValueError, "identity or assigned policy"):

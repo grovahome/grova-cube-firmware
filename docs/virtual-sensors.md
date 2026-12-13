@@ -366,6 +366,14 @@ poll interval. The same report command counts contiguous recoveries and shows
 the primary quality at each transition. An observed source change documents
 the software decision. Record the physical sensor action and output separately.
 
+For evidence that this particular rule also determined demand, use
+`report CAPTURE --require-selected-recovery`. The capture must be complete.
+At the last primary, every observed fallback and the recovered primary, rule
+arbitration must select the pinned priority. The trace retains the rule request
+and resulting equipment demand in percent. A competing rule can win while the
+pinned rule still observes fallback. Older captures without arbitration evidence
+remain readable and can establish source recovery only.
+
 For running rules, each accepted cycle includes the last primary and first
 fallback evaluation ticks, followed by the last fallback and recovered primary
 ticks. Both pairs are in milliseconds on the same controller boot. Their

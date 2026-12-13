@@ -194,6 +194,10 @@ def running_evidence(status, fixture):
                 "selection_reason": sample.get("selection_reason"), "selected_source": sample.get("selected_source")}
     if "selected_source" not in sample or rule.get("source") != evidence["source"] or rule.get("signal") != evidence["signal"]:
         raise ValueError("Missing or inconsistent rule diagnostics")
+    if "selected" in sample or "winning_rule" in decision:
+        evidence["arbitration"] = {"selected": sample.get("selected"), "winning_rule": decision.get("winning_rule"),
+                                   "requested_percent": sample.get("requested_percent"),
+                                   "demand_percent": decision.get("demand_percent")}
     running_decision(evidence, fixture)
     return evidence
 
@@ -218,6 +222,16 @@ def running_decision(row, fixture):
             or (state == "fallback" and (selected not in policy["sources"][1:] or quality == "OK"))
             or (state not in ("primary", "fallback") and selected is not None)):
         raise ValueError("Inconsistent running source selection")
+    if "arbitration" in row:
+        arb = row["arbitration"]
+        if not isinstance(arb, dict) or set(arb) != {"selected", "winning_rule", "requested_percent", "demand_percent"}:
+            raise ValueError("Incomplete rule arbitration evidence")
+        winner, request, demand = arb["winning_rule"], arb["requested_percent"], arb["demand_percent"]
+        if (type(winner) is not int or not -1 <= winner < 6 or type(demand) is not int or not 0 <= demand <= 100
+                or (request is not None and (type(request) is not int or not 0 <= request <= 100))
+                or arb["selected"] is not (request is not None and winner == row["priority"] - 1)
+                or (arb["selected"] and state not in ("primary", "fallback"))):
+            raise ValueError("Inconsistent rule arbitration evidence")
     return row["boot_session_id"], state, selected, None
 
 
@@ -230,7 +244,7 @@ def replay(lines):
     running = fixture["format"] == "grova-running-rule-v1"
     cycle_start = None
     report["failover_recoveries"] = []
-    previous = last_boot = previous_tick = None
+    previous = last_boot = previous_tick = previous_selected = None
     endpoints = {}
     observed_boots = set()
     previous_time = -1
@@ -271,6 +285,9 @@ def replay(lines):
         if running:
             boot, state, source, skew = running_decision(row.get("rule"), fixture)
             event.update(primary_quality=row["rule"]["primary_quality"], evaluated_at_ms=row["rule"]["evaluated_at_ms"])
+            arbitration = row["rule"].get("arbitration", {})
+            if arbitration:
+                event["arbitration"] = arbitration
         else:
             boot, state, source, skew = decision(row.get("preview"), fixture)
         if state == "fallback" and not running:
@@ -305,8 +322,11 @@ def replay(lines):
                            "last_primary_elapsed_s": prior_elapsed, "first_fallback_elapsed_s": elapsed}
             if running:
                 cycle_start["fallback_evaluation_window_ms"] = [previous_tick, event["evaluated_at_ms"]]
+                cycle_start["selected_at_every_observation"] = previous_selected is True
             if "request_end_elapsed_s" in row:
                 cycle_start["first_fallback_request_end_s"] = end
+        if running and cycle_start is not None and arbitration.get("selected") is not True:
+            cycle_start["selected_at_every_observation"] = False
         if cycle_start is not None and state == "primary":
             cycle = {**cycle_start, "recovery_sequence": row["sequence"],
                      "last_fallback_elapsed_s": prior_elapsed, "recovery_elapsed_s": elapsed}
@@ -320,6 +340,7 @@ def replay(lines):
         previous, last_boot = (state, source), boot
         if running:
             previous_tick = event["evaluated_at_ms"]
+            previous_selected = arbitration.get("selected")
         report["states"][state] = report["states"].get(state, 0) + 1
     if not report["observations"]:
         raise ValueError("No observations recorded")
@@ -397,6 +418,8 @@ def main():
                          help="Require matching endpoint serials and replacement counters in the observed boot")
     offline.add_argument("--require-recovery", action="store_true",
                          help="Require a completed capture with an observed primary/fallback/primary cycle")
+    offline.add_argument("--require-selected-recovery", action="store_true",
+                         help="Require a completed recovery with the pinned rule selected at every observed decision")
     args = parser.parse_args()
     if args.mode == "record":
         fixture = {"format": "grova-redundancy-v1", "cube_id": args.board_id, "interval_s": args.interval,
@@ -415,6 +438,9 @@ def main():
         print(json.dumps(report, indent=2))
         if args.require_stable_serials and not report.get("serial_check", {}).get("stable"):
             sys.exit("Stable endpoint sensor identities required")
+        if args.require_selected_recovery and not (report["complete"] and any(
+                cycle.get("selected_at_every_observation") for cycle in report["failover_recoveries"])):
+            sys.exit("Complete recovery with the pinned rule selected throughout the observations required")
         if args.require_recovery and not (report["complete"] and report["failover_recoveries"]):
             sys.exit("Complete capture with contiguous failover and recovery required")
 
