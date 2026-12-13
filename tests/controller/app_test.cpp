@@ -5987,6 +5987,7 @@ int main(int argc, char** argv) {
         assert(status["execution_block"] == "NONE" && manualFans[0] == demand);
         assert(input["selection_reason"] == reason && input["primary_quality"] == (primaryAge >= 10000 ? "STALE" : "OK"));
         assert(selected ? input["selected_source"] == selected : input["selected_source"].isNull());
+        return snapshot;
       };
       tick(0, 0, primary, "primary", 50);
       tick(10000, 0, reserve, "fallback", 100);
@@ -6015,7 +6016,29 @@ int main(int argc, char** argv) {
       save();
       tick(10000, 0, nullptr, "below_quorum", 0);
       tick(0, 0, primary, "primary", 50);
-      std::cout << "Running fan rule: explicit reserve, stale primary, quorum and recovery passed\n";
+      if (trace.is_open()) trace.close();
+      assert(founderApp::setRest(true));
+      policy["quorum"] = 1;
+      auto rules = config["fan_ports"][0]["automation"]["rules"].as<JsonArray>();
+      assert(rules.add(rule));
+      auto independent = rules[1].as<JsonObject>();
+      independent.remove("source_policy");
+      independent["source"] = reserve;
+      independent["target"] = 20;
+      save();
+      for (unsigned age : {0u, 10000u, 0u}) {
+        const bool fallback = age != 0;
+        auto observed = tick(age, 0, fallback ? reserve : primary, fallback ? "fallback" : "primary", 100);
+        auto fan = observed["fan_ports"][0];
+        auto decision = fan["automation_status"];
+        assert(fan["automation"]["rules"][1]["source_policy"].isNull());
+        assert(decision["winning_rule"].as<int>() == (fallback ? 0 : 1));
+        auto assigned = decision["rules"][0];
+        assert(assigned["selected"] == fallback && assigned["requested_percent"] == (fallback ? 100 : 50));
+        auto exact = decision["rules"][1];
+        assert(exact["source"] == reserve && exact["requested_percent"] == 100 && exact["selected"] == !fallback);
+      }
+      std::cout << "Running fan rule: reserve, quorum, recovery and competing exact-source demand passed\n";
       return 0;
     }
     if (!strcmp(mode, "--auto-exclusive-events")) {
