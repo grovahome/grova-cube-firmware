@@ -1519,6 +1519,12 @@ The local control command accepts the full replacement list:
 `inputs` list to remove all bindings. A repeat of the active bindings
 preserves the current session and its sample timestamps.
 
+From .357 the local `restore_mqtt_inputs` command requires Pause, the current
+`boot_session_id`, an `expected_inputs` list and a `backup` object with exactly
+`format: "grova-mqtt-inputs"`, `version: 1`, the local `cube_id` and `inputs`.
+The controller checks the current bindings before saving the replacement.
+The scope carries only input IDs and signals.
+
 #### Discover and bind an external sensor node
 
 A sensor gateway with Python and `paho-mqtt==2.1.0` can publish readings

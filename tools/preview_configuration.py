@@ -43,6 +43,35 @@ def missing_rule_sensors(origin, board_id, configuration, sensors):
     return [{"source": source, "name": names.get(source)} for source in sorted(missing)]
 
 
+def mqtt_rule_references(configuration):
+    references = {}
+    devices = [(row.get("id"), row) for row in configuration["equipment"]]
+    devices.extend((f"FAN{n}", row) for n, row in enumerate(configuration["fan_ports"], 1))
+    for slot, device in devices:
+        for priority, rule in enumerate(device.get("automation", {}).get("rules", []), 1):
+            sources = rule.get("source_policy", {}).get("sources", [rule["source"]])
+            for order, source in enumerate(sources, 1):
+                if source.startswith("mqtt/"):
+                    references.setdefault((source[5:], rule["signal"]), []).append(
+                        {"slot": slot, "priority": priority, "source_order": order})
+    return references
+
+
+def mqtt_rule_coverage(references, current, archived):
+    def lookup(bindings):
+        return {row["id"]: row["signal"] for row in bindings} if bindings is not None else None
+    actual, saved = lookup(current), lookup(archived)
+    rows = []
+    for (key, signal), uses in sorted(references.items()):
+        row = {"source": f"mqtt/{key}", "required_signal": signal, "rules": uses}
+        for field, bindings in (("current", actual), ("archived", saved)):
+            if bindings is not None:
+                row[field + "_signal"] = bindings.get(key)
+                row[field + "_matches"] = bindings.get(key) == signal
+        rows.append(row)
+    return rows
+
+
 def preview_configuration(archive, origin, *, capture_receipt=None):
     manifest, equipment, sensors, layout = read_verified_backup(archive)
     if capture_receipt is not None:
@@ -54,8 +83,15 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
     if archived_targets is not None:
         current_targets = read_climate_targets(first_status)
     archived_mqtt = manifest.get("mqtt_inputs")
-    if archived_mqtt is not None:
-        current_mqtt = read_mqtt_inputs(first_status)
+    references = mqtt_rule_references(equipment["configuration"])
+    current_mqtt = None
+    def observed_bindings(status):
+        mqtt = status.get("mqtt")
+        if archived_mqtt is None and (not isinstance(mqtt, dict) or mqtt.get("inputs_ok") is not True):
+            return None
+        return read_mqtt_inputs(status)
+    if archived_mqtt is not None or references:
+        current_mqtt = observed_bindings(first_status)
     archived_inputs = manifest.get("climate_inputs")
     if archived_inputs is not None:
         current_inputs = read_climate_inputs(first_status)
@@ -98,7 +134,7 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
         raise ValueError("Schedule timezone or available choices changed during preview")
     if archived_targets is not None and read_climate_targets(last_status) != current_targets:
         raise ValueError("Climate targets changed during preview")
-    if archived_mqtt is not None and read_mqtt_inputs(last_status) != current_mqtt:
+    if (archived_mqtt is not None or references) and observed_bindings(last_status) != current_mqtt:
         raise ValueError("MQTT bindings changed during preview")
     if archived_inputs is not None and read_climate_inputs(last_status) != current_inputs:
         raise ValueError("Climate inputs changed during preview")
@@ -120,6 +156,8 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
     if archived_inputs is not None:
         report["climate_inputs"] = {"current": current_inputs, "archived": archived_inputs,
                                    "matches": current_inputs == archived_inputs}
+    if references:
+        report["mqtt_rule_dependencies"] = mqtt_rule_coverage(references, current_mqtt, archived_mqtt)
     if archived_mqtt is not None:
         report["mqtt_inputs"] = {"current": current_mqtt, "archived": archived_mqtt, "matches": current_mqtt == archived_mqtt}
     return report

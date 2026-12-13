@@ -375,12 +375,19 @@ def write_backup(path, receipt, equipment, virtual, dashboard):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--mqtt-inputs-only", action="store_true",
+                        help="Emit the same-Core browser restore file for the verified MQTT input scope")
     parser.add_argument("--capture-receipt", type=Path, help="Match the archive to the original check_ota.py capture receipt")
     args = parser.parse_args()
     try:
         manifest = verify(args.archive)
         if args.capture_receipt is not None:
             check_receipt(manifest, args.capture_receipt)
+        if args.mqtt_inputs_only:
+            if "mqtt_inputs" not in manifest:
+                raise ValueError("The verified archive has no MQTT input scope")
+            manifest = {"format": "grova-mqtt-inputs", "version": 1, "cube_id": manifest["cube_id"],
+                        "inputs": manifest["mqtt_inputs"]}
         print(json.dumps(manifest, indent=2))
     except (BadZipFile, OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")

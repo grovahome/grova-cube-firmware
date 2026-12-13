@@ -30,6 +30,11 @@ const {chromium}=require(args['--playwright']||'playwright');
     if(p.cmd==='set_mqtt_config'){
      Object.assign(d.mqtt,{host:p.host,port:p.port,user:p.user,tls:p.tls});
     }
+    if(p.cmd==='restore_mqtt_inputs'){
+     assert(d.rest_mode.enabled&&p.backup.cube_id===d.cube_id&&p.boot_session_id===d.boot_session_id);
+     assert.deepEqual(p.expected_inputs,(d.mqtt.inputs||[]).map(({id,signal})=>({id,signal})));
+     d.mqtt.inputs=p.backup.inputs;
+    }
     if(p.cmd==='set_mqtt_inputs'){
      assert.deepEqual(p.expected_inputs,(d.mqtt.inputs||[]).map(({id,signal})=>({id,signal})));
      d.mqtt.inputs=p.inputs.map(input=>({...input,unit:'%',value:0,age_ms:1000}));
@@ -742,6 +747,34 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(packets.length,afterInput);
   await inputPanel.getByRole('button',{name:'Entfernen'}).click();await idle();
   assert.deepEqual(packets.at(-1).inputs,[]);
+  d.mqtt.inputs_ok=true;d.rest_mode.enabled=true;
+  await refreshFixture();
+  const archive={format:'grova-mqtt-inputs',version:1,cube_id:d.cube_id,inputs:[{id:'leaf',signal:'light.lux'}]};
+  const restore=inputPanel.locator('#restoreMqttInputs'),file=inputPanel.locator('#mqttInputBackup');
+  const loadInputs=async content=>{
+   await file.setInputFiles({name:'inputs.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(content))});
+   await idle();
+  };
+  for(const bad of [{...archive,cube_id:'elsewhere'},{...archive,inputs:[...archive.inputs,...archive.inputs]},
+                    {...archive,inputs:[{...archive.inputs[0],value:5}]}]){
+   await loadInputs(bad);assert(await restore.isDisabled());
+  }
+  const beforeRestore=packets.length;
+  await loadInputs(archive);assert(await restore.isEnabled());
+  d.mqtt.inputs=[{id:'other',signal:'light.lux'}];
+  await refreshFixture();
+  assert(await restore.isDisabled());
+  assert.equal(packets.length,beforeRestore);
+  d.rest_mode.enabled=false;await refreshFixture();
+  await loadInputs(archive);assert(await restore.isDisabled());
+  d.rest_mode.enabled=true;await refreshFixture();
+  assert(await restore.isEnabled());
+  await restore.click();await idle();
+  assert.equal(packets.length,beforeRestore+1);
+  assert.deepEqual(packets.at(-1).backup,archive);
+  await loadInputs(archive);assert(await restore.isDisabled());
+  const [mqttFile]=await Promise.all([page.waitForEvent('download'),inputPanel.locator('#downloadMqttInputs').click()]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(await mqttFile.path(),'utf8')),archive);
   Object.assign(d.mqtt,{tls_clock_ready:false,tls_last_error:'HOSTNAME_MISMATCH',configured:true,
    last_tls_handshake_ms:84,max_tls_handshake_ms:131,tls_failures:1});
   d.mqtt_connected=false;

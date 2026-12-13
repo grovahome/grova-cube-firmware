@@ -302,7 +302,16 @@ bool visitSourceQuality(const char* quantity, uint32_t, SourceQualityVisitor vis
 }
 }  // namespace founderDevices
 namespace founderNetwork {
-bool configureInputs(JsonVariantConst, JsonVariantConst) { return true; }
+static unsigned inputChanges = 0;
+bool configureInputs(JsonVariantConst list, JsonVariantConst expected) {
+  founderMqttInputs::Bank next, previous;
+  auto& current = founderMqttInputs::bank();
+  if (!next.parse(list) || (!expected.isUnbound() && (!previous.parse(expected) || !current.sameBindings(previous))))
+    return false;
+  current = next;
+  ++inputChanges;
+  return true;
+}
 static bool brokerConnected = false;
 bool connected() {
   return brokerConnected;
@@ -3426,6 +3435,50 @@ int main(int argc, char** argv) {
   assert(!confirmCalls);
   if (!strcmp(mode, "--status-reservation")) {
     checkStatusBufferReservation();
+    return 0;
+  }
+  if (!strcmp(mode, "--mqtt-input-restore")) {
+    auto status = statusJson();
+    JsonDocument request;
+    request["cmd"] = "restore_mqtt_inputs";
+    request["boot_session_id"] = status["boot_session_id"];
+    request["expected_inputs"].to<JsonArray>();
+    auto backup = request["backup"].to<JsonObject>();
+    backup["format"] = "grova-mqtt-inputs";
+    backup["version"] = 1;
+    backup["cube_id"] = status["cube_id"];
+    auto input = backup["inputs"].add<JsonObject>();
+    input["id"] = "room"; input["signal"] = "light.lux";
+    const auto submit = [&](bool remote = false) {
+      String body;
+      serializeJson(request, body);
+      return run(body.c_str(), remote);
+    };
+    request["cmd_id"] = "remote-mqtt-input-restore";
+    request["expires_at_s"] = getEpochSeconds() + 10;
+    assert(!submit(true) && founderNetwork::inputChanges == 0);
+    request.remove("cmd_id");
+    request.remove("expires_at_s");
+    backup["extra"] = true;
+    assert(!submit());
+    backup.remove("extra");
+    request.remove("expected_inputs");
+    assert(!submit());
+    request["expected_inputs"].to<JsonArray>();
+    assert(founderApp::setRest(false) && !submit());
+    assert(founderApp::setRest(true));
+    backup["cube_id"] = "grova-core-000000000000";
+    assert(!submit());
+    backup["cube_id"] = status["cube_id"];
+    request["boot_session_id"] = "0000000000000000";
+    assert(!submit());
+    request["boot_session_id"] = status["boot_session_id"];
+    assert(!founderNetwork::inputChanges && submit() && founderNetwork::inputChanges == 1);
+    assert(!submit() && founderNetwork::inputChanges == 1);
+    request["expected_inputs"].set(backup["inputs"]);
+    backup["inputs"].to<JsonArray>();
+    assert(submit() && !founderMqttInputs::bank().count && restMode_isEnabled());
+    std::cout << "Same-Core MQTT restore: Pause, prior bindings, boot, replacement and empty scope passed\n";
     return 0;
   }
   if (!strcmp(mode, "--ota-hostname")) {

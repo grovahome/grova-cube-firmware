@@ -909,6 +909,8 @@ class CheckOtaTest(unittest.TestCase):
                     "--configuration-backup", str(archive), "--mqtt-inputs", *options)
                 manifest = cli("configuration_backup.py", str(archive))
                 self.assertEqual((manifest["version"], manifest["mqtt_inputs"]), (5, [binding]))
+                self.assertEqual(cli("configuration_backup.py", str(archive), "--mqtt-inputs-only"),
+                                 {"format": "grova-mqtt-inputs", "version": 1, "cube_id": BOARD, "inputs": [binding]})
                 self.assertEqual("climate_inputs" in manifest, bool(options))
                 report = cli("preview_configuration.py", str(archive), target)
                 self.assertEqual(report["mqtt_inputs"], dict(current=[], archived=[binding], matches=False))
@@ -920,6 +922,38 @@ class CheckOtaTest(unittest.TestCase):
                 bundle.writestr(name, json.dumps(manifest) if name == bundles.MANIFEST else data)
         with self.assertRaisesRegex(ValueError, "MQTT input digest"):
             bundles.verify(archive)
+
+    def test_rule_preview_names_missing_and_changed_external_assignments(self):
+        temp, light = "climate.temperature_c", "light.lux"
+        equipment = {"configuration": {"equipment": [{"id": "dev2", "automation": {"rules": [
+            {"source": "mqtt/room", "signal": temp}, {"source": "mqtt/leaf", "signal": light}]}}],
+            "fan_ports": [{"automation": {"rules": [{"source": "SHT4x@ch1/0x44", "signal": temp, "source_policy":
+                          {"sources": ["SHT4x@ch1/0x44", "mqtt/room"]}}]}}, {}]}}
+        current = {"inputs_ok": True, "inputs": [{"id": "room", "source": "mqtt/room", "signal": light}]}
+        boot = "ab"*8
+        status = {**STATUS, "boot_session_id": boot, "virtual_sensors": {"revision": 2}, "mqtt": current}
+        saved = [{"id": "room", "signal": temp}, {"id": "leaf", "signal": light}]
+        def preview(manifest, first, last):
+            replies = [dict(valid=True, scope=scope, expected_revision=revision, boot_session_id=boot)
+                       for scope, revision in (("virtual_sensors", 2), ("equipment", 0))]
+            with (patch.object(preflight, "read_verified_backup", return_value=(manifest, equipment, {}, None)),
+                  patch.object(preflight, "get_status", side_effect=[first,last]),
+                  patch.object(preflight, "request_json", side_effect=replies)):
+                return preflight.preview_configuration(None, "http://fixture")
+        manifest = {"cube_id": BOARD, "mqtt_inputs": saved}
+        report = preview(manifest, status, status)
+        leaf, room = report["mqtt_rule_dependencies"]
+        self.assertEqual((leaf["current_signal"], leaf["archived_matches"]), (None, True))
+        self.assertEqual((room["current_signal"], room["current_matches"], room["archived_matches"]), (light, False, True))
+        self.assertEqual(room["rules"], [{"slot": "dev2", "priority": 1, "source_order": 1},
+                                        {"slot": "FAN1", "priority": 1, "source_order": 2}])
+        self.assertTrue(report["compatible"])
+        unavailable = {**status, "mqtt": {}}
+        old = preview({"cube_id": BOARD}, unavailable, unavailable)["mqtt_rule_dependencies"]
+        self.assertNotIn("current_signal", old[0])
+        self.assertNotIn("archived_signal", old[0])
+        with self.assertRaisesRegex(ValueError, "MQTT bindings changed"):
+            preview({"cube_id": BOARD}, status, unavailable)
 
     def test_mqtt_input_capture_compares_only_persisted_bindings(self):
         def capture(first, last):

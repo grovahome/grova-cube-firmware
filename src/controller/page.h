@@ -443,7 +443,11 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <option value="climate.temperature_c">Temperatur (°C)</option><option value="climate.humidity_pct">Luftfeuchtigkeit (%)</option>
 <option value="climate.pressure_hpa">Luftdruck (hPa)</option><option value="climate.co2_ppm">CO₂ (ppm)</option>
 <option value="light.lux">Beleuchtungsstärke (lx)</option></select></label>
-<button type="submit">Eingang hinzufügen</button></form></details>
+<button type="submit">Eingang hinzufügen</button></form>
+<button type="button" id="downloadMqttInputs" disabled onclick="downloadMqttInputs()">Zuweisungen sichern</button>
+<label>Zuweisungen aus Sicherung prüfen<input type="file" id="mqttInputBackup" accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewMqttInputs(file)"></label>
+<p id="mqttInputRestoreReview" role="status"></p>
+<button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()">Geprüfte Zuweisungen in Pause übernehmen</button></details>
 <details><summary>Diagnose &amp; Ausgangstests</summary><div id="system" tabindex="-1"></div><button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled>Diagnose herunterladen</button><details><summary>Freie Ausgänge testen</summary><p class="notice">Nur ohne schutzbedürftige Last testen. Zugeordnete Anschlüsse sind gesperrt. 0–10 V sind Sollwerte, keine Spannungsmessung.</p><div id="outputs"></div></details><details><summary>Sensor-Rohdaten</summary><pre id="devices"></pre></details></details></details></section></div></section>
 <div id="message" role="status" aria-live="polite"></div>
 <script>
@@ -599,6 +603,64 @@ function mqttTlsChanged(changePort){
 }
 function mqttBindings(){
  return (state?.mqtt?.inputs||[]).map(({id,signal})=>({id,signal}));
+}
+let mqttRestoreDraft=null,mqttBackupRead=0;
+function canonicalMqttBindings(rows){
+ const signals=Array.from(el('mqttInputSignal').options,option=>option.value);
+ if(!Array.isArray(rows)||rows.length>4||rows.some(row=>!row||Object.keys(row).length!==2||
+  typeof row.id!=='string'||!/^[a-z0-9]{1,18}$/.test(row.id)||!signals.includes(row.signal))||
+  new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Ungültige Eingangszuweisungen.');
+ return rows.map(({id,signal})=>({id,signal})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+}
+function gateMqttRestore(){
+ const ready=connected&&state?.mqtt?.inputs_ok===true;
+ el('downloadMqttInputs').disabled=!ready||busy;
+ const draft=mqttRestoreDraft;
+ let matches=false;
+ if(draft&&ready&&draft.boot===state.boot_session_id&&draft.backup.cube_id===state.cube_id){
+  try{matches=JSON.stringify(canonicalMqttBindings(mqttBindings()))===JSON.stringify(draft.expected);}catch{}
+ }
+ if(draft&&!matches){
+  mqttRestoreDraft=null;
+  el('mqttInputRestoreReview').textContent='Controller oder Zuweisungen haben sich geändert. Datei erneut prüfen.';
+ }
+ el('restoreMqttInputs').disabled=!mqttRestoreDraft||busy||state?.rest_mode?.enabled!==true;
+}
+function downloadMqttInputs(){
+ if(el('downloadMqttInputs').disabled)return;
+ downloadJson({format:'grova-mqtt-inputs',version:1,cube_id:state.cube_id,inputs:canonicalMqttBindings(mqttBindings())},
+  'grova-mqtt-inputs.json',2048);
+}
+async function previewMqttInputs(file){
+ const generation=++mqttBackupRead,review=el('mqttInputRestoreReview');
+ mqttRestoreDraft=null;review.textContent='';gateMqttRestore();
+ if(!file)return;
+ try{
+  if(!connected||state?.mqtt?.inputs_ok!==true||!state.boot_session_id)throw Error('Aktuelle Zuweisungen fehlen.');
+  const cube=state.cube_id,boot=state.boot_session_id,expected=canonicalMqttBindings(mqttBindings());
+  if(file.size>2048)throw Error('Datei größer als 2 KiB.');
+  const backup=JSON.parse(await file.text());
+  if(generation!==mqttBackupRead)return;
+  if(!connected||cube!==state?.cube_id||boot!==state?.boot_session_id)throw Error('Controller hat sich geändert.');
+  if(!backup||Object.keys(backup).length!==4||backup.format!=='grova-mqtt-inputs'||backup.version!==1||
+   backup.cube_id!==cube)throw Error('Dateiformat oder Controllerkennung passt nicht.');
+  backup.inputs=canonicalMqttBindings(backup.inputs);
+  const describe=rows=>rows.map(row=>row.id+' ('+(signalNames[row.signal]||row.signal)+')').join(', ')||'keine';
+  if(JSON.stringify(backup.inputs)===JSON.stringify(expected))review.textContent='Die Zuweisungen stimmen bereits überein.';
+  else{
+   mqttRestoreDraft={backup,expected,boot};
+   review.textContent='Aktuell: '+describe(expected)+'. Nach Übernahme: '+describe(backup.inputs)+'.';
+  }
+ }catch(error){if(generation===mqttBackupRead)review.textContent=error.message;}
+ gateMqttRestore();
+}
+async function restoreMqttInputs(){
+ gateMqttRestore();
+ if(el('restoreMqttInputs').disabled)return;
+ const {backup,expected,boot}=mqttRestoreDraft;
+ mqttRestoreDraft=null;el('restoreMqttInputs').disabled=true;
+ el('mqttInputRestoreReview').textContent='';
+ await send({cmd:'restore_mqtt_inputs',boot_session_id:boot,expected_inputs:expected,backup});
 }
 function renderMqttInputs(){
  const list=el('mqttInputList'),inputs=state?.mqtt?.inputs||[];
@@ -1840,6 +1902,7 @@ async function repairPumpBudget(){
  await send({cmd:'repair_pump_budget',expected_revision:revision});
 }
 function gateControls(){
+ gateMqttRestore();
  gateSensorReferences();
  const hostnameAvailable=typeof state?.ota_hostname_prefix==='string';
  el('otaHostnamePanel').hidden=!hostnameAvailable;

@@ -1392,6 +1392,18 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     return result(response, true, "Manual time set; operation remains paused");
   } else if (!strcmp(cmd, "set_rtc_config") && j["enabled"].is<bool>()) {
     ok = rtc_setEnabled(j["enabled"]);
+  } else if (!strcmp(cmd, "restore_mqtt_inputs") && !remote) {
+    const auto backup = j["backup"].as<JsonObjectConst>();
+    const auto cube = backup["cube_id"].as<JsonString>();
+    if (!restMode_isEnabled() || bootField.isUnbound() || !j["expected_inputs"].is<JsonArrayConst>() ||
+        backup.size() != 4 || backup["format"].as<JsonString>() != "grova-mqtt-inputs" ||
+        !backup["version"].is<unsigned>() || backup["version"].as<unsigned>() != 1 ||
+        !cube || cube.size() != strlen(deviceId()) || memcmp(cube.c_str(), deviceId(), cube.size()) ||
+        !backup["inputs"].is<JsonArrayConst>())
+      return result(response, false, "Check Pause, backup identity and current input bindings", "MQTT_INPUT_RESTORE");
+    if (!founderNetwork::configureInputs(backup["inputs"], j["expected_inputs"]))
+      return result(response, false, "Bindings changed, invalid input or storage unavailable", "MQTT_INPUT_RESTORE");
+    return result(response, true, "Restored MQTT input bindings");
   } else if (!strcmp(cmd, "set_mqtt_inputs") && !remote) {
     ok = founderNetwork::configureInputs(j["inputs"], j["expected_inputs"]);
     if (!ok) return result(response, false, "Invalid MQTT inputs or storage unavailable", "MQTT_INPUTS");

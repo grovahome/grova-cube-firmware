@@ -89,6 +89,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         a.dashboard_gzip.parent.mkdir(parents=True, exist_ok=True)
         a.dashboard_gzip.write_bytes(compressed.read_bytes())
     print(f"Dashboard HTTP body: {identity.stat().st_size} bytes identity, {compressed.stat().st_size} bytes gzip", flush=True)
+    subprocess.run([str(api_binary), '--mqtt-input-restore'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--ota-hostname'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--auto-policy-capacity'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-replay-policy'], cwd=root, check=True)

@@ -325,7 +325,7 @@ Add `--schedule-timezone` to the capture command to include the active
 schedule timezone. This creates a version 2 manifest with the zone identifier
 and its digest. The capture checks the zone before and after reading the
 exports. The default capture retains version 1 for older tools. The current
-offline verifier reads versions 1, 2 and 3. With a version 2 backup, the preview
+offline verifier reads versions 1 through 5. With a version 2 backup, the preview
 command below compares the archived zone with the current setting and the
 target's available choices. To restore a different supported zone, use the
 existing timezone selector in System while paused. Include `--schedule-timezone`
@@ -333,7 +333,7 @@ in any subsequent status receipt used for comparison with that backup.
 
 Equipment capture and archive verification check the nested fields and list limits for fan ports, devices, plans, intervals, slots, rules, conditions and curves. The controller preview then checks the actual assignments, references and operating limits for its hardware.
 
-The archive verifier expects a Founder cube ID with twelve hexadecimal digits. Equipment exports may omit their creation timestamp or use null when the clock is unavailable. A present timestamp must be an unsigned 32-bit integer. When a configuration declares a schema, the verifier accepts firmware schema versions 1 through 7.
+The archive verifier expects a Founder cube ID with twelve hexadecimal digits. Equipment exports may omit their creation timestamp or use null when the clock is unavailable. A present timestamp must be an unsigned 32-bit integer. When a configuration declares a schema, the verifier accepts firmware schema versions 1 through 8.
 
 Capture and offline verification check the named virtual sensor export against the fields for its format version (1 through 6). Unknown fields in the export, sensor rows or nested options stop the operation. A rejected capture preserves the previous ZIP.
 
@@ -358,6 +358,21 @@ in archive format 5. Each binding contains its ID and signal. Reading quality,
 sample values and broker settings are excluded. The preview reports current
 and archived assignments, including an empty binding list. The other optional
 scopes may be selected independently.
+
+To recover just the saved input bindings from a verified v5 archive, run
+`python tools/configuration_backup.py before.zip --mqtt-inputs-only > mqtt-inputs.json`.
+Add `--capture-receipt before.json` to match the original capture. In System →
+Externe MQTT-Messwerte, select the file and review the old and proposed signal
+assignments. Applying it requires Pause and the same Core. A reboot or a changed
+binding invalidates the preview. An empty list removes the current bindings.
+The same panel can export this scoped file directly.
+
+The archive preview lists MQTT dependencies of equipment and fan rules, including
+each ordered reserve. For every referenced ID it shows the required signal, slot,
+priority and source order. A null current or archived signal means the binding
+is absent. An omitted signal means that scope had no usable evidence. Controller
+preview compatibility describes whether the firmware accepts the draft; the
+dependency list describes the configured inputs needed for use.
 
 The loopback regression runs the capture, verification and preview CLIs
 as separate processes. The simulated source reports Asia/Tokyo. A second
