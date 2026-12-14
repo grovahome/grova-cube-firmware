@@ -1230,7 +1230,9 @@ Optionally add `--water-stop-ms EARLIEST LATEST` for the visual stop interval an
 `--load-events events.csv` for timestamped HTTP responses and MQTT messages
 (`time_ms,uncertainty_ms,protocol`, protocols `http` and `mqtt`). Align both
 to the scope clock and include synchronization error. Keep the original
-captures. The exit code grades electrical width only (0 pass, 1 fail, 2
+captures. The report derives a cutoff-to-water-stop delay only when one complete
+pulse is bracketed within the allowed sampling gap. It preserves the visual
+stop interval independently. The exit code grades electrical width only (0 pass, 1 fail, 2
 inconclusive or invalid input). Check both protocols occurred inside the pulse
 and record the actual traffic rates separately.
 

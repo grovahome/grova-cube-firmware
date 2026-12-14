@@ -117,17 +117,17 @@ def analyze(stream, command, early, late, on_level, off_level, max_gap, uncertai
         result.update(electrical_verdict="PASS", reason="single_width_within_tolerance")
     else:
         result["reason"] = "width_uncertainty_crosses_tolerance"
+    bracketed = starts == 1 and begins_off and ends_off and rise is not None and fall is not None and max_seen <= max_gap
     if water_stop is not None:
         start, stop = map(number, water_stop)
         if start > stop:
             raise ValueError("Water-stop observation bounds must be in chronological order")
         water = {"observed_stop_window_ms": [float(start), float(stop)]}
-        if starts == 1 and fall:
+        if bracketed:
             water["delay_from_electrical_cutoff_ms"] = [float(start - fall[1] - uncertainty),
                                                         float(stop - fall[0] + uncertainty)]
         result["water_observation"] = water
     if events is not None:
-        bracketed = starts == 1 and begins_off and ends_off and max_seen <= max_gap
         result["load_observation"] = load_events(events, rise if bracketed else None,
                                                  fall if bracketed else None, uncertainty)
     return result

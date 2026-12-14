@@ -48,6 +48,14 @@ class TraceTest(unittest.TestCase):
         for partial in (self.values[2:], self.values[:7], [(0,0),(1,0)]):
             self.assertEqual(capture(partial)["electrical_verdict"], "INCONCLUSIVE")
 
+    def test_water_stop_delay_requires_one_complete_adequately_sampled_pulse(self):
+        for trace, options in ((self.values[2:], {}), (self.values + [(9, 2)], {}), (self.values, {"max_gap": "0.5"})):
+            report = capture(trace, water_stop=("10", "12"), **options)
+            self.assertEqual(report["water_observation"], {"observed_stop_window_ms": [10, 12]})
+        report = capture(self.values, command="8", water_stop=("10", "12"))
+        self.assertEqual(report["electrical_verdict"], "FAIL")
+        self.assertEqual(report["water_observation"]["delay_from_electrical_cutoff_ms"], [3, 6])
+
     def test_load_events_include_clock_alignment_and_edge_uncertainty(self):
         def evaluate(rows, **options):
             events = io.StringIO("time_ms,uncertainty_ms,protocol\n" + rows)

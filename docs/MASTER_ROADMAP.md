@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CORE-003 / TEST-004.** The saved-trace analyzer derives water-stop delay only for one complete pulse within the sampling-gap limit. Synthetic traces retain the independent visual interval with an incomplete or undersampled waveform. Loaded cutoff and water-stop measurements remain open.
+
 - **HIST-004 / SENS-001.** The host archive pulls measured ages for up to 64 exact sensor series in one transaction. A two-source test kept A's missing value and age null while B retained its own value, unit, age and timestamp across shifted windows. Identity changes, inconsistent shared timestamps and late failures left the archive unchanged. All 36 history tests passed.
 
 - **OTA-001.** Interrupted-transfer postflight can match a verified local candidate to the declared size of one new partial transfer in the preflight boot session. The local digest identifies the candidate only. Hardware interruption and recovery remain open.
