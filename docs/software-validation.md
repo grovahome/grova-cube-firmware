@@ -1100,6 +1100,15 @@ deadline. The durable timed-device event journal remains active.
 
 ## Founder operational POST origin checks
 
+Founder .381 checks a nonempty `Sec-Fetch-Site` independently of Origin.
+The host tests rejected `cross-site`, `same-site`, `none` and an unknown
+value both with a matching Origin and without Origin. A foreign Origin
+still failed with `same-origin` metadata. All four operational POST routes
+returned 403 before the application read any body argument. The test also
+verified unchanged Pause, output counters and stored bytes. Matching
+headers and native requests without either header still worked. This
+browser check provides no operator identity. Real network timing is open.
+
 From `.203`, Founder validates a nonempty browser Origin on control and
 the three JSON POST previews before copying the body. The host test sends
 opaque, foreign and lookalike origins, a mismatched scheme or port and a

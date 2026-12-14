@@ -3,6 +3,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <set>
 #define HTTP_GET 0
 #define HTTP_POST 1
 class WebServer;
@@ -31,7 +32,10 @@ public:
     void stop() { stopped = true; }
   };
   Client client() { return {localAddress, _currentClient.stopped}; }
-  void collectHeaders(const char**, size_t) {}
+  std::set<std::string> collectedHeaders;
+  void collectHeaders(const char** names, size_t count) {
+    collectedHeaders = std::set<std::string>(names, names + count);
+  }
   void on(const char* path, int method, std::function<void()> callback) { routes[{path, method}] = callback; }
   void onNotFound(std::function<void()> callback) { notFound = callback; }
   void begin() { testWeb::started = this; }

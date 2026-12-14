@@ -12,6 +12,9 @@ unsigned long millis() { return clockMs; }
 void pump_inhibit() {}
 int main() {
   wifiOTA_begin(); restMode_begin(); WebServer server; wifiWeb_register(server);
+#if defined(GROVA_FOUNDER_APP)
+  assert(server.collectedHeaders.count("Origin") && server.collectedHeaders.count("Sec-Fetch-Site"));
+#endif
   const auto hasError = [&](const char* code) {
     return std::string(server.body.c_str()).find(std::string("\"error\":\"") + code + "\"") != std::string::npos;
   };

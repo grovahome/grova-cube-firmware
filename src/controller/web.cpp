@@ -111,8 +111,12 @@ static size_t httpAuthorityLength(const char* authority, size_t length) {
   return length;
 }
 
-static bool rejectForeignOrigin() {
-  if (!server.hasHeader("Origin")) return false;
+static bool requestOriginAllowed() {
+  // A browser can supply Fetch Metadata even when Origin is absent.
+  if (server.hasHeader("Sec-Fetch-Site") && server.header("Sec-Fetch-Site") != "same-origin") {
+    return false;
+  }
+  if (!server.hasHeader("Origin")) return true;
   constexpr char Scheme[] = "http://";
   constexpr size_t SchemeLength = sizeof(Scheme) - 1;
   const String origin = server.header("Origin");
@@ -122,8 +126,13 @@ static bool rejectForeignOrigin() {
       memcmp(origin.c_str(), Scheme, SchemeLength) == 0) {
     const char* authority = origin.c_str() + SchemeLength;
     if (httpAuthorityLength(authority, origin.length() - SchemeLength) == hostLength &&
-        strncasecmp(authority, host.c_str(), hostLength) == 0) return false;
+        strncasecmp(authority, host.c_str(), hostLength) == 0) return true;
   }
+  return false;
+}
+
+static bool rejectForeignOrigin() {
+  if (requestOriginAllowed()) return false;
   server.sendHeader("Cache-Control", "no-store");
   server.sendBoundedJson(403, {},
                 R"({"ok":false,"message":"Request origin must match the controller","error":"REQUEST_ORIGIN"})");

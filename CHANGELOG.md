@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-002, Founder .381. Control and the three POST previews require same-origin Fetch Metadata when supplied. Clients without this header retain the existing Origin checks.
+
 - SEC-004. The first-flash verifier enforces the pinned partition generator’s four-byte minimum for data offsets and the unflagged Founder profile.
 
 - PERF-001. The combined capacity tests now cover the maximum checked dashboard layout and recovery after simulated allocation failures.

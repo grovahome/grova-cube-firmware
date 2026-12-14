@@ -3854,10 +3854,7 @@ int main(int argc, char** argv) {
     server.requestHeaders["Content-Type"] = "application/json";
     const auto stored = testNvs::data;
     const auto outputWrites = outputDriverWrites;
-    for (const auto* origin : {"null", "https://grova.local", "http://grova.local:8000",
-                              "http://grova.local/path", "http://grova.local.example",
-                              "http://other.example"}) {
-      server.requestHeaders["Origin"] = origin;
+    const auto rejectAll = [&] {
       for (const auto* route : {"/api/v1/control", "/api/v1/automation/preview",
                                "/api/v1/profiles/bindings/preview", "/api/v1/profiles/import/preview"}) {
         server.setRequestBody(R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"origin-check"})");
@@ -3868,14 +3865,30 @@ int main(int argc, char** argv) {
         assert(server.responseHeaders["Cache-Control"] == "no-store");
         assert(testNvs::data == stored && outputDriverWrites == outputWrites && restMode_isEnabled());
       }
+    };
+    for (const auto* origin : {"null", "https://grova.local", "http://grova.local:8000",
+                              "http://grova.local/path", "http://grova.local.example",
+                              "http://other.example"}) {
+      server.requestHeaders["Origin"] = origin;
+      rejectAll();
     }
-    server.requestHeaders["Origin"] = "http://GROVA.local";
+    server.requestHeaders["Sec-Fetch-Site"] = "same-origin";
+    rejectAll();  // A matching site claim never overrides a foreign Origin.
+    for (const auto* site : {"cross-site", "same-site", "none", "unknown"}) {
+      server.requestHeaders["Sec-Fetch-Site"] = site;
+      server.requestHeaders.erase("Origin");
+      rejectAll();
+      server.requestHeaders["Origin"] = "http://GROVA.local";
+      rejectAll();
+    }
+    server.requestHeaders["Sec-Fetch-Site"] = "same-origin";
     server.request("/api/v1/control", HTTP_POST);
     assert(server.code == 200 && !restMode_isEnabled());
     server.setRequestBody("{}");
     server.request("/api/v1/profiles/bindings/preview", HTTP_POST);
     assert(server.code == 400 && server.indexedArgumentReads == 1);
     server.requestHeaders.erase("Origin");
+    server.requestHeaders.erase("Sec-Fetch-Site");
     server.setRequestBody(R"({"cmd":"stop_all"})");
     server.request("/api/v1/control", HTTP_POST);
     assert(server.code == 200 && restMode_isEnabled());
