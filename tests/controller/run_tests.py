@@ -192,9 +192,10 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), '--plan-flipped-intent-load', str(ota_snapshot), str(offset)],
                        cwd=root, check=True)
     print('Founder release storage: 41 invalid lengths and 40 single-byte mutations held Pause')
-    for scenario in ['accept', 'settings', 'driver', 'rest', 'confirm', 'state']:
+    for scenario in ['accept', 'settings', 'driver', 'rest', 'confirm', 'state',
+                     'missing', 'new', 'invalid', 'aborted', 'unknown']:
         subprocess.run([str(api_binary), '--ota-boot-' + scenario, str(ota_snapshot)], cwd=root, check=True)
-    print('Founder pending OTA boot: local acceptance, durable Pause and failure interlocks passed')
+    print('Founder OTA boot (11 scenarios): local acceptance, durable Pause and failure interlocks passed')
 
     for mode in ['--fan-integration','--fan-save','--fan-load','--auto-integration','--auto-save','--auto-load','--auto-clock-loss','--auto-clock-loss-config','--auto-clock-loss-enabled','--backup-integration','--backup-save','--backup-load']:
         subprocess.run([str(api_binary),mode,str(plan_snapshot)],cwd=root,check=True)

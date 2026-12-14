@@ -4601,6 +4601,20 @@ matched the expected state.
 Failure-triggered rollback and electrical output behavior still require
 physical qualification. See [boot acceptance](architecture.md#founder-ota-boot-acceptance).
 
+## Founder OTA boot state matrix
+
+The .389 host runner restores equipment with a saved release for each of
+eleven independent application starts. In addition to the six existing
+acceptance and failure cases it injects a missing running partition and
+SDK states `new`, `invalid`, `aborted` and an unknown numeric value.
+Each of these five cases reports `state_unavailable` for acceptance,
+keeps the distinct SDK state where known and omits slot and state when
+the partition is missing. Two calls to finish initialization produce zero
+SDK confirmations. Pause persists, the five auxiliary demands stay at
+zero after clock recovery and explicit Resume is refused. These synthetic
+states exercise application decisions only. Bootloader selection,
+rollback and electrical behavior remain bench checks.
+
 ## Founder OTA acceptance design review
 
 Reviewed the pinned Arduino `initArduino()` implementation and the Founder

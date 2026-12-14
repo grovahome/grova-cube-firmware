@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Exercise missing partition, new, invalid, aborted and unknown image states at application startup.
+
 - TEST-004. Add a blank analog meter worksheet and an offline tolerance and uncertainty calculation per output.
 
 - CFG-001 / CFG-002. Add optional `--display-geometry` to configuration capture, verification, preview and update comparison.

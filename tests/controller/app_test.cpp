@@ -1956,6 +1956,11 @@ int main(int argc, char** argv) {
     if (!strcmp(mode, "--ota-boot-rest")) testNvs::failKey = "vgrow-rest/enabled";
     if (!strcmp(mode, "--ota-boot-confirm")) confirmResult = ESP_ERR_NOT_SUPPORTED;
     if (!strcmp(mode, "--ota-boot-state")) runningStateResult = ESP_ERR_NOT_SUPPORTED;
+    if (!strcmp(mode, "--ota-boot-missing")) runningPartition = nullptr;
+    if (!strcmp(mode, "--ota-boot-new")) runningState = ESP_OTA_IMG_NEW;
+    if (!strcmp(mode, "--ota-boot-invalid")) runningState = ESP_OTA_IMG_INVALID;
+    if (!strcmp(mode, "--ota-boot-aborted")) runningState = ESP_OTA_IMG_ABORTED;
+    if (!strcmp(mode, "--ota-boot-unknown")) runningState = static_cast<esp_ota_img_states_t>(42);
   }
   for (const char* reason : {"PANIC", "BROWNOUT", "INTERRUPT_WATCHDOG", "TASK_WATCHDOG", "WATCHDOG",
                              "UNKNOWN", "", "NEW_RESET_CAUSE"}) {
@@ -3702,7 +3707,8 @@ int main(int argc, char** argv) {
   if (otaBootTest) {
     const bool accepted = !strcmp(mode, "--ota-boot-accept");
     const bool confirmFailed = !strcmp(mode, "--ota-boot-confirm");
-    const bool stateFailed = !strcmp(mode, "--ota-boot-state");
+    const bool stateFailed = !runningPartition || runningStateResult != ESP_OK ||
+                             runningState != ESP_OTA_IMG_PENDING_VERIFY;
     assert(!confirmCalls && restMode_isEnabled());
     assert(!founderApp::setRest(false));
     founderApp::finishBootAcceptance();
@@ -3712,8 +3718,17 @@ int main(int argc, char** argv) {
     assert(boot["firmware_ota"]["acceptance"] ==
            (accepted ? "accepted" : confirmFailed ? "confirmation_failed" :
             stateFailed ? "state_unavailable" : "safety_failed"));
-    assert(boot["firmware_ota"]["state"] ==
-           (accepted ? "valid" : stateFailed ? "unavailable" : "pending_verify"));
+    if (!runningPartition) {
+      assert(boot["firmware_ota"]["running_slot"].isUnbound());
+      assert(boot["firmware_ota"]["state"].isUnbound());
+    } else {
+      const char* expectedState = !strcmp(mode, "--ota-boot-new") ? "new" :
+                                  !strcmp(mode, "--ota-boot-invalid") ? "invalid" :
+                                  !strcmp(mode, "--ota-boot-aborted") ? "aborted" :
+                                  accepted ? "valid" : stateFailed ? "unavailable" : "pending_verify";
+      assert(boot["firmware_ota"]["state"] == expectedState);
+      assert(boot["firmware_ota"]["running_slot"] == "ota_1");
+    }
     assert(boot["healthy"] == accepted && boot["warning"] == (accepted ? "OK" : "OTA_BOOT"));
     assert(founderOutputs::inhibited() == !accepted);
     if (!strcmp(mode, "--ota-boot-rest")) {

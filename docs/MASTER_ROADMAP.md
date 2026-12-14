@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001, Founder .389 host regression.** All eleven [boot scenarios](software-validation.md#founder-ota-boot-state-matrix) passed. Five additional SDK states kept a previously released configuration paused without confirming the image. Physical rollback remains open.
+
 - **TEST-004, offline analog worksheet.** The [meter worksheet](board-bringup.md#offline-analog-worksheet) grades each channel independently against a supplied tolerance. Four synthetic tests passed. The blank form remains INCONCLUSIVE. The operator report of 14 December still lacks meter values, tolerance and a separate return-to-zero observation.
 
 - **CFG-001 / CFG-002, display geometry.** Opt-in format 8 captures only active controller, rotation and offset, comparing these during preview and across OTA. The loopback archives passed independently and with RTC and hostname options. All 57 OTA and 13 update tests passed, including mid-capture changes and digest mismatch. The .327 receipt still matched. Display hardware and coordinated restoration remain open.
