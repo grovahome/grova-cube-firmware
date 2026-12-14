@@ -1704,6 +1704,7 @@ int main(int argc, char** argv) {
     const auto gzip = page;
     assert(std::ofstream(argv[3], std::ios::binary).write(page.data(), page.size()));
     testSocket::onSend = [](size_t length) {
+      simulatedTimerOffsetUs += 37;
       if (testSocket::attempts % 4 == 1) {
         errno = EAGAIN;
         return -1;
@@ -1723,6 +1724,7 @@ int main(int argc, char** argv) {
     server.requestHeaders["Accept-Encoding"] = "gzip";
     server.request("/", HTTP_GET);
     assert(server.code == 200);
+    assert(statusJson()["dashboard_http_timing"]["active"] == 2);
     server.clientSocket = 1;
     server.request("/", HTTP_GET);
     assert(server.code == 503 && server.responseHeaders.at("Retry-After") == "1");
@@ -1750,6 +1752,13 @@ int main(int argc, char** argv) {
     testSocket::onSend = nullptr;
     fetch("gzip");
     assert(page == gzip);
+    const auto report = statusJson();
+    const auto timing = report["dashboard_http_timing"];
+    assert(timing["active"] == 0 && timing["completed"] == 12);
+    assert(timing["timeouts"] == 1 && timing["busy"] == 1 && timing["errors"] == 1);
+    assert(timing["max_step_us"] == 37 && timing["max_elapsed_ms"] == 5000);
+    const auto mqtt = founderApp::status(founderApp::StatusView::Mqtt);
+    assert(mqtt.length() && !strstr(mqtt.c_str(), "dashboard_http_timing"));
     webSetupNetwork = true;
     server.request("/", HTTP_GET);
     assert(!server.usedSendP && !server.responseHeaders.count("Content-Encoding"));

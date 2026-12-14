@@ -1322,6 +1322,16 @@ their slots. The browser suites ran on the same byte-verified fixture.
 On-device socket lifetime, throughput and loop latency remain unverified.
 The framework still parses incoming requests synchronously.
 
+Since .385 local status includes `dashboard_http_timing`. The two slots
+share an `active` gauge. Saturating counters count bodies accepted by the
+local socket (`completed`), expired slots (`timeouts`), header or socket
+failures (`errors`) and requests refused for lack of a slot (`busy`).
+Socket acceptance cannot prove receipt by a browser. The boot peaks cover
+time from admission through close (`max_elapsed_ms`, including waiting)
+and one call advancing a slot (`max_step_us`, including close on exit).
+MQTT omits this object. The host fixture recorded 12 completions and one
+of each other outcome, with both slots free after recovery.
+
 The Founder build generates a gzip representation of the operational dashboard.
 Both representations are served directly from program memory. Clients offering
 gzip in an unweighted encoding list receive the compressed representation, and

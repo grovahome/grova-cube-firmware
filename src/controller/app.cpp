@@ -1,4 +1,5 @@
 #include "controller/app.h"
+#include "controller/web.h"
 #include "controller/dashboard_layout.h"
 
 #include <Preferences.h>
@@ -736,6 +737,17 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["http_route_counts_omit_zero"] = true;
   founderHistory::appendCaptureTiming(j);
   appendRouteTimings(j, "history_http_timing", HistoryRouteNames, historyHttpTiming, true);
+  if (view == StatusView::Local) {
+    const auto page = founderWeb::dashboardTiming();
+    auto timing = j["dashboard_http_timing"].to<JsonObject>();
+    timing["active"] = page.active;
+    timing["completed"] = page.completed;
+    timing["timeouts"] = page.timeouts;
+    timing["errors"] = page.errors;
+    timing["busy"] = page.busy;
+    timing["max_elapsed_ms"] = page.maxElapsedMs;
+    timing["max_step_us"] = page.maxStepUs;
+  }
   if (statusHttpTiming.last.status) {
     statusHttpTiming.write(j["status_http_timing"].to<JsonObject>());
   }

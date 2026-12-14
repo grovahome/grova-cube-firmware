@@ -24,6 +24,10 @@
 #include "modules/wifi_web.h"
 namespace founderWeb {
 namespace {
+DashboardTiming dashboard;
+void increment(uint32_t& value) {
+  if (value != UINT32_MAX) ++value;
+}
 const char DashboardGzip[] PROGMEM =
 #include "grova_dashboard_gzip.inc"
 ;
@@ -59,6 +63,7 @@ class FounderWebServer final : public WebServer {
       _prepareHeader(page.header, 200, "text/html; charset=utf-8", page.length);
       if (page.header.length() < 4 ||
           memcmp(page.header.c_str() + page.header.length() - 4, "\r\n\r\n", 4)) {
+        increment(dashboard.errors);
         _currentClient.stop();
         return;
       }
@@ -68,8 +73,10 @@ class FounderWebServer final : public WebServer {
       page.body = gzip ? DashboardGzip : FOUNDER_PAGE;
       page.offset = 0;
       page.started = millis();
+      ++dashboard.active;
       return;
     }
+    increment(dashboard.busy);
     sendHeader("Retry-After", "1");
     sendHeader("Cache-Control", "no-store");
     sendBoundedJson(503, {}, R"({"error":"DASHBOARD_BUSY"})");
@@ -81,7 +88,11 @@ class FounderWebServer final : public WebServer {
       auto& page = pages[nextPage];
       nextPage = (nextPage + 1) % PageSlots;
       if (page.body) {
+        const auto startUs = esp_timer_get_time();
         page.advance();
+        const auto step = esp_timer_get_time() - startUs;
+        if (step > dashboard.maxStepUs)
+          dashboard.maxStepUs = step > UINT32_MAX ? UINT32_MAX : uint32_t(step);
         return;
       }
     }
@@ -137,7 +148,8 @@ class FounderWebServer final : public WebServer {
     void advance() {
       const int socket = client.fd();
       const size_t total = header.length() + length;
-      if (socket >= 0 && uint32_t(millis()) - started < PageBudgetMs) {
+      const bool expired = uint32_t(millis()) - started >= PageBudgetMs;
+      if (socket >= 0 && !expired) {
         const bool inHeader = offset < header.length();
         const char* data = inHeader ? header.c_str() + offset : body + (offset - header.length());
         const size_t remaining = (inHeader ? header.length() : total) - offset;
@@ -150,6 +162,12 @@ class FounderWebServer final : public WebServer {
         }
       }
       client.stop();
+      --dashboard.active;
+      if (expired) increment(dashboard.timeouts);
+      else if (offset == total) increment(dashboard.completed);
+      else increment(dashboard.errors);
+      const uint32_t elapsed = uint32_t(millis()) - started;
+      if (elapsed > dashboard.maxElapsedMs) dashboard.maxElapsedMs = elapsed;
       body = nullptr;
       header = "";
     }
@@ -163,6 +181,8 @@ class FounderWebServer final : public WebServer {
   bool headerSent = false;
   founderApp::HttpWriteFailure failure{};
 };
+
+DashboardTiming dashboardTiming() { return dashboard; }
 
 static FounderWebServer server(80);
 using founderApp::HistoryRoute;
