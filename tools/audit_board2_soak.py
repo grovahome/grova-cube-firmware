@@ -262,8 +262,9 @@ def verify_rotation_plan(start, duration):
         raise ValueError("Expected planned 300 s route limit and pinned equipment digest")
 
 
-def confirm_qualification_start(pretest, finished_at, path):
+def qualification_prefix(path):
     # Only complete records count. Never scan the growing qualification capture.
+    digest = hashlib.sha256()
     with path.open("rb") as raw:
         rows = []
         for _ in range(2):
@@ -273,8 +274,14 @@ def confirm_qualification_start(pretest, finished_at, path):
             row = parse_controller_json(line.decode("utf-8"))
             if not isinstance(row, dict):
                 raise ValueError("Expected a qualification record")
+            # Normalize CRLF from Windows copies, retaining every other byte.
+            digest.update(line[:-1].removesuffix(b"\r") + b"\n")
             rows.append(row)
-    start, sample = rows
+    return rows, digest.hexdigest()
+
+
+def confirm_qualification_start(pretest, finished_at, path):
+    (start, sample), digest = qualification_prefix(path)
     verify_rotation_plan(start, 86400)
     fields = ("type", "firmware", "expected_cube_id", "expected_boot_session_id", "expected_elf_sha256",
               "expected_slot", "expected_equipment_revision", "expected_equipment_sha256", "history_routes",
@@ -287,13 +294,16 @@ def confirm_qualification_start(pretest, finished_at, path):
     finished, started, observed = (parse_timestamp(value) for value in (finished_at, start.get("at"), sample.get("at")))
     if None in (finished, started, observed) or not finished <= started <= observed:
         raise ValueError("Qualification timestamps do not follow the completed pretest")
-    return {"started_at": start["at"], "first_sample_at": sample["at"], "planned_duration_s": 86400,
+    return {"start_sha256": digest, "started_at": start["at"], "first_sample_at": sample["at"], "planned_duration_s": 86400,
             "firmware": start["firmware"], "boot_session_id": sample["boot_session_id"],
             "firmware_elf_sha256": sample["firmware_elf_sha256"]}
 
 
 def audit(directory, selected_series, pretest_image=None, long_stage=None, *, explain=False,
-          qualification_start=None, historical_310=False):
+          qualification_start=None, historical_310=False, expected_start_sha256=None):
+    if expected_start_sha256 is not None and (
+            not selected_series or pretest_image is not None or historical_310 or long_stage is not None):
+        raise ValueError("Start pin requires a completed --selected-series 24-hour recording")
     if historical_310 and (selected_series or pretest_image is not None or long_stage is not None):
         raise ValueError("Historical comparison cannot be used for qualification")
     if qualification_start is not None and pretest_image is None:
@@ -304,8 +314,13 @@ def audit(directory, selected_series, pretest_image=None, long_stage=None, *, ex
     if not isinstance(report, dict) or not isinstance(recorded_result, dict):
         raise ValueError("Expected report and result objects")
     raw = directory / "perf-003.jsonl"
-    with raw.open(encoding="utf-8") as source:
-        start = parse_controller_json(source.readline())
+    if expected_start_sha256 is not None:
+        (start, _), digest = qualification_prefix(raw)
+        if digest != expected_start_sha256.lower():
+            raise ValueError("Recording does not match the pinned qualification start SHA-256")
+    else:
+        with raw.open(encoding="utf-8") as source:
+            start = parse_controller_json(source.readline())
     if (not isinstance(start, dict) or start.get("type") != "start" or start.get("expected_cube_id") != BOARD or
             any(start.get(key) is None for key in ("expected_slot", "expected_boot_session_id",
                                                    "expected_equipment_revision", "expected_elf_sha256"))):
@@ -351,6 +366,8 @@ def audit(directory, selected_series, pretest_image=None, long_stage=None, *, ex
     if replay.returncode not in (0, 1) or not replay.stdout.strip():
         raise ValueError("Local recorder could not replay the raw capture")
     result = reconcile(report, recorded_result, parse_controller_json(replay.stdout), replay.returncode)
+    if expected_start_sha256 is not None:
+        result["matched_start_sha256"] = digest
     if explain:
         result["gap_attempt_evidence"] = explain_gaps(raw, result)
     if pretest_image is not None:
@@ -381,10 +398,13 @@ if __name__ == "__main__":
                         help="Audit a 35-minute ten-route pretest against this verified application")
     parser.add_argument("--confirm-24h-start", type=Path, metavar="QUALIFICATION.jsonl",
                         help="With --pretest-image, check the subsequent start and first sample")
+    parser.add_argument("--expect-start-sha256",
+                        help="Require the two-record SHA-256 from the verified 24-hour handoff")
     args = parser.parse_args()
     try:
         report = audit(args.directory, args.selected_series, args.pretest_image, args.long_stage, explain=args.explain_gaps,
-                       qualification_start=args.confirm_24h_start, historical_310=args.historical_310)
+                       qualification_start=args.confirm_24h_start, historical_310=args.historical_310,
+                       expected_start_sha256=args.expect_start_sha256)
     except (ValueError, OSError) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2))

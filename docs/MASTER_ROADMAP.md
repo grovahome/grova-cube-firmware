@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-003, .327 run identity.** The [13 December handoff](board-bringup.md#verify-the-board-2-stage-handoff-from-recorder-files) now supplies a digest for the exact first two records. Using it against the completed 10 December archive rejected the mismatch before replay (exit 2). The independent older audit still returned FAIL (exit 1). All 162 soak tests passed. The newer 24-hour result remains unknown.
+
 - **SEC-004, image segments.** Both offline verifiers accepted an invalid segment length with matching checksum and digest. They now enforce the same four-byte length rule as the pinned esptool writer on each segment. All 54 OTA tests passed, 60 package tests passed and the Windows symlink case skipped. The archived .327 image, .310 to .327 transition evidence and .387 first-flash package verified. No on-device enforcement is claimed.
 
 - **HIST-004, offline archive.** Optional `export --max-bytes` caps staged UTF-8 data for files and pipes. Exact-size, one-byte-short, empty and multibyte cases passed in 57 history and 16 temperature tests. CLI checks passed for JSON Lines and Influx. Controller retention and physical storage remain open.

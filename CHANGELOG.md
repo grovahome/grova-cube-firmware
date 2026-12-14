@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003. Allow a completed 24-hour replay to require the recorded pretest handoff digest.
+
 - SEC-004. Reject application and bootloader segment lengths outside the pinned image writer format.
 
 - HIST-004. Add optional byte limits to staged SQLite history exports before publishing to a file or pipe.

@@ -206,6 +206,29 @@ class SoakAuditTest(unittest.TestCase):
                 return confirm_qualification_start(start, finished, path)
 
             self.assertEqual(confirm(start, sample, "\nunfinished third line")["first_sample_at"], start["at"])
+            digest = confirm(start, sample)["start_sha256"]
+            directory = Path(folder)
+            for name in ("report.json", "result.json"):
+                (directory / name).write_text("{}", encoding="utf-8")
+            raw = directory / "perf-003.jsonl"
+            prefix = path.read_bytes().replace(b"\r\n", b"\n")
+            with patch("audit_board2_soak.subprocess.run") as replay, patch(
+                    "audit_board2_soak.reconcile", return_value={"qualification": "FAIL"}):
+                replay.return_value = subprocess.CompletedProcess([], 1, "{}")
+                for sep in (b"\n", b"\r\n"):
+                    raw.write_bytes(prefix.replace(b"\n", sep) + b'{"type":"finished"}\n')
+                    result = audit(directory, True, expected_start_sha256=digest.upper())
+                    self.assertEqual(result, {"qualification": "FAIL", "matched_start_sha256": digest})
+                for other, first in ((dict(start, at="2026-12-14T19:43:36+00:00"), sample),
+                                     (start, dict(sample, uptime_s=99))):
+                    raw.write_text(json.dumps(other) + "\n" + json.dumps(first) + "\n", encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "pinned qualification start"):
+                        audit(directory, True, expected_start_sha256=digest)
+                with self.assertRaisesRegex(ValueError, "Start pin"):
+                    audit(directory, False, expected_start_sha256=digest)
+                with self.assertRaisesRegex(ValueError, "Start pin"):
+                    audit(directory, True, long_stage="72h", expected_start_sha256=digest)
+                self.assertEqual(replay.call_count, 2)
             for key, changed in (("firmware", "newer"), ("expected_equipment_revision", 1),
                                  ("history_routes", []), ("duration_s", 2100), ("at", finished.replace("35", "30"))):
                 with self.subTest(key=key), self.assertRaises(ValueError):

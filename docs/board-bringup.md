@@ -2302,3 +2302,16 @@ python tools/audit_board2_soak.py pretest --pretest-image firmware.bin --confirm
 
 The handoff check reads only the first two complete qualification records.
 A completed qualification still requires its own report, result and full replay.
+The handoff returns `qualification_start.start_sha256` over the first two
+records with LF endings. Keep this value with the pretest evidence. For
+the .327 start on 13 December at 19:43:36 UTC, the archived two records
+gave the digest in the following offline command. Run it on a completed
+copy with its own report and result.
+
+```sh
+python tools/audit_board2_soak.py qualification --selected-series --explain-gaps --expect-start-sha256 9111c923d0448e0ce9066334405dcff2a253ba9787d890adb2b1fb2051eb6dc4
+```
+
+A mismatch exits with code 2 before replay. CRLF copies are accepted.
+A matching prefix identifies the handoff only. All full-run checks still
+apply, and later records are outside this digest.
