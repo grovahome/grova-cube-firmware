@@ -494,9 +494,11 @@ python tools/archive_history.py configure board.sqlite --controller grova-core-0
 python tools/archive_history.py pull board.sqlite http://cube.local --cube-id grova-core-001122334455 --series OUT12_1 actuation.percent
 ```
 
-Use `pull --sample-ages` with one exact sensor series to retrieve measured ages
-alongside its samples. The request is limited to 24 KiB and verifies the selected
-source and quantity as well as the capture identity. A subsequent pull can add
+Use `pull --sample-ages` with repeated `--series SOURCE SIGNAL` arguments for up
+to 64 distinct sensor series. Each exact series uses one request limited to 24 KiB.
+All responses must match the same cube and boot. Each series keeps its own
+sample window and ages. Overlapping uptime ticks must agree on the observed
+epoch. The archive commits the complete selection in one transaction. A subsequent pull can add
 ages to existing points originally imported from bulk history. Unavailable ages
 stay null. Example for the Board 1 temperature port:
 

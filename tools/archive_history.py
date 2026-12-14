@@ -15,7 +15,7 @@ import time
 from check_ota import IDENTIFIED_HISTORY_PATH, request_json
 from export_history_influx import point_line, series_prefix
 from record_soak import BOOT_SESSION_HEX, UINT32_MAX
-from compare_actuation_history import (CUBE_ID, MAX_HISTORY_BYTES, check_capture_identity, read_history,
+from compare_actuation_history import (CUBE_ID, MAX_HISTORY_BYTES, MAX_SERIES, check_capture_identity, read_history,
                                        selected_dated_series, valid_sample_age, valid_sample_value)
 
 
@@ -149,27 +149,44 @@ def ingest(path, snapshot, controller, selection, now, *, cube_id=None, boot=Non
 
 
 def pull(path, origin, cube_id, selection, boot=None, *, sample_ages=False):
-    if sample_ages:
-        if len(selection) != 1:
-            raise ValueError("Choose exactly one sensor series to pull its measured ages")
-        source, signal = selection[0]
+    if not sample_ages:
+        history = request_json(origin, IDENTIFIED_HISTORY_PATH, MAX_HISTORY_BYTES)
+        counts = ingest_history(path, history, cube_id, selection, int(time.time()), cube_id=cube_id, boot=boot)
+        return {**counts, "cube_id": cube_id, "boot_session_id": history["capture"]["boot_session_id"]}
+
+    keys = list(dict.fromkeys(tuple(key) for key in selection))
+    if not 1 <= len(keys) <= MAX_SERIES:
+        raise ValueError(f"Choose between 1 and {MAX_SERIES} exact sensor series to pull measured ages")
+    batches = []
+    observed = {}
+    for source, signal in keys:
         history = request_json(origin, IDENTIFIED_HISTORY_PATH, 24 * 1024, history_series=(source, signal))
-        rows = history.get("series") if isinstance(history, dict) else None
+        capture = check_capture_identity(history, cube_id, boot)
+        boot = capture["boot_session_id"]
+        rows = history.get("series")
         if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict) or
                 (rows[0].get("source"), rows[0].get("signal"), rows[0].get("kind")) != (source, signal, "sensor") or
                 "sample_age_ms" not in rows[0]):
             raise ValueError("Expected the requested sensor series with measured ages")
-    else:
-        history = request_json(origin, IDENTIFIED_HISTORY_PATH, MAX_HISTORY_BYTES)
-    counts = ingest_history(path, history, cube_id, selection, int(time.time()), cube_id=cube_id, boot=boot)
-    return {**counts, "cube_id": cube_id, "boot_session_id": history["capture"]["boot_session_id"]}
+        ticks, epochs, selected = selected_dated_series(history, [(source, signal)])
+        for tick, epoch in zip(ticks, epochs):
+            if observed.setdefault(tick, epoch) != epoch:
+                raise ValueError("Conflicting observed timestamp for a shared capture")
+        batches.append((selected[0], ticks, epochs))
+    counts = store_series(path, cube_id, int(time.time()), capture, batches, sum(epoch is None for epoch in observed.values()))
+    return {**counts, **capture}
 
 
 def ingest_history(path, history, controller, selection, now, *, cube_id, boot):
     capture = check_capture_identity(history, cube_id, boot)
-    provenance = (capture["cube_id"], capture["boot_session_id"]) if capture else (None, None)
     ticks, epochs, selected = selected_dated_series(history, selection)
-    counts = {"inserted": 0, "existing": 0, "timing_added": 0, "outside_retention": 0, "undated_samples": epochs.count(None)}
+    batches = [(row, ticks, epochs) for row in selected]
+    return store_series(path, controller, now, capture, batches, epochs.count(None))
+
+
+def store_series(path, controller, now, capture, batches, undated):
+    provenance = (capture["cube_id"], capture["boot_session_id"]) if capture else (None, None)
+    counts = {"inserted": 0, "existing": 0, "timing_added": 0, "outside_retention": 0, "undated_samples": undated}
     with closing(open_existing(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         label, days = archive_settings(db)
@@ -178,7 +195,7 @@ def ingest_history(path, history, controller, selection, now, *, cube_id, boot):
         apply_saved_limit(db)
         migrate_points(db)
         counts["expired_points"] = expire(db, days, now)
-        for row in selected:
+        for row, ticks, epochs in batches:
             ages = row.get("sample_age_ms", [None] * len(ticks))
             for epoch, tick, value, age in zip(epochs, ticks, row["values"], ages):
                 if epoch is None:
@@ -382,7 +399,7 @@ def main():
     live.add_argument("archive", type=Path)
     live.add_argument("origin", help="Controller HTTP origin")
     live.add_argument("--cube-id", required=True, help="Expected board ID and configured archive label")
-    live.add_argument("--sample-ages", action="store_true", help="Request measured sample ages for one exact sensor series")
+    live.add_argument("--sample-ages", action="store_true", help="Request measured sample ages for each exact sensor series")
     live.add_argument("--expect-boot", help="Require this embedded boot session")
     live.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
     commands.add_parser("prune", help="Apply the saved retention period").add_argument("archive", type=Path)

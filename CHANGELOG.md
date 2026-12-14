@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-004 / SENS-001. The host archive pulls measured ages for up to 64 exact sensor series in one transaction.
+
 - OTA-001. Interrupted-transfer postflight can match a verified local candidate to the declared size of one new partial transfer in the preflight boot session.
 
 - OTA-001. Opt-in USB serial progress reports written and declared bytes during the blocking ArduinoOTA transfer.

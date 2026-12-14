@@ -372,7 +372,7 @@ class ActuationHistoryTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         read()
                     server.short = False
-                    with self.assertRaisesRegex(ValueError, "exactly one"):
+                    with self.assertRaisesRegex(ValueError, "between 1 and"):
                         pull(path, origin, cube, [], sample_ages=True)
                     self.assertEqual(requests, ["/api/v1/history?identity=1"] * 4)
                     def read_ages():
@@ -389,6 +389,56 @@ class ActuationHistoryTest(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+
+    def test_pull_multiple_sensor_ages_pins_boot_and_commits_shifted_windows_together(self):
+        cube, boot = "grova-core-001122334455", "0123456789abcdef"
+        now = 1700001000
+        other = "SHT4x@ch2/0x44"
+        keys = [(SENSOR, QUANTITY), (other, QUANTITY)]
+        def response(source, offset, ages):
+            history = snapshot(offset * 30000)
+            history["capture"] = {"cube_id": cube, "boot_session_id": boot}
+            history["series"] = history["series"][:1]
+            row = history["series"][0]
+            row.update(source=source, sample_age_ms=[ages] * 11)
+            for i, sample in enumerate(history["samples"]):
+                sample["epoch_s"] = now - 600 + (offset + i) * 30
+            return history
+
+        a, b = response(SENSOR, 0, 20), response(other, 1, 45)
+        a["series"][0]["values"][1] = a["series"][0]["sample_age_ms"][1] = None
+        with tempfile.TemporaryDirectory() as root, patch("archive_history.time.time", return_value=now):
+            path = Path(root) / "live.sqlite"
+            configure(path, cube, 7, now)
+            def read(second):
+                with patch("archive_history.request_json", side_effect=[a, second]) as get:
+                    result = pull(path, "fixture", cube, keys + keys, sample_ages=True)
+                    self.assertEqual([call.kwargs["history_series"] for call in get.call_args_list], keys)
+                    return result
+            with patch("archive_history.request_json", side_effect=AssertionError("Unexpected request")):
+                with self.assertRaisesRegex(ValueError, "between 1 and"):
+                    pull(path, "fixture", cube, [(str(i), QUANTITY) for i in range(65)], sample_ages=True)
+            with self.assertRaisesRegex(ValueError, "identity"):
+                read(dict(b, capture=dict(b["capture"], boot_session_id="f" * 16)))
+            with self.assertRaisesRegex(ValueError, "requested sensor"):
+                read(a)
+            b["samples"][0]["epoch_s"] += 1
+            with self.assertRaisesRegex(ValueError, "shared capture"):
+                read(b)
+            b["samples"][0]["epoch_s"] -= 1
+            epoch = b["samples"][-1]["epoch_s"]
+            b["samples"][-1]["epoch_s"] = now + 1
+            with self.assertRaisesRegex(ValueError, "future"):
+                read(b)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM points").fetchone(), (0,))
+            b["samples"][-1]["epoch_s"] = epoch
+            self.assertEqual(read(b)["inserted"], 22)
+            self.assertEqual(read(b)["existing"], 22)
+            with closing(sqlite3.connect(path)) as db:
+                rows = db.execute("SELECT source,value,sample_age_ms,unit,epoch FROM points "
+                                  "WHERE uptime=30000 ORDER BY source").fetchall()
+                self.assertEqual(rows, [(other, 18, 45, "C", now - 570), (SENSOR, None, None, "C", now - 570)])
 
     def test_archive_replay_persisted_retention_and_conflict_rollback(self):
         now = 1700000000
