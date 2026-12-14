@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001, Founder .386. Verify stored assignment and plan baseline bytes before applying or starting schedules.
+
 - PERF-002 / PERF-003. Retain optional dashboard timing and boot-scoped outcome deltas in offline soak reports.
 
 - PERF-002, Founder .385. Expose dashboard queue occupancy, outcomes and elapsed vs per-pass peaks in local status.

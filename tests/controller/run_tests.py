@@ -174,7 +174,8 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
                        cwd=root, check=True)
         subprocess.run([str(api_binary), '--bound-sensor-revoked', str(revoked_snapshot)], cwd=root, check=True)
     plan_snapshot=Path(temp)/'plan-nvs.bin'
-    subprocess.run([str(api_binary), '--plan-baseline-write-failure'], cwd=root, check=True)
+    for scenario in ('--plan-configuration-readback', '--plan-baseline-readback', '--plan-baseline-write-failure'):
+        subprocess.run([str(api_binary), scenario], cwd=root, check=True)
     for mode in ('--plan-dst-skip', '--plan-dst-catchup', '--plan-dst-fold', '--plan-next-unconsumed', '--plan-next-startup-boundary', '--plan-http-send-stall'):
         subprocess.run([str(api_binary), mode], cwd=root, check=True)
     for mode in ['--plan-integration','--plan-local','--plan-interlocks','--plan-clock-step','--plan-save','--plan-load','--plan-revision-load','--plan-torn-revision-load','--plan-legacy-intent-load','--plan-legacy-revision-load','--plan-legacy-fingerprint-load','--plan-legacy-timezone-load','--plan-changed-zone-load','--plan-changed-content-load','--plan-no-intent-load','--plan-corrupt-intent-load','--plan-paused-save','--plan-paused-load','--plan-release-fail-save','--plan-release-fail-load','--plan-corrupt','--plan-history-save','--plan-history-load','--plan-calendar-restart-save','--plan-calendar-restart-load','--plan-reserved-save','--plan-reserved-load','--plan-journal-faults','--plan-history-stop','--plan-journal-migration']:

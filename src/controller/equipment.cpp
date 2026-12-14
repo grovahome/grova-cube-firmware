@@ -282,21 +282,32 @@ static bool usesBudget(const Device (&rows)[Count]) {
 }
 // Keep the second journal copy off the control task stack. Allocate before
 // writing so allocation failure cannot change the persisted reservation.
-enum class ReservationWrite { NotSaved, Unverified, Confirmed };
-template <typename T>
-static ReservationWrite writeReservation(const char* key, const T& next) {
-  std::unique_ptr<uint8_t[]> saved(new (std::nothrow) uint8_t[sizeof(T)]);
-  if (!saved || settings.putBytes(key, &next, sizeof(T)) != sizeof(T)) return ReservationWrite::NotSaved;
-  if (settings.getBytesLength(key) != sizeof(T) ||
-      settings.getBytes(key, saved.get(), sizeof(T)) != sizeof(T) ||
-      memcmp(saved.get(), &next, sizeof(T)) != 0) {
-    return ReservationWrite::Unverified;
+enum class StorageWrite { NotSaved, Unverified, Confirmed };
+static StorageWrite writeVerified(const char* key, const void* bytes, size_t size) {
+  std::unique_ptr<uint8_t[]> saved(new (std::nothrow) uint8_t[size]);
+  if (!saved || settings.putBytes(key, bytes, size) != size) return StorageWrite::NotSaved;
+  if (settings.getBytesLength(key) != size ||
+      settings.getBytes(key, saved.get(), size) != size ||
+      memcmp(saved.get(), bytes, size) != 0) {
+    return StorageWrite::Unverified;
   }
-  return ReservationWrite::Confirmed;
+  return StorageWrite::Confirmed;
+}
+template <typename T>
+static StorageWrite writeReservation(const char* key, const T& next) {
+  return writeVerified(key, &next, sizeof(next));
+}
+static StorageWrite writeConfiguration(const String& bytes) {
+  const auto result = writeVerified("configuration", bytes.c_str(), bytes.length());
+  if (result == StorageWrite::Unverified) {
+    configOk = false;
+    fingerprintReady = false;
+  }
+  return result;
 }
 static bool saveBudget(PumpBudget next) {
   next.checksum = founderStorage::bytesChecksum(&next, offsetof(PumpBudget, checksum));
-  if (writeReservation("pump-budget", next) != ReservationWrite::Confirmed) {
+  if (writeReservation("pump-budget", next) != StorageWrite::Confirmed) {
     budgetReady = false;
     return false;
   }
@@ -401,7 +412,7 @@ static bool chargeBudget(const Device& device, uint32_t runtime, uint32_t epoch)
 }
 static bool savePlanLedger(PlanLedger next) {
   next.checksum = planChecksum(next);
-  if (writeReservation("plan-ledger", next) != ReservationWrite::Confirmed) {
+  if (writeReservation("plan-ledger", next) != StorageWrite::Confirmed) {
     plansOk = false;
     return false;
   }
@@ -1263,8 +1274,11 @@ static bool processConfiguration(JsonObjectConst request, String& message, bool 
     message = "Pump runtime budget storage unavailable";
     return false;
   }
-  if (settings.putBytes("configuration", bytes.c_str(), bytes.length()) != bytes.length()) {
-    message = "Device assignment was not saved; previous assignment remains";
+  const auto stored = writeConfiguration(bytes);
+  if (stored != StorageWrite::Confirmed) {
+    message = stored == StorageWrite::Unverified
+                  ? "Device assignment could not be verified; remain paused and save again"
+                  : "Device assignment was not saved; previous assignment remains";
     return false;
   }
   fingerprintReady = false;
@@ -1301,8 +1315,8 @@ static bool reserve(unsigned i, const char* event) {
   next.next = (next.next + 1) % 16;
   next.checksum = checksum(next);
   const auto saved = writeReservation("events", next);
-  if (saved == ReservationWrite::Unverified) eventsOk = false;
-  if (saved != ReservationWrite::Confirmed) return false;
+  if (saved == StorageWrite::Unverified) eventsOk = false;
+  if (saved != StorageWrite::Confirmed) return false;
   ledger = next;
   return true;
 }
@@ -1700,7 +1714,7 @@ void loop(const founderClock::CalendarTime& calendar) {
     if (baselineChanged) {
       String bytes;
       if (!serializeConfiguration(devices, fanPorts, revision, bytes) ||
-          settings.putBytes("configuration", bytes.c_str(), bytes.length()) != bytes.length()) {
+          writeConfiguration(bytes) != StorageWrite::Confirmed) {
         plansOk = false;
         stopAll();
         restMode_setEnabled(true, true);

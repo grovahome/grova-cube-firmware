@@ -8530,6 +8530,54 @@ int main(int argc, char** argv) {
       std::cout << "Scheduled pump: ownership, setup, Pause, no replay and OTA latch passed\n";
       return 0;
     }
+    if (!strcmp(mode, "--plan-configuration-readback")) {
+      minuteOfDay = 450;
+      const auto before = highWrites[founder::OUTPUTS[1].pin];
+      for (int fault = 0; fault < 3; ++fault) {
+        testNvs::afterWrite = [fault](const std::string& key) {
+          if (key != "founder-devices/configuration") return;
+          auto& bytes = testNvs::data.at(key);
+          if (fault == 0) testNvs::failReadKey = key;
+          if (fault == 1) bytes.pop_back();
+          if (fault == 2) {
+            const std::string label = "Wasser";
+            const auto pos = std::search(bytes.begin(), bytes.end(), label.begin(), label.end());
+            assert(pos != bytes.end());
+            *pos = 'w';  // Still valid JSON and the same size.
+          }
+        };
+        assert(!run(config));
+        testNvs::afterWrite = {};
+        testNvs::failReadKey.clear();
+        assert(restMode_isEnabled() && !founderEquipment::settingsReady());
+        assert(!founderEquipment::hasAssignments() && !founderApp::setRest(false));
+        assert(statusJson()["equipment_revision"] == 0);
+        assert(highWrites[founder::OUTPUTS[1].pin] == before);
+      }
+      assert(run(config));
+      assert(founderEquipment::settingsReady() && !restMode_isEnabled());
+      assert(statusJson()["equipment_revision"] == 1);
+      return 0;
+    }
+    if (!strcmp(mode, "--plan-baseline-readback")) {
+      clockReady = false;
+      minuteOfDay = 450;
+      assert(run(config));
+      const auto before = highWrites[founder::OUTPUTS[1].pin];
+      nowMs = 600000;
+      minuteOfDay = 480;
+      clockReady = true;
+      testNvs::afterWrite = [](const std::string& key) {
+        if (key == "founder-devices/configuration") testNvs::failReadKey = key;
+      };
+      founderApp::loop();
+      testNvs::afterWrite = {};
+      assert(!testNvs::failReadKey.empty());
+      testNvs::failReadKey.clear();
+      assert(restMode_isEnabled() && !founderEquipment::settingsReady());
+      assert(!founderApp::setRest(false) && highWrites[founder::OUTPUTS[1].pin] == before);
+      return 0;
+    }
     if (!strcmp(mode, "--plan-baseline-write-failure")) {
       clockReady = false;
       minuteOfDay = 450;

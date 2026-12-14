@@ -1305,6 +1305,21 @@ checks historical gaps, later empty buckets and ring wrap. In
 after resetting all tiers. Median elapsed time across seven runs was 132 µs
 on .250 and 100 µs on .251.
 
+## Equipment readback on Founder .386
+
+A simulated store returning the requested length used to let a configuration
+with `start_plans` succeed even when its bytes could no longer be read.
+The assignment and first-clock baseline paths now reserve a verification
+buffer before writing, up to 12,288 bytes. They compare length and contents
+before accepting the write. The stored JSON and backup formats are unchanged.
+
+The host rejected an unreadable record, truncation and a same-length name
+change that still parsed. The running revision stayed unchanged in Pause.
+An explicit clean save succeeded. Loss of readback when establishing the
+initial clock baseline also held Pause and prevented a simulated pulse.
+The failed comparison cannot undo a write already accepted by NVS.
+Physical persistence, power cuts and the extra heap peak need bench evidence.
+
 ## Founder dashboard transfer
 
 Founder .384 retains two client handles, response headers and offsets.
