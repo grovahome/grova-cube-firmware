@@ -56,6 +56,7 @@ def ota_image(chip_id=9, descriptor_magic=0xabcd5432, elf=bytes.fromhex(ELF_SHA2
     data = bytes(header)
     checksum = 0xef
     for address, payload in ((0x3c000020, descriptor + identity), (0x40378000, b"code")):
+        payload += bytes(-len(payload) % 4)
         data += struct.pack("<II", address, len(payload)) + payload
         for byte in payload:
             checksum ^= byte
@@ -470,6 +471,15 @@ class CheckOtaTest(unittest.TestCase):
                 self.assertEqual(result, 2)
                 self.assertEqual(stdout, "")
                 self.assertIn(error, stderr)
+
+    def test_rejects_unaligned_second_segment_even_with_correct_checksum_and_digest(self):
+        data = bytearray(ota_image()[:-32])
+        # Extend the four-byte code segment into the zero-filled footer padding.
+        # XOR is unchanged, and the digest covers the new length.
+        struct.pack_into("<I", data, 24 + 8 + 256 + 4, 5)
+        self.image.write_bytes(data + hashlib.sha256(data).digest())
+        with self.assertRaisesRegex(ValueError, "OTA segment length"):
+            verify_ota_image(self.image)
 
     def test_rejects_application_larger_than_ota_partition(self):
         with self.image.open("wb") as image:

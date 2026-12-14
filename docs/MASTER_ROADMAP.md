@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SEC-004, image segments.** Both offline verifiers accepted an invalid segment length with matching checksum and digest. They now enforce the same four-byte length rule as the pinned esptool writer on each segment. All 54 OTA tests passed, 60 package tests passed and the Windows symlink case skipped. The archived .327 image, .310 to .327 transition evidence and .387 first-flash package verified. No on-device enforcement is claimed.
+
 - **HIST-004, offline archive.** Optional `export --max-bytes` caps staged UTF-8 data for files and pipes. Exact-size, one-byte-short, empty and multibyte cases passed in 57 history and 16 temperature tests. CLI checks passed for JSON Lines and Influx. Controller retention and physical storage remain open.
 
 - **CFG-001, Founder .387.** Time zone, RTC policy, climate targets and source pairs, and OLED preferences now verify small records on save. Six clock scenarios, display and climate regressions and the full Founder host suite passed. The S3 build and package verified (1,861,328 application bytes, SHA-256 `b38796366c68db7b5d08aac6c7a576b20f8d1e7da6821f858009b0f3bcca05cb`). Bench persistence remains open.

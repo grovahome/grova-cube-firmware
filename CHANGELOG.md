@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-004. Reject application and bootloader segment lengths outside the pinned image writer format.
+
 - HIST-004. Add optional byte limits to staged SQLite history exports before publishing to a file or pipe.
 
 - CFG-001, Founder .387. Read back time zone, RTC policy, climate settings and OLED preferences before reporting a successful save.

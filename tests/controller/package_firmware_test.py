@@ -44,6 +44,7 @@ def image(chip_id, flash_settings, payload, with_digest=True):
     header[1] = 1
     header[2:4] = flash_settings
     header[23] = int(with_digest)
+    payload += bytes(-len(payload) % 4)
     image = bytes(header) + struct.pack("<II", 0x40378000, len(payload)) + payload
     checksum = 0xef
     for byte in payload:
@@ -428,6 +429,7 @@ class PackageFirmwareTest(unittest.TestCase):
         for offset, value, expected in (
             (1, 0, "Invalid bootloader segment count"),
             (28, 0xff, "bootloader segment extends beyond the image data"),
+            (28, 5, "bootloader segment length"),
             (len(payload) - 1, payload[-1] ^ 1, "Invalid bootloader image checksum"),
         ):
             with self.subTest(expected=expected):

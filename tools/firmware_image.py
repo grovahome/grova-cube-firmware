@@ -96,6 +96,9 @@ def verify_image_segments(data, footer_limit, label):
         cursor = start + size
         if cursor >= footer_limit:
             raise ValueError(f"{label} segment extends beyond the image data")
+        # Match save_segment in the pinned esptool for every image segment.
+        if size % 4:
+            raise ValueError(f"Invalid {label} segment length at index {index}: expected a multiple of four")
         segment = memoryview(data)[start:cursor]
         if index == 0:
             first_segment = segment
