@@ -8,8 +8,11 @@ from zipfile import BadZipFile
 
 from check_ota import (BACKUP_MAX_BYTES, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES, RESTORE_PREVIEW_PATH,
                        VIRTUAL_SENSORS_PATH, get_status, request_json)
-from configuration_backup import (check_receipt, dashboard_layout_digest, read_hostname_prefix, read_rtc_enabled, read_mqtt_inputs, read_climate_inputs, read_climate_targets, read_schedule_timezone,
-                                  read_verified_backup, virtual_sensor_digest)
+from configuration_backup import (
+    check_receipt, dashboard_layout_digest, read_climate_inputs, read_climate_targets, read_display_geometry,
+    read_hostname_prefix, read_mqtt_inputs, read_rtc_enabled, read_schedule_timezone, read_verified_backup,
+    virtual_sensor_digest,
+)
 from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX
 
 
@@ -79,6 +82,8 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
     board_id = manifest["cube_id"]
     first_status = get_status(origin)
     initial = checkpoint(first_status, board_id)
+    if "display_geometry" in manifest:
+        geometry = read_display_geometry(first_status)
     if "saved_ota_hostname_prefix" in manifest:
         current_prefix = read_hostname_prefix(first_status)
     if "rtc_enabled" in manifest:
@@ -134,6 +139,8 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
     last_status = get_status(origin)
     if checkpoint(last_status, board_id) != initial:
         raise ValueError("Controller boot or configuration changed during preview")
+    if "display_geometry" in manifest and read_display_geometry(last_status) != geometry:
+        raise ValueError("Display geometry changed during preview")
     if zone is not None and (read_schedule_timezone(last_status) != active_zone or zone not in last_status["schedule_timezones"]):
         raise ValueError("Schedule timezone or available choices changed during preview")
     if archived_targets is not None and read_climate_targets(last_status) != current_targets:
@@ -156,6 +163,9 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
             instruction = ("Obtain a same-Core sensor backup covering all required sources. "
                            f"This ZIP lacks definitions for {', '.join(external)}. " + instruction)
         report["next_step"] = instruction
+    if "display_geometry" in manifest:
+        archived = manifest["display_geometry"]
+        report["display_geometry"] = {"current": geometry, "archived": archived, "matches": geometry == archived}
     if archived_targets is not None:
         report["climate_targets"] = {"current": current_targets, "archived": archived_targets,
                                     "matches": archived_targets == current_targets}

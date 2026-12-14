@@ -333,7 +333,7 @@ Add `--schedule-timezone` to the capture command to include the active
 schedule timezone. This creates a version 2 manifest with the zone identifier
 and its digest. The capture checks the zone before and after reading the
 exports. The default capture retains version 1 for older tools. The current
-offline verifier reads versions 1 through 7. With a version 2 backup, the preview
+offline verifier reads versions 1 through 8. With a version 2 backup, the preview
 command below compares the archived zone with the current setting and the
 target's available choices. To restore a different supported zone, use the
 existing timezone selector in System while paused. Include `--schedule-timezone`
@@ -360,6 +360,18 @@ currently offline. The target and timezone flags remain independently optional.
 The ZIP preview compares the archived selection with the current selection
 on the original Core. Add the same flag to the post-update receipt to check
 that the assignments survived an update. This comparison does not measure sensor health.
+
+Add `--display-geometry` to both receipts to compare the active panel
+configuration. This option creates a version 8 manifest. It saves only
+`controller`, `rotation` and `offset` under `display_geometry`, with a digest.
+The four supported rotations are 0 through 3. Offsets start at 0 and end
+at 95 for SSD1317, 127 for SH1107 and 63 for SSD1306 and SSD1312.
+The ZIP preview reports differences without applying them. The update
+comparison requires the values to match. Capture and preview reject
+changes between their two status reads. Firmware can report defaults
+when a saved preference is unreadable. The active geometry cannot prove
+persistence, physical presence, brightness or the standby page selection.
+Earlier formats remain unchanged when the flag is absent.
 
 Add `--hostname-setting` to both receipts to compare the saved OTA hostname
 prefix, including the empty factory prefix. Version 7 archives record the

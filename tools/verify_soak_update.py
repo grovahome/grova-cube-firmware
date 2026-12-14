@@ -6,7 +6,11 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from check_ota import RESET_REASONS, runtime_diagnostics
-from configuration_backup import check_receipt, DIGEST_FIELDS, SCOPE_FIELDS, read_verified_backup, validate_hostname_prefix, validate_rtc_enabled, validate_mqtt_inputs, validate_climate_inputs, validate_climate_targets
+from configuration_backup import (
+    DIGEST_FIELDS, SCOPE_FIELDS, check_receipt, read_verified_backup, validate_climate_inputs,
+    validate_climate_targets, validate_display_geometry, validate_hostname_prefix, validate_mqtt_inputs,
+    validate_rtc_enabled,
+)
 from firmware_image import receipt_chip_revision, verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE,
                          OTA_SLOTS, exact_zero_readings, parse_controller_json)
@@ -83,6 +87,9 @@ def verify_update(manifest, post, image, board, slot, *, expected_reset=None, re
     if "climate_targets" in manifest:
         if validate_climate_targets(post.get("climate_targets")) != manifest["climate_targets"]:
             raise ValueError("Configuration changed across the update at climate_targets")
+    if "display_geometry" in manifest:
+        if validate_display_geometry(post.get("display_geometry")) != manifest["display_geometry"]:
+            raise ValueError("Configuration changed across the update at display_geometry")
     if "saved_ota_hostname_prefix" in manifest:
         if validate_hostname_prefix(post.get("saved_ota_hostname_prefix")) != manifest["saved_ota_hostname_prefix"]:
             raise ValueError("Configuration changed across the update at saved_ota_hostname_prefix")

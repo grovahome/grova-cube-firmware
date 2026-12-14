@@ -1063,6 +1063,68 @@ class CheckOtaTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bundles.read_hostname_prefix(state)
 
+        original = {"controller": "SH1107", "rotation": 3, "offset": 127}
+        active = {"controller": "SSD1317", "rotation": 0, "offset": 80}
+        capture_routes[status_path]["display"] = dict(original, extra="private")
+        target_status["display"] = active
+        for options in ([], ["--hostname-setting", "--rtc-setting"]):
+            with endpoint(capture_routes, boot) as (source, _), endpoint({status_path: target_status}, boot) as (target, _):
+                receipt = cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0",
+                              "--configuration-backup", str(archive), "--display-geometry", *options)
+                self.assertEqual(receipt["display_geometry"], original)
+                path = archive.with_suffix(".json")
+                path.write_text(json.dumps(receipt))
+                manifest = cli("configuration_backup.py", str(archive), "--capture-receipt", str(path))
+                self.assertEqual((manifest["version"], manifest["display_geometry"]), (8, original))
+                self.assertEqual("saved_ota_hostname_prefix" in manifest, bool(options))
+                self.assertEqual(cli("preview_configuration.py", str(archive), target)["display_geometry"],
+                                 dict(current=active, archived=original, matches=False))
+        with ZipFile(archive) as bundle:
+            members = {name: bundle.read(name) for name in bundle.namelist()}
+        manifest["display_geometry"] = active
+        with ZipFile(archive, "w") as bundle:
+            for name, data in members.items():
+                bundle.writestr(name, json.dumps(manifest) if name == bundles.MANIFEST else data)
+        with self.assertRaisesRegex(ValueError, "geometry digest"):
+            bundles.verify(archive)
+
+    def test_display_geometry_change_during_capture_preserves_previous_archive(self):
+        geometry = dict(controller="SSD1317", rotation=0, offset=80)
+        status = dict(STATUS, boot_session_id="01"*8, virtual_sensors=dict(settings_ok=True, revision=1), display=geometry)
+        registry = dict(format="grova-virtual-climate", version=1, controller=BOARD.removeprefix("grova-core-"),
+                        next_id=1, items=[])
+        equipment = dict(format="grova-core-equipment", version=1, hardware_profile=STATUS["hardware_profile"],
+                         firmware_version=STATUS["firmware_version"], configuration=dict(revision=0, equipment=[], fan_ports=[]))
+        archive = self.image.with_suffix(".zip")
+        archive.write_bytes(b"prior")
+        result, out, error = self.run_check(status, "--configuration-backup", str(archive), "--display-geometry",
+                                            virtual=registry, equipment=equipment,
+                                            dashboard=dict(version=1, revision=0, layout=None),
+                                            after_status=dict(status, display=dict(geometry, offset=81)))
+        self.assertNotEqual(result, 0)
+        self.assertIn("changed", error)
+        self.assertEqual((out, archive.read_bytes()), ("", b"prior"))
+
+    def test_display_geometry_bounds_and_mid_preview_change(self):
+        for controller, limit in (("SSD1317", 95), ("SSD1306", 63), ("SSD1312", 63), ("SH1107", 127)):
+            geometry = dict(controller=controller, rotation=3, offset=limit)
+            self.assertEqual(bundles.validate_display_geometry(geometry), geometry)
+            for change in (dict(offset=-1), dict(offset=limit+1), dict(offset=True), dict(rotation=4),
+                           dict(rotation=0.0), dict(controller=[]), dict(controller="unknown"), dict(extra=True)):
+                with self.subTest(controller=controller, change=change), self.assertRaises(ValueError):
+                    bundles.validate_display_geometry(dict(geometry, **change))
+        status = {**STATUS, "display": geometry, "boot_session_id": "01"*8, "virtual_sensors": {"revision": 2}}
+        equipment = {"configuration": {"equipment": [], "fan_ports": []}}
+        source = ({"cube_id": BOARD, "display_geometry": geometry}, equipment, {}, None)
+        last = dict(status, display=dict(geometry, rotation=0))
+        replies = [dict(valid=True, scope=scope, expected_revision=revision, boot_session_id=status["boot_session_id"])
+                   for scope, revision in (("virtual_sensors", 2), ("equipment", 0))]
+        with (patch.object(preflight, "read_verified_backup", return_value=source),
+              patch.object(preflight, "get_status", side_effect=[status, last]),
+              patch.object(preflight, "request_json", side_effect=replies)):
+            with self.assertRaisesRegex(ValueError, "geometry changed"):
+                preflight.preview_configuration(None, "http://fixture")
+
     def test_rule_preview_names_missing_and_changed_external_assignments(self):
         temp, light = "climate.temperature_c", "light.lux"
         equipment = {"configuration": {"equipment": [{"id": "dev2", "automation": {"rules": [

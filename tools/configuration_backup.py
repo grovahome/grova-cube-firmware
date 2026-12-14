@@ -99,6 +99,28 @@ def read_hostname_prefix(status):
     return validate_hostname_prefix(status.get("ota_hostname_prefix"))
 
 
+# Match the status names and oledMaxOffset in include/drivers/ssd1317.h.
+DISPLAY_OFFSETS = {"SSD1317": 95, "SSD1306": 63, "SSD1312": 63, "SH1107": 127}
+
+
+def validate_display_geometry(value):
+    if not isinstance(value, dict) or set(value) != {"controller", "rotation", "offset"}:
+        raise ValueError("Expected the three display geometry fields")
+    controller, rotation, offset = value["controller"], value["rotation"], value["offset"]
+    if (not isinstance(controller, str) or controller not in DISPLAY_OFFSETS or
+            type(rotation) is not int or not 0 <= rotation <= 3 or
+            type(offset) is not int or not 0 <= offset <= DISPLAY_OFFSETS[controller]):
+        raise ValueError("Invalid Founder display geometry")
+    return value
+
+
+def read_display_geometry(status):
+    display = status.get("display")
+    if not isinstance(display, dict):
+        raise ValueError("Controller did not report display geometry")
+    return validate_display_geometry({key: display.get(key) for key in ("controller", "rotation", "offset")})
+
+
 def validate_rtc_enabled(value):
     if type(value) is not bool:
         raise ValueError("Expected a boolean RTC calendar setting")
@@ -289,7 +311,7 @@ def read_verified_backup(path):
         fields = {"format", "version", *IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS}
         version = manifest.get("version") if isinstance(manifest, dict) else None
         optional_scopes = ("schedule_timezone", "climate_targets", "climate_inputs", "mqtt_inputs",
-                           "rtc_enabled", "saved_ota_hostname_prefix")
+                           "rtc_enabled", "saved_ota_hostname_prefix", "display_geometry")
         if type(version) is not int or not 1 <= version <= 1 + len(optional_scopes):
             raise ValueError("Unexpected configuration backup manifest")
         for introduced, name in enumerate(optional_scopes, start=2):
@@ -305,6 +327,10 @@ def read_verified_backup(path):
                         for key in (*DIGEST_FIELDS, "firmware_elf_sha256")) or
                 not all(type(manifest[key]) is int and 0 <= manifest[key] <= UINT32_MAX for key in SCOPE_FIELDS)):
             raise ValueError("Invalid configuration backup identity, digest or revision")
+        if "display_geometry" in manifest:
+            geometry = validate_display_geometry(manifest["display_geometry"])
+            if json_digest(geometry) != manifest["display_geometry_sha256"]:
+                raise ValueError("Display geometry digest mismatch")
         if "saved_ota_hostname_prefix" in manifest:
             prefix = validate_hostname_prefix(manifest["saved_ota_hostname_prefix"])
             if json_digest(prefix) != manifest["saved_ota_hostname_prefix_sha256"]:
@@ -376,6 +402,9 @@ def manifest_from_receipt(receipt):
     if "saved_ota_hostname_prefix" in receipt:
         prefix = validate_hostname_prefix(receipt["saved_ota_hostname_prefix"])
         manifest.update(version=7, saved_ota_hostname_prefix=prefix, saved_ota_hostname_prefix_sha256=json_digest(prefix))
+    if "display_geometry" in receipt:
+        geometry = validate_display_geometry(receipt["display_geometry"])
+        manifest.update(version=8, display_geometry=geometry, display_geometry_sha256=json_digest(geometry))
     return manifest
 
 

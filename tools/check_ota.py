@@ -9,8 +9,11 @@ import time
 from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
 
-from configuration_backup import (DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_hostname_prefix, read_rtc_enabled, read_mqtt_inputs, read_climate_inputs, read_climate_targets,
-                                  read_schedule_timezone, validate_equipment_export, virtual_sensor_digest, write_backup)
+from configuration_backup import (
+    DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_climate_inputs, read_climate_targets,
+    read_display_geometry, read_hostname_prefix, read_mqtt_inputs, read_rtc_enabled, read_schedule_timezone,
+    validate_equipment_export, virtual_sensor_digest, write_backup,
+)
 from firmware_image import (check_image_revision, chip_revision_range, read_ota_image,
                             validate_chip_revision, verify_ota_image, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
@@ -260,6 +263,8 @@ def main():
     parser.add_argument("--schedule-timezone", action="store_true",
                         help="Check the active schedule timezone and include it in any configuration backup")
     parser.add_argument("--climate-targets", action="store_true", help="Check and include the two active climate targets")
+    parser.add_argument("--display-geometry", action="store_true",
+                        help="Include the active OLED controller, rotation and row offset")
     parser.add_argument("--hostname-setting", action="store_true", help="Include the saved OTA hostname prefix for the next boot")
     parser.add_argument("--rtc-setting", action="store_true", help="Check and include the saved RTC calendar enable setting")
     parser.add_argument("--mqtt-inputs", action="store_true", help="Check and include saved MQTT sensor bindings")
@@ -342,6 +347,8 @@ def main():
                 status["checked_chip_revision"] = status["chip_revision"]
             if args.climate_targets:
                 status["climate_targets"] = read_climate_targets(snapshot)
+            if args.display_geometry:
+                status["display_geometry"] = read_display_geometry(snapshot)
             if args.hostname_setting:
                 status["saved_ota_hostname_prefix"] = read_hostname_prefix(snapshot)
             if args.rtc_setting:

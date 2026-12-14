@@ -84,6 +84,14 @@ class SoakUpdateTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.check({**self.after, "rtc_enabled": wrong})
 
+    def test_optional_display_geometry_requires_matching_postflight(self):
+        geometry = dict(controller="SSD1306", rotation=1, offset=63)
+        self.before["display_geometry"] = geometry
+        self.check(dict(self.after, display_geometry=geometry))
+        for value in (None, dict(geometry, offset=0), dict(geometry, rotation=True), dict(geometry, extra=True)):
+            with self.assertRaises(ValueError):
+                self.check(dict(self.after, display_geometry=value))
+
     def test_saved_hostname_prefix_in_postflight(self):
         for prefix in ("", "pending-2"):
             self.before["saved_ota_hostname_prefix"] = prefix
