@@ -989,6 +989,32 @@ class CheckOtaTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bundles.read_rtc_enabled(state)
 
+        capture_routes[status_path].update(ota_hostname="old-001122AABBCC", ota_hostname_prefix="pending",
+                                           ota_hostname_settings_ok=True)
+        target_status.update(ota_hostname_prefix="", ota_hostname_settings_ok=True)
+        for options in ([], ["--rtc-setting", "--mqtt-inputs", "--climate-inputs", "--climate-targets", "--schedule-timezone"]):
+            with endpoint(capture_routes, boot) as (source, _), endpoint({status_path: target_status}, boot) as (target, _):
+                receipt = cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0",
+                              "--configuration-backup", str(archive), "--hostname-setting", *options)
+                self.assertEqual(receipt["saved_ota_hostname_prefix"], "pending")
+                manifest = cli("configuration_backup.py", str(archive))
+                self.assertEqual((manifest["version"], manifest["saved_ota_hostname_prefix"]), (7, "pending"))
+                self.assertEqual("rtc_enabled" in manifest, bool(options))
+                self.assertEqual(cli("preview_configuration.py", str(archive), target)["saved_ota_hostname_prefix"],
+                                 dict(current="", archived="pending", matches=False))
+        with ZipFile(archive) as bundle:
+            members = {name: bundle.read(name) for name in bundle.namelist()}
+        manifest["saved_ota_hostname_prefix"] = "other"
+        with ZipFile(archive, "w") as bundle:
+            for name, data in members.items():
+                bundle.writestr(name, json.dumps(manifest) if name == bundles.MANIFEST else data)
+        with self.assertRaisesRegex(ValueError, "prefix digest"):
+            bundles.verify(archive)
+        for state in ({}, {"ota_hostname_settings_ok": 1, "ota_hostname_prefix": ""},
+                      {"ota_hostname_settings_ok": True, "ota_hostname_prefix": "x" * 25}):
+            with self.assertRaises(ValueError):
+                bundles.read_hostname_prefix(state)
+
     def test_rule_preview_names_missing_and_changed_external_assignments(self):
         temp, light = "climate.temperature_c", "light.lux"
         equipment = {"configuration": {"equipment": [{"id": "dev2", "automation": {"rules": [

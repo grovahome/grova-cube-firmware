@@ -9,7 +9,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
 
-from configuration_backup import (DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_rtc_enabled, read_mqtt_inputs, read_climate_inputs, read_climate_targets,
+from configuration_backup import (DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_hostname_prefix, read_rtc_enabled, read_mqtt_inputs, read_climate_inputs, read_climate_targets,
                                   read_schedule_timezone, validate_equipment_export, virtual_sensor_digest, write_backup)
 from firmware_image import (check_image_revision, chip_revision_range, read_ota_image,
                             validate_chip_revision, verify_ota_image_data)
@@ -138,10 +138,8 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
     if "chip_revision" in status:
         report["chip_revision"] = validate_chip_revision(status["chip_revision"])
     if expected_ota_hostname is not None:
-        prefix = status.get("ota_hostname_prefix")
-        if (status.get("ota_hostname_settings_ok") is not True or not isinstance(prefix, str)
-                or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?)?", prefix)
-                or not re.fullmatch(r"grova-core-[A-Fa-f0-9]{12}", board_id)):
+        prefix = read_hostname_prefix(status)
+        if not re.fullmatch(r"grova-core-[A-Fa-f0-9]{12}", board_id):
             raise ValueError("Verified saved OTA hostname prefix and Founder identity required")
         label = (prefix or "GROVA") + "-" + board_id[-12:].upper()
         if label != expected_ota_hostname or status.get("ota_hostname") != label:
@@ -262,6 +260,7 @@ def main():
     parser.add_argument("--schedule-timezone", action="store_true",
                         help="Check the active schedule timezone and include it in any configuration backup")
     parser.add_argument("--climate-targets", action="store_true", help="Check and include the two active climate targets")
+    parser.add_argument("--hostname-setting", action="store_true", help="Include the saved OTA hostname prefix for the next boot")
     parser.add_argument("--rtc-setting", action="store_true", help="Check and include the saved RTC calendar enable setting")
     parser.add_argument("--mqtt-inputs", action="store_true", help="Check and include saved MQTT sensor bindings")
     parser.add_argument("--require-partial-ota-transfer", action="store_true",
@@ -331,6 +330,8 @@ def main():
                 status["checked_chip_revision"] = status["chip_revision"]
             if args.climate_targets:
                 status["climate_targets"] = read_climate_targets(snapshot)
+            if args.hostname_setting:
+                status["saved_ota_hostname_prefix"] = read_hostname_prefix(snapshot)
             if args.rtc_setting:
                 status["rtc_enabled"] = read_rtc_enabled(snapshot)
             if args.mqtt_inputs:

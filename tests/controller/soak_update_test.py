@@ -36,6 +36,14 @@ class SoakUpdateTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.check({**self.after, "rtc_enabled": wrong})
 
+    def test_saved_hostname_prefix_in_postflight(self):
+        for prefix in ("", "pending-2"):
+            self.before["saved_ota_hostname_prefix"] = prefix
+            self.check({**self.after, "saved_ota_hostname_prefix": prefix})
+            for wrong in (None, "other", 0):
+                with self.assertRaises(ValueError):
+                    self.check({**self.after, "saved_ota_hostname_prefix": wrong})
+
     def test_extended_backup_requires_timezone_evidence(self):
         self.before["schedule_timezone"] = "UTC"
         for post in (self.after, {**self.after, "schedule_timezone": "Europe/Berlin"}):

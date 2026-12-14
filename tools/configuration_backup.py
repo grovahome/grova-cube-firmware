@@ -87,6 +87,18 @@ def read_climate_inputs(status):
     return validate_climate_inputs(inputs)
 
 
+def validate_hostname_prefix(value):
+    if not isinstance(value, str) or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?)?", value):
+        raise ValueError("Invalid saved OTA hostname prefix")
+    return value
+
+
+def read_hostname_prefix(status):
+    if status.get("ota_hostname_settings_ok") is not True:
+        raise ValueError("Healthy OTA hostname settings required")
+    return validate_hostname_prefix(status.get("ota_hostname_prefix"))
+
+
 def validate_rtc_enabled(value):
     if type(value) is not bool:
         raise ValueError("Expected a boolean RTC calendar setting")
@@ -276,18 +288,13 @@ def read_verified_backup(path):
         manifest = read_document(archive, MANIFEST, 4096)
         fields = {"format", "version", *IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS}
         version = manifest.get("version") if isinstance(manifest, dict) else None
-        if type(version) is not int or version not in (1, 2, 3, 4, 5, 6):
+        optional_scopes = ("schedule_timezone", "climate_targets", "climate_inputs", "mqtt_inputs",
+                           "rtc_enabled", "saved_ota_hostname_prefix")
+        if type(version) is not int or not 1 <= version <= 1 + len(optional_scopes):
             raise ValueError("Unexpected configuration backup manifest")
-        if version == 6:
-            fields.update(("rtc_enabled", "rtc_enabled_sha256"))
-        if version == 5 or (version >= 6 and "mqtt_inputs" in manifest):
-            fields.update(("mqtt_inputs", "mqtt_inputs_sha256"))
-        if version == 4 or (version >= 5 and "climate_inputs" in manifest):
-            fields.update(("climate_inputs", "climate_inputs_sha256"))
-        if version == 3 or (version >= 4 and "climate_targets" in manifest):
-            fields.update(("climate_targets", "climate_targets_sha256"))
-        if version == 2 or (version >= 3 and "schedule_timezone" in manifest):
-            fields.update(("schedule_timezone", "schedule_timezone_sha256"))
+        for introduced, name in enumerate(optional_scopes, start=2):
+            if version == introduced or (version > introduced and name in manifest):
+                fields.update((name, name + "_sha256"))
         if (manifest.keys() != fields or
                 manifest["format"] != "grova-configuration-backup"):
             raise ValueError("Unexpected configuration backup manifest")
@@ -298,7 +305,11 @@ def read_verified_backup(path):
                         for key in (*DIGEST_FIELDS, "firmware_elf_sha256")) or
                 not all(type(manifest[key]) is int and 0 <= manifest[key] <= UINT32_MAX for key in SCOPE_FIELDS)):
             raise ValueError("Invalid configuration backup identity, digest or revision")
-        if version == 6 and json_digest(validate_rtc_enabled(manifest["rtc_enabled"])) != manifest["rtc_enabled_sha256"]:
+        if "saved_ota_hostname_prefix" in manifest:
+            prefix = validate_hostname_prefix(manifest["saved_ota_hostname_prefix"])
+            if json_digest(prefix) != manifest["saved_ota_hostname_prefix_sha256"]:
+                raise ValueError("OTA hostname prefix digest mismatch")
+        if "rtc_enabled" in manifest and json_digest(validate_rtc_enabled(manifest["rtc_enabled"])) != manifest["rtc_enabled_sha256"]:
             raise ValueError("RTC setting digest mismatch")
         if "mqtt_inputs" in manifest and (validate_mqtt_inputs(manifest["mqtt_inputs"]) != manifest["mqtt_inputs"] or
                              json_digest(manifest["mqtt_inputs"]) != manifest["mqtt_inputs_sha256"]):
@@ -362,6 +373,9 @@ def manifest_from_receipt(receipt):
     if "rtc_enabled" in receipt:
         enabled = validate_rtc_enabled(receipt["rtc_enabled"])
         manifest.update(version=6, rtc_enabled=enabled, rtc_enabled_sha256=json_digest(enabled))
+    if "saved_ota_hostname_prefix" in receipt:
+        prefix = validate_hostname_prefix(receipt["saved_ota_hostname_prefix"])
+        manifest.update(version=7, saved_ota_hostname_prefix=prefix, saved_ota_hostname_prefix_sha256=json_digest(prefix))
     return manifest
 
 

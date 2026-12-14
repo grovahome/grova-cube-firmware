@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-002. Version 7 host configuration backups optionally capture the saved OTA hostname prefix, including an empty factory prefix or a change pending restart.
+
 - CFG-001. Unreadable fan policy records now remain available for diagnosis and hold Founder release.
 
 - OTA-001. The postflight application check now verifies the ESP32-S3 silicon revision at each status checkpoint against the same locally verified image.

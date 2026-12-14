@@ -353,6 +353,12 @@ The ZIP preview compares the archived selection with the current selection
 on the original Core. Add the same flag to the post-update receipt to check
 that the assignments survived an update. This comparison does not measure sensor health.
 
+Add `--hostname-setting` to both receipts to compare the saved OTA hostname
+prefix, including the empty factory prefix. Version 7 archives record the
+setting for the next boot. A prefix change waiting for restart is visible even
+while the active OTA hostname still carries its previous prefix. The option
+can be combined with the earlier scopes.
+
 Add `--rtc-setting` to both receipts to include the configured RTC calendar enable flag.
 The version 6 archive accepts either boolean value and can include the earlier optional
 scopes. Capture and preview require healthy clock settings. Preview compares the saved

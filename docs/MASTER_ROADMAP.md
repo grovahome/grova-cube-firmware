@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-002.** Version 7 host configuration backups optionally capture the saved OTA hostname prefix, including an empty factory prefix or a change pending restart. Capture, preview and postflight validate the saved setting independently from the active hostname. The 50 OTA/backup and nine postflight tests passed.
+
 - **CFG-001.** Unreadable fan policy records now remain available for diagnosis and hold Founder release. Missing defaults must persist successfully. The local boot-bound repair saves Pause before restoring just the affected fan. Native storage failure injection and command guards, three firmware builds and the .368 first-flash verification passed.
 
 - **OTA-001.** The postflight application check now verifies the ESP32-S3 silicon revision at each status checkpoint against the same locally verified image. Malformed revision ranges fail before status access. Legacy status without a silicon revision leaves this check unclaimed. The 50 OTA/backup tests passed, with 58 package tests passing and one Windows symlink case skipped.
