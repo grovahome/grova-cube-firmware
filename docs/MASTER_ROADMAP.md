@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **TEST-004, saved analog status context.** The worksheet can compare two saved local endpoint snapshots with the same identity checks as pump traces. Matching zero reports leave a blank worksheet inconclusive. Five worksheet tests and nine pump trace tests passed with synthetic data. Electrical acceptance remains open.
+
 - **PERF-002, .389 dashboard disconnect regression.** The host fixture recovered a fragmented header byte for byte, released a socket returning zero after seven payload bytes and delivered the next complete response. The 106,356-byte gzip fixture expands to the same 385,770-byte page. No WLAN timings inferred.
 
 - **OTA-001, archived update receipts.** Both saved receipts now use the same phase/count/byte checks as status. The .310 to .327 replay also confirmed that the capture recorded valid SDK state and application acceptance. All 14 update tests and 58 status checks passed offline.

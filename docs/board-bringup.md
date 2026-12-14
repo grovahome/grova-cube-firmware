@@ -1313,6 +1313,16 @@ after 10 V cannot be replaced by the initial zero.
 python tools/analyze_analog_worksheet.py readings.csv --tolerance-v TOLERANCE --uncertainty-v UNCERTAINTY
 ```
 
+Append `--local-status before.json after.json` to check two saved local
+status files. Both must identify the same board, Founder profile, firmware
+version, ELF digest, boot session, slot and equipment revision. The second
+uptime must be greater. Both endpoints must report Pause, seven zero
+duties and two zero analog setpoints. The report includes these checks
+under `status_context`. A mismatch exits with code 2 without a report.
+The files cannot establish what happened between snapshots or prove
+that the readings were taken from that board. Even two matching zero
+reports leave missing meter readings open.
+
 Supply the agreed absolute tolerance and meter uncertainty in volts.
 Omitting uncertainty uses zero additional margin. The calculator reports
 each absolute error, the largest observed error and all tied steps. A

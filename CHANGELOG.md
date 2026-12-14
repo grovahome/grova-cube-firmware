@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- TEST-004. Optionally compare saved status endpoints around analog meter readings and share the identity checks with pump trace analysis.
+
 - PERF-002. Cover interrupted headers, zero-byte socket writes after a partial body and dashboard slot reuse.
 
 - OTA-001. Recheck optional failure and preflight acceptance fields in archived update evidence.

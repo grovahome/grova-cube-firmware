@@ -10,7 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from analyze_analog_worksheet import evaluate
+from analyze_analog_worksheet import evaluate, status_context
 
 
 FIRST, SECOND = "0_10V_OUT_1", "0_10V_OUT_2"
@@ -57,6 +57,38 @@ class WorksheetTest(unittest.TestCase):
         for tolerance, uncertainty in (("-1", "0"), ("1", "-1"), ("NaN", "0")):
             with self.assertRaises(ValueError):
                 evaluate(io.StringIO(HEADER), tolerance, uncertainty)
+
+    def test_status_context_checks_endpoints_without_grading_unmeasured_voltages(self):
+        before = {"cube_id": "grova-core-001122AABBCC", "hardware_profile": "grova_founder_s3",
+                  "boot_session_id": "ab" * 8, "firmware_version": "founder-dev.20261214.389",
+                  "firmware_elf_sha256": "12" * 32, "equipment_revision": 0, "uptime_s": 10,
+                  "firmware_ota": {"running_slot": "ota_0"}, "rest_mode": {"enabled": True},
+                  "fan1": {"current_pct": 0}, "fan2": {"current_pct": 0},
+                  "outputs": [{"id": port, "percent": 0, "voltage_setpoint": 0}
+                              for port in (FIRST, SECOND, "OUT12_1", "OUT12_2", "OUT5_1")]}
+        after = dict(before, uptime_s=120)
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / name for name in ("before.json", "after.json")]
+            for path, snapshot in zip(paths, (before, after)):
+                path.write_text(json.dumps(snapshot), encoding="utf-8-sig")
+            cmd = [sys.executable, ROOT / "tools/analyze_analog_worksheet.py", ROOT / "docs/analog-worksheet.csv",
+                   "--tolerance-v", "0.05", "--local-status", *paths]
+            result = subprocess.run(cmd, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["status_context"]["uptime_s"], [10, 120])
+            self.assertEqual(report["worksheet_verdict"], "INCONCLUSIVE")
+            for change in (dict(cube_id="another"), dict(boot_session_id="cd" * 8),
+                           dict(firmware_elf_sha256="34" * 32), dict(equipment_revision=1),
+                           dict(firmware_ota={"running_slot": "ota_1"}), dict(uptime_s=10),
+                           dict(rest_mode={"enabled": 1}), dict(fan2={"current_pct": 1}),
+                           dict(outputs=[dict(after["outputs"][0], voltage_setpoint=1), *after["outputs"][1:]])):
+                paths[1].write_text(json.dumps({**after, **change}), encoding="utf-8")
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    status_context(paths)
+            result = subprocess.run(cmd, text=True, capture_output=True)
+            self.assertEqual((result.returncode, result.stdout), (2, ""))
+            self.assertIn("setpoints", result.stderr)
 
     def test_offline_cli_grades_both_ports_independently(self):
         with tempfile.TemporaryDirectory() as folder:

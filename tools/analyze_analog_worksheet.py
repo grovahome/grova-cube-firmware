@@ -6,7 +6,9 @@ from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
 
-from record_soak import FOUNDER_ANALOG_OUTPUT_IDS
+from bench_identity import paired_identity
+from record_soak import (FOUNDER_ANALOG_OUTPUT_IDS, STATUS_MAX_BODY, exact_zero_readings,
+                         parse_controller_json, reported_analog_setpoints, reports_all_outputs_off)
 
 
 # Keep the first and last measurements distinct. The original worksheet
@@ -69,15 +71,41 @@ def evaluate(stream, tolerance_v, uncertainty_v="0"):
             "outputs": outputs, "worksheet_verdict": overall}
 
 
+def status_context(paths):
+    snapshots = []
+    for path in paths:
+        with path.open("rb") as source:
+            raw = source.read(STATUS_MAX_BODY + 1)
+        if len(raw) > STATUS_MAX_BODY:
+            raise ValueError("Oversized local status file")
+        snapshots.append(parse_controller_json(raw.decode("utf-8-sig")))
+    identity = paired_identity(*snapshots)
+    if not {"hardware_profile", "equipment_revision", "running_slot"} <= identity.keys():
+        raise ValueError("Expected Founder profile, equipment revision and running slot")
+    if identity["uptime_s"][0] == identity["uptime_s"][1]:
+        raise ValueError("Expected increasing uptime across the worksheet")
+    for status in snapshots:
+        rest = status.get("rest_mode")
+        if (not isinstance(rest, dict) or rest.get("enabled") is not True or
+                not reports_all_outputs_off(status) or
+                not exact_zero_readings(reported_analog_setpoints(status), FOUNDER_ANALOG_OUTPUT_IDS)):
+            raise ValueError("Expected Pause, seven zero duties and two zero analog setpoints")
+    return {**identity, "paused_zero_endpoints": True}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("worksheet", type=Path)
     parser.add_argument("--tolerance-v", required=True, help="Maximum allowed absolute error in volts")
     parser.add_argument("--uncertainty-v", default="0", help="Absolute meter uncertainty in volts (default 0)")
+    parser.add_argument("--local-status", type=Path, nargs=2, metavar=("BEFORE", "AFTER"),
+                        help="Two saved local status JSON files bracketing the measurements")
     args = parser.parse_args()
     try:
         with args.worksheet.open(encoding="utf-8-sig", newline="") as stream:
             report = evaluate(stream, args.tolerance_v, args.uncertainty_v)
+        if args.local_status:
+            report["status_context"] = status_context(args.local_status)
     except (ValueError, OSError, csv.Error) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2, allow_nan=False))
