@@ -41,6 +41,22 @@ static constexpr uint32_t DirectRecordVersion = 2;
 static const char* lastOtaError = nullptr;
 static uint32_t otaFailureCount = 0;
 static OtaTransferProgress transferProgress, failedTransfer;
+static bool usbProgress = false;
+static unsigned nextProgressStep = 0;
+
+void wifiOTA_setUsbProgress(bool enabled) { usbProgress = enabled; }
+
+static void updateTransferProgress(unsigned written, unsigned total) {
+  transferProgress = total && written <= total ? OtaTransferProgress{written, total} : OtaTransferProgress{};
+  if (!usbProgress || !transferProgress.totalBytes) return;
+  const unsigned step = uint64_t(written) * 10 / total;
+  if (step < nextProgressStep) return;
+  nextProgressStep = step + 1;
+  char line[64];
+  const int count = snprintf(line, sizeof(line), "OTA written %u/%u bytes\n", written, total);
+  if (Serial && count > 0 && size_t(count) < sizeof(line) && Serial.availableForWrite() >= count)
+    Serial.write(reinterpret_cast<const uint8_t*>(line), size_t(count));
+}
 #else
 static constexpr unsigned SetupKeyLength = 12;
 #endif
@@ -310,9 +326,7 @@ void wifiOTA_loop() {
     if (otaAllowed && !otaReady && !needsSetup) {
 #if defined(GROVA_FOUNDER_APP)
       ArduinoOTA.setHostname(activeHostname);
-      ArduinoOTA.onProgress([](unsigned written, unsigned total) {
-        transferProgress = total && written <= total ? OtaTransferProgress{written, total} : OtaTransferProgress{};
-      });
+      ArduinoOTA.onProgress(updateTransferProgress);
       ArduinoOTA.onEnd([]() { transferProgress = {}; });
       ArduinoOTA.onError([](ota_error_t reason) {
         switch (reason) {
@@ -334,6 +348,7 @@ void wifiOTA_loop() {
       ArduinoOTA.onStart([]() {
 #if defined(GROVA_FOUNDER_APP)
         transferProgress = {};
+        nextProgressStep = 0;
         founderOutputs::inhibit(); fan_forceOff(); restMode_setEnabled(true,false);
 #else
         pump_inhibit();

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Opt-in USB serial progress reports written and declared bytes during the blocking ArduinoOTA transfer.
+
 - CFG-001 / MQTT-003. Saved broker settings now have a checksum covering endpoint, credentials and optional CA.
 
 - PERF-001 / HIST-004. Daily, weekly and monthly aggregate responses now size the initial reservation using the retained empty bucket count.

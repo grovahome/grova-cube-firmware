@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .374 (1,856,640 bytes, SHA-256 `64e2c54c0343f0dae5a5186cbf8cfc51afbff00284c732b68aa2de3854401a64`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .375 (1,857,104 bytes, SHA-256 `3b8674ce2dba6cc4438c109f930c7a111981209741f3efeb31d2aa1fe9d5f17a`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **OTA-001.** Opt-in USB serial progress reports written and declared bytes during the blocking ArduinoOTA transfer. Native callback tests covered repeated progress, bad totals, disconnected USB, a full transmit buffer, interruption, completion and the default-off state. All three firmware builds and the .375 first-flash package passed. Supervised transfer and physical recovery remain open.
 
 - **CFG-001 / MQTT-003.** Saved broker settings now have a checksum covering endpoint, credentials and optional CA. All 336 plaintext and 354 TLS fixture byte mutations disabled MQTT and preserved the stored evidence. Legacy records loaded in place and migrated only after a successful save. Full native suite, .374 build and first-flash package passed.
 

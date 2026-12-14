@@ -1688,6 +1688,12 @@ Once the local recovery path and disconnected loads have been verified:
    any electrical observations separately. A transfer that completed
    before the interruption is inconclusive.
 
+On .375 and later, the optional USB serial command `ota progress on` reports
+written and declared bytes directly from the transfer callback while the web
+loop is occupied. Output is limited to one line per crossed 10% band and
+skips unavailable USB buffer space. `ota progress off` disables it. The
+setting clears on boot. The last byte count precedes image acceptance.
+
 From Founder `.244`, keep `ota_failure_count` from the preflight
 receipt. In the follow-up check use `--expect-boot-session` with the
 same boot ID, `--after-ota-failure-count` with the preflight count and

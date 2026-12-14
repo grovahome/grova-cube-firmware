@@ -83,6 +83,15 @@ public:
   String& operator+=(T number) { return *this += std::to_string(number).c_str(); }
 };
 struct TestSerial {
+  bool open = true;
+  int writeRoom = 64;
+  std::string written;
+  explicit operator bool() const { return open; }
+  int availableForWrite() const { return writeRoom; }
+  size_t write(const uint8_t* data, size_t bytes) {
+    written.append(reinterpret_cast<const char*>(data), bytes);
+    return bytes;
+  }
   template<class T> void print(const T&) {}
   template<class T> void println(const T&) {}
 };

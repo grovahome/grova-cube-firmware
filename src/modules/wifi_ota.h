@@ -14,6 +14,7 @@ struct OtaTransferProgress {
   uint32_t totalBytes;
 };
 OtaTransferProgress wifiOTA_lastFailedTransfer();
+void wifiOTA_setUsbProgress(bool enabled);
 const char* wifiOTA_hostname();
 const char* wifiOTA_savedHostnamePrefix();
 bool wifiOTA_hostnameSettingsOk();

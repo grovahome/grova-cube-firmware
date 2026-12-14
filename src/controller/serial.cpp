@@ -44,6 +44,10 @@ static void handle() {
   if (!strcmp(line, "status")) {
     const String status = founderApp::status();
     Serial.println(status.length() ? status.c_str() : founderApp::StatusMemoryError);
+  } else if (!strcmp(line, "ota progress on") || !strcmp(line, "ota progress off")) {
+    const bool enabled = !strcmp(line, "ota progress on");
+    wifiOTA_setUsbProgress(enabled);
+    Serial.println(enabled ? "USB OTA progress enabled for this boot" : "USB OTA progress disabled");
   } else if (!strcmp(line, "led test")) {
     Serial.println(founderLed::startTest() ? "LED test: red 3s, green 3s, blue 3s, white 1.5s, off 1.5s, then status" : "LED test requires Rest mode");
   } else if (!strcmp(line, "wifi")) {
@@ -76,14 +80,14 @@ static void handle() {
     }
   } else if (length) {
     Serial.println(
-        "Commands: status | i2c | setup | display <rotation> <offset>");
+        "Commands: status | i2c | setup | display <rotation> <offset> | ota progress on/off");
   }
 }
 void loop() {
   bool open = bool(Serial);
   if (open && !wasOpen) {
     Serial.println("GROVA Founder USB: status | i2c | setup | display "
-                   "<rotation 0..3> <offset> | panel <controller>");
+                   "<rotation 0..3> <offset> | panel <controller> | ota progress on/off");
   }
   wasOpen = open;
   // Bound serial work so a busy USB host cannot starve sensor/control updates.
