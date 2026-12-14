@@ -9284,6 +9284,32 @@ int main(int argc, char** argv) {
   assert(historyFailure == R"({"error":"HISTORY_MEMORY"})");
   testString::appendLimit = testString::NoLimit;
   founderHistory::begin();
+  // Keep all 57 probes in the ring with just their oldest retained sample.
+  founderDevices::historyCapacityFixture = true;
+  nowMs += SampleMs;
+  founderHistory::loop();
+  founderDevices::historyCapacityFixture = false;
+  for (unsigned n = 1; n < 120; ++n) {
+    nowMs += SampleMs;
+    founderHistory::loop();
+  }
+  String sparse;
+  testString::largestReserve = 0;
+  testString::reserveLimit = 70 * 1024;
+  assert(founderHistory::liveJson(sparse) == 200);
+  testString::reserveLimit = testString::NoLimit;
+  assert(!deserializeJson(maximumReport, sparse) && maximumReport["series"].size() == 64);
+  unsigned sparseProbes = 0;
+  for (auto row : maximumReport["series"].as<JsonArrayConst>()) {
+    if (row["source"].as<std::string>().find("history-probe-") != 0) continue;
+    ++sparseProbes;
+    const auto values = row["values"].as<JsonArrayConst>();
+    assert(values.size() == 120 && values[0].as<double>() < -1e38);
+    for (unsigned n = 1; n < 120; ++n) assert(values[n].isNull());
+  }
+  assert(sparseProbes == 57);
+  std::cout << "Sparse history: " << sparse.length() << " bytes, largest reserve " << testString::largestReserve << '\n';
+  founderHistory::begin();
   const auto savedEpoch = testEpoch;
   const bool savedClockReady = clockReady;
   clockReady = true;

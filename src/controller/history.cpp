@@ -1075,13 +1075,14 @@ int climateScoreJson(const String& body, String& output) {
 }
 
 static int writeLiveHistory(String& output, const char* cubeId, const char* bootSession, const Series* selected) {
-  unsigned used = 0;
+  size_t estimate = 768 + history.count * (selected ? 54 : 48);
   for (const auto& s : history.series) {
     if (s.used && (!selected || selected == &s)) {
-      ++used;
+      // Allow five bytes per gap ("null" and separator), twelve per finite value.
+      estimate += 180 + history.count * 5 + s.retainedSamples * 7;
     }
   }
-  HistoryResponse out(output, 768 + history.count * (selected ? 54 : 48) + used * (180 + history.count * 12),
+  HistoryResponse out(output, estimate,
                       selected ? 24 * 1024 : LiveResponseMaxBytes);
   if (cubeId && bootSession) {
     JsonDocument envelope;

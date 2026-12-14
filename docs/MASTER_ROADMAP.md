@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .370 (1,856,144 bytes, SHA-256 `ad708a91098ff1bca1e94266346be35a68300b719cd8cdbece1438533db27cde`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .371 (1,856,176 bytes, SHA-256 `e7d8dcd1a3f1d59b873e8ffc61552022e7d347c03903a62fb7de565ea39d4e2b`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **PERF-001.** Live history sizes the initial JSON reservation from retained finite samples and explicit gaps. A 64-series fixture with 57 sparse probes previously returned 503 under a 70 KiB allocation ceiling. Build .371 returned all 120 captures in 54,710 bytes with a 62,727-byte reservation. Dense and exhausted cases, Founder native suite and packaged image passed.
 
 - **CFG-003.** System diagnostics now offers a confirmed factory reset for each individual fan with an unreadable policy. Cancellation issued zero commands, confirmation issued one boot-bound command, and the control disappeared after recovery. Founder native checks, all 13 browser suites, build .370 and its first-flash package passed.
 
