@@ -70,6 +70,9 @@ jobs:
       - name: Test electrical pump pulse and load evidence with simulated traces
         run: python tests/controller/pump_trace_test.py
 
+      - name: Test saved analog worksheets with synthetic readings
+        run: python tests/controller/analog_worksheet_test.py
+
       - name: Test offline actuator history comparison
         run: python tests/controller/actuation_history_test.py
 

@@ -1292,6 +1292,30 @@ Record maximum absolute error and pass/fail per port against the fixture
 tolerance. Leave an unmeasured port open. The documented light and fan
 baseline checks already stand. Board 2 stays reserved for workload runs.
 
+#### Offline analog worksheet
+
+Use a copy of the [blank CSV](analog-worksheet.csv) for each fixture.
+Keep the meter, reference, supply, load, board, boot and build details with
+the file. Enter meter readings in volts in `measured_v` using a decimal point.
+Keep the steps ordered per output. Leave unknown values blank. The 1 V
+step is optional in the original worksheet. A supplied reading at 1 V
+participates in the error calculation. The separate `return_zero` reading
+after 10 V cannot be replaced by the initial zero.
+
+```sh
+python tools/analyze_analog_worksheet.py readings.csv --tolerance-v TOLERANCE --uncertainty-v UNCERTAINTY
+```
+
+Supply the agreed absolute tolerance and meter uncertainty in volts.
+Omitting uncertainty uses zero additional margin. The calculator reports
+each absolute error, the largest observed error and all tied steps. A
+complete port passes when the peak plus uncertainty is within tolerance.
+A peak minus uncertainty above tolerance fails even an incomplete port.
+Other results remain inconclusive. Exit codes are 0 for both passing,
+1 for any failure and 2 for incomplete, ambiguous or invalid data.
+The report evaluates the entered readings only. The worksheet has no
+connection to a controller and cannot confirm the measurement conditions.
+
 #### Manual output measurements on 14 December 2026
 
 | Output | Operator-reported bench result |
