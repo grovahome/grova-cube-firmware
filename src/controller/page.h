@@ -170,6 +170,8 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <section aria-label="Gerätezustände"><div class="heading"><h3>Geräte</h3><button onclick="showView('manage')">Alle ansehen ›</button></div><div id="pumpBudgetRepairPanel" class="notice" hidden><p>Das Laufzeitkonto der Pumpen ist nicht verfügbar. Für die Reparatur den Betrieb pausieren und die Uhrzeit prüfen.</p><button id="pumpBudgetRepair" type="button" onclick="repairPumpBudget()" disabled>Laufzeitkonto reparieren</button></div><p class="sub" id="emptyEquipment" hidden>Keine Geräte eingerichtet. Wähle „Gerät hinzufügen“ oder einen freien Anschluss im Plan.</p><div class="device-rows"><div id="equipment" style="display:contents"></div><div id="fans"></div></div></section>
 <section class="card next-action" data-layout-widget="widget.schedule" aria-label="Nächste geplante Aktion"><h3>Nächste Aktion</h3><p id="nextAction" class="sub">Warte auf Verbindung …</p></section>
 
+<section class="card" data-layout-widget="widget.resources" aria-labelledby="resourceHeading">
+<h3 id="resourceHeading">Speicherreserven</h3><div id="overviewResources"></div></section>
 </div></section>
 <dialog id="dashboardSettings" aria-labelledby="editorTitle">
 <div class="heading"><h2 id="editorTitle">Ansicht bearbeiten</h2><button onclick="el('dashboardSettings').close()">Fertig</button></div><p class="sub">Änderungen werden in diesem Browser gespeichert.</p>
@@ -932,6 +934,11 @@ function filterDashboardChoices(){
 }
 // Only panels registered by the embedded page can become layout controls.
 const overviewWidgets=[...document.querySelectorAll('#view-overview [data-layout-widget]')];
+function renderFreeMemory(target,d){
+ for(const [field,label] of [['free_heap','Freier interner Heap'],['free_psram','Freier PSRAM']]){
+  if(isUint32(d[field]))row(target,label,measure(d[field]/1024,'KiB'));
+ }
+}
 function renderOverviewWidgets(){
  const choices=el('dashboardWidgetChoices');
  if(!choices.childElementCount){
@@ -2010,6 +2017,10 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  el('operationState').dataset.paused=String(d.rest_mode.enabled);
  el('lockHelp').textContent=d.pause_save_failed===true?'Die Pause konnte nicht vollständig gespeichert werden.':'';
 
+ const resources=el('overviewResources');
+ resources.replaceChildren();
+ renderFreeMemory(resources,d);
+ if(!resources.childElementCount)resources.textContent='Keine Speichermessung verfügbar.';
  renderNextAction(d);renderSensors(d);renderVirtualClimate(d.virtual_climate);renderNamedClimate(d.virtual_sensors);renderEquipment(d);refreshSensorOptions();settleEquipment(d);updateControllerMap();el('emptyEquipment').hidden=!!d.equipment.length||!!d.fan_ports?.some(f=>f.enabled);
  for(const o of d.outputs)el('live_'+o.id).textContent=(o.assigned?'Zugeordnet · ':'Frei · ')+(o.kind==='switch'?(o.percent>0?'Ein':'Aus'):o.voltage_setpoint.toFixed(2)+' V Soll');
  renderFans(d);updateDeviceSummaries(d);renderWarnings(d);
@@ -2181,7 +2192,7 @@ function renderSystemDiagnostics(){
  if(Number.isFinite(d.largest_free_heap_block)){
   row(el('system'),'Größter freier Heap-Block',measure(d.largest_free_heap_block/1024,'KiB'));
  }
- if(Number.isFinite(d.free_heap))row(el('system'),'Freier interner Heap',measure(d.free_heap/1024,'KiB'));
+ renderFreeMemory(el('system'),d);
  if(Number.isFinite(d.minimum_free_heap)){
   row(el('system'),'Niedrigster freier Heap seit Start',measure(d.minimum_free_heap/1024,'KiB'));
  }
@@ -2189,7 +2200,7 @@ function renderSystemDiagnostics(){
  if(Number.isFinite(d.minimum_free_loop_stack)){
   row(el('system'),'Kleinster freier Stack der Hauptschleife',measure(d.minimum_free_loop_stack,'B'));
  }
- for(const [key,label] of [['free_psram','Freier PSRAM'],['minimum_free_psram','Niedrigster freier PSRAM seit Start'],
+ for(const [key,label] of [['minimum_free_psram','Niedrigster freier PSRAM seit Start'],
   ['largest_free_psram_block','Größter freier PSRAM-Block']]){
   if(Number.isFinite(d[key]))row(el('system'),label,measure(d[key]/1024,'KiB'));
  }

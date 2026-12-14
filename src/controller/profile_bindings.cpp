@@ -254,7 +254,7 @@ int buildBindingCandidates(JsonObjectConst profile, JsonDocument& result, String
   }
   if (!overview.isUnbound()) {
     const auto widgets = overview.as<JsonObjectConst>();
-    if (!widgets.size() || !allowedKeys(widgets, {"widget.climate", "widget.schedule"})) {
+    if (!widgets.size() || !allowedKeys(widgets, {"widget.climate", "widget.schedule", "widget.resources"})) {
       return failure(output, 400, "Unknown or missing overview widgets");
     }
     for (const auto widget : widgets) {

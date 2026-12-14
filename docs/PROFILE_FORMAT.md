@@ -34,7 +34,7 @@ assignments, network identities and credentials have no fields in this format.
 
 Schema 2 requires at least one of `overview`, `phases` and `zones`. To convert
 a schema 1 profile, keep its roles, rules and metadata, set `schema_version`
-to `2`, and add the desired section. An overview preset specifies one or both
+to `2`, and add the desired section. An overview preset specifies one or more
 boolean visibility choices, for example:
 
 ```json
@@ -42,6 +42,7 @@ boolean visibility choices, for example:
 ```
 
 This example shows **Berechnetes Raumklima** and hides **Nächste Aktion**.
+`widget.resources` controls the internal heap and PSRAM readings in **Speicherreserven**.
 Any omitted widget keeps its current setting. Both Founder preview routes
 validate the preset. In System, review the proposed visibility changes and
 choose **Profilansicht in diesem Browser übernehmen** to save them for this

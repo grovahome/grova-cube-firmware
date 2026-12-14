@@ -24,7 +24,7 @@ def profile_cases():
     yield "over-maximum-file-bytes", raw.ljust(PROFILE_BYTES + 1), 413, 200
     yield "older-unknown-schema", encode({**seed, "schema_version": 0}), 400, 400
     yield "newer-unknown-schema", encode({**seed, "schema_version": 3}), 400, 400
-    preset = {"widget.climate": True, "widget.schedule": False}
+    preset = {"widget.climate": True, "widget.schedule": False, "widget.resources": True}
     yield "schema2-view", encode({**seed, "schema_version": 2, "overview": preset}), 200, 200
     yield "schema1-view", encode({**seed, "overview": preset}), 400, 400
     yield "schema1-null-view", encode({**seed, "overview": None}), 400, 400

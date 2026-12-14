@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- UI-003, Founder .362. The overview editor and schema 2 profile presets support a memory widget for free internal heap and PSRAM.
+
 - PERF-001, Founder .361. Daily, weekly and monthly history catalogs serialize one metadata row at a time.
 
 - CFG-002, RTC backup scope. Version 6 configuration archives optionally capture the RTC calendar enable setting and compare it during preview and OTA postflight.

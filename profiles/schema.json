@@ -113,7 +113,8 @@
       "additionalProperties": false,
       "properties": {
         "widget.climate": {"type": "boolean"},
-        "widget.schedule": {"type": "boolean"}
+        "widget.schedule": {"type": "boolean"},
+        "widget.resources": {"type": "boolean"}
       }
     },
     "safety_notes": {
