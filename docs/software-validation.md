@@ -1307,6 +1307,21 @@ on .250 and 100 µs on .251.
 
 ## Founder dashboard transfer
 
+Founder .384 retains two client handles, response headers and offsets.
+Only operational dashboard GETs use this path. The loop advances one
+response per pass with a single nonblocking write of at most 16 KiB,
+alternating clients. Each response has five seconds from dispatch.
+A third simultaneous download receives HTTP 503 with `DASHBOARD_BUSY`
+and `Retry-After: 1`. A browser may require a manual reload.
+
+The host socket adapter reproduced both the 385,103-byte identity body
+and 106,124-byte gzip body under partial writes and temporary backpressure.
+A stalled first transfer allowed status and the second download to finish.
+Deadline expiry across millisecond wrap and a broken socket both released
+their slots. The browser suites ran on the same byte-verified fixture.
+On-device socket lifetime, throughput and loop latency remain unverified.
+The framework still parses incoming requests synchronously.
+
 The Founder build generates a gzip representation of the operational dashboard.
 Both representations are served directly from program memory. Clients offering
 gzip in an unweighted encoding list receive the compressed representation, and

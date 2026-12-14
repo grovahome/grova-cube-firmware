@@ -24,14 +24,16 @@ public:
   bool usedSendP = false;
   String body;
   uint32_t localAddress = 1;
+  int clientSocket = 1;
   struct Client {
     uint32_t address;
     bool stopped = false;
     IPAddress localIP() { return {address}; }
-    int fd() const { return stopped ? -1 : 1; }
+    int socket = 1;
+    int fd() const { return stopped ? -1 : socket; }
     void stop() { stopped = true; }
   };
-  Client client() { return {localAddress, _currentClient.stopped}; }
+  Client client() { return {localAddress, _currentClient.stopped, clientSocket}; }
   std::set<std::string> collectedHeaders;
   void collectHeaders(const char** names, size_t count) {
     collectedHeaders = std::set<std::string>(names, names + count);
@@ -88,7 +90,7 @@ public:
     indexedArgumentReads = 0;
     usedSendP = false;
     body = "";
-    _currentClient = {localAddress};
+    _currentClient = {localAddress, false, clientSocket};
     responseHeaders.clear();
     requestMethod = method;
     requestUri = path;
@@ -97,6 +99,14 @@ public:
     else if (notFound) notFound();
   }
 protected:
+  void _prepareHeader(String& output, int status, const char* type, size_t length) {
+    code = status;
+    responseHeaders["Content-Type"] = type;
+    responseHeaders["Content-Length"] = std::to_string(length).c_str();
+    std::string header = "HTTP/1.1 " + std::to_string(status) + "\r\n";
+    for (const auto& field : responseHeaders) header += field.first + ": " + field.second.c_str() + "\r\n";
+    output = (header + "\r\n").c_str();
+  }
   Client _currentClient{1};
   virtual size_t _currentClientWrite(const char*, size_t size) { return size; }
   virtual size_t _currentClientWrite_P(const char*, size_t size) { return size; }

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-002 / UI-013, Founder .384. Dashboard downloads share one nonblocking send per loop. Two transfers can be pending. A third receives HTTP 503 with Retry-After 1.
+
 - CORE-003 / TEST-004. Validate local and aggregate cutoff timing across both snapshots before reporting per-port changes.
 
 - CORE-003, Founder .383. Read back each event, schedule and daily budget reservation before starting a timed device.

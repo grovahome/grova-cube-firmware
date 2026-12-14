@@ -50,6 +50,43 @@ class FounderWebServer final : public WebServer {
 
   const founderApp::HttpWriteFailure& writeFailure() const { return failure; }
 
+  void startDashboard(bool gzip) {
+    for (auto& page : pages) {
+      if (page.body) continue;
+      sendHeader("Vary", "Accept-Encoding");
+      if (gzip) sendHeader("Content-Encoding", "gzip");
+      page.length = gzip ? sizeof(DashboardGzip) - 1 : sizeof(FOUNDER_PAGE) - 1;
+      _prepareHeader(page.header, 200, "text/html; charset=utf-8", page.length);
+      if (page.header.length() < 4 ||
+          memcmp(page.header.c_str() + page.header.length() - 4, "\r\n\r\n", 4)) {
+        _currentClient.stop();
+        return;
+      }
+      // WebServer releases its WiFiClient after dispatch. Retain the shared
+      // socket handle and only a pointer to the immutable flash body.
+      page.client = _currentClient;
+      page.body = gzip ? DashboardGzip : FOUNDER_PAGE;
+      page.offset = 0;
+      page.started = millis();
+      return;
+    }
+    sendHeader("Retry-After", "1");
+    sendHeader("Cache-Control", "no-store");
+    sendBoundedJson(503, {}, R"({"error":"DASHBOARD_BUSY"})");
+  }
+
+  void advanceDashboard() {
+    // At most one nonblocking send in total. A stalled client yields its turn.
+    for (unsigned i = 0; i < PageSlots; ++i) {
+      auto& page = pages[nextPage];
+      nextPage = (nextPage + 1) % PageSlots;
+      if (page.body) {
+        page.advance();
+        return;
+      }
+    }
+  }
+
  protected:
   size_t _currentClientWrite(const char* bytes, size_t length) override {
     if (!boundedSendActive) return WebServer::_currentClientWrite(bytes, length);
@@ -87,6 +124,39 @@ class FounderWebServer final : public WebServer {
   }
 
  private:
+  static constexpr unsigned PageSlots = 2;
+  static constexpr uint32_t PageBudgetMs = 5000;
+  static constexpr size_t PageChunk = 16 * 1024;
+  struct PageTransfer {
+    decltype(_currentClient) client{};
+    String header;
+    const char* body = nullptr;
+    size_t offset = 0, length = 0;
+    uint32_t started = 0;
+
+    void advance() {
+      const int socket = client.fd();
+      const size_t total = header.length() + length;
+      if (socket >= 0 && uint32_t(millis()) - started < PageBudgetMs) {
+        const bool inHeader = offset < header.length();
+        const char* data = inHeader ? header.c_str() + offset : body + (offset - header.length());
+        const size_t remaining = (inHeader ? header.length() : total) - offset;
+        const auto sent = lwip_send(socket, data, remaining < PageChunk ? remaining : PageChunk, MSG_DONTWAIT);
+        if (sent > 0) {
+          offset += size_t(sent);
+          if (offset < total) return;
+        } else if (sent < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+          return;
+        }
+      }
+      client.stop();
+      body = nullptr;
+      header = "";
+    }
+  };
+  PageTransfer pages[PageSlots];
+  unsigned nextPage = 0;
+
   static constexpr uint32_t SendBudgetMs = 250;
   uint32_t boundedSendStarted = 0;
   bool boundedSendActive = false;
@@ -377,13 +447,7 @@ void begin() {
     if (wifiWeb_setupRequest(server)) {
       wifiWeb_page(server);
     } else {
-      server.sendHeader("Vary", "Accept-Encoding");
-      if (offersEncoding(server.header("Accept-Encoding"), "gzip")) {
-        server.sendHeader("Content-Encoding", "gzip");
-        server.send_P(200, "text/html; charset=utf-8", DashboardGzip, sizeof(DashboardGzip) - 1);
-      } else {
-        server.send_P(200, "text/html; charset=utf-8", FOUNDER_PAGE);
-      }
+      server.startDashboard(offersEncoding(server.header("Accept-Encoding"), "gzip"));
     }
   });
   auto status = []() {
@@ -604,5 +668,6 @@ void begin() {
 }
 void loop() {
   server.handleClient();
+  server.advanceDashboard();
 }
 }  // namespace founderWeb

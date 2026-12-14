@@ -1669,22 +1669,87 @@ int main(int argc, char** argv) {
     founderWeb::begin();
     auto& server = *testWeb::started;
     webSetupNetwork = false;
+    std::string page;
     const auto fetch = [&](const char* offer) {
+      testSocket::sent.clear();
+      testSocket::attempts = 0;
       server.requestHeaders["Accept-Encoding"] = offer;
       server.request("/", HTTP_GET);
-      assert(server.code == 200 && server.usedSendP && server.responseHeaders.at("Vary") == "Accept-Encoding");
+      assert(server.code == 200 && testSocket::attempts == 0);
+      const auto length = std::stoul(server.responseHeaders.at("Content-Length").c_str());
+      assert(server.responseHeaders.at("Vary") == "Accept-Encoding");
+      assert(server.responseHeaders.at("Content-Type") == "text/html; charset=utf-8");
+      for (unsigned i = 0; i < 256; ++i) {
+        const auto attempts = testSocket::attempts;
+        const auto sent = testSocket::sent.size();
+        founderWeb::loop();
+        if (testSocket::attempts == attempts) break;
+        assert(testSocket::attempts == attempts + 1 && testSocket::sent.size() - sent <= 16 * 1024);
+      }
+      const auto end = testSocket::sent.find("\r\n\r\n");
+      assert(end != std::string::npos);
+      page = testSocket::sent.substr(end + 4);
+      assert(page.size() == length);
     };
     for (const char* offer : {"", "br", "*", "gzip;q=0", "x-gzip2", "gzip, br;q=0.5"}) {
       fetch(offer);
-      assert(!server.responseHeaders.count("Content-Encoding") && strstr(server.body.c_str(), "<!doctype html>"));
+      assert(!server.responseHeaders.count("Content-Encoding") && page.find("<!doctype html>") != std::string::npos);
     }
-    const auto baseline = server.body.length();
-    assert(std::ofstream(argv[2], std::ios::binary).write(server.body.c_str(), baseline));
+    const auto identity = page;
+    assert(std::ofstream(argv[2], std::ios::binary).write(page.data(), page.size()));
     for (const char* offer : {"gzip", "br, GZip, deflate"}) {
       fetch(offer);
-      assert(server.responseHeaders.at("Content-Encoding") == "gzip" && server.body.length() < baseline);
+      assert(server.responseHeaders.at("Content-Encoding") == "gzip" && page.size() < identity.size());
     }
-    assert(std::ofstream(argv[3], std::ios::binary).write(server.body.c_str(), server.body.length()));
+    const auto gzip = page;
+    assert(std::ofstream(argv[3], std::ios::binary).write(page.data(), page.size()));
+    testSocket::onSend = [](size_t length) {
+      if (testSocket::attempts % 4 == 1) {
+        errno = EAGAIN;
+        return -1;
+      }
+      return int(std::min(length, size_t(4096)));
+    };
+    fetch("gzip");
+    assert(page == gzip);
+    fetch("identity");
+    assert(page == identity);
+    testSocket::onSend = nullptr;
+    nowMs = UINT32_MAX - 100;
+    const uint32_t started = nowMs;
+    server.request("/", HTTP_GET);
+    founderWeb::loop();
+    server.clientSocket = 2;
+    server.requestHeaders["Accept-Encoding"] = "gzip";
+    server.request("/", HTTP_GET);
+    assert(server.code == 200);
+    server.clientSocket = 1;
+    server.request("/", HTTP_GET);
+    assert(server.code == 503 && server.responseHeaders.at("Retry-After") == "1");
+    server.request("/api/v1/status", HTTP_GET);
+    assert(server.code == 200);
+    testSocket::onSend = [](size_t) { errno = EAGAIN; return -1; };
+    for (unsigned i = 0; i < 24; ++i) {
+      const auto before = testSocket::attempts;
+      founderWeb::loop();
+      assert(testSocket::attempts == before + 1);
+    }
+    const auto split = testSocket::secondSent.find("\r\n\r\n");
+    assert(split != std::string::npos && testSocket::secondSent.substr(split + 4) == gzip);
+    nowMs = started + 4999U;
+    const auto attempts = testSocket::attempts;
+    founderWeb::loop();
+    assert(testSocket::attempts == attempts + 1 && uint32_t(nowMs) - started == 4999);
+    nowMs = started + 5000U;
+    founderWeb::loop();
+    assert(testSocket::attempts == attempts + 1);
+    testSocket::onSend = [](size_t) { errno = EPIPE; return -1; };
+    server.request("/", HTTP_GET);
+    assert(server.code == 200);
+    founderWeb::loop();
+    testSocket::onSend = nullptr;
+    fetch("gzip");
+    assert(page == gzip);
     webSetupNetwork = true;
     server.request("/", HTTP_GET);
     assert(!server.usedSendP && !server.responseHeaders.count("Content-Encoding"));
