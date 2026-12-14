@@ -1305,6 +1305,20 @@ checks historical gaps, later empty buckets and ring wrap. In
 after resetting all tiers. Median elapsed time across seven runs was 132 µs
 on .250 and 100 µs on .251.
 
+## Small settings on Founder .387
+
+The host originally accepted a time zone change even when the new record
+was unreadable. The fixed-record helper compares the exact bytes on save.
+An unreadable, shortened or different record (including a valid complement
+for another value) keeps clock readiness false. An uncertain RTC policy
+disables calendar access until repair or successful reload. The test also
+covers failure while disabling a previously enabled RTC.
+
+An unverified climate target, source pair or panel setting leaves its prior
+RAM value in place. Climate checks report the failed save. A new explicit
+save can repair it, including reselecting automatic inputs. No persistent
+format changed. These tests exercise simulated storage only.
+
 ## Equipment readback on Founder .386
 
 A simulated store returning the requested length used to let a configuration

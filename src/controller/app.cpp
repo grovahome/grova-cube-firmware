@@ -27,6 +27,7 @@
 #include "controller/json_response.h"
 #include "controller/strict_json.h"
 #include "controller/storage_checksum.h"
+#include "controller/storage_readback.h"
 #include "controller/i2c_bus.h"
 #include "controller/network.h"
 #include "controller/mqtt_inputs.h"
@@ -397,9 +398,8 @@ static bool validTargets(const Targets& t) {
 static bool storeTargets(Targets next) {
   next.version = 2;
   const CheckedTargets stored{next, founderStorage::bytesChecksum(&next, sizeof(next))};
-  if (!applicationSettingsReady() || prefs.putBytes("targets", &stored, sizeof(stored)) != sizeof(stored)) return false;
+  if (!applicationSettingsReady() || !founderStorage::saveFixed(prefs, "targets", stored, targetsOk)) return false;
   targets = next;
-  targetsOk = true;
   return true;
 }
 
@@ -1370,11 +1370,10 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     next.version = 2;
     const CheckedClimateInputs stored{next, founderStorage::bytesChecksum(&next, sizeof(next))};
     if (!applicationSettingsReady() ||
-        prefs.putBytes("climate-inputs", &stored, sizeof(stored)) != sizeof(stored)) {
+        !founderStorage::saveFixed(prefs, "climate-inputs", stored, climateInputsOk)) {
       return result(response, false, "Could not save climate inputs", "SETTINGS_STORAGE");
     }
     climateInputs = next;
-    climateInputsOk = true;
     return result(response, true, "Climate inputs saved");
   } else if (!strcmp(cmd, "set_targets") && j["temperature_c"].is<float>() &&
              j["humidity_pct"].is<float>()) {

@@ -81,6 +81,42 @@ int main(int argc, char** argv) {
     assert(!strcmp(founderClock::timezoneName(), "Europe/Berlin"));
     return 0;
   }
+  if (argc > 1 && !strcmp(argv[1], "--clock-readback")) {
+    time_begin();
+    assert(time_settingsReady() && rtc_isEnabled());
+    assert(rtc_setEnabled(false));
+    const auto reads = rtcReads;
+    for (int fault = 0; fault < 3; ++fault) {
+      const auto inject = [fault](const std::string& key) {
+        auto& bytes = testNvs::data.at(key);
+        if (fault == 0) testNvs::failReadKey = key;
+        if (fault == 1) bytes.pop_back();
+        if (fault == 2) bytes = {0, 255};  // Valid complement, wrong value.
+      };
+      testNvs::afterWrite = inject;
+      assert(!founderClock::setTimezone(1));
+      testNvs::afterWrite = {};
+      testNvs::failReadKey.clear();
+      assert(!time_settingsReady() && !founderClock::timezoneName());
+      assert(founderClock::timezoneIndex() == founderClock::TimezoneCount);
+      assert(founderClock::setTimezone(0) && time_settingsReady());
+      testNvs::afterWrite = inject;
+      assert(!rtc_setEnabled(true));
+      testNvs::afterWrite = {};
+      testNvs::failReadKey.clear();
+      assert(!time_settingsReady() && !rtc_isEnabled() && rtcReads == reads);
+      assert(rtc_setEnabled(false) && time_settingsReady());
+    }
+    time_begin();
+    assert(time_settingsReady() && !rtc_isEnabled() && founderClock::timezoneIndex() == 0);
+    assert(rtc_setEnabled(true));
+    testNvs::failReadKey = "founder-time/rtc-policy";
+    assert(!rtc_setEnabled(false) && !rtc_isEnabled() && !time_settingsReady());
+    assert(!founderClock::manualRtcWriteAvailable() && !rtc_hasValidTime());
+    testNvs::failReadKey.clear();
+    assert(rtc_setEnabled(false) && time_settingsReady());
+    return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "--invalid-rtc-setting")) {
     auto& mode = testNvs::data["founder-time/rtc"];
     rtcReadable = true;

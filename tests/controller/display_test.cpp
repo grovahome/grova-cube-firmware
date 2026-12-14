@@ -711,5 +711,12 @@ int main() {
   founderDisplay::begin();
   assert(founderDisplay::rotation() == 1 && founderDisplay::offset() == 42);
   assert(testNvs::writeAttempts == savedWrites);
+  testNvs::failReadKey = "founder-oled/panel-v2";
+  assert(!founderDisplay::configure(2, 80));
+  assert(founderDisplay::rotation() == 1 && founderDisplay::offset() == 42);
+  testNvs::failReadKey.clear();
+  assert(founderDisplay::configure(2, 80));
+  founderDisplay::begin();
+  assert(founderDisplay::rotation() == 2 && founderDisplay::offset() == 80);
   std::cout << "OLED daily operation, stored carousel pages, brightness and diagnostics passed\n";
 }

@@ -10,6 +10,7 @@
 #include "controller/clock.h"
 #include "controller/rtc.h"
 #include "controller/rtc_codec.h"
+#include "controller/storage_readback.h"
 #include "modules/time_sync.h"
 static Preferences settings;
 static uint8_t zoneIndex = 0;
@@ -173,7 +174,7 @@ bool founderClock::setTimezone(unsigned index) {
   if (!settingsOk || index >= TimezoneCount) return false;
   if (zoneValid && index == zoneIndex) return true;
   const uint8_t record[] = {uint8_t(index), uint8_t(~index)};
-  if (settings.putBytes("timezone", record, sizeof(record)) != sizeof(record)) return false;
+  if (!founderStorage::saveFixed(settings, "timezone", record, zoneValid)) return false;
   zoneValid = setenv("TZ", Timezones[index].posix, 1) == 0;
   if (zoneValid) {
     tzset();
@@ -208,11 +209,11 @@ const char* time_getSourceName() {
 bool rtc_setEnabled(bool value) {
   const uint8_t mode = value ? 1 : 0;
   const uint8_t record[] = {mode, uint8_t(~mode)};
-  if (!settingsOk || settings.putBytes("rtc-policy", record, sizeof(record)) != sizeof(record)) {
+  if (!settingsOk || !founderStorage::saveFixed(settings, "rtc-policy", record, rtcSettingValid)) {
+    if (!rtcSettingValid) enabled = valid = readOk = writeOk = false;
     return false;
   }
   const bool wasEnabled = enabled;
-  rtcSettingValid = true;
   enabled = value;
   if (enabled && !wasEnabled) {
     lastProbe = millis();

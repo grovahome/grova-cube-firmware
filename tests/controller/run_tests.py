@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     ], cwd=root, check=True)
     subprocess.run([str(clock_binary)], cwd=root, check=True)
     subprocess.run([str(clock_binary), '--timezone'], cwd=root, check=True)
+    subprocess.run([str(clock_binary), '--clock-readback'], cwd=root, check=True)
     subprocess.run([str(clock_binary), '--manual-rtc'], cwd=root, check=True)
     subprocess.run([str(clock_binary), '--invalid-rtc-setting'], cwd=root, check=True)
     subprocess.run([str(clock_binary), '--disabled-rtc'], cwd=root, check=True)

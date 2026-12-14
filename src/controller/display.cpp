@@ -15,6 +15,7 @@
 #include "controller/i2c_bus.h"
 #include "controller/output_test.h"
 #include "controller/outputs.h"
+#include "controller/storage_readback.h"
 #include "controller/virtual_sensors.h"
 #include "modules/fan.h"
 #include "modules/rest_mode.h"
@@ -45,7 +46,8 @@ static bool loadSetting(const char* key, const char* legacyKey, T& value) {
 template <typename T>
 static bool saveSetting(const char* key, T value) {
   const T record[] = {value, static_cast<T>(~value)};
-  return storageReady && displaySettings.putBytes(key, record, sizeof(record)) == sizeof(record);
+  bool valid = false;
+  return storageReady && founderStorage::saveFixed(displaySettings, key, record, valid);
 }
 
 static unsigned rotate = 0, rowOffset = 80;

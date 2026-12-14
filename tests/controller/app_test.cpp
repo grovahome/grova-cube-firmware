@@ -2872,6 +2872,14 @@ int main(int argc, char** argv) {
     testNvs::failKey.clear();
     assert(run(R"({"cmd":"set_targets","temperature_c":24,"humidity_pct":60})"));
     assert(testNvs::data.at(targetKey) == checked);
+    testNvs::afterWrite = [&](const std::string& key) {
+      if (key == targetKey) testNvs::data.at(key) = checked;
+    };
+    assert(!run(R"({"cmd":"set_targets","temperature_c":27,"humidity_pct":64})"));
+    testNvs::afterWrite = {};
+    assert(statusJson()["optional_settings_checks"]["targets"] == false && getTargetTemp() == 24);
+    assert(run(R"({"cmd":"set_targets","temperature_c":24,"humidity_pct":60})"));
+    assert(statusJson()["optional_settings_checks"]["targets"] == true);
     const std::string reset = std::string(R"({"cmd":"reset_climate_targets","boot_session_id":")") +
         founderApp::bootSession() + R"(","expected_targets":{"temperature_c":24,"humidity_pct":60}})";
     assert(!run(reset.c_str(), true));
@@ -5959,6 +5967,14 @@ int main(int argc, char** argv) {
     const char* autoInputs = R"({"cmd":"set_climate_inputs","mode":"auto"})";
     assert(!run(R"({"cmd":"set_climate_inputs","mode":"fixed","temperature_source":"SHT4x@ch0/0x44","humidity_source":"unknown"})"));
     assert(!run(R"({"cmd":"set_climate_inputs","mode":"fixed","temperature_source":"SHT4x@ch0/0x44","humidity_source":"SHT4x@ch1/0x44\u0000other"})"));
+    testNvs::failReadKey = "founder-app/climate-inputs";
+    assert(!run(fixed));
+    state = statusJson();
+    assert(state["virtual_climate"]["input_mode"] == "auto");
+    assert(state["optional_settings_checks"]["climate_inputs"] == false);
+    testNvs::failReadKey.clear();
+    assert(run(autoInputs));
+    assert(statusJson()["optional_settings_checks"]["climate_inputs"] == true);
     assert(run(fixed));
     state = statusJson();
     assert(state["virtual_climate"]["input_mode"].as<std::string>() == "fixed");

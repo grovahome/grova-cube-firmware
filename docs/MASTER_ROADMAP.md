@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .387.** Time zone, RTC policy, climate targets and source pairs, and OLED preferences now verify small records on save. Six clock scenarios, display and climate regressions and the full Founder host suite passed. The S3 build and package verified (1,861,328 application bytes, SHA-256 `b38796366c68db7b5d08aac6c7a576b20f8d1e7da6821f858009b0f3bcca05cb`). Bench persistence remains open.
+
 - **CFG-001, Founder .386.** A simulated unreadable write previously returned success. Device assignments and first-clock plan baselines now require byte-exact readback. Seven focused scenarios and the full Founder host suite passed. The S3 build and package verified offline (1,860,464 application bytes, SHA-256 `68fe2bca994b821e93216c8b9835bd1ae981cf2cf3577de288dcc54572a65cfa`). Power interruption and on-target allocation remain open.
 
 - **PERF-002 / PERF-003, offline recorder.** The optional .385 dashboard window preserves outcome deltas and separates observed occupancy from elapsed and step peaks. All 162 soak tests passed. Replaying both .327 archives preserved the failed 10 December verdict and the separate 13 December pretest pass and start evidence.
