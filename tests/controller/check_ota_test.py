@@ -17,6 +17,7 @@ from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import check_ota
+from verify_soak_update import verify_postflight_image
 import preview_configuration as preflight
 import configuration_backup as bundles
 from firmware_image import verify_ota_image
@@ -198,6 +199,23 @@ class CheckOtaTest(unittest.TestCase):
             {**STATUS, "firmware_version": "founder-dev.other"}, "--application", str(self.image))
         self.assertEqual((result, output), (2, ""))
         self.assertIn("Running firmware version does not match the OTA image", error)
+
+    def test_archived_postflight_rechecks_silicon_against_local_image(self):
+        data = bytearray(ota_image())
+        struct.pack_into("<BHH", data, 14, 0, 102, 203)
+        data[-32:] = hashlib.sha256(data[:-32]).digest()
+        self.image.write_bytes(data)
+        for revision in (102, 203):
+            report = verify_postflight_image(self.image, {"chip_revision": revision}, require_chip_revision=True)
+            self.assertEqual(report["checked_chip_revision"], revision)
+        for receipt in ({"chip_revision": 204, "checked_chip_revision": 204}, {"checked_chip_revision": 102},
+                        {"chip_revision": 102, "checked_chip_revision": 103}, {"chip_revision": False},
+                        {"chip_revision": None}, None):
+            with self.subTest(receipt=receipt), self.assertRaises(ValueError):
+                verify_postflight_image(self.image, receipt)
+        self.assertNotIn("checked_chip_revision", verify_postflight_image(self.image, {}))
+        with self.assertRaisesRegex(ValueError, "lacks an observed chip revision"):
+            verify_postflight_image(self.image, {}, require_chip_revision=True)
 
     def test_application_matches_board_silicon_at_postflight(self):
         data = bytearray(ota_image())

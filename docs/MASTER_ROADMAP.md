@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001.** Archived postflight verification independently checks an observed ESP32-S3 silicon revision against the local application's verified header. Optional strict mode requires this observation. Host fixtures covered both range endpoints, an out-of-range receipt, inconsistent reported checks, missing data and legacy compatibility.
+
 - **CFG-001, Founder .377.** Explicit RTC policy saves now write a checked mode and complement. Legacy settings stay readable until an explicit save. All 510 possible single-byte substitutions in the new enabled record and three malformed lengths disabled RTC calendar access even with an enabled legacy flag present. Failed repair preserved the fault; a successful save recovered it. Both native runners, three firmware builds, 13 browser suites and the standalone and packaged images passed offline.
 
 - **OTA-001 / TEST-004.** Offline update receipts report both boot sessions and can require a restart even when reinstalling the same image. Ten receipt tests passed. The archived .327 Board 2 preflight and postflight passed the strict gate for their original application and slot; this supplies no later-build qualification.
