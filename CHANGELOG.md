@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- Founder .359 shows the written and declared byte counts for the last failed OTA transfer in the local System panel.
+
 - SENS-001 regression coverage verifies a bound temperature rule, dashboard status and retained series across sensor loss and recovery.
 
 - Local cycle journals accept an optional observation ID for retrying an entry without counting it twice.

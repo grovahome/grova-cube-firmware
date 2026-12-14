@@ -133,12 +133,15 @@ const {chromium}=require(args['--playwright']||'playwright');
   const exactRule=panel.locator('section').filter({hasText:'Priorität 1'}).last();
   const exactText=await exactRule.textContent();
   assert(exactText.includes(primary)&&exactText.includes('Messwert veraltet')&&exactText.includes('Kein gültiger Messwert')&&exactText.includes('30 s'),exactText);
+  assert((await measurements.filter({hasText:'Temperatur'}).textContent()).includes('Messwert veraltet'));
   assert((await sensors.nth(1).textContent()).includes('27 °C'));
-  Object.assign(boundTemperature,savedTemperature,{quality:'OK'});
+  Object.assign(boundTemperature,savedTemperature,{quality:'OK',value:savedReading.value,age_ms:savedReading.age_ms});
   Object.assign(reading,savedReading);
   await refreshFixture();
   await ruleWarning.press('Enter');
   assert((await exactRule.innerText()).includes('32 °C'));
+  assert((await measurements.filter({hasText:'Temperatur'}).textContent()).includes('32 °C'));
+  Object.assign(boundTemperature,savedTemperature);
   await refreshFixture();
   await diagnosisSummary.click();
   const originalValue=d.fan_ports[0].automation_status.rules[0].value;
@@ -317,6 +320,18 @@ const {chromium}=require(args['--playwright']||'playwright');
   for(const [key,bytes] of Object.entries(psram))assert.equal(ruleExport[key],bytes);
   const system=page.locator('#system');
   assert.match(await system.textContent(),/OTA-HostnameGROVA-001122AABBCC\.local/);
+  const failedTransferLabel='Letzter fehlgeschlagener OTA-Transfer';
+  assert(!(await system.textContent()).includes(failedTransferLabel));
+  for(const written of [0,700,1024]){
+   d.ota_last_failed_transfer={written_bytes:written,total_bytes:1024};
+   await refreshFixture();
+   assert((await system.textContent()).includes(failedTransferLabel+written+' von 1024 Bytes geschrieben'));
+  }
+  for(const transfer of [{written_bytes:1025,total_bytes:1024},{total_bytes:1024},null]){
+   d.ota_last_failed_transfer=transfer;
+   await refreshFixture();
+   assert(!(await system.textContent()).includes(failedTransferLabel));
+  }
   d.ota_hostname='rack-2-001122AABBCC';
   d.ota_hostname_prefix='rack-2';
   await refreshFixture();

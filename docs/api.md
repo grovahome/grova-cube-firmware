@@ -1251,7 +1251,8 @@ reported byte progress for the latest failed transfer. `written_bytes` comes
 from the update writer and `total_bytes` is the announced size. Zero bytes
 distinguish a started transfer without a write, and a full count can precede
 an end-validation error. Authentication and begin errors clear previous byte
-evidence. The values are volatile. For an approved interruption test,
+evidence. The values are volatile. From .359, the local System panel shows these counts
+for the latest failed transfer whenever both are available. For an approved interruption test,
 `check_ota.py --require-partial-ota-transfer` checks that the failed write
 advanced beyond zero and stopped short of its declared size. Combine with
 `--expect-boot-session`, `--after-ota-failure-count` and `--expect-ota-error`

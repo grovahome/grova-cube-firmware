@@ -2194,6 +2194,11 @@ function renderSystemDiagnostics(){
   if(Number.isFinite(d[key]))row(el('system'),label,measure(d[key]/1024,'KiB'));
  }
  if(Number.isFinite(d.wifi_rssi_dbm))row(el('system'),'WLAN-Signalstärke',measure(d.wifi_rssi_dbm,'dBm'));
+ const transfer=d.ota_last_failed_transfer;
+ if(Number.isSafeInteger(transfer?.written_bytes)&&Number.isSafeInteger(transfer?.total_bytes)&&
+    transfer.total_bytes>0&&transfer.written_bytes>=0&&transfer.written_bytes<=transfer.total_bytes){
+  row(el('system'),'Letzter fehlgeschlagener OTA-Transfer',transfer.written_bytes+' von '+transfer.total_bytes+' Bytes geschrieben');
+ }
  if(d.ota_ready===true&&typeof d.ota_hostname==='string'&&/^(?:GROVA|[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])?)-[0-9A-F]{12}$/.test(d.ota_hostname)){
   row(el('system'),'OTA-Hostname',d.ota_hostname+'.local');
  }
