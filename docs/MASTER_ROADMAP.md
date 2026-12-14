@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001 / CFG-002, archived rules.** The backup verifier accepted rules without sources or signals that the dependency preview needs. All 16 device and fan variants now reject incomplete pairs, control characters or sources exceeding the 39-byte payload limit. All 55 OTA tests and the archived .310 to .327 receipt check passed.
+
 - **TEST-004 / CORE-003, offline trace evidence.** A pair of local status files with a changed equipment revision previously yielded a counter delta. The analyzer now compares available hardware profile, equipment revision and running OTA slot and records the uptime window. All nine synthetic trace tests passed. A fixture mismatch leaves the independent electrical result intact. Physical load testing remains open.
 
 - **SEC-002, .389 host coverage.** All eight operational POST handlers now run in the same browser origin, media type and declared-length regression. The targeted host scenario and all five route table tests passed. Framework ingress timing and individual authorization remain open.

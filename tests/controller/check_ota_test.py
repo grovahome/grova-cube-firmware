@@ -1389,7 +1389,7 @@ class CheckOtaTest(unittest.TestCase):
                "plan": {"enabled": True, "slots": [{"start_minute": 5, "runtime_ms": 10}],
                         "interval": {"anchor_minute": 20, "every_minutes": 60, "runtime_ms": 10}},
                "automation": {"condition": {"op": "and", "args": [condition, condition]},
-                              "rules": [{"signal": "climate.temperature_c", "target": 24,
+                              "rules": [{"source": "SHT4x@ch0/0x44", "signal": "climate.temperature_c", "target": 24,
                                          "curve": [{"input": 25, "percent": 10}]}]}}
         config = {"equipment": [row], "fan_ports": [{"enabled": False, "fan_role": "exhaust"}]}
         bundles.validate_equipment_rows(config)
@@ -1408,10 +1408,28 @@ class CheckOtaTest(unittest.TestCase):
                         {"equipment": [{"power_voltage": {"private": True}}]},
                         {"equipment": [{"plan": {"slots": [{}]*9}}]},
                         {"fan_ports": [{"automation": {"rules": [{}]*7}}]},
-                        {"equipment": [{"automation": {"rules": [{"curve": [{}]*7}]}}]},
+                        {"equipment": [{"automation": {"rules": [{"source": "x", "signal": "y", "curve": [{}]*7}]}}]},
                         {"equipment": [{"automation": {"condition": {"op": "or", "args": [condition]*15}}}]}):
             with self.assertRaises(ValueError):
                 bundles.validate_equipment_rows(invalid)
+
+    def test_archive_rules_require_the_source_and_signal_consumed_by_preview(self):
+        signal = "climate.temperature_c"
+        rule = {"source": "mqtt/room", "signal": signal}
+        for group in ("equipment", "fan_ports"):
+            config = {"equipment": [], "fan_ports": []}
+            rules = [rule]
+            config[group].append({"automation": {"rules": rules}})
+            bundles.validate_equipment_export({"configuration": config})
+            self.assertIn(("room", signal), preflight.mqtt_rule_references(config))
+            rules[0] = dict(rule, source="x"*39)
+            bundles.validate_equipment_export({"configuration": config})
+            for invalid in ({"signal": signal}, {"source": rule["source"]}, dict(rule, signal=""),
+                            dict(rule, source=""), dict(rule, source="x"*40), dict(rule, source="\u00e4"*20),
+                            dict(rule, source="room\n"), dict(rule, signal=signal+"\x00ignored")):
+                rules[0] = invalid
+                with self.subTest(group=group, item=invalid), self.assertRaisesRegex(ValueError, "rule"):
+                    bundles.validate_equipment_export({"configuration": config})
 
     def test_source_policy_archives_and_legacy_policy_exports(self):
         sources = ["SHT4x@ch0/0x44", "SHT4x@ch1/0x44"]

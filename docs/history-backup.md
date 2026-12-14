@@ -333,13 +333,13 @@ Add `--schedule-timezone` to the capture command to include the active
 schedule timezone. This creates a version 2 manifest with the zone identifier
 and its digest. The capture checks the zone before and after reading the
 exports. The default capture retains version 1 for older tools. The current
-offline verifier reads versions 1 through 5. With a version 2 backup, the preview
+offline verifier reads versions 1 through 7. With a version 2 backup, the preview
 command below compares the archived zone with the current setting and the
 target's available choices. To restore a different supported zone, use the
 existing timezone selector in System while paused. Include `--schedule-timezone`
 in any subsequent status receipt used for comparison with that backup.
 
-Equipment capture and archive verification check the nested fields and list limits for fan ports, devices, plans, intervals, slots, rules, conditions and curves. The controller preview then checks the actual assignments, references and operating limits for its hardware.
+Equipment capture and archive verification check the nested fields and list limits for fan ports, devices, plans, intervals, slots, rules, conditions and curves. Each rule needs a nonempty source and signal without ASCII control bytes below 32. The source must fit in 39 UTF-8 bytes. The controller preview then checks the actual assignments, references and operating limits for its hardware.
 
 The archive verifier expects a Founder cube ID with twelve hexadecimal digits. Equipment exports may omit their creation timestamp or use null when the clock is unavailable. A present timestamp must be an unsigned 32-bit integer. When a configuration declares a schema, the verifier accepts firmware schema versions 1 through 8.
 

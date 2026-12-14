@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001 / CFG-002. Reject incomplete rule references before publishing or previewing a configuration archive.
+
 - TEST-004 / CORE-003. Check optional fixture identity across archived local cutoff observations.
 
 - SEC-002 / PERF-002. Exercise all registered operational POST routes and document dashboard timing and browser header behavior.

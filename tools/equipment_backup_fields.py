@@ -58,6 +58,12 @@ def automation_fields(automation):
     for rule in rows(automation, "rules", 6):
         fields(rule, text="source signal direction", arrays="curve", objects="source_policy",
                numbers="target band hysteresis delay_s curve_hysteresis curve_slew_pct_s minimum maximum below_percent above_percent")
+        # Restore and the offline dependency preview both require this pair.
+        # Founder stores the source in a 40-byte, NUL-terminated buffer.
+        source, signal = rule.get("source"), rule.get("signal")
+        if (not source or not signal or len(source.encode("utf-8")) >= 40 or
+                any(ord(char) < 32 for char in source + signal)):
+            raise ValueError("Missing or invalid equipment rule source or signal")
         if "source_policy" in rule:
             validate_source_policy(rule)
         for point in rows(rule, "curve", 6):
