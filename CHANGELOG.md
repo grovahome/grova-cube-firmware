@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-004. The first-flash verifier enforces the pinned partition generator’s four-byte minimum for data offsets and the unflagged Founder profile.
+
 - PERF-001. The combined capacity tests now cover the maximum checked dashboard layout and recovery after simulated allocation failures.
 
 - OTA-001 / SEC-004. Offline release selection rejects inconsistent silicon revision checks in installed receipts.

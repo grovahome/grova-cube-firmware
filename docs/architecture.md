@@ -210,7 +210,10 @@ The packager reads build components from the Founder environment under `PLATFORM
 
 Use `--verify PACKAGE --expect-application-sha256 DIGEST` to match the packaged application against the independent SHA-256 of the intended standalone build. This checks the exact bytes even when two packages independently pass their internal consistency checks.
 
-The first-flash verifier checks that the Founder partition table contains
+The first-flash verifier requires data partition offsets divisible by four,
+the minimum accepted by the pinned partition generator. The Founder
+`default_16MB.csv` profile has no partition flags. A flagged table requires
+separate qualification. The verifier checks that the partition table contains
 one `nvs` settings partition with data type 1, subtype 2, offset 0x9000
 and size 0x5000, matching the layout used by Preferences. The only supported application partitions in this package are `ota_0` and `ota_1`. An extra factory, test or OTA application slot fails verification even when the table and its checksums are internally consistent. The verifier also pins the two-sector OTA initializer shipped by the configured `espressif32@6.13.0` toolchain. Review this digest when upgrading the toolchain.
 

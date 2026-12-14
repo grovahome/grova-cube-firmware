@@ -25,7 +25,7 @@ OTA_DATA_BYTES = 0x2000
 # Unmodified tools/partitions/boot_app0.bin from the pinned espressif32@6.13.0 framework.
 FOUNDER_INITIAL_OTA_DATA_SHA256 = "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
 PARTITION_TABLE_SECTOR_END = COMPONENT_OFFSETS["partitions.bin"] + 0x1000
-PARTITION_ENTRY = struct.Struct("<HBBII16s4x")
+PARTITION_ENTRY = struct.Struct("<HBBII16sI")
 PARTITION_CHECKSUM_MARKER = b"\xeb\xeb" + b"\xff" * 14
 MAX_MANIFEST_BYTES = 16 * 1024
 
@@ -87,9 +87,12 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
                 raise ValueError("Invalid partition table checksum")
             checksum_seen = True
             continue
-        magic, kind, subtype, offset, size, label = PARTITION_ENTRY.unpack(record)
+        magic, kind, subtype, offset, size, label, flags = PARTITION_ENTRY.unpack(record)
         if magic != 0x50aa:
             raise ValueError("Invalid partition table entry")
+        # default_16MB.csv declares no encryption or other per-partition flags.
+        if flags:
+            raise ValueError(f"Unsupported Founder partition flags {flags:#x} at {offset:#x}")
         end = offset + size
         if size == 0 or end > FOUNDER_FLASH_BYTES:
             raise ValueError(
@@ -141,6 +144,9 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
         raise ValueError("firmware.bin does not fit the ota_1 application partition")
     if ota1_size % 0x1000:
         raise ValueError("ota_1 size must cover whole flash sectors")
+    # Preserve overlap diagnostics before the pinned generator's minimum alignment check.
+    if any(start % 4 for start, _ in other_ranges):
+        raise ValueError("Founder data partition offset must be a multiple of four bytes")
 
 
 def verify_merged_bootloader(standalone, merged):

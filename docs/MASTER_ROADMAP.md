@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SEC-004, first-flash partition metadata.** Four internally consistent packages formerly passed with an unaligned data offset or unexpected flags on NVS, OTA data or the second application slot. All four now fail. The .378, .379 and .380 packages passed, with 60 package tests passing and one skip.
+
 - **PERF-001, shared layout capacity.** Both combined host fixtures (zero and 13 curves) saved and returned the full 8,192-byte JSON layout using 8,206 stored bytes. One extra JSON byte and a one-byte-short reservation failed without changing simulated storage. A short response buffer returned HTTP 503, then the next GET restored the complete record. The dashboard regression scenario also passed. Target heap and fragmentation remain open.
 
 - **OTA-001 / SEC-004, installed receipt checks.** Both catalog formats now reject a recorded silicon check without an observation, an inconsistent revision or a Boolean in place of a revision. The release selector and postflight verifier share that check. Package, OTA and update tests passed (121 passed, one skipped). This adds no board evidence.

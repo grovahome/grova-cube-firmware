@@ -641,6 +641,22 @@ class PackageFirmwareTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("must occupy exactly two OTA data sectors", result.stderr)
 
+    def test_rejects_unaligned_data_offsets_and_unqualified_partition_flags(self):
+        def flagged(entry, flags):
+            return entry[:-4] + struct.pack("<I", flags)
+
+        for options, error in (
+            ({"after": (data_partition(0xc90001, 0x1000),)}, "data partition offset"),
+            ({"nvs": (flagged(NVS[0], 1),)}, "partition flags"),
+            ({"ota_data": (flagged(OTA_DATA[0], 2),)}, "partition flags"),
+            ({"ota1": (flagged(OTA1[0], 0x80000000),)}, "partition flags"),
+        ):
+            with self.subTest(options=options):
+                self.replace_partition_table(partition_table(**options))
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+
     def test_accepts_partition_ending_at_flash_limit(self):
         self.replace_partition_table(partition_table(
             after=(data_partition(FLASH_BYTES - 0x1000, 0x1000),)))
