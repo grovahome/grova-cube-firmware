@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SENS-001 regression coverage verifies a bound temperature rule, dashboard status and retained series across sensor loss and recovery.
+
 - Local cycle journals accept an optional observation ID for retrying an entry without counting it twice.
 
 - INS-006 opening replay checks the order of light and CO2 measurements when sensor ages are available.

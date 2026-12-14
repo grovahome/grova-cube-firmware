@@ -93,6 +93,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--ota-hostname'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--auto-policy-capacity'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-replay-policy'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--auto-exact-history'], cwd=root, check=True)
     rule_trace = Path(temp) / 'running-rule.jsonl'
     subprocess.run([str(api_binary), '--auto-source-policy', str(rule_trace)], cwd=root, check=True)
     subprocess.run([sys.executable, 'tests/controller/record_redundancy_test.py', '--native-trace', str(rule_trace)],

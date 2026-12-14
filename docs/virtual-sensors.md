@@ -286,7 +286,7 @@ released policy configuration can require a new local release after migration
 because its portable fingerprint includes the schema.
 
 Selecting the primary-only option removes it. Existing rules default to their
-single exact source.
+single exact source. When that source goes stale, the rule uses its configured fallback and the selected history series records a gap. The next valid sample carries its own measurement time.
 
 On each evaluation the first fresh, time-qualified source supplies the rule
 input if quorum, skew and spread pass. A blocked selection enters the rule's

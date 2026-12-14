@@ -240,6 +240,7 @@ const char* muxStateName() { return muxState; }
 namespace founderDevices {
 bool descriptorJson(String& output, const char*, const char*) { output = R"({"version":1,"items":[]})"; return true; }
 static bool historyCapacityFixture = false;
+static uint32_t secondClimateSample = UINT32_MAX;
 static int replaySensorSkew = -1;
 static float replayTemperature = 24;
 static unsigned historyCaptureCostUs = 0;
@@ -267,6 +268,12 @@ void forEachSignal(uint32_t now, MeasurementVisitor visitor) {
       visitor(source, SIGNAL_CLIMATE_TEMPERATURE_C, {-std::numeric_limits<float>::max(), now, 0, grovaSignal::Quality::Valid});
     }
     return;
+  }
+  if (secondClimateSample != UINT32_MAX) {
+    for (auto id : {SIGNAL_CLIMATE_TEMPERATURE_C, SIGNAL_CLIMATE_HUMIDITY_PCT}) {
+      constexpr char source[] = "SHT4x@ch1/0x44";
+      visitor(source, id, readInstance({source, id}, now));
+    }
   }
   for (int n = 0; n < SIGNAL_COUNT; ++n) {
     auto id = static_cast<SignalId>(n);
@@ -746,7 +753,6 @@ static void loadNvs(const char* path) {
 static const char* rebootConfig =
     R"({"cmd":"configure_equipment","expected_revision":0,"equipment":[{"id":"dev1","name":"Pumpe neu","profile":"pump","output":"OUT5_1","voltage":5,"max_runtime_ms":1000},{"id":"dev2","name":"Licht neu","profile":"light_0_10v","output":"0_10V_OUT_1","power_output":"OUT12_1","power_voltage":12}],"fan_ports":[{"enabled":true,"name":"Zuluft"},{"enabled":false,"name":"Abluft"}]})";
 namespace founderDevices {
-static uint32_t secondClimateSample = UINT32_MAX;
 static uint32_t secondCo2Sample = UINT32_MAX;
 static bool isSecondCo2(SignalRef ref) {
   return secondCo2Sample != UINT32_MAX && ref.source && !strcmp(ref.source, "SCD41@ch2/0x62") &&
@@ -5931,6 +5937,69 @@ int main(int argc, char** argv) {
           assert(fan["automation"]["rules"][n]["source_policy"] == rules[n]["source_policy"]);
       }
       std::cout << "Six eight-source rules retained four distinct tables; both HTTP aliases survived reload\n";
+      return 0;
+    }
+    if (!strcmp(mode, "--auto-exact-history")) {
+      constexpr char bound[] = "SHT4x@ch1/0x44";
+      constexpr char other[] = "SHT4x@ch0/0x44";
+      constexpr char signal[] = "climate.temperature_c";
+      JsonDocument config;
+      assert(!deserializeJson(config, cfg));
+      auto automation = config["fan_ports"][0]["automation"];
+      automation["fallback_percent"] = 17;
+      automation["rules"][0]["source"] = bound;
+      String body;
+      serializeJson(config, body);
+      assert(run(body.c_str()));
+      founderHistory::begin();
+      founderWeb::begin();
+      auto& server = *testWeb::started;
+      nowMs = 600000;
+      for (unsigned frame = 0; frame < 3; ++frame) {
+        nowMs += 30000;
+        const bool fresh = frame != 1;
+        if (fresh) founderDevices::secondClimateSample = nowMs - 123;
+        signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 26, other);
+        founderApp::loop();
+        server.arguments.clear();
+        server.request("/api/v1/status", HTTP_GET);
+        JsonDocument state;
+        assert(server.code == 200 && !deserializeJson(state, server.body));
+        const auto decision = state["fan_ports"][0]["automation_status"]["rules"][0];
+        assert(decision["source"] == bound && decision["signal"] == signal && decision["unit"] == "C");
+        assert(decision["input_state"] == (fresh ? "OK" : "STALE"));
+        assert(decision["age_ms"] == nowMs - founderDevices::secondClimateSample);
+        assert(fresh ? decision["value"] == 30 : decision["value"].isNull());
+        assert(manualFans[0] == (fresh ? 100 : 17));
+        for (const char* source : {bound, other}) {
+          const bool available = fresh || source == other;
+          const unsigned value = source == bound ? 30 : 26;
+          server.arguments = {{"source", source}, {"signal", signal}, {"sample_ages", "1"}};
+          server.request("/api/v1/signals", HTTP_GET);
+          JsonDocument sample;
+          assert(server.code == 200 && !deserializeJson(sample, server.body));
+          assert(sample["source"] == source && sample["signal"] == signal && sample["unit"] == "C");
+          assert(sample["quality"] == (available ? "OK" : "STALE"));
+          assert(available ? sample["value"] == value : sample["value"].isNull());
+          assert(sample["sampled_at_ms"] == (source == bound ? founderDevices::secondClimateSample : nowMs));
+          server.request("/api/v1/history", HTTP_GET);
+          JsonDocument history;
+          assert(server.code == 200 && !deserializeJson(history, server.body));
+          auto series = history["series"][0];
+          assert(history["series"].size() == 1 && series["values"].size() == frame + 1);
+          assert(series["source"] == source && series["signal"] == signal && series["unit"] == "C");
+          assert(history["samples"][frame]["uptime_ms"] == nowMs);
+          assert(available ? series["values"][frame] == value : series["values"][frame].isNull());
+          auto age = series["sample_age_ms"][frame];
+          if (available) {
+            assert(age.is<unsigned>() && nowMs - age.as<unsigned>() == sample["sampled_at_ms"].as<unsigned>());
+          } else {
+            assert(age.isNull());
+          }
+          if (frame == 2 && source == bound) assert(series["values"][1].isNull());
+        }
+      }
+      std::cout << "Exact temperature rule, status and retained history passed loss and return\n";
       return 0;
     }
     if (!strcmp(mode, "--auto-source-policy")) {
