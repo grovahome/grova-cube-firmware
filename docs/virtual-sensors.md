@@ -170,10 +170,11 @@ be negative. If either location is unavailable, the rule uses its configured
 fallback. Remove dependent rules before changing the comparison reference
 or its assigned sources, including through backup restore.
 
-## Compare a CO₂ reading with a reference meter
+## Compare an SCD4x reading with a reference meter
 
-From Sensors, select the SCD4x serial and ppm channel in the reference
-comparison. Enter the simultaneous meter reading. Founder .315 checks the
+From Sensors, select the SCD4x serial and the channel to compare. Founder
+.367 exposes cached CO₂ (ppm), temperature (°C) and relative humidity (%)
+from the same device. Each channel has its own browser correction. Enter the simultaneous meter reading. Founder .315 checks the
 controller, boot, source, serial and sample age before showing the proposed
 difference. Saving it in the browser enables a corrected preview on the same
 board, connector and serial. The ppm input is bounded by the unsigned 16-bit

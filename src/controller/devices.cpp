@@ -791,13 +791,13 @@ bool descriptorJson(String& output, const char* cubeId, const char* boot) {
     json += "\",\"replacements_since_boot\":";
     json += info.replacements;
     json += ",\"reference_readings\":[";
-    if (d.type == SHT) {
-      appendReferenceReading(json, d, SIGNAL_CLIMATE_TEMPERATURE_C, now);
-      json += ',';
-      appendReferenceReading(json, d, SIGNAL_CLIMATE_HUMIDITY_PCT, now);
-    } else {
+    if (d.type == SCD) {
       appendReferenceReading(json, d, SIGNAL_CLIMATE_CO2_PPM, now);
+      json += ',';
     }
+    appendReferenceReading(json, d, SIGNAL_CLIMATE_TEMPERATURE_C, now);
+    json += ',';
+    appendReferenceReading(json, d, SIGNAL_CLIMATE_HUMIDITY_PCT, now);
     json += ']';
     json += '}';
   }

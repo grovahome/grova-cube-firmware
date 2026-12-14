@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SENS-004. The SCD4x reference picker now exposes cached temperature and humidity alongside CO2 for the same serial.
+
 - CFG-001 / CORE-003. Fan mode changes now persist before activating a new demand.
 
 - CFG-001, Founder .365. With a valid schedule release, a corrupt Pause byte previously allowed resumed drive in the host simulation.

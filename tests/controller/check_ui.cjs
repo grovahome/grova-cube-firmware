@@ -50,7 +50,8 @@ const {chromium}=require(args['--playwright']||'playwright');
     return route.fulfill({json:{version:1,cube_id:d.cube_id,boot_session_id:d.boot_session_id,max_sample_age_ms:10000,
      items:[{source:'SHT4x@ch0/0x44',serial_hex:mode==='policy-swap'?'00000022':'00000011'},{source:'SHT4x@ch2/0x44',serial_hex,reference_readings:[reading]},
       {source:'SCD41@ch3/0x62',serial_hex:'00000000007B',reference_readings:[{...reading,
-       signal:'climate.co2_ppm',raw_value:mode==='co2-next'?580:525}]}]}});
+       signal:'climate.co2_ppm',raw_value:mode==='co2-next'?580:525},
+       {...reading,signal:'climate.temperature_c',raw_value:24},{...reading,signal:'climate.humidity_pct',raw_value:50}]}]}});
    }
    if(req.url().endsWith('/api/v1/dashboard/layout'))return route.fulfill({json:sharedLayout});
    if(req.url().endsWith('/api/v1/status?compression=deflate')){
@@ -304,6 +305,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('Offset 25 ppm'));
   await page.locator('#rememberSensorReference').click();
   mode='co2-next';
+  await page.locator('#readCorrectedSensor').click();
+  await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('Vorschau 605 ppm'));
+  for(const [signal,reference,offset] of [['climate.temperature_c','23','-1 °C'],['climate.humidity_pct','53','3 Prozentpunkte']]){
+   await page.locator('#sensorReferenceChannel').selectOption(JSON.stringify(['SCD41@ch3/0x62','00000000007B',signal]));
+   assert(await page.locator('#readCorrectedSensor').isDisabled());
+   await page.locator('#sensorReferenceValue').fill(reference);
+   await page.locator('#compareSensorReference').click();
+   await page.waitForFunction(text=>el('sensorReferenceResult').textContent.includes('Offset '+text),offset);
+   await page.locator('#rememberSensorReference').click();
+  }
+  await page.locator('#sensorReferenceChannel').selectOption(JSON.stringify(['SCD41@ch3/0x62','00000000007B','climate.co2_ppm']));
   await page.locator('#readCorrectedSensor').click();
   await page.waitForFunction(()=>el('sensorReferenceResult').textContent.includes('Vorschau 605 ppm'));
   mode='';

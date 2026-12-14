@@ -1,6 +1,7 @@
 #include "controller/devices.h"
 
 #include <Wire.h>
+#include <ArduinoJson.h>
 
 #include <cassert>
 #include <iostream>
@@ -215,7 +216,28 @@ int main() {
   assert(identified.indexOf("\"cube_id\":\"cube\",\"boot_session_id\":\"boot\"") >= 0);
   assert(identified.indexOf("\"reference_readings\":[{\"signal\":\"climate.temperature_c\",\"quality\":\"OK\"") >= 0);
   assert(identified.indexOf("\"signal\":\"climate.co2_ppm\",\"quality\":\"OK\",\"raw_value\":525") >= 0);
-  assert(Wire.shtReads == reads && Wire.scdPolls == polls);
+  JsonDocument descriptors;
+  assert(!deserializeJson(descriptors, identified.c_str()));
+  unsigned scdRows = 0;
+  for (auto device : descriptors["items"].as<JsonArrayConst>()) {
+    if (device["serial_hex"] != "00000000007B") continue;
+    assert(device["source"] == co2Ref.source);
+    const auto readings = device["reference_readings"].as<JsonArrayConst>();
+    assert(readings.size() == 3);
+    for (auto id : {SIGNAL_CLIMATE_CO2_PPM, SIGNAL_CLIMATE_TEMPERATURE_C, SIGNAL_CLIMATE_HUMIDITY_PCT}) {
+      auto sample = founderDevices::readInstance({co2Ref.source, id});
+      unsigned matches = 0;
+      for (auto reading : readings) {
+        if (reading["signal"] != signalRegistry_name(id)) continue;
+        assert(reading["quality"] == "OK" && reading["raw_value"] == sample.value);
+        assert(reading["sampled_at_ms"] == sample.sampledAtMs && reading["age_ms"] == sample.ageMs);
+        ++matches;
+      }
+      assert(matches == 1);
+    }
+    ++scdRows;
+  }
+  assert(scdRows == 1 && Wire.shtReads == reads && Wire.scdPolls == polls);
   Wire.scdFailPoll = true;
   for (unsigned i = 0; i < 6 && Wire.scdPollFailures < 2; ++i) advance(500);
   assert(Wire.scdPollFailures == 2);

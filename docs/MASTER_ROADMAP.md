@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .366 (1,853,072 bytes, SHA-256 `d35e5ae4753945b7345b486914c34b9a94f9fb58e05c300f953978b9ac70b184`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .367 (1,853,088 bytes, SHA-256 `246082cd569860129772f28cf1532a4432b496d251480e33cd8eb55ff0149194`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **SENS-004.** The SCD4x reference picker now exposes cached temperature and humidity alongside CO2 for the same serial. Native tests compare sample values, age and timestamp with exact-source reads and verify no additional bus polling. All 13 browser suites passed, including independent corrections for three channels. Founder S3 image and first-flash package verified. Meter comparison remains open.
 
 - **CFG-001 / CORE-003.** Fan mode changes now persist before activating a new demand. An explicit stop still takes effect immediately on a failed write and reports the storage error. Production fan policy failure injection, Founder native tests, 13 browser suites and all three firmware builds passed. No electrical output was exercised.
 
