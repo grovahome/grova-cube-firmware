@@ -9309,6 +9309,20 @@ int main(int argc, char** argv) {
   }
   assert(sparseProbes == 57);
   std::cout << "Sparse history: " << sparse.length() << " bytes, largest reserve " << testString::largestReserve << '\n';
+  nowMs += 719U * HourMs - 119U * SampleMs;
+  founderHistory::loop();
+  String sparseMonth;
+  testString::largestReserve = 0;
+  testString::reserveLimit = 102 * 1024;
+  assert(founderHistory::monthlyJson(wideSource, "climate.temperature_c", sparseMonth) == 200);
+  testString::reserveLimit = testString::NoLimit;
+  assert(!deserializeJson(maximumReport, sparseMonth) && maximumReport["buckets"].size() == 720);
+  assert(maximumReport["buckets"][0]["valid"] == 1);
+  for (unsigned n = 1; n < 720; ++n) {
+    const auto bucket = maximumReport["buckets"][n];
+    assert(bucket["valid"] == 0 && bucket["minimum"].isNull() && bucket["maximum"].isNull() && bucket["mean"].isNull());
+  }
+  std::cout << "Sparse monthly history: " << sparseMonth.length() << " bytes, largest reserve " << testString::largestReserve << '\n';
   founderHistory::begin();
   const auto savedEpoch = testEpoch;
   const bool savedClockReady = clockReady;

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-001 / HIST-004. Daily, weekly and monthly aggregate responses now size the initial reservation using the retained empty bucket count.
+
 - PERF-002 / MQTT-003. MQTT session subscriptions and retained online publication now share the loop pass write allowance with command replies.
 
 - PERF-001. Live history sizes the initial JSON reservation from retained finite samples and explicit gaps.

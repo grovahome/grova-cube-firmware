@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .372 (1,856,240 bytes, SHA-256 `4a97840af29b0427c8509e39a10920ccb998dffcf592e95897ed4b5b449a0012`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .373 (1,856,400 bytes, SHA-256 `9cf0337d5e7d1001e092f62db1333c73de831290bdd504d0ec9f7238a31c7ff7`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **PERF-001 / HIST-004.** Daily, weekly and monthly aggregate responses now size the initial reservation using the retained empty bucket count. The 720-bucket monthly fixture retained one valid bucket and 719 explicit gaps in 93,606 bytes with a 100,993-byte reservation under a 102 KiB ceiling. Dense and exhausted responses, Founder native tests, .373 build and first-flash verification passed.
 
 - **PERF-002 / MQTT-003.** MQTT session subscriptions and retained online publication now share the loop pass write allowance with command replies. Under simulated backpressure across clock wrap, a 75 ms subscription left 25 ms for the availability write. The session closed at 100 ms and reconnected on retry. Native tests, Founder .372 build and first-flash verification passed. Physical loop latency remains open.
 

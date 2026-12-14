@@ -714,7 +714,14 @@ static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
     return 503;
   }
   const size_t headerSize = measureJson(meta);
-  HistoryResponse out(output, headerSize + (selected ? 16 + tier->count * 176 : 1), BucketResponseMaxBytes);
+  size_t estimate = headerSize + 1;
+  if (selected) {
+    // The occupied physical slots are contiguous until the ring fills.
+    const auto gaps = std::count(selected->validCounts, selected->validCounts + tier->count, uint8_t(0));
+    // Three null statistics fit in 139 bytes including the comma, even with full-width timestamps.
+    estimate += 16 + gaps * 139 + (tier->count - gaps) * 176;
+  }
+  HistoryResponse out(output, estimate, BucketResponseMaxBytes);
   out.object(meta, selected != nullptr);
   if (selected) {
     out += ",\"buckets\":[";
