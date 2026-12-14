@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-002 / MQTT-003. MQTT session subscriptions and retained online publication now share the loop pass write allowance with command replies.
+
 - PERF-001. Live history sizes the initial JSON reservation from retained finite samples and explicit gaps.
 
 - CFG-003. System diagnostics now offers a confirmed factory reset for each individual fan with an unreadable policy.

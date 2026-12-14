@@ -98,10 +98,20 @@ class BrokerTransport : public WiFiClient {
     resetFrame();
   }
 
+  // Share one retry allowance across subscriptions, availability and command replies
+  // in this loop pass. The connection worker owns its separate handshake budget.
+  struct WritePass {
+    explicit WritePass(BrokerTransport& transport) : owner(transport) {
+      owner.inWritePass = true;
+      owner.serviceWriteBudgetMs = WriteBudgetMs;
+    }
+    ~WritePass() { owner.inWritePass = false; }
+    BrokerTransport& owner;
+  };
+
   void beginService() {
     receiveResult = ReceiveResult::Ok;
     headerTaken = false;
-    serviceWriteBudgetMs = WriteBudgetMs;
     fillFrame();
     servicing = true;
   }
@@ -157,7 +167,7 @@ class BrokerTransport : public WiFiClient {
     const int socket = fd();
     if (socket < 0) return 0;
     const uint32_t started = millis();
-    const uint32_t budget = servicing ? serviceWriteBudgetMs : WriteBudgetMs;
+    const uint32_t budget = inWritePass ? serviceWriteBudgetMs : WriteBudgetMs;
     size_t written = 0;
     while (written < length && uint32_t(millis()) - started < budget) {
       const auto sent = sendSome(bytes + written, length - written);
@@ -169,7 +179,7 @@ class BrokerTransport : public WiFiClient {
         break;
       }
     }
-    if (servicing) serviceWriteBudgetMs -= std::min(budget, uint32_t(millis()) - started);
+    if (inWritePass) serviceWriteBudgetMs -= std::min(budget, uint32_t(millis()) - started);
     if (written != length) {
       countShortWrite();
       stop();
@@ -262,7 +272,7 @@ class BrokerTransport : public WiFiClient {
   size_t packetSize = 0, frameSize = 0, headerSize = 0, readOffset = 0, remainingBytes = 0;
   uint32_t packetStarted = 0, handshakeStarted = 0, serviceWriteBudgetMs = 0;
   std::atomic<uint32_t> shortWrites{0};
-  bool servicing = false, handshaking = false, headerTaken = false;
+  bool inWritePass = false, servicing = false, handshaking = false, headerTaken = false;
   ReceiveResult receiveResult = ReceiveResult::Ok;
 };
 static BrokerTransport transport;
@@ -860,9 +870,13 @@ void loop() {
     advanceSnapshot();
     return;
   }
-  if (!connected()) {
+  const bool newSession = !connected();
+  if (newSession) {
     virtualTelemetryPending = false;
     if (!prepareBrokerSession()) return;
+  }
+  BrokerTransport::WritePass writePass(transport);
+  if (newSession) {
     if (!*commandTopic || !mqtt.subscribe(commandTopic, 0) || !subscribeInputs() ||
         !mqtt.publish((base + "/availability").c_str(), "online", true)) {
       incrementCounter(sessionSetupFailures);

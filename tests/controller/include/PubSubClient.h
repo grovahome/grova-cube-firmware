@@ -32,6 +32,7 @@ inline uint8_t willQos = 0, subscriptionQos = 0xff;
 inline bool willRetained = false;
 inline bool publishSucceeds = true;
 inline bool exerciseSocket = false;
+inline bool exerciseSubscribeSocket = false;
 inline std::string publishBuffer;
 inline unsigned transportStops = 0;
 inline unsigned connectCalls = 0;
@@ -132,6 +133,7 @@ class PubSubClient {
   bool subscribe(const char* topic, uint8_t qos) {
     testMqtt::subscriptions.emplace_back(topic);
     testMqtt::subscriptionQos = qos;
+    if (testMqtt::exerciseSubscribeSocket && testMqtt::transport->write(uint8_t(0x82)) != 1) return false;
     return testMqtt::subscribeSucceeds;
   }
   void loop() {

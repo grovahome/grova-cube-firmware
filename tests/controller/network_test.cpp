@@ -649,6 +649,25 @@ static void testWriteBudget(JsonDocument& config) {
   assert(uptime - passStarted == 100 && !founderNetwork::connected());
   assert(networkStatus()["transport_write_failures"] == 3);
   testMqtt::onService = nullptr;
+  // The subscription consumes 75 ms. The retained online message gets the remaining 25 ms.
+  testSocket::onSend = nullptr;
+  uptime = UINT32_MAX - 40;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  testMqtt::exerciseSubscribeSocket = testMqtt::exerciseSocket = true;
+  testSocket::onSend = [](size_t length) {
+    if (length == 1) { uptime += 75; return 1; }
+    errno = EAGAIN;
+    return -1;
+  };
+  const uint32_t setupStarted = uptime;
+  founderNetwork::loop();
+  assert(uptime - setupStarted == 100 && !founderNetwork::connected());
+  assert(networkStatus()["transport_write_failures"] == 4 && networkStatus()["session_setup_failures"] == 1);
+  testSocket::onSend = nullptr;
+  testMqtt::exerciseSubscribeSocket = testMqtt::exerciseSocket = false;
+  uptime += 30000;
+  founderNetwork::loop();
+  assert(founderNetwork::connected());
   std::cout << "Founder MQTT socket writes: partial writes, backpressure budget and recovery passed\n";
 }
 
