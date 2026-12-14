@@ -107,6 +107,29 @@ class ActuationHistoryTest(unittest.TestCase):
             self.assertEqual((row["value"], row["sample_age_ms"], row["boot_session_id"]), (19,90,"01"*8))
             self.assertEqual(prune(saved, now+86401)["expired_points"], 1)
 
+    def test_backup_rejects_retained_unreadable_points(self):
+        with tempfile.TemporaryDirectory() as directory:
+            live, target = (Path(directory) / name for name in ("live.sqlite", "saved.sqlite"))
+            configure(live, "board1", 1, 100_000)
+            with closing(sqlite3.connect(live)) as db:
+                for changes in ({"uptime": -1}, {"value": "bad"}, {"source": ""}, {"unit": ""},
+                                {"cube_id": "grova-core-001122334455", "boot_session_id": None}):
+                    point = dict(epoch=99_000, source=SENSOR, signal=QUANTITY, unit="C", kind="sensor",
+                                 uptime=15, value=None, sample_age_ms=None, cube_id=None, boot_session_id=None)
+                    point.update(changes)
+                    with db:
+                        db.execute("DELETE FROM points")
+                        db.execute("INSERT INTO points VALUES(?,?,?,?,?,?,?,?,?,?)", tuple(point.values()))
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+                    with self.subTest(changes=changes), self.assertRaises(ValueError):
+                        backup_archive(live, target, 100_000)
+                    self.assertFalse(target.exists())
+                with db:
+                    db.execute("UPDATE points SET epoch=1")
+                result = backup_archive(live, target, 100_000)
+                self.assertEqual((result["points"], result["expired_points"]), (0, 1))
+                self.assertEqual(db.execute("SELECT count(*) FROM points").fetchone(), (1,))
+
     def test_archive_backup_rejects_collisions_and_damaged_settings(self):
         now = int(time.time())
         with tempfile.TemporaryDirectory() as directory:

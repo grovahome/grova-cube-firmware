@@ -217,6 +217,22 @@ def sqlite_files(path):
     return [database.with_name(database.name + suffix) for suffix in ("", "-wal", "-shm", "-journal")]
 
 
+def point_columns(version):
+    age = "sample_age_ms" if version >= 2 else "NULL"
+    identity = "cube_id,boot_session_id" if version >= 3 else "NULL,NULL"
+    return f"source,signal,epoch,uptime,kind,unit,value,{age},{identity}"
+
+
+def validate_stored_point(source, signal, epoch, uptime, kind, unit, value, age, cube, boot):
+    if not all(isinstance(field, str) and field for field in (source, signal, kind, unit)):
+        raise ValueError("Invalid stored history series identity")
+    if (type(uptime) is not int or not 0 <= uptime <= UINT32_MAX or type(epoch) is not int
+            or not 0 < epoch <= UINT32_MAX or not valid_sample_value(value)
+            or not valid_sample_age(age, value) or (age is not None and kind != "sensor")):
+        raise ValueError("Invalid stored history measurement or timestamp")
+    return stored_identity(cube, boot)
+
+
 def backup_archive(path, destination, now):
     """Publish a consistent, independently readable archive with its saved retention applied."""
     if destination.resolve() in sqlite_files(path):
@@ -244,7 +260,10 @@ def backup_archive(path, destination, now):
             copy.execute("VACUUM")
             if copy.execute("PRAGMA integrity_check(1)").fetchone() != ("ok",):
                 raise ValueError("History backup failed SQLite integrity verification")
-            count, = copy.execute("SELECT count(*) FROM points").fetchone()
+            count = 0
+            for point in copy.execute(f"SELECT {point_columns(archive_version(copy))} FROM points"):
+                validate_stored_point(*point)
+                count += 1
             report = {"controller": controller, "archive_version": archive_version(copy), "retention_days": days,
                       "points": count, "expired_points": removed}
             if max_kib is not None:
@@ -303,8 +322,6 @@ def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, ou
         first = max(start if start is not None else 0, now - days * 86400)
         stop = min(end if end is not None else now + 1, now + 1)
         version = archive_version(db)
-        age_column = "sample_age_ms" if version >= 2 else "NULL"
-        provenance = "cube_id,boot_session_id" if version >= 3 else "NULL,NULL"
         if cube_id is not None and version < POINTS_VERSION:
             return  # Legacy archives contain no identified samples.
         table = "points"
@@ -328,14 +345,10 @@ def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, ou
         if boot is not None:
             filters += " AND boot_session_id=?"
             parameters.append(boot)
-        points = db.execute(f"SELECT source,signal,epoch,uptime,kind,unit,value,{age_column},{provenance} "
-                            f"FROM {table} WHERE {filters} ORDER BY {order}", parameters)
-        for source, signal, epoch, uptime, kind, unit, value, age, point_cube, point_boot in points:
-            capture = stored_identity(point_cube, point_boot)
-            if (type(uptime) is not int or not 0 <= uptime <= UINT32_MAX or type(epoch) is not int
-                    or not 0 < epoch <= UINT32_MAX or not valid_sample_value(value)
-                    or not valid_sample_age(age, value) or (age is not None and kind != "sensor")):
-                raise ValueError("Invalid stored history measurement or timestamp")
+        points = db.execute(f"SELECT {point_columns(version)} FROM {table} WHERE {filters} ORDER BY {order}", parameters)
+        for point in points:
+            capture = validate_stored_point(*point)
+            source, signal, epoch, uptime, kind, unit, value, age, _, _ = point
             if output_format == "influx":
                 if value is not None:
                     prefix = series_prefix(controller, source, signal, unit)

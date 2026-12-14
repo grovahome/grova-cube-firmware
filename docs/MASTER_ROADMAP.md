@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **HIST-004.** Host SQLite backup validation now streams every retained point through the same identity, provenance and measurement checks as export. Five logically invalid rows passed SQLite structural checks and were refused before publication. Expired rows were removed from the copy, with the source intact. All 35 archive and history tests passed.
+
 - **CFG-002.** Version 7 host configuration backups optionally capture the saved OTA hostname prefix, including an empty factory prefix or a change pending restart. Capture, preview and postflight validate the saved setting independently from the active hostname. The 50 OTA/backup and nine postflight tests passed.
 
 - **CFG-001.** Unreadable fan policy records now remain available for diagnosis and hold Founder release. Missing defaults must persist successfully. The local boot-bound repair saves Pause before restoring just the affected fan. Native storage failure injection and command guards, three firmware builds and the .368 first-flash verification passed.
