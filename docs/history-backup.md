@@ -410,6 +410,24 @@ Restore named sensors on their originating controller before equipment that
 references them. The pump reservations, plan execution ledger, operating
 release and WLAN/MQTT settings are outside the three exported scopes.
 
+### Check an OTA transition offline
+
+With saved files, use the actual board ID and the expected destination slot.
+
+```sh
+python tools/verify_soak_update.py before.zip after.json firmware.bin --board-id BOARD_ID --expect-slot ota_1 --capture-receipt before.json --require-slot-change
+```
+
+The optional capture receipt must match the ZIP identity, revisions and
+configuration digests. A recorded preflight chip revision must match the
+image-checked postflight observation. Add `--require-chip-revision` to
+require both observations when supplying a capture receipt. Older files
+may lack them. The ZIP alone contains no running slot. With a capture
+receipt, `--require-slot-change` requires a different boot and the other
+slot. Use `--require-new-boot` for a restart that may keep the same slot.
+These are consistency checks on saved evidence and do not establish
+current controller state or a workload verdict.
+
 ### Check a backup against the controller
 
 With the original JSON receipt from `check_ota.py --configuration-backup`,

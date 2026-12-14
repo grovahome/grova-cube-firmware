@@ -387,6 +387,7 @@ def check_receipt(manifest, path):
     for key in sorted(manifest.keys() | expected.keys()):
         if key not in manifest or key not in expected or json_digest(manifest[key]) != json_digest(expected[key]):
             raise ValueError(f"Archive differs from capture receipt at {key}")
+    return receipt
 
 
 def write_backup(path, receipt, equipment, virtual, dashboard):

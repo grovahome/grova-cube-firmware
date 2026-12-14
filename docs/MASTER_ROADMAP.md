@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001 / TEST-004, slot transition evidence.** The optional [capture receipt and slot check](history-backup.md#check-an-ota-transition-offline) matched the archived .310 preflight ZIP and JSON with the accepted .327 postflight and standalone image. The boot changed from `4d4aba78cb9722d1` to `e9062396dbfea71c` and the slot from `ota_0` to `ota_1`. Requiring a silicon observation failed as expected on these older files. The three offline suites passed 124 tests with one skip. No new board run.
+
 - **HIST-004, SQLite reimport.** An overlapping import without sample ages previously accepted a corrupted saved age. Imports now apply the same stored-point checks as backup and export. Four corrupt ages rolled back an earlier insertion after reopening. A valid 9,999 ms age allowed retry. All 56 history and 16 temperature tests passed offline.
 
 - **SEC-002, Founder .381 Fetch Metadata.** The Controller suite rejected foreign or inconsistent site metadata on four operational POST routes before application body access. Both host suites passed, including 25 lifecycle and 17 Wi-Fi scenarios. The Founder S3 image and package passed offline checks (1,858,320 application bytes, SHA-256 `6e11ed8bdaee4752151a8e471b61c0fcca9b7e9feb9e7bec964be6e647193b79`). Operator authorization and socket read deadlines remain open.

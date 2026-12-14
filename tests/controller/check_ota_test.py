@@ -1187,6 +1187,51 @@ class CheckOtaTest(unittest.TestCase):
             read_status.assert_not_called()
         self.assertEqual(path.read_bytes(), damaged)
 
+    def test_update_verifier_pins_capture_before_reporting_slot_change(self):
+        archive = self.image.with_suffix(".zip")
+        before = self.image.with_name("before.json")
+        after = self.image.with_name("after.json")
+        status = {**STATUS, "boot_session_id": "01" * 8, "chip_revision": 0,
+                  "firmware_ota": {"running_slot": "ota_0"},
+                  "virtual_sensors": {"settings_ok": True, "revision": 4}}
+        registry = {"format": "grova-virtual-climate", "version": 1, "controller": BOARD.removeprefix("grova-core-"),
+                    "next_id": 1, "items": []}
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": STATUS["hardware_profile"],
+                     "firmware_version": STATUS["firmware_version"],
+                     "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        code, output, error = self.run_check(status, "--configuration-backup", str(archive),
+                                             equipment=equipment, virtual=registry,
+                                             dashboard={"version": 1, "revision": 0, "layout": None})
+        self.assertEqual(code, 0, error)
+        original = json.loads(output)
+        self.image.write_bytes(ota_image(identity=b"\x1eGROVA-FOUNDER-S3:v1.2.0\x00"))
+        post = {**original, **verify_ota_image(self.image), "healthy": True, "settings_ok": True,
+                "boot_session_id": "02" * 8, "analog_setpoints_v": {"0_10V_OUT_1": 0, "0_10V_OUT_2": 0},
+                "firmware_ota": {"running_slot": "ota_1", "state": "valid", "acceptance": "accepted"}}
+        after.write_text(json.dumps(post))
+        command = [sys.executable, str(Path(check_ota.__file__).with_name("verify_soak_update.py")), str(archive), str(after),
+                   str(self.image), "--board-id", BOARD, "--expect-slot", "ota_1", "--require-chip-revision"]
+        def run(changes, *options):
+            before.write_text(json.dumps({**original, **changes}), encoding="utf-8-sig")
+            return subprocess.run([*command, "--capture-receipt", str(before), *options], text=True, capture_output=True)
+        ok = run({}, "--require-slot-change")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        result = json.loads(ok.stdout)
+        self.assertTrue(result["capture_receipt_matched"] and result["slot_changed"] and result["boot_changed"])
+        self.assertEqual((result["preflight_running_slot"], result["preflight_chip_revision"]), ("ota_0", 0))
+        for changes, expected in (({"chip_revision": 1}, "chip revision"), ({"paused": 1}, "paused"),
+                                  ({"equipment_revision": 1}, "equipment_revision"),
+                                  ({"firmware_ota": {}}, "valid running slot"),
+                                  ({"firmware_ota": {"running_slot": "ota_1"}}, "different running slot")):
+            with self.subTest(changes=changes):
+                bad = run(changes, "--require-slot-change")
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertIn(expected, bad.stderr)
+                self.assertEqual(bad.stdout, "")
+        missing = subprocess.run([*command, "--require-slot-change"], text=True, capture_output=True)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("requires --capture-receipt", missing.stderr)
+
     def test_optional_capture_receipt_checks_identity_revisions_and_scopes_offline(self):
         archive = self.image.with_suffix(".zip")
         receipt = self.image.with_suffix(".json")

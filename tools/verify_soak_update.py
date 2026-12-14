@@ -6,10 +6,35 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from check_ota import RESET_REASONS, runtime_diagnostics
-from configuration_backup import DIGEST_FIELDS, SCOPE_FIELDS, read_verified_backup, validate_hostname_prefix, validate_rtc_enabled, validate_mqtt_inputs, validate_climate_inputs, validate_climate_targets
+from configuration_backup import check_receipt, DIGEST_FIELDS, SCOPE_FIELDS, read_verified_backup, validate_hostname_prefix, validate_rtc_enabled, validate_mqtt_inputs, validate_climate_inputs, validate_climate_targets
 from firmware_image import receipt_chip_revision, verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE,
                          OTA_SLOTS, exact_zero_readings, parse_controller_json)
+
+
+def capture_evidence(receipt, result, *, require_slot_change=False, require_chip_revision=False):
+    """Compare only evidence from a receipt already matched to the preflight ZIP."""
+    if receipt.get("hardware_profile") != FOUNDER_PROFILE or any(
+            receipt.get(key) is not True for key in ("ota_ready", "paused", "all_outputs_off")):
+        raise ValueError("Capture lacks a paused Founder ready for OTA with all outputs off")
+    revision = receipt_chip_revision(receipt, required=require_chip_revision)
+    if revision is not None and result.get("checked_chip_revision") != revision:
+        raise ValueError("Postflight chip revision differs from the capture receipt")
+    evidence = {"capture_receipt_matched": True}
+    if revision is not None:
+        evidence["preflight_chip_revision"] = revision
+    if "firmware_ota" in receipt or require_slot_change:
+        ota = receipt.get("firmware_ota")
+        if not isinstance(ota, dict) or ota.get("running_slot") not in OTA_SLOTS:
+            raise ValueError("Capture receipt lacks a valid running slot")
+        previous = ota["running_slot"]
+        changed = previous != result["running_slot"]
+        if changed and not result["boot_changed"]:
+            raise ValueError("Running slot changed within the same boot session")
+        if require_slot_change and not changed:
+            raise ValueError("Postflight requires a different running slot")
+        evidence.update(preflight_running_slot=previous, slot_changed=changed)
+    return evidence
 
 
 def verify_postflight_image(path, post, *, require_chip_revision=False):
@@ -91,13 +116,23 @@ if __name__ == "__main__":
                         help="Require a different boot from the verified preflight backup, even for the same image")
     parser.add_argument("--expect-reset-reason", choices=RESET_REASONS,
                         help="Require the postflight receipt's runtime measurements for the expected reset cause")
+    parser.add_argument("--capture-receipt", type=Path,
+                        help="Match the original check_ota.py receipt to the backup and compare boot evidence")
+    parser.add_argument("--require-slot-change", action="store_true",
+                        help="Require a new boot on the other OTA slot relative to --capture-receipt")
     args = parser.parse_args()
+    if args.require_slot_change and not args.capture_receipt:
+        parser.error("--require-slot-change requires --capture-receipt")
     try:
         manifest, *_ = read_verified_backup(args.backup)
         post = parse_controller_json(args.postflight.read_text(encoding="utf-8-sig"))
         image = verify_postflight_image(args.application, post, require_chip_revision=args.require_chip_revision)
         result = verify_update(manifest, post, image, args.board_id, args.expect_slot,
                                expected_reset=args.expect_reset_reason, require_new_boot=args.require_new_boot)
+        if args.capture_receipt:
+            receipt = check_receipt(manifest, args.capture_receipt)
+            result.update(capture_evidence(receipt, result, require_slot_change=args.require_slot_change,
+                                           require_chip_revision=args.require_chip_revision))
     except (ValueError, OSError, BadZipFile) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, indent=2))

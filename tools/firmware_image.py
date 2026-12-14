@@ -40,7 +40,7 @@ def receipt_chip_revision(receipt, *, required=False):
     if "chip_revision" in receipt:
         revision = validate_chip_revision(receipt["chip_revision"])
     elif required:
-        raise ValueError("Postflight lacks an observed chip revision")
+        raise ValueError("Receipt lacks an observed chip revision")
     if "checked_chip_revision" in receipt and validate_chip_revision(receipt["checked_chip_revision"]) != revision:
         raise ValueError("Receipt chip revision check differs from its observation")
     return revision

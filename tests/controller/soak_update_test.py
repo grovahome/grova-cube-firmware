@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from verify_soak_update import verify_update, DIGEST_FIELDS, SCOPE_FIELDS
+from verify_soak_update import capture_evidence, verify_update, DIGEST_FIELDS, SCOPE_FIELDS
 
 
 class SoakUpdateTest(unittest.TestCase):
@@ -39,6 +39,22 @@ class SoakUpdateTest(unittest.TestCase):
         self.assertFalse(self.check(reused)["boot_changed"])
         with self.assertRaisesRegex(ValueError, "different boot session"):
             checked(reused)
+
+    def test_capture_slot_and_silicon_evidence_cannot_be_inferred(self):
+        receipt = dict(self.after)
+        result = self.check(self.after)
+        self.assertFalse(capture_evidence(receipt, result)["slot_changed"])
+        receipt.pop("firmware_ota")
+        self.assertNotIn("slot_changed", capture_evidence(receipt, result))
+        with self.assertRaisesRegex(ValueError, "running slot"):
+            capture_evidence(receipt, result, require_slot_change=True)
+        with self.assertRaisesRegex(ValueError, "observed chip revision"):
+            capture_evidence(receipt, result, require_chip_revision=True)
+        with self.assertRaisesRegex(ValueError, "chip revision"):
+            capture_evidence({**receipt, "chip_revision": 0}, result)
+        receipt["firmware_ota"] = {"running_slot": "ota_0"}
+        with self.assertRaisesRegex(ValueError, "same boot"):
+            capture_evidence(receipt, {**result, "boot_changed": False})
 
     def test_rtc_setting_requires_matching_boolean_in_postflight(self):
         for saved in (True, False):

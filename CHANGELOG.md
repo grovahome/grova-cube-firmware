@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 / TEST-004. The update verifier can match the original capture receipt and require a new boot on the opposite OTA slot.
+
 - HIST-004. Invalid stored measurements now abort overlapping SQLite imports even when the new capture omits sample ages.
 
 - SEC-002, Founder .381. Control and the three POST previews require same-origin Fetch Metadata when supplied. Clients without this header retain the existing Origin checks.
