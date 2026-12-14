@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CORE-003 / TEST-004, cutoff counter consistency.** Four inconsistent deadline histories previously produced a port comparison. The offline analyzer now rejects impossible peak changes and requires the global latest lag to belong to a newly expiring port. Simultaneous expirations and unchanged snapshots remain supported. Eight trace and 121 recorder tests passed. No loaded trace was captured.
+
 - **CORE-003 / CFG-001, Founder .383.** The host controller suite covered a changed event checksum, unreadable pump budget and truncated schedule reservation immediately after a nominally successful write. All three blocked even a transient start at the simulated output. The S3 image and package verified offline (1,858,944 application bytes, SHA-256 `fd1bf920c078cf1e4413a50af5639502bfeada28467901f5887c3f6af06e5d69`). Physical timing and storage interruption remain open.
 
 - **CFG-001, Founder .382.** Both host suites passed. [Readback checks](software-validation.md#founder-pause-and-release-write-order) held Pause on an inconsistent release intent or Rest byte. The focused test also covered a failed compensating write. The S3 application and package verified offline (1,858,512 application bytes, SHA-256 `1de6b7003993b3c2e598e02732266f459e6a4d16aef98a50720bc20ed71be00f`). Physical interruption remains open.

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 / TEST-004. Validate local and aggregate cutoff timing across both snapshots before reporting per-port changes.
+
 - CORE-003, Founder .383. Read back each event, schedule and daily budget reservation before starting a timed device.
 
 - CFG-001, Founder .382. Verify the saved operation intent and Rest byte before acknowledging a release. A failed final readback triggers a separate Pause write.

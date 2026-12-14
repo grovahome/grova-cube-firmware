@@ -1246,6 +1246,10 @@ to the offline command below, substituting the commissioned port. The report
 records its count delta, latest lag for a new deadline, and deadlines on other
 ports. Multiple deadlines leave individual pulse attribution open. Missing
 identity or inconsistent counters leave the counter comparison unavailable.
+A single new deadline must account for any increase in that port’s peak.
+The aggregate latest lag must match one of the ports with a new deadline
+and stay unchanged if no deadline count advanced. Simultaneous expirations
+can have different lags. Duplicate JSON fields invalidate the input file.
 
 For a saved scope CSV (`time_ms,load_signal`), enter the agreed tolerances,
 signal thresholds, sampling limit and instrument uncertainty in the offline command:

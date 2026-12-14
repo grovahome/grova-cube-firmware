@@ -104,12 +104,40 @@ class TraceTest(unittest.TestCase):
                 self.assertIn("unavailable", cutoff_observation(before, dict(after, **changes), "OUT5_1"))
         self.assertIn("unavailable", cutoff_observation(after, dict(before, uptime_s=32), "OUT5_1"))
 
+    def test_cutoff_lags_must_be_possible_across_both_snapshots(self):
+        def status(total, left, right):
+            def timing(count, latest, peak):
+                return dict(deadline_count=count, last_lag_us=latest, max_lag_us=peak)
+            outputs = {"OUT12_1": timing(*left), "OUT5_1": timing(*right)}
+            return dict(cube_id="bench-1", boot_session_id="01" * 8, firmware_version="founder-dev.20261214.367",
+                        firmware_elf_sha256="ab" * 32, uptime_s=30,
+                        timed_digital_cutoff=dict(timing(*total), outputs=outputs))
+
+        before = status((3, 4, 8), (2, 4, 8), (1, 2, 2))
+        after = status((4, 3, 8), (3, 3, 8), (1, 2, 2))
+        self.assertEqual(cutoff_observation(before, after, "OUT12_1")["latest_lag_us"], 3)
+        # The global latest lag is the worst lag from the last interrupt.
+        simultaneous = status((5, 6, 8), (3, 3, 8), (2, 6, 6))
+        self.assertEqual(cutoff_observation(before, simultaneous, "OUT12_1")["other_port_delta"], 1)
+        for invalid in (status((4, 3, 9), (3, 3, 9), (1, 2, 2)),  # impossible peak increase
+                        status((4, 2, 8), (3, 3, 8), (1, 2, 2)),  # unchanged port supplied latest
+                        status((3, 2, 8), (2, 4, 8), (1, 2, 2)),  # no new deadlines
+                        status((5, 5, 8), (3, 3, 8), (2, 6, 6)),  # no port reported 5
+                        status((3, 4, 8), (2, 4, 8), (1, 2, 3))):
+            with self.subTest(invalid=invalid):
+                self.assertIn("unavailable", cutoff_observation(before, invalid, "OUT12_1"))
+
     def test_cli_verdict_codes(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "electrical.csv"
             path.write_text("time_ms,load_signal\n"+"".join(f"{t},{v}\n" for t,v in self.values))
             base = [sys.executable, ROOT/"tools/analyze_pump_trace.py", path, "--early-ms","1","--late-ms","1",
                     "--on-level","4","--off-level","1","--max-gap-ms","1","--edge-uncertainty-ms","0"]
+            status = Path(directory) / "status.json"
+            status.write_text('{"uptime_s": 1, "uptime_s": 2}')
+            invalid = subprocess.run([*base, "--command-ms", "5", "--local-status", status, status,
+                                      "--port", "OUT12_1"], capture_output=True, text=True)
+            self.assertEqual((invalid.returncode, invalid.stdout), (2, ""))
             for command, code in (("5",0),("8",1),("5.1",2)):
                 run = subprocess.run([*base,"--command-ms",command], capture_output=True, text=True)
                 self.assertEqual(run.returncode, code, run.stderr)

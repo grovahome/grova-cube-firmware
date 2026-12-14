@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import Path
 
-from record_soak import BOOT_SESSION_HEX, SHA256_HEX, UINT32_MAX, cutoff_timing
+from record_soak import BOOT_SESSION_HEX, SHA256_HEX, UINT32_MAX, cutoff_timing, parse_controller_json
 
 
 def number(value):
@@ -151,6 +151,10 @@ def port_counters(status):
         raise ValueError("Local per-port counts do not account for the global count")
     if max((row["max_lag_us"] for row in rows.values()), default=0) != total["max_lag_us"]:
         raise ValueError("Local peak lag does not agree with the global peak")
+    if any(row["deadline_count"] == 1 and row["last_lag_us"] != row["max_lag_us"] for row in rows.values()):
+        raise ValueError("A first deadline must set both the latest and peak lag")
+    if rows and total["last_lag_us"] not in {row["last_lag_us"] for row in rows.values()}:
+        raise ValueError("No local port accounts for the global latest lag")
     return rows
 
 
@@ -177,7 +181,16 @@ def cutoff_observation(before, after, port):
             delta = new.get("deadline_count", 0) - old.get("deadline_count", 0)
             if delta < 0 or new.get("max_lag_us", 0) < old.get("max_lag_us", 0) or (not delta and old != new):
                 raise ValueError("Port counters regressed or timing changed without a deadline")
+            if delta == 1 and new["max_lag_us"] != max(old.get("max_lag_us", 0), new["last_lag_us"]):
+                raise ValueError("One deadline cannot account for the new peak lag")
             deltas[name] = delta
+        # The last ISR reports the worst lag among its expiring ports.
+        changed = {last[name]["last_lag_us"] for name, delta in deltas.items() if delta}
+        latest = after["timed_digital_cutoff"]["last_lag_us"]
+        if changed and latest not in changed:
+            raise ValueError("Global latest lag does not match a new port deadline")
+        if not changed and latest != before["timed_digital_cutoff"]["last_lag_us"]:
+            raise ValueError("Global latest lag changed without a new deadline")
         result.update(identity, count_delta=deltas[port], other_port_delta=sum(deltas.values()) - deltas[port],
                       latest_lag_us=last[port]["last_lag_us"] if deltas[port] else None)
     except ValueError as error:
@@ -213,7 +226,7 @@ def main():
             report = analyze(stream, args.command_ms, args.early_ms, args.late_ms, args.on_level,
                              args.off_level, args.max_gap_ms, args.edge_uncertainty_ms, args.water_stop_ms, events)
             if args.local_status:
-                before, after = (json.loads(path.read_text(encoding="utf-8-sig")) for path in args.local_status)
+                before, after = (parse_controller_json(path.read_text(encoding="utf-8-sig")) for path in args.local_status)
                 report["cutoff_observation"] = cutoff_observation(before, after, args.port)
     except (ValueError, OSError, csv.Error) as error:
         parser.exit(2, f"{error}\n")
