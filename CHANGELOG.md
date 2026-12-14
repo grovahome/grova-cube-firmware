@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001 / CORE-003. Fan mode changes now persist before activating a new demand.
+
 - CFG-001, Founder .365. With a valid schedule release, a corrupt Pause byte previously allowed resumed drive in the host simulation.
 
 - CFG-003, Founder .364. The local settings page can reset just the two climate targets in Pause.

@@ -174,6 +174,7 @@ bool fan_setAuto(int fan, bool persist) {
   if (fan == 0) fan = 1;
   if (!fanHw_isEnabled(fan)) return false;
   FanChannelControl& control = controlFor(fan);
+  if (persist && !fanPolicy_setOperatingMode(fan, FAN_MODE_AUTOMATIC, control.manualPercent)) return false;
   FanDevice& device = deviceFor(fan);
   device.acknowledgeFault();
   device.forceOff();
@@ -181,8 +182,7 @@ bool fan_setAuto(int fan, bool persist) {
   control.mode = FAN_MODE_AUTOMATIC;
   control.decisionPriority = FAN_PRIORITY_IDLE;
   control.reason = "IDLE";
-  return !persist || fanPolicy_setOperatingMode(
-    fan, FAN_MODE_AUTOMATIC, control.manualPercent);
+  return true;
 }
 
 bool fan_setDemand(int fan, int percent) {
@@ -198,6 +198,7 @@ bool fan_setDemand(int fan, int percent) {
 bool fan_setManual(int fan, int percent, bool persist) {
   if (fan == 0) fan = 1;
   if (!fanHw_isEnabled(fan) || percent < 0 || percent > 100) return false;
+  if (persist && percent && !fanPolicy_setOperatingMode(fan, FAN_MODE_MANUAL, percent)) return false;
   FanChannelControl& control = controlFor(fan);
   FanDevice& device = deviceFor(fan);
   device.acknowledgeFault();
@@ -207,7 +208,8 @@ bool fan_setManual(int fan, int percent, bool persist) {
   control.manualPercent = percent;
   control.decisionPriority = FAN_PRIORITY_MANUAL;
   control.reason = "MANUAL";
-  return !persist || fanPolicy_setOperatingMode(fan, FAN_MODE_MANUAL, percent);
+  // A stop takes effect before its persistence attempt.
+  return !persist || percent != 0 || fanPolicy_setOperatingMode(fan, FAN_MODE_MANUAL, 0);
 }
 
 bool fan_getTachoFault(int fan) {

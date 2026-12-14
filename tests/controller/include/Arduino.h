@@ -51,8 +51,8 @@ inline TestESP ESP;
 using std::isfinite;
 using std::isnan;
 void delay(unsigned long);
-template <class T>
-T constrain(T value, T low, T high) {
+template <class T, class L, class H>
+T constrain(T value, L low, H high) {
   return value < low ? low : value > high ? high : value;
 }
 inline long map(long value, long inMin, long inMax, long outMin, long outMax) {

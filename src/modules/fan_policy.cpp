@@ -237,11 +237,9 @@ static void normalize(
   }
 }
 
-static PersistedFanPolicy serialize(int fan) {
+static PersistedFanPolicy serializePolicy(const FanDeviceConfig& device, const FanAutomationConfig& automation,
+                                          const FanIntervalConfig& interval, const FanScheduleConfig* schedules) {
   PersistedFanPolicy stored{};
-  const FanDeviceConfig& device = fanControl_getDeviceConfig(fan);
-  const FanAutomationConfig& automation = fanControl_getAutomationConfig(fan);
-  const FanIntervalConfig& interval = fanInterval_getConfig(fan);
   stored.schemaVersion = FAN_POLICY_SCHEMA_VERSION;
   stored.structSize = sizeof(PersistedFanPolicy);
   stored.defaultMode = automation.defaultMode;
@@ -280,7 +278,7 @@ static PersistedFanPolicy serialize(int fan) {
   stored.intervalStartDelayMs = interval.startDelayMs;
   stored.intervalPercent = interval.percent;
   for (int i = 0; i < FAN_MAX_SCHEDULES_PER_CHANNEL; i++) {
-    const FanScheduleConfig& source = fanSchedule_getConfig(fan, i);
+    const FanScheduleConfig& source = schedules[i];
     stored.schedules[i] = {
       static_cast<uint8_t>(source.enabled),
       static_cast<int16_t>(source.startMinuteOfDay),
@@ -348,12 +346,27 @@ static void applyStored(int fan, const PersistedFanPolicy& stored) {
   }
 }
 
-static bool saveFan(int fan) {
+static bool storePolicy(int fan, const PersistedFanPolicy& stored) {
   if (!settingsReady || fan < 1 || fan > FAN_CHANNEL_COUNT) return false;
-  const PersistedFanPolicy stored = serialize(fan);
   char key[8];
   snprintf(key, sizeof(key), "fan%d", fan);
   return settings.putBytes(key, &stored, sizeof(stored)) == sizeof(stored);
+}
+
+static bool storeOperatingPolicy(int fan, const FanAutomationConfig& automation) {
+  FanScheduleConfig schedules[FAN_MAX_SCHEDULES_PER_CHANNEL];
+  for (int i = 0; i < FAN_MAX_SCHEDULES_PER_CHANNEL; ++i) schedules[i] = fanSchedule_getConfig(fan, i);
+  return storePolicy(fan, serializePolicy(fanControl_getDeviceConfig(fan), automation, fanInterval_getConfig(fan), schedules));
+}
+
+static bool storeAndApplyPolicy(int fan, const FanDeviceConfig& device, const FanAutomationConfig& automation,
+                                const FanIntervalConfig& interval, const FanScheduleConfig* schedules) {
+  if (!storePolicy(fan, serializePolicy(device, automation, interval, schedules))) return false;
+  fanControl_setDeviceConfig(fan, device);
+  fanControl_setAutomationConfig(fan, automation);
+  fanInterval_setConfig(fan, interval);
+  for (int i = 0; i < FAN_MAX_SCHEDULES_PER_CHANNEL; ++i) fanSchedule_setConfig(fan, i, schedules[i]);
+  return true;
 }
 
 static bool loadFan(int fan) {
@@ -376,7 +389,7 @@ void fanPolicy_begin() {
     return;
   }
   for (int fan = 1; fan <= FAN_CHANNEL_COUNT; fan++) {
-    if (!loadFan(fan)) saveFan(fan);
+    if (!loadFan(fan)) storeOperatingPolicy(fan, fanControl_getAutomationConfig(fan));
   }
   Serial.println("Fan policies loaded");
 }
@@ -399,25 +412,21 @@ bool fanPolicy_setOperatingMode(int fan, FanOperatingMode mode, int manualPercen
   FanAutomationConfig automation = fanControl_getAutomationConfig(fan);
   automation.defaultMode = mode;
   if (mode == FAN_MODE_MANUAL) automation.manualPercent = constrain(manualPercent, 0, 100);
+  if (!storeOperatingPolicy(fan, automation)) return false;
   fanControl_setAutomationConfig(fan, automation);
-  return !settingsReady || saveFan(fan);
+  return true;
 }
 
 bool fanPolicy_reset(int fan) {
   if (fan < 1 || fan > FAN_CHANNEL_COUNT || !defaultsCaptured) return false;
   const int index = fanIndex(fan);
-  fanControl_setDeviceConfig(fan, defaultDevices[index]);
-  fanControl_setAutomationConfig(fan, defaultAutomation[index]);
-  fanInterval_setConfig(fan, defaultIntervals[index]);
-  for (int schedule = 0; schedule < FAN_MAX_SCHEDULES_PER_CHANNEL; schedule++) {
-    fanSchedule_setConfig(fan, schedule, defaultSchedules[index][schedule]);
-  }
-  return !settingsReady || saveFan(fan);
+  return storeAndApplyPolicy(fan, defaultDevices[index], defaultAutomation[index],
+                             defaultIntervals[index], defaultSchedules[index]);
 }
 
 static bool parseMode(const char* value, FanOperatingMode& mode) {
   char token[20];
-  strlcpy(token, value, sizeof(token));
+  snprintf(token, sizeof(token), "%s", value);
   normalizeToken(token);
   if (strcmp(token, "OFF") == 0) mode = FAN_MODE_OFF;
   else if (strcmp(token, "MANUAL") == 0) mode = FAN_MODE_MANUAL;
@@ -578,13 +587,7 @@ bool fanPolicy_applyJson(const String& body, String& responseJson) {
   }
 
   normalize(device, automation, interval, schedules);
-  fanControl_setDeviceConfig(fan, device);
-  fanControl_setAutomationConfig(fan, automation);
-  fanInterval_setConfig(fan, interval);
-  for (int i = 0; i < FAN_MAX_SCHEDULES_PER_CHANNEL; i++) {
-    fanSchedule_setConfig(fan, i, schedules[i]);
-  }
-  const bool ok = saveFan(fan);
+  const bool ok = storeAndApplyPolicy(fan, device, automation, interval, schedules);
   response(responseJson, ok, ok ? "fan policy saved" : "fan policy save failed");
   return ok;
 }

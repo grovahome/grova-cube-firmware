@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         'src/controller/outputs.cpp', 'src/controller/timed_digital.cpp',
         'src/modules/fan.cpp', 'src/modules/fan_arbiter.cpp', 'src/modules/fan_control.cpp',
         'src/modules/fan_demand.cpp', 'src/modules/fan_device.cpp', 'src/modules/fan_hw_driver.cpp',
-        'src/modules/fan_interval.cpp', 'src/modules/fan_schedule.cpp',
+        'src/modules/fan_interval.cpp', 'src/modules/fan_schedule.cpp', 'src/modules/fan_policy.cpp',
         'src/modules/rest_mode.cpp', 'src/modules/signal_registry.cpp',
         '-o', str(fan_output_binary),
     ], cwd=root, check=True)

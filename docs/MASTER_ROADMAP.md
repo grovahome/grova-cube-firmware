@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .365 (1,852,976 bytes, SHA-256 `969bf8185516fce8c7b0f5de8378e4d935ca72ee76d79a01af6bce4427990fb1`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .366 (1,853,072 bytes, SHA-256 `d35e5ae4753945b7345b486914c34b9a94f9fb58e05c300f953978b9ac70b184`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **CFG-001 / CORE-003.** Fan mode changes now persist before activating a new demand. An explicit stop still takes effect immediately on a failed write and reports the storage error. Production fan policy failure injection, Founder native tests, 13 browser suites and all three firmware builds passed. No electrical output was exercised.
 
 - **CFG-001, Founder .365.** With a valid schedule release, a corrupt Pause byte previously allowed resumed drive in the host simulation. Boot now accepts only a recorded zero as a release. Values 2, 255 and a wrong length held Pause, preserved the record, rejected release and recovered after an explicit successful Pause save. Both host runners, all three firmware builds, the standalone image and first-flash package passed offline.
 

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -63,6 +64,17 @@ public:
     const auto found = value.find(text);
     return found == std::string::npos ? -1 : static_cast<int>(found);
   }
+  int indexOf(const String& needle) const { return indexOf(needle.c_str()); }
+  int indexOf(char needle, size_t start = 0) const {
+    const auto found = value.find(needle, start);
+    return found == std::string::npos ? -1 : static_cast<int>(found);
+  }
+  String substring(size_t start, size_t end) const { return value.substr(start, end-start).c_str(); }
+  float toFloat() const { return std::strtof(c_str(), nullptr); }
+  void toCharArray(char* output, size_t size) const {
+    if (size) std::snprintf(output, size, "%s", c_str());
+  }
+  bool startsWith(const char* prefix, size_t start) const { return value.compare(start, strlen(prefix), prefix) == 0; }
   char operator[](size_t i) const { return value[i]; }
   String& operator+=(const char* text) { append(text, strlen(text)); return *this; }
   String& operator+=(char text) { append(&text, 1); return *this; }

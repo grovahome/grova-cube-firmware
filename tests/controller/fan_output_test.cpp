@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <Preferences.h>
 #include <esp_timer.h>
 
 #include <array>
@@ -68,10 +69,7 @@ float getTargetHum() { return 55; }
 bool isTimeSynced() { return false; }
 int getHour() { return 0; }
 int getMinute() { return 0; }
-void fanPolicy_begin() {}
-bool fanPolicy_settingsReady() { return true; }
-uint32_t fanPolicy_schemaVersion() { return 1; }
-bool fanPolicy_setOperatingMode(int, FanOperatingMode, int) { return true; }
+
 
 static void checkPausedFanTest(unsigned port, int channel, int tachoPin) {
   using namespace founderOutputTest;
@@ -281,6 +279,25 @@ int main() {
   founderOutputs::begin();
   founderOutputs::interlock(true, false);
   assert(pwmPins[0] == FAN_PWM && pwmPins[1] == FAN2_PWM);
+  assert(fan_setManual(1, 23, true));
+  const auto savedPolicy = testNvs::data.at("grova-fan/fan1");
+  testNvs::failKey = "grova-fan/fan1";
+  assert(!fan_setManual(1, 72, true));
+  assert(fan_isManual(1) && fan_getManualPercent(1) == 23);
+  assert(fanControl_getAutomationConfig(1).manualPercent == 23);
+  assert(!fan_setAuto(1, true) && fan_isManual(1));
+  String reply;
+  assert(!fanPolicy_applyJson(R"({"fan":1,"section":"AUTOMATION","manual_percent":88})", reply));
+  assert(!fanPolicy_reset(1) && fanControl_getAutomationConfig(1).manualPercent == 23);
+  assert(testNvs::data.at("grova-fan/fan1") == savedPolicy);
+  assert(!fan_setManual(1, 0, true) && fan_getManualPercent(1) == 0);
+  testNvs::failKey.clear();
+  assert(fan_setManual(1, 0, true));
+  assert(fanPolicy_applyJson(R"({"fan":1,"section":"AUTOMATION","manual_percent":88})", reply));
+  fanPolicy_begin();
+  assert(fanControl_getAutomationConfig(1).manualPercent == 88 && fanPolicy_reset(1));
+  assert(fan_setAuto(1, true) && !fan_isManual(1));
+  assert(fan_setManual(1, 0, true));
   checkPausedAnalogTest(3, 2);
   checkPausedAnalogTest(4, 3);
   std::cout << "Founder 0-10 V test service: level, deadline and setup interlock passed\n";
