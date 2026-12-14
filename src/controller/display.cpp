@@ -25,6 +25,29 @@ namespace founderDisplay {
 static GrovaSSD1317 oled;
 static Preferences displaySettings;
 static bool storageReady = false;
+
+// Keep the checked record separate so a short read cannot look like a legacy value.
+template <typename T>
+static bool loadSetting(const char* key, const char* legacyKey, T& value) {
+  if (!storageReady) return false;
+  if (!displaySettings.isKey(key)) {
+    return displaySettings.getBytesLength(legacyKey) == sizeof(T) &&
+           displaySettings.getBytes(legacyKey, &value, sizeof(T)) == sizeof(T);
+  }
+  T record[2] = {};
+  if (displaySettings.getBytesLength(key) != sizeof(record) ||
+      displaySettings.getBytes(key, record, sizeof(record)) != sizeof(record) ||
+      record[1] != static_cast<T>(~record[0])) return false;
+  value = record[0];
+  return true;
+}
+
+template <typename T>
+static bool saveSetting(const char* key, T value) {
+  const T record[] = {value, static_cast<T>(~value)};
+  return storageReady && displaySettings.putBytes(key, record, sizeof(record)) == sizeof(record);
+}
+
 static unsigned rotate = 0, rowOffset = 80;
 unsigned rotation() {
   return rotate;
@@ -142,7 +165,7 @@ static bool apply(unsigned rotation, unsigned offset, const Panel* selected) {
     return false;
   }
   uint16_t packed = static_cast<uint16_t>(selected->profile) | (rotation << 8) | offset;
-  if (displaySettings.putBytes("panel", &packed, sizeof(packed)) != sizeof(packed)) {
+  if (!saveSetting("panel-v2", packed)) {
     return false;
   }
   welcome.dismiss();
@@ -181,21 +204,17 @@ void begin() {
   storageReady = displaySettings.begin("founder-oled", false);
   uint8_t idle = 0;
   idleMode = IdleMode::Off;
-  if (storageReady && displaySettings.getBytesLength("idle") == sizeof(idle) &&
-      displaySettings.getBytes("idle", &idle, sizeof(idle)) == sizeof(idle) &&
+  if (loadSetting("idle-v2", "idle", idle) &&
       idle <= static_cast<uint8_t>(IdleMode::Carousel)) {
     idleMode = static_cast<IdleMode>(idle);
   }
   uint8_t savedMask = 0;
   pageMask = DefaultPageMask;
-  if (storageReady && displaySettings.getBytesLength("pages") == sizeof(savedMask) &&
-      displaySettings.getBytes("pages", &savedMask, sizeof(savedMask)) == sizeof(savedMask) &&
+  if (loadSetting("pages-v2", "pages", savedMask) &&
       savedMask > 0 && savedMask < (1U << IdlePageCount)) pageMask = savedMask;
   brightness = 2;
   uint8_t storedBrightness = 2;
-  if (storageReady && displaySettings.getBytesLength("brightness") == sizeof(storedBrightness) &&
-      displaySettings.getBytes("brightness", &storedBrightness, sizeof(storedBrightness)) ==
-          sizeof(storedBrightness) && storedBrightness <= 2) {
+  if (loadSetting("brightness-v2", "brightness", storedBrightness) && storedBrightness <= 2) {
     brightness = storedBrightness;
   }
   brightnessPending = false;
@@ -203,8 +222,7 @@ void begin() {
   rotate = 0;
   rowOffset = panel->defaultOffset;
   uint16_t packed = 0;
-  if (storageReady && displaySettings.getBytesLength("panel") == sizeof(packed) &&
-      displaySettings.getBytes("panel", &packed, sizeof(packed)) == sizeof(packed) &&
+  if (loadSetting("panel-v2", "panel", packed) &&
       (packed & 0x3C00) == 0) {
     const auto profile = static_cast<GrovaOledProfile>(packed & 0xC000);
     const unsigned offset = packed & 0xFF;
@@ -435,8 +453,7 @@ void navigate(int turn, bool pressed, bool held) {
         const uint8_t next = pageMask ^ (1U << (idleSelection - 1));
         lastPageRequired = next == 0;
         if (!lastPageRequired) {
-          idleSaveFailed = !storageReady ||
-              displaySettings.putBytes("pages", &next, sizeof(next)) != sizeof(next);
+          idleSaveFailed = !saveSetting("pages-v2", next);
           if (!idleSaveFailed) pageMask = next;
         }
       }
@@ -448,8 +465,7 @@ void navigate(int turn, bool pressed, bool held) {
       } else if (pressed) {
         const uint8_t choice = idleSelection - 1;
         if (choice != brightness) {
-          idleSaveFailed = !storageReady ||
-              displaySettings.putBytes("brightness", &choice, sizeof(choice)) != sizeof(choice);
+          idleSaveFailed = !saveSetting("brightness-v2", choice);
           if (!idleSaveFailed) {
             brightness = choice;
             brightnessPending = true;
@@ -477,8 +493,7 @@ void navigate(int turn, bool pressed, bool held) {
         }
         const uint8_t choice = idleSelection - 1;
         if (choice != static_cast<uint8_t>(idleMode)) {
-          idleSaveFailed = !storageReady ||
-              displaySettings.putBytes("idle", &choice, sizeof(choice)) != sizeof(choice);
+          idleSaveFailed = !saveSetting("idle-v2", choice);
           if (!idleSaveFailed) {
             idleMode = static_cast<IdleMode>(choice);
           }

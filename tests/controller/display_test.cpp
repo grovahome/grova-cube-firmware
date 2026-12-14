@@ -647,9 +647,9 @@ int main() {
   check(0, true, "Climate");
   check(3, true, "Settings");
   check(4, true, "Idle Pages");
-  testNvs::failKey = "founder-oled/pages";
+  testNvs::failKey = "founder-oled/pages-v2";
   check(1, true, "Save error");
-  assert(testNvs::data.count("founder-oled/pages") == 0);
+  assert(testNvs::data.count("founder-oled/pages-v2") == 0);
   testNvs::failKey = "";
   check(0, true, "- Home");
   check(1, true, "- Climate");
@@ -657,7 +657,10 @@ int main() {
   check(1, true, "Keep 1 page");
   check(1, true, "+ Air values");
   check(-1, true, "- Fans");
-  assert(testNvs::data.at("founder-oled/pages")[0] == 16);
+  assert(testNvs::data.at("founder-oled/pages-v2")[0] == 16);
+  // Legacy idle mode remains readable until the first explicit change.
+  const auto idleRecord = testNvs::data.at("founder-oled/idle-v2");
+  testNvs::data.erase("founder-oled/idle-v2");
   testNvs::data["founder-oled/idle"] = {3};
   founderDisplay::begin();
   founderDisplay::loop(true);
@@ -667,10 +670,46 @@ int main() {
   now += 10000;
   check(0, false, "Air VPD");
   assert(testGraphics::lines.find("-- kPa") != std::string::npos);
-  testNvs::data["founder-oled/pages"] = {255};
+  // A different valid mask with the original check byte must use the default.
+  testNvs::data["founder-oled/pages"] = {16};
+  testNvs::data.at("founder-oled/pages-v2")[0] = 1;
   founderDisplay::begin();
   founderDisplay::loop(true);
   now += 65000;
   check(0, false, "Climate");
+  const auto savedWrites = testNvs::writeAttempts;
+  testNvs::data["founder-oled/idle-v2"] = idleRecord;
+  testNvs::data.at("founder-oled/idle-v2")[0] = 3;  // Always On changed to Carousel.
+  Wire.oledContrast = 0;
+  testNvs::data.at("founder-oled/brightness-v2")[0] = 1;  // Low changed to Medium.
+  founderDisplay::begin();
+  founderDisplay::loop(true);
+  assert(Wire.oledContrast == 0);  // No separate contrast override after panel initialization.
+  now += 65000;
+  founderDisplay::loop();
+  assert(!Wire.oledPowered);
+
+  auto& saved = testNvs::data.at("founder-oled/panel-v2");
+  const auto original = saved;
+  assert(original.size() == 4);
+  testNvs::data["founder-oled/panel"] = {42, 1};
+  for (size_t i = 0; i < original.size(); ++i) {
+    saved = original;
+    saved[i] ^= 1;
+    founderDisplay::begin();
+    assert(founderDisplay::rotation() == 0 && founderDisplay::offset() == 80);
+  }
+  saved = {42, 1};
+  founderDisplay::begin();
+  assert(founderDisplay::offset() == 80);
+  saved = original;
+  testNvs::failReadKey = "founder-oled/panel-v2";
+  founderDisplay::begin();
+  assert(founderDisplay::offset() == 80);
+  testNvs::failReadKey.clear();
+  testNvs::data.erase("founder-oled/panel-v2");
+  founderDisplay::begin();
+  assert(founderDisplay::rotation() == 1 && founderDisplay::offset() == 42);
+  assert(testNvs::writeAttempts == savedWrites);
   std::cout << "OLED daily operation, stored carousel pages, brightness and diagnostics passed\n";
 }

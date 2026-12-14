@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001, Founder .379. New OLED panel, brightness, idle and page settings store each value with its complement. Older firmware reads only the previous settings or defaults after a downgrade.
+
 - PERF-002 / MQTT-003, Founder .378. Broker reconfiguration invokes the MQTT disconnect writer only with an established connection.
 
 - HIST-004. The maximum measured-age selection (64 series by 120 captures) hit a real SQLite page ceiling.
