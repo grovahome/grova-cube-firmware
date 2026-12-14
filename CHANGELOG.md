@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003, offline stage handoff. The auditor can verify the qualification start and first status sample after replaying a passed pretest.
+
 - OTA-001, Founder .363. Local OTA receipts retain the SDK’s full ESP32-S3 chip revision.
 
 - UI-003, Founder .362. The overview editor and schema 2 profile presets support a memory widget for free internal heap and PSRAM.

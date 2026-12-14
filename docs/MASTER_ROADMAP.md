@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-003, offline stage handoff.** The auditor can verify the qualification start and first status sample after replaying a passed pretest. The 13 December saved records matched the .327 image, board, boot, slot, revision and ten-route plan. All 16 auditor tests passed, including incomplete records and changed identities. The 24-hour verdict remains open.
+
 - **OTA-001, Founder .363.** Local OTA receipts retain the SDK’s full ESP32-S3 chip revision. Release selection from a manifest or ZIP checks the image header against that observation. Native status, 49 receipt tests, legacy and extended revision boundaries, S3 build and first-flash verification passed offline. On-device rejection and rollback remain open.
 
 - **UI-003, Founder .362.** The overview editor and schema 2 profile presets support a memory widget for free internal heap and PSRAM. Desktop and mobile browser tests covered zero bytes, missing readings, hiding and sharing the existing System renderer. The native Founder suite, 13 browser suites and the S3 image and package passed offline.

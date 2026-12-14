@@ -235,7 +235,39 @@ def verify_rotation_plan(start, duration):
         raise ValueError("Expected planned 300 s route limit and pinned equipment digest")
 
 
-def audit(directory, selected_series, pretest_image=None, long_stage=None, *, explain=False):
+def confirm_qualification_start(pretest, finished_at, path):
+    # Only complete records count. Never scan the growing qualification capture.
+    with path.open("rb") as raw:
+        rows = []
+        for _ in range(2):
+            line = raw.readline(128 * 1024 + 1)
+            if len(line) > 128 * 1024 or not line.endswith(b"\n"):
+                raise ValueError("Incomplete qualification start or first sample")
+            row = parse_controller_json(line.decode("utf-8"))
+            if not isinstance(row, dict):
+                raise ValueError("Expected a qualification record")
+            rows.append(row)
+    start, sample = rows
+    verify_rotation_plan(start, 86400)
+    fields = ("type", "firmware", "expected_cube_id", "expected_boot_session_id", "expected_elf_sha256",
+              "expected_slot", "expected_equipment_revision", "expected_equipment_sha256", "history_routes",
+              "snapshot_routes", "history_series", "required_sensor_sources", "min_valid_sensors")
+    verify_fields({key: pretest[key] for key in fields}, start, "qualification.start")
+    verify_fields({"type": "sample", "cube_id": start["expected_cube_id"], "healthy": True, "paused": True,
+                   "firmware_elf_sha256": start["expected_elf_sha256"], "running_slot": start["expected_slot"],
+                   "boot_session_id": start["expected_boot_session_id"],
+                   "equipment_revision": start["expected_equipment_revision"]}, sample, "qualification.first_sample")
+    finished, started, observed = (parse_timestamp(value) for value in (finished_at, start.get("at"), sample.get("at")))
+    if None in (finished, started, observed) or not finished <= started <= observed:
+        raise ValueError("Qualification timestamps do not follow the completed pretest")
+    return {"started_at": start["at"], "first_sample_at": sample["at"], "planned_duration_s": 86400,
+            "firmware": start["firmware"], "boot_session_id": sample["boot_session_id"],
+            "firmware_elf_sha256": sample["firmware_elf_sha256"]}
+
+
+def audit(directory, selected_series, pretest_image=None, long_stage=None, *, explain=False, qualification_start=None):
+    if qualification_start is not None and pretest_image is None:
+        raise ValueError("Qualification start confirmation requires the verified pretest image")
     # A recorder publishes these only at completion. Avoid replaying an active capture.
     report = parse_controller_json((directory / "report.json").read_text(encoding="utf-8"))
     recorded_result = parse_controller_json((directory / "result.json").read_text(encoding="utf-8"))
@@ -288,6 +320,8 @@ def audit(directory, selected_series, pretest_image=None, long_stage=None, *, ex
         result["gap_attempt_evidence"] = explain_gaps(raw, result)
     if pretest_image is not None:
         result["pretest"] = result.pop("qualification")
+        if qualification_start is not None and result["pretest"] == "PASS":
+            result["qualification_start"] = confirm_qualification_start(start, result.get("result_finished_utc"), qualification_start)
     if long_stage is not None:
         result["workload_stage"] = long_stage
     return result
@@ -305,9 +339,12 @@ if __name__ == "__main__":
                        help="Audit a completed long-duration ten-route recording at its planned duration")
     stage.add_argument("--pretest-image", type=Path, metavar="FIRMWARE.BIN",
                         help="Audit a 35-minute ten-route pretest against this verified application")
+    parser.add_argument("--confirm-24h-start", type=Path, metavar="QUALIFICATION.jsonl",
+                        help="With --pretest-image, check the subsequent start and first sample")
     args = parser.parse_args()
     try:
-        report = audit(args.directory, args.selected_series, args.pretest_image, args.long_stage, explain=args.explain_gaps)
+        report = audit(args.directory, args.selected_series, args.pretest_image, args.long_stage, explain=args.explain_gaps,
+                       qualification_start=args.confirm_24h_start)
     except (ValueError, OSError) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2))

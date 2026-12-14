@@ -2224,3 +2224,17 @@ totals and elapsed read time (sum and maximum, including failed reads) for each
 side. Check the verified boot and ELF, elapsed coverage and route cadence when
 interpreting the result. A failed poll still fails ordinary workload acceptance.
 Use a distinct run directory for the subsequent full qualification.
+
+
+### Verify the Board 2 stage handoff from recorder files
+
+Run the existing auditor on the completed pretest directory and its pinned image.
+Supply the separate qualification capture to compare the planned 24-hour rotation
+and its first observed status with that pretest.
+
+```sh
+python tools/audit_board2_soak.py pretest --pretest-image firmware.bin --confirm-24h-start qualification/perf-003.jsonl
+```
+
+The handoff check reads only the first two complete qualification records.
+A completed qualification still requires its own report, result and full replay.

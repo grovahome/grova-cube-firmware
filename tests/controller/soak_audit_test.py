@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from audit_board2_soak import BOARD, HISTORY, REQUIRED_SENSORS, SNAPSHOTS, audit, counter_window, explain_gaps, gap_attempt, reconcile, verify_pretest
+from audit_board2_soak import BOARD, HISTORY, REQUIRED_SENSORS, SNAPSHOTS, audit, confirm_qualification_start, counter_window, explain_gaps, gap_attempt, reconcile, verify_pretest
 
 
 class SoakAuditTest(unittest.TestCase):
@@ -117,6 +117,39 @@ class SoakAuditTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "duration_s"):
                         audit(directory, False, long_stage=stage)
                     self.assertEqual(replay.call_count, 1)
+
+    def test_stage_handoff_checks_pins_first_sample_and_chronology(self):
+        start = {"type": "start", "at": "2026-12-13T19:43:36+00:00", "duration_s": 86400, "interval_s": 27,
+                 "status_encoding": "alternating", "planned_route_gap_s": 300, "firmware": "example",
+                 "expected_cube_id": BOARD, "expected_slot": "ota_1", "expected_boot_session_id": "ab" * 8,
+                 "expected_equipment_revision": 0, "expected_elf_sha256": "ab" * 32,
+                 "expected_equipment_sha256": "cd" * 32, "min_valid_sensors": 2,
+                 "required_sensor_sources": list(REQUIRED_SENSORS), "require_zero_analog_setpoints": True,
+                 "history_routes": [*HISTORY, "sensor_series"], "snapshot_routes": list(SNAPSHOTS),
+                 "history_series": ["SHT4x@ch3/0x44", "climate.temperature_c"]}
+        sample = {"at": start["at"], "type": "sample", "cube_id": BOARD, "running_slot": "ota_1",
+                  "boot_session_id": "ab" * 8, "equipment_revision": 0, "firmware_elf_sha256": "ab" * 32,
+                  "healthy": True, "paused": True}
+        finished = "2026-12-13T19:43:35+00:00"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "qualification.jsonl"
+            def confirm(header, first, suffix="\n"):
+                path.write_text(json.dumps(header) + "\n" + json.dumps(first) + suffix, encoding="utf-8")
+                return confirm_qualification_start(start, finished, path)
+
+            self.assertEqual(confirm(start, sample, "\nunfinished third line")["first_sample_at"], start["at"])
+            for key, changed in (("firmware", "newer"), ("expected_equipment_revision", 1),
+                                 ("history_routes", []), ("duration_s", 2100), ("at", finished.replace("35", "30"))):
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    confirm({**start, key: changed}, sample)
+            for key, changed in (("type", "error"), ("boot_session_id", "cc"*8), ("equipment_revision", False),
+                                 ("firmware_elf_sha256", "cd"*32), ("paused", False), ("at", finished)):
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    confirm(start, {**sample, key: changed})
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                confirm(start, sample, "")
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                confirm(start, {**sample, "padding": "x"*131072})
 
     def test_cli_requires_both_completion_documents_before_opening_raw_capture(self):
         auditor = Path(__file__).resolve().parents[2] / "tools" / "audit_board2_soak.py"
