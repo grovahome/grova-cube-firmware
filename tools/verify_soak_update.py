@@ -21,6 +21,16 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
     if revision is not None and result.get("checked_chip_revision") != revision:
         raise ValueError("Postflight chip revision differs from the capture receipt")
     evidence = {"capture_receipt_matched": True}
+    # check_ota emits the health pair together and analog evidence separately.
+    # Neither optional check can be inferred from the seven duty readings.
+    if "healthy" in receipt or "settings_ok" in receipt:
+        if receipt.get("healthy") is not True or receipt.get("settings_ok") is not True:
+            raise ValueError("Capture receipt has incomplete or unsuccessful health checks")
+        evidence["preflight_health_checked"] = True
+    if "analog_setpoints_v" in receipt:
+        if not exact_zero_readings(receipt["analog_setpoints_v"], FOUNDER_ANALOG_OUTPUT_IDS):
+            raise ValueError("Capture receipt lacks two reported zero analog setpoints")
+        evidence["preflight_analog_zero_checked"] = True
     if revision is not None:
         evidence["preflight_chip_revision"] = revision
     if "firmware_ota" in receipt or require_slot_change:
@@ -51,7 +61,7 @@ def verify_update(manifest, post, image, board, slot, *, expected_reset=None, re
             ("ota_ready", "paused", "all_outputs_off", "healthy", "settings_ok")):
         raise ValueError("Postflight lacks a healthy, paused Founder with all outputs off")
     if not exact_zero_readings(post.get("analog_setpoints_v"), FOUNDER_ANALOG_OUTPUT_IDS):
-        raise ValueError("Postflight lacks two measured zero analog setpoints")
+        raise ValueError("Postflight lacks two reported zero analog setpoints")
     ota = post.get("firmware_ota")
     if (not isinstance(ota, dict) or slot not in OTA_SLOTS or ota.get("running_slot") != slot or
             ota.get("state") != "valid" or ota.get("acceptance") != "accepted"):

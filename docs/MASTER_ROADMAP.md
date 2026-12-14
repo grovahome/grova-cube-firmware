@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001 / TEST-004, preflight consistency.** A matched receipt now checks any recorded health pair and both analog setpoints independently of output duty. All 12 update tests passed. The .310 to .327 archived handoff confirms both optional checks and a slot change. These are software-reported values. Electrical validation remains separate.
+
 - **CFG-001 / CFG-002, archived rules.** The backup verifier accepted rules without sources or signals that the dependency preview needs. All 16 device and fan variants now reject incomplete pairs, control characters or sources exceeding the 39-byte payload limit. All 55 OTA tests and the archived .310 to .327 receipt check passed.
 
 - **TEST-004 / CORE-003, offline trace evidence.** A pair of local status files with a changed equipment revision previously yielded a counter delta. The analyzer now compares available hardware profile, equipment revision and running OTA slot and records the uptime window. All nine synthetic trace tests passed. A fixture mismatch leaves the independent electrical result intact. Physical load testing remains open.

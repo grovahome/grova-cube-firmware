@@ -56,6 +56,26 @@ class SoakUpdateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "same boot"):
             capture_evidence(receipt, {**result, "boot_changed": False})
 
+    def test_optional_capture_checks_cannot_contradict_the_reported_preflight(self):
+        result = self.check(self.after)
+        receipt = {**self.after, "boot_session_id": self.before["boot_session_id"]}
+        checked = capture_evidence(receipt, result)
+        self.assertTrue(checked["preflight_health_checked"])
+        self.assertTrue(checked["preflight_analog_zero_checked"])
+        for change in (dict(healthy=False), dict(settings_ok=1), dict(analog_setpoints_v=None),
+                       dict(analog_setpoints_v={"0_10V_OUT_1": 0}),
+                       dict(analog_setpoints_v={"0_10V_OUT_1": False, "0_10V_OUT_2": 0}),
+                       dict(analog_setpoints_v={"0_10V_OUT_1": 0, "0_10V_OUT_2": 1})):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                capture_evidence(dict(receipt, **change), result)
+        del receipt["healthy"]
+        with self.assertRaisesRegex(ValueError, "health"):
+            capture_evidence(receipt, result)
+        del receipt["settings_ok"], receipt["analog_setpoints_v"]
+        legacy = capture_evidence(receipt, result)
+        self.assertNotIn("preflight_health_checked", legacy)
+        self.assertNotIn("preflight_analog_zero_checked", legacy)
+
     def test_rtc_setting_requires_matching_boolean_in_postflight(self):
         for saved in (True, False):
             self.before["rtc_enabled"] = saved

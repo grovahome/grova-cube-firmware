@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 / TEST-004. Reject incomplete or contradictory optional health and analog checks in matched preflight receipts.
+
 - CFG-001 / CFG-002. Reject incomplete rule references before publishing or previewing a configuration archive.
 
 - TEST-004 / CORE-003. Check optional fixture identity across archived local cutoff observations.

@@ -419,7 +419,12 @@ python tools/verify_soak_update.py before.zip after.json firmware.bin --board-id
 ```
 
 The optional capture receipt must match the ZIP identity, revisions and
-configuration digests. A recorded preflight chip revision must match the
+configuration digests. If either health flag was captured, both `healthy`
+and `settings_ok` must be true. A supplied `analog_setpoints_v` object
+must identify both outputs and report numeric zeros. Successful optional
+checks produce `preflight_health_checked` and `preflight_analog_zero_checked`.
+Omitted observations remain absent. A zero setpoint cannot establish the
+voltage at a terminal. A recorded preflight chip revision must match the
 image-checked postflight observation. Add `--require-chip-revision` to
 require both observations when supplying a capture receipt. Older files
 may lack them. The ZIP alone contains no running slot. With a capture
