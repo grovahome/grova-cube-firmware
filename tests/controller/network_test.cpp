@@ -120,6 +120,22 @@ static void testConfigurationText(JsonDocument& config) {
   assert(networkStatus()["host"].as<JsonString>().size() == 128);
   assert(networkStatus()["user"].as<JsonString>().size() == 64);
   assert(networkStatus()["password"].isUnbound());
+  assert(testMqtt::cleanDisconnects == 1);
+  assert(testMqtt::published.back().payload == "offline" && testMqtt::published.back().retained);
+  founderNetwork::loop();
+  assert(founderNetwork::connected() && testMqtt::willRetained && testMqtt::willPayload == "offline");
+  const auto stops = testMqtt::transportStops;
+  testMqtt::publishSucceeds = false;
+  config["host"] = "replacement";
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(!founderNetwork::connected() && testMqtt::cleanDisconnects == 1);
+  assert(testMqtt::transportStops > stops && networkStatus()["host"] == "replacement");
+  testMqtt::publishSucceeds = true;
+  const auto beforeReconnect = testMqtt::published.size();
+  founderNetwork::loop();
+  assert(founderNetwork::connected());
+  assert(std::any_of(testMqtt::published.begin() + beforeReconnect, testMqtt::published.end(),
+                     [](const auto& packet) { return packet.payload == "online" && packet.retained; }));
   std::cout << "Founder MQTT settings validate full decoded strings before writes or disconnect\n";
 }
 
