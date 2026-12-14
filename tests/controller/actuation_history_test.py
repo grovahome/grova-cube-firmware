@@ -43,6 +43,37 @@ def snapshot(first_tick=0):
 
 
 class ActuationHistoryTest(unittest.TestCase):
+    def test_backup_checks_size_before_copy_and_pins_wal_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            live, saved = (Path(directory) / name for name in ("live.sqlite", "saved.sqlite"))
+            configure(live, "board1", 1, 0, max_kib=256)
+            connect = sqlite3.connect
+
+            class Source(sqlite3.Connection):
+                def backup(source, destination, **options):
+                    # A second connection commits after preflight and before the first page.
+                    with closing(connect(live)) as writer, writer:
+                        writer.execute("UPDATE settings SET days=2")
+                    super().backup(destination, **options)
+
+            def open_database(path, **options):
+                if options.get("uri"):
+                    options["factory"] = Source
+                return connect(path, **options)
+
+            with closing(connect(live)) as db:
+                self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+            with patch("archive_history.sqlite3.connect", side_effect=open_database):
+                self.assertEqual(backup_archive(live, saved, 0)["retention_days"], 1)
+            with closing(connect(live)) as db, db:
+                self.assertEqual(db.execute("SELECT days FROM settings").fetchone()[0], 2)
+                db.execute("UPDATE settings SET max_kib=1")
+            with patch("archive_history.sqlite3.connect", side_effect=open_database), patch.object(
+                    Source, "backup", side_effect=AssertionError("Oversized source reached the copy")):
+                with self.assertRaisesRegex(ValueError, "exceeds"):
+                    backup_archive(live, saved.with_suffix(".new"), 0)
+            self.assertFalse(saved.with_suffix(".new").exists())
+
     def test_archive_backup_reads_committed_wal_and_preserves_source_retention(self):
         now = int(time.time())
         with tempfile.TemporaryDirectory() as directory:

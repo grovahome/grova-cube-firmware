@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **HIST-004, host archive.** SQLite backup now checks the saved page budget before copying and uses the same committed snapshot through the copy. A concurrent WAL writer committed a new retention setting while the backup retained the old one. An over-budget archive stopped before page copying. All 34 archive and history tests passed.
+
 - **CFG-001, Founder .360.** Invalid stored RTC enable values block clock settings readiness and calendar access until an explicit successful save. Native tests covered two invalid byte values, a wrong length, failed repair and reload. The Founder host suite, S3 build, standalone image and first-flash verification passed offline.
 
 - **SENS-001, software tested.** With the temperature rule bound to SHT4x channel 1 and channel 0 fresh at 26 °C, the simulated requests were 100%, 17% (configured fallback), then 100%. Channel 1 history retained 30 °C, null, then 30 °C. Channel 0 stayed at 26 °C. Both valid channel 1 frames retained the 123 ms measurement age. The diagnostic dashboard showed the bound source as stale and displayed its value again on recovery. Physical I²C loss and timing remain open.

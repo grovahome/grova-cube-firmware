@@ -229,7 +229,10 @@ def backup_archive(path, destination, now):
         pending = Path(directory) / "archive.sqlite"
         with closing(sqlite3.connect(pending)) as copy:
             with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+                # Pin validation and page copying to the same committed WAL snapshot.
+                source.execute("BEGIN")
                 archive_settings(source)
+                apply_saved_limit(source)
                 source.backup(copy, pages=128)
             # A WAL-mode source can be active. Publish one standalone database file.
             copy.execute("PRAGMA journal_mode=DELETE")
