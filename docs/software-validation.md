@@ -1,5 +1,21 @@
 # Software validation
 
+## Offline controller Python tests
+
+From the project root, use a test environment with the CI dependencies
+`jsonschema==4.25.1` and `paho-mqtt==2.1.0`. Run the following command.
+
+```sh
+python tests/controller/run_offline_python.py -v
+```
+
+The runner discovers the controller Python suites, including local HTTP
+fixtures. It skips Mosquitto setup and startup at the fixture boundary.
+It still exercises the MQTT tests that use local data or mock clients.
+The regular CI broker suite runs separately and is unchanged. Missing
+packages produce an early error. The .388 Windows run passed 436 tests,
+skipped five broker cases and lacked permission for one symlink case.
+
 ## Pinning the selected distribution application
 
 Use `--expect-application-sha256 HEX` with either the first-flash verifier

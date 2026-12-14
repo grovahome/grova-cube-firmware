@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **TEST-005, reproducible .388 regression.** The [offline Python runner](software-validation.md#offline-controller-python-tests) and an independent filtered run agreed on 436 passing tests. Five Mosquitto integrations were excluded and one Windows symlink test lacked privileges. All three PlatformIO environments, both native runners, 13 browser suites and first-flash verification passed. The S3 binary retained its .388 digest.
+
 - **CFG-001 / PERF-001, Founder .388.** An acknowledged but stale broker record used to disconnect a simulated client. MQTT broker and input configuration and dashboard saves and resets now require exact readback. The Founder runner, 25 lifecycle and 17 Wi-Fi scenarios and 13 browser suites passed. The larger combined case reached 57,878 status bytes and 4,645 compact MQTT bytes. S3 package verification passed (1,861,568 application bytes, SHA-256 `9e03e8a7187b695dd49396e5879e87f0400c4998edca67e146d354f746dcb69a`). Physical memory peaks remain open.
 
 - **PERF-003, .327 run identity.** The [13 December handoff](board-bringup.md#verify-the-board-2-stage-handoff-from-recorder-files) now supplies a digest for the exact first two records. Using it against the completed 10 December archive rejected the mismatch before replay (exit 2). The independent older audit still returned FAIL (exit 1). All 162 soak tests passed. The newer 24-hour result remains unknown.
