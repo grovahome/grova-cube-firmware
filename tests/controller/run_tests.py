@@ -226,6 +226,6 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
                    cwd=root, check=True)
     subprocess.run([str(network_binary)], cwd=root, check=True)
     for scenario in ("corrupt", "unavailable", "dns", "tcp-dial", "receive-budget", "write-budget",
-                     "configuration-text", "reconnect-backoff", "tls-config", "external-inputs", "virtual-telemetry", "snapshot-backpressure",
+                     "configuration-text", "reconnect-backoff", "broker-records", "tls-config", "external-inputs", "virtual-telemetry", "snapshot-backpressure",
                      "snapshot-wifi-loss", "snapshot-broker-change"):
         subprocess.run([str(network_binary), scenario], cwd=root, check=True)

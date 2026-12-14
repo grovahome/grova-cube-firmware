@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .373 (1,856,400 bytes, SHA-256 `9cf0337d5e7d1001e092f62db1333c73de831290bdd504d0ec9f7238a31c7ff7`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .374 (1,856,640 bytes, SHA-256 `64e2c54c0343f0dae5a5186cbf8cfc51afbff00284c732b68aa2de3854401a64`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **CFG-001 / MQTT-003.** Saved broker settings now have a checksum covering endpoint, credentials and optional CA. All 336 plaintext and 354 TLS fixture byte mutations disabled MQTT and preserved the stored evidence. Legacy records loaded in place and migrated only after a successful save. Full native suite, .374 build and first-flash package passed.
 
 - **PERF-001 / HIST-004.** Daily, weekly and monthly aggregate responses now size the initial reservation using the retained empty bucket count. The 720-bucket monthly fixture retained one valid bucket and 719 explicit gaps in 93,606 bytes with a 100,993-byte reservation under a 102 KiB ceiling. Dense and exhausted responses, Founder native tests, .373 build and first-flash verification passed.
 

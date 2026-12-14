@@ -1668,7 +1668,10 @@ alongside the usual broker fields. One PEM CA certificate of at most
 3072 bytes is accepted. Once configured, omit `tls_ca` to reuse it.
 To replace the CA, supply a new certificate in the same settings write.
 The controller persists the endpoint, credentials and CA in a single
-settings record. Renewing the server certificate and key under the same
+settings record. Starting with .374, each save adds a versioned integrity
+check over the complete record. A damaged record leaves MQTT disabled and
+reports a failed MQTT settings check. Valid older plaintext and TLS records
+remain readable and upgrade on the next successful save. Renewing the server certificate and key under the same
 CA and DNS name requires no controller change. An empty host disables
 MQTT and can retain the CA. Selecting plaintext explicitly saves
 `"tls":false`. Existing plaintext configurations remain readable.

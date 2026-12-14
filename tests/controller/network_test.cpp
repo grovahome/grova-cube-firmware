@@ -481,6 +481,46 @@ static void testBrokerTcpDial(JsonDocument& config) {
   std::cout << "Founder TCP and MQTT handshake off-loop, stale session discard and retry passed\n";
 }
 
+static void testBrokerRecords(JsonDocument& config) {
+  const char* key = "founder-mqtt/config";
+  for (bool secure : {false, true}) {
+    config["host"] = "broker.lan";
+    config["tls"] = secure;
+    if (secure) config["tls_ca"] = "fixture authority";
+    assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+    const auto checked = testNvs::data.at(key);
+    assert(checked.front() == (secure ? 4 : 3));
+    for (size_t offset = 0; offset < checked.size(); ++offset) {
+      auto bad = checked;
+      bad[offset] ^= 1;
+      testNvs::data[key] = bad;
+      founderNetwork::begin();
+      auto report = networkStatus();
+      assert(report["settings_ok"] == false && report["configured"] == false);
+      assert(testNvs::data.at(key) == bad);
+      founderNetwork::loop();
+      assert(!testMqtt::connectCalls);
+    }
+    auto legacy = checked;
+    legacy.resize(legacy.size() - sizeof(uint32_t));
+    testNvs::data[key] = legacy;
+    founderNetwork::begin();
+    assert(networkStatus()["settings_ok"] == false);
+    legacy[0] = secure ? 2 : 1;
+    testNvs::data[key] = legacy;
+    founderNetwork::begin();
+    auto status = networkStatus();
+    assert(status["settings_ok"] == true && status["configured"] == true && status["tls"] == secure);
+    assert(testNvs::data.at(key) == legacy);
+    testNvs::failKey = key;
+    assert(!founderNetwork::configure(config.as<JsonObjectConst>()) && testNvs::data.at(key) == legacy);
+    testNvs::failKey.clear();
+    assert(founderNetwork::configure(config.as<JsonObjectConst>()) && testNvs::data.at(key) == checked);
+    std::cout << "MQTT settings: " << checked.size() << " individual byte corruptions blocked for "
+              << (secure ? "TLS" : "plaintext") << " and legacy migration passed\n";
+  }
+}
+
 static void testTlsConfig(JsonDocument& config) {
   config["tls"] = true;
   assert(!founderNetwork::configure(config.as<JsonObjectConst>()));
@@ -763,6 +803,10 @@ int main(int argc, char** argv) {
   config["port"] = 1883;
   config["user"] = "";
   config["password"] = "";
+  if (scenario == "broker-records") {
+    testBrokerRecords(config);
+    return 0;
+  }
   if (scenario == "snapshot-backpressure" || scenario == "snapshot-wifi-loss" ||
       scenario == "snapshot-broker-change") {
     assert(founderNetwork::configure(config.as<JsonObjectConst>()));

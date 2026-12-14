@@ -30,10 +30,16 @@ struct Config {
   uint32_t version = 1;
   uint16_t port = 1883;
   char host[129] = {}, user[65] = {}, password[129] = {};
+  uint8_t reserved[3] = {};
+};
+static_assert(sizeof(Config) == 332, "Preserve the legacy MQTT record layout");
+struct CheckedConfig {
+  Config value;
+  uint32_t checksum;
 };
 static Config config;
 static constexpr size_t MaxCaBytes = 3072;
-// Version 2 appends one NUL-terminated PEM to the original settings layout.
+// TLS records retain the NUL-terminated authority directly after the fixed fields.
 static std::unique_ptr<char[]> tlsRecord;
 static const char* savedAuthority() { return tlsRecord.get() + sizeof(Config); }
 static Preferences prefs;
@@ -640,6 +646,44 @@ static bool restoreInputs(JsonObjectConst document, founderMqttInputs::Bank& inp
   return inputs.parse(document["inputs"]);
 }
 
+static bool loadBrokerConfig() {
+  const size_t length = prefs.getBytesLength("config");
+  if (length < sizeof(Config) || length > sizeof(CheckedConfig) + MaxCaBytes + 1) return false;
+  CheckedConfig local{};
+  std::unique_ptr<char[]> extended;
+  char* bytes = reinterpret_cast<char*>(&local);
+  if (length > sizeof(local)) {
+    extended.reset(new (std::nothrow) char[length]);
+    if (!extended) return false;
+    bytes = extended.get();
+  }
+  if (prefs.getBytes("config", bytes, length) != length) return false;
+  if (extended) memcpy(&local.value, bytes, sizeof(Config));
+  const auto& saved = local.value;
+  const bool checked = saved.version == 3 || saved.version == 4;
+  const bool secure = saved.version == 2 || saved.version == 4;
+  if (!checked && !secure && saved.version != 1) return false;
+  size_t payload = length;
+  if (checked) {
+    if (length < sizeof(CheckedConfig)) return false;
+    payload -= sizeof(uint32_t);
+    uint32_t checksum;
+    memcpy(&checksum, bytes + payload, sizeof(checksum));
+    if (checksum != founderStorage::bytesChecksum(bytes, payload)) return false;
+  }
+  if (!saved.port || saved.host[128] || saved.user[64] || saved.password[128] ||
+      !text(saved.host, 128) || !text(saved.user, 64) || !text(saved.password, 128)) return false;
+  if (secure) {
+    if (!extended || payload <= sizeof(Config) || payload > sizeof(Config) + MaxCaBytes + 1) return false;
+    const char* ca = bytes + sizeof(Config);
+    if (bytes[payload-1] || strlen(ca) + 1 != payload - sizeof(Config) ||
+        (*saved.host && !tlsHostname(saved.host)) || !BrokerTls::validAuthority(ca)) return false;
+    tlsRecord = std::move(extended);
+  } else if (payload != sizeof(Config)) return false;
+  config = saved;
+  return true;
+}
+
 void begin() {
   ready = prefs.begin("founder-mqtt", false);
   founderMqttInputs::Bank inputs;
@@ -653,33 +697,9 @@ void begin() {
                restoreInputs(document.as<JsonObjectConst>(), inputs);
   }
   founderMqttInputs::bank() = inputsOk ? inputs : founderMqttInputs::Bank{};
-  configurationOk = ready;
-  if (ready && prefs.isKey("config")) {
-    Config saved;
-    const size_t length = prefs.getBytesLength("config");
-    if (length > sizeof(Config) && length <= sizeof(Config) + MaxCaBytes + 1) {
-      tlsRecord.reset(new (std::nothrow) char[length]);
-      configurationOk = tlsRecord && prefs.getBytes("config", tlsRecord.get(), length) == length;
-      if (configurationOk) {
-        memcpy(&saved, tlsRecord.get(), sizeof(saved));
-        const size_t caBytes = length - sizeof(saved);
-        configurationOk = tlsRecord[length-1] == 0 && strlen(savedAuthority()) + 1 == caBytes &&
-            saved.version == 2 && !saved.host[128] && (!*saved.host || tlsHostname(saved.host)) &&
-            BrokerTls::validAuthority(savedAuthority());
-      }
-    } else {
-      tlsRecord.reset();
-      configurationOk = length == sizeof(saved) &&
-          prefs.getBytes("config", &saved, sizeof(saved)) == sizeof(saved) && saved.version == 1;
-    }
-    configurationOk = configurationOk && saved.port && saved.host[128] == 0 && saved.user[64] == 0 && saved.password[128] == 0 &&
-        text(saved.host, 128) && text(saved.user, 64);
-    if (configurationOk) config = saved;
-    else {
-      config = Config{};
-      tlsRecord.reset();
-    }
-  }
+  config = Config{};
+  tlsRecord.reset();
+  configurationOk = ready && (!prefs.isKey("config") || loadBrokerConfig());
   base = TopicPrefix;
   base += founderApp::deviceId();
   snprintf(inputPrefix, sizeof(inputPrefix), "%s%s/input/", TopicPrefix, founderApp::deviceId());
@@ -790,7 +810,9 @@ bool configure(JsonObjectConst j) {
   const auto user = j["user"].as<JsonString>();
   const auto password = j["password"].as<JsonString>();
   const unsigned port = j["port"];
-  Config next;
+  CheckedConfig checked{};
+  Config& next = checked.value;
+  next.version = 3;
   const auto copyText = [](JsonString value, char* target, size_t capacity) {
     if (value.size() >= capacity || !text(value.c_str(), value.size()) ||
         strlen(value.c_str()) != value.size()) {
@@ -808,7 +830,7 @@ bool configure(JsonObjectConst j) {
   next.port = port;
   if ((!j["tls"].isUnbound() || tlsRecord) && !j["tls"].is<bool>()) return false;
   std::unique_ptr<char[]> nextTls;
-  size_t bytes = sizeof(Config);
+  size_t bytes = sizeof(CheckedConfig);
   if (j["tls"].as<bool>()) {
     if (*next.host && !tlsHostname(next.host)) return false;
     const char* authority;
@@ -820,7 +842,7 @@ bool configure(JsonObjectConst j) {
           !BrokerTls::validAuthority(ca.c_str())) return false;
       authority = ca.c_str();
     }
-    next.version = 2;
+    next.version = 4;
     const size_t caBytes = strlen(authority) + 1;
     bytes += caBytes;
     nextTls.reset(new (std::nothrow) char[bytes]);
@@ -828,7 +850,10 @@ bool configure(JsonObjectConst j) {
     memcpy(nextTls.get(), &next, sizeof(next));
     memcpy(nextTls.get() + sizeof(next), authority, caBytes);
   } else if (!j["tls_ca"].isUnbound()) return false;
-  const void* record = nextTls ? static_cast<const void*>(nextTls.get()) : &next;
+  char* record = nextTls ? nextTls.get() : reinterpret_cast<char*>(&checked);
+  const size_t payload = bytes - sizeof(uint32_t);
+  const auto checksum = founderStorage::bytesChecksum(record, payload);
+  memcpy(record + payload, &checksum, sizeof(checksum));
   if (prefs.putBytes("config", record, bytes) != bytes) {
     return false;
   }
