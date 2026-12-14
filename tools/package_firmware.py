@@ -118,6 +118,8 @@ def verify_partition_layout(table, application_offset, application_size, ota_dat
         raise ValueError("Missing ota_0 application partition at the declared offset")
     if application_size > ota0[1]:
         raise ValueError("firmware.bin does not fit the ota_0 application partition")
+    if ota0[1] % 0x1000:
+        raise ValueError("ota_0 size must cover whole flash sectors")
     application_end = application_offset + ota0[1]
     if any(start < application_end and application_offset < end for start, end in other_ranges):
         raise ValueError("ota_0 overlaps another partition")

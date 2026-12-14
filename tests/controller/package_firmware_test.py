@@ -501,7 +501,13 @@ class PackageFirmwareTest(unittest.TestCase):
             self.manifest["factory_image"]["sha256"] = hashlib.sha256(merged).hexdigest()
 
     def test_accepts_application_that_exactly_fills_partition(self):
-        size = (self.package / "firmware.bin").stat().st_size
+        size = 0x1000
+        data = application_image(9, bytes(size - len(application_image(9))))
+        self.assertEqual(len(data), size)
+        (self.package / "firmware.bin").write_bytes(data)
+        entry = next(row for row in self.manifest["components"] if row["file"] == "firmware.bin")
+        entry["sha256"] = hashlib.sha256(data).hexdigest()
+        self.manifest["factory_image"] = self.artifact(FACTORY_IMAGE, "0x0")
         self.replace_partition_table(partition_table(size=size))
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -510,6 +516,7 @@ class PackageFirmwareTest(unittest.TestCase):
         size = (self.package / "firmware.bin").stat().st_size
         for table, error in (
             (partition_table(size=size - 1), "does not fit"),
+            (partition_table(size=0x1001), "ota_0 size must cover whole flash sectors"),
             (partition_table(size=FLASH_BYTES), "Invalid partition range"),
             (partition_table(offset=0x20000), "at the declared offset"),
             (partition_table(subtype=0x11), "at the declared offset"),
