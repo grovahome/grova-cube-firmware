@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001, Founder .389. Keep the validated sensor graph available for backup and repair after an unverified write. Hold new schedule releases until recovery.
+
 - TEST-005. Provide a single offline Python test command with a dependency preflight and explicit broker exclusions.
 
 - CFG-001, Founder .388. Verify broker, input and dashboard records before acknowledging changes. Retain the active MQTT session on readback failure.

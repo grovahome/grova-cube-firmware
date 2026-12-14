@@ -88,6 +88,8 @@ const {chromium}=require(args['--playwright']||'playwright');
      assert.equal(d.rest_mode.enabled,true);
      assert.equal(p.expected_revision,d.virtual_sensors.revision);
      d.virtual_sensors.items=[];
+     d.virtual_sensors.settings_ok=true;
+     delete d.virtual_sensors.write_unverified;
      d.virtual_sensors.revision++;
      return route.fulfill({json:{ok:true,message:'Reset complete'}});
     }
@@ -495,6 +497,20 @@ const {chromium}=require(args['--playwright']||'playwright');
   await idle();
   assert.deepEqual(packets.slice(beforeReset),[{cmd:'reset_virtual_sensors',expected_revision:resetRevision}]);
   assert(await resetVirtual.isDisabled());
+  d.virtual_sensors.settings_ok=false;
+  await page.evaluate(()=>refresh());
+  assert(await page.locator('#downloadVirtualBackup').isDisabled());
+  d.virtual_sensors.write_unverified=true;
+  await page.evaluate(()=>refresh());
+  assert(await page.locator('#virtualWriteHint').isVisible());
+  assert(await page.locator('#downloadVirtualBackup').isEnabled());
+  assert(await page.locator('#addNamedClimate').isEnabled());
+  assert(await resetVirtual.isEnabled());
+  page.once('dialog',dialog=>dialog.accept());
+  await resetVirtual.click();
+  await idle();
+  assert.deepEqual(packets.at(-1),{cmd:'reset_virtual_sensors',expected_revision:resetRevision+1});
+  assert(await resetVirtual.isDisabled()&&await page.locator('#virtualWriteHint').isHidden());
   for(const width of [390,768]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
   assert.deepEqual(errors,[]);console.log('Backup UI passed: secret-free JSON download, validated preview, canceled and backed-up paused profile import, explicit paused restore, live revision guard, failed write, lost ACK without replay and mobile');
  }finally{await browser.close();}

@@ -845,8 +845,18 @@ physical inputs. See [backup and recovery](history-backup.md#virtual-climate-sen
 Founder .277 accepts the local command `reset_virtual_sensors` with the current
 `expected_revision` while operation is paused. All equipment and fan rule
 bindings to named sensors must be removed first. The reset preserves other
-settings and the next sensor ID. An empty registry accepts its current revision
-without writing storage. After a lost reply, read the current registry and revision.
+settings and the next sensor ID. A verified empty registry accepts its current
+revision without writing storage. After a lost reply, read the current registry and revision.
+
+Since .389, changes, resets and restores compare the stored registry with
+the requested bytes before updating the graph. When confirmation fails and
+the previous graph remains valid, local status includes
+`virtual_sensors.write_unverified: true` and `settings_ok: false`. The
+revision, visible items and backup still describe the prior in-memory graph.
+A new schedule release is blocked until repair or a valid reload. Review
+before saving again. An explicit paused reset in this state writes an empty
+registry and advances the revision even when the current list is empty.
+A write may have reached storage despite an unsuccessful readback.
 
 An optional `margin` object on `save_virtual_sensor` adds the first typed
 dependency. Use a physical temperature measurement and the dew point from

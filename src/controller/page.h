@@ -419,6 +419,7 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <label>Sicherung der Klimasensoren<input id="virtualBackupFile" type="file" accept="application/json,.json" onchange="previewVirtualBackup(this.files[0])"></label>
 <p id="virtualBackupStatus" class="sub" role="status">Noch keine Sicherung ausgewählt.</p>
 <button type="button" id="checkVirtualBackup" onclick="checkRestoreBackup(true)" disabled>Klimasicherung auf diesem Core prüfen</button><span id="virtualBackupCheck" role="status"></span><button type="button" id="restoreVirtualBackup" onclick="importVirtualSensors()" disabled>Klimasensoren wiederherstellen</button>
+<p class="sub" id="virtualWriteHint" role="status" hidden>Speicherung unbestätigt. Die Sicherung enthält den letzten geprüften Stand. Zurücksetzen löscht auch nicht bestätigte Änderungen.</p>
 <p class="sub" id="resetVirtualHint">Zum Zurücksetzen den Betrieb pausieren und benannte Klimasensoren aus Geräte- und Lüfterregeln entfernen.</p>
 <button type="button" aria-describedby="resetVirtualHint" id="resetVirtualSensors" onclick="resetVirtualSensors()" disabled>Benannte Klimasensoren zurücksetzen</button>
 </details>
@@ -1664,9 +1665,12 @@ function updateNamedClimateImpact(registry,saved){
  if(rules.length)uses.push('Gespeicherte Regeln · '+rules.join(', ')+'.');
  hint.textContent=[...uses,'Entferne zuerst die Zuordnungen, um gesperrte Eingänge zu ändern oder den Sensor zu löschen.'].join(' ');
 }
+function registryUsable(registry){
+ return registry?.settings_ok===true||registry?.write_unverified===true;
+}
 function gateNamedClimate(){
  const registry=state?.virtual_sensors;
- const editable=connected&&!busy&&!!registry?.settings_ok;
+ const editable=connected&&!busy&&registryUsable(registry);
  el('addNamedClimate').disabled=!editable||registry.items.length>=registry.capacity;
  el('saveNamedClimateButton').disabled=!editable||!namedClimateDraft;
  const saved=registry?.items.find(item=>item.id===namedClimateDraft?.id);
@@ -1825,7 +1829,9 @@ function renderNamedClimate(registry){
  let focusTarget;
  panel.hidden=!registry;
  if(!registry)return;
- el('namedClimateStatus').textContent=registry.settings_ok
+ el('namedClimateStatus').textContent=registry.write_unverified
+  ? 'Speicherung unbestätigt. Die Liste zeigt den letzten geprüften Stand. Bitte prüfen und erneut speichern.'
+  : registry.settings_ok
   ? registry.items.length+' von '+registry.capacity+' gespeichert'
   : 'Gespeicherte Klimasensoren sind nicht verfügbar.';
  const signature=JSON.stringify(registry.items.map(item=>[item.id,item.name,item.temperature_source,item.humidity_source]));
@@ -3442,7 +3448,8 @@ function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=
  if(d.unsupported_physical_rule_references>0)references.push(d.unsupported_physical_rule_references+' nicht unterstützte physische');
  if(references.length)entries.push({text:'Regelquellen prüfen · '+references.join(', '),system:true});
  if(d.virtual_sensors?.settings_ok===false){
-  entries.push({text:'Konfiguration virtueller Sensoren nicht verfügbar.',system:true});
+  entries.push({text:d.virtual_sensors.write_unverified?'Virtuelle Sensoren erneut speichern, bevor der Betrieb freigegeben wird.':
+   'Konfiguration virtueller Sensoren nicht verfügbar.',system:true});
  }
  const optionalFailures=failedOptionalSettingsLabels(d);
  if(optionalFailures.length)entries.push({
@@ -3493,9 +3500,10 @@ function gateVirtualBackup(){
  const panel=el('virtualBackupPanel');
  panel.hidden=!registry?.backup_restore_available;
  const editable=connected&&!busy&&!panel.hidden;
- el('downloadVirtualBackup').disabled=!editable||!registry?.settings_ok;
+ el('downloadVirtualBackup').disabled=!editable||!registryUsable(registry);
+ el('virtualWriteHint').hidden=registry?.write_unverified!==true;
  el('virtualBackupFile').disabled=!editable;
- el('resetVirtualSensors').disabled=!editable||registry?.reset_available!==true||!registry.items?.length||
+ el('resetVirtualSensors').disabled=!editable||registry?.reset_available!==true||(!registry.items?.length&&!registry.write_unverified)||
   registry.items.some(item=>item.rule_input_locks)||state?.rest_mode?.enabled!==true;
  el('restoreVirtualBackup').disabled=!editable||!virtualBackupDraft||
   virtualBackupDraft.revision!==registry.revision;

@@ -5265,7 +5265,8 @@ int main(int argc, char** argv) {
     std::cout << "Virtual dew point graph: cycles, depth, skew, 249 burst updates over wrap, fallback and recovery passed\n";
     return 0;
   }
-  if (sensorSave || !strcmp(mode, "--virtual-recovery") || !strcmp(mode, "--virtual-scope-reset")) {
+  if (sensorSave || !strcmp(mode, "--virtual-recovery") || !strcmp(mode, "--virtual-scope-reset") ||
+      !strcmp(mode, "--virtual-readback")) {
     const char* physical = "SHT4x@ch0/0x44";
     signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, physical);
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, physical);
@@ -5279,6 +5280,44 @@ int main(int argc, char** argv) {
     const std::string original = definition["items"][0]["source"].as<std::string>();
     assert(original.size() == 26 && definition["wifi"].isUnbound() && definition["rules"].isUnbound());
     const auto store = testNvs::data["founder-app/virtual-sensors"];
+    if (!strcmp(mode, "--virtual-readback")) {
+      const auto* key = "founder-app/virtual-sensors";
+      const auto* reset = R"({"cmd":"reset_virtual_sensors","expected_revision":1})";
+      testNvs::afterWrite = [&](const std::string& written) {
+        if (written == key) testNvs::data.at(key) = store;  // Old but valid record.
+      };
+      assert(!run(reset));
+      testNvs::afterWrite = {};
+      auto status = statusJson();
+      assert(status["virtual_sensors"]["settings_ok"] == false);
+      assert(status["virtual_sensors"]["revision"] == 1);
+      assert(status["virtual_sensors"]["write_unverified"] == true);
+      assert(status["virtual_sensors"]["items"][0]["source"] == original);
+      String prior;
+      assert(founderVirtualSensors::backup(prior) && !strcmp(prior.c_str(), backup.c_str()));
+      assert(!founderApp::setRest(false) && restMode_isEnabled());
+      assert(run(reset));
+      assert(statusJson()["virtual_sensors"]["settings_ok"] == true);
+      JsonDocument next;
+      assert(!deserializeJson(next, create));
+      next["expected_revision"] = 2;
+      String body;
+      serializeJson(next, body);
+      testNvs::failReadKey = key;
+      assert(!run(body.c_str()));
+      testNvs::failReadKey.clear();
+      assert(!founderApp::setRest(false) && restMode_isEnabled());
+      assert(statusJson()["virtual_sensors"]["items"].size() == 0);
+      // An explicit reset must repair even a registry that is empty in RAM.
+      assert(run(R"({"cmd":"reset_virtual_sensors","expected_revision":2})"));
+      founderApp::settingsBegin();
+      status = statusJson();
+      assert(status["virtual_sensors"]["revision"] == 3 && status["virtual_sensors"]["settings_ok"] == true);
+      assert(status["virtual_sensors"]["items"].size() == 0);
+      assert(founderApp::setRest(false) && founderApp::setRest(true));
+      std::cout << "Verified named sensor registry: " << store.size() << " bytes and empty reset repair passed\n";
+      return 0;
+    }
     if (!strcmp(mode, "--virtual-scope-reset")) {
       assert(run(R"({"cmd":"set_targets","temperature_c":27,"humidity_pct":61})"));
       const auto before = testNvs::data;

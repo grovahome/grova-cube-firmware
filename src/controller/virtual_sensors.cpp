@@ -8,6 +8,7 @@
 #include "controller/equipment.h"
 #include "controller/json_response.h"
 #include "controller/strict_json.h"
+#include "controller/storage_readback.h"
 #include "controller/virtual_climate.h"
 
 namespace founderVirtualSensors {
@@ -149,6 +150,9 @@ unsigned findSource(const char* source) {
 }
 Preferences* storage = nullptr;
 bool settingsValid = false;
+// Keep the last validated graph available for backup and explicit repair.
+// A later unverified write must not authorize a new schedule release.
+bool writeUnverified = false;
 constexpr uint32_t EmptyFingerprint = 2166136261U;
 uint32_t registryFingerprint = EmptyFingerprint;
 
@@ -415,10 +419,17 @@ bool commit(const StoredSettings& next, String& message, bool validateOnly = fal
   if (validateOnly) {
     return true;
   }
-  if (storage->putBytes(StorageKey, &next, sizeof(next)) != sizeof(next)) {
+  const auto result = founderStorage::writeVerified(*storage, StorageKey, &next, sizeof(next));
+  if (result == founderStorage::StorageWrite::Unverified) {
+    writeUnverified = true;
+    message = "Could not verify virtual sensor settings; review and save again";
+    return false;
+  }
+  if (result != founderStorage::StorageWrite::Confirmed) {
     message = "Could not save virtual sensor settings";
     return false;
   }
+  writeUnverified = false;
   registryFingerprint = fingerprintBytes(next, sizeof(next));
   stored = next;
   graph = plan;
@@ -633,6 +644,7 @@ void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix) 
   updateKeys();
   storage = storageReady ? &prefs : nullptr;
   settingsValid = storageReady;
+  writeUnverified = false;
   registryFingerprint = EmptyFingerprint;
   hasRead = false;
   if (!storage || !storage->isKey(StorageKey)) {
@@ -662,7 +674,7 @@ void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix) 
 
 bool releaseFingerprint(uint32_t& value) {
   value = registryFingerprint;
-  return settingsValid;
+  return settingsValid && !writeUnverified;
 }
 
 void loop(uint32_t now) {
@@ -973,9 +985,10 @@ static bool appendSnapshot(String& output, bool detailed, uint32_t now) {
   JsonDocument document;
   auto row = document.to<JsonObject>();
   if (!detailed) row["version"] = 1;
-  row["settings_ok"] = settingsValid;
+  row["settings_ok"] = settingsValid && !writeUnverified;
   row["revision"] = settings.revision;
   if (detailed) {
+    if (writeUnverified && settingsValid) row["write_unverified"] = true;
     row["backup_restore_available"] = storage != nullptr;
     row["reset_available"] = settingsValid && founderEquipment::settingsReady();
     row["capacity"] = Capacity;
@@ -1026,7 +1039,7 @@ bool reset(JsonVariantConst expectedRevision, String& message) {
       return false;
     }
   }
-  if (namedCount()) {
+  if (namedCount() || writeUnverified) {
     StoredSettings next{};
     next.definitions.version = CurrentStorageVersion;
     next.definitions.revision = settings.revision + 1;

@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .389.** The named-sensor graph now requires readback before publishing a revision or permitting a new schedule release. A stale 3,148-byte registry previously passed the reset test as a successful write. The new simulated failure and explicit repair passed, along with the full Founder host runner and all 13 browser suites. The S3 image and package verified offline (1,862,848 application bytes, SHA-256 `33fea490352cb6a18ec3e60f6ebc0b541c733b3bd20e1f50fdbfd29f6fc39fb3`). Power interruption remains open.
+
 - **TEST-005, reproducible .388 regression.** The [offline Python runner](software-validation.md#offline-controller-python-tests) and an independent filtered run agreed on 436 passing tests. Five Mosquitto integrations were excluded and one Windows symlink test lacked privileges. All three PlatformIO environments, both native runners, 13 browser suites and first-flash verification passed. The S3 binary retained its .388 digest.
 
 - **CFG-001 / PERF-001, Founder .388.** An acknowledged but stale broker record used to disconnect a simulated client. MQTT broker and input configuration and dashboard saves and resets now require exact readback. The Founder runner, 25 lifecycle and 17 Wi-Fi scenarios and 13 browser suites passed. The larger combined case reached 57,878 status bytes and 4,645 compact MQTT bytes. S3 package verification passed (1,861,568 application bytes, SHA-256 `9e03e8a7187b695dd49396e5879e87f0400c4998edca67e146d354f746dcb69a`). Physical memory peaks remain open.
