@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **HIST-004, SQLite reimport.** An overlapping import without sample ages previously accepted a corrupted saved age. Imports now apply the same stored-point checks as backup and export. Four corrupt ages rolled back an earlier insertion after reopening. A valid 9,999 ms age allowed retry. All 56 history and 16 temperature tests passed offline.
+
 - **SEC-002, Founder .381 Fetch Metadata.** The Controller suite rejected foreign or inconsistent site metadata on four operational POST routes before application body access. Both host suites passed, including 25 lifecycle and 17 Wi-Fi scenarios. The Founder S3 image and package passed offline checks (1,858,320 application bytes, SHA-256 `6e11ed8bdaee4752151a8e471b61c0fcca9b7e9feb9e7bec964be6e647193b79`). Operator authorization and socket read deadlines remain open.
 
 - **SEC-004, first-flash partition metadata.** Four internally consistent packages formerly passed with an unaligned data offset or unexpected flags on NVS, OTA data or the second application slot. All four now fail. The .378, .379 and .380 packages passed, with 60 package tests passing and one skip.

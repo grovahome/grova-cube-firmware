@@ -216,8 +216,9 @@ def store_series(path, controller, now, capture, batches, undated):
                 else:
                     existing = db.execute("SELECT unit,kind,uptime,value,sample_age_ms,cube_id,boot_session_id FROM points "
                                           "WHERE epoch=? AND source=? AND signal=?", point[:3]).fetchone()
-                    stored_age = existing[4]
-                    prior_capture = stored_identity(*existing[5:])
+                    unit, kind, uptime, stored_value, stored_age, cube, boot = existing
+                    prior_capture = validate_stored_point(row["source"], row["signal"], epoch, uptime,
+                                                          kind, unit, stored_value, stored_age, cube, boot)
                     if capture and prior_capture and prior_capture != capture:
                         raise ValueError("Conflicting controller or boot identity for an existing sample")
                     if existing[:4] != point[3:-1] or (stored_age is not None and age is not None and stored_age != age):

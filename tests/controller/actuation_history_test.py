@@ -645,6 +645,31 @@ class ActuationHistoryTest(unittest.TestCase):
                         export_window(archive, keys, None, None, now, stream, output_format=fmt)
                     self.assertEqual(stream.getvalue(), "")
 
+    def test_reimport_without_ages_rejects_corrupt_stored_age_atomically(self):
+        now = 1700001000
+        keys = [(SENSOR, QUANTITY)]
+        history = snapshot()
+        history["samples"][1]["epoch_s"] = now
+        with tempfile.TemporaryDirectory() as directory:
+            archive, src = Path(directory) / "board.sqlite", Path(directory) / "live.json"
+            configure(archive, "board", 1, now, max_kib=128)
+            src.write_text(json.dumps(history))
+            ingest(archive, src, "board", keys, now)
+            history["samples"][0]["epoch_s"] = now - 30
+            src.write_text(json.dumps(history))
+            for age in (-1, 10000, 1.5, "bad"):
+                with closing(sqlite3.connect(archive)) as db, db:
+                    db.execute("PRAGMA ignore_check_constraints=ON")
+                    db.execute("UPDATE points SET sample_age_ms=? WHERE epoch=?", (age, now))
+                with self.subTest(age=age), self.assertRaisesRegex(ValueError, "stored"):
+                    ingest(archive, src, "board", keys, now)
+                with closing(sqlite3.connect(archive)) as db:
+                    self.assertEqual(db.execute("SELECT epoch,sample_age_ms FROM points").fetchall(), [(now, age)])
+            with closing(sqlite3.connect(archive)) as db, db:
+                db.execute("UPDATE points SET sample_age_ms=9999")
+            result = ingest(archive, src, "board", keys, now)
+            self.assertEqual((result["existing"], result["inserted"]), (1, 1))
+
     def test_archive_interrupted_import_rolls_back_after_reopen(self):
         now = 1700001000
         history = snapshot()
