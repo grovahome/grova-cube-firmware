@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-002, .389 dashboard disconnect regression.** The host fixture recovered a fragmented header byte for byte, released a socket returning zero after seven payload bytes and delivered the next complete response. The 106,356-byte gzip fixture expands to the same 385,770-byte page. No WLAN timings inferred.
+
 - **OTA-001, archived update receipts.** Both saved receipts now use the same phase/count/byte checks as status. The .310 to .327 replay also confirmed that the capture recorded valid SDK state and application acceptance. All 14 update tests and 58 status checks passed offline.
 
 - **OTA-001, offline receipt consistency.** Nine malformed failure snapshots produced receipts before the fix. All nine are now rejected, including a zero count with a reported phase and a positive count without one. All 58 mocked OTA checks passed, including legacy phase-only status.

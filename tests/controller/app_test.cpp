@@ -1752,10 +1752,38 @@ int main(int argc, char** argv) {
     testSocket::onSend = nullptr;
     fetch("gzip");
     assert(page == gzip);
+    // Fragment the header separately from the body. An interrupt must not
+    // duplicate its first bytes or advance the payload offset.
+    const std::string complete = testSocket::sent;
+    testSocket::onSend = [](size_t length) {
+      if (testSocket::attempts == 1) return 3;
+      if (testSocket::attempts == 2) { errno = EINTR; return -1; }
+      return int(length);
+    };
+    fetch("gzip");
+    assert(testSocket::sent == complete);
+
+    // A closed peer after a partial body frees the slot without a retry
+    // or a spurious completion. The next client gets a fresh header.
+    testSocket::sent.clear();
+    testSocket::attempts = 0;
+    testSocket::onSend = [](size_t length) {
+      if (testSocket::attempts == 1) return int(length);
+      return testSocket::attempts == 2 ? 7 : 0;
+    };
+    server.requestHeaders["Accept-Encoding"] = "gzip";
+    server.request("/", HTTP_GET);
+    for (unsigned i = 0; i < 4; ++i) founderWeb::loop();
+    assert(testSocket::attempts == 3);
+    assert(testSocket::sent == complete.substr(0, complete.find("\r\n\r\n") + 4 + 7));
+    assert(statusJson()["dashboard_http_timing"]["active"] == 0);
+    testSocket::onSend = nullptr;
+    fetch("gzip");
+    assert(testSocket::sent == complete);
     const auto report = statusJson();
     const auto timing = report["dashboard_http_timing"];
-    assert(timing["active"] == 0 && timing["completed"] == 12);
-    assert(timing["timeouts"] == 1 && timing["busy"] == 1 && timing["errors"] == 1);
+    assert(timing["active"] == 0 && timing["completed"] == 14);
+    assert(timing["timeouts"] == 1 && timing["busy"] == 1 && timing["errors"] == 2);
     assert(timing["max_step_us"] == 37 && timing["max_elapsed_ms"] == 5000);
     const auto mqtt = founderApp::status(founderApp::StatusView::Mqtt);
     assert(mqtt.length() && !strstr(mqtt.c_str(), "dashboard_http_timing"));

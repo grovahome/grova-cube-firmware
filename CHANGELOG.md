@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-002. Cover interrupted headers, zero-byte socket writes after a partial body and dashboard slot reuse.
+
 - OTA-001. Recheck optional failure and preflight acceptance fields in archived update evidence.
 
 - OTA-001. Check failure phase, counter and optional byte evidence even without explicit interruption flags.

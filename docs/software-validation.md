@@ -1398,8 +1398,12 @@ failures (`errors`) and requests refused for lack of a slot (`busy`).
 Socket acceptance cannot prove receipt by a browser. The boot peaks cover
 time from admission through close (`max_elapsed_ms`, including waiting)
 and one call advancing a slot (`max_step_us`, including close on exit).
-MQTT omits this object. The host fixture recorded 12 completions and one
-of each other outcome, with both slots free after recovery.
+MQTT omits this object. The .389 host fixture also injects an interrupt
+after three header bytes and a zero-byte send after seven body bytes.
+The interrupted response and the download following the disconnect both
+match the original header and gzip payload byte for byte. Across the
+fixture, 14 transfers completed, two failed, one expired and one was
+refused. Both slots were free after recovery.
 
 The recorder retains these seven numeric fields on status samples.
 `dashboard_http_window` lists the first and last valid counters, the number
