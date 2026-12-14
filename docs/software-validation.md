@@ -1332,6 +1332,14 @@ and one call advancing a slot (`max_step_us`, including close on exit).
 MQTT omits this object. The host fixture recorded 12 completions and one
 of each other outcome, with both slots free after recovery.
 
+The recorder retains these seven numeric fields on status samples.
+`dashboard_http_window` lists the first and last valid counters, the number
+of valid samples and independent maxima. The active peak is sampled and
+can miss short transfers. Timing peaks can predate the recording. Counter
+deltas require two complete observations, consistent cube and boot IDs,
+monotonic counts and no saturation. Older captures return a null window.
+These optional observations do not change the qualification thresholds.
+
 The Founder build generates a gzip representation of the operational dashboard.
 Both representations are served directly from program memory. Clients offering
 gzip in an unweighted encoding list receive the compressed representation, and

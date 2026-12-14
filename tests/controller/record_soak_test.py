@@ -2224,6 +2224,36 @@ class RecordSoakTest(unittest.TestCase):
                         self.assertEqual([row["type"] for row in rows], ["start", "sample", "aborted"])
                         self.assertEqual(rows[-1]["reason"], abort_reason)
 
+    def test_dashboard_window_keeps_transfer_outcomes_and_separate_peaks(self):
+        page = dict(active=2, completed=3, timeouts=1, errors=0, busy=1, max_step_us=37, max_elapsed_ms=51)
+        last = dict(page, active=0, completed=5, timeouts=2, errors=1, busy=4, max_elapsed_ms=5000)
+        statuses = [dict(PAUSED_STATUS, uptime_s=100+i, boot_session_id="a"*16, dashboard_http_timing=p)
+                    for i, p in enumerate((dict(page, private="hidden"), dict(page, active=3),
+                                           dict(page, busy=True), last))]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dashboard.jsonl"
+            result, requests, rows = self.record_statuses(path, statuses)
+            self.assertEqual((result, requests), (0, 4))
+            self.assertEqual([r["dashboard_http_timing"] for r in rows if r["type"] == "sample"],
+                             [page, None, None, last])
+            window = record_soak.summarize(path)["dashboard_http_window"]
+            self.assertEqual(window["delta"], dict(completed=2, timeouts=1, errors=1, busy=3))
+            self.assertEqual(window["peaks"], dict(active=2, max_step_us=37, max_elapsed_ms=5000))
+            self.assertEqual(window["samples"], 2)
+
+    def test_dashboard_window_requires_identified_monotonic_counters(self):
+        page = dict(active=0, completed=3, timeouts=1, errors=0, busy=1, max_step_us=37, max_elapsed_ms=51)
+        sample = dict(type="sample", cube_id="test", boot_session_id="a"*16, healthy=True, elapsed_s=0)
+        def window(first, last):
+            return record_soak.summarize_rows(dict(firmware="test", duration_s=60, interval_s=5),
+                                              [first, dict(last, elapsed_s=5)], interim=True)["dashboard_http_window"]
+        self.assertIsNone(window(sample, sample))
+        row = dict(sample, dashboard_http_timing=page)
+        for patch in (dict(cube_id="other"), dict(boot_session_id="b"*16), dict(boot_session_id=None),
+                      dict(dashboard_http_timing=dict(page, completed=1)),
+                      dict(dashboard_http_timing=dict(page, errors=record_soak.UINT32_MAX))):
+            self.assertIsNone(window(row, dict(row, **patch))["delta"])
+
     def test_records_mqtt_connection_and_service_timings_when_present(self):
         statuses = [
             {**PAUSED_STATUS, "uptime_s": 100, "mqtt": {"last_connect_ms": 0, "max_connect_ms": 0,

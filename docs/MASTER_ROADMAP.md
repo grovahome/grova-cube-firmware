@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-002 / PERF-003, offline recorder.** The optional .385 dashboard window preserves outcome deltas and separates observed occupancy from elapsed and step peaks. All 162 soak tests passed. Replaying both .327 archives preserved the failed 10 December verdict and the separate 13 December pretest pass and start evidence.
+
 - **PERF-002, Founder .385.** Local status reports dashboard transfer outcomes and separate elapsed and per-step peaks. The full Founder host suite passed, including a 5,000 ms simulated timeout and a 37 us send step. The S3 application and package verified offline (1,860,624 application bytes, SHA-256 `91dea8b2084127dc023118729423dfad389e634d46cdef02e79b7d8db9144c87`). Bench measurements remain open.
 
 - **PERF-002 / UI-013, Founder .384.** The [dashboard sender](software-validation.md#founder-dashboard-transfer) advances one of two pending responses per loop. Both host suites, five HTTP route tests and 13 browser suites passed offline. With a stalled simulated socket, the second page and status completed. The S3 build and package verified (1,860,032 application bytes, SHA-256 `d98536f557939a178ae2eb4173e8c9ff7ff5ff3689b076c472a2b4537a6392dd`). Real WLAN, heap and cutoff timing remain open.
