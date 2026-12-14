@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 from stat import S_ISREG
 from tempfile import TemporaryDirectory
 
-from firmware_image import parse_application_digest, read_ota_image, verify_image_header, verify_image_segments, verify_ota_image_data
+from firmware_image import (check_image_revision, chip_revision_range, parse_application_digest, read_ota_image,
+                            verify_image_header, verify_image_segments, verify_ota_image_data)
 from manifest_signature import FIRST_FLASH_SIGNATURE_NAMESPACE, verify_manifest_signature
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -197,7 +198,7 @@ def parse_manifest(raw):
         raise ValueError("Manifest nesting exceeds the JSON parser limit") from error
 
 
-def verify_package(directory, *, signature=None, publisher_key=None, expected_application_sha256=None):
+def verify_package(directory, *, signature=None, publisher_key=None, expected_application_sha256=None, chip_revision=None):
     if expected_application_sha256 is not None:
         expected_application_sha256 = parse_application_digest(expected_application_sha256)
     raw = read_manifest_bytes(package_file(directory, "manifest.json"))
@@ -242,7 +243,15 @@ def verify_package(directory, *, signature=None, publisher_key=None, expected_ap
         raise ValueError("Merged boot_app0.bin differs from its standalone file")
     if hashlib.sha256(boot_app).hexdigest() != FOUNDER_INITIAL_OTA_DATA_SHA256:
         raise ValueError("Unexpected initial Founder OTA boot selection in boot_app0.bin")
-    verify_merged_bootloader(verified_components["bootloader.bin"], merged)
+    bootloader = verified_components["bootloader.bin"]
+    verify_merged_bootloader(bootloader, merged)
+    boot_min, boot_max = chip_revision_range(bootloader)
+    app_min, app_max = chip_revision_range(application)
+    common = max(boot_min, app_min), min(boot_max, app_max, 65534)
+    if common[0] > common[1]:
+        raise ValueError("Bootloader and application have no common ESP32-S3 chip revision")
+    if chip_revision is not None:
+        check_image_revision(common, chip_revision)
     verify_partition_layout(table, offset, len(application), boot_app_offset)
     verify_erased_gaps(merged, verified_components)
     return signature_verified
@@ -333,6 +342,7 @@ def main():
     parser.add_argument("--output-dir", type=Path, help="Destination for the package (default: dist/core-s3)")
     parser.add_argument("--verify", type=Path, metavar="DIRECTORY", help="Verify an existing first-flash package")
     parser.add_argument("--expect-application-sha256", help="With --verify, require the independently selected firmware.bin digest")
+    parser.add_argument("--chip-revision", type=int, help="With --verify, check both bootloader and application for the observed S3 revision")
     parser.add_argument("--signature", type=Path, help="Detached OpenSSH signature for the package manifest")
     parser.add_argument("--publisher-key", type=Path, help="Trusted OpenSSH Ed25519 publisher public key")
     args = parser.parse_args()
@@ -340,13 +350,17 @@ def main():
         parser.error("--verify cannot be combined with --skip-build or --output-dir")
     if not args.verify and (args.signature is not None or args.publisher_key is not None):
         parser.error("Package signature options require --verify")
+    if not args.verify and args.chip_revision is not None:
+        parser.error("--chip-revision requires --verify")
     if not args.verify and args.expect_application_sha256 is not None:
         parser.error("--expect-application-sha256 requires --verify")
     try:
         if args.verify:
             signed = verify_package(args.verify, signature=args.signature, publisher_key=args.publisher_key,
-                                    expected_application_sha256=args.expect_application_sha256)
+                                    expected_application_sha256=args.expect_application_sha256, chip_revision=args.chip_revision)
             print(f"Verified Founder S3 package: {args.verify}")
+            if args.chip_revision is not None:
+                print(f"Verified bootloader and application for ESP32-S3 chip revision {args.chip_revision}")
             if signed:
                 print("Verified package manifest signature against the trusted publisher key")
             return

@@ -127,6 +127,30 @@ class PackageFirmwareTest(unittest.TestCase):
             cwd=self.package, capture_output=True, text=True,
         )
 
+    def test_first_flash_requires_common_bootloader_and_application_revision(self):
+        def update(name, low, high):
+            path = self.package / name
+            data = bytearray(path.read_bytes())
+            struct.pack_into("<BHH", data, 14, 0, low, high)
+            data[-32:] = hashlib.sha256(data[:-32]).digest()
+            path.write_bytes(data)
+            entry = next(item for item in self.manifest["components"] if item["file"] == name)
+            entry["sha256"] = hashlib.sha256(data).hexdigest()
+            self.manifest["factory_image"] = self.artifact(FACTORY_IMAGE, "0x0")
+
+        update("bootloader.bin", 100, 202)
+        update("firmware.bin", 102, 205)
+        for revision in (101, 102, 202, 203):
+            result = self.verify_manifest(json.dumps(self.manifest), "--chip-revision", str(revision))
+            if 102 <= revision <= 202:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"chip revision {revision}", result.stdout)
+            else:
+                self.assertIn("outside image range", result.stderr)
+                self.assertNotEqual(result.returncode, 0)
+        update("firmware.bin", 203, 205)
+        self.assertIn("no common", self.verify().stderr)
+
     def test_verifies_package_independently_of_component_order(self):
         self.manifest["components"].reverse()
         result = self.verify()

@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SEC-004 / OTA-001.** First-flash verification now requires overlapping ESP32-S3 revision ranges for bootloader and application. An optional observed revision checks both binaries. Tests covered overlap boundaries and disjoint images. The package suite ran 60 cases, with 59 passing and one Windows symlink case skipped.
+
 - **CFG-001.** New fan policy writes carry a versioned checksum. Existing version 1 records load without a write and migrate on successful save. Native tests rejected all 268 individual byte mutations, truncated checked data and invalid legacy modes, and retained the old record on failed migration. All three firmware builds and the Founder .369 image/package passed.
 
 - **HIST-004.** Host SQLite backup validation now streams every retained point through the same identity, provenance and measurement checks as export. Five logically invalid rows passed SQLite structural checks and were refused before publication. Expired rows were removed from the copy, with the source intact. All 35 archive and history tests passed.
