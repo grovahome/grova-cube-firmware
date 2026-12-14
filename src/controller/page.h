@@ -410,6 +410,8 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <button type="button" id="applyDashboardBackup" onclick="restoreDashboardLayout()" disabled>Layout im Browser übernehmen</button>
 </details></section>
 <section class="card"><h3>Geräte und Regeln sichern</h3><p class="sub">Sichert Zuordnungen, Betriebsarten und Regeln als JSON-Datei. Ohne WLAN-/MQTT-Passwörter, aktuelle Ein-/Auszustände, Messwertverlauf oder Laufjournale.</p><button id="exportConfiguration" onclick="downloadConfiguration()">Konfiguration herunterladen</button><label>Sicherung auswählen<input id="backupFile" type="file" accept="application/json,.json" onchange="previewConfiguration(this.files[0])"></label><p id="backupPreview" class="sub">Noch keine Sicherung ausgewählt.</p><details id="backupDetails" hidden><summary>Geräte in der Sicherung</summary><div id="backupItems"></div></details><p class="notice">Wiederherstellen pausiert alle Geräte. Danach bleiben die Ausgänge gesperrt, bis du den Betrieb ausdrücklich fortsetzt. Ungespeicherte Entwürfe werden ersetzt.</p><button id="checkEquipmentBackup" onclick="checkRestoreBackup(false)" disabled>Gerätesicherung auf diesem Core prüfen</button><span id="equipmentBackupCheck" role="status"></span><button id="restoreConfiguration" onclick="restoreConfiguration()" disabled>Ausgewählte Sicherung wiederherstellen</button></section>
+<section class="card"><h3>Klimazielwerte</h3><p id="targetResetHint" class="sub">In Pause lassen sich Temperatur und Luftfeuchtigkeit auf 23 °C und 65 % zurücksetzen.</p>
+<button type="button" id="resetTargets" onclick="resetTargets()" aria-describedby="targetResetHint" disabled>Klimazielwerte zurücksetzen</button></section>
 <details class="card" id="virtualBackupPanel" hidden>
 <summary>Virtuelle Klimasensoren sichern</summary>
 <p class="sub">Bei einer Wiederherstellung zuerst die Klimasensoren und danach Geräte und Regeln importieren.</p>
@@ -1903,6 +1905,13 @@ function renderNamedClimate(registry){
   climateSourceOptions(leaf,'climate.temperature_c',leaf.value);
  }
 }
+async function resetTargets(){
+ if(el('resetTargets').disabled)return;
+ const expected_targets={temperature_c:state.targets.temperature_c,humidity_pct:state.targets.humidity_pct};
+ const boot_session_id=state.boot_session_id;
+ if(confirm('Nur die Klimazielwerte auf 23 °C und 65 % zurücksetzen?'))
+  await send({cmd:'reset_climate_targets',boot_session_id,expected_targets});
+}
 async function repairPumpBudget(){
  if(el('pumpBudgetRepair').disabled)return;
  const revision=state.equipment_revision;
@@ -1912,6 +1921,8 @@ async function repairPumpBudget(){
 function gateControls(){
  gateMqttRestore();
  gateSensorReferences();
+ el('resetTargets').disabled=!connected||busy||state?.rest_mode?.enabled!==true||!state?.boot_session_id||
+  !Number.isFinite(state?.targets?.temperature_c)||!Number.isFinite(state?.targets?.humidity_pct);
  const hostnameAvailable=typeof state?.ota_hostname_prefix==='string';
  el('otaHostnamePanel').hidden=!hostnameAvailable;
  el('otaPrefixFault').hidden=state?.ota_hostname_settings_ok!==false;

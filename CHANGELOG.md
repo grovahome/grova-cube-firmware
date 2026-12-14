@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-003, Founder .364. The local settings page can reset just the two climate targets in Pause.
+
 - PERF-003, offline stage handoff. The auditor can verify the qualification start and first status sample after replaying a passed pretest.
 
 - OTA-001, Founder .363. Local OTA receipts retain the SDK’s full ESP32-S3 chip revision.

@@ -2709,6 +2709,21 @@ int main(int argc, char** argv) {
     testNvs::failKey.clear();
     assert(run(R"({"cmd":"set_targets","temperature_c":24,"humidity_pct":60})"));
     assert(testNvs::data.at(targetKey) == checked);
+    const std::string reset = std::string(R"({"cmd":"reset_climate_targets","boot_session_id":")") +
+        founderApp::bootSession() + R"(","expected_targets":{"temperature_c":24,"humidity_pct":60}})";
+    assert(!run(reset.c_str(), true));
+    assert(!run(R"({"cmd":"reset_climate_targets","expected_targets":{"temperature_c":24,"humidity_pct":60}})"));
+    assert(founderApp::setRest(false) && !run(reset.c_str()) && founderApp::setRest(true));
+    const auto beforeReset = testNvs::data;
+    testNvs::failKey = targetKey;
+    assert(!run(reset.c_str()) && testNvs::data == beforeReset && getTargetTemp() == 24);
+    testNvs::failKey.clear();
+    assert(run(reset.c_str()) && !run(reset.c_str()));
+    auto afterReset = testNvs::data;
+    afterReset[targetKey] = beforeReset.at(targetKey);
+    assert(afterReset == beforeReset);
+    founderApp::settingsBegin();
+    assert(getTargetTemp() == 23 && getTargetHum() == 65 && restMode_isEnabled());
     std::cout << "Founder optional startup checks isolate and repair corrupt display preferences\n";
     return 0;
   }

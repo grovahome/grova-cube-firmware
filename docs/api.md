@@ -1260,6 +1260,8 @@ advanced beyond zero and stopped short of its declared size. Combine with
 `--expect-boot-session`, `--after-ota-failure-count` and `--expect-ota-error`
 to tie the observation to one test.
 
+The local `reset_climate_targets` command requires Pause, the current `boot_session_id` and `expected_targets` with both current numeric values. It writes the default 23 °C and 65% through the existing checked target store.
+
 An invalid saved RTC enable flag leaves calendar use disabled and sets `settings_checks.clock` to false. Saving the RTC setting explicitly repairs the flag. A missing flag retains the first-boot default.
 
 The `uptime_s` field uses the monotonic 64-bit timer and continues past the

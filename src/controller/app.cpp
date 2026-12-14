@@ -388,6 +388,15 @@ static bool validTargets(const Targets& t) {
   return isfinite(t.temperature) && isfinite(t.humidity) &&
          t.temperature >= -20 && t.temperature <= 60 && t.humidity >= 0 && t.humidity <= 100;
 }
+static bool storeTargets(Targets next) {
+  next.version = 2;
+  const CheckedTargets stored{next, founderStorage::bytesChecksum(&next, sizeof(next))};
+  if (!applicationSettingsReady() || prefs.putBytes("targets", &stored, sizeof(stored)) != sizeof(stored)) return false;
+  targets = next;
+  targetsOk = true;
+  return true;
+}
+
 void settingsBegin() {
   char suffix[13];
   grovaMacSuffix(ESP.getEfuseMac(), suffix);
@@ -1346,16 +1355,16 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     next.temperature = j["temperature_c"];
     next.humidity = j["humidity_pct"];
     if (!validTargets(next)) return result(response, false, "Rejected: check Rest, range or storage", "COMMAND_VALIDATION");
-    next.version = 2;
-    const CheckedTargets stored{next, founderStorage::bytesChecksum(&next, sizeof(next))};
-    ok = applicationSettingsReady() &&
-         prefs.putBytes("targets", &stored, sizeof(stored)) == sizeof(stored);
-    if (ok) {
-      targets = next;
-      targetsOk = true;
-    } else {
-      return result(response, false, "Rejected: check Rest, range or storage", "SETTINGS_STORAGE");
-    }
+    ok = storeTargets(next);
+    if (!ok) return result(response, false, "Rejected: check Rest, range or storage", "SETTINGS_STORAGE");
+  } else if (!strcmp(cmd, "reset_climate_targets") && !remote) {
+    const auto expected = j["expected_targets"].as<JsonObjectConst>();
+    if (!restMode_isEnabled() || bootField.isUnbound() || !expected["temperature_c"].is<float>() ||
+        !expected["humidity_pct"].is<float>() || expected["temperature_c"].as<float>() != targets.temperature ||
+        expected["humidity_pct"].as<float>() != targets.humidity)
+      return result(response, false, "Check Pause and refresh the current climate targets", "TARGET_RESET");
+    if (!storeTargets(Targets{})) return result(response, false, "Could not save default targets", "SETTINGS_STORAGE");
+    return result(response, true, "Climate targets reset");
   } else if (!strcmp(cmd, "set_display_config") && j["rotation"].is<unsigned>() &&
              j["offset"].is<unsigned>()) {
     const JsonVariantConst profile = j["controller"];

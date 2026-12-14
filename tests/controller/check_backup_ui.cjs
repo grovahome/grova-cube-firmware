@@ -83,6 +83,7 @@ const {chromium}=require(args['--playwright']||'playwright');
    }
    if(req.url().endsWith('/api/v1/control')){
     const p=req.postDataJSON();packets.push(p);if(p.cmd==='restore_equipment'){assert.equal(p.expected_revision,d.equipment_revision);d.rest_mode.enabled=true;if(writeMode==='reject')return route.fulfill({json:{ok:false,message:'Speichern fehlgeschlagen'}});d.equipment=p.backup.configuration.equipment.map(e=>({...e,applied_percent:0,requested_percent:0,startup_remaining_ms:0,remaining_ms:0,max_runtime_ms:0,reason:'REST'}));d.fan_ports=p.backup.configuration.fan_ports;d.equipment_revision++;if(writeMode==='drop-ack')return route.abort();return route.fulfill({json:{ok:true,message:'Restored and paused'}});}
+    if(p.cmd==='reset_climate_targets')d.targets={temperature_c:23,humidity_pct:65};
     if(p.cmd==='reset_virtual_sensors'){
      assert.equal(d.rest_mode.enabled,true);
      assert.equal(p.expected_revision,d.virtual_sensors.revision);
@@ -473,6 +474,17 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await resetVirtual.isDisabled());
   delete d.virtual_sensors.items[0].rule_input_locks;
   await page.evaluate(()=>refresh());
+  d.targets={temperature_c:25,humidity_pct:61};
+  await page.evaluate(()=>refresh());
+  const resetTargetsButton=page.locator('#resetTargets'), beforeTargets=packets.length;
+  page.once('dialog',dialog=>dialog.dismiss());
+  await resetTargetsButton.click();
+  assert.equal(packets.length,beforeTargets);
+  page.once('dialog',dialog=>dialog.accept());
+  await resetTargetsButton.click();
+  await idle();
+  assert.deepEqual(packets.slice(beforeTargets),[{cmd:'reset_climate_targets',boot_session_id:d.boot_session_id,
+   expected_targets:{temperature_c:25,humidity_pct:61}}]);
   const beforeReset=packets.length, resetRevision=d.virtual_sensors.revision;
   page.once('dialog',dialog=>dialog.dismiss());
   await resetVirtual.click();
