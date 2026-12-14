@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. The postflight application check now verifies the ESP32-S3 silicon revision at each status checkpoint against the same locally verified image.
+
 - TEST-004 / CORE-003. The offline pump trace worksheet now correlates local before/after status counters for the selected digital port across one board, firmware, ELF and boot.
 
 - SENS-004. The SCD4x reference picker now exposes cached temperature and humidity alongside CO2 for the same serial.

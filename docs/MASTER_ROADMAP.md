@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001.** The postflight application check now verifies the ESP32-S3 silicon revision at each status checkpoint against the same locally verified image. Malformed revision ranges fail before status access. Legacy status without a silicon revision leaves this check unclaimed. The 50 OTA/backup tests passed, with 58 package tests passing and one Windows symlink case skipped.
+
 - **TEST-004 / CORE-003.** The offline pump trace worksheet now correlates local before/after status counters for the selected digital port across one board, firmware, ELF and boot. The report separates other ports and missing or inconsistent evidence from the electrical verdict. Six trace tests passed using synthetic inputs. Loaded electrical and water measurements remain open.
 
 - **SENS-004.** The SCD4x reference picker now exposes cached temperature and humidity alongside CO2 for the same serial. Native tests compare sample values, age and timestamp with exact-source reads and verify no additional bus polling. All 13 browser suites passed, including independent corrections for three channels. Founder S3 image and first-flash package verified. Meter comparison remains open.

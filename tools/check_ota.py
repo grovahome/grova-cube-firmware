@@ -11,7 +11,8 @@ from zipfile import BadZipFile
 
 from configuration_backup import (DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_rtc_enabled, read_mqtt_inputs, read_climate_inputs, read_climate_targets,
                                   read_schedule_timezone, validate_equipment_export, virtual_sensor_digest, write_backup)
-from firmware_image import validate_chip_revision, verify_ota_image
+from firmware_image import (check_image_revision, chip_revision_range, read_ota_image,
+                            validate_chip_revision, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
                          equipment_digest, exact_zero_readings, json_digest,
@@ -305,8 +306,12 @@ def main():
         expected_dashboard = expected_dashboard.lower()
     read_virtual = args.virtual_sensors or expected_virtual is not None or args.configuration_backup is not None
     try:
-        application = verify_ota_image(args.application) if args.application else None
-        if application:
+        application = revision_bounds = None
+        if args.application:
+            data = read_ota_image(args.application)
+            application = verify_ota_image_data(data, args.application.name)
+            revision_bounds = chip_revision_range(data)
+            del data
             expected_elf = application["firmware_elf_sha256"]
         embedded_version = application.get("firmware_version") if application else None
 
@@ -321,6 +326,9 @@ def main():
                                   after_ota_failure_count=args.after_ota_failure_count,
                                   require_partial_ota_transfer=args.require_partial_ota_transfer,
                                   require_zero_analog_setpoints=args.require_zero_analog_setpoints)
+            if revision_bounds is not None and "chip_revision" in status:
+                check_image_revision(revision_bounds, status["chip_revision"])
+                status["checked_chip_revision"] = status["chip_revision"]
             if args.climate_targets:
                 status["climate_targets"] = read_climate_targets(snapshot)
             if args.rtc_setting:

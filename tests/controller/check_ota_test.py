@@ -199,6 +199,29 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual((result, output), (2, ""))
         self.assertIn("Running firmware version does not match the OTA image", error)
 
+    def test_application_matches_board_silicon_at_postflight(self):
+        data = bytearray(ota_image())
+        struct.pack_into("<BHH", data, 14, 0, 102, 203)
+        data[-32:] = hashlib.sha256(data[:-32]).digest()
+        self.image.write_bytes(data)
+        for revision in (101, 102, 203, 204):
+            result, output, error = self.run_check({**STATUS, "chip_revision": revision}, "--application", str(self.image))
+            if 102 <= revision <= 203:
+                self.assertEqual(result, 0, error)
+                self.assertEqual(json.loads(output)["checked_chip_revision"], revision)
+            else:
+                self.assertEqual((result, output), (2, ""))
+                self.assertIn("outside image range", error)
+        result, output, error = self.run_check(STATUS, "--application", str(self.image))
+        self.assertEqual(result, 0, error)
+        self.assertNotIn("checked_chip_revision", json.loads(output))
+        struct.pack_into("<BHH", data, 14, 0, 203, 102)
+        data[-32:] = hashlib.sha256(data[:-32]).digest()
+        self.image.write_bytes(data)
+        result, output, error = self.run_check(STATUS, "--application", str(self.image), expect_request=False)
+        self.assertEqual((result, output), (2, ""))
+        self.assertIn("Inverted", error)
+
     def test_dashboard_layout_receipt_and_postflight_comparison(self):
         layout = {"version": 1, "revision": 3, "layout": {
             "hidden": ["climate.temperature_c"], "wide": [], "order": ["light.lux"], "sourceCards": [],

@@ -34,6 +34,23 @@ def validate_chip_revision(value):
     return value
 
 
+def chip_revision_range(data):
+    legacy, minimum, maximum = struct.unpack_from("<BHH", data, 14)
+    # Match the pinned esptool write_flash preflight for legacy S3 headers.
+    if maximum == 0 or (maximum == 65535 and minimum == 0 and legacy):
+        return legacy * 100, 65535
+    if minimum > maximum:
+        raise ValueError("Inverted ESP32-S3 image chip revision range")
+    return minimum, maximum
+
+
+def check_image_revision(bounds, revision):
+    validate_chip_revision(revision)
+    minimum, maximum = bounds
+    if not minimum <= revision <= maximum:
+        raise ValueError(f"ESP32-S3 chip revision {revision} outside image range {minimum}..{maximum}")
+
+
 def verify_image_header(data, filename):
     # Espressif images have an eight-byte common header and a 16-byte extended header.
     if len(data) < IMAGE_HEADER_SIZE or data[0] != 0xe9:
@@ -104,14 +121,9 @@ def verify_ota_image_data(data, filename, *, chip_revision=None):
         "application_sha256": hashlib.sha256(data).hexdigest(),
         "firmware_elf_sha256": elf_digest.hex(),
     }
+    bounds = chip_revision_range(data)
     if chip_revision is not None:
-        validate_chip_revision(chip_revision)
-        legacy, minimum, maximum = struct.unpack_from("<BHH", data, 14)
-        # Match the S3 revision selection in the pinned esptool write_flash preflight.
-        if maximum == 0 or (maximum == 65535 and minimum == 0 and legacy):
-            minimum, maximum = legacy * 100, 65535
-        if not minimum <= chip_revision <= maximum:
-            raise ValueError(f"ESP32-S3 chip revision {chip_revision} outside image range {minimum}..{maximum}")
+        check_image_revision(bounds, chip_revision)
         report["checked_chip_revision"] = chip_revision
     embedded = bytes(first)
     marker = embedded.find(FOUNDER_VERSION_PREFIX, APP_DESCRIPTOR_SIZE)
