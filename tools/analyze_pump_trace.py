@@ -5,7 +5,10 @@ import csv
 from contextlib import ExitStack
 from decimal import Decimal, InvalidOperation
 import json
+import re
 from pathlib import Path
+
+from record_soak import BOOT_SESSION_HEX, SHA256_HEX, UINT32_MAX, cutoff_timing
 
 
 def number(value):
@@ -130,6 +133,58 @@ def analyze(stream, command, early, late, on_level, off_level, max_gap, uncertai
     return result
 
 
+PORTS = ("OUT12_1", "OUT5_1", "OUT12_2")
+
+
+def port_counters(status):
+    raw = status.get("timed_digital_cutoff")
+    total = cutoff_timing(raw)
+    if not total or total["deadline_count"] == UINT32_MAX:
+        raise ValueError("Missing, invalid or saturated cutoff counter")
+    outputs = raw.get("outputs", {})
+    if not isinstance(outputs, dict) or set(outputs) - set(PORTS):
+        raise ValueError("Invalid local port counters")
+    rows = {port: cutoff_timing(row) for port, row in outputs.items()}
+    if any(not row or not row["deadline_count"] for row in rows.values()):
+        raise ValueError("Invalid local port timing")
+    if sum(row["deadline_count"] for row in rows.values()) != total["deadline_count"]:
+        raise ValueError("Local per-port counts do not account for the global count")
+    if max((row["max_lag_us"] for row in rows.values()), default=0) != total["max_lag_us"]:
+        raise ValueError("Local peak lag does not agree with the global peak")
+    return rows
+
+
+def cutoff_observation(before, after, port):
+    result = {"port": port}
+    try:
+        if not all(isinstance(status, dict) for status in (before, after)):
+            raise ValueError("Expected two local status objects")
+        identity = {k: before.get(k) for k in ("cube_id", "firmware_version", "firmware_elf_sha256", "boot_session_id")}
+        if not all(isinstance(v, str) and v.strip() and after.get(k) == v for k, v in identity.items()):
+            raise ValueError("Board, firmware, ELF or boot identity missing or changed")
+        if not SHA256_HEX.fullmatch(identity["firmware_elf_sha256"]) or not BOOT_SESSION_HEX.fullmatch(identity["boot_session_id"]):
+            raise ValueError("Invalid ELF or boot identifier")
+        build = re.fullmatch(r"founder-dev\.[0-9]{8}\.([0-9]{1,9})", identity["firmware_version"])
+        if not build or int(build[1]) < 352:
+            raise ValueError("Firmware with known per-port counter support required")
+        times = [s.get("uptime_s") for s in (before, after)]
+        if any(type(t) is not int or not 0 <= t <= UINT32_MAX for t in times) or times[1] < times[0]:
+            raise ValueError("Missing or reversed uptime")
+        first, last = map(port_counters, (before, after))
+        deltas = {}
+        for name in PORTS:
+            old, new = first.get(name, {}), last.get(name, {})
+            delta = new.get("deadline_count", 0) - old.get("deadline_count", 0)
+            if delta < 0 or new.get("max_lag_us", 0) < old.get("max_lag_us", 0) or (not delta and old != new):
+                raise ValueError("Port counters regressed or timing changed without a deadline")
+            deltas[name] = delta
+        result.update(identity, count_delta=deltas[port], other_port_delta=sum(deltas.values()) - deltas[port],
+                      latest_lag_us=last[port]["last_lag_us"] if deltas[port] else None)
+    except ValueError as error:
+        result["unavailable"] = str(error)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
@@ -143,7 +198,12 @@ def main():
     parser.add_argument("--water-stop-ms", nargs=2, metavar=("EARLIEST", "LATEST"),
                         help="Independent visual stop bounds on the scope timebase, including synchronization uncertainty")
     parser.add_argument("--load-events", type=Path, help="Saved HTTP response and MQTT message observations on the scope timebase")
+    parser.add_argument("--local-status", nargs=2, type=Path, metavar=("BEFORE", "AFTER"),
+                        help="Archived local status JSON from before and after the pulse")
+    parser.add_argument("--port", choices=PORTS, help="Commissioned port for the local status comparison")
     args = parser.parse_args()
+    if bool(args.port) != bool(args.local_status):
+        parser.error("--local-status and --port must be supplied together")
     try:
         with ExitStack() as stack:
             def open_csv(path):
@@ -152,6 +212,9 @@ def main():
             events = open_csv(args.load_events) if args.load_events else None
             report = analyze(stream, args.command_ms, args.early_ms, args.late_ms, args.on_level,
                              args.off_level, args.max_gap_ms, args.edge_uncertainty_ms, args.water_stop_ms, events)
+            if args.local_status:
+                before, after = (json.loads(path.read_text(encoding="utf-8-sig")) for path in args.local_status)
+                report["cutoff_observation"] = cutoff_observation(before, after, args.port)
     except (ValueError, OSError, csv.Error) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2, allow_nan=False))

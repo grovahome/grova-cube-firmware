@@ -10,7 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from analyze_pump_trace import analyze
+from analyze_pump_trace import analyze, cutoff_observation
 
 
 def capture(values, **overrides):
@@ -72,6 +72,29 @@ class TraceTest(unittest.TestCase):
         for options in ({"on_level":"1"}, {"command":"10001"}, {"uncertainty":"-1"}, {"water_stop":("5","4")}):
             with self.assertRaises(ValueError):
                 capture(self.values, **options)
+
+    def test_local_cutoff_evidence(self):
+        def row(count, lag):
+            return dict(deadline_count=count, last_lag_us=lag, max_lag_us=lag)
+
+        before = dict(cube_id="bench-1", boot_session_id="01" * 8, firmware_version="founder-dev.20261214.367",
+                      firmware_elf_sha256="ab" * 32, uptime_s=30, timed_digital_cutoff=row(0, 0))
+        outputs = {"OUT12_1": row(1, 4), "OUT5_1": row(2, 2)}
+        after = dict(before, uptime_s=31, timed_digital_cutoff=dict(row(3, 4), outputs=outputs))
+        result = cutoff_observation(before, after, "OUT12_1")
+        self.assertEqual((result["count_delta"], result["latest_lag_us"], result["other_port_delta"]), (1, 4, 2))
+        self.assertEqual(cutoff_observation(before, after, "OUT5_1")["count_delta"], 2)
+        legacy = dict(before, firmware_version="founder-dev.20261214.351")
+        self.assertIn("unavailable", cutoff_observation(legacy, legacy, "OUT5_1"))
+        quiet = cutoff_observation(after, after, "OUT5_1")
+        self.assertEqual((quiet["count_delta"], quiet["latest_lag_us"]), (0, None))
+        for changes in (dict(cube_id="bench-2"), dict(boot_session_id="ff" * 8), dict(firmware_version="other"),
+                        dict(firmware_elf_sha256="ff" * 32), dict(uptime_s=29), dict(timed_digital_cutoff=None),
+                        dict(timed_digital_cutoff=row(3, 4)), dict(timed_digital_cutoff=row(True, 0)),
+                        dict(timed_digital_cutoff=row(2**32-1, 0))):
+            with self.subTest(changes=changes):
+                self.assertIn("unavailable", cutoff_observation(before, dict(after, **changes), "OUT5_1"))
+        self.assertIn("unavailable", cutoff_observation(after, dict(before, uptime_s=32), "OUT5_1"))
 
     def test_cli_verdict_codes(self):
         with tempfile.TemporaryDirectory() as directory:

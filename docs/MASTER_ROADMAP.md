@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **TEST-004 / CORE-003.** The offline pump trace worksheet now correlates local before/after status counters for the selected digital port across one board, firmware, ELF and boot. The report separates other ports and missing or inconsistent evidence from the electrical verdict. Six trace tests passed using synthetic inputs. Loaded electrical and water measurements remain open.
+
 - **SENS-004.** The SCD4x reference picker now exposes cached temperature and humidity alongside CO2 for the same serial. Native tests compare sample values, age and timestamp with exact-source reads and verify no additional bus polling. All 13 browser suites passed, including independent corrections for three channels. Founder S3 image and first-flash package verified. Meter comparison remains open.
 
 - **CFG-001 / CORE-003.** Fan mode changes now persist before activating a new demand. An explicit stop still takes effect immediately on a failed write and reports the storage error. Production fan policy failure injection, Founder native tests, 13 browser suites and all three firmware builds passed. No electrical output was exercised.

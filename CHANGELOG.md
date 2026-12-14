@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- TEST-004 / CORE-003. The offline pump trace worksheet now correlates local before/after status counters for the selected digital port across one board, firmware, ELF and boot.
+
 - SENS-004. The SCD4x reference picker now exposes cached temperature and humidity alongside CO2 for the same serial.
 
 - CFG-001 / CORE-003. Fan mode changes now persist before activating a new demand.

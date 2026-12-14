@@ -1213,7 +1213,11 @@ trace from before energization through cutoff. Keep the two results separate:
 
 For .352 or later, save local status before and after and compare the commissioned
 port in `timed_digital_cutoff.outputs` across the same boot. A previously absent
-port starts at zero. Record its count delta and latest lag alongside the trace.
+port starts at zero. Add `--local-status before.json after.json --port OUT12_1`
+to the offline command below, substituting the commissioned port. The report
+records its count delta, latest lag for a new deadline, and deadlines on other
+ports. Multiple deadlines leave individual pulse attribution open. Missing
+identity or inconsistent counters leave the counter comparison unavailable.
 
 For a saved scope CSV (`time_ms,load_signal`), enter the agreed tolerances,
 signal thresholds, sampling limit and instrument uncertainty in the offline command:
