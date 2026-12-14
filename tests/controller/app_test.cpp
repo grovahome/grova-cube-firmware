@@ -3666,6 +3666,27 @@ int main(int argc, char** argv) {
     auto isolated = testNvs::data;
     isolated["founder-app/dashboard"] = stored;
     assert(isolated == afterReboot && founderEquipment::localRevision() == priorRevision);
+    // Legacy JSON is read without writes. Its next save upgrades the same NVS key.
+    const auto legacy = std::string(R"({"version":1,"revision":1,"layout":)") + valid + '}';
+    auto& bytes = testNvs::data.at("founder-app/dashboard");
+    bytes.assign(legacy.begin(), legacy.end());
+    const auto readsOnly = testNvs::writeAttempts;
+    assert(snapshot()["revision"] == 1 && testNvs::writeAttempts == readsOnly);
+    assert(sendLayout(1, valid) == 200 && snapshot()["revision"] == 2);
+    const auto checked = bytes;
+    const auto beforeFaults = testNvs::writeAttempts;
+    for (size_t i = 0; i < checked.size(); ++i) {
+      bytes[i] ^= 1;
+      assert(sendLayout(2, valid) == 400);
+      checkLayoutError("DASHBOARD_LAYOUT_UNAVAILABLE");
+      bytes[i] ^= 1;
+    }
+    for (size_t length = 0; length < checked.size(); ++length) {
+      bytes.assign(checked.begin(), checked.begin() + length);
+      assert(sendLayout(2, valid) == 400);
+      checkLayoutError("DASHBOARD_LAYOUT_UNAVAILABLE");
+    }
+    assert(testNvs::writeAttempts == beforeFaults && outputDriverWrites == priorWrites);
     const auto maxRevision = std::string(R"({"version":1,"revision":4294967295,"layout":)") + valid + '}';
     testNvs::data["founder-app/dashboard"].assign(maxRevision.begin(), maxRevision.end());
     assert(sendLayout(UINT32_MAX, valid) == 400);

@@ -1,6 +1,8 @@
 #include "controller/dashboard_layout.h"
 
 #include <Preferences.h>
+#include <cstdio>
+#include <cstring>
 #include <initializer_list>
 #include <memory>
 #include <new>
@@ -8,10 +10,20 @@
 
 #include "controller/json_response.h"
 #include "controller/strict_json.h"
+#include "controller/storage_checksum.h"
 
 namespace founderDashboard {
 namespace {
 constexpr char StorageKey[] = "dashboard";
+// Prefix, rather than append, so a short record cannot lose just its checksum.
+using Header = char[sizeof("GDL2:00000000:")];
+constexpr size_t HeaderBytes = sizeof(Header) - 1;
+
+bool makeHeader(Header& header, uint32_t checksum) {
+  return snprintf(header, sizeof(header), "GDL2:%08lx:", static_cast<unsigned long>(checksum)) ==
+         static_cast<int>(HeaderBytes);
+}
+
 constexpr char Empty[] = R"({"version":1,"revision":0,"layout":null})";
 constexpr Error Invalid{"DASHBOARD_LAYOUT_INVALID", "Invalid dashboard layout"};
 constexpr Error Unreadable{"DASHBOARD_LAYOUT_UNAVAILABLE", "Dashboard layout unavailable"};
@@ -61,11 +73,23 @@ bool read(Preferences& preferences, String& raw, uint32_t& revision) {
     return raw == Empty;
   }
   const size_t length = preferences.getBytesLength(StorageKey);
-  if (!length || length > MaxLayoutBytes) return false;
+  if (!length || length > MaxLayoutBytes + HeaderBytes) return false;
   std::unique_ptr<char[]> bytes(new (std::nothrow) char[length + 1]);
   if (!bytes || preferences.getBytes(StorageKey, bytes.get(), length) != length) return false;
+  bytes[length] = 0;
+  const char* json = bytes.get();
+  size_t jsonLength = length;
+  if (json[0] != '{') {
+    if (length <= HeaderBytes) return false;
+    json += HeaderBytes;
+    jsonLength -= HeaderBytes;
+    Header expected;
+    if (!makeHeader(expected, founderStorage::bytesChecksum(json, jsonLength)) ||
+        memcmp(bytes.get(), expected, HeaderBytes) != 0) return false;
+  }
   raw = "";
-  if (!raw.concat(bytes.get(), length)) return false;
+  if (jsonLength > MaxLayoutBytes || !raw.concat(json, jsonLength)) return false;
+  bytes.reset();
   JsonDocument record;
   if (!founderJson::readStrictObject(raw, record) || record.size() != 3) return false;
   const auto saved = record.as<JsonObjectConst>();
@@ -103,7 +127,16 @@ static const Error* persist(Preferences& preferences, bool storageReady, JsonVar
   } else {
     next["layout"].set(layout);
   }
-  if (!founderJson::writeBoundedObject(record, next, MaxLayoutBytes)) return &Serialization;
+  if (next.overflowed()) return &Serialization;
+  founderStorage::ChecksumWriter checksum;
+  const size_t length = serializeJson(next, checksum);
+  Header header;
+  record = "";
+  if (length > MaxLayoutBytes || !makeHeader(header, checksum.value) ||
+      !record.reserve(HeaderBytes + length) || !record.concat(header, HeaderBytes) ||
+      !founderJson::appendObject(record, next) || record.length() != HeaderBytes + length) {
+    return &Serialization;
+  }
   if (validateOnly) return nullptr;
   if (preferences.putBytes(StorageKey, record.c_str(), record.length()) != record.length()) {
     return &StorageWrite;

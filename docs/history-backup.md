@@ -14,6 +14,14 @@ the controller, save it explicitly on the Core.
 shared defaults. Use **Layout vom Core laden** to apply those defaults
 in the current browser.
 
+Founder .380 reads existing shared layouts without changing storage. The
+next explicit save or reset writes the revision and layout with a checksum
+in the same NVS record. A failed check makes the shared layout unavailable
+and blocks overwriting it. Browser files and the HTTP format are unchanged.
+Before a downgrade, export a browser copy. Older firmware cannot read or
+replace a checked shared record. Use the local browser copy until you
+return to .380 or later.
+
 ## Measurement history
 
 Use **Messreihe glätten** in the live chart to overlay a trailing median
