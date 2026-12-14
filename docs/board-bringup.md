@@ -1130,6 +1130,20 @@ first 16. Untimed route errors are counted separately. A zero count means the
 file contains no timed failure in that window. The diagnostic option preserves
 the historical verdict and exit code.
 
+For each failing series, `whole_run` counts successes and failures together
+and reports the maximum interval between logged attempts, including the
+start and finish. An invalid or missing time makes the corresponding
+interval assessment unknown. A long interval without a logged attempt
+does not establish whether a request reached the controller. Status uses
+the same polls on two time bases, so do not add the counts together.
+
+| .327 ending 10 December | Logged attempts | Longest gap between attempts | Longest gap between successes |
+| --- | ---: | ---: | ---: |
+| Status elapsed | 3,201 | 27.00 s | 54.00 s |
+| Status wall clock | 3,201 | 31.94 s | 54.01 s |
+| Weekly history | 320 | 297.01 s | 540.00 s |
+| Selected series | 320 | 297.00 s | 540.00 s |
+
 The historical status error path discarded the HTTP code after receiving
 headers. The corrected recorder retains that code even if reading or validating
 the body fails. A simulated 200 with a short body, an opening timeout without

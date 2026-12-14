@@ -66,6 +66,42 @@ class SoakAuditTest(unittest.TestCase):
             self.assertEqual(route["examples"][0]["observation"], "http_status_recorded")
             self.assertNotIn("counter_window", route["examples"][0])
 
+    def test_success_gaps_and_logged_attempt_coverage_are_independent(self):
+        evidence = {"replayed_gap_windows_s": {"started_at_utc": "2026-12-09T00:00:00Z",
+                    "status_elapsed": [0, 54], "status_wall_clock": [0, 54],
+                    "routes_elapsed": {"history/weekly": [0, 540]}}}
+        def row(kind, second, **fields):
+            return {"type": kind, "elapsed_s": second,
+                    "at": f"2026-12-09T00:{second // 60:02}:{second % 60:02}Z", **fields}
+        with tempfile.TemporaryDirectory() as temp:
+            raw = Path(temp) / "raw"
+            def replay(rows):
+                raw.write_text("".join(json.dumps(item) + "\n" for item in rows), encoding="utf-8")
+                return explain_gaps(raw, evidence)
+            rows = [row("sample", 0), row("error", 27, reason="body_length", advertised_bytes=9, received_bytes=2),
+                    row("sample", 54), row("error", 81, reason="URLError"), row("sample", 108),
+                    row("finished", 135)]
+            report = replay(rows)
+            for name in ("status_elapsed", "status_wall_clock"):
+                self.assertEqual(report[name]["failed_attempts"], 1)
+                self.assertEqual(report[name]["whole_run"], {
+                    "logged_attempts": 5, "max_logged_attempt_gap_s": 27,
+                    "logged_attempt_gap_exceeds_limit": False,
+                    "failure_observations": {"incomplete_body": 1, "no_http_status_recorded": 1}})
+            del rows[3]
+            coverage = replay(rows)["status_elapsed"]["whole_run"]
+            self.assertTrue(coverage["logged_attempt_gap_exceeds_limit"])
+            self.assertEqual(coverage["max_logged_attempt_gap_s"], 54)
+            rows[1]["elapsed_s"] = None
+            unknown = replay(rows)
+            self.assertIsNone(unknown["status_elapsed"]["whole_run"]["logged_attempt_gap_exceeds_limit"])
+            self.assertEqual(unknown["status_wall_clock"]["whole_run"]["max_logged_attempt_gap_s"], 54)
+            weekly = [row("history_request", 270, route="weekly", error="URLError"),
+                      row("finished", 540)]
+            self.assertFalse(replay(weekly)["history/weekly"]["whole_run"]["logged_attempt_gap_exceeds_limit"])
+            weekly[1] = row("finished", 571)
+            self.assertTrue(replay(weekly)["history/weekly"]["whole_run"]["logged_attempt_gap_exceeds_limit"])
+
     def test_cli_rejects_a_different_planned_workload_before_qualification(self):
         auditor = Path(__file__).resolve().parents[2] / "tools" / "audit_board2_soak.py"
         header = {"type": "start", "expected_cube_id": BOARD, "expected_slot": "ota_1",

@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from firmware_image import verify_ota_image
-from record_soak import (UINT32_MAX, parse_controller_json, parse_timestamp, same_controller_boot,
+from record_soak import (GapWindow, UINT32_MAX, parse_controller_json, parse_timestamp, same_controller_boot,
                          status_failure_delta, status_write_failure, uint32_fields, wall_elapsed, workload_send_counts)
 
 
@@ -169,16 +169,26 @@ def explain_gaps(raw, result):
     candidates = [("status_elapsed", "status", windows["status_elapsed"], 45),
                   ("status_wall_clock", "status", windows["status_wall_clock"], 45)]
     candidates.extend((key, key, bounds, 300) for key, bounds in (windows["routes_elapsed"] or {}).items())
-    reports = {name: {"route": route, "bounds_s": bounds, "failed_attempts": 0, "untimed_route_errors": 0, "examples": []}
+    reports = {name: {"route": route, "bounds_s": bounds, "limit_s": limit,
+                      "failed_attempts": 0, "untimed_route_errors": 0, "examples": []}
                for name, route, bounds, limit in candidates if bounds and round(bounds[1] - bounds[0], 2) > limit}
     if not reports:
         return reports
+    # Include failed attempts on the same timeline as the successful-read gate.
+    # This is diagnostic only. An absent log entry cannot prove a request was sent.
+    timelines = {name: GapWindow() for name in reports}
+    finishes = {}
+    for report in reports.values():
+        report["whole_run"] = {"logged_attempts": 0, "failure_observations": {}}
     before = None
     pending = []
     with raw.open(encoding="utf-8") as stream:
         for line in stream:
             row = parse_controller_json(line)
             kind = row.get("type")
+            if kind == "finished":
+                finishes = {"elapsed": row.get("elapsed_s"), "wall": wall_elapsed(row, started)}
+                continue
             if kind == "sample":
                 for route, attempt in pending:
                     pair = counter_window(before, row, route)
@@ -186,13 +196,12 @@ def explain_gaps(raw, result):
                         attempt["counter_window"] = pair
                 pending.clear()
                 before = row
-                continue
-            if kind == "error":
+            if kind in ("sample", "error"):
                 route = "status"
+                success = kind == "sample"
             elif kind in ("history_request", "snapshot_request"):
-                if ("error" not in row and row.get("status") == 200
-                        and type(row.get("bytes")) is int and row["bytes"] > 0):
-                    continue
+                success = ("error" not in row and row.get("status") == 200
+                           and type(row.get("bytes")) is int and row["bytes"] > 0)
                 route = f"{kind.removesuffix('_request')}/{row.get('route')}"
             else:
                 continue
@@ -200,6 +209,15 @@ def explain_gaps(raw, result):
                 if report["route"] != route:
                     continue
                 at = wall_elapsed(row, started) if name == "status_wall_clock" else row.get("elapsed_s")
+                timelines[name].record(at)
+                whole = report["whole_run"]
+                whole["logged_attempts"] += 1
+                if success:
+                    continue
+                observations = whole["failure_observations"]
+                attempt = gap_attempt(row)
+                label = attempt["observation"]
+                observations[label] = observations.get(label, 0) + 1
                 low, high = report["bounds_s"]
                 if type(at) not in (int, float):
                     report["untimed_route_errors"] += 1
@@ -208,9 +226,15 @@ def explain_gaps(raw, result):
                     continue
                 report["failed_attempts"] += 1
                 if len(report["examples"]) < 16:
-                    attempt = gap_attempt(row)
                     report["examples"].append(attempt)
                     pending.append((route, attempt))
+    for name, timeline in timelines.items():
+        finish = finishes.get("wall" if name == "status_wall_clock" else "elapsed")
+        maximum = timeline.maximum(finish) if finish is not None else None
+        whole = reports[name]["whole_run"]
+        whole["max_logged_attempt_gap_s"] = maximum
+        limit = reports[name]["limit_s"]
+        whole["logged_attempt_gap_exceeds_limit"] = None if maximum is None else maximum > limit
     return reports
 
 
@@ -333,7 +357,7 @@ if __name__ == "__main__":
     parser.add_argument("--selected-series", action="store_true",
                         help="Require the ten-route rotation with alternating status encodings")
     parser.add_argument("--explain-gaps", action="store_true",
-                        help="Show failed attempts and adjacent same-boot counters in each widest failing window")
+                        help="Show whole-run attempt coverage and same-boot counters in each widest failing window")
     stage = parser.add_mutually_exclusive_group()
     stage.add_argument("--long-stage", choices=LONG_STAGES,
                        help="Audit a completed long-duration ten-route recording at its planned duration")

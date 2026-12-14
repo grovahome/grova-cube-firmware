@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003. The offline gap audit now separates whole-run logged attempts from successful-read coverage and counts failures outside the widest interval.
+
 - OTA-001 / TEST-004. The update verifier can match the original capture receipt and require a new boot on the opposite OTA slot.
 
 - HIST-004. Invalid stored measurements now abort overlapping SQLite imports even when the new capture omits sample ages.
