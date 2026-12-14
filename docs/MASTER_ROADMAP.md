@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **HIST-004.** Multi-source measured-age pulls reject a wall-clock collision across shifted capture windows. A fixture repeated one epoch at two distinct uptimes, unique within each individual response. The transaction preserved the archive.
+
 - **MQTT-003 / PERF-002, Founder .376.** A host reproduction showed that a failed retained offline publish during broker reconfiguration still sent a clean disconnect, suppressing the old broker's Will. Reconfiguration now closes the socket on failure and shares one write allowance on success. Native tests exercised both paths and reconnect. All three firmware builds, 13 browser suites, the standalone image and first-flash package passed offline.
 
 - **CORE-003 / TEST-004.** The saved-trace analyzer derives water-stop delay only for one complete pulse within the sampling-gap limit. Synthetic traces retain the independent visual interval with an incomplete or undersampled waveform. Loaded cutoff and water-stop measurements remain open.

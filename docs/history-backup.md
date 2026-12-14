@@ -497,8 +497,9 @@ python tools/archive_history.py pull board.sqlite http://cube.local --cube-id gr
 Use `pull --sample-ages` with repeated `--series SOURCE SIGNAL` arguments for up
 to 64 distinct sensor series. Each exact series uses one request limited to 24 KiB.
 All responses must match the same cube and boot. Each series keeps its own
-sample window and ages. Overlapping uptime ticks must agree on the observed
-epoch. The archive commits the complete selection in one transaction. A subsequent pull can add
+sample window and ages. Each shared uptime tick must agree on its observed epoch.
+A wall-clock rollback that assigns one epoch to two distinct ticks aborts the
+transaction. A subsequent pull can add
 ages to existing points originally imported from bulk history. Unavailable ages
 stay null. Example for the Board 1 temperature port:
 

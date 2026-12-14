@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-004. Multi-source measured-age pulls reject a wall-clock collision across shifted capture windows.
+
 - MQTT-003 / PERF-002, Founder .376. A host reproduction showed that a failed retained offline publish during broker reconfiguration still sent a clean disconnect, suppressing the old broker's Will.
 
 - CORE-003 / TEST-004. The saved-trace analyzer derives water-stop delay only for one complete pulse within the sampling-gap limit.

@@ -427,6 +427,9 @@ class ActuationHistoryTest(unittest.TestCase):
                 read(b)
             b["samples"][0]["epoch_s"] -= 1
             epoch = b["samples"][-1]["epoch_s"]
+            b["samples"][-1]["epoch_s"] = a["samples"][0]["epoch_s"]
+            with self.assertRaisesRegex(ValueError, "distinct capture uptimes"):
+                read(b)
             b["samples"][-1]["epoch_s"] = now + 1
             with self.assertRaisesRegex(ValueError, "future"):
                 read(b)

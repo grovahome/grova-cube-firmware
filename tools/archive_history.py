@@ -173,7 +173,10 @@ def pull(path, origin, cube_id, selection, boot=None, *, sample_ages=False):
             if observed.setdefault(tick, epoch) != epoch:
                 raise ValueError("Conflicting observed timestamp for a shared capture")
         batches.append((selected[0], ticks, epochs))
-    counts = store_series(path, cube_id, int(time.time()), capture, batches, sum(epoch is None for epoch in observed.values()))
+    dated = [epoch for epoch in observed.values() if epoch is not None]
+    if len(set(dated)) != len(dated):
+        raise ValueError("Repeated observed timestamp across distinct capture uptimes")
+    counts = store_series(path, cube_id, int(time.time()), capture, batches, len(observed) - len(dated))
     return {**counts, **capture}
 
 
