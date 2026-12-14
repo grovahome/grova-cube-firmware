@@ -3,13 +3,14 @@
 #include <ctype.h>
 #include <math.h>
 #include <string.h>
+#include "controller/storage_checksum.h"
 #include "modules/fan_control.h"
 #include "modules/fan_interval.h"
 #include "modules/fan_policy.h"
 #include "modules/fan_schedule.h"
 #include "modules/signal_registry.h"
 
-static constexpr uint32_t FAN_POLICY_SCHEMA_VERSION = 1;
+static constexpr uint32_t FAN_POLICY_SCHEMA_VERSION = 2;
 static constexpr unsigned long MAX_POLICY_DURATION_MS = 7UL * 24UL * 60UL * 60UL * 1000UL;
 
 struct PersistedFanRule {
@@ -58,6 +59,11 @@ struct PersistedFanPolicy {
   uint32_t intervalStartDelayMs;
   int16_t intervalPercent;
   PersistedFanSchedule schedules[FAN_MAX_SCHEDULES_PER_CHANNEL];
+};
+
+struct CheckedFanPolicy {
+  PersistedFanPolicy payload;
+  uint32_t checksum;
 };
 
 static Preferences settings;
@@ -351,7 +357,10 @@ static bool storePolicy(int fan, const PersistedFanPolicy& stored) {
   if (!settingsReady || fan < 1 || fan > FAN_CHANNEL_COUNT) return false;
   char key[8];
   snprintf(key, sizeof(key), "fan%d", fan);
-  return settings.putBytes(key, &stored, sizeof(stored)) == sizeof(stored);
+  CheckedFanPolicy record{};
+  record.payload = stored;
+  record.checksum = founderStorage::bytesChecksum(&record.payload, sizeof(record.payload));
+  return settings.putBytes(key, &record, sizeof(record)) == sizeof(record);
 }
 
 static bool storeOperatingPolicy(int fan, const FanAutomationConfig& automation) {
@@ -373,11 +382,28 @@ static bool storeAndApplyPolicy(int fan, const FanDeviceConfig& device, const Fa
 static bool loadFan(int fan) {
   char key[8];
   snprintf(key, sizeof(key), "fan%d", fan);
-  if (settings.getBytesLength(key) != sizeof(PersistedFanPolicy)) return false;
-  PersistedFanPolicy stored{};
-  if (settings.getBytes(key, &stored, sizeof(stored)) != sizeof(stored)) return false;
-  if (stored.schemaVersion != FAN_POLICY_SCHEMA_VERSION ||
-      stored.structSize != sizeof(PersistedFanPolicy)) return false;
+  const size_t length = settings.getBytesLength(key);
+  CheckedFanPolicy record{};
+  if (length != sizeof(PersistedFanPolicy) && length != sizeof(record)) return false;
+  if (settings.getBytes(key, &record, length) != length) return false;
+  const auto& stored = record.payload;
+  if (stored.structSize != sizeof(stored)) return false;
+  if (length == sizeof(record)) {
+    if (stored.schemaVersion != FAN_POLICY_SCHEMA_VERSION ||
+        record.checksum != founderStorage::bytesChecksum(&stored, sizeof(stored))) return false;
+  } else if (stored.schemaVersion != 1) {
+    return false;
+  }
+  // Legacy records have no checksum. Reject impossible enum, flag and numeric encodings.
+  if (stored.defaultMode > FAN_MODE_AUTOMATIC || stored.manualPercent < 0 || stored.manualPercent > 100 ||
+      stored.ruleCount > FAN_MAX_RULES_PER_CHANNEL || stored.intervalEnabled > 1) return false;
+  for (const auto& rule : stored.rules) {
+    if (rule.enabled > 1 || rule.source >= SIGNAL_COUNT || rule.direction > FAN_RULE_BELOW ||
+        rule.targetSource > FAN_TARGET_CLIMATE_HUMIDITY || rule.missingSignalBehavior > FAN_SIGNAL_SAFE_OUTPUT ||
+        rule.curve > FAN_CURVE_AGGRESSIVE || !isfinite(rule.fixedTarget) || !isfinite(rule.leadBeforeTarget) ||
+        !isfinite(rule.fullLoadBeyondTarget) || !isfinite(rule.hysteresis)) return false;
+  }
+  for (const auto& schedule : stored.schedules) if (schedule.enabled > 1) return false;
   applyStored(fan, stored);
   return true;
 }
@@ -395,7 +421,7 @@ void fanPolicy_begin() {
     channelReady[fan - 1] = settings.isKey(key) ? loadFan(fan)
         : storeOperatingPolicy(fan, fanControl_getAutomationConfig(fan));
   }
-  Serial.println("Fan policies loaded");
+  Serial.println(fanPolicy_settingsReady() ? "Fan policies loaded" : "Fan policy storage check failed");
 }
 
 bool fanPolicy_settingsReady() {

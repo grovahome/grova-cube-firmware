@@ -300,6 +300,35 @@ int main() {
   assert(fan_setManual(1, 0, true));
   const auto fan1 = testNvs::data.at("grova-fan/fan1");
   const auto fan2 = testNvs::data.at("grova-fan/fan2");
+  for (size_t offset = 0; offset < fan1.size(); ++offset) {
+    auto damaged = fan1;
+    damaged[offset] ^= 1;
+    testNvs::data["grova-fan/fan1"] = damaged;
+    fanPolicy_begin();
+    assert(!fanPolicy_channelReady(1) && fanPolicy_channelReady(2));
+    assert(testNvs::data.at("grova-fan/fan1") == damaged);
+  }
+  auto legacy = fan1;
+  legacy.resize(legacy.size() - sizeof(uint32_t));
+  testNvs::data["grova-fan/fan1"] = legacy;
+  fanPolicy_begin();
+  assert(!fanPolicy_channelReady(1));  // Truncated checked record.
+  legacy[0] = 1;
+  testNvs::data["grova-fan/fan1"] = legacy;
+  fanPolicy_begin();
+  assert(fanPolicy_settingsReady() && testNvs::data.at("grova-fan/fan1") == legacy);
+  testNvs::failKey = "grova-fan/fan1";
+  assert(!fan_setManual(1, 26, true) && testNvs::data.at("grova-fan/fan1") == legacy);
+  testNvs::failKey.clear();
+  assert(fan_setManual(1, 26, true));
+  assert(testNvs::data.at("grova-fan/fan1").size() == fan1.size());
+  fanPolicy_begin();
+  assert(fanPolicy_settingsReady() && fanControl_getAutomationConfig(1).manualPercent == 26);
+  legacy[8] = 0xFF;  // Invalid legacy operating mode.
+  testNvs::data["grova-fan/fan1"] = legacy;
+  fanPolicy_begin();
+  assert(!fanPolicy_channelReady(1) && testNvs::data.at("grova-fan/fan1") == legacy);
+  std::cout << "Fan policy: " << fan1.size() << " single-byte faults rejected; legacy migration passed\n";
   for (bool failRead : {false, true}) {
     auto damaged = fan1;
     if (failRead) testNvs::failReadKey = "grova-fan/fan1";

@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. New fan policy writes carry a versioned checksum.
+
 - HIST-004. Host SQLite backup validation now streams every retained point through the same identity, provenance and measurement checks as export.
 
 - CFG-002. Version 7 host configuration backups optionally capture the saved OTA hostname prefix, including an empty factory prefix or a change pending restart.

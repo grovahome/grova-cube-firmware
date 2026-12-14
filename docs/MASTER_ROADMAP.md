@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .368 (1,854,304 bytes, SHA-256 `93462acb2964dbe7dcd133df3ab562cbaa5d085d82515d4f002f866dd688f823`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .369 (1,854,656 bytes, SHA-256 `e8dd3f863f653a89c6185dcbea959c065c677f4341373402cc4f014100c38317`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **CFG-001.** New fan policy writes carry a versioned checksum. Existing version 1 records load without a write and migrate on successful save. Native tests rejected all 268 individual byte mutations, truncated checked data and invalid legacy modes, and retained the old record on failed migration. All three firmware builds and the Founder .369 image/package passed.
 
 - **HIST-004.** Host SQLite backup validation now streams every retained point through the same identity, provenance and measurement checks as export. Five logically invalid rows passed SQLite structural checks and were refused before publication. Expired rows were removed from the copy, with the source intact. All 35 archive and history tests passed.
 
