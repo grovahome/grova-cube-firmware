@@ -453,7 +453,10 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 <label>Zuweisungen aus Sicherung prüfen<input type="file" id="mqttInputBackup" accept=".json,application/json" onchange="const file=this.files[0];this.value='';previewMqttInputs(file)"></label>
 <p id="mqttInputRestoreReview" role="status"></p>
 <button type="button" id="restoreMqttInputs" disabled onclick="restoreMqttInputs()">Geprüfte Zuweisungen in Pause übernehmen</button></details>
-<details><summary>Diagnose &amp; Ausgangstests</summary><div id="system" tabindex="-1"></div><button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled>Diagnose herunterladen</button><details><summary>Freie Ausgänge testen</summary><p class="notice">Nur ohne schutzbedürftige Last testen. Zugeordnete Anschlüsse sind gesperrt. 0–10 V sind Sollwerte, keine Spannungsmessung.</p><div id="outputs"></div></details><details><summary>Sensor-Rohdaten</summary><pre id="devices"></pre></details></details></details></section></div></section>
+<details><summary>Diagnose &amp; Ausgangstests</summary><div id="system" tabindex="-1"></div>
+<div id="fanPolicyRepair" class="notice" hidden><p>Die gespeicherten Lüftereinstellungen konnten nicht geladen werden. Pausiere den Betrieb, um den betroffenen Lüfter auf Werkseinstellungen zurückzusetzen.</p>
+<button type="button" id="repairFanPolicy1" onclick="repairFanPolicy(1)" hidden disabled>Lüfter 1 zurücksetzen</button>
+<button type="button" id="repairFanPolicy2" onclick="repairFanPolicy(2)" hidden disabled>Lüfter 2 zurücksetzen</button></div><button type="button" id="downloadDiagnostics" onclick="downloadDiagnostics()" disabled>Diagnose herunterladen</button><details><summary>Freie Ausgänge testen</summary><p class="notice">Nur ohne schutzbedürftige Last testen. Zugeordnete Anschlüsse sind gesperrt. 0–10 V sind Sollwerte, keine Spannungsmessung.</p><div id="outputs"></div></details><details><summary>Sensor-Rohdaten</summary><pre id="devices"></pre></details></details></details></section></div></section>
 <div id="message" role="status" aria-live="polite"></div>
 <script>
 const el=id=>document.getElementById(id);
@@ -1905,6 +1908,13 @@ function renderNamedClimate(registry){
   climateSourceOptions(leaf,'climate.temperature_c',leaf.value);
  }
 }
+async function repairFanPolicy(fan){
+ const button=el('repairFanPolicy'+fan);
+ if(button.hidden||button.disabled)return;
+ const boot_session_id=state.boot_session_id;
+ if(confirm('Lüfter '+fan+' auf Werkseinstellungen zurücksetzen? Der Betrieb bleibt pausiert.'))
+  await send({cmd:'repair_fan_policy',fan,boot_session_id});
+}
 async function resetTargets(){
  if(el('resetTargets').disabled)return;
  const expected_targets={temperature_c:state.targets.temperature_c,humidity_pct:state.targets.humidity_pct};
@@ -1923,6 +1933,14 @@ function gateControls(){
  gateSensorReferences();
  el('resetTargets').disabled=!connected||busy||state?.rest_mode?.enabled!==true||!state?.boot_session_id||
   !Number.isFinite(state?.targets?.temperature_c)||!Number.isFinite(state?.targets?.humidity_pct);
+ let fanFault=false;
+ for(const fan of [1,2]){
+  const button=el('repairFanPolicy'+fan);
+  button.hidden=state?.settings_checks?.fan!==false||state?.fan_policy_checks?.['FAN'+fan]!==false;
+  button.disabled=button.hidden||!connected||busy||state?.rest_mode?.enabled!==true||!state?.boot_session_id;
+  if(!button.hidden)fanFault=true;
+ }
+ el('fanPolicyRepair').hidden=!fanFault;
  const hostnameAvailable=typeof state?.ota_hostname_prefix==='string';
  el('otaHostnamePanel').hidden=!hostnameAvailable;
  el('otaPrefixFault').hidden=state?.ota_hostname_settings_ok!==false;

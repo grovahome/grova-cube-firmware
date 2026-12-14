@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-003. System diagnostics now offers a confirmed factory reset for each individual fan with an unreadable policy.
+
 - SEC-004 / OTA-001. First-flash verification now requires overlapping ESP32-S3 revision ranges for bootloader and application.
 
 - CFG-001. New fan policy writes carry a versioned checksum.

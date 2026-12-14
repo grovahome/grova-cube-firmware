@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .369 (1,854,656 bytes, SHA-256 `e8dd3f863f653a89c6185dcbea959c065c677f4341373402cc4f014100c38317`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .370 (1,856,144 bytes, SHA-256 `ad708a91098ff1bca1e94266346be35a68300b719cd8cdbece1438533db27cde`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **CFG-003.** System diagnostics now offers a confirmed factory reset for each individual fan with an unreadable policy. Cancellation issued zero commands, confirmation issued one boot-bound command, and the control disappeared after recovery. Founder native checks, all 13 browser suites, build .370 and its first-flash package passed.
 
 - **SEC-004 / OTA-001.** First-flash verification now requires overlapping ESP32-S3 revision ranges for bootloader and application. An optional observed revision checks both binaries. Tests covered overlap boundaries and disjoint images. The package suite ran 60 cases, with 59 passing and one Windows symlink case skipped.
 

@@ -27,6 +27,12 @@ const {chromium}=require(args['--playwright']||'playwright');
       d.settings_ok=true;d.settings_checks.application=true;
      }
     }
+    if(p.cmd==='repair_fan_policy'){
+     assert.equal(p.boot_session_id,d.boot_session_id);
+     assert.equal(d.fan_policy_checks['FAN'+p.fan],false);
+     d.fan_policy_checks['FAN'+p.fan]=true;
+     d.settings_checks.fan=Object.values(d.fan_policy_checks).every(Boolean);
+    }
     if(p.cmd==='set_mqtt_config'){
      Object.assign(d.mqtt,{host:p.host,port:p.port,user:p.user,tls:p.tls});
     }
@@ -592,6 +598,22 @@ const {chromium}=require(args['--playwright']||'playwright');
   delete d.settings_checks;
   await refreshFixture();
   assert.equal(await page.locator('#warningList p').innerText(),'Board prüfen · Einstellungen oder Speicher prüfen');
+  d.settings_checks={fan:false};
+  d.fan_policy_checks={FAN1:true,FAN2:false};
+  const savedRest=d.rest_mode.enabled;
+  d.rest_mode.enabled=false;
+  await refreshFixture();
+  const repairFan=page.getByRole('button',{name:'Lüfter 2 zurücksetzen'});
+  assert(await repairFan.isDisabled());
+  assert.equal(await page.getByRole('button',{name:'Lüfter 1 zurücksetzen'}).count(),0);
+  d.rest_mode.enabled=true;await refreshFixture();
+  const beforeRepair=packets.length;
+  page.once('dialog',dialog=>dialog.dismiss());await repairFan.click();
+  assert.equal(packets.length,beforeRepair);
+  page.once('dialog',dialog=>dialog.accept());await repairFan.click();
+  await page.waitForFunction(()=>el('repairFanPolicy2').hidden);
+  assert.deepEqual(packets.splice(beforeRepair),[{cmd:'repair_fan_policy',fan:2,boot_session_id:d.boot_session_id}]);
+  delete d.fan_policy_checks;d.rest_mode.enabled=savedRest;
   d.settings_checks=previousChecks;
   d.warning='OTA_BOOT';
   d.healthy=false;
