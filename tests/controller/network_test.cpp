@@ -724,6 +724,21 @@ static void testWriteBudget(JsonDocument& config) {
   uptime += 30000;
   founderNetwork::loop();
   assert(founderNetwork::connected());
+  // Reconfiguration shares the retry allowance between retained offline and DISCONNECT.
+  testMqtt::exerciseSocket = true;
+  uptime = UINT32_MAX - 40;
+  testSocket::onSend = [](size_t length) {
+    if (length == strlen("offline")) { uptime += 75; return int(length); }
+    errno = EAGAIN;
+    return -1;
+  };
+  const auto changeStarted = uptime;
+  const auto disconnects = testMqtt::disconnectCalls;
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(uptime - changeStarted == 100 && !founderNetwork::connected());
+  assert(testMqtt::disconnectCalls == disconnects + 1 && networkStatus()["transport_write_failures"] == 5);
+  assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(testMqtt::disconnectCalls == disconnects + 1);
   std::cout << "Founder MQTT socket writes: partial writes, backpressure budget and recovery passed\n";
 }
 

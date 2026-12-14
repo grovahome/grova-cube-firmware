@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .377 (1,857,328 bytes, SHA-256 `6ad910b02edadc003ca30c5690c3d82f0a20b920ae7dff118a807b2518f96ecc`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The separate .327 run of 13 December passed its pretest and recorded its 24-hour start at 19:43:36 UTC. The archived handoff contains no final verdict for that stage. Founder .378 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .378 (1,857,312 bytes, SHA-256 `0506561d0ae448aba8a0a1fa5b11c2628337276b8e833b21148c0cb52fa3190a`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **PERF-002 / MQTT-003, Founder .378.** Broker reconfiguration invokes the MQTT disconnect writer only with an established connection. In the host fixture, retained offline took 75 ms and the blocked disconnect used the remaining 25 ms across timer wrap. An offline repeat issued no disconnect. The final regression passed both native suites, all three builds, all 13 browser suites, 430 Python tests and package verification. One Windows symlink test was skipped because its required privilege was unavailable.
 
 - **HIST-004.** The maximum measured-age selection (64 series by 120 captures) hit a real SQLite page ceiling. The transaction restored the prior point and discarded all partial series. With a larger limit it inserted 7,680 points, preserved 768 null gaps, expired the prior point once and deduplicated all 7,680 points on replay. Host-only evidence.
 

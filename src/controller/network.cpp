@@ -858,9 +858,9 @@ bool configure(JsonObjectConst j) {
     return false;
   }
   if (sending) finishSnapshot(false);
-  if (!brokerDial.pending) {
+  if (!brokerDial.pending && mqtt.connected()) {
     BrokerTransport::WritePass writePass(transport);
-    if (mqtt.connected() && !mqtt.publish((base + "/availability").c_str(), "offline", true)) {
+    if (!mqtt.publish((base + "/availability").c_str(), "offline", true)) {
       transport.stop();  // Keep the old broker's retained offline Will armed.
     } else {
       mqtt.disconnect();

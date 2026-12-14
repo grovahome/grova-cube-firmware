@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-002 / MQTT-003, Founder .378. Broker reconfiguration invokes the MQTT disconnect writer only with an established connection.
+
 - HIST-004. The maximum measured-age selection (64 series by 120 captures) hit a real SQLite page ceiling.
 
 - OTA-001. Archived postflight verification independently checks an observed ESP32-S3 silicon revision against the local application's verified header.

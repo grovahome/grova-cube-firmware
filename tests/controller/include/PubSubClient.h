@@ -36,6 +36,7 @@ inline bool exerciseSubscribeSocket = false;
 inline std::string publishBuffer;
 inline unsigned transportStops = 0;
 inline unsigned cleanDisconnects = 0;
+inline unsigned disconnectCalls = 0;
 inline unsigned connectCalls = 0;
 inline unsigned tcpConnectCalls = 0;
 inline bool tcpConnectSucceeds = true;
@@ -128,6 +129,11 @@ class PubSubClient {
     return testMqtt::connected = testMqtt::connectSucceeds;
   }
   void disconnect() {
+    ++testMqtt::disconnectCalls;
+    if (testMqtt::exerciseSocket) {
+      const uint8_t frame[] = {0xe0, 0};
+      testMqtt::transport->write(frame, sizeof(frame));
+    }
     if (connected()) ++testMqtt::cleanDisconnects;
     testMqtt::inbound.clear();
     testMqtt::connected = testMqtt::transport->socketReady = false;
