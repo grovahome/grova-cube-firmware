@@ -1258,6 +1258,17 @@ Record maximum absolute error and pass/fail per port against the fixture
 tolerance. Leave an unmeasured port open. The documented light and fan
 baseline checks already stand. Board 2 stays reserved for workload runs.
 
+#### Manual output measurements on 14 December 2026
+
+| Output | Operator-reported bench result |
+| --- | --- |
+| Switched 5 V output | Both ON and OFF states were measured successfully. |
+| `0_10V_OUT_1` | Passed at each setpoint in volts: 0, 1, 2.5, 5, 7.5 and 10. |
+| `0_10V_OUT_2` | Passed at each setpoint in volts: 0, 1, 2.5, 5, 7.5 and 10. |
+
+Board identity, firmware build, individual meter readings and measurement tolerance were unspecified.
+Return to zero after 10 V remains open.
+
 For physical SENS-006 acceptance on the mixed-sensor Board 1 fixture, record
 both source IDs/serials, rule, quorum and spread, boot ID and timestamps. With
 fresh agreeing readings, verify the primary; disconnect it, wait for expiry,
