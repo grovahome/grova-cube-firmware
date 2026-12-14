@@ -22,7 +22,22 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The separate .327 run of 13 December passed its pretest and recorded its 24-hour start at 19:43:36 UTC. The archived handoff contains no final verdict for that stage. Founder .378 passed three firmware builds, two host runners and 13 browser suites offline. The .378 Founder S3 application was verified offline (1,857,312 bytes, SHA-256 `0506561d0ae448aba8a0a1fa5b11c2628337276b8e833b21148c0cb52fa3190a`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. The separate .327 run of 13 December passed its pretest and recorded its 24-hour start at 19:43:36 UTC. The archived handoff contains no final verdict for that stage. Pump operation and the longer workload stages remain open.
+
+### Offline handoff on Founder .389
+
+All three PlatformIO builds, both host runners and 13 browser suites
+passed offline. The final Windows Python run passed 449 tests and skipped
+six. The [verification record](software-validation.md#founder-389-offline-checkpoint)
+lists the artifacts and exclusions. No new physical acceptance is claimed.
+Before reverting to pre-.380 firmware, review the
+[shared layout storage change](history-backup.md#shared-dashboard-layout).
+
+For PERF-003, the 10 December archive has one short status response and
+three attempts without a recorded HTTP status. The logged attempts stayed
+within the cadence limits. The gaps between successful responses exceeded
+them. Keep the 13 December start digest separate and require matching
+completed files before judging that run.
 
 ### Offline handoff on Founder .336
 

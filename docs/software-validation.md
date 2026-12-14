@@ -16,6 +16,27 @@ The regular CI broker suite runs separately and is unchanged. Missing
 packages produce an early error. The .388 Windows run passed 436 tests,
 skipped five broker cases and lacked permission for one symlink case.
 
+## Founder .389 offline checkpoint
+
+The three PlatformIO targets `grova_core_v1`, `grova_founder_s3_bringup`
+and `grova_founder_s3` built without upload. The Founder application
+used 132,412 bytes of static RAM. The image verifier and first-flash
+verifier agreed on the selected application in the separate build directory.
+
+| Artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Founder .389 application | 1,862,848 | `33fea490352cb6a18ec3e60f6ebc0b541c733b3bd20e1f50fdbfd29f6fc39fb3` |
+| Merged first-flash image | 1,928,384 | `6dceea1e264d65849b0d4889398c4a80baa036e1bca2788e2606a58aa7293ed4` |
+
+Both Zig host runners passed, including 25 lifecycle cases, 17 Wi-Fi
+setup cases, eleven OTA startup scenarios and the dashboard socket
+failure cases. All 13 mocked browser suites passed. The final host run
+reproduced the same blank status and compressed dashboard fixtures byte
+for byte. The offline Python runner at `ba14855` passed 449 of 455
+tests. Five Mosquitto integration cases were excluded and Windows lacked
+permission to create the symlink required by one packaging test.
+These checks establish no on-device timings, recovery or electrical results.
+
 ## Pinning the selected distribution application
 
 Use `--expect-application-sha256 HEX` with either the first-flash verifier
