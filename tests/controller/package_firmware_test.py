@@ -662,6 +662,22 @@ class PackageFirmwareTest(unittest.TestCase):
 
 
 class OtaReleaseManifestTest(unittest.TestCase):
+    def test_s3_image_revision_limits(self):
+        for legacy, minimum, maximum, accepted, rejected in (
+                (2, 0, 0, [200, 305], [199]), (2, 0, 65535, [200], [199]),
+                (1, 105, 203, [105, 203], [104, 204]),
+                (0, 1, 65535, [1, 300], [0]), (0, 0, 0, [0, 1], [-1, 65535, True])):
+            data = bytearray(application_image(9))
+            struct.pack_into("<BHH", data, 14, legacy, minimum, maximum)
+            data[-32:] = hashlib.sha256(data[:-32]).digest()
+            for revision in accepted:
+                with self.subTest(header=(legacy, minimum, maximum), revision=revision):
+                    report = verify_ota_image_data(data, "app.bin", chip_revision=revision)
+                    self.assertEqual(report["checked_chip_revision"], revision)
+            for revision in rejected:
+                with self.assertRaisesRegex(ValueError, "chip revision"):
+                    verify_ota_image_data(data, "app.bin", chip_revision=revision)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -714,6 +730,12 @@ class OtaReleaseManifestTest(unittest.TestCase):
             report = json.loads(result.stdout)
             self.assertEqual(report["transition"], "current")
             self.assertEqual(report["installed_observation"]["boot_session_id"], "12" * 8)
+            recorded = {**observation, "chip_revision": 103}
+            confirmed = select(recorded, "--board-id", board, zipped=zipped)
+            self.assertEqual(json.loads(confirmed.stdout)["checked_chip_revision"], 103)
+            mismatch = select(recorded, "--board-id", board, "--chip-revision", "104", zipped=zipped)
+            self.assertNotEqual(mismatch.returncode, 0)
+            self.assertIn("differs from the installed receipt", mismatch.stderr)
             digest = hashlib.sha256(image.read_bytes()).hexdigest()
             pinned = select({**observation, "application_sha256": digest.upper()}, "--board-id", board, zipped=zipped)
             self.assertEqual(json.loads(pinned.stdout)["installed_observation"]["application_sha256"], digest)

@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .362 (1,849,968 bytes, SHA-256 `c241f5139aca8ab3596715d991955b2bea79190daf05d55aa48599259ac7ccb5`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .363 (1,851,248 bytes, SHA-256 `b8e8bb5e185f67a79bb8f3eae605541736aa77211150c873b4a0b7d190d6227e`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **OTA-001, Founder .363.** Local OTA receipts retain the SDK’s full ESP32-S3 chip revision. Release selection from a manifest or ZIP checks the image header against that observation. Native status, 49 receipt tests, legacy and extended revision boundaries, S3 build and first-flash verification passed offline. On-device rejection and rollback remain open.
 
 - **UI-003, Founder .362.** The overview editor and schema 2 profile presets support a memory widget for free internal heap and PSRAM. Desktop and mobile browser tests covered zero bytes, missing readings, hiding and sharing the existing System renderer. The native Founder suite, 13 browser suites and the S3 image and package passed offline.
 

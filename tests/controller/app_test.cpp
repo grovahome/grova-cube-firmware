@@ -3977,6 +3977,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (!strcmp(mode, "--api-v1-contract")) {
+    assert(statusJson()["chip_revision"] == 103);
     founderWeb::begin();
     auto& server = *testWeb::started;
     const auto before = testNvs::data;

@@ -11,7 +11,7 @@ from zipfile import BadZipFile
 
 from configuration_backup import (DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_rtc_enabled, read_mqtt_inputs, read_climate_inputs, read_climate_targets,
                                   read_schedule_timezone, validate_equipment_export, virtual_sensor_digest, write_backup)
-from firmware_image import verify_ota_image
+from firmware_image import validate_chip_revision, verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
                          equipment_digest, exact_zero_readings, json_digest,
@@ -134,6 +134,8 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         "paused": True,
         "all_outputs_off": True,
     }
+    if "chip_revision" in status:
+        report["chip_revision"] = validate_chip_revision(status["chip_revision"])
     if expected_ota_hostname is not None:
         prefix = status.get("ota_hostname_prefix")
         if (status.get("ota_hostname_settings_ok") is not True or not isinstance(prefix, str)

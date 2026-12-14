@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001, Founder .363. Local OTA receipts retain the SDK’s full ESP32-S3 chip revision.
+
 - UI-003, Founder .362. The overview editor and schema 2 profile presets support a memory widget for free internal heap and PSRAM.
 
 - PERF-001, Founder .361. Daily, weekly and monthly history catalogs serialize one metadata row at a time.

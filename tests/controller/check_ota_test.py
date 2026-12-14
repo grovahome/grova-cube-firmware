@@ -334,6 +334,16 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual(stdout, "")
         self.assertIn("Firmware ELF SHA-256 does not match", stderr)
 
+    def test_receipt_preserves_valid_chip_revision(self):
+        for value in (0, 103):
+            result, stdout, stderr = self.run_check({**STATUS, "chip_revision": value})
+            self.assertEqual(result, 0, stderr)
+            self.assertEqual(json.loads(stdout)["chip_revision"], value)
+        for invalid in (True, "103", 65535):
+            result, _, stderr = self.run_check({**STATUS, "chip_revision": invalid})
+            self.assertEqual(result, 2)
+            self.assertIn("chip revision", stderr)
+
     def test_preflight_accepts_older_status_without_elf_fingerprint(self):
         status = {key: value for key, value in STATUS.items() if key != "firmware_elf_sha256"}
         result, stdout, stderr = self.run_check(status)

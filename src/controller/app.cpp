@@ -644,6 +644,12 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   static constexpr char FirmwareImageIdentity[] = "\x1e" "GROVA-FOUNDER-S3:" GROVA_FIRMWARE_VERSION;
   constexpr size_t VersionOffset = sizeof(FirmwareImageIdentity) - sizeof(GROVA_FIRMWARE_VERSION);
   j["firmware_version"] = FirmwareImageIdentity + VersionOffset;
+  static const uint16_t chipRevision = [] {
+    esp_chip_info_t chip{};
+    esp_chip_info(&chip);
+    return chip.full_revision;
+  }();
+  j["chip_revision"] = chipRevision;
   j["firmware_build_env"] = GROVA_BUILD_ENV;
   j["firmware_build_date"] = GROVA_BUILD_DATE;
   j["firmware_build_time"] = GROVA_BUILD_TIME;

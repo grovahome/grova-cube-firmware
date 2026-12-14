@@ -1246,6 +1246,8 @@ record leaves transport readiness and boot acceptance fields independent.
 From Founder `.244`, `ota_failure_count` is the number of ArduinoOTA
 error callbacks since boot, including repeated errors in the same phase.
 The unsigned counter saturates at its maximum.
+From .363, `chip_revision` reports the SDK’s full ESP32-S3 silicon revision as major × 100 + minor. The OTA checker includes it in the receipt. The offline release selector checks the selected image’s revision limits when given this receipt. For older receipts, an independently observed revision can be supplied with `--chip-revision` to the release selector or the standalone image verifier.
+
 From .353, local status includes `ota_last_failed_transfer` when ArduinoOTA
 reported byte progress for the latest failed transfer. `written_bytes` comes
 from the update writer and `total_bytes` is the announced size. Zero bytes

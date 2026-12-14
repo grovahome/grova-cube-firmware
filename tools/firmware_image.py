@@ -28,6 +28,12 @@ def parse_application_digest(value):
     return value.lower()
 
 
+def validate_chip_revision(value):
+    if type(value) is not int or not 0 <= value < 65535:
+        raise ValueError("Expected an ESP32-S3 chip revision encoded as major * 100 + minor")
+    return value
+
+
 def verify_image_header(data, filename):
     # Espressif images have an eight-byte common header and a 16-byte extended header.
     if len(data) < IMAGE_HEADER_SIZE or data[0] != 0xe9:
@@ -44,8 +50,8 @@ def read_ota_image(path):
         return image_file.read(FOUNDER_OTA_SLOT_BYTES + 1)
 
 
-def verify_ota_image(path):
-    return verify_ota_image_data(read_ota_image(path), path.name)
+def verify_ota_image(path, *, chip_revision=None):
+    return verify_ota_image_data(read_ota_image(path), path.name, chip_revision=chip_revision)
 
 
 def verify_image_segments(data, footer_limit, label):
@@ -75,7 +81,7 @@ def verify_image_segments(data, footer_limit, label):
     return first_segment
 
 
-def verify_ota_image_data(data, filename):
+def verify_ota_image_data(data, filename, *, chip_revision=None):
     if len(data) > FOUNDER_OTA_SLOT_BYTES:
         raise ValueError("Application exceeds the Founder S3 OTA slot capacity")
     verify_image_header(data, filename)
@@ -98,6 +104,15 @@ def verify_ota_image_data(data, filename):
         "application_sha256": hashlib.sha256(data).hexdigest(),
         "firmware_elf_sha256": elf_digest.hex(),
     }
+    if chip_revision is not None:
+        validate_chip_revision(chip_revision)
+        legacy, minimum, maximum = struct.unpack_from("<BHH", data, 14)
+        # Match the S3 revision selection in the pinned esptool write_flash preflight.
+        if maximum == 0 or (maximum == 65535 and minimum == 0 and legacy):
+            minimum, maximum = legacy * 100, 65535
+        if not minimum <= chip_revision <= maximum:
+            raise ValueError(f"ESP32-S3 chip revision {chip_revision} outside image range {minimum}..{maximum}")
+        report["checked_chip_revision"] = chip_revision
     embedded = bytes(first)
     marker = embedded.find(FOUNDER_VERSION_PREFIX, APP_DESCRIPTOR_SIZE)
     if marker != -1:
@@ -114,9 +129,10 @@ def main():
     parser.add_argument("application", type=Path, help="Standalone Founder firmware.bin")
     parser.add_argument("--require-embedded-version", action="store_true",
                         help="Require the firmware version record present in recent Founder builds")
+    parser.add_argument("--chip-revision", type=int, help="Check an observed ESP32-S3 revision (major * 100 + minor)")
     args = parser.parse_args()
     try:
-        report = verify_ota_image(args.application)
+        report = verify_ota_image(args.application, chip_revision=args.chip_revision)
         if args.require_embedded_version and "firmware_version" not in report:
             raise ValueError("Founder firmware version is missing from the OTA image")
     except (OSError, ValueError) as error:
