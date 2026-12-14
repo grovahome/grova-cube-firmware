@@ -1674,6 +1674,12 @@ application verifier. It has its own ELF fingerprint. See the
 USB enumeration confirms the board association. Recovery entry and
 physical load disconnection remain pending for the failure test.
 
+For postflight analysis, pass the interrupted sender's local application to
+`check_ota.py --failed-transfer-image` together with the preflight boot session
+and failure count. The tool verifies the local image and compares its size with
+the declared size of one new partial transfer. Its SHA-256 identifies the local
+candidate. The sender log supplies the link to the actual transfer.
+
 Once the local recovery path and disconnected loads have been verified:
 
 1. Establish a healthy paused baseline on a build that reports

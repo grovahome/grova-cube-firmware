@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001.** Interrupted-transfer postflight can match a verified local candidate to the declared size of one new partial transfer in the preflight boot session. The local digest identifies the candidate only. Hardware interruption and recovery remain open.
+
 - **OTA-001.** Opt-in USB serial progress reports written and declared bytes during the blocking ArduinoOTA transfer. Native callback tests covered repeated progress, bad totals, disconnected USB, a full transmit buffer, interruption, completion and the default-off state. All three firmware builds and the .375 first-flash package passed. Supervised transfer and physical recovery remain open.
 
 - **CFG-001 / MQTT-003.** Saved broker settings now have a checksum covering endpoint, credentials and optional CA. All 336 plaintext and 354 TLS fixture byte mutations disabled MQTT and preserved the stored evidence. Legacy records loaded in place and migrated only after a successful save. Full native suite, .374 build and first-flash package passed.

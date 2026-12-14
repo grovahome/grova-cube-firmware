@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Interrupted-transfer postflight can match a verified local candidate to the declared size of one new partial transfer in the preflight boot session.
+
 - OTA-001. Opt-in USB serial progress reports written and declared bytes during the blocking ArduinoOTA transfer.
 
 - CFG-001 / MQTT-003. Saved broker settings now have a checksum covering endpoint, credentials and optional CA.

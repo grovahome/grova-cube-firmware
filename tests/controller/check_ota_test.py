@@ -281,6 +281,26 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual(result, 2)
         self.assertIn("requires --expect-boot-session", error)
 
+    def test_partial_transfer_size_matches_local_candidate(self):
+        data = ota_image(elf=bytes.fromhex("ab" * 32))
+        self.image.write_bytes(data)
+        boot = "0123456789abcdef"
+        partial = {"written_bytes": 12, "total_bytes": len(data)}
+        status = {**STATUS, "boot_session_id": boot, "ota_last_error": "RECEIVE", "ota_failure_count": 3,
+                  "ota_last_failed_transfer": partial}
+        args = ("--failed-transfer-image", str(self.image), "--expect-boot-session", boot, "--after-ota-failure-count", "2")
+        code, out, err = self.run_check(status, *args)
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertEqual(report["size_matched_local_candidate"]["application_sha256"], hashlib.sha256(data).hexdigest())
+        self.assertEqual(report["firmware_elf_sha256"], STATUS["firmware_elf_sha256"])
+        for override in ({"ota_failure_count": 4}, {"ota_last_failed_transfer": {**partial, "written_bytes": len(data)}},
+                         {"ota_last_failed_transfer": {**partial, "total_bytes": len(data) + 1}}):
+            self.assertEqual(self.run_check(dict(status, **override), *args)[0], 2)
+        self.assertEqual(self.run_check(dict(status, ota_failure_count=2**32-1), *args[:-1], str(2**32-2))[0], 2)
+        self.image.write_bytes(b"incomplete")
+        self.assertEqual(self.run_check(status, *args, expect_request=False)[0], 2)
+
     def test_dashboard_layout_accepts_unset_and_rejects_invalid_records(self):
         unset = {"version": 1, "revision": 0, "layout": None}
         result, output, error = self.run_check(STATUS, "--dashboard-layout", dashboard=unset)

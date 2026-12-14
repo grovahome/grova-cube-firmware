@@ -12,7 +12,7 @@ from zipfile import BadZipFile
 from configuration_backup import (DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_hostname_prefix, read_rtc_enabled, read_mqtt_inputs, read_climate_inputs, read_climate_targets,
                                   read_schedule_timezone, validate_equipment_export, virtual_sensor_digest, write_backup)
 from firmware_image import (check_image_revision, chip_revision_range, read_ota_image,
-                            validate_chip_revision, verify_ota_image_data)
+                            validate_chip_revision, verify_ota_image, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
                          equipment_digest, exact_zero_readings, json_digest,
@@ -263,6 +263,8 @@ def main():
     parser.add_argument("--hostname-setting", action="store_true", help="Include the saved OTA hostname prefix for the next boot")
     parser.add_argument("--rtc-setting", action="store_true", help="Check and include the saved RTC calendar enable setting")
     parser.add_argument("--mqtt-inputs", action="store_true", help="Check and include saved MQTT sensor bindings")
+    parser.add_argument("--failed-transfer-image", type=Path,
+                        help="Compare a verified candidate image size with one new partial transfer in the preflight boot")
     parser.add_argument("--require-partial-ota-transfer", action="store_true",
                         help="Require positive write progress below the declared size of the last failed transfer")
     parser.add_argument("--climate-inputs", action="store_true", help="Check and include automatic or fixed climate input selection")
@@ -274,6 +276,8 @@ def main():
     if args.after_ota_failure_count is not None and (
             not args.expect_boot_session or not 0 <= args.after_ota_failure_count < 2**32 - 1):
         parser.error("--after-ota-failure-count requires --expect-boot-session and a count below saturation")
+    if args.failed_transfer_image is not None and args.after_ota_failure_count is None:
+        parser.error("--failed-transfer-image requires --after-ota-failure-count and --expect-boot-session")
     for option, session_id in (("--expect-boot-session", args.expect_boot_session),
                                ("--previous-boot-session", args.previous_boot_session)):
         if session_id is not None and not BOOT_SESSION_HEX.fullmatch(session_id):
@@ -305,6 +309,7 @@ def main():
         expected_dashboard = expected_dashboard.lower()
     read_virtual = args.virtual_sensors or expected_virtual is not None or args.configuration_backup is not None
     try:
+        failed_candidate = verify_ota_image(args.failed_transfer_image) if args.failed_transfer_image else None
         application = revision_bounds = None
         if args.application:
             data = read_ota_image(args.application)
@@ -323,8 +328,15 @@ def main():
                                   require_accepted=args.require_accepted, require_healthy=args.require_healthy,
                                   require_virtual_settings=read_virtual, expected_ota_error=args.expect_ota_error,
                                   after_ota_failure_count=args.after_ota_failure_count,
-                                  require_partial_ota_transfer=args.require_partial_ota_transfer,
+                                  require_partial_ota_transfer=args.require_partial_ota_transfer or failed_candidate is not None,
                                   require_zero_analog_setpoints=args.require_zero_analog_setpoints)
+            if failed_candidate is not None:
+                failures = status["ota_failure_count"]
+                if failures != args.after_ota_failure_count + 1 or failures == 2**32 - 1:
+                    raise ValueError("Partial transfer comparison requires one unambiguous new failure")
+                if status["ota_last_failed_transfer"]["total_bytes"] != failed_candidate["application_bytes"]:
+                    raise ValueError("Declared transfer size differs from the local candidate image")
+                status["size_matched_local_candidate"] = failed_candidate
             if revision_bounds is not None and "chip_revision" in status:
                 check_image_revision(revision_bounds, status["chip_revision"])
                 status["checked_chip_revision"] = status["chip_revision"]
