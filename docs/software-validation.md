@@ -1163,6 +1163,14 @@ hostname case differences, and accepts a stop from a native client with
 no Origin header. The separate direct AP tests cover its local header
 and setup-interface checks.
 
+The .389 host regression reads the entire operational POST route map.
+It covers eight handlers, including climate score, history recipes, sensor
+redundancy and configuration restore previews. Each foreign origin or
+site policy rejection returned 403, non-JSON media returned 415 and
+a declared 65,536 bytes returned 400 for control or 413 for the other
+routes. All rejected requests avoided application body reads. The host
+adapter does not measure time spent parsing the request in WebServer.
+
 ## Founder MQTT status privacy
 
 Founder `.202` keeps the board IP and broker hostname, port and username

@@ -4043,9 +4043,16 @@ int main(int argc, char** argv) {
     server.requestHeaders["Content-Type"] = "application/json";
     const auto stored = testNvs::data;
     const auto outputWrites = outputDriverWrites;
+    // The host stubs Wi-Fi registration. Exercise every operational POST
+    // directly from the real route map, including future registrations.
+    std::vector<std::string> posts;
+    for (const auto& entry : server.routes) {
+      if (entry.first.second == HTTP_POST) posts.push_back(entry.first.first);
+    }
+    assert(posts.size() >= 8);
     const auto rejectAll = [&] {
-      for (const auto* route : {"/api/v1/control", "/api/v1/automation/preview",
-                               "/api/v1/profiles/bindings/preview", "/api/v1/profiles/import/preview"}) {
+      for (const auto& path : posts) {
+        const auto* route = path.c_str();
         server.setRequestBody(R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"origin-check"})");
         server.request(route, HTTP_POST);
         assert(server.code == 403 && server.indexedArgumentReads == 0);
@@ -4071,6 +4078,18 @@ int main(int argc, char** argv) {
       rejectAll();
     }
     server.requestHeaders["Sec-Fetch-Site"] = "same-origin";
+    for (const auto& path : posts) {
+      server.setRequestBody("{}");
+      server.requestHeaders["Content-Type"] = "text/plain";
+      server.request(path.c_str(), HTTP_POST);
+      assert(server.code == 415 && server.indexedArgumentReads == 0);
+      server.requestHeaders["Content-Type"] = "application/json";
+      server.declaredBodyLength = 65536;
+      server.request(path.c_str(), HTTP_POST);
+      assert(server.code == (path == "/api/v1/control" ? 400 : 413));
+      assert(server.indexedArgumentReads == 0 && testNvs::data == stored && outputDriverWrites == outputWrites);
+    }
+    server.setRequestBody(R"({"cmd":"set_rest_mode","enabled":false,"cmd_id":"origin-check"})");
     server.request("/api/v1/control", HTTP_POST);
     assert(server.code == 200 && !restMode_isEnabled());
     server.setRequestBody("{}");

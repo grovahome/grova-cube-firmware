@@ -66,6 +66,22 @@ registrations in the Founder web application and shared Wi-Fi module. Update the
 table when a registration changes. The setup fallback for unmatched GET requests
 is handled separately by the server.
 
+The eight operational JSON POST routes (control, two history operations
+and five previews) check browser headers before the application copies
+the body. A nonempty `Origin` must match the HTTP authority, allowing
+hostname case differences and the default port 80. From .381 a nonempty
+`Sec-Fetch-Site` must independently be `same-origin`. A mismatch returns
+403 with `REQUEST_ORIGIN`. Native clients may omit both. These checks do
+not identify or authenticate an operator. Wi-Fi setup has separate rules.
+
+From .384, two operational dashboard GETs can transfer concurrently.
+A third receives 503 with `DASHBOARD_BUSY` and `Retry-After: 1`. Reload
+after a slot becomes available. From .385 local status includes
+`dashboard_http_timing` with `active`, `completed`, `timeouts`, `errors`,
+`busy`, `max_elapsed_ms` and `max_step_us`. The last two distinguish
+the transfer lifetime from one loop step. A completed transfer indicates
+local socket acceptance. See [dashboard timing](software-validation.md#founder-dashboard-transfer).
+
 Since Founder `.182`, status declares `http_route_counts_omit_zero: true`.
 For the history, automation/profile preview and snapshot timing groups,
 a missing route means it has recorded zero responses since boot. Timing and

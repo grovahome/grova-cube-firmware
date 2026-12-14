@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- SEC-002 / PERF-002. Exercise all registered operational POST routes and document dashboard timing and browser header behavior.
+
 - CFG-001, Founder .389. Keep the validated sensor graph available for backup and repair after an unverified write. Hold new schedule releases until recovery.
 
 - TEST-005. Provide a single offline Python test command with a dependency preflight and explicit broker exclusions.
