@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-001, shared layout capacity.** Both combined host fixtures (zero and 13 curves) saved and returned the full 8,192-byte JSON layout using 8,206 stored bytes. One extra JSON byte and a one-byte-short reservation failed without changing simulated storage. A short response buffer returned HTTP 503, then the next GET restored the complete record. The dashboard regression scenario also passed. Target heap and fragmentation remain open.
+
 - **OTA-001 / SEC-004, installed receipt checks.** Both catalog formats now reject a recorded silicon check without an observation, an inconsistent revision or a Boolean in place of a revision. The release selector and postflight verifier share that check. Package, OTA and update tests passed (121 passed, one skipped). This adds no board evidence.
 
 - **CFG-001, Founder .380 shared layout.** The host suite verified migration on explicit save, one mutation at each byte position and every shorter length of the saved fixture. Damaged records blocked writes. The 52 offline OTA and backup tests passed. The S3 application (1,858,064 bytes, SHA-256 `186b8b0687421fca364ed5f5199e79f4c7021001c8b588653e4ec966796162a3`) and first-flash package verified offline. See [downgrade limits](history-backup.md#shared-dashboard-layout).

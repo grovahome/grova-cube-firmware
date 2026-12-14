@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-001. The combined capacity tests now cover the maximum checked dashboard layout and recovery after simulated allocation failures.
+
 - OTA-001 / SEC-004. Offline release selection rejects inconsistent silicon revision checks in installed receipts.
 
 - CFG-001, Founder .380. Shared dashboard saves and resets now include a storage checksum. Older firmware cannot load this record. The browser layout file and HTTP schema stay at version 1.

@@ -1,4 +1,5 @@
 #include "controller/app.h"
+#include "controller/dashboard_layout.h"
 #include "controller/output_test.h"
 
 #include <Preferences.h>
@@ -466,6 +467,56 @@ static void checkStatusBufferReservation() {
             << " cold and " << repeated.capacityGrowths() << " repeated host capacity increases\n";
 }
 
+static void checkSharedLayoutCapacity() {
+  constexpr size_t limit = founderDashboard::MaxLayoutBytes;
+  Preferences storage;
+  assert(storage.begin("founder-app"));
+  JsonDocument record;
+  assert(!deserializeJson(record, R"({"version":1,"revision":1,"layout":{"hidden":[],"order":[],"wide":[],"sources":[],"sourceCards":[]}})"));
+  auto order = record["layout"]["order"].as<JsonArray>();
+  for (unsigned i = 0; measureJson(record) < limit; ++i) {
+    const size_t remaining = limit - measureJson(record);
+    const size_t punctuation = i ? 3 : 2;
+    assert(remaining > punctuation);
+    std::string id = "card." + std::to_string(i);
+    id.resize(std::min(size_t(100), remaining - punctuation), 'a');
+    assert(order.add(id));
+  }
+  assert(measureJson(record) == limit);
+  const auto writes = outputDriverWrites;
+  JsonDocument revision;
+  revision.set(0);
+  auto save = [&] { return founderDashboard::save(storage, true, record["layout"], revision.as<JsonVariantConst>()); };
+  assert(!save());
+  const auto persisted = testNvs::data;
+  const auto storedBytes = persisted.at("founder-app/dashboard").size();
+  assert(storedBytes == limit + 14);
+  revision.set(1);
+  testString::reserveLimit = storedBytes - 1;
+  const auto* failure = save();
+  testString::reserveLimit = testString::NoLimit;
+  assert(failure && !strcmp(failure->code, "DASHBOARD_LAYOUT_SERIALIZE"));
+  const auto last = order.size() - 1;
+  std::string wider = order[last].as<const char*>();
+  wider += 'b';
+  assert(wider.size() <= 100 && order[last].set(wider) && measureJson(record) == limit + 1);
+  failure = save();
+  assert(failure && !strcmp(failure->code, "DASHBOARD_LAYOUT_SERIALIZE"));
+  wider.pop_back();
+  assert(order[last].set(wider));
+  auto& server = *testWeb::started;
+  testString::appendLimit = limit - 1;
+  server.request("/api/v1/dashboard/layout", HTTP_GET);
+  testString::appendLimit = testString::NoLimit;
+  assert(server.code == 503 && server.usedSendP);
+  server.request("/api/v1/dashboard/layout", HTTP_GET);
+  JsonDocument recovered;
+  assert(server.code == 200 && server.body.length() == limit && !deserializeJson(recovered, server.body));
+  assert(recovered.as<JsonObjectConst>() == record.as<JsonObjectConst>());
+  assert(testNvs::data == persisted && outputDriverWrites == writes);
+  std::cout << "Full dashboard layout: " << limit << " JSON bytes, " << storedBytes << " stored bytes, reserve and read failures recovered\n";
+}
+
 static void checkStatusCapacity(bool complex) {
   JsonDocument request;
   request["cmd"] = "configure_equipment";
@@ -719,6 +770,7 @@ static void checkStatusCapacity(bool complex) {
   const auto bounded = founderApp::status(founderApp::StatusView::Mqtt, &mqttBudget);
   assert(mqttBudget.compact && bounded.length() <= mqttBudget.maxBytes && !deserializeJson(summary, bounded));
   assert(summary["mqtt_status_compact"] == true && summary["rest_mode"]["enabled"] == true);
+  checkSharedLayoutCapacity();
   std::cout << "Combined capacity: " << combinedBytes << " status bytes, " << telemetry.length()
             << " virtual telemetry bytes, " << signalBytes << " signal snapshot bytes, " << bounded.length() << " compact MQTT bytes\n";
 }
