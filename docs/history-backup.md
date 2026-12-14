@@ -364,6 +364,10 @@ The version 6 archive accepts either boolean value and can include the earlier o
 scopes. Capture and preview require healthy clock settings. Preview compares the saved
 flag with the current one, and postflight requires a matching flag. RTC time, read
 success and battery status are runtime observations outside this scope.
+Founder .377 reads the legacy flag until an explicit save creates the checked
+RTC policy. A damaged checked record disables calendar access and requires a
+successful explicit save. Firmware predating .377 reads the legacy flag or its
+original default. Recheck the active RTC setting after a downgrade.
 
 Add `--mqtt-inputs` to both receipts to compare external MQTT sensor assignments
 in archive format 5. Each binding contains its ID and signal. Reading quality,

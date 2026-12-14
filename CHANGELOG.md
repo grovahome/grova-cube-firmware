@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001, Founder .377. Explicit RTC policy saves now write a checked mode and complement.
+
 - OTA-001 / TEST-004. Offline update receipts report both boot sessions and can require a restart even when reinstalling the same image.
 
 - HIST-004. Multi-source measured-age pulls reject a wall-clock collision across shifted capture windows.

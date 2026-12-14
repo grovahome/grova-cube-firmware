@@ -85,6 +85,7 @@ int main(int argc, char** argv) {
     auto& mode = testNvs::data["founder-time/rtc"];
     rtcReadable = true;
     for (const std::vector<uint8_t>& damaged : std::vector<std::vector<uint8_t>>{{2}, {255}, {1, 0}}) {
+      testNvs::data.erase("founder-time/rtc-policy");
       mode = damaged;
       time_begin();
       assert(!time_settingsReady() && !rtc_isEnabled() && rtcReads == 0);
@@ -99,6 +100,30 @@ int main(int argc, char** argv) {
     assert(rtc_setEnabled(true) && rtcReads == 1);
     time_begin();
     assert(time_settingsReady() && rtc_isEnabled() && rtcReads == 2);
+    mode = {1};
+    auto& saved = testNvs::data.at("founder-time/rtc-policy");
+    const auto valid = saved;
+    assert(valid.size() == 2);
+    for (unsigned index = 0; index < valid.size(); ++index) {
+      for (unsigned mask = 1; mask <= UINT8_MAX; ++mask) {
+        saved = valid;
+        saved[index] ^= mask;
+        const auto damaged = saved;
+        time_begin();
+        assert(!time_settingsReady() && !rtc_isEnabled() && rtcReads == 2 && saved == damaged);
+      }
+    }
+    for (const std::vector<uint8_t>& truncated : std::vector<std::vector<uint8_t>>{{}, {1}, {1, 254, 0}}) {
+      saved = truncated;
+      time_begin();
+      assert(!time_settingsReady() && !rtc_isEnabled() && rtcReads == 2 && saved == truncated);
+    }
+    testNvs::failWrites = true;
+    assert(!rtc_setEnabled(true) && !time_settingsReady() && rtcReads == 2);
+    testNvs::failWrites = false;
+    assert(rtc_setEnabled(false));
+    time_begin();
+    assert(time_settingsReady() && !rtc_isEnabled() && rtcReads == 2);
     return 0;
   }
   if (argc > 1 && !strcmp(argv[1], "--disabled-rtc")) {

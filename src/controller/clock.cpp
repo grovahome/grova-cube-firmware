@@ -42,9 +42,18 @@ static void readRtc() {
 }
 void time_begin() {
   settingsOk = settings.begin("founder-time", false);
-  // Preferences::putBool stores one U8. Preserve the default on a new namespace.
-  const uint8_t rtcMode = settingsOk && settings.isKey("rtc") ? settings.getUChar("rtc", UINT8_MAX) : 1;
-  rtcSettingValid = settingsOk && rtcMode <= 1;
+  uint8_t rtcMode = 1;
+  rtcSettingValid = settingsOk;
+  if (settingsOk && settings.isKey("rtc-policy")) {
+    uint8_t record[2] = {};
+    rtcSettingValid = settings.getBytesLength("rtc-policy") == sizeof(record) &&
+                      settings.getBytes("rtc-policy", record, sizeof(record)) == sizeof(record) &&
+                      record[0] <= 1 && record[1] == uint8_t(~record[0]);
+    rtcMode = record[0];
+  } else if (settingsOk && settings.isKey("rtc")) {
+    rtcMode = settings.getUChar("rtc", UINT8_MAX);
+    rtcSettingValid = rtcMode <= 1;
+  }
   enabled = rtcSettingValid && rtcMode == 1;
   zoneIndex = 0;
   zoneValid = true;
@@ -197,7 +206,9 @@ const char* time_getSourceName() {
   return manualEpoch ? "manual" : ntpKnown ? "ntp" : bootRtc ? "rtc" : "none";
 }
 bool rtc_setEnabled(bool value) {
-  if (!settingsOk || settings.putBool("rtc", value) != 1) {
+  const uint8_t mode = value ? 1 : 0;
+  const uint8_t record[] = {mode, uint8_t(~mode)};
+  if (!settingsOk || settings.putBytes("rtc-policy", record, sizeof(record)) != sizeof(record)) {
     return false;
   }
   const bool wasEnabled = enabled;
