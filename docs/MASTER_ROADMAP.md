@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001 / TEST-004.** Offline update receipts report both boot sessions and can require a restart even when reinstalling the same image. Ten receipt tests passed. The archived .327 Board 2 preflight and postflight passed the strict gate for their original application and slot; this supplies no later-build qualification.
+
 - **HIST-004.** Multi-source measured-age pulls reject a wall-clock collision across shifted capture windows. A fixture repeated one epoch at two distinct uptimes, unique within each individual response. The transaction preserved the archive.
 
 - **MQTT-003 / PERF-002, Founder .376.** A host reproduction showed that a failed retained offline publish during broker reconfiguration still sent a clean disconnect, suppressing the old broker's Will. Reconfiguration now closes the socket on failure and shares one write allowance on success. Native tests exercised both paths and reconnect. All three firmware builds, 13 browser suites, the standalone image and first-flash package passed offline.

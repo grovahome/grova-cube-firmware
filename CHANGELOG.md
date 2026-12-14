@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001 / TEST-004. Offline update receipts report both boot sessions and can require a restart even when reinstalling the same image.
+
 - HIST-004. Multi-source measured-age pulls reject a wall-clock collision across shifted capture windows.
 
 - MQTT-003 / PERF-002, Founder .376. A host reproduction showed that a failed retained offline publish during broker reconfiguration still sent a clean disconnect, suppressing the old broker's Will.

@@ -28,6 +28,18 @@ class SoakUpdateTest(unittest.TestCase):
         self.before = dict(self.after)
         self.assertEqual(self.check(self.after)["boot_session_id"], self.after["boot_session_id"])
 
+    def test_new_boot_gate_for_same_image_receipts(self):
+        self.before.update(self.image)
+        def checked(post):
+            return verify_update(self.before, post, self.image, self.board, "ota_1", require_new_boot=True)
+        new = checked(self.after)
+        self.assertTrue(new["boot_changed"])
+        self.assertEqual(new["preflight_boot_session_id"], self.before["boot_session_id"])
+        reused = {**self.after, "boot_session_id": self.before["boot_session_id"]}
+        self.assertFalse(self.check(reused)["boot_changed"])
+        with self.assertRaisesRegex(ValueError, "different boot session"):
+            checked(reused)
+
     def test_rtc_setting_requires_matching_boolean_in_postflight(self):
         for saved in (True, False):
             self.before["rtc_enabled"] = saved
