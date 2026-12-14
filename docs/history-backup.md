@@ -353,6 +353,12 @@ The ZIP preview compares the archived selection with the current selection
 on the original Core. Add the same flag to the post-update receipt to check
 that the assignments survived an update. This comparison does not measure sensor health.
 
+Add `--rtc-setting` to both receipts to include the configured RTC calendar enable flag.
+The version 6 archive accepts either boolean value and can include the earlier optional
+scopes. Capture and preview require healthy clock settings. Preview compares the saved
+flag with the current one, and postflight requires a matching flag. RTC time, read
+success and battery status are runtime observations outside this scope.
+
 Add `--mqtt-inputs` to both receipts to compare external MQTT sensor assignments
 in archive format 5. Each binding contains its ID and signal. Reading quality,
 sample values and broker settings are excluded. The preview reports current

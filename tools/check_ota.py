@@ -9,7 +9,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
 
-from configuration_backup import (DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_mqtt_inputs, read_climate_inputs, read_climate_targets,
+from configuration_backup import (DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_rtc_enabled, read_mqtt_inputs, read_climate_inputs, read_climate_targets,
                                   read_schedule_timezone, validate_equipment_export, virtual_sensor_digest, write_backup)
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
@@ -259,6 +259,7 @@ def main():
     parser.add_argument("--schedule-timezone", action="store_true",
                         help="Check the active schedule timezone and include it in any configuration backup")
     parser.add_argument("--climate-targets", action="store_true", help="Check and include the two active climate targets")
+    parser.add_argument("--rtc-setting", action="store_true", help="Check and include the saved RTC calendar enable setting")
     parser.add_argument("--mqtt-inputs", action="store_true", help="Check and include saved MQTT sensor bindings")
     parser.add_argument("--require-partial-ota-transfer", action="store_true",
                         help="Require positive write progress below the declared size of the last failed transfer")
@@ -320,6 +321,8 @@ def main():
                                   require_zero_analog_setpoints=args.require_zero_analog_setpoints)
             if args.climate_targets:
                 status["climate_targets"] = read_climate_targets(snapshot)
+            if args.rtc_setting:
+                status["rtc_enabled"] = read_rtc_enabled(snapshot)
             if args.mqtt_inputs:
                 status["mqtt_inputs"] = read_mqtt_inputs(snapshot)
             if args.climate_inputs:

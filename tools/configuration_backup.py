@@ -87,6 +87,19 @@ def read_climate_inputs(status):
     return validate_climate_inputs(inputs)
 
 
+def validate_rtc_enabled(value):
+    if type(value) is not bool:
+        raise ValueError("Expected a boolean RTC calendar setting")
+    return value
+
+
+def read_rtc_enabled(status):
+    checks, rtc = status.get("settings_checks"), status.get("rtc")
+    if not isinstance(checks, dict) or checks.get("clock") is not True or not isinstance(rtc, dict):
+        raise ValueError("Healthy clock settings required to read RTC calendar setting")
+    return validate_rtc_enabled(rtc.get("enabled"))
+
+
 def validate_mqtt_inputs(rows):
     if not isinstance(rows, list) or len(rows) > 4:
         raise ValueError("Expected up to four MQTT input bindings")
@@ -263,11 +276,13 @@ def read_verified_backup(path):
         manifest = read_document(archive, MANIFEST, 4096)
         fields = {"format", "version", *IDENTITY_FIELDS, *SCOPE_FIELDS, *DIGEST_FIELDS}
         version = manifest.get("version") if isinstance(manifest, dict) else None
-        if type(version) is not int or version not in (1, 2, 3, 4, 5):
+        if type(version) is not int or version not in (1, 2, 3, 4, 5, 6):
             raise ValueError("Unexpected configuration backup manifest")
-        if version == 5:
+        if version == 6:
+            fields.update(("rtc_enabled", "rtc_enabled_sha256"))
+        if version == 5 or (version >= 6 and "mqtt_inputs" in manifest):
             fields.update(("mqtt_inputs", "mqtt_inputs_sha256"))
-        if version == 4 or (version == 5 and "climate_inputs" in manifest):
+        if version == 4 or (version >= 5 and "climate_inputs" in manifest):
             fields.update(("climate_inputs", "climate_inputs_sha256"))
         if version == 3 or (version >= 4 and "climate_targets" in manifest):
             fields.update(("climate_targets", "climate_targets_sha256"))
@@ -283,7 +298,9 @@ def read_verified_backup(path):
                         for key in (*DIGEST_FIELDS, "firmware_elf_sha256")) or
                 not all(type(manifest[key]) is int and 0 <= manifest[key] <= UINT32_MAX for key in SCOPE_FIELDS)):
             raise ValueError("Invalid configuration backup identity, digest or revision")
-        if version == 5 and (validate_mqtt_inputs(manifest["mqtt_inputs"]) != manifest["mqtt_inputs"] or
+        if version == 6 and json_digest(validate_rtc_enabled(manifest["rtc_enabled"])) != manifest["rtc_enabled_sha256"]:
+            raise ValueError("RTC setting digest mismatch")
+        if "mqtt_inputs" in manifest and (validate_mqtt_inputs(manifest["mqtt_inputs"]) != manifest["mqtt_inputs"] or
                              json_digest(manifest["mqtt_inputs"]) != manifest["mqtt_inputs_sha256"]):
             raise ValueError("MQTT input digest or order mismatch")
         if "climate_inputs" in manifest and json_digest(validate_climate_inputs(manifest["climate_inputs"])) != manifest["climate_inputs_sha256"]:
@@ -342,6 +359,9 @@ def manifest_from_receipt(receipt):
     if "mqtt_inputs" in receipt:
         bindings = validate_mqtt_inputs(receipt["mqtt_inputs"])
         manifest.update(version=5, mqtt_inputs=bindings, mqtt_inputs_sha256=json_digest(bindings))
+    if "rtc_enabled" in receipt:
+        enabled = validate_rtc_enabled(receipt["rtc_enabled"])
+        manifest.update(version=6, rtc_enabled=enabled, rtc_enabled_sha256=json_digest(enabled))
     return manifest
 
 

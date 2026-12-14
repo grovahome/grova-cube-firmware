@@ -6,7 +6,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from check_ota import RESET_REASONS, runtime_diagnostics
-from configuration_backup import DIGEST_FIELDS, SCOPE_FIELDS, read_verified_backup, validate_mqtt_inputs, validate_climate_inputs, validate_climate_targets
+from configuration_backup import DIGEST_FIELDS, SCOPE_FIELDS, read_verified_backup, validate_rtc_enabled, validate_mqtt_inputs, validate_climate_inputs, validate_climate_targets
 from firmware_image import verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE,
                          OTA_SLOTS, exact_zero_readings, parse_controller_json)
@@ -39,6 +39,8 @@ def verify_update(manifest, post, image, board, slot, *, expected_reset=None):
     if "climate_targets" in manifest:
         if validate_climate_targets(post.get("climate_targets")) != manifest["climate_targets"]:
             raise ValueError("Configuration changed across the update at climate_targets")
+    if "rtc_enabled" in manifest and validate_rtc_enabled(post.get("rtc_enabled")) != manifest["rtc_enabled"]:
+        raise ValueError("Configuration changed across the update at rtc_enabled")
     if "mqtt_inputs" in manifest and validate_mqtt_inputs(post.get("mqtt_inputs")) != manifest["mqtt_inputs"]:
         raise ValueError("Configuration changed across the update at mqtt_inputs")
     if "climate_inputs" in manifest and validate_climate_inputs(post.get("climate_inputs")) != manifest["climate_inputs"]:

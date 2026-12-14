@@ -938,6 +938,24 @@ class CheckOtaTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "MQTT input digest"):
             bundles.verify(archive)
 
+        for state, enabled in ((capture_routes[status_path], False), (target_status, True)):
+            state["settings_checks"] = {**state.get("settings_checks", {}), "clock": True}
+            state["rtc"] = {"enabled": enabled}
+        for options in ([], ["--mqtt-inputs", "--climate-inputs", "--schedule-timezone", "--climate-targets"]):
+            with endpoint(capture_routes, boot) as (source, _), endpoint({status_path: target_status}, boot) as (target, _):
+                cli("check_ota.py", source, "--board-id", BOARD, "--revision", "0",
+                    "--configuration-backup", str(archive), "--rtc-setting", *options)
+                manifest = cli("configuration_backup.py", str(archive))
+                self.assertEqual(manifest["version"], 6)
+                self.assertIs(manifest["rtc_enabled"], False)
+                self.assertEqual("mqtt_inputs" in manifest, bool(options))
+                self.assertEqual(cli("preview_configuration.py", str(archive), target)["rtc_enabled"],
+                                 dict(current=True, archived=False, matches=False))
+        for state in ({"rtc": {"enabled": True}}, {"settings_checks": {"clock": False}, "rtc": {"enabled": True}},
+                      {"settings_checks": {"clock": True}, "rtc": {"enabled": 1}}):
+            with self.assertRaises(ValueError):
+                bundles.read_rtc_enabled(state)
+
     def test_rule_preview_names_missing_and_changed_external_assignments(self):
         temp, light = "climate.temperature_c", "light.lux"
         equipment = {"configuration": {"equipment": [{"id": "dev2", "automation": {"rules": [

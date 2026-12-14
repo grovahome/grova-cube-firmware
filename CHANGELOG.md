@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-002, RTC backup scope. Version 6 configuration archives optionally capture the RTC calendar enable setting and compare it during preview and OTA postflight.
+
 - HIST-004, host archive. SQLite backup now checks the saved page budget before copying and uses the same committed snapshot through the copy.
 
 - CFG-001, Founder .360. Invalid stored RTC enable values block clock settings readiness and calendar access until an explicit successful save.

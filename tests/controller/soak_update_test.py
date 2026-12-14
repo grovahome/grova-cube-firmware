@@ -28,6 +28,14 @@ class SoakUpdateTest(unittest.TestCase):
         self.before = dict(self.after)
         self.assertEqual(self.check(self.after)["boot_session_id"], self.after["boot_session_id"])
 
+    def test_rtc_setting_requires_matching_boolean_in_postflight(self):
+        for saved in (True, False):
+            self.before["rtc_enabled"] = saved
+            self.check({**self.after, "rtc_enabled": saved})
+            for wrong in (None, not saved, int(saved)):
+                with self.assertRaises(ValueError):
+                    self.check({**self.after, "rtc_enabled": wrong})
+
     def test_extended_backup_requires_timezone_evidence(self):
         self.before["schedule_timezone"] = "UTC"
         for post in (self.after, {**self.after, "schedule_timezone": "Europe/Berlin"}):

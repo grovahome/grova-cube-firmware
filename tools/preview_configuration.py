@@ -8,7 +8,7 @@ from zipfile import BadZipFile
 
 from check_ota import (BACKUP_MAX_BYTES, DASHBOARD_LAYOUT_PATH, DASHBOARD_LAYOUT_MAX_BYTES, RESTORE_PREVIEW_PATH,
                        VIRTUAL_SENSORS_PATH, get_status, request_json)
-from configuration_backup import (check_receipt, dashboard_layout_digest, read_mqtt_inputs, read_climate_inputs, read_climate_targets, read_schedule_timezone,
+from configuration_backup import (check_receipt, dashboard_layout_digest, read_rtc_enabled, read_mqtt_inputs, read_climate_inputs, read_climate_targets, read_schedule_timezone,
                                   read_verified_backup, virtual_sensor_digest)
 from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX
 
@@ -79,6 +79,8 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
     board_id = manifest["cube_id"]
     first_status = get_status(origin)
     initial = checkpoint(first_status, board_id)
+    if "rtc_enabled" in manifest:
+        current_rtc = read_rtc_enabled(first_status)
     archived_targets = manifest.get("climate_targets")
     if archived_targets is not None:
         current_targets = read_climate_targets(first_status)
@@ -136,6 +138,8 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
         raise ValueError("Climate targets changed during preview")
     if (archived_mqtt is not None or references) and observed_bindings(last_status) != current_mqtt:
         raise ValueError("MQTT bindings changed during preview")
+    if "rtc_enabled" in manifest and read_rtc_enabled(last_status) != current_rtc:
+        raise ValueError("RTC setting changed during preview")
     if archived_inputs is not None and read_climate_inputs(last_status) != current_inputs:
         raise ValueError("Climate inputs changed during preview")
     report = {"archive_valid": True, "compatible": not missing,
@@ -156,6 +160,9 @@ def preview_configuration(archive, origin, *, capture_receipt=None):
     if archived_inputs is not None:
         report["climate_inputs"] = {"current": current_inputs, "archived": archived_inputs,
                                    "matches": current_inputs == archived_inputs}
+    if "rtc_enabled" in manifest:
+        report["rtc_enabled"] = {"current": current_rtc, "archived": manifest["rtc_enabled"],
+                                 "matches": current_rtc == manifest["rtc_enabled"]}
     if references:
         report["mqtt_rule_dependencies"] = mqtt_rule_coverage(references, current_mqtt, archived_mqtt)
     if archived_mqtt is not None:
