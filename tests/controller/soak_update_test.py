@@ -28,6 +28,26 @@ class SoakUpdateTest(unittest.TestCase):
         self.before = dict(self.after)
         self.assertEqual(self.check(self.after)["boot_session_id"], self.after["boot_session_id"])
 
+    def test_optional_ota_evidence_on_each_side_of_the_update(self):
+        valid = dict(self.after, ota_failure_count=2, ota_last_error="RECEIVE",
+                     ota_last_failed_transfer={"written_bytes": 40, "total_bytes": 80})
+        result = self.check(valid)
+        self.assertTrue(capture_evidence(valid, result)["preflight_acceptance_checked"])
+        slot_only = {"running_slot": "ota_0"}
+        self.assertNotIn("preflight_acceptance_checked",
+                         capture_evidence(dict(valid, firmware_ota=slot_only), result))
+        for ota in (dict(slot_only, state="valid"), dict(slot_only, acceptance="accepted"),
+                    dict(slot_only, state="aborted", acceptance="accepted")):
+            with self.assertRaisesRegex(ValueError, "acceptance"):
+                capture_evidence(dict(valid, firmware_ota=ota), result)
+        for change in (dict(ota_failure_count=0), dict(ota_last_error="AUTH"),
+                       dict(ota_last_failed_transfer={"written_bytes": 81, "total_bytes": 80})):
+            damaged = {**valid, **change}
+            with self.assertRaisesRegex(ValueError, "OTA"):
+                self.check(damaged)
+            with self.assertRaisesRegex(ValueError, "OTA"):
+                capture_evidence(damaged, result)
+
     def test_new_boot_gate_for_same_image_receipts(self):
         self.before.update(self.image)
         def checked(post):

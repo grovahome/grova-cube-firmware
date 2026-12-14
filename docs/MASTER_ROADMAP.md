@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001, archived update receipts.** Both saved receipts now use the same phase/count/byte checks as status. The .310 to .327 replay also confirmed that the capture recorded valid SDK state and application acceptance. All 14 update tests and 58 status checks passed offline.
+
 - **OTA-001, offline receipt consistency.** Nine malformed failure snapshots produced receipts before the fix. All nine are now rejected, including a zero count with a reported phase and a positive count without one. All 58 mocked OTA checks passed, including legacy phase-only status.
 
 - **OTA-001, Founder .389 host regression.** All eleven [boot scenarios](software-validation.md#founder-ota-boot-state-matrix) passed. Five additional SDK states kept a previously released configuration paused without confirming the image. Physical rollback remains open.

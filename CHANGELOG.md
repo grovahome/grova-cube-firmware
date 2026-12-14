@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Recheck optional failure and preflight acceptance fields in archived update evidence.
+
 - OTA-001. Check failure phase, counter and optional byte evidence even without explicit interruption flags.
 
 - OTA-001. Exercise missing partition, new, invalid, aborted and unknown image states at application startup.

@@ -763,6 +763,13 @@ Save that report. Verify the offline chain before launching the recorder:
 python tools/verify_soak_update.py before.zip after.json firmware.bin --board-id grova-core-7C4FADB7F400 --expect-slot ota_1
 ```
 
+The verifier checks optional failure evidence independently on each
+side of the reboot. A prior failure can coexist with an accepted running
+image. With `--capture-receipt`, a slot alone carries no acceptance claim.
+If either SDK state or application acceptance was captured, both must
+show `valid` and `accepted` for `preflight_acceptance_checked` to be true.
+Incomplete or contradictory claims fail verification.
+
 Supply the actual expected slot for that update. Add `--require-new-boot`
 when the procedure requires a restart, including a reinstall of the same image.
 The receipt records both boot IDs and whether the boot changed. When the

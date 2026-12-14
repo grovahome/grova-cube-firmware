@@ -85,6 +85,41 @@ def get_status(origin):
     return request_json(origin, STATUS_PATH)
 
 
+def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count=None,
+                     require_partial_ota_transfer=False):
+    """Validate optional failure fields in a status snapshot or a saved receipt."""
+    report = {}
+    error = status.get("ota_last_error")
+    if expected_ota_error is not None and error != expected_ota_error:
+        raise ValueError("Last OTA error does not match the expected phase")
+    if "ota_last_error" in status:
+        if error not in OTA_ERRORS:
+            raise ValueError("Invalid OTA error phase")
+        report["ota_last_error"] = error
+    failures = status.get("ota_failure_count")
+    valid_failures = type(failures) is int and 0 <= failures < 2**32
+    if after_ota_failure_count is not None and (not valid_failures or failures <= after_ota_failure_count):
+        raise ValueError("OTA failure count did not increase")
+    # Legacy firmware can report the last phase without a counter. Once
+    # available, the counter and phase refer to the same boot and callback.
+    if "ota_failure_count" in status:
+        if not valid_failures or (failures > 0) != ("ota_last_error" in status):
+            raise ValueError("Inconsistent OTA failure count and phase")
+        report["ota_failure_count"] = failures
+    progress = status.get("ota_last_failed_transfer")
+    if "ota_last_failed_transfer" in status:
+        if not isinstance(progress, dict):
+            raise ValueError("Malformed failed OTA transfer")
+        written, total = progress.get("written_bytes"), progress.get("total_bytes")
+        if (type(written) is not int or type(total) is not int or not 0 < total < 2**32 or not 0 <= written <= total
+                or error not in ("CONNECT", "RECEIVE", "END") or not valid_failures or failures == 0):
+            raise ValueError("Inconsistent failed OTA transfer")
+        report["ota_last_failed_transfer"] = {"written_bytes": written, "total_bytes": total}
+    if require_partial_ota_transfer and (progress is None or not 0 < written < total):
+        raise ValueError("Expected a failed OTA transfer with partial write progress")
+    return report
+
+
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,
                  expected_boot_session=None, previous_boot_session=None, require_accepted=False,
                  require_healthy=False, require_virtual_settings=False, expected_ota_error=None,
@@ -157,34 +192,9 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         report["boot_session_id"] = boot_session
     if require_healthy:
         report.update(healthy=True, settings_ok=True)
-    error = status.get("ota_last_error")
-    if expected_ota_error is not None and error != expected_ota_error:
-        raise ValueError("Last OTA error does not match the expected phase")
-    if "ota_last_error" in status:
-        if error not in OTA_ERRORS:
-            raise ValueError("Invalid OTA error phase")
-        report["ota_last_error"] = error
-    failures = status.get("ota_failure_count")
-    valid_failures = type(failures) is int and 0 <= failures < 2**32
-    if after_ota_failure_count is not None and (not valid_failures or failures <= after_ota_failure_count):
-        raise ValueError("OTA failure count did not increase")
-    # Legacy firmware can report the last phase without a counter. Once
-    # available, the counter and phase refer to the same boot and callback.
-    if "ota_failure_count" in status:
-        if not valid_failures or (failures > 0) != ("ota_last_error" in status):
-            raise ValueError("Inconsistent OTA failure count and phase")
-        report["ota_failure_count"] = failures
-    progress = status.get("ota_last_failed_transfer")
-    if "ota_last_failed_transfer" in status:
-        if not isinstance(progress, dict):
-            raise ValueError("Malformed failed OTA transfer")
-        written, total = progress.get("written_bytes"), progress.get("total_bytes")
-        if (type(written) is not int or type(total) is not int or not 0 < total < 2**32 or not 0 <= written <= total
-                or error not in ("CONNECT", "RECEIVE", "END") or not valid_failures or failures == 0):
-            raise ValueError("Inconsistent failed OTA transfer")
-        report["ota_last_failed_transfer"] = {"written_bytes": written, "total_bytes": total}
-    if require_partial_ota_transfer and (progress is None or not 0 < written < total):
-        raise ValueError("Expected a failed OTA transfer with partial write progress")
+    report.update(failure_evidence(status, expected_ota_error=expected_ota_error,
+                                   after_ota_failure_count=after_ota_failure_count,
+                                   require_partial_ota_transfer=require_partial_ota_transfer))
     if require_virtual_settings:
         virtual = status.get("virtual_sensors")
         virtual_revision = virtual.get("revision") if isinstance(virtual, dict) else None

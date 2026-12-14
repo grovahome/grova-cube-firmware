@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from zipfile import BadZipFile
 
-from check_ota import RESET_REASONS, runtime_diagnostics
+from check_ota import RESET_REASONS, failure_evidence, runtime_diagnostics
 from configuration_backup import (
     DIGEST_FIELDS, SCOPE_FIELDS, check_receipt, read_verified_backup, validate_climate_inputs,
     validate_climate_targets, validate_display_geometry, validate_hostname_prefix, validate_mqtt_inputs,
@@ -21,6 +21,7 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
     if receipt.get("hardware_profile") != FOUNDER_PROFILE or any(
             receipt.get(key) is not True for key in ("ota_ready", "paused", "all_outputs_off")):
         raise ValueError("Capture lacks a paused Founder ready for OTA with all outputs off")
+    failure_evidence(receipt)
     revision = receipt_chip_revision(receipt, required=require_chip_revision)
     if revision is not None and result.get("checked_chip_revision") != revision:
         raise ValueError("Postflight chip revision differs from the capture receipt")
@@ -41,6 +42,10 @@ def capture_evidence(receipt, result, *, require_slot_change=False, require_chip
         ota = receipt.get("firmware_ota")
         if not isinstance(ota, dict) or ota.get("running_slot") not in OTA_SLOTS:
             raise ValueError("Capture receipt lacks a valid running slot")
+        if "state" in ota or "acceptance" in ota:
+            if ota.get("state") != "valid" or ota.get("acceptance") != "accepted":
+                raise ValueError("Capture receipt has inconsistent OTA acceptance evidence")
+            evidence["preflight_acceptance_checked"] = True
         previous = ota["running_slot"]
         changed = previous != result["running_slot"]
         if changed and not result["boot_changed"]:
@@ -66,6 +71,7 @@ def verify_update(manifest, post, image, board, slot, *, expected_reset=None, re
         raise ValueError("Postflight lacks a healthy, paused Founder with all outputs off")
     if not exact_zero_readings(post.get("analog_setpoints_v"), FOUNDER_ANALOG_OUTPUT_IDS):
         raise ValueError("Postflight lacks two reported zero analog setpoints")
+    failure_evidence(post)
     ota = post.get("firmware_ota")
     if (not isinstance(ota, dict) or slot not in OTA_SLOTS or ota.get("running_slot") != slot or
             ota.get("state") != "valid" or ota.get("acceptance") != "accepted"):
