@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Check failure phase, counter and optional byte evidence even without explicit interruption flags.
+
 - OTA-001. Exercise missing partition, new, invalid, aborted and unknown image states at application startup.
 
 - TEST-004. Add a blank analog meter worksheet and an offline tolerance and uncertainty calculation per output.

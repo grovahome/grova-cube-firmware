@@ -300,6 +300,25 @@ class CheckOtaTest(unittest.TestCase):
         self.assertEqual(result, 2)
         self.assertIn("requires --expect-boot-session", error)
 
+    def test_failure_evidence_must_agree_even_without_interruption_options(self):
+        # Before .244 a valid phase could be reported without a counter.
+        for fields in ({}, {"ota_last_error": "BEGIN"}, {"ota_failure_count": 0},
+                       {"ota_last_error": "UNKNOWN", "ota_failure_count": 2**32 - 1}):
+            code, output, error = self.run_check({**STATUS, **fields})
+            self.assertEqual(code, 0, error)
+            receipt = json.loads(output)
+            for key, value in fields.items():
+                self.assertEqual(receipt[key], value)
+        for fields in ({"ota_failure_count": 0, "ota_last_error": "RECEIVE"},
+                       {"ota_failure_count": 1}, {"ota_last_error": "BAD"},
+                       {"ota_last_error": None}, {"ota_failure_count": True},
+                       {"ota_failure_count": -1}, {"ota_failure_count": 2**32},
+                       {"ota_failure_count": None}, {"ota_last_failed_transfer": None}):
+            with self.subTest(fields=fields):
+                code, output, error = self.run_check({**STATUS, **fields})
+                self.assertEqual((code, output), (2, ""))
+                self.assertIn("OTA", error)
+
     def test_partial_transfer_size_matches_local_candidate(self):
         data = ota_image(elf=bytes.fromhex("ab" * 32))
         self.image.write_bytes(data)

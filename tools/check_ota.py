@@ -160,16 +160,22 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
     error = status.get("ota_last_error")
     if expected_ota_error is not None and error != expected_ota_error:
         raise ValueError("Last OTA error does not match the expected phase")
-    if error in OTA_ERRORS:
+    if "ota_last_error" in status:
+        if error not in OTA_ERRORS:
+            raise ValueError("Invalid OTA error phase")
         report["ota_last_error"] = error
     failures = status.get("ota_failure_count")
     valid_failures = type(failures) is int and 0 <= failures < 2**32
     if after_ota_failure_count is not None and (not valid_failures or failures <= after_ota_failure_count):
         raise ValueError("OTA failure count did not increase")
-    if valid_failures:
+    # Legacy firmware can report the last phase without a counter. Once
+    # available, the counter and phase refer to the same boot and callback.
+    if "ota_failure_count" in status:
+        if not valid_failures or (failures > 0) != ("ota_last_error" in status):
+            raise ValueError("Inconsistent OTA failure count and phase")
         report["ota_failure_count"] = failures
     progress = status.get("ota_last_failed_transfer")
-    if progress is not None:
+    if "ota_last_failed_transfer" in status:
         if not isinstance(progress, dict):
             raise ValueError("Malformed failed OTA transfer")
         written, total = progress.get("written_bytes"), progress.get("total_bytes")

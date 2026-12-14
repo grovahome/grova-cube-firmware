@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001, offline receipt consistency.** Nine malformed failure snapshots produced receipts before the fix. All nine are now rejected, including a zero count with a reported phase and a positive count without one. All 58 mocked OTA checks passed, including legacy phase-only status.
+
 - **OTA-001, Founder .389 host regression.** All eleven [boot scenarios](software-validation.md#founder-ota-boot-state-matrix) passed. Five additional SDK states kept a previously released configuration paused without confirming the image. Physical rollback remains open.
 
 - **TEST-004, offline analog worksheet.** The [meter worksheet](board-bringup.md#offline-analog-worksheet) grades each channel independently against a supplied tolerance. Four synthetic tests passed. The blank form remains INCONCLUSIVE. The operator report of 14 December still lacks meter values, tolerance and a separate return-to-zero observation.
