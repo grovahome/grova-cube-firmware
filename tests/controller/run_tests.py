@@ -112,7 +112,8 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--control-ack-memory'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-boot-session'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--rapid-restarts'], cwd=root, check=True)
-    subprocess.run([str(api_binary), '--pump-budget'], cwd=root, check=True)
+    for scenario in ('--pump-budget', '--event-readback', '--budget-readback', '--plan-reservation-readback'):
+        subprocess.run([str(api_binary), scenario], cwd=root, check=True)
     subprocess.run([str(api_binary), '--plan-pump-budget'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--auto-pump-budget'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--concurrent-faults'], cwd=root, check=True)

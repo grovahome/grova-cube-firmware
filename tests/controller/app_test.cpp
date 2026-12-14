@@ -89,10 +89,12 @@ unsigned long millis() {
 }
 void delay(unsigned long ms) { nowMs += ms; }
 static int gpio[49] = {};
+static unsigned highWrites[49] = {};
 static unsigned outputDriverWrites = 0;
 void digitalWrite(int pin, int value) {
   ++outputDriverWrites;
   gpio[pin] = value;
+  if (value == HIGH) ++highWrites[pin];
 }
 void pinMode(int, int) {}
 static bool failOutputInit = false;
@@ -1933,6 +1935,34 @@ int main(int argc, char** argv) {
       founderApp::loop();
     }
     assert(!restMode_isEnabled() && manualFans[0] > 60);
+    return 0;
+  }
+  if (!strcmp(mode, "--event-readback") || !strcmp(mode, "--budget-readback")) {
+    const bool event = !strcmp(mode, "--event-readback");
+    JsonDocument config;
+    assert(!deserializeJson(config, rebootConfig));
+    config["equipment"][0]["max_daily_runtime_ms"] = 1000;
+    String body;
+    serializeJson(config, body);
+    assert(run(body.c_str()) && founderApp::setRest(false));
+    nowMs = 600000;
+    const auto pin = founder::OUTPUTS[1].pin;
+    const auto before = highWrites[pin];
+    const auto key = event ? "founder-devices/events" : "founder-devices/pump-budget";
+    testNvs::afterWrite = [&](const std::string& written) {
+      if (written != key) return;
+      if (event) testNvs::data.at(written).back() ^= 1;
+      else testNvs::failReadKey = written;
+    };
+    const char* pulse = R"({"cmd":"run_device","id":"dev1","runtime_ms":100,"event_id":"readback"})";
+    assert(!run(pulse));
+    testNvs::afterWrite = {};
+    testNvs::failReadKey.clear();
+    assert(testNvs::data.count(key));
+    if (event) assert(!founderEquipment::settingsReady());
+    else assert(founderEquipment::pumpBudgetRepairNeeded());
+    assert(!run(pulse));
+    assert(highWrites[pin] == before && founderOutputs::applied(1) == 0);
     return 0;
   }
   if (!strcmp(mode, "--pump-budget")) {
@@ -8557,6 +8587,22 @@ int main(int argc, char** argv) {
       assert(!r["water_delivery_verified"].as<bool>());
       founderApp::loop();
       assert(founderOutputs::applied(1) == 0);
+      return 0;
+    }
+    if (!strcmp(mode, "--plan-reservation-readback")) {
+      minuteOfDay = 450;
+      assert(run(config));
+      nowMs = 600000;
+      minuteOfDay = 480;
+      const auto pin = founder::OUTPUTS[1].pin;
+      const auto before = highWrites[pin];
+      testNvs::afterWrite = [](const std::string& key) {
+        if (key == "founder-devices/plan-ledger") testNvs::data.at(key).pop_back();
+      };
+      founderApp::loop();
+      testNvs::afterWrite = {};
+      assert(restMode_isEnabled() && !founderEquipment::settingsReady());
+      assert(highWrites[pin] == before && founderOutputs::applied(1) == 0);
       return 0;
     }
     if (!strcmp(argv[1], "--plan-journal-faults")) {

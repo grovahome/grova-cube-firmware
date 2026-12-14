@@ -926,6 +926,21 @@ and the controller stays paused until an explicit release. The
 browser test verifies that a settings fault with the Pause save
 warning enables only the Pause action on the operation button.
 
+## Founder timed reservation readback
+
+The .383 host tests changed a stored event byte, blocked the budget read
+and removed one schedule journal byte after writes reported full lengths.
+Earlier code accepted both manual commands and continued the automatic
+schedule. The new checks rejected both commands and paused the schedule.
+The GPIO adapter counted no rising command, including within a single pass.
+The event ledger became unavailable on a mismatch. A failed budget check
+reported that repair was needed. Retry did not start a pulse.
+
+The verifier allocates one record-sized buffer before the write and
+releases it after comparison. A failed allocation blocks saving. This
+avoids an extra journal-sized buffer on the loop stack. Physical flash
+latency, heap margin, interrupted writes and loaded cutoff remain open.
+
 ## Founder Pause and release write order
 
 Founder .382 checks the saved intent length and bytes immediately after

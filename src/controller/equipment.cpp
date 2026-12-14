@@ -280,9 +280,23 @@ static bool usesBudget(const Device (&rows)[Count]) {
   for (const auto& row : rows) if (row.dailyLimitMs) return true;
   return false;
 }
+// Keep the second journal copy off the control task stack. Allocate before
+// writing so allocation failure cannot change the persisted reservation.
+enum class ReservationWrite { NotSaved, Unverified, Confirmed };
+template <typename T>
+static ReservationWrite writeReservation(const char* key, const T& next) {
+  std::unique_ptr<uint8_t[]> saved(new (std::nothrow) uint8_t[sizeof(T)]);
+  if (!saved || settings.putBytes(key, &next, sizeof(T)) != sizeof(T)) return ReservationWrite::NotSaved;
+  if (settings.getBytesLength(key) != sizeof(T) ||
+      settings.getBytes(key, saved.get(), sizeof(T)) != sizeof(T) ||
+      memcmp(saved.get(), &next, sizeof(T)) != 0) {
+    return ReservationWrite::Unverified;
+  }
+  return ReservationWrite::Confirmed;
+}
 static bool saveBudget(PumpBudget next) {
   next.checksum = founderStorage::bytesChecksum(&next, offsetof(PumpBudget, checksum));
-  if (settings.putBytes("pump-budget", &next, sizeof(next)) != sizeof(next)) {
+  if (writeReservation("pump-budget", next) != ReservationWrite::Confirmed) {
     budgetReady = false;
     return false;
   }
@@ -387,7 +401,7 @@ static bool chargeBudget(const Device& device, uint32_t runtime, uint32_t epoch)
 }
 static bool savePlanLedger(PlanLedger next) {
   next.checksum = planChecksum(next);
-  if (settings.putBytes("plan-ledger", &next, sizeof(next)) != sizeof(next)) {
+  if (writeReservation("plan-ledger", next) != ReservationWrite::Confirmed) {
     plansOk = false;
     return false;
   }
@@ -1286,9 +1300,9 @@ static bool reserve(unsigned i, const char* event) {
   action.slot = i;
   next.next = (next.next + 1) % 16;
   next.checksum = checksum(next);
-  if (settings.putBytes("events", &next, sizeof(next)) != sizeof(next)) {
-    return false;
-  }
+  const auto saved = writeReservation("events", next);
+  if (saved == ReservationWrite::Unverified) eventsOk = false;
+  if (saved != ReservationWrite::Confirmed) return false;
   ledger = next;
   return true;
 }
