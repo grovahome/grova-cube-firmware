@@ -628,18 +628,33 @@ static int bucketHistoryJson(const BucketRecorder<Count, Interval>* tier,
   meta["omitted_samples"] = tier ? tier->omitted : 0;
   const BucketSeries<Count>* selected = nullptr;
   if (catalog) {
-    auto items = meta["series"].to<JsonArray>();
+    size_t estimate = measureJson(meta) + 16;
     if (tier) {
       for (const auto& entry : tier->series) {
-        if (!entry.used) continue;
-        auto row = items.add<JsonObject>();
-        row["source"] = entry.source;
+        if (entry.used) estimate += 52 + strlen(entry.source) + strlen(metricName(entry.metric)) + strlen(metricUnit(entry.metric));
+      }
+    }
+    HistoryResponse out(output, estimate, BucketResponseMaxBytes);
+    out.object(meta, true);
+    out += ",\"series\":[";
+    JsonDocument row;
+    bool comma = false;
+    if (tier) {
+      for (const auto& entry : tier->series) {
+        if (!entry.used || !out.ok()) continue;
+        if (comma) out += ',';
+        comma = true;
+        row["source"] = static_cast<const char*>(entry.source);
         row["signal"] = metricName(entry.metric);
         row["unit"] = metricUnit(entry.metric);
         row["kind"] = entry.metric >= SIGNAL_COUNT && entry.metric < FirstVirtualMetric ? "output" : "sensor";
+        out.object(row, false);
       }
     }
-  } else if (tier) {
+    out += "]}";
+    return historyResult(out, output);
+  }
+  if (tier) {
     for (const auto& entry : tier->series) {
       if (entry.used && source == entry.source && signal == metricName(entry.metric)) {
         selected = &entry;

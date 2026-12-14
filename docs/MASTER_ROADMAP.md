@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-001, Founder .361.** Daily, weekly and monthly history catalogs serialize one metadata row at a time. The native full-capacity test read all three catalogs with 57 sensor probes and seven output series. The Founder suite, S3 build and standalone image verification passed. Physical heap and fragmentation measurements remain open.
+
 - **CFG-002, RTC backup scope.** Version 6 configuration archives optionally capture the RTC calendar enable setting and compare it during preview and OTA postflight. Both flag values, missing or invalid evidence and combinations with earlier scopes passed offline (48 OTA/backup tests and eight postflight tests).
 
 - **HIST-004, host archive.** SQLite backup now checks the saved page budget before copying and uses the same committed snapshot through the copy. A concurrent WAL writer committed a new retention setting while the backup retained the old one. An over-budget archive stopped before page copying. All 34 archive and history tests passed.

@@ -9186,6 +9186,19 @@ int main(int argc, char** argv) {
       assert(series["values"][0].as<double>() < -1e38 && isfinite(series["values"][0].as<double>()));
     }
   }
+  for (const auto catalog : {founderHistory::dailyJson, founderHistory::weeklyJson, founderHistory::monthlyJson}) {
+    String listing;
+    assert(catalog("", "", listing) == 200 && !deserializeJson(maximumReport, listing));
+    const auto rows = maximumReport["series"].as<JsonArrayConst>();
+    assert(rows.size() == 64);
+    unsigned probes = 0;
+    for (auto row : rows) {
+      if (row["source"].as<std::string>().find("history-probe-") != 0) continue;
+      assert(row["signal"] == "climate.temperature_c" && row["unit"] == "C" && row["kind"] == "sensor");
+      ++probes;
+    }
+    assert(probes == 57);  // Seven output series share the 64 slots.
+  }
   String maximumBuckets;
   testString::largestReserve = 0;
   assert(founderHistory::monthlyJson(wideSource, "climate.temperature_c", maximumBuckets) == 200);
