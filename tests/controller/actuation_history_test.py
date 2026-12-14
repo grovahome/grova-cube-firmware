@@ -807,6 +807,49 @@ archive.configure(Path(sys.argv[2]), "board", 1, int(sys.argv[3]), max_kib=256)
             configure(archive, "board", 2, now, max_kib=archive.stat().st_size // 1024 + 8)
             self.assertEqual(ingest(archive, src, "board", selection, now)["existing"], result["inserted"])
 
+    def test_full_measured_age_selection_rolls_back_expiry_and_retries(self):
+        now = 1701000000
+        cube, boot = "grova-core-001122334455", "ab" * 8
+        keys = [(f"sensor{i}", QUANTITY) for i in range(64)]
+        samples = [{"uptime_ms": i * 30000, "epoch_s": now - (119-i) * 30} for i in range(120)]
+
+        def respond(origin, route, limit, *, history_series):
+            self.assertEqual(limit, 24 * 1024)
+            source, signal = history_series
+            index = int(source.removeprefix("sensor"))
+            values = [None if i % 10 == 0 else index for i in range(120)]
+            return {"volatile": True, "interval_s": 30, "capture": {"cube_id": cube, "boot_session_id": boot},
+                    "samples": samples, "series": [{"source": source, "signal": signal, "kind": "sensor", "unit": "C",
+                    "values": values, "sample_age_ms": [None if v is None else index + 1 for v in values]}]}
+
+        with tempfile.TemporaryDirectory() as directory, patch("archive_history.time.time", return_value=now):
+            archive = Path(directory) / "full.sqlite"
+            configure(archive, cube, 1, now, max_kib=64)
+            with closing(sqlite3.connect(archive)) as db, db:
+                db.execute("INSERT INTO points VALUES(?,?,?,?,?,?,?,?,?,?)",
+                           (now-86401, "prior", QUANTITY, "C", "sensor", 10, 1, 1, cube, boot))
+            def record():
+                with patch("archive_history.request_json", side_effect=respond) as get:
+                    try:
+                        return pull(archive, "fixture", cube, keys, boot, sample_ages=True)
+                    finally:
+                        self.assertEqual(get.call_count, 64)
+            with self.assertRaises(sqlite3.OperationalError) as full:
+                record()
+            self.assertEqual(full.exception.sqlite_errorcode, sqlite3.SQLITE_FULL)
+            with closing(sqlite3.connect(archive)) as db:
+                self.assertEqual(db.execute("SELECT source FROM points").fetchall(), [("prior",)])
+            # Advance the size limit before the old point reaches expiry on the retry.
+            configure(archive, cube, 1, now - 2, max_kib=2048)
+            result = record()
+            self.assertEqual((result["inserted"], result["expired_points"]), (7680, 1))
+            self.assertEqual(record()["existing"], 7680)
+            with closing(sqlite3.connect(archive)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM points WHERE value IS NULL "
+                                            "AND sample_age_ms IS NULL").fetchone(), (768,))
+                self.assertEqual(db.execute("SELECT value,sample_age_ms FROM points WHERE source='sensor63' "
+                                            "AND uptime=30000").fetchone(), (63, 64))
+
     def test_archive_full_rolls_back_whole_import(self):
         now = 1700001000
         history = snapshot()

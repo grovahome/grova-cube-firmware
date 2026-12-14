@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-004. The maximum measured-age selection (64 series by 120 captures) hit a real SQLite page ceiling.
+
 - OTA-001. Archived postflight verification independently checks an observed ESP32-S3 silicon revision against the local application's verified header.
 
 - CFG-001, Founder .377. Explicit RTC policy saves now write a checked mode and complement.
