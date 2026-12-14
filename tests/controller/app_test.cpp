@@ -3034,6 +3034,22 @@ int main(int argc, char** argv) {
     assert(run(Release));
     founderApp::loop();
     assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
+    for (const std::vector<uint8_t>& broken : std::vector<std::vector<uint8_t>>{{2}, {255}, {0, 1}}) {
+      testNvs::data[RestKey] = broken;
+      reboot();
+      checkPaused();
+      assert(statusJson()["settings_checks"]["pause"] == false && testNvs::data.at(RestKey) == broken);
+      assert(!run(Release));
+      testNvs::failKey = RestKey;
+      assert(!run(Pause) && testNvs::data.at(RestKey) == broken);
+      testNvs::failKey.clear();
+      assert(run(Pause) && statusJson()["settings_checks"]["pause"] == true);
+      reboot();
+      checkPaused();
+      assert(run(Release));
+      founderApp::loop();
+      assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
+    }
     std::cout << "Founder split Pause/release storage, cold restart and corrupt intent repair passed\n";
     return 0;
   }

@@ -36,7 +36,7 @@ public:
     testNvs::data[key(k)] = std::vector<uint8_t>(bytes, bytes + size); if(testNvs::afterWrite)testNvs::afterWrite(key(k)); return size;
   }
   size_t putBool(const char* k, bool value) { return putBytes(k, &value, sizeof(value)); }
-  bool getBool(const char* k, bool value = false) { return read(k, value); }
+  bool getBool(const char* k, bool value = false) { return getUChar(k, value ? 1 : 0) == 1; }
   uint8_t getUChar(const char* k, uint8_t value = 0) { return read(k, value); }
   int8_t getChar(const char* k, int8_t value = 0) { return read(k, value); }
   int32_t getInt(const char* k, int32_t value = 0) { return read(k, value); }

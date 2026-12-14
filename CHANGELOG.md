@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001, Founder .365. With a valid schedule release, a corrupt Pause byte previously allowed resumed drive in the host simulation.
+
 - CFG-003, Founder .364. The local settings page can reset just the two climate targets in Pause.
 
 - PERF-003, offline stage handoff. The auditor can verify the qualification start and first status sample after replaying a passed pretest.

@@ -6,18 +6,28 @@
 static Preferences restSettings;
 static bool settingsReady = false;
 static bool restEnabled = false;
-static bool persistedEnabled = false;
+enum class SavedMode { Missing, Paused, Released, Invalid };
+static SavedMode savedMode = SavedMode::Missing;
 
 void restMode_begin() {
   settingsReady = restSettings.begin("vgrow-rest", false);
 
   if (!settingsReady) {
+    savedMode = SavedMode::Invalid;
+    restEnabled = true;
     Serial.println("Rest mode settings unavailable");
     return;
   }
 
-  restEnabled = restSettings.getBool("enabled", false);
-  persistedEnabled = restEnabled;
+  savedMode = SavedMode::Missing;
+  if (restSettings.isKey("enabled")) {
+    switch (restSettings.getUChar("enabled", UINT8_MAX)) {
+      case 0: savedMode = SavedMode::Released; break;
+      case 1: savedMode = SavedMode::Paused; break;
+      default: savedMode = SavedMode::Invalid; break;
+    }
+  }
+  restEnabled = savedMode == SavedMode::Paused || savedMode == SavedMode::Invalid;
   Serial.print("Rest mode loaded: ");
   Serial.println(restMode_getName());
 }
@@ -27,18 +37,24 @@ bool restMode_isEnabled() {
 }
 
 bool restMode_settingsReady() {
-  return settingsReady;
+  return settingsReady && savedMode != SavedMode::Invalid;
+}
+
+bool restMode_hasSavedRelease() {
+  return savedMode == SavedMode::Released;
 }
 
 bool restMode_setEnabled(bool enabled, bool saveNow) {
   // Enter safety immediately, even if storage is unavailable. Leaving it must
   // first persist successfully. Track RAM-only changes so they are saved later.
+  if (!enabled && !restMode_settingsReady()) return false;
   if (enabled) restEnabled = true;
   if (saveNow) {
     if (!settingsReady) return false;
-    if (persistedEnabled != enabled || !restSettings.isKey("enabled")) {
+    const auto requested = enabled ? SavedMode::Paused : SavedMode::Released;
+    if (savedMode != requested || !restSettings.isKey("enabled")) {
       if (restSettings.putBool("enabled", enabled) != 1) return false;
-      persistedEnabled = enabled;
+      savedMode = requested;
     }
   }
   restEnabled = enabled;

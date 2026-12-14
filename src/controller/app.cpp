@@ -351,9 +351,7 @@ void bootSafetyBegin(const char* resetReason) {
   restMode_begin();
   resumeFailed = false;
   pauseSaveFailed = false;
-  Preferences bootState;
-  const bool previouslyReleased =
-      bootState.begin("vgrow-rest", true) && !bootState.getBool("enabled", true);
+  const bool previouslyReleased = restMode_hasSavedRelease();
   bootAcceptance = inspectBootAcceptance();
   const bool requirePause = rapidRestartPause || bootAcceptanceBlocksOperation() ||
                             !founderEvents::resetAllowsScheduleResume(resetReason);
