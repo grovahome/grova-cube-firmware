@@ -1337,6 +1337,14 @@ Snapshots from older builds can omit the field.
 equipment, pause, clock, fan and Wi-Fi configuration. These are the existing
 checks used by `settings_ok`. Clock and Wi-Fi storage readiness are independent
 of the current clock synchronization and Wi-Fi connection.
+When the fan check fails, local status also lists `fan_policy_checks.FAN1` and
+`FAN2`. An unreadable record, wrong length or unrecognized schema stays in
+storage. A missing factory record must be saved successfully before release.
+To reset a failed channel to its defaults, send the local `repair_fan_policy`
+command with numeric `fan` (1 or 2) and the current `boot_session_id` in
+Pause, after stopping any output test. It saves Pause before repairing the
+selected channel. Review its defaults before explicitly releasing operation.
+
 The System view lists failed checks. The central settings warning names
 the failed checks when available and opens the System diagnostics.
 The diagnostics download includes only

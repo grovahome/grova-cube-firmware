@@ -780,6 +780,11 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   checks["pause"] = restMode_settingsReady();
   checks["clock"] = time_settingsReady();
   checks["fan"] = fanPolicy_settingsReady();
+  if (!fanPolicy_settingsReady() && view == StatusView::Local) {
+    auto channels = j["fan_policy_checks"].to<JsonObject>();
+    channels["FAN1"] = fanPolicy_channelReady(1);
+    channels["FAN2"] = fanPolicy_channelReady(2);
+  }
   checks["wifi"] = wifiOTA_storageReady();
   if (settingsReady) {
     auto optionalChecks = j["optional_settings_checks"].to<JsonObject>();
@@ -1355,6 +1360,17 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     if (!validTargets(next)) return result(response, false, "Rejected: check Rest, range or storage", "COMMAND_VALIDATION");
     ok = storeTargets(next);
     if (!ok) return result(response, false, "Rejected: check Rest, range or storage", "SETTINGS_STORAGE");
+  } else if (!strcmp(cmd, "repair_fan_policy") && !remote) {
+    const unsigned fan = j["fan"].as<unsigned>();
+    if (!j["fan"].is<unsigned>() || fan < 1 || fan > FAN_CHANNEL_COUNT || bootField.isUnbound() ||
+        !restMode_isEnabled() || founderOutputTest::running() || fanPolicy_channelReady(fan))
+      return result(response, false, "Check Pause, boot and affected fan", "FAN_POLICY_REPAIR");
+    // Revoke any saved schedule release before making storage healthy again.
+    intentActive = resumePlans = false;
+    if (!restMode_setEnabled(true, true) || !saveOperationIntent(true) || !fanPolicy_reset(fan))
+      return result(response, false, "Could not save Pause or default fan policy", "SETTINGS_STORAGE");
+    fan_applyPolicyConfig(fan);
+    return result(response, true, "Fan policy reset in Pause");
   } else if (!strcmp(cmd, "reset_climate_targets") && !remote) {
     const auto expected = j["expected_targets"].as<JsonObjectConst>();
     if (!restMode_isEnabled() || bootField.isUnbound() || !expected["temperature_c"].is<float>() ||

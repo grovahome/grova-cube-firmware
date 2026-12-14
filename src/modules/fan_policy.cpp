@@ -62,6 +62,7 @@ struct PersistedFanPolicy {
 
 static Preferences settings;
 static bool settingsReady = false;
+static bool channelReady[FAN_CHANNEL_COUNT] = {};
 static bool defaultsCaptured = false;
 static FanDeviceConfig defaultDevices[FAN_CHANNEL_COUNT];
 static FanAutomationConfig defaultAutomation[FAN_CHANNEL_COUNT];
@@ -389,13 +390,21 @@ void fanPolicy_begin() {
     return;
   }
   for (int fan = 1; fan <= FAN_CHANNEL_COUNT; fan++) {
-    if (!loadFan(fan)) storeOperatingPolicy(fan, fanControl_getAutomationConfig(fan));
+    char key[8];
+    snprintf(key, sizeof(key), "fan%d", fan);
+    channelReady[fan - 1] = settings.isKey(key) ? loadFan(fan)
+        : storeOperatingPolicy(fan, fanControl_getAutomationConfig(fan));
   }
   Serial.println("Fan policies loaded");
 }
 
 bool fanPolicy_settingsReady() {
+  for (bool ready : channelReady) if (!ready) return false;
   return settingsReady;
+}
+
+bool fanPolicy_channelReady(int fan) {
+  return settingsReady && fan >= 1 && fan <= FAN_CHANNEL_COUNT && channelReady[fan - 1];
 }
 
 uint32_t fanPolicy_schemaVersion() {
@@ -408,7 +417,7 @@ int fanPolicy_extractFan(const String& body) {
 }
 
 bool fanPolicy_setOperatingMode(int fan, FanOperatingMode mode, int manualPercent) {
-  if (fan < 1 || fan > FAN_CHANNEL_COUNT) return false;
+  if (!fanPolicy_channelReady(fan)) return false;
   FanAutomationConfig automation = fanControl_getAutomationConfig(fan);
   automation.defaultMode = mode;
   if (mode == FAN_MODE_MANUAL) automation.manualPercent = constrain(manualPercent, 0, 100);
@@ -420,8 +429,10 @@ bool fanPolicy_setOperatingMode(int fan, FanOperatingMode mode, int manualPercen
 bool fanPolicy_reset(int fan) {
   if (fan < 1 || fan > FAN_CHANNEL_COUNT || !defaultsCaptured) return false;
   const int index = fanIndex(fan);
-  return storeAndApplyPolicy(fan, defaultDevices[index], defaultAutomation[index],
-                             defaultIntervals[index], defaultSchedules[index]);
+  if (!storeAndApplyPolicy(fan, defaultDevices[index], defaultAutomation[index],
+                           defaultIntervals[index], defaultSchedules[index])) return false;
+  channelReady[index] = true;
+  return true;
 }
 
 static bool parseMode(const char* value, FanOperatingMode& mode) {
@@ -464,6 +475,11 @@ bool fanPolicy_applyJson(const String& body, String& responseJson) {
   FanScheduleConfig schedules[FAN_MAX_SCHEDULES_PER_CHANNEL];
   for (int i = 0; i < FAN_MAX_SCHEDULES_PER_CHANNEL; i++) {
     schedules[i] = fanSchedule_getConfig(fan, i);
+  }
+
+  if (!fanPolicy_channelReady(fan)) {
+    response(responseJson, false, "fan policy requires reset");
+    return false;
   }
 
   bool touched = false;

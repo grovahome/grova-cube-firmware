@@ -248,7 +248,7 @@ const char* fan_getReasonName(int fan) {
 
 #if defined(GROVA_FOUNDER_APP)
 bool fan_startTest(int fan, int percent) {
-  if (testFan || !restMode_isEnabled() || !fanHw_isEnabled(fan) || fan_getTachoFault(fan) ||
+  if (testFan || !fanPolicy_channelReady(fan) || !restMode_isEnabled() || !fanHw_isEnabled(fan) || fan_getTachoFault(fan) ||
       percent <= 0 || percent > 100) {
     return false;
   }
@@ -335,7 +335,7 @@ void fan_loop() {
     control.reason = decision.reason;
     control.decisionPriority = decision.priority;
 
-    if (!fanHw_isEnabled(fan) || decision.immediateStop) {
+    if (!fanPolicy_channelReady(fan) || !fanHw_isEnabled(fan) || decision.immediateStop) {
       device.forceOff();
     } else {
       device.requestPercent(decision.requestedPercent);

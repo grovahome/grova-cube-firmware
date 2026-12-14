@@ -380,8 +380,15 @@ bool fan_setTestLevel(int) { return fanUnderTest; }
 bool fan_testing() { return fanUnderTest; }
 void fan_stopTest() { fanUnderTest = false; }
 void fan_forceOff() { fanUnderTest = false; ++outputDriverWrites; }
-bool fanPolicy_settingsReady() {
-  return true;
+static bool policyHealthy[] = {true, true};
+static bool failPolicyRepair = false;
+bool fanPolicy_channelReady(int fan) {
+  return (fan == 1 || fan == 2) && policyHealthy[fan - 1];
+}
+bool fanPolicy_settingsReady() { return policyHealthy[0] && policyHealthy[1]; }
+bool fanPolicy_reset(int fan) {
+  if (failPolicyRepair || (fan != 1 && fan != 2)) return false;
+  return policyHealthy[fan - 1] = true;
 }
 static int manualFans[2] = {};
 static bool failFanSave = false;
@@ -2724,6 +2731,25 @@ int main(int argc, char** argv) {
     assert(afterReset == beforeReset);
     founderApp::settingsBegin();
     assert(getTargetTemp() == 23 && getTargetHum() == 65 && restMode_isEnabled());
+    const std::string repair = std::string(R"({"cmd":"repair_fan_policy","fan":2,"boot_session_id":")") +
+        founderApp::bootSession() + R"("})";
+    assert(!run(repair.c_str()));
+    assert(founderApp::setRest(false));
+    policyHealthy[1] = false;
+    assert(!run(repair.c_str()));
+    assert(founderApp::setRest(true));
+    const auto failedFan = statusJson();
+    assert(failedFan["settings_checks"]["fan"] == false && failedFan["fan_policy_checks"]["FAN1"] == true);
+    assert(failedFan["fan_policy_checks"]["FAN2"] == false && !founderApp::setRest(false));
+    assert(!run(repair.c_str(), true) && !run(R"({"cmd":"repair_fan_policy","fan":2})"));
+    testNvs::failKey = "founder-app/operation";
+    assert(!run(repair.c_str()) && !policyHealthy[1]);
+    testNvs::failKey.clear();
+    failPolicyRepair = true;
+    assert(!run(repair.c_str()) && !policyHealthy[1]);
+    failPolicyRepair = false;
+    assert(run(repair.c_str()) && policyHealthy[1] && restMode_isEnabled() && !run(repair.c_str()));
+    assert(!statusJson()["fan_policy_checks"].is<JsonObject>());
     std::cout << "Founder optional startup checks isolate and repair corrupt display preferences\n";
     return 0;
   }

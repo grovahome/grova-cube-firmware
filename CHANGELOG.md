@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Unreadable fan policy records now remain available for diagnosis and hold Founder release.
+
 - OTA-001. The postflight application check now verifies the ESP32-S3 silicon revision at each status checkpoint against the same locally verified image.
 
 - TEST-004 / CORE-003. The offline pump trace worksheet now correlates local before/after status counters for the selected digital port across one board, firmware, ELF and boot.

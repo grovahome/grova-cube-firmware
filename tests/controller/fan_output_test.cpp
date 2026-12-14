@@ -298,6 +298,32 @@ int main() {
   assert(fanControl_getAutomationConfig(1).manualPercent == 88 && fanPolicy_reset(1));
   assert(fan_setAuto(1, true) && !fan_isManual(1));
   assert(fan_setManual(1, 0, true));
+  const auto fan1 = testNvs::data.at("grova-fan/fan1");
+  const auto fan2 = testNvs::data.at("grova-fan/fan2");
+  for (bool failRead : {false, true}) {
+    auto damaged = fan1;
+    if (failRead) testNvs::failReadKey = "grova-fan/fan1";
+    else damaged.front() ^= 0x80;
+    testNvs::data["grova-fan/fan1"] = damaged;
+    fanPolicy_begin();
+    assert(!fanPolicy_settingsReady() && !fanPolicy_channelReady(1) && fanPolicy_channelReady(2));
+    assert(!fan_startTest(1, 40) && !fan_setAuto(1, true));
+    assert(!fanPolicy_applyJson(R"({"fan":1,"section":"AUTOMATION","manual_percent":88})", reply));
+    assert(testNvs::data.at("grova-fan/fan1") == damaged);
+    testNvs::failReadKey.clear();
+    testNvs::failKey = "grova-fan/fan1";
+    assert(!fanPolicy_reset(1) && !fanPolicy_channelReady(1));
+    testNvs::failKey.clear();
+    assert(fanPolicy_reset(1) && fanPolicy_settingsReady());
+    assert(testNvs::data.at("grova-fan/fan2") == fan2);
+  }
+  testNvs::data.erase("grova-fan/fan1");
+  testNvs::failKey = "grova-fan/fan1";
+  fanPolicy_begin();
+  assert(!fanPolicy_settingsReady() && !testNvs::data.count("grova-fan/fan1"));
+  testNvs::failKey.clear();
+  fanPolicy_begin();
+  assert(fanPolicy_settingsReady() && testNvs::data.at("grova-fan/fan2") == fan2);
   checkPausedAnalogTest(3, 2);
   checkPausedAnalogTest(4, 3);
   std::cout << "Founder 0-10 V test service: level, deadline and setup interlock passed\n";

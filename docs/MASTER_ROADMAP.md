@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .367 (1,853,088 bytes, SHA-256 `246082cd569860129772f28cf1532a4432b496d251480e33cd8eb55ff0149194`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .368 (1,854,304 bytes, SHA-256 `93462acb2964dbe7dcd133df3ab562cbaa5d085d82515d4f002f866dd688f823`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **CFG-001.** Unreadable fan policy records now remain available for diagnosis and hold Founder release. Missing defaults must persist successfully. The local boot-bound repair saves Pause before restoring just the affected fan. Native storage failure injection and command guards, three firmware builds and the .368 first-flash verification passed.
 
 - **OTA-001.** The postflight application check now verifies the ESP32-S3 silicon revision at each status checkpoint against the same locally verified image. Malformed revision ranges fail before status access. Legacy status without a silicon revision leaves this check unclaimed. The 50 OTA/backup tests passed, with 58 package tests passing and one Windows symlink case skipped.
 
