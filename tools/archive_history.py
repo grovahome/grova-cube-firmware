@@ -322,7 +322,10 @@ def staged_export(archive, destination):
             copyfileobj(pending, destination, length=16 * 1024)
 
 
-def export_window(path, selection, start, end, now, stream, *, cube_id=None, boot=None, output_format="jsonl"):
+def export_window(path, selection, start, end, now, stream, *, cube_id=None, boot=None, output_format="jsonl",
+                  max_bytes=None):
+    if max_bytes is not None and (type(max_bytes) is not int or max_bytes < 0):
+        raise ValueError("Export byte limit must be a nonnegative integer")
     if output_format not in ("jsonl", "influx"):
         raise ValueError("Expected jsonl or influx export format")
     if cube_id is not None and not CUBE_ID.fullmatch(cube_id):
@@ -333,10 +336,18 @@ def export_window(path, selection, start, end, now, stream, *, cube_id=None, boo
     if not keys or start is not None and end is not None and start >= end:
         raise ValueError("Select a series and a nonempty half-open time interval")
     with staged_export(path, stream) as pending:
-        write_export_snapshot(path, keys, start, end, now, pending, cube_id, boot, output_format)
+        write_export_snapshot(path, keys, start, end, now, pending, cube_id, boot, output_format, max_bytes)
 
 
-def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, output_format):
+def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, output_format, max_bytes=None):
+    def emit(line):
+        nonlocal max_bytes
+        if max_bytes is not None:
+            max_bytes -= len(line.encode("utf-8"))
+            if max_bytes < 0:
+                raise ValueError("History export exceeds the requested byte limit")
+        stream.write(line)
+
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
         controller, days = archive_settings(db)
@@ -373,7 +384,7 @@ def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, ou
             if output_format == "influx":
                 if value is not None:
                     prefix = series_prefix(controller, source, signal, unit)
-                    stream.write(point_line(prefix, value, uptime, epoch, age, capture))
+                    emit(point_line(prefix, value, uptime, epoch, age, capture))
                 continue
             record = {"controller": controller, "source": source, "signal": signal, "kind": kind,
                       "unit": unit, "epoch_s": epoch, "uptime_ms": uptime, "value": value}
@@ -381,7 +392,7 @@ def write_export_snapshot(path, keys, start, end, now, stream, cube_id, boot, ou
                 record.update(capture)
             if age is not None:
                 record.update(sample_age_ms=age, sampled_at_ms=(uptime - age) & 0xffffffff)
-            stream.write(json.dumps(record, allow_nan=False, separators=(",", ":")) + "\n")
+            emit(json.dumps(record, allow_nan=False, separators=(",", ":")) + "\n")
 
 
 def main():
@@ -413,6 +424,7 @@ def main():
     export = commands.add_parser("export", help="Write retained points in a half-open UTC window")
     export.add_argument("archive", type=Path)
     export.add_argument("--output", type=Path, help="Atomically replace this file with the completed export (default: stdout)")
+    export.add_argument("--max-bytes", type=int, help="Cap the staged UTF-8 export including line feeds")
     export.add_argument("--format", choices=("jsonl", "influx"), default="jsonl",
                         help="Output JSON Lines (default) or local InfluxDB line protocol")
     export.add_argument("--series", nargs=2, action="append", required=True, metavar=("SOURCE", "SIGNAL"))
@@ -425,7 +437,7 @@ def main():
     try:
         if args.command == "export":
             export_window(args.archive, args.series, args.from_epoch, args.until_epoch, now, args.output or sys.stdout,
-                          cube_id=args.cube_id, boot=args.boot, output_format=args.format)
+                          cube_id=args.cube_id, boot=args.boot, output_format=args.format, max_bytes=args.max_bytes)
             return
         if args.command == "configure":
             report = configure(args.archive, args.controller, args.days, now, max_kib=args.max_kib)

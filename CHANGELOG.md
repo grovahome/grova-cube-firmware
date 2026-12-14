@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-004. Add optional byte limits to staged SQLite history exports before publishing to a file or pipe.
+
 - CFG-001, Founder .387. Read back time zone, RTC policy, climate settings and OLED preferences before reporting a successful save.
 
 - CFG-001, Founder .386. Verify stored assignment and plan baseline bytes before applying or starting schedules.

@@ -590,6 +590,14 @@ file. A process killed before publication can leave a `.grova-export-*`
 temporary file in the destination directory. A retry uses a new temporary
 file. Standard output remains available for pipes.
 
+Use `--max-bytes 16777216` on `export` to limit the staged file or pipe
+buffer to 16 MiB. Both formats count UTF-8 bytes including each LF before
+writing a line. A line over budget aborts the entire export, preserving
+the previous file and sending no data to a pipe. Zero permits only empty
+exports. Omitting this option retains the previous unlimited behavior.
+This cap excludes SQLite scratch space, filesystem overhead and any
+encoding or newline conversion by the receiving stream.
+
 Add `--cube-id grova-core-7C4FADB7F060` to select points with that recorded controller identity. Add `--boot a00ed3fb7a3bfa4c` to restrict the export to one of its boots. An identity-filtered export produces zero rows for an unknown boot or an archive predating provenance. The archive label alone does not establish provenance.
 
 Add `--format influx` to write local InfluxDB line protocol for the same

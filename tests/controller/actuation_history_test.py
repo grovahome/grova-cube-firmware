@@ -625,6 +625,42 @@ class ActuationHistoryTest(unittest.TestCase):
                     self.assertEqual(db.execute("SELECT epoch,cube_id,boot_session_id FROM points").fetchall(),
                                      [(now, cube, session)])
 
+    def test_export_budget_counts_utf8_before_publish_for_files_and_pipes(self):
+        now = 1700001000
+        keys = [(SENSOR, QUANTITY)]
+        history = snapshot()
+        for i in range(2):
+            history["samples"][i]["epoch_s"] = now - 1 + i
+        with tempfile.TemporaryDirectory() as directory:
+            archive, src = Path(directory) / "board.sqlite", Path(directory) / "live.json"
+            target = Path(directory) / "retained"
+            label = "Gew\u00e4chshaus"
+            configure(archive, label, 1, now)
+            src.write_text(json.dumps(history))
+            ingest(archive, src, label, keys, now)
+            for fmt in ("jsonl", "influx"):
+                def export(dest, limit=None, start=None):
+                    export_window(archive, keys, start, None, now, dest, output_format=fmt, max_bytes=limit)
+                reference = io.StringIO()
+                export(reference)
+                data = reference.getvalue().encode("utf-8")
+                self.assertEqual(data.count(b"\n"), 2)
+                if fmt == "influx":
+                    self.assertGreater(len(data), len(reference.getvalue()))
+                for limit in (0, len(data)-1, -1, True, 1.5):
+                    output = io.StringIO()
+                    target.write_bytes(b"prior")
+                    for dest in (target, output):
+                        with self.subTest(fmt=fmt, limit=limit, dest=dest), self.assertRaisesRegex(ValueError, "byte limit"):
+                            export(dest, limit)
+                    self.assertEqual(target.read_bytes(), b"prior")
+                    self.assertEqual(output.getvalue(), "")
+                    self.assertFalse(list(target.parent.glob(".grova-export-*")))
+                export(target, len(data))
+                self.assertEqual(target.read_bytes(), data)
+                export(target, 0, now+1)
+                self.assertEqual(target.read_bytes(), b"")
+
     def test_export_rejects_invalid_stored_values_and_uptimes_even_on_gaps(self):
         now = 1700001000
         keys = [(SENSOR, QUANTITY)]
