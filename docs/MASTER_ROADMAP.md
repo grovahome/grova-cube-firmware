@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **PERF-003, historical .310 comparison.** The old documented command failed with exit 2 after the 27 s qualification plan became mandatory. The digest-pinned `--historical-310` replay restores the original comparison FAIL (exit 1) without emitting a qualification. All ten route attempt gaps exceeded 300 s. The .279 and .327 completed captures retained their FAIL results. All 160 soak tests passed.
+
 - **PERF-003, full attempt coverage.** The .327 run ending 10 December still failed. Across all 3,201 status attempts the maximum logged gap was 27.00 s elapsed and 31.94 s by wall clock. The 320 attempts for each failed history route had maximum gaps of 297.01 s (weekly) and 297.00 s (selected series). Failed reads explain the over-limit intervals between successes. The separate 13 December pretest still passed and only its qualification start was confirmed. All 159 soak tests passed.
 
 - **OTA-001 / TEST-004, slot transition evidence.** The optional [capture receipt and slot check](history-backup.md#check-an-ota-transition-offline) matched the archived .310 preflight ZIP and JSON with the accepted .327 postflight and standalone image. The boot changed from `4d4aba78cb9722d1` to `e9062396dbfea71c` and the slot from `ota_0` to `ota_1`. Requiring a silicon observation failed as expected on these older files. The three offline suites passed 124 tests with one skip. No new board run.

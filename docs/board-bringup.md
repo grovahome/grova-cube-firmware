@@ -775,9 +775,12 @@ the image and ELF fingerprints, firmware version and postflight state. The
 archived .310 update passed this check with its original application. Substituting
 the .318 application for those old receipts was correctly rejected.
 
-After the .310 server job finishes, copy `perf-003.jsonl`, `report.json` and
-`result.json` into one directory. Run `python tools/audit_board2_soak.py DIRECTORY
---selected-series` (omit the flag for the nine-route .279 baseline). The local
+Keep the .310 files `perf-003.jsonl`, `report.json` and `result.json`
+together. Run `python tools/audit_board2_soak.py DIRECTORY --historical-310 --explain-gaps`
+for the archived 30 s comparison. This mode checks the raw file SHA-256
+`ab624fe264f299594c9293a999605e0e2d390a44086f3350e3d72a43000fd091`
+and reports `historical_comparison`. Use `--selected-series` for the 27 s
+qualification and omit both flags for the nine-route .279 baseline. The local
 recorder replays the raw log against the Board 2 acceptance limits. The auditor
 compares the server report and exit codes to that replay. Exit 0 means consistent
 PASS, exit 1 consistent FAIL, and exit 2 missing, incomplete or conflicting
@@ -945,6 +948,12 @@ report both exited 1).
 | Identity | 1,423 | 18 | 18 |
 | Deflate | 1,439 | 1 | 0 |
 | Total | 2,862 | 19 | 18 |
+
+The historical replay counted 2,881 logged status attempts, with maximum
+intervals of 30 s elapsed and 34.93 s by wall clock. All ten workload
+routes exceeded 300 s even counting failed attempts. Their longest
+intervals between logged attempts ranged from 389.93 to 390.50 s.
+These route gaps are distinct from the unsuccessful reads.
 
 Sixteen identity bodies ended at 8,632 bytes and two at 5,642 bytes. The deflate
 failure was a transport error. The recorder counted 21 failures across all

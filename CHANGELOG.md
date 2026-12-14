@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003. Restore offline replay of the archived 30 s .310 comparison as a separate mode with a pinned recording digest.
+
 - PERF-003. The offline gap audit now separates whole-run logged attempts from successful-read coverage and counts failures outside the widest interval.
 
 - OTA-001 / TEST-004. The update verifier can match the original capture receipt and require a new boot on the opposite OTA slot.

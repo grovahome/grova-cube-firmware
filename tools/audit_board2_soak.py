@@ -1,6 +1,7 @@
 """Reconcile a finished Board 2 PERF-003 capture with its server report and result."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -11,6 +12,8 @@ from record_soak import (GapWindow, UINT32_MAX, parse_controller_json, parse_tim
                          status_failure_delta, status_write_failure, uint32_fields, wall_elapsed, workload_send_counts)
 
 
+# The archived 30 s comparison predates planned gaps and equipment digest pins.
+HISTORICAL_310_SHA256 = "ab624fe264f299594c9293a999605e0e2d390a44086f3350e3d72a43000fd091"
 LONG_STAGES = {"72h": 72 * 3600, "7d": 7 * 86400, "30d": 30 * 86400}
 BOARD = "grova-core-7C4FADB7F400"
 HISTORY = ("live", "daily", "weekly", "monthly", "summary")
@@ -289,7 +292,10 @@ def confirm_qualification_start(pretest, finished_at, path):
             "firmware_elf_sha256": sample["firmware_elf_sha256"]}
 
 
-def audit(directory, selected_series, pretest_image=None, long_stage=None, *, explain=False, qualification_start=None):
+def audit(directory, selected_series, pretest_image=None, long_stage=None, *, explain=False,
+          qualification_start=None, historical_310=False):
+    if historical_310 and (selected_series or pretest_image is not None or long_stage is not None):
+        raise ValueError("Historical comparison cannot be used for qualification")
     if qualification_start is not None and pretest_image is None:
         raise ValueError("Qualification start confirmation requires the verified pretest image")
     # A recorder publishes these only at completion. Avoid replaying an active capture.
@@ -315,6 +321,11 @@ def audit(directory, selected_series, pretest_image=None, long_stage=None, *, ex
         selected_series = True
     elif start.get("duration_s") != 86400:
         raise ValueError("Expected a recording planned for the 24-hour Board 2 qualification")
+    elif historical_310:
+        with raw.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != HISTORICAL_310_SHA256:
+                raise ValueError("Expected the archived .310 comparison recording")
+        selected_series = True
     elif selected_series:
         verify_rotation_plan(start, duration)
     history = [*HISTORY, *(["sensor_series"] if selected_series else [])]
@@ -346,6 +357,9 @@ def audit(directory, selected_series, pretest_image=None, long_stage=None, *, ex
         result["pretest"] = result.pop("qualification")
         if qualification_start is not None and result["pretest"] == "PASS":
             result["qualification_start"] = confirm_qualification_start(start, result.get("result_finished_utc"), qualification_start)
+    if historical_310:
+        result["historical_comparison"] = result.pop("qualification")
+        result["recording_sha256"] = HISTORICAL_310_SHA256
     if long_stage is not None:
         result["workload_stage"] = long_stage
     return result
@@ -359,6 +373,8 @@ if __name__ == "__main__":
     parser.add_argument("--explain-gaps", action="store_true",
                         help="Show whole-run attempt coverage and same-boot counters in each widest failing window")
     stage = parser.add_mutually_exclusive_group()
+    stage.add_argument("--historical-310", action="store_true",
+                       help="Replay only the archived .310 comparison, without a qualification verdict")
     stage.add_argument("--long-stage", choices=LONG_STAGES,
                        help="Audit a completed long-duration ten-route recording at its planned duration")
     stage.add_argument("--pretest-image", type=Path, metavar="FIRMWARE.BIN",
@@ -368,8 +384,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         report = audit(args.directory, args.selected_series, args.pretest_image, args.long_stage, explain=args.explain_gaps,
-                       qualification_start=args.confirm_24h_start)
+                       qualification_start=args.confirm_24h_start, historical_310=args.historical_310)
     except (ValueError, OSError) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2))
-    sys.exit(0 if report.get("pretest", report.get("qualification")) == "PASS" else 1)
+    verdict = report.get("historical_comparison", report.get("pretest", report.get("qualification")))
+    sys.exit(0 if verdict == "PASS" else 1)

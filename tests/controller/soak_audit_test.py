@@ -1,5 +1,6 @@
 """Verify Board 2 report reconciliation distinguishes a failed run from inconsistent evidence."""
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -101,6 +102,37 @@ class SoakAuditTest(unittest.TestCase):
             self.assertFalse(replay(weekly)["history/weekly"]["whole_run"]["logged_attempt_gap_exceeds_limit"])
             weekly[1] = row("finished", 571)
             self.assertTrue(replay(weekly)["history/weekly"]["whole_run"]["logged_attempt_gap_exceeds_limit"])
+
+    def test_archived_comparison_is_pinned_and_cannot_relax_qualification(self):
+        start = {"type": "start", "expected_cube_id": BOARD, "expected_slot": "ota_0",
+                 "expected_boot_session_id": "ab" * 8, "expected_equipment_revision": 0,
+                 "expected_elf_sha256": "cd" * 32, "duration_s": 86400, "status_encoding": "alternating",
+                 "interval_s": 30, "history_routes": [*HISTORY, "sensor_series"], "snapshot_routes": list(SNAPSHOTS),
+                 "history_series": ["SHT4x@ch3/0x44", "climate.temperature_c"]}
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for name in ("report.json", "result.json"):
+                (directory / name).write_text("{}", encoding="utf-8")
+            raw = directory / "perf-003.jsonl"
+            raw.write_bytes(json.dumps(start).encode())
+            digest = hashlib.sha256(raw.read_bytes()).hexdigest()
+            with patch("audit_board2_soak.subprocess.run") as replay:
+                with self.assertRaisesRegex(ValueError, "archived .310"):
+                    audit(directory, False, historical_310=True)
+                with patch("audit_board2_soak.HISTORICAL_310_SHA256", digest):
+                    with self.assertRaisesRegex(ValueError, "interval_s"):
+                        audit(directory, True)
+                    for option in ({"selected_series": True}, {"long_stage": "72h"}, {"pretest_image": raw}):
+                        with self.assertRaisesRegex(ValueError, "cannot be used for qualification"):
+                            audit(directory, historical_310=True, **{"selected_series": False, **option})
+                    replay.assert_not_called()
+                    replay.return_value = subprocess.CompletedProcess([], 1, "{}")
+                    with patch("audit_board2_soak.reconcile", return_value={"qualification": "FAIL"}):
+                        result = audit(directory, False, historical_310=True)
+                    self.assertEqual(result, {"historical_comparison": "FAIL", "recording_sha256": digest})
+                    args = replay.call_args.args[0]
+                    self.assertIn("--require-history-sample-ages", args)
+                    self.assertEqual(args[args.index("--max-workload-route-gap-s") + 1], "300")
 
     def test_cli_rejects_a_different_planned_workload_before_qualification(self):
         auditor = Path(__file__).resolve().parents[2] / "tools" / "audit_board2_soak.py"
