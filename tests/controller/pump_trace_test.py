@@ -104,6 +104,28 @@ class TraceTest(unittest.TestCase):
                 self.assertIn("unavailable", cutoff_observation(before, dict(after, **changes), "OUT5_1"))
         self.assertIn("unavailable", cutoff_observation(after, dict(before, uptime_s=32), "OUT5_1"))
 
+    def test_local_cutoff_observation_keeps_same_fixture_and_slot(self):
+        before = dict(cube_id="bench-1", boot_session_id="01"*8, firmware_version="founder-dev.20261214.389",
+                      firmware_elf_sha256="ab"*32, uptime_s=30, hardware_profile="grova_founder_s3",
+                      firmware_ota={"running_slot": "ota_1"}, equipment_revision=1,
+                      timed_digital_cutoff=dict(deadline_count=0, last_lag_us=0, max_lag_us=0))
+        after = dict(before, uptime_s=31)
+        for change in (dict(equipment_revision=2), dict(equipment_revision=True), dict(equipment_revision=-1),
+                       dict(firmware_ota={"running_slot": "ota_0"}), dict(firmware_ota={}),
+                       dict(firmware_ota=False), dict(hardware_profile="other")):
+            result = cutoff_observation(before, dict(after, **change), "OUT5_1")
+            self.assertIn("unavailable", result)
+            self.assertNotIn("count_delta", result)
+        for key in ("equipment_revision", "hardware_profile", "firmware_ota"):
+            incomplete = dict(before)
+            del incomplete[key]
+            self.assertIn("unavailable", cutoff_observation(incomplete, after, "OUT5_1"))
+            self.assertIn("unavailable", cutoff_observation(after, incomplete, "OUT5_1"))
+        result = cutoff_observation(before, after, "OUT5_1")
+        self.assertEqual((result["hardware_profile"], result["running_slot"], result["equipment_revision"]),
+                         ("grova_founder_s3", "ota_1", 1))
+        self.assertEqual(result["uptime_s"], [30, 31])
+
     def test_cutoff_lags_must_be_possible_across_both_snapshots(self):
         def status(total, left, right):
             def timing(count, latest, peak):
@@ -138,6 +160,17 @@ class TraceTest(unittest.TestCase):
             invalid = subprocess.run([*base, "--command-ms", "5", "--local-status", status, status,
                                       "--port", "OUT12_1"], capture_output=True, text=True)
             self.assertEqual((invalid.returncode, invalid.stdout), (2, ""))
+            prior = dict(cube_id="bench-1", boot_session_id="01"*8, firmware_version="founder-dev.20261214.389",
+                         firmware_elf_sha256="ab"*32, uptime_s=30, equipment_revision=1,
+                         timed_digital_cutoff=dict(deadline_count=0, last_lag_us=0, max_lag_us=0))
+            after = Path(directory) / "after.json"
+            status.write_text(json.dumps(prior))
+            after.write_text(json.dumps(dict(prior, equipment_revision=2)))
+            observed = subprocess.run([*base, "--command-ms", "5", "--local-status", status, after,
+                                       "--port", "OUT12_1"], capture_output=True, text=True, check=True)
+            report = json.loads(observed.stdout)
+            self.assertEqual(report["electrical_verdict"], "PASS")
+            self.assertIn("unavailable", report["cutoff_observation"])
             for command, code in (("5",0),("8",1),("5.1",2)):
                 run = subprocess.run([*base,"--command-ms",command], capture_output=True, text=True)
                 self.assertEqual(run.returncode, code, run.stderr)

@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **TEST-004 / CORE-003, offline trace evidence.** A pair of local status files with a changed equipment revision previously yielded a counter delta. The analyzer now compares available hardware profile, equipment revision and running OTA slot and records the uptime window. All nine synthetic trace tests passed. A fixture mismatch leaves the independent electrical result intact. Physical load testing remains open.
+
 - **SEC-002, .389 host coverage.** All eight operational POST handlers now run in the same browser origin, media type and declared-length regression. The targeted host scenario and all five route table tests passed. Framework ingress timing and individual authorization remain open.
 
 - **CFG-001, Founder .389.** The named-sensor graph now requires readback before publishing a revision or permitting a new schedule release. A stale 3,148-byte registry previously passed the reset test as a successful write. The new simulated failure and explicit repair passed, along with the full Founder host runner and all 13 browser suites. The S3 image and package verified offline (1,862,848 application bytes, SHA-256 `33fea490352cb6a18ec3e60f6ebc0b541c733b3bd20e1f50fdbfd29f6fc39fb3`). Power interruption remains open.

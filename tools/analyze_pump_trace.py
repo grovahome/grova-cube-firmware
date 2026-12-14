@@ -158,6 +158,27 @@ def port_counters(status):
     return rows
 
 
+def fixture_identity(status):
+    # Legacy extracts may omit these fields. When present on either side
+    # require valid, identical values before comparing the two snapshots.
+    fields = {}
+    if "hardware_profile" in status:
+        if status["hardware_profile"] != "grova_founder_s3":
+            raise ValueError("Expected Founder S3 hardware profile")
+        fields["hardware_profile"] = status["hardware_profile"]
+    if "equipment_revision" in status:
+        revision = status["equipment_revision"]
+        if type(revision) is not int or not 0 <= revision <= UINT32_MAX:
+            raise ValueError("Invalid equipment revision")
+        fields["equipment_revision"] = revision
+    if "firmware_ota" in status:
+        ota = status["firmware_ota"]
+        if not isinstance(ota, dict) or ota.get("running_slot") not in ("ota_0", "ota_1"):
+            raise ValueError("Invalid running OTA slot")
+        fields["running_slot"] = ota["running_slot"]
+    return fields
+
+
 def cutoff_observation(before, after, port):
     result = {"port": port}
     try:
@@ -174,6 +195,10 @@ def cutoff_observation(before, after, port):
         times = [s.get("uptime_s") for s in (before, after)]
         if any(type(t) is not int or not 0 <= t <= UINT32_MAX for t in times) or times[1] < times[0]:
             raise ValueError("Missing or reversed uptime")
+        fixture = fixture_identity(before)
+        if fixture != fixture_identity(after):
+            raise ValueError("Hardware profile, equipment revision or OTA slot missing or changed")
+        identity.update(fixture, uptime_s=times)
         first, last = map(port_counters, (before, after))
         deltas = {}
         for name in PORTS:

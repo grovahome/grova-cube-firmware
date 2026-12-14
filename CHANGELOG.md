@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- TEST-004 / CORE-003. Check optional fixture identity across archived local cutoff observations.
+
 - SEC-002 / PERF-002. Exercise all registered operational POST routes and document dashboard timing and browser header behavior.
 
 - CFG-001, Founder .389. Keep the validated sensor graph available for backup and repair after an unverified write. Hold new schedule releases until recovery.

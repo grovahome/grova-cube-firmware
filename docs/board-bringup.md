@@ -1251,6 +1251,13 @@ The aggregate latest lag must match one of the ports with a new deadline
 and stay unchanged if no deadline count advanced. Simultaneous expirations
 can have different lags. Duplicate JSON fields invalidate the input file.
 
+When either status carries `hardware_profile`, `equipment_revision` or
+`firmware_ota`, both files must agree on the corresponding Founder S3
+profile, unsigned revision or running OTA slot. The comparison includes
+the uptime range in seconds. Older extracts missing a field on both sides
+remain comparable without claiming that field. A mismatch suppresses
+the counter delta and leaves the CSV electrical verdict independent.
+
 For a saved scope CSV (`time_ms,load_signal`), enter the agreed tolerances,
 signal thresholds, sampling limit and instrument uncertainty in the offline command:
 
