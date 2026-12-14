@@ -21,6 +21,7 @@
 #include "controller/schedule_policy.h"
 #include "controller/strict_json.h"
 #include "controller/storage_checksum.h"
+#include "controller/storage_readback.h"
 #include "modules/fan.h"
 #include "modules/rest_mode.h"
 #include "modules/time_sync.h"
@@ -282,23 +283,13 @@ static bool usesBudget(const Device (&rows)[Count]) {
 }
 // Keep the second journal copy off the control task stack. Allocate before
 // writing so allocation failure cannot change the persisted reservation.
-enum class StorageWrite { NotSaved, Unverified, Confirmed };
-static StorageWrite writeVerified(const char* key, const void* bytes, size_t size) {
-  std::unique_ptr<uint8_t[]> saved(new (std::nothrow) uint8_t[size]);
-  if (!saved || settings.putBytes(key, bytes, size) != size) return StorageWrite::NotSaved;
-  if (settings.getBytesLength(key) != size ||
-      settings.getBytes(key, saved.get(), size) != size ||
-      memcmp(saved.get(), bytes, size) != 0) {
-    return StorageWrite::Unverified;
-  }
-  return StorageWrite::Confirmed;
-}
+using founderStorage::StorageWrite;
 template <typename T>
 static StorageWrite writeReservation(const char* key, const T& next) {
-  return writeVerified(key, &next, sizeof(next));
+  return founderStorage::writeVerified(settings, key, &next, sizeof(next));
 }
 static StorageWrite writeConfiguration(const String& bytes) {
-  const auto result = writeVerified("configuration", bytes.c_str(), bytes.length());
+  const auto result = founderStorage::writeVerified(settings, "configuration", bytes.c_str(), bytes.length());
   if (result == StorageWrite::Unverified) {
     configOk = false;
     fingerprintReady = false;

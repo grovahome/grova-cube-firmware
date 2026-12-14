@@ -1,9 +1,28 @@
 #pragma once
 
 #include <Preferences.h>
+#include <memory>
+#include <new>
 #include <string.h>
 
 namespace founderStorage {
+enum class StorageWrite { NotSaved, Unverified, Confirmed };
+
+// The caller bounds size before serialization. Allocate before changing NVS.
+inline StorageWrite writeVerified(Preferences& storage, const char* key, const void* bytes, size_t size,
+                                  bool sensitive = false) {
+  std::unique_ptr<uint8_t[]> saved(new (std::nothrow) uint8_t[size]);
+  if (!saved || storage.putBytes(key, bytes, size) != size) return StorageWrite::NotSaved;
+  const bool valid = storage.getBytesLength(key) == size &&
+                     storage.getBytes(key, saved.get(), size) == size &&
+                     memcmp(saved.get(), bytes, size) == 0;
+  if (sensitive) {
+    volatile uint8_t* buffer = saved.get();
+    for (size_t i = 0; i < size; ++i) buffer[i] = 0;
+  }
+  return valid ? StorageWrite::Confirmed : StorageWrite::Unverified;
+}
+
 // Only for small fixed-size records. A rejected write leaves the old
 // readiness unchanged. An acknowledged but unverified write invalidates it.
 template <typename T>

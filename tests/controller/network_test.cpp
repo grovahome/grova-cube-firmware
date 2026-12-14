@@ -113,10 +113,19 @@ static void testConfigurationText(JsonDocument& config) {
   assert(testNvs::data.at("founder-mqtt/config") == stored);
   assert(founderNetwork::connected() && testMqtt::published.size() == packets);
   assert(networkStatus()["host"] == "broker" && networkStatus()["password"].isUnbound());
+  testNvs::afterWrite = [&](const std::string& key) {
+    if (key == "founder-mqtt/config") testNvs::data.at(key) = stored;
+  };
+  config["host"] = "replacement";
+  assert(!founderNetwork::configure(config.as<JsonObjectConst>()));
+  testNvs::afterWrite = {};
+  assert(networkStatus()["settings_ok"] == false && networkStatus()["host"] == "broker");
+  assert(founderNetwork::connected() && testMqtt::published.size() == packets);
   config["host"] = std::string(128, 'h');
   config["user"] = std::string(64, 'u');
   config["password"] = std::string(128, 'p');
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(networkStatus()["settings_ok"] == true);
   assert(networkStatus()["host"].as<JsonString>().size() == 128);
   assert(networkStatus()["user"].as<JsonString>().size() == 64);
   assert(networkStatus()["password"].isUnbound());
@@ -300,6 +309,12 @@ static void testExternalInputs(JsonDocument& config) {
   testNvs::failWrites = true;
   assert(!founderNetwork::configureInputs(list.as<JsonVariantConst>()) && inputs.count == 1);
   testNvs::failWrites = false;
+  testNvs::failReadKey = "founder-mqtt/inputs";
+  assert(!founderNetwork::configureInputs(list.as<JsonVariantConst>()) && inputs.count == 1);
+  assert(networkStatus()["inputs_ok"] == false);
+  testNvs::failReadKey.clear();
+  assert(founderNetwork::configureInputs(bindings.as<JsonVariantConst>()));
+  assert(networkStatus()["inputs_ok"] == true);
   founderNetwork::begin();
   assert(networkStatus()["inputs"][0]["id"] == "room");
   uptime = UINT32_MAX - 2000;
@@ -553,8 +568,15 @@ static void testTlsConfig(JsonDocument& config) {
   config.remove("tls_ca");
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
   assert(saved == testNvs::data.at("founder-mqtt/config"));
+  testNvs::afterWrite = [](const std::string& key) {
+    if (key == "founder-mqtt/config") testNvs::data.at(key).pop_back();
+  };
   config["host"] = "";
+  assert(!founderNetwork::configure(config.as<JsonObjectConst>()));
+  testNvs::afterWrite = {};
+  assert(networkStatus()["settings_ok"] == false && networkStatus()["host"] == "broker.lan");
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));
+  assert(networkStatus()["settings_ok"] == true);
   assert(networkStatus()["tls"] == true && networkStatus()["configured"] == false);
   config["host"] = "broker.lan";
   assert(founderNetwork::configure(config.as<JsonObjectConst>()));

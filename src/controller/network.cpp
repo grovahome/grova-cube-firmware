@@ -23,6 +23,7 @@
 #include "controller/app.h"
 #include "controller/json_response.h"
 #include "controller/storage_checksum.h"
+#include "controller/storage_readback.h"
 #include "controller/virtual_sensors.h"
 #include "modules/wifi_ota.h"
 namespace founderNetwork {
@@ -779,8 +780,10 @@ bool configureInputs(JsonVariantConst list, JsonVariantConst expected) {
   document["inputs"] = list;
   document["checksum"] = inputsChecksum(list);
   String encoded;
-  if (!founderJson::writeBoundedObject(encoded, document, 512) ||
-      prefs.putBytes("inputs", encoded.c_str(), encoded.length()) != encoded.length()) return false;
+  if (!founderJson::writeBoundedObject(encoded, document, 512)) return false;
+  const auto result = founderStorage::writeVerified(prefs, "inputs", encoded.c_str(), encoded.length());
+  if (result == founderStorage::StorageWrite::Unverified) inputsOk = false;
+  if (result != founderStorage::StorageWrite::Confirmed) return false;
   if (sending) finishSnapshot(false);
   if (!brokerDial.pending && mqtt.connected()) transport.stop();
   discardBrokerSession();
@@ -854,9 +857,9 @@ bool configure(JsonObjectConst j) {
   const size_t payload = bytes - sizeof(uint32_t);
   const auto checksum = founderStorage::bytesChecksum(record, payload);
   memcpy(record + payload, &checksum, sizeof(checksum));
-  if (prefs.putBytes("config", record, bytes) != bytes) {
-    return false;
-  }
+  const auto result = founderStorage::writeVerified(prefs, "config", record, bytes, true);
+  if (result == founderStorage::StorageWrite::Unverified) configurationOk = false;
+  if (result != founderStorage::StorageWrite::Confirmed) return false;
   if (sending) finishSnapshot(false);
   if (!brokerDial.pending && mqtt.connected()) {
     BrokerTransport::WritePass writePass(transport);

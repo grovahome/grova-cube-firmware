@@ -3883,6 +3883,13 @@ int main(int argc, char** argv) {
     assert(sendLayout(1, valid) == 400);
     checkLayoutError("DASHBOARD_LAYOUT_WRITE");
     testNvs::failKey.clear();
+    testNvs::afterWrite = [&](const std::string& key) {
+      if (key == "founder-app/dashboard") testNvs::data.at(key) = stored;
+    };
+    assert(sendLayout(1, valid) == 400);
+    checkLayoutError("DASHBOARD_LAYOUT_WRITE");
+    assert(!run(R"({"cmd":"reset_dashboard_layout","expected_layout_revision":1})"));
+    testNvs::afterWrite = {};
     assert(snapshot()["revision"] == 1 && testNvs::data.at("founder-app/dashboard") == stored);
     assert(restMode_isEnabled() && founderEquipment::localRevision() == priorRevision &&
            outputDriverWrites == priorWrites);

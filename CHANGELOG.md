@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001, Founder .388. Verify broker, input and dashboard records before acknowledging changes. Retain the active MQTT session on readback failure.
+
 - PERF-003. Allow a completed 24-hour replay to require the recorded pretest handoff digest.
 
 - SEC-004. Reject application and bootloader segment lengths outside the pinned image writer format.

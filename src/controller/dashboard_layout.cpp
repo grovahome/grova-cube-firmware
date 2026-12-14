@@ -11,6 +11,7 @@
 #include "controller/json_response.h"
 #include "controller/strict_json.h"
 #include "controller/storage_checksum.h"
+#include "controller/storage_readback.h"
 
 namespace founderDashboard {
 namespace {
@@ -138,7 +139,8 @@ static const Error* persist(Preferences& preferences, bool storageReady, JsonVar
     return &Serialization;
   }
   if (validateOnly) return nullptr;
-  if (preferences.putBytes(StorageKey, record.c_str(), record.length()) != record.length()) {
+  if (founderStorage::writeVerified(preferences, StorageKey, record.c_str(), record.length()) !=
+      founderStorage::StorageWrite::Confirmed) {
     return &StorageWrite;
   }
   return nullptr;

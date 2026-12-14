@@ -1305,6 +1305,22 @@ checks historical gaps, later empty buckets and ring wrap. In
 after resetting all tiers. Median elapsed time across seven runs was 132 µs
 on .250 and 100 µs on .251.
 
+## MQTT and dashboard readback on Founder .388
+
+The same bounded readback helper now checks equipment, broker, external
+input and shared layout writes. It reserves a second buffer before changing
+storage and clears the temporary broker bytes before returning. The extra
+buffer is at most 512 bytes for input bindings and 8,206 bytes for layout.
+The broker limit includes the optional 3,072-byte CA and its terminator.
+
+Host injection of a stale broker record left the prior session connected
+with no new publication. Truncated TLS settings preserved the prior host.
+An unreadable binding update kept the prior input bank, marked it uncertain
+and allowed an explicit save of the same bindings. Layout save and reset
+both reported failure on stale bytes. The prior revision remained readable.
+An uncertain write may still reach storage. Check the saved settings on
+reload. The tests do not establish physical durability or target heap margin.
+
 ## Small settings on Founder .387
 
 The host originally accepted a time zone change even when the new record
