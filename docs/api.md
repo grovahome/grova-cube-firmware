@@ -1258,6 +1258,8 @@ advanced beyond zero and stopped short of its declared size. Combine with
 `--expect-boot-session`, `--after-ota-failure-count` and `--expect-ota-error`
 to tie the observation to one test.
 
+An invalid saved RTC enable flag leaves calendar use disabled and sets `settings_checks.clock` to false. Saving the RTC setting explicitly repairs the flag. A missing flag retains the first-boot default.
+
 The `uptime_s` field uses the monotonic 64-bit timer and continues past the
 32-bit millisecond rollover. It resets after reboot.
 

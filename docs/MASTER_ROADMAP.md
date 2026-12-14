@@ -22,7 +22,7 @@ no separate bench check. The other 57 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, 17 have reached software-tested status and
-11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .359 (1,848,688 bytes, SHA-256 `2bdb27643ea81b37dcaf234634280822c3c027b8b8e1f3f6a1e76421fdbdcaa9`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
+11 are partially implemented. Board 2 holds a separate uptime acceptance. Its latest completed 24-hour workload qualification on .327 failed the status and history coverage limits. Founder .344 passed three firmware builds, two host runners and 13 browser suites offline. The latest local Founder S3 application is .360 (1,848,752 bytes, SHA-256 `39808c7f06247cd3a065e1cb551ad3891576bc28d7569a486036c4a2e2bda4e2`). Its standalone image and assembled first-flash package passed offline verification. Pump operation and the longer workload stages remain open.
 
 ### Offline handoff on Founder .336
 
@@ -76,6 +76,8 @@ response or send-failure counter between the adjacent status samples.
 [Board 2 final evidence](board-bringup.md#founder-327-24-hour-workload-on-10-december-2026)
 
 ### Current checkpoint and recent changes
+
+- **CFG-001, Founder .360.** Invalid stored RTC enable values block clock settings readiness and calendar access until an explicit successful save. Native tests covered two invalid byte values, a wrong length, failed repair and reload. The Founder host suite, S3 build, standalone image and first-flash verification passed offline.
 
 - **SENS-001, software tested.** With the temperature rule bound to SHT4x channel 1 and channel 0 fresh at 26 °C, the simulated requests were 100%, 17% (configured fallback), then 100%. Channel 1 history retained 30 °C, null, then 30 °C. Channel 0 stayed at 26 °C. Both valid channel 1 frames retained the 123 ms measurement age. The diagnostic dashboard showed the bound source as stale and displayed its value again on recovery. Physical I²C loss and timing remain open.
 

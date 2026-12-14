@@ -13,7 +13,7 @@
 #include "modules/time_sync.h"
 static Preferences settings;
 static uint8_t zoneIndex = 0;
-static bool zoneValid = true;
+static bool zoneValid = true, rtcSettingValid = true;
 static bool enabled = true, settingsOk = false, valid = false, readOk = false, writeOk = false,
             bootRtc = false;
 static std::atomic<uint32_t> ntpReceived{0};
@@ -42,9 +42,10 @@ static void readRtc() {
 }
 void time_begin() {
   settingsOk = settings.begin("founder-time", false);
-  if (settingsOk) {
-    enabled = settings.getBool("rtc", true);
-  }
+  // Preferences::putBool stores one U8. Preserve the default on a new namespace.
+  const uint8_t rtcMode = settingsOk && settings.isKey("rtc") ? settings.getUChar("rtc", UINT8_MAX) : 1;
+  rtcSettingValid = settingsOk && rtcMode <= 1;
+  enabled = rtcSettingValid && rtcMode == 1;
   zoneIndex = 0;
   zoneValid = true;
   if (settingsOk && settings.isKey("timezone")) {
@@ -172,7 +173,7 @@ bool founderClock::setTimezone(unsigned index) {
   return zoneValid;
 }
 bool time_settingsReady() {
-  return settingsOk && zoneValid;
+  return settingsOk && zoneValid && rtcSettingValid;
 }
 bool rtc_isEnabled() {
   return enabled;
@@ -200,6 +201,7 @@ bool rtc_setEnabled(bool value) {
     return false;
   }
   const bool wasEnabled = enabled;
+  rtcSettingValid = true;
   enabled = value;
   if (enabled && !wasEnabled) {
     lastProbe = millis();

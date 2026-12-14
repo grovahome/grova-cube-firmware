@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001, Founder .360. Invalid stored RTC enable values block clock settings readiness and calendar access until an explicit successful save.
+
 - Founder .359 shows the written and declared byte counts for the last failed OTA transfer in the local System panel.
 
 - SENS-001 regression coverage verifies a bound temperature rule, dashboard status and retained series across sensor loss and recovery.

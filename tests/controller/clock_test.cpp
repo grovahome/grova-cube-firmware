@@ -81,6 +81,26 @@ int main(int argc, char** argv) {
     assert(!strcmp(founderClock::timezoneName(), "Europe/Berlin"));
     return 0;
   }
+  if (argc > 1 && !strcmp(argv[1], "--invalid-rtc-setting")) {
+    auto& mode = testNvs::data["founder-time/rtc"];
+    rtcReadable = true;
+    for (const std::vector<uint8_t>& damaged : std::vector<std::vector<uint8_t>>{{2}, {255}, {1, 0}}) {
+      mode = damaged;
+      time_begin();
+      assert(!time_settingsReady() && !rtc_isEnabled() && rtcReads == 0);
+      assert(mode == damaged && !founderClock::manualRtcWriteAvailable());
+      testNvs::failWrites = true;
+      assert(!rtc_setEnabled(true) && !time_settingsReady() && mode == damaged);
+      testNvs::failWrites = false;
+      assert(rtc_setEnabled(false) && time_settingsReady());
+      time_begin();
+      assert(time_settingsReady() && !rtc_isEnabled() && rtcReads == 0);
+    }
+    assert(rtc_setEnabled(true) && rtcReads == 1);
+    time_begin();
+    assert(time_settingsReady() && rtc_isEnabled() && rtcReads == 2);
+    return 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "--disabled-rtc")) {
     Preferences stored;
     assert(stored.begin("founder-time", false) && stored.putBool("rtc", false) == 1);
