@@ -77,6 +77,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001 / SEC-004, installed receipt checks.** Both catalog formats now reject a recorded silicon check without an observation, an inconsistent revision or a Boolean in place of a revision. The release selector and postflight verifier share that check. Package, OTA and update tests passed (121 passed, one skipped). This adds no board evidence.
+
 - **CFG-001, Founder .380 shared layout.** The host suite verified migration on explicit save, one mutation at each byte position and every shorter length of the saved fixture. Damaged records blocked writes. The 52 offline OTA and backup tests passed. The S3 application (1,858,064 bytes, SHA-256 `186b8b0687421fca364ed5f5199e79f4c7021001c8b588653e4ec966796162a3`) and first-flash package verified offline. See [downgrade limits](history-backup.md#shared-dashboard-layout).
 
 - **CFG-001, Founder .379 OLED preferences.** The controller host suite passed with simulated panel byte changes, truncated data, a failed read and a failed page save. Corrupt brightness, idle and page values used their own defaults. Legacy preferences remained readable without startup writes. The S3 build, standalone image and first-flash package passed offline checks (1,857,584 application bytes, SHA-256 `3cf229f38558ceffda4975ef8e9753c85ea8babda734377cd118e9bfa68ad0e2`). Physical persistence remains open.

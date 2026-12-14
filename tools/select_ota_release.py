@@ -8,7 +8,7 @@ import re
 from zipfile import BadZipFile, ZipFile
 import zlib
 
-from firmware_image import FOUNDER_OTA_SLOT_BYTES, parse_application_digest, validate_chip_revision, verify_ota_image, verify_ota_image_data
+from firmware_image import FOUNDER_OTA_SLOT_BYTES, parse_application_digest, receipt_chip_revision, verify_ota_image, verify_ota_image_data
 from manifest_signature import MAX_SIGNATURE_BYTES, OTA_SIGNATURE_NAMESPACE, verify_manifest_signature, verify_signature_bytes
 from package_firmware import MAX_MANIFEST_BYTES, TARGET, parse_manifest, read_manifest_bytes
 
@@ -42,8 +42,9 @@ def installed_from_receipt(path, board_id):
     version = record.get("firmware_version")
     release_version(version)
     observation = {"cube_id": board_id, "boot_session_id": boot, "firmware_version": version, "firmware_elf_sha256": elf}
-    if "chip_revision" in record:
-        observation["chip_revision"] = validate_chip_revision(record["chip_revision"])
+    revision = receipt_chip_revision(record)
+    if revision is not None:
+        observation["chip_revision"] = revision
     if "application_sha256" in record:
         observation["application_sha256"] = parse_application_digest(record["application_sha256"])
     return observation

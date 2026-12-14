@@ -761,7 +761,14 @@ class OtaReleaseManifestTest(unittest.TestCase):
             report = json.loads(result.stdout)
             self.assertEqual(report["transition"], "current")
             self.assertEqual(report["installed_observation"]["boot_session_id"], "12" * 8)
-            recorded = {**observation, "chip_revision": 103}
+            for inconsistent in ({"checked_chip_revision": 103},
+                                 {"chip_revision": 103, "checked_chip_revision": 104},
+                                 {"chip_revision": 1, "checked_chip_revision": True}):
+                bad = select({**observation, **inconsistent}, "--board-id", board, zipped=zipped)
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertEqual(bad.stdout, "")
+                self.assertIn("chip revision", bad.stderr)
+            recorded = {**observation, "chip_revision": 103, "checked_chip_revision": 103}
             confirmed = select(recorded, "--board-id", board, zipped=zipped)
             self.assertEqual(json.loads(confirmed.stdout)["checked_chip_revision"], 103)
             mismatch = select(recorded, "--board-id", board, "--chip-revision", "104", zipped=zipped)

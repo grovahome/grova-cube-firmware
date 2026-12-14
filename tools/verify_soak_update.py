@@ -7,7 +7,7 @@ from zipfile import BadZipFile
 
 from check_ota import RESET_REASONS, runtime_diagnostics
 from configuration_backup import DIGEST_FIELDS, SCOPE_FIELDS, read_verified_backup, validate_hostname_prefix, validate_rtc_enabled, validate_mqtt_inputs, validate_climate_inputs, validate_climate_targets
-from firmware_image import validate_chip_revision, verify_ota_image
+from firmware_image import receipt_chip_revision, verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE,
                          OTA_SLOTS, exact_zero_readings, parse_controller_json)
 
@@ -15,13 +15,7 @@ from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PR
 def verify_postflight_image(path, post, *, require_chip_revision=False):
     if not isinstance(post, dict):
         raise ValueError("Expected a postflight receipt object")
-    revision = None
-    if "chip_revision" in post:
-        revision = validate_chip_revision(post["chip_revision"])
-    elif require_chip_revision:
-        raise ValueError("Postflight lacks an observed chip revision")
-    if "checked_chip_revision" in post and validate_chip_revision(post["checked_chip_revision"]) != revision:
-        raise ValueError("Receipt chip revision check differs from its observation")
+    revision = receipt_chip_revision(post, required=require_chip_revision)
     return verify_ota_image(path, chip_revision=revision)
 
 
