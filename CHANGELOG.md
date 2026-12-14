@@ -6,6 +6,8 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001, Founder .382. Verify the saved operation intent and Rest byte before acknowledging a release. A failed final readback triggers a separate Pause write.
+
 - PERF-003. Restore offline replay of the archived 30 s .310 comparison as a separate mode with a pinned recording digest.
 
 - PERF-003. The offline gap audit now separates whole-run logged attempts from successful-read coverage and counts failures outside the widest interval.

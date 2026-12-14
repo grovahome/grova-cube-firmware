@@ -324,6 +324,13 @@ static bool saveOperationIntent(bool paused) {
   if (!settingsReady || prefs.putBytes("operation", record, bytes) != bytes) {
     return false;
   }
+  // Confirm the exact intent before opening the separate persistent Rest gate.
+  uint32_t stored[sizeof(record) / sizeof(record[0])] = {};
+  if (prefs.getBytesLength("operation") != bytes ||
+      prefs.getBytes("operation", stored, bytes) != bytes || memcmp(stored, record, bytes) != 0) {
+    operationIntentValid = false;
+    return false;
+  }
   registryPinned = !paused;
   releasedRegistry = registry;
   releasedZone = paused ? founderClock::TimezoneCount : zone;
@@ -499,6 +506,11 @@ bool setRest(bool enabled) {
   if (!enabled) {
     intentSaved = first && second && saveOperationIntent(false);
     restSaved = restMode_setEnabled(!intentSaved, true);
+    if (intentSaved && !restSaved && !restMode_settingsReady()) {
+      // The release byte may have reached flash even though it was unreadable.
+      // Revoke the independent intent so a later boot cannot rely on that byte.
+      if (!saveOperationIntent(true)) pauseSaveFailed = true;
+    }
   }
   const bool success = intentSaved && restSaved && first && second;
   if (!success) restMode_setEnabled(true, false);

@@ -3128,7 +3128,77 @@ int main(int argc, char** argv) {
       founderApp::loop();
       assert(!restMode_isEnabled() && founderOutputs::applied(0) == 100);
     }
-    std::cout << "Founder split Pause/release storage, cold restart and corrupt intent repair passed\n";
+    // A full byte count from putBytes is insufficient if the readback disagrees.
+    assert(run(Pause));
+    for (size_t offset = 0; offset < releaseRecord.size(); ++offset) {
+      testNvs::afterWrite = [&](const std::string& key) {
+        if (key == IntentKey) testNvs::data.at(key).at(offset) ^= 1;
+      };
+      assert(!run(Release));
+      testNvs::afterWrite = {};
+      checkPaused();
+      assert(testNvs::data.at(RestKey).at(0) == 1);
+      assert(statusJson()["pause_save_failed"] == true);
+      assert(!run(Release));
+      assert(run(Pause));
+    }
+    testNvs::failReadKey = IntentKey;
+    assert(!run(Release));
+    testNvs::failReadKey.clear();
+    checkPaused();
+    reboot();
+    checkPaused();
+    assert(run(Pause));
+    assert(run(Release));
+    testNvs::afterWrite = [&](const std::string& key) {
+      if (key == IntentKey) testNvs::data.at(key).pop_back();
+    };
+    assert(!run(Pause));
+    testNvs::afterWrite = {};
+    checkPaused();
+    assert(!run(Release));
+    assert(run(Pause));
+    assert(run(Release));
+    assert(run(Pause));
+    testNvs::data.at(RestKey)[0] = 0;  // Cached Pause no longer agrees with flash.
+    assert(!run(Release));
+    assert(testNvs::data.at(IntentKey) == pauseRecord);
+    checkPaused();
+    assert(run(Pause));
+    for (bool unreadable : {false, true}) {
+      testNvs::afterWrite = [&](const std::string& key) {
+        if (key != RestKey) return;
+        if (unreadable) testNvs::failReadKey = key;
+        else testNvs::data.at(key)[0] = 1;
+      };
+      assert(!run(Release));
+      testNvs::afterWrite = {};
+      testNvs::failReadKey.clear();
+      checkPaused();
+      assert(testNvs::data.at(IntentKey) == pauseRecord);
+      assert(!restMode_settingsReady());
+      reboot();
+      checkPaused();
+      assert(run(Pause));
+    }
+    testNvs::afterWrite = [&](const std::string& key) {
+      if (key == RestKey) {
+        testNvs::failReadKey = key;
+        testNvs::failKey = IntentKey;
+      }
+    };
+    assert(!run(Release));
+    testNvs::afterWrite = {};
+    checkPaused();
+    assert(statusJson()["pause_save_failed"] == true);
+    testNvs::failReadKey.clear();
+    testNvs::failKey.clear();
+    assert(run(Pause));
+    assert(statusJson()["pause_save_failed"] == false);
+    reboot();
+    checkPaused();
+    assert(run(Release));
+    std::cout << "Founder split Pause/release storage, write verification, cold restart and corrupt intent repair passed\n";
     return 0;
   }
   if (!strcmp(mode, "--pump-startup-wrap")) {

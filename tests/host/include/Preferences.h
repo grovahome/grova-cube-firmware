@@ -17,7 +17,7 @@ class Preferences {
   std::string key(const char* k) const { return name + "/" + k; }
   template<class T> T read(const char* k, T fallback) {
     auto it = testNvs::data.find(key(k));
-    if (it == testNvs::data.end() || it->second.size() != sizeof(T)) return fallback;
+    if (testNvs::failReadKey == key(k) || it == testNvs::data.end() || it->second.size() != sizeof(T)) return fallback;
     T result; memcpy(&result, it->second.data(), sizeof(T)); return result;
   }
 public:

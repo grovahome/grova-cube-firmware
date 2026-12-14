@@ -928,6 +928,19 @@ warning enables only the Pause action on the operation button.
 
 ## Founder Pause and release write order
 
+Founder .382 checks the saved intent length and bytes immediately after
+the write. It reads the Rest byte back even when Pause was cached.
+The host fixture changed each of the 40 release bytes in turn, simulated
+a failed intent read, truncated a Pause record and changed the cached
+Rest value in storage. None of the affected releases succeeded.
+A failed readback of the final Rest byte triggered a separate Pause intent.
+A simulated reboot stayed paused after that intent was saved.
+
+When both the final readback and the compensating write failed, the
+running controller held Pause and reported `pause_save_failed`. The host
+test explicitly saved Pause again before restarting. This double fault
+does not establish durable Pause across an immediate power cut.
+
 Founder `.213` closes the stored Rest gate before a fresh release can
 replace a Pause intent. It saves both zero fan requests before writing
 Run intent and opens the Rest gate last. Pause stops drive immediately

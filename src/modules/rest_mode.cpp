@@ -54,8 +54,14 @@ bool restMode_setEnabled(bool enabled, bool saveNow) {
     const auto requested = enabled ? SavedMode::Paused : SavedMode::Released;
     if (savedMode != requested || !restSettings.isKey("enabled")) {
       if (restSettings.putBool("enabled", enabled) != 1) return false;
-      savedMode = requested;
     }
+    // Recheck even a cached Pause before another record can release schedules.
+    if (restSettings.getUChar("enabled", UINT8_MAX) != static_cast<uint8_t>(enabled)) {
+      savedMode = SavedMode::Invalid;
+      restEnabled = true;
+      return false;
+    }
+    savedMode = requested;
   }
   restEnabled = enabled;
   return !saveNow || settingsReady;
