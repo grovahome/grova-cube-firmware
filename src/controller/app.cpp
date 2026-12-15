@@ -445,8 +445,10 @@ void settingsBegin() {
   releaseRevisionPinned = false;
   operationIntentValid = true;
   climateInputs = ClimateInputs{};
-  climateInputsOk = true;
-  if (settingsReady && prefs.isKey("climate-inputs")) {
+  using founderStorage::KeyState;
+  const auto inputsKey = settingsReady ? founderStorage::probeKey(prefs, "climate-inputs") : KeyState::Inconsistent;
+  climateInputsOk = inputsKey != KeyState::Inconsistent;
+  if (inputsKey == KeyState::Present) {
     CheckedClimateInputs stored{};
     const auto length = prefs.getBytesLength("climate-inputs");
     const bool legacy = length == sizeof(ClimateInputs);
@@ -498,8 +500,9 @@ void settingsBegin() {
     operationIntentValid = false;
   }
   targets = Targets{};
-  targetsOk = true;
-  if (settingsReady && prefs.isKey("targets")) {
+  const auto targetKey = settingsReady ? founderStorage::probeKey(prefs, "targets") : KeyState::Inconsistent;
+  targetsOk = targetKey != KeyState::Inconsistent;
+  if (targetKey == KeyState::Present) {
     CheckedTargets stored{};
     const auto length = prefs.getBytesLength("targets");
     const bool legacy = length == sizeof(Targets);

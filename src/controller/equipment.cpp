@@ -330,7 +330,7 @@ static bool saveBudget(PumpBudget next) {
   budgetPresent = true;
   return true;
 }
-static bool journalPresent(const char* key, bool& valid) {
+static bool storedKeyPresent(const char* key, bool& valid) {
   if (!storage) return false;
   const auto state = founderStorage::probeKey(settings, key);
   if (state == founderStorage::KeyState::Inconsistent) valid = false;
@@ -339,7 +339,7 @@ static bool journalPresent(const char* key, bool& valid) {
 static bool loadBudget() {
   pumpBudget = {};
   budgetReady = storage;
-  budgetPresent = journalPresent("pump-budget", budgetReady);
+  budgetPresent = storedKeyPresent("pump-budget", budgetReady);
   if (!budgetReady) return false;
   if (!budgetPresent) {
     budgetReady = !usesBudget(devices);
@@ -828,7 +828,7 @@ void begin() {
   eventsOk = storage;
   memset(&ledger, 0, sizeof(ledger));
   ledger.schema = 1;
-  if (storage && settings.isKey("configuration")) {
+  if (storedKeyPresent("configuration", configOk)) {
     JsonDocument root;
     String error;
     configOk = readStoredConfiguration(root) && supportedConfigurationSchema(root["schema"]) &&
@@ -850,7 +850,7 @@ void begin() {
     fanPorts[1] = initialFans[1];
   }
   loadBudget();
-  if (journalPresent("plan-ledger", plansOk)) {
+  if (storedKeyPresent("plan-ledger", plansOk)) {
     bool rewrite = false;
     if (settings.getBytesLength("plan-ledger") == sizeof(LegacyPlanLedger)) {
       LegacyPlanLedger old;
@@ -902,7 +902,7 @@ void begin() {
       }
     }
   }
-  if (journalPresent("events", eventsOk)) {
+  if (storedKeyPresent("events", eventsOk)) {
     Ledger saved;
     eventsOk = settings.getBytesLength("events") == sizeof(saved) &&
                settings.getBytes("events", &saved, sizeof(saved)) == sizeof(saved) &&

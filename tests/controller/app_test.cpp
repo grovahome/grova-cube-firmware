@@ -1941,7 +1941,8 @@ int main(int argc, char** argv) {
   const bool sensorLegacy = !strcmp(mode, "--bound-sensor-legacy");
   const bool restoreCut = !strcmp(mode, "--bound-sensor-restore");
   const bool restoreBoot = !strcmp(mode, "--bound-sensor-restored");
-  const bool sensorLoad = restoreCut || restoreBoot || registryRepair || revokedBoot || sensorChanged || sensorLegacy || !strcmp(mode, "--bound-sensor-load");
+  const bool scopeProbe = !strcmp(mode, "--bound-sensor-probe");
+  const bool sensorLoad = scopeProbe || restoreCut || restoreBoot || registryRepair || revokedBoot || sensorChanged || sensorLegacy || !strcmp(mode, "--bound-sensor-load");
   const bool changedZone = !strcmp(mode, "--plan-changed-zone-load");
   const bool legacyTimezone = !strcmp(mode, "--plan-legacy-timezone-load");
   const bool legacyFingerprint = !strcmp(mode, "--plan-legacy-fingerprint-load");
@@ -2007,6 +2008,8 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-reserved-load") || !strcmp(argv[1], "--fan-load") ||
        !strcmp(argv[1], "--auto-load") || !strcmp(argv[1], "--backup-load"))) {
     loadNvs(argv[2]);
+    if (scopeProbe) testNvs::missKeyOnce = !strcmp(argv[3], "configuration")
+        ? "founder-devices/configuration" : "founder-app/virtual-sensors";
     if (historyLoad && !strcmp(argv[3], "probe")) testNvs::missKeyOnce = "founder-devices/pump-budget";
     if (pausedCut && argc == 5) {
       auto& gate = testNvs::data.at("vgrow-rest/enabled");
@@ -2282,6 +2285,22 @@ int main(int argc, char** argv) {
     signalRegistry_publish(SIGNAL_CLIMATE_TEMPERATURE_C, 20, sensorChanged ? "SHT4x@ch1/0x44" : "SHT4x@ch0/0x44");
     signalRegistry_publish(SIGNAL_CLIMATE_HUMIDITY_PCT, 50, "SHT4x@ch0/0x44");
     assert(restMode_isEnabled() && manualFans[0] == 0);
+    if (scopeProbe) {
+      assert(argc == 5 && testNvs::missKeyOnce.empty());
+      const bool equipment = !strcmp(argv[3], "configuration");
+      const auto before = testNvs::data;
+      founderApp::finishBootAcceptance();
+      founderApp::loop();
+      assert(restMode_isEnabled() && !positiveFanWrites);
+      String output;
+      assert(!(equipment ? founderEquipment::backup(output) : founderVirtualSensors::backup(output)));
+      const auto status = statusJson();
+      assert((equipment ? status["settings_checks"]["equipment"] : status["virtual_sensors"]["settings_ok"]) == false);
+      for (auto key : {"founder-devices/configuration", "founder-app/virtual-sensors"})
+        assert(testNvs::data.at(key) == before.at(key));
+      saveNvs(argv[4]);
+      return 0;
+    }
     if (registryRepair) {
       testNvs::failWrites = registryPauseFault;
       founderApp::finishBootAcceptance();
@@ -3376,6 +3395,12 @@ int main(int argc, char** argv) {
     const char* targetKey = "founder-app/targets";
     const auto checked = testNvs::data.at(targetKey);
     assert(checked.size() == 16 && checked.front() == 2);
+    testNvs::missKeyOnce = targetKey;
+    founderApp::settingsBegin();
+    assert(statusJson()["optional_settings_checks"]["targets"] == false);
+    assert(statusJson()["settings_ok"] == true && testNvs::data.at(targetKey) == checked);
+    founderApp::settingsBegin();
+    assert(statusJson()["optional_settings_checks"]["targets"] == true && getTargetTemp() == 24);
     for (size_t offset = 0; offset < checked.size(); ++offset) {
       auto damaged = checked;
       damaged[offset] ^= 1;
@@ -6685,6 +6710,12 @@ int main(int argc, char** argv) {
     auto& record = testNvs::data["founder-app/climate-inputs"];
     const auto checked = record;
     assert(checked.size() == 88 && checked.front() == 2);
+    testNvs::missKeyOnce = "founder-app/climate-inputs";
+    founderApp::settingsBegin();
+    assert(statusJson()["optional_settings_checks"]["climate_inputs"] == false);
+    assert(statusJson()["settings_ok"] == true && record == checked);
+    founderApp::settingsBegin();
+    assert(statusJson()["virtual_climate"]["input_mode"] == "fixed");
     for (size_t i = 0; i < checked.size(); ++i) {
       record = checked;
       record[i] ^= 1;

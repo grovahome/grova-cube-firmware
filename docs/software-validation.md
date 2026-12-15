@@ -1,5 +1,22 @@
 # Software validation
 
+## Unavailable configuration exports on Founder 420
+
+Both .419 exports reported success after a missed lookup despite a
+saved fan rule bound to a virtual sensor. The .420 fixture independently
+hides the equipment or sensor key, checks that the affected backup fails
+and verifies both stored records remain unchanged. The fan receives no
+positive demand through a clean reboot until explicit release.
+
+Two additional host faults previously reported default climate targets
+or automatic source selection as verified. Each optional check now fails
+independently and the original 24 degree target or fixed sources return
+on clean reload. The focused tests and controller suite passed.
+
+Local S3 image and verified package (1,865,104 application bytes,
+SHA-256 `c2bab20293e464971003ba991a25b63c91c43c85424e12ea3f8f18a60e9c4d67`).
+Hardware interruption and output timing remain untested.
+
 ## MQTT settings after missed lookups on Founder 419
 
 The host previously reported healthy settings when a one-shot lookup

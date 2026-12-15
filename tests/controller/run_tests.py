@@ -202,6 +202,10 @@ with build_directory('grova-founder-tests-') as temp:
     sensor_snapshot = Path(temp) / 'bound-sensor.bin'
     for mode in ('save', 'load', 'changed', 'legacy'):
         subprocess.run([str(api_binary), '--bound-sensor-' + mode, str(sensor_snapshot)], cwd=root, check=True)
+    for key in ('configuration', 'virtual-sensors'):
+        recovered = Path(temp) / (key + '-probe.bin')
+        subprocess.run([str(api_binary), '--bound-sensor-probe', sensor_snapshot, key, recovered], cwd=root, check=True)
+        subprocess.run([str(api_binary), '--bound-sensor-revoked', recovered], cwd=root, check=True)
     for scope in ('equipment', 'virtual'):
         for fault in ('rest', 'operation', 'readback'):
             restored = Path(temp) / f'{scope}-{fault}-restore.bin'

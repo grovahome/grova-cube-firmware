@@ -835,6 +835,12 @@ reject this quantity. `GET /api/v1/history` exposes the same source and
 quantity as a `sensor` series in kPa with null gaps. See
 [equations and limits](virtual-sensors.md).
 
+From Founder .420 a conflicting storage lookup blocks export of the
+affected equipment or virtual sensor configuration. Retry after a clean
+reload. The optional checks for climate inputs and targets also report
+a lookup conflict. Default values shown during the fault do not prove
+that the defaults were saved.
+
 ### Named virtual climate sensors
 
 `GET /api/v1/status` includes `virtual_sensors` with `settings_ok`, `revision`,

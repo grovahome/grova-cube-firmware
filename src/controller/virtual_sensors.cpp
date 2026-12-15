@@ -647,7 +647,10 @@ void begin(Preferences& prefs, bool storageReady, const char* controllerSuffix) 
   writeUnverified = false;
   registryFingerprint = EmptyFingerprint;
   hasRead = false;
-  if (!storage || !storage->isKey(StorageKey)) {
+  if (!storage) return;
+  const auto presence = founderStorage::probeKey(*storage, StorageKey);
+  if (presence != founderStorage::KeyState::Present) {
+    settingsValid = presence == founderStorage::KeyState::Missing;
     return;
   }
   StoredSettings saved;

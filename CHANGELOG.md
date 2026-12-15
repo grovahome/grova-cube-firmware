@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .420 rejects misleading empty exports and marks
+  optional climate settings unavailable after conflicting key lookups.
+
 - CFG-001. Founder .419 reports conflicting MQTT storage lookups as
   unavailable instead of confirming an empty input list or broker.
 
