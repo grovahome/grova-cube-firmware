@@ -1,5 +1,17 @@
 # Software validation
 
+## Cycle summary integrity
+
+All ten local journal CLI tests passed on 15 December. Two separate
+cycles with different titles, controller IDs, dates, phases, private
+notes, event IDs and attachment references produced identical shared
+JSON for equal durations and counts. Observations at both endpoints
+were included. Seven malformed SQLite states, including a missing
+cycle, reversed dates, fractional seconds and out-of-cycle observations,
+failed without emitting a private or shared summary. Existing open,
+closed, empty and concurrent retry tests passed. A pilot user still
+needs to review a real cycle and inspect the proposed sharing output.
+
 ## Coverage at each live history window
 
 On 15 December the .427 native history tests passed 54 linear series

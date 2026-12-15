@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HUB-006. Local and shareable summaries reject inconsistent cycle and
+  observation times before producing JSON.
+
 - VS-004. All five live history windows have coverage and clock
   regression cases, including interpolation at the retention boundary.
 

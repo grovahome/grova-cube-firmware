@@ -169,9 +169,20 @@ def finish(path, epoch):
 
 def summary(path, *, share=False):
     with closing(connect(path)) as db:
-        title, start, end, cube = db.execute("SELECT title,start,end,cube_id FROM cycle WHERE id=1").fetchone()
+        cycle = db.execute("SELECT title,start,end,cube_id FROM cycle WHERE id=1").fetchone()
+        if cycle is None:
+            raise ValueError("Missing cycle record")
+        title, start, end, cube = cycle
+        if type(start) is not int or start < 0 or (end is not None and (type(end) is not int or end < start)):
+            raise ValueError("Invalid cycle dates")
         counts = dict.fromkeys(KINDS, 0)
-        for kind, count in db.execute("SELECT kind,count(*) FROM observations GROUP BY kind"):
+        # Validate every stored epoch while counting, including rows between
+        # valid endpoints. Shared exports never need note or attachment text.
+        totals = db.execute("SELECT kind,count(*),min(epoch),max(epoch),sum(typeof(epoch) != 'integer') "
+                            "FROM observations GROUP BY kind")
+        for kind, count, first, last, invalid in totals:
+            if invalid or first < start or (end is not None and last > end):
+                raise ValueError("Observation time outside the cycle or invalid")
             if kind not in counts:
                 raise ValueError("Unsupported observation kind in journal")
             counts[kind] = count

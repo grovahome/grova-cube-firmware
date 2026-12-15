@@ -121,6 +121,37 @@ class CycleJournalTest(unittest.TestCase):
         self.assertEqual(private, self.cli("summary"))
         self.assertEqual(json.loads(self.cli("summary", "--share")), {**share, "state": "closed", "duration_s": 60})
 
+    def test_inconsistent_cycle_times_never_generate_an_export(self):
+        self.cli("start", "--title", "Private", "--epoch", "100")
+        self.cli("observe", "opening", "--epoch", "120", "--note", "private")
+        self.cli("finish", "--epoch", "140")
+        original = self.path.read_bytes()
+        for sql in ("UPDATE cycle SET start=-1", "UPDATE cycle SET end=99",
+                    "UPDATE cycle SET end=141.5", "UPDATE observations SET epoch=99",
+                    "UPDATE observations SET epoch=141", "UPDATE observations SET epoch=120.5",
+                    "DELETE FROM cycle"):
+            with self.subTest(sql=sql):
+                self.path.write_bytes(original)
+                with closing(sqlite3.connect(self.path)) as db, db:
+                    db.execute(sql)
+                for options in ((), ("--share",)):
+                    self.assertEqual(self.cli("summary", *options, success=False), "")
+
+    def test_shared_summary_is_independent_of_private_fields(self):
+        shared = []
+        for n in (0, 1):
+            self.path = self.path.with_name(f"private-{n}.sqlite")
+            self.cli("start", "--title", f"Title {n}", "--epoch", str(n),
+                     "--cube-id", f"grova-core-00112233445{n}", "--phase", f"Phase {n}", "0")
+            self.cli("observe", "opening", "--epoch", str(n), "--note", f"Secret {n}",
+                     "--event-id", f"local-{n}", "--attachment", f"photo-{n}.jpg")
+            self.cli("observe", "watering", "--epoch", str(n + 10))
+            self.cli("finish", "--epoch", str(n + 10))
+            shared.append(self.cli("summary", "--share"))
+        self.assertEqual(shared[0], shared[1])
+        self.assertEqual(json.loads(shared[0]), {"schema": 1, "state": "closed", "duration_s": 10,
+                                                "counts": {"opening": 1, "watering": 1, "note": 0}})
+
     def test_unknown_stored_kind_cannot_enter_shared_counts(self):
         self.cli("start", "--title", "Imported cycle", "--epoch", "0")
         with closing(sqlite3.connect(self.path)) as db, db:
