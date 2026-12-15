@@ -801,6 +801,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await sensors.first().innerText(),/Messbereit/);
   assert.match(await sensors.first().innerText(),/25,1 °C/);
   assert.match(await sensors.first().innerText(),/Eingang für virtuelle Sensoren · VPD Regal/);
+  // Continue the clock tests in a fresh tab context for the replacement Core.
+  assert(await page.locator('#coreChange').isVisible());
+  assert.equal(packets.length,0);
+  await page.locator('#coreChange button').click();
+  await page.waitForFunction(id=>connected&&state?.cube_id===id&&el('coreChange').hidden,replacementId);
+  await idle();
   await page.evaluate(()=>showView('settings'));
   const manualClock=page.getByRole('button',{name:'Browserzeit übernehmen'});
   assert(await page.locator('#manualClock').isHidden());

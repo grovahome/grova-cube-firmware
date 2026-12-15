@@ -261,7 +261,7 @@ void wifiWeb_register(WebServer& server) {
   static const char* headers[] = {
       "Host", "X-GROVA-Setup-Key", "Content-Type", "X-GROVA-Setup-Request", "X-GROVA-Local-Request",
 #if defined(GROVA_FOUNDER_APP)
-      "Origin", "Sec-Fetch-Site", "Accept-Encoding",
+      "Origin", "Sec-Fetch-Site", "Accept-Encoding", "X-GROVA-Core",
 #endif
   };
   server.collectHeaders(headers, sizeof(headers) / sizeof(*headers));

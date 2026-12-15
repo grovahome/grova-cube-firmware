@@ -134,6 +134,10 @@ header #operationState{margin:0;border:0;background:transparent;padding:0;justif
 @media(max-width:740px){header{grid-template-columns:1fr auto;padding-bottom:9px}header #operationState{grid-column:1/-1;justify-content:space-between}header .pill{justify-self:end}#signals .metric{line-height:1.1}}
 </style></head><body><a class="skip-link" href="#appContent">Zum Inhalt springen</a><main>
 <header><div><span class="monogram" aria-hidden="true">G</span><h1>GROVA <span>Core</span></h1><small id="controllerName"></small><span id="connection" class="sub">Verbindung wird hergestellt …</span></div><span class="pill" id="boardHealth">Verbinden …</span><section class="safety" id="operationState" aria-label="Ausgangssicherheit"><div><strong id="lockState">Ausgangszustand wird geladen</strong><p id="lockHelp" class="sub"></p></div><div class="actions"><button id="rest" onclick="toggleRest()" disabled>Ausgänge freigeben</button></div></section></header>
+<section class="card" role="alert" id="coreChange" hidden>
+<h2>Anderer Core unter dieser Adresse</h2>
+<p>Die Gerätekennung hat sich geändert. Steuerbefehle sind in diesem Fenster gesperrt. Prüfe die Adresse und die Kennung am Gerät. Beim Neuladen gehen offene Entwürfe verloren.</p>
+<p class="sub" id="changedCoreIds"></p><button type="button" onclick="location.reload()">Seite neu laden</button></section>
 <div class="app-layout">
 <nav aria-label="Hauptnavigation"><button id="nav-overview" aria-current="page" onclick="showView('overview')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>Übersicht</button><button id="nav-manage" onclick="showView('manage')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M6 10h5m2 4h4"/></svg>Geräte</button><button id="nav-sensors" onclick="showView('sensors')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2s-7 8-7 13a7 7 0 0 0 14 0c0-5-7-13-7-13z"/></svg>Sensoren</button><button id="nav-history" onclick="showView('history')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v17h18M6 15l4-6 4 3 6-8"/></svg>Verlauf</button><button id="nav-settings" onclick="showView('settings')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h7m5 0h6M3 17h12m5 0h1 M10 4h5v6h-5z M15 14h5v6h-5z"/></svg>System</button></nav>
 <div class="app-content" id="appContent" tabindex="-1" role="region" aria-label="Inhalt">
@@ -468,6 +472,13 @@ const el=id=>document.getElementById(id);
 let selectedConnector='all', currentView='overview', bulkOpen=false, wizard=null, equipmentSaving=false;
 let state=null,initialized=false,busy=false,connected=false,equipmentRevision=-1,equipmentDirty=false;
 let pendingEquipment=null,statusBusy=false,lastCommandUncertain=false;
+let controlCore=null,coreChanged=false;
+function blockChangedCore(current){
+ coreChanged=true;
+ el('coreChange').hidden=false;
+ el('changedCoreIds').textContent='Bisher: '+controlCore+' · Antwort: '+(current||'abweichende Kennung');
+ el('message').textContent='Core gewechselt. Prüfe die Adresse und lade die Seite neu.';
+}
 let statusVisibilityEpoch=0;
 let backupDraft=null,backupRevision=-1,backupLoadSerial=0,historyData=null,historyBusy=false,historyFetchedAt=null,historySession=0;
 const airVpdQuantity='climate.air_vpd_kpa';
@@ -527,8 +538,10 @@ function settleEquipment(d){if(!pendingEquipment||busy)return;
  }
  else if(pendingEquipment.uncertain){pendingEquipment=null;el('message').textContent='Keine neue Belegung bestätigt. Entwurf bleibt erhalten; bei Bedarf erneut übernehmen.';}
 }
-async function send(payload){lastCommandUncertain=false;if(!connected){el('message').textContent='Board nicht erreichbar. Der tatsächliche Gerätezustand ist unbekannt.';return false;}if(busy){el('message').textContent='Ein Befehl wird noch verarbeitet.';return false;}busy=true;gateControls();let acknowledged=false;
- try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1'},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(!r.ok||!result.ok)throw Error(result.message||'Befehl abgelehnt');el('message').textContent=payload.cmd==='configure_equipment'?'Gespeichert; warte auf bestätigten Boardstand.':payload.cmd==='stop_all'?'Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.':payload.cmd==='set_rest_mode'?(payload.enabled?'Ausgänge gesperrt.':'Freigabe bestätigt.'):'Gespeichert / übernommen.';await refresh();return true;
+async function send(payload){lastCommandUncertain=false;
+ if(coreChanged){el('coreChange').scrollIntoView({block:'start'});return false;}
+ if(!controlCore||!connected){el('message').textContent='Board nicht erreichbar. Der tatsächliche Gerätezustand ist unbekannt.';return false;}if(busy){el('message').textContent='Ein Befehl wird noch verarbeitet.';return false;}busy=true;gateControls();let acknowledged=false;
+ try{const {response:r,data:result}=await apiRequest('/api/v1/control',{method:'POST',headers:{'Content-Type':'application/json','X-GROVA-Local-Request':'1','X-GROVA-Core':controlCore},body:JSON.stringify(payload)});acknowledged=typeof result.ok==='boolean';if(!acknowledged)throw Error('Ungültige Antwort');if(result.error==='CORE_CHANGED'){blockChangedCore();return false;}if(!r.ok||!result.ok)throw Error(result.message||'Befehl abgelehnt');el('message').textContent=payload.cmd==='configure_equipment'?'Gespeichert; warte auf bestätigten Boardstand.':payload.cmd==='stop_all'?'Alle Geräte und Zeitpläne pausiert. Bleibt auch nach Neustart erhalten.':payload.cmd==='set_rest_mode'?(payload.enabled?'Ausgänge gesperrt.':'Freigabe bestätigt.'):'Gespeichert / übernommen.';await refresh();return true;
  }catch(e){if(!acknowledged){lastCommandUncertain=true;showOffline();el('message').textContent='Antwort fehlt. Ausführung unklar; Status wird neu abgefragt. Keine automatische Wiederholung.';}else{
   el('message').textContent=e.message;
   if(payload.cmd==='stop_all'||payload.cmd==='set_ota_hostname'||(payload.cmd==='set_rest_mode'&&payload.enabled===true))await refresh();
@@ -2036,6 +2049,9 @@ async function refresh(){if(statusBusy)return false;statusBusy=true;
  const {response:r,data:d}=await apiRequest('/api/v1/status?compression=deflate',{cache:'no-store'});
  if(visibilityEpoch!==statusVisibilityEpoch)return false;
  if(!r.ok)throw Error('Status nicht erreichbar');
+ if(typeof d?.cube_id!=='string'||!d.cube_id)throw Error('Controllerkennung fehlt');
+ if(!controlCore)controlCore=d.cube_id;
+ else if(controlCore!==d.cube_id)blockChangedCore(d.cube_id);
  const restarted=state&&(state.cube_id!==d.cube_id||d.uptime_s<state.uptime_s||
   (state.boot_session_id&&d.boot_session_id&&state.boot_session_id!==d.boot_session_id));
  if(restarted){

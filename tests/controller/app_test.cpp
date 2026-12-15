@@ -4483,6 +4483,25 @@ int main(int argc, char** argv) {
     assert(input["max_elapsed_ms"] == 5000 && input["max_step_us"] == 0);
     const auto mqtt = founderApp::status(founderApp::StatusView::Mqtt);
     assert(mqtt.length() && !strstr(mqtt.c_str(), "http_input"));
+    const auto protectedSettings = testNvs::data;
+    const auto protectedOutputs = outputDriverWrites;
+    const std::string target = founderApp::deviceId();
+    assert(!target.empty());
+    const std::string pin = "x-grova-core: " + target + "\r\n";
+    const std::string release = R"({"cmd":"set_rest_mode","enabled":false})";
+    for (const auto& other : {target + "X", target.substr(0, target.size() - 1), std::string("grova-core-ABCDEF123456")}) {
+      single(post("X-GROVA-Core: " + other + "\r\n", release), 409);
+      assert(server.indexedArgumentReads == 0 && testSocket::sent.find("CORE_CHANGED") != std::string::npos);
+      assert(server.responseHeaders.at("Cache-Control") == "no-store");
+    }
+    single(post("X-GROVA-Core: \t\r\n", release), 400);
+    single(post(pin + "X-GROVA-Core: other\r\n", release), 400);
+    assert(testNvs::data == protectedSettings && outputDriverWrites == protectedOutputs && restMode_isEnabled());
+    single(post(pin, release), 200);
+    assert(!restMode_isEnabled());
+    single(post("", command), 200);
+    assert(restMode_isEnabled());
+    std::cout << "Core target: wrong, empty and duplicate identities refused, pinned and legacy requests passed\n";
     std::cout << "Founder HTTP ingress: two peers, timer, rollover, disconnect, maximum command and origin checks passed\n";
     return 0;
   }

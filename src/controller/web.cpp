@@ -818,6 +818,14 @@ void begin() {
   server.on("/api/v1/control", HTTP_POST, []() {
     if (rejectSetupInterface(R"({"ok":false,"message":"Setup network: controls disabled","error":"SETUP_INTERFACE"})") ||
         rejectForeignOrigin()) return;
+    // A lease or hostname can point at another Core between a status
+    // poll and a command. Unpinned clients retain local API compatibility.
+    if (server.hasHeader("X-GROVA-Core") && server.header("X-GROVA-Core") != founderApp::deviceId()) {
+      server.sendHeader("Cache-Control", "no-store");
+      server.sendBoundedJson(409, {},
+                    R"({"ok":false,"message":"Controller identity changed","error":"CORE_CHANGED"})");
+      return;
+    }
     if (wifiOTA_directMode() && server.header("X-GROVA-Local-Request") != "1") {
       server.sendHeader("Cache-Control", "no-store");
       server.sendBoundedJson(403, {},

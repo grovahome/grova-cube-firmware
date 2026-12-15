@@ -65,6 +65,11 @@ const {chromium}=require(args['--playwright']||'playwright');
     return route.fulfill({status:offline?503:200,json:offline?{error:'offline'}:d});
    }
    if(req.url().endsWith('/api/v1/control')){
+    assert.equal(req.headers()['x-grova-core'],d.cube_id);
+    if(mode==='changed-core'){
+     mode='changed-core-replied';
+     return route.fulfill({status:409,json:{ok:false,error:'CORE_CHANGED',message:'Controller identity changed'}});
+    }
     const p=req.postDataJSON();packets.push(p);
     if(p.cmd==='set_dashboard_layout'||p.cmd==='reset_dashboard_layout'){
      assert.equal(p.boot_session_id,d.boot_session_id);
@@ -228,6 +233,12 @@ const {chromium}=require(args['--playwright']||'playwright');
   }
   const policyBoard=d.cube_id;
   d.cube_id='grova-core-alternate';await refreshFixture();
+  const changedCore=page.locator('#coreChange');
+  assert(await changedCore.isVisible());
+  assert((await changedCore.innerText()).includes(policyBoard));
+  assert((await changedCore.innerText()).includes(d.cube_id));
+  assert.equal(await page.evaluate(()=>send({cmd:'set_rest_mode',enabled:false})),false);
+  assert.equal(packets.length,0);
   assert.equal(await page.locator('#redundancyPrimary').inputValue(),'');
   assert.equal(await changes.count(),0);
   mode='policy-swap';d.cube_id=policyBoard;await refreshFixture();
@@ -342,6 +353,21 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.equal(await warnings.isHidden(),true);
   assert.equal(packets.length,0);
   await page.setViewportSize({width:1180,height:1000});
+
+  // Reappearance of the original ID must not unlock a mixed draft.
+  assert(await changedCore.isVisible());
+  assert.equal(await page.evaluate(()=>send({cmd:'set_rest_mode',enabled:false})),false);
+  await changedCore.locator('button').click();
+  await page.waitForFunction(()=>connected&&state?.cube_id&&el('coreChange').hidden);
+  mode='changed-core';
+  assert.equal(await page.evaluate(()=>send({cmd:'set_rest_mode',enabled:false})),false);
+  assert.equal(mode,'changed-core-replied');
+  assert(await changedCore.isVisible());
+  assert.equal(await page.evaluate(()=>send({cmd:'set_rest_mode',enabled:false})),false);
+  assert.equal(packets.length,0);
+  mode='';
+  await page.reload();await page.waitForFunction(()=>connected&&state?.cube_id);await idle();
+  assert(await changedCore.isHidden());
 
   const clock=d.time_synced;
   d.time_synced=true;d.rest_mode.enabled=false;d.schedule_run_enabled=true;

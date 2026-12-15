@@ -1,5 +1,30 @@
 # Software validation
 
+## Dashboard target on Founder .445
+
+On 15 December the production HTTP receiver ran with both external
+and internal buffers. An extra suffix, a truncated identifier and an
+unrelated Core ID all yielded 409 before the application read the body.
+Duplicate and empty headers yielded 400. No output or stored setting
+changed. A correctly pinned request and a subsequent unpinned
+legacy request succeeded in both modes.
+
+The browser changed the simulated Core ID at the same address.
+The old tab displayed the change and sent no command, including
+when the first ID reappeared. After reload, a simulated 409 between
+status and command also prevented a second POST. The test checked
+the identifying header on every dashboard control request. This
+does not cover the initial choice of URL, an untrusted peer, or
+a legacy destination that ignores the header. Physical DHCP lease
+changes and mDNS conflict handling remain open.
+
+The Founder S3 build passed. The application was 1,884,544 bytes
+(SHA-256 `da494a2417750ebee5c411fcc77b0b7bb91b386b7fd4c43def4f400272c653d8`).
+The controller suite, including staged .441 and .445 images, and
+all 13 browser suites passed. After replacing the controller in the
+diagnostics fixture, the test now checks the warning and reloads
+before setting the replacement controller's simulated clock.
+
 ## Scoped equipment reset on Founder .444
 
 On 15 December four clean-process pairs started a simulated automatic

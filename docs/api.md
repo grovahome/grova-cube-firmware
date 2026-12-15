@@ -101,6 +101,22 @@ served by the same origin still works. Both pages suppress the referrer
 and request strict content type handling. These page headers leave API
 clients and the local access policy unchanged.
 
+Starting with Founder .445, clients can pin `POST /api/v1/control`
+to the exact `cube_id` from status in the `X-GROVA-Core` request
+header. A different identifier returns HTTP 409 and `CORE_CHANGED`
+before command handling. Empty or repeated headers fail framing
+with HTTP 400. A missing header preserves legacy API access. This
+protects against accidental address reuse on supporting firmware.
+The public identifier provides no authentication or confidentiality.
+
+The dashboard remembers the first controller ID in this page. If
+another ID appears in a status poll, or the server returns
+`CORE_CHANGED`, the page continues displaying status and prevents
+further control submissions until reload. Verify the device before
+reloading. A reboot with the same controller ID still uses the
+existing boot-session checks. Firmware before .445 can ignore the
+new header, so verify the address before using older installations.
+
 From .429 local status includes `http_input`. The System view and the
 diagnostic download show receive statistics. These counts exclude
 the content of requests, addresses and credentials.

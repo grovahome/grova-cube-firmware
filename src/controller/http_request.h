@@ -181,7 +181,7 @@ class Request {
     if ((version && !host) || (host && (!*host || strpbrk(host, " \t,/@")))) return 400;
     if (header("Transfer-Encoding")) return 400;
     if (header("Expect")) return 417;
-    for (const char* key : {"Origin", "Sec-Fetch-Site"}) {
+    for (const char* key : {"Origin", "Sec-Fetch-Site", "X-GROVA-Core"}) {
       const char* value = header(key);
       if (value && !*value) return 400;
     }

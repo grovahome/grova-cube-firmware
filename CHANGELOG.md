@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- NET-002. Founder .445 checks the optional Core ID on control requests.
+  The dashboard pins its control destination until reload. A different
+  device at the same address blocks further writes from the page.
+
 - CFG-003. Founder .444 adds a confirmed, local equipment reset in
   Pause. It clears assignments, schedules and rules while retaining
   pump journals, daily reservations and independent settings.
