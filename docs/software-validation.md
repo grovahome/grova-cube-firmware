@@ -1,5 +1,15 @@
 # Software validation
 
+## JSON dispatch on all operational POST routes
+
+The host fixture enumerated the operational POST handlers for origin,
+media type and body length tests. All eight refused malformed lengths and
+unsupported media types. Valid framing reached the normal JSON handlers.
+The climate score and recipe routes accepted 2,048 and 8,192 bytes
+respectively for parsing and refused one extra byte with 413 before
+copying the request body. The full controller suite passed. These are
+dispatch checks after the HTTP framework has received the request.
+
 ## Founder setup interface route coverage
 
 The host walks the production route map with Wi-Fi setup registration

@@ -1273,12 +1273,20 @@ static void checkStatusWriteFailures(WebServer& server) {
   std::cout << "Fan status failure: final delimiter and both status aliases recover\n";
 }
 
+static std::vector<std::string> operationalPosts(const WebServer& server) {
+  // The fixture stubs Wi-Fi setup registration, leaving only Founder operations.
+  std::vector<std::string> posts;
+  for (const auto& entry : server.routes) {
+    if (entry.first.second == HTTP_POST) posts.push_back(entry.first.first);
+  }
+  assert(posts.size() >= 8);
+  return posts;
+}
+
 static void checkJsonMediaTypes(WebServer& server) {
-  const char* const paths[] = {
-      "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
-      "/api/v1/profiles/import/preview", "/api/v1/configuration/restore/preview", "/api/v1/sensors/redundancy/preview"};
   server.setRequestBody("{}");
-  for (const char* path : paths) {
+  for (const auto& route : operationalPosts(server)) {
+    const auto* path = route.c_str();
     server.requestHeaders.clear();
     server.request(path, HTTP_POST);
     assert(server.code == 415);
@@ -1298,16 +1306,14 @@ static void checkJsonMediaTypes(WebServer& server) {
   server.arguments.clear();
   server.requestHeaders.clear();
   server.setRequestBody("");
-  std::cout << "Founder JSON media types passed on control and all three POST previews\n";
+  std::cout << "Founder JSON media types passed on all operational POST handlers\n";
 }
 
 static void checkJsonBodyFraming(WebServer& server) {
-  const char* const paths[] = {
-      "/api/v1/control", "/api/v1/automation/preview", "/api/v1/profiles/bindings/preview",
-      "/api/v1/profiles/import/preview", "/api/v1/configuration/restore/preview", "/api/v1/sensors/redundancy/preview"};
   server.requestHeaders["Content-Type"] = "application/json";
   constexpr char FramingError[] = R"({"ok":false,"message":"Invalid JSON body length","error":"REQUEST_BODY_LENGTH"})";
-  for (const char* path : paths) {
+  for (const auto& route : operationalPosts(server)) {
+    const auto* path = route.c_str();
     server.arguments = {{"plain", "{}"}};
     server.setRequestBody("");
     server.request(path, HTTP_POST);
@@ -1327,7 +1333,7 @@ static void checkJsonBodyFraming(WebServer& server) {
   server.arguments.clear();
   server.requestHeaders.clear();
   server.setRequestBody("");
-  std::cout << "Founder JSON body framing passed on control and all three POST previews\n";
+  std::cout << "Founder JSON body framing passed on all operational POST handlers\n";
 }
 
 static void checkControlAcknowledgments(WebServer& server) {
@@ -1473,6 +1479,10 @@ static void checkPreviewBodyLimits(WebServer& server) {
     size_t limit;
     const char* error;
   } routes[] = {
+    {"/api/v1/history/climate-score", "climate_score", founderHistory::MaxClimateScoreRequestBytes,
+     R"({"error":"CLIMATE_SCORE_SIZE"})"},
+    {"/api/v1/history/recipe", "history_recipe", founderHistory::MaxRecipeRequestBytes,
+     R"({"error":"RECIPE_SIZE"})"},
     {"/api/v1/automation/preview", "automation_draft", founderAutomation::ConfigMaxBytes,
      R"({"message":"Draft exceeds size limit","error":"REQUEST_BODY_TOO_LARGE"})"},
     {"/api/v1/profiles/bindings/preview", "profile_bindings", founderProfile::MaxProfileBytes,
@@ -4354,13 +4364,7 @@ int main(int argc, char** argv) {
     server.requestHeaders["Content-Type"] = "application/json";
     const auto stored = testNvs::data;
     const auto outputWrites = outputDriverWrites;
-    // The host stubs Wi-Fi registration. Exercise every operational POST
-    // directly from the real route map, including future registrations.
-    std::vector<std::string> posts;
-    for (const auto& entry : server.routes) {
-      if (entry.first.second == HTTP_POST) posts.push_back(entry.first.first);
-    }
-    assert(posts.size() >= 8);
+    const auto posts = operationalPosts(server);
     const auto rejectAll = [&] {
       for (const auto& path : posts) {
         const auto* route = path.c_str();

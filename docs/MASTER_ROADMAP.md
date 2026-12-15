@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SEC-002, offline HTTP dispatch.** [Eight operational POST routes](software-validation.md#json-dispatch-on-all-operational-post-routes) passed JSON media type and body framing checks. Climate score and history recipe also passed their exact size boundaries. Network ingress and authenticated sessions remain open.
+
 - **SEC-001, offline route isolation.** The [Founder route fixture](software-validation.md#founder-setup-interface-route-coverage) denied all 16 GET and eight POST handlers on the simulated setup interface. Individual operator authorization and device acceptance remain open.
 
 - **CORE-003 / CFG-001, Founder .393.** [Manual event history](software-validation.md#manual-pump-journal-consistency-on-founder-393) now rejects five contradictory ring states with valid checksums. The Founder host suite, S3 build and package verification passed. Physical pump acceptance remains open.
