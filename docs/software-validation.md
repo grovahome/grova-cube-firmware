@@ -1,5 +1,32 @@
 # Software validation
 
+## History rendering under load on Founder .439
+
+On 15 December the host filled the live ring with 64 series, retained
+720 simulated hourly captures and inserted a one-millisecond delay per
+string append. On .438 the full live response finished 16,293 simulated
+milliseconds after the test deadline without servicing the cooperative
+test state during construction. The independent digital cutoff uses a
+separate timer.
+
+With .439 each of the seven service ports crossed its deadline during
+JSON construction. The three simulated digital deadlines had zero
+timer lag. The test observed the cooperative stop at the following
+append, 1–16 simulated milliseconds after the deadline. The live,
+selected-series and aggregate writers returned six complete
+`HISTORY_BUSY` errors after 254–263 simulated milliseconds. The
+catalog completed in 195. All seven immediate retries matched their
+pre-delay responses byte for byte. A final append at 249,999 µs
+succeeded and one at 250,000 µs returned 503. The fixture included
+timer wrap and counted zero NVS write attempts during history work.
+
+The controller suite and offline S3 build passed. The 1,876,912-byte
+application passed image validation with SHA-256
+`f43784c011741db14dcaffd80ccd95c8224deafe660282ef83e3da1238290b73`.
+These injected costs are a stress test. Measure actual latency, aborted
+responses and cutoff jitter with all series and fragmented PSRAM on
+the S3 before setting hardware expectations.
+
 ## Founder settings upgrade and inventory on .438
 
 The [settings inventory](founder-settings.md) groups 28 current or

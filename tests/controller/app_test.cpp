@@ -4504,6 +4504,84 @@ int main(int argc, char** argv) {
     checkWifiHttpInput();
     return 0;
   }
+  if (!strcmp(mode, "--history-render")) {
+    assert(founderApp::setRest(true) && founderOutputTest::available());
+    founderWeb::begin();
+    auto& server = *testWeb::started;
+    const auto stored = testNvs::data;
+    const auto writes = testNvs::writeAttempts;
+    founderDevices::historyCapacityFixture = true;
+    for (unsigned h = 0; h < 720; ++h) {
+      nowMs += 3600000;
+      founderHistory::loop();
+    }
+    founderDevices::historyCapacityFixture = false;
+    static uint32_t deadline, observed;
+    const char* routes[] = {"/api/v1/history", "/api/v1/history/daily", "/api/v1/history/weekly",
+                            "/api/v1/history/monthly", "/api/v1/history", "/api/v1/history",
+                            "/api/v1/history/monthly"};
+    const char* source = "history-probe-00-00000000000000000000";
+    tickDuringDelay = true;
+    for (unsigned port = 0; port < founderOutputTest::PortCount; ++port) {
+      server.arguments = {{"source", source}, {"signal", "climate.temperature_c"}};
+      if (port == 5) server.arguments["sample_ages"] = "1";
+      if (port == 6) server.arguments.clear();  // Full catalog.
+      server.request(routes[port], HTTP_GET);
+      assert(server.code == 200);
+      const auto reference = server.body;
+      // The microsecond counter rolls over 50 ms into the first build.
+      if (!port) simulatedTimerOffsetUs +=
+          int64_t(UINT32_MAX) - uint32_t(esp_timer_get_time()) - 10000000;
+      assert(founderOutputTest::start(port, port < 3 ? 100 : 40));
+      deadline = nowMs + founderOutputTest::DurationMs;
+      nowMs = deadline - 50;
+      observed = UINT32_MAX;
+      testString::afterConcat = [] {
+        delay(1);
+        if (!founderOutputTest::running() && observed == UINT32_MAX) observed = nowMs;
+      };
+      server.request(routes[port], HTTP_GET);
+      testString::afterConcat = nullptr;
+      std::cout << "History render port " << port << " build " << nowMs - (deadline - 50)
+                << " ms, observed stop lag " << observed - deadline << " ms\n";
+      assert(observed >= deadline && observed - deadline <= 17);
+      assert(!founderOutputTest::running() && !founderOutputs::testing() && !fan_testing());
+      if (port < 5) assert(founderOutputs::applied(port) == 0);
+      assert(nowMs - (deadline - 50) <= 270);
+      if (port == 6) {
+        // Catalog metadata still fits the time budget.
+        assert(server.code == 200 && server.body == reference.c_str());
+      } else {
+        assert(server.code == 503 && server.body == R"({"error":"HISTORY_BUSY"})");
+      }
+      server.request(routes[port], HTTP_GET);
+      assert(server.code == 200 && server.body == reference.c_str());
+    }
+    const auto status = statusJson();
+    assert(status["timed_digital_cutoff"]["deadline_count"] == 3);
+    assert(status["timed_digital_cutoff"]["max_lag_us"] == 0);
+    assert(status["history_http_timing"]["live"]["unavailable_count"] == 2);
+    assert(status["history_http_timing"]["monthly"]["unavailable_count"] == 1);
+    // Exercise the final fragment after the last periodic checkpoint.
+    static unsigned fragments, remaining;
+    String live;
+    testString::afterConcat = [] { ++fragments; };
+    assert(founderHistory::liveJson(live) == 200 && fragments > 15000);
+    static uint32_t cost;
+    for (cost = 249999; cost <= 250000; ++cost) {
+      remaining = fragments;
+      testString::afterConcat = [] { if (!--remaining) simulatedTimerOffsetUs += cost; };
+      String output;
+      const int code = founderHistory::liveJson(output);
+      assert(!remaining);
+      if (cost == 249999) assert(code == 200 && output == live.c_str());
+      else assert(code == 503 && output == R"({"error":"HISTORY_BUSY"})");
+    }
+    testString::afterConcat = nullptr;
+    assert(testNvs::writeAttempts == writes && testNvs::data == stored);
+    std::cout << "Seven delayed history builds: deadline service, 503, unchanged retry and no NVS writes passed\n";
+    return 0;
+  }
   if (!strcmp(mode, "--http-service-test")) {
     assert(founderApp::setRest(true));
     assert(founderOutputTest::available());

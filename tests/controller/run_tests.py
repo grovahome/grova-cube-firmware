@@ -178,6 +178,7 @@ with build_directory('grova-founder-tests-') as temp:
     subprocess.run([str(api_binary), '--weekly-temperature-reference'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-allocation-failures'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-fragmentation'], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--history-render'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--history-recipe-capacity'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--command-json-shape'], cwd=root, check=True)
     for mode in ('--auto-simple-safety', '--auto-advanced-safety', '--auto-curve-outputs', '--auto-exclusive-events', '--auto-override-diagnostics'):

@@ -1098,6 +1098,16 @@ The live history and aggregate endpoints return HTTP 503 with
 limit prevents a complete response. The live limit is 384 KiB and the limit
 per aggregate response is 192 KiB.
 
+From .439 the live, selected sensor and aggregate JSON writers also
+check a 250 ms elapsed-time budget. They service active local output
+tests after each group of 16 fragments and around metadata records.
+The checks are cooperative. A single formatter or allocation can extend
+the elapsed time before the next check. A timed-out writer discards the
+partial body and returns HTTP 503 with `{"error":"HISTORY_BUSY"}`.
+The socket send budget is independent. Retry on a later poll or request
+one series. The controller does not clear history on either error.
+The `unavailable_count` for each route includes these 503 responses.
+
 Per-series responses include a `summary` for the most recent completed 6 hours
 (daily), 24 hours (weekly), or 168 hours (monthly). The active bucket is
 excluded. The summary reports `window_hours`, `buckets_available`,

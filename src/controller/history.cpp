@@ -16,6 +16,7 @@
 #include "controller/history_recipe.h"
 #include "controller/history_buckets.h"
 #include "controller/json_response.h"
+#include "controller/output_test.h"
 #include "controller/outputs.h"
 #include "controller/strict_json.h"
 #include "controller/virtual_climate.h"
@@ -43,6 +44,8 @@ static MonthlyRecorder* monthly = nullptr;
 static constexpr unsigned FirstVirtualMetric = SIGNAL_COUNT + 7;
 static constexpr size_t LiveResponseMaxBytes = 384 * 1024;
 static constexpr size_t BucketResponseMaxBytes = 192 * 1024;
+// Keep large JSON construction separate from the socket send budget.
+static constexpr uint32_t RenderBudgetUs = 250000;
 
 // Keep the normal reservation small and grow in bounded steps for wide values.
 class HistoryResponse {
@@ -53,6 +56,15 @@ class HistoryResponse {
     ensure(initial);
   }
   bool ok() const { return ok_; }
+  bool timedOut() const { return timedOut_; }
+  bool checkpoint() {
+    founderOutputTest::loop();
+    if (ok_ && uint32_t(esp_timer_get_time()) - started_ >= RenderBudgetUs) {
+      timedOut_ = true;
+      ok_ = false;
+    }
+    return ok_;
+  }
 
   void operator+=(const char* value) { append(value, strlen(value)); }
   void operator+=(char value) {
@@ -77,6 +89,7 @@ class HistoryResponse {
   }
 
   void object(const JsonDocument& document, bool leaveOpen) {
+    if (!checkpoint()) return;
     const size_t length = measureJson(document);
     const size_t start = output_.length();
     if (document.overflowed() || !ensure(start + length + 1) ||
@@ -85,8 +98,12 @@ class HistoryResponse {
       return;
     }
     if (leaveOpen) output_.remove(output_.length() - 1);
+    checkpoint();
   }
  private:
+  const uint32_t started_ = uint32_t(esp_timer_get_time());
+  uint8_t fragments_ = 0;
+  bool timedOut_ = false;
   String& output_;
   const size_t maximum_;
   size_t reserved_ = 0;
@@ -99,7 +116,13 @@ class HistoryResponse {
     return ok_ = output_.reserve(reserved_);
   }
   void append(const char* data, size_t length) {
-    if (ensure(output_.length() + length)) ok_ = output_.concat(data, length);
+    if (ensure(output_.length() + length)) {
+      ok_ = output_.concat(data, length);
+      if (++fragments_ == 16) {
+        fragments_ = 0;
+        checkpoint();
+      }
+    }
   }
   void appendFormatted(const char* data, size_t capacity, int length) {
     if (length <= 0 || size_t(length) >= capacity) {
@@ -110,9 +133,9 @@ class HistoryResponse {
   }
 };
 
-static int historyResult(const HistoryResponse& response, String& output) {
-  if (response.ok()) return 200;
-  output = HistoryMemoryError;
+static int historyResult(HistoryResponse& response, String& output) {
+  if (response.checkpoint()) return 200;
+  output = response.timedOut() ? R"({"error":"HISTORY_BUSY"})" : HistoryMemoryError;
   return 503;
 }
 using founderVirtualSensors::Quantity;

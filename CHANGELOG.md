@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- HIST-004 and PERF-002. Founder .439 checks service test deadlines
+  while formatting large history responses. Overlong rendering returns
+  HTTP 503 with `HISTORY_BUSY`. The recorder remains available for retry.
+
 - CFG-001. The Founder settings inventory links each store to its
   migration and recovery policy. The native test runner can keep the
   application harness for offline comparisons of two firmware revisions.
