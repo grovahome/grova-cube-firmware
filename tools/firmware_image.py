@@ -28,6 +28,11 @@ def parse_application_digest(value):
     return value.lower()
 
 
+def valid_elf_fingerprint(value):
+    # A zero descriptor means no ELF identity is available.
+    return isinstance(value, str) and value != "0" * 64 and bool(re.fullmatch(r"[0-9a-fA-F]{64}", value))
+
+
 def validate_chip_revision(value):
     if type(value) is not int or not 0 <= value < 65535:
         raise ValueError("Expected an ESP32-S3 chip revision encoded as major * 100 + minor")

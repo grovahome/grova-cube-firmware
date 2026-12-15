@@ -447,12 +447,18 @@ class CheckOtaTest(unittest.TestCase):
             ({"equipment_revision": False}, "Equipment revision"),
             ({"equipment_revision": 1}, "Equipment revision"),
             ({"firmware_elf_sha256": "a1"}, "Invalid firmware ELF SHA-256"),
+            ({"firmware_elf_sha256": "0" * 64}, "Invalid firmware ELF SHA-256"),
         ):
             with self.subTest(changes=changes):
                 result, stdout, stderr = self.run_check({**STATUS, **changes})
                 self.assertEqual(result, 2)
                 self.assertEqual(stdout, "")
                 self.assertIn(message, stderr)
+
+    def test_zero_elf_expectation_rejected_before_status_request(self):
+        result, output, error = self.run_check(STATUS, "--expect-elf-sha256", "0" * 64, expect_request=False)
+        self.assertEqual((result, output), (2, ""))
+        self.assertIn("--expect-elf-sha256", error)
 
     def test_matches_verified_application_image_to_running_build(self):
         data = ota_image()

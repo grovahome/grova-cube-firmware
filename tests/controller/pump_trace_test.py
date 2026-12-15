@@ -94,6 +94,8 @@ class TraceTest(unittest.TestCase):
         self.assertEqual(cutoff_observation(before, after, "OUT5_1")["count_delta"], 2)
         legacy = dict(before, firmware_version="founder-dev.20261214.351")
         self.assertIn("unavailable", cutoff_observation(legacy, legacy, "OUT5_1"))
+        missing = dict(after, firmware_elf_sha256="0" * 64)
+        self.assertIn("unavailable", cutoff_observation(missing, missing, "OUT5_1"))
         quiet = cutoff_observation(after, after, "OUT5_1")
         self.assertEqual((quiet["count_delta"], quiet["latest_lag_us"]), (0, None))
         for changes in (dict(cube_id="bench-2"), dict(boot_session_id="ff" * 8), dict(firmware_version="other"),

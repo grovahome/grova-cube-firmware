@@ -1,7 +1,7 @@
 """Compare saved local Founder status snapshots without contacting a controller."""
 
-from firmware_image import validate_chip_revision
-from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, SHA256_HEX, UINT32_MAX
+from firmware_image import valid_elf_fingerprint, validate_chip_revision
+from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, UINT32_MAX
 
 
 def fixture_identity(status):
@@ -34,7 +34,7 @@ def paired_identity(before, after):
     identity = {k: before.get(k) for k in ("cube_id", "firmware_version", "firmware_elf_sha256", "boot_session_id")}
     if not all(isinstance(v, str) and v.strip() and after.get(k) == v for k, v in identity.items()):
         raise ValueError("Board, firmware, ELF or boot identity missing or changed")
-    if not SHA256_HEX.fullmatch(identity["firmware_elf_sha256"]) or not BOOT_SESSION_HEX.fullmatch(identity["boot_session_id"]):
+    if not valid_elf_fingerprint(identity["firmware_elf_sha256"]) or not BOOT_SESSION_HEX.fullmatch(identity["boot_session_id"]):
         raise ValueError("Invalid ELF or boot identifier")
     times = [s.get("uptime_s") for s in (before, after)]
     if any(type(t) is not int or not 0 <= t <= UINT32_MAX for t in times) or times[1] < times[0]:

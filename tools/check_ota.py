@@ -15,7 +15,7 @@ from configuration_backup import (
     validate_equipment_export, virtual_sensor_digest, write_backup,
 )
 from firmware_image import (check_image_revision, chip_revision_range, pause_evidence, read_ota_image,
-                            validate_chip_revision, verify_ota_image, verify_ota_image_data)
+                            valid_elf_fingerprint, validate_chip_revision, verify_ota_image, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
                          equipment_digest, exact_zero_readings, json_digest,
@@ -147,7 +147,7 @@ def check_status(status, board_id, revision, expected_elf, *, expected_slot=None
         raise ValueError("Firmware version unavailable")
     fingerprint = status.get("firmware_elf_sha256")
     if "firmware_elf_sha256" in status:
-        if not isinstance(fingerprint, str) or not SHA256_HEX.fullmatch(fingerprint):
+        if not valid_elf_fingerprint(fingerprint):
             raise ValueError("Invalid firmware ELF SHA-256")
         fingerprint = fingerprint.lower()
     if expected_elf is not None and fingerprint != expected_elf:
@@ -306,8 +306,8 @@ def main():
             parser.error(f"{option} must be 16 lowercase hexadecimal digits")
     expected_elf = args.expect_elf_sha256
     if expected_elf is not None:
-        if not SHA256_HEX.fullmatch(expected_elf):
-            parser.error("--expect-elf-sha256 must be 64 hexadecimal digits")
+        if not valid_elf_fingerprint(expected_elf):
+            parser.error("--expect-elf-sha256 must be 64 hexadecimal digits and not all zeros")
         expected_elf = expected_elf.lower()
     expected_equipment = args.expect_equipment_sha256
     if expected_equipment is not None:

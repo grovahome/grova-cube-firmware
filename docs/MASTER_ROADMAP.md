@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001 / TEST-004.** [ELF identity checks](software-validation.md#unavailable-elf-identity-in-saved-evidence) reject a zero fingerprint. All 75 affected host tests passed. No OTA transfer or hardware measurement was performed.
+
 - **CORE-003 / CFG-001, Founder .400.** [Partial pump reservations](software-validation.md#partial-pump-reservations-on-founder-400) no longer refill a daily allowance. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.
 
 - **CORE-003 / CFG-001, Founder .399.** [Sensor cooldown](software-validation.md#sensor-cooldown-on-founder-399) survives a delayed clock after restart. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

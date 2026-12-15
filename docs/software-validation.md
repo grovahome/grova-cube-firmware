@@ -1,5 +1,14 @@
 # Software validation
 
+## Unavailable ELF identity in saved evidence
+
+A preflight with an all-zero ELF fingerprint previously succeeded, and
+two matching zero fingerprints could support a pump cutoff observation.
+Both now fail identity validation. An explicit zero expectation is rejected
+before a status request. Older preflight status without the field remains
+supported without an ELF match. The OTA, pump trace and analog worksheet
+suites passed 60, 10 and 5 cases respectively.
+
 ## Partial pump reservations on Founder 400
 
 After exhausting the 1,000 ms allowance, clearing the stored day and
