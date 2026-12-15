@@ -1,5 +1,16 @@
 # Software validation
 
+## Lost equipment acknowledgement at a due slot
+
+The .407 fixture started a scheduled light and pump and submitted a
+paused revision change through the control route. Both simulated pins
+were LOW at every write and every attempted send. Blocking the socket
+for 250 ms lost the HTTP acknowledgement. Retrying revision 1 returned
+400 without changing storage or introducing another HIGH. The snapshot
+taken before the retry loaded revision 2 in a fresh process and stayed
+off until explicit release. The focused test and full controller suite
+passed without a firmware change.
+
 ## Configuration preview target identity
 
 A valid ZIP structure with a zero ELF fingerprint used to reach the

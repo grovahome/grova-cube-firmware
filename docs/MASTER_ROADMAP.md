@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001 / PERF-002.** [Lost save acknowledgement](software-validation.md#lost-equipment-acknowledgement-at-a-due-slot) during an active simulated pump slot left the committed revision paused. Controller tests passed. No physical timing measurement.
+
 - **CFG-001.** [Archive and preview identity](software-validation.md#configuration-preview-target-identity) reject a zero archive fingerprint and inconsistent target snapshots. All 60 host tests passed. No physical restore was attempted.
 
 - **CORE-003 / CFG-001, Founder .407.** [Pump journal slot consistency](software-validation.md#pump-journal-slot-consistency-on-founder-407) blocks replay when an empty slot still carries command data. Controller tests and offline S3 packaging passed. Hardware acceptance remains open.

@@ -9631,7 +9631,8 @@ int main(int argc, char** argv) {
     assert(!restMode_isEnabled());
     founderApp::loop();
     assert(founderOutputs::applied(0) == 100 && founderOutputs::applied(1) == 0);
-    if (!strcmp(mode, "--plan-interrupted-save")) {
+    const bool lostSaveAck = !strcmp(mode, "--plan-lost-save-ack");
+    if (lostSaveAck || !strcmp(mode, "--plan-interrupted-save")) {
       assert(argc == 3 && statusJson()["equipment_revision"] == 1);
       const std::string prefix = argv[2];
       constexpr char Rest[] = "vgrow-rest/enabled";
@@ -9639,7 +9640,7 @@ int main(int argc, char** argv) {
       constexpr char Equipment[] = "founder-devices/configuration";
       const auto oldRelease = testNvs::data.at(Intent);
       const auto oldConfig = testNvs::data.at(Equipment);
-      saveNvs((prefix + "initial").c_str());
+      if (!lostSaveAck) saveNvs((prefix + "initial").c_str());
       JsonDocument next;
       assert(!deserializeJson(next, config));
       next["equipment"][0]["plan"]["slots"][0]["end_minute"] = 541;
@@ -9648,6 +9649,41 @@ int main(int argc, char** argv) {
       next["start_plans"] = false;
       String request;
       serializeJson(next, request);
+
+      if (lostSaveAck) {
+        nowMs = 600000;
+        minuteOfDay = 481;
+        founderApp::loop();
+        const auto light = founder::OUTPUTS[0].pin, pump = founder::OUTPUTS[1].pin;
+        assert(gpio[light] == HIGH && gpio[pump] == HIGH);
+        const auto lights = highWrites[light], pulses = highWrites[pump];
+        founderWeb::begin();
+        auto& server = *testWeb::started;
+        server.requestHeaders["Content-Type"] = "application/json";
+        server.setRequestBody(request);
+        testNvs::afterWrite = [&](const std::string&) {
+          assert(gpio[light] == LOW && gpio[pump] == LOW);
+        };
+        testSocket::onSend = [](size_t) {
+          assert(restMode_isEnabled());
+          for (unsigned port : {0U, 1U}) assert(gpio[founder::OUTPUTS[port].pin] == LOW);
+          errno = EAGAIN;
+          return -1;
+        };
+        server.request("/api/v1/control", HTTP_POST);
+        testNvs::afterWrite = {};
+        testSocket::onSend = nullptr;
+        assert(server.code == 200 && server.client().stopped && nowMs == 600250);
+        assert(founderEquipment::localRevision() == 2 && !restMode_hasSavedRelease());
+        saveNvs(argv[2]);
+        const auto committed = testNvs::data;
+        server.setRequestBody(request);
+        server.request("/api/v1/control", HTTP_POST);
+        assert(server.code == 400 && testNvs::data == committed);
+        founderApp::loop();
+        assert(restMode_isEnabled() && highWrites[light] == lights && highWrites[pump] == pulses);
+        return 0;
+      }
 
       // Capture the actual writes, including the interval before the last Rest byte.
       const char* order[] = {Rest, Intent, Equipment, Intent, Rest};

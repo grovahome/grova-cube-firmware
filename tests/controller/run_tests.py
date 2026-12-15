@@ -198,6 +198,8 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), *args], cwd=root, check=True)
 
     prefix = str(Path(temp) / 'equipment-write-')
+    equipment_restart('--plan-lost-save-ack', prefix + 'no-ack')
+    equipment_restart('--plan-cut-load', prefix + 'no-ack', '2')
     equipment_restart('--plan-interrupted-save', prefix)
     for scenario in ('paused-settings', 'manual-clock', 'manual-rtc', 'mqtt-input-restore'):
         equipment_restart('--plan-' + scenario, prefix + 'initial', prefix + scenario)
