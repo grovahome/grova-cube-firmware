@@ -127,8 +127,8 @@ class CheckOtaTest(unittest.TestCase):
         self.image = Path(directory.name) / "firmware.bin"
 
     def run_check(self, status, *options, http_status=200, expect_request=True, equipment=None,
-                  virtual=None, dashboard=None, after_status=None, expect_followup=True):
-        argv = ["check_ota.py", "http://controller.test:8080", "--board-id", BOARD,
+                  virtual=None, dashboard=None, after_status=None, expect_followup=True, host="controller.test"):
+        argv = ["check_ota.py", f"http://{host}:8080", "--board-id", BOARD,
                 "--revision", "0", *options]
         with (patch.object(sys, "argv", argv),
               patch.object(sys, "stdout", new_callable=io.StringIO) as stdout,
@@ -163,12 +163,81 @@ class CheckOtaTest(unittest.TestCase):
                 result = error.code
             if expect_request:
                 self.assertEqual(connection.call_args_list,
-                                 [call("controller.test", 8080, timeout=5)] * len(paths))
+                                 [call(host, 8080, timeout=5)] * len(paths))
                 self.assertEqual(client.request.call_args_list, [call("GET", path) for path in paths])
                 self.assertEqual(client.close.call_count, len(paths))
             else:
                 connection.assert_not_called()
             return result, stdout.getvalue(), stderr.getvalue()
+
+    def test_local_name_requires_one_stable_ipv4_before_and_after_reads(self):
+        label = "nursery-1-001122AABBCC"
+        options = ("--verify-local-name", "--expect-ota-hostname", label)
+        ip = STATUS["ip"]
+        status = {**STATUS, "wifi_connected": True, "wifi_direct": False,
+                  "ota_hostname": label, "ota_hostname_prefix": "nursery-1", "ota_hostname_settings_ok": True}
+        backup = {"format": "grova-core-equipment", "version": 1,
+                  "hardware_profile": "grova_founder_s3", "firmware_version": STATUS["firmware_version"],
+                  "configuration": {"revision": 0, "equipment": [], "fan_ports": []}}
+        def answers(*addresses):
+            return [(check_ota.AF_INET, check_ota.SOCK_STREAM, 6, "", (value, 0)) for value in addresses]
+        for bad in (answers(), answers("192.0.2.2"), answers(ip, "192.0.2.2"), OSError("no name")):
+            for before in (True, False):
+                results = [bad] if before else [answers(ip), bad]
+                with self.subTest(before=before, bad=bad), patch.object(check_ota, "getaddrinfo", side_effect=results):
+                    result = self.run_check(status, *options, host=ip, expect_request=not before)
+                    self.assertEqual(result[:2], (2, ""))
+        for change in ({"ip": "192.0.2.2"}, {"ip": None}, {"wifi_connected": 1}, {"wifi_direct": True},
+                       {"wifi_direct": 0}, {"cube_id": "grova-core-000000000001"}):
+            with self.subTest(change=change), patch.object(check_ota, "getaddrinfo", return_value=answers(ip)):
+                result = self.run_check(status, *options, "--equipment", host=ip, equipment=backup,
+                                        after_status={**status, **change})
+                self.assertEqual(result[:2], (2, ""))
+        with patch.object(check_ota, "getaddrinfo", side_effect=[answers(ip, ip), answers(ip)]) as resolve:
+            code, out, err = self.run_check(status, *options, "--equipment", host=ip, equipment=backup)
+            self.assertEqual(code, 0, err)
+            self.assertIs(json.loads(out)["ota_hostname_ipv4_verified"], True)
+            self.assertNotIn(ip, out)
+            self.assertEqual(resolve.call_args_list, [call(label + ".local.", None, check_ota.AF_INET,
+                                                         check_ota.SOCK_STREAM)] * 2)
+
+        archive = self.image.with_suffix(".zip")
+        archive.write_bytes(b"prior")
+        capture = dict(status, boot_session_id="01"*8, virtual_sensors=dict(settings_ok=True, revision=1))
+        registry = dict(format="grova-virtual-climate", version=1, controller=BOARD.removeprefix("grova-core-"),
+                        next_id=1, items=[])
+        with patch.object(check_ota, "getaddrinfo", side_effect=[answers(ip), answers("192.0.2.2")]):
+            code, out, err = self.run_check(capture, *options, "--configuration-backup", str(archive), host=ip,
+                                            equipment=backup, virtual=registry,
+                                            dashboard=dict(version=1, revision=0, layout=None))
+            self.assertIn("local hostname", err)
+            self.assertEqual((code, out, archive.read_bytes()), (2, "", b"prior"))
+
+    def test_local_name_rejects_malformed_targets_before_io(self):
+        label = "GROVA-001122AABBCC"
+        with patch.object(check_ota, "getaddrinfo") as resolve:
+            for host, candidate in (("controller.test", label), ("0.0.0.0", label), ("224.0.0.1", label),
+                                    (STATUS["ip"], None), (STATUS["ip"], "bad.name-001122AABBCC"),
+                                    (STATUS["ip"], "rack-001122AABB00"), (STATUS["ip"], "-001122AABBCC")):
+                args = ("--expect-ota-hostname", candidate) if candidate else ()
+                result = self.run_check(STATUS, "--verify-local-name", *args, host=host, expect_request=False)
+                self.assertEqual(result[:2], (2, ""))
+            resolve.assert_not_called()
+
+    def test_local_name_read_only_loopback(self):
+        label = "GROVA-001122AABBCC"
+        routes = {check_ota.STATUS_PATH: {**STATUS, "wifi_connected": True, "wifi_direct": False,
+                  "ip": "127.0.0.1", "ota_hostname": label, "ota_hostname_prefix": "",
+                  "ota_hostname_settings_ok": True}}
+        answer = [(check_ota.AF_INET, check_ota.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+        with (endpoint(routes, None) as (origin, received),
+              patch.object(check_ota, "getaddrinfo", return_value=answer),
+              patch.object(sys, "argv", ["check", origin, "--board-id", BOARD, "--revision", "0",
+                                         "--verify-local-name", "--expect-ota-hostname", label]),
+              patch.object(sys, "stdout", new_callable=io.StringIO) as out):
+            self.assertEqual(check_ota.main(), 0)
+            self.assertIs(json.loads(out.getvalue())["ota_hostname_ipv4_verified"], True)
+            self.assertEqual(received, [("GET", check_ota.STATUS_PATH)])
 
     def test_runtime_diagnostics_receipt_checks_both_status_samples(self):
         runtime = dict(reset_reason="SOFTWARE", task_count=16, free_heap=100000,

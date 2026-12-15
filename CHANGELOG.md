@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- NET-002. The OTA bench checker can verify the expected local name
+  against one station IPv4 address before and after all reads.
+
 - NET-002. Founder .446 requires a stable station address throughout
   the two-second Wi-Fi check and renews OTA and mDNS registration
   after a lease change without a disconnect.

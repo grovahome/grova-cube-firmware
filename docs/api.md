@@ -2249,6 +2249,23 @@ record and agreement between the expected label, the active label in local
 status and the saved prefix with the board's MAC suffix. A prefix queued for
 the next boot cannot pass under the old active label. LAN name resolution is
 a separate physical network check.
+
+To check OS name resolution as part of this receipt, use the
+station's literal IPv4 origin with both `--expect-ota-hostname LABEL`
+and `--verify-local-name`. The label excludes the `.local` suffix.
+The checker asks the computer's resolver for the IPv4 addresses
+of `LABEL.local.` before the first read and after the last. Each
+answer set must contain exactly the supplied address. All HTTP
+requests use that address. Each status must also confirm the
+station IP, connected state and absence of direct mode. A failed
+check leaves any previous backup in place. A successful receipt
+adds `ota_hostname_ipv4_verified: true`.
+
+Resolver caches can hide competing responders. This check covers
+the IPv4 results visible to that computer. Verify discovery on
+the LAN separately. If answers disagree, check the OLED address
+and board ID, resolve the naming conflict, then repeat the check.
+
 From `.215`, the HTTP status headers and body share one 250 ms socket
 write budget. An incomplete write closes the connection. Clients can
 retry the read after a connection or body error. `last_send_us` measures

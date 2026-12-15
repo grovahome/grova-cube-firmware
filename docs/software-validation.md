@@ -1,5 +1,22 @@
 # Software validation
 
+## OTA hostname and station address
+
+On 15 December the optional `check_ota.py --verify-local-name`
+check ran against a loopback server with a simulated name resolver.
+Only the status GET reached that server. An additional test used
+duplicate results for one address and confirmed both lookups around
+the status and equipment reads. Empty, incorrect, multiple and
+unavailable results each failed both before and after status.
+A changed station address, a changed controller, invalid WLAN
+flags and direct mode failed the second status check. Malformed
+labels and nonnumeric origins failed before network I/O.
+A changed final answer after reading the three backup scopes left
+the previous archive intact. These tests made no real LAN discovery
+claim. Resolver caches and the OS lookup timeout still apply.
+The Windows controller suite passed 485 of 486 Python tests. The
+symlink test skipped because the account lacked link privileges.
+
 ## Station lease changes on Founder .446
 
 On 15 December the native Wi-Fi fixture changed the station IP

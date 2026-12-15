@@ -2,9 +2,11 @@
 
 import argparse
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
+from ipaddress import IPv4Address
 import json
 from pathlib import Path
 import re
+from socket import AF_INET, SOCK_STREAM, getaddrinfo
 import time
 from urllib.parse import urlencode, urlsplit
 from zipfile import BadZipFile
@@ -12,7 +14,7 @@ from zipfile import BadZipFile
 from configuration_backup import (
     DASHBOARD_LAYOUT_MAX_BYTES, dashboard_layout_digest, read_climate_inputs, read_climate_targets,
     read_display_geometry, read_hostname_prefix, read_mqtt_inputs, read_rtc_enabled, read_schedule_timezone,
-    validate_equipment_export, virtual_sensor_digest, write_backup,
+    validate_equipment_export, validate_hostname_prefix, virtual_sensor_digest, write_backup,
 )
 from firmware_image import (check_image_revision, chip_revision_range, pause_evidence, read_ota_image,
                             valid_elf_fingerprint, validate_chip_revision, verify_ota_image, verify_ota_image_data)
@@ -37,13 +39,43 @@ SENSOR_DESCRIPTORS_PATH = "/api/v1/sensors/descriptors"
 IDENTIFIED_HISTORY_PATH = "/api/v1/history?identity=1"
 
 
-def request_json(origin, path, max_bytes=STATUS_MAX_BODY, *, preview=None, history_series=None):
+def controller_origin(origin):
     url = urlsplit(origin)
     if (url.scheme not in ("http", "https") or not url.hostname or
             url.username is not None or url.password is not None or
             url.path not in ("", "/") or url.query or url.fragment):
         raise ValueError("Provide the HTTP origin of the intended controller")
+    return url
 
+
+def local_name_target(origin, board_id, label):
+    if not label or not re.fullmatch(r"grova-core-[A-Fa-f0-9]{12}", board_id):
+        raise ValueError("--verify-local-name requires --expect-ota-hostname and a Founder ID")
+    prefix, _, suffix = label.rpartition("-")
+    if not prefix or suffix != board_id[-12:].upper():
+        raise ValueError("Expected hostname must end with the board MAC suffix")
+    if prefix != "GROVA":
+        validate_hostname_prefix(prefix)
+    url = controller_origin(origin)
+    try:
+        address = IPv4Address(url.hostname)
+    except ValueError as error:
+        raise ValueError("--verify-local-name requires a literal IPv4 origin") from error
+    if address.is_unspecified or address.is_multicast or address.is_reserved or url.port == 0:
+        raise ValueError("Expected a unicast controller origin")
+    return str(address)
+
+
+def check_local_resolution(label, address):
+    # Use only the caller-specified numeric origin for HTTP. Never choose
+    # a destination from an ambiguous or cached discovery result.
+    answers = getaddrinfo(label + ".local.", None, AF_INET, SOCK_STREAM)
+    if {answer[4][0] for answer in answers} != {address}:
+        raise ValueError("Expected the local hostname to resolve only to the controller IPv4 address")
+
+
+def request_json(origin, path, max_bytes=STATUS_MAX_BODY, *, preview=None, history_series=None):
+    url = controller_origin(origin)
     connection_type = HTTPSConnection if url.scheme == "https" else HTTPConnection
     connection = connection_type(url.hostname, url.port, timeout=5)
     source = {STATUS_PATH: "Status", EQUIPMENT_PATH: "Equipment export",
@@ -288,6 +320,8 @@ def main():
     expected_build.add_argument("--application", type=Path, help="Verify this image and match its ELF fingerprint after OTA")
     parser.add_argument("--expect-ota-hostname", metavar="LABEL",
                         help="Require the checksummed saved prefix and the active local status label to match (.358+)")
+    parser.add_argument("--verify-local-name", action="store_true",
+                        help="Verify --expect-ota-hostname via the host resolver against a literal IPv4 origin twice")
     parser.add_argument("--expect-slot", choices=OTA_SLOTS, help="Expected running OTA slot")
     boot_session = parser.add_mutually_exclusive_group()
     boot_session.add_argument("--expect-boot-session", help="Expected running boot session ID from status")
@@ -382,6 +416,10 @@ def main():
             expected_elf = application["firmware_elf_sha256"]
         embedded_version = application.get("firmware_version") if application else None
 
+        if args.verify_local_name:
+            address = local_name_target(args.origin, args.board_id, args.expect_ota_hostname)
+            check_local_resolution(args.expect_ota_hostname, address)
+
         def checkpoint():
             snapshot = get_status(args.origin)
             status = check_status(snapshot, args.board_id, args.revision, expected_elf,
@@ -394,6 +432,10 @@ def main():
                                   after_ota_failure_count=args.after_ota_failure_count,
                                   require_partial_ota_transfer=args.require_partial_ota_transfer or failed_candidate is not None,
                                   require_zero_analog_setpoints=args.require_zero_analog_setpoints)
+            if args.verify_local_name and (
+                    snapshot.get("wifi_connected") is not True or snapshot.get("wifi_direct") is not False
+                    or snapshot.get("ip") != address):
+                raise ValueError("Controller station address must match the verified origin")
             if failed_candidate is not None:
                 failures = status["ota_failure_count"]
                 if failures != args.after_ota_failure_count + 1 or failures == 2**32 - 1:
@@ -458,6 +500,9 @@ def main():
         if metrics is not None:
             report["runtime_diagnostics"] = metrics
         report.update(digests)
+        if args.verify_local_name:
+            check_local_resolution(args.expect_ota_hostname, address)
+            report["ota_hostname_ipv4_verified"] = True
         if args.configuration_backup:
             write_backup(args.configuration_backup, report, backup, virtual_backup, layout)
         if application:
