@@ -1,5 +1,15 @@
 # Software validation
 
+## Founder setup interface route coverage
+
+The host walks the production route map with Wi-Fi setup registration
+stubbed. The shared landing page is excluded. All 24 operational handlers
+returned 403 with SETUP_INTERFACE and no-store even with local request
+headers. There were no indexed request body reads, NVS write attempts
+or output driver writes. The normal status and origin scenarios and five
+HTTP route documentation tests passed. This fixture does not exercise
+the physical access point or socket ingress.
+
 ## Manual pump journal consistency on Founder .393
 
 The previous host build allowed a repeat after a gap, a shortened ID

@@ -1509,18 +1509,35 @@ static void checkSnapshotHttpTiming(WebServer& server) {
   const auto beforeSetup = statusJson();
   assert(beforeSetup["http_route_counts_omit_zero"] == true);
   assert(beforeSetup["snapshot_http_timing"].isUnbound());
+  const auto stored = testNvs::data;
+  const auto writes = testNvs::writeAttempts;
+  const auto driverWrites = outputDriverWrites;
+  unsigned reads = 0, posts = 0;
   webSetupNetwork = true;
-  for (const char* path : {"/api/v1/sensors/descriptors", "/api/v1/diagnostics/memory", "/api/v1/status", "/api/status", "/api/v1/history", "/api/v1/history/daily",
-                           "/api/v1/history/weekly", "/api/v1/history/monthly", "/api/v1/history/summary",
-                           "/api/v1/configuration", "/api/v1/virtual-sensors/configuration",
-                           "/api/v1/events", "/api/v1/signals", "/api/v1/automation/preview",
-                           "/api/v1/dashboard/layout"}) {
-    server.request(path, HTTP_GET);
+  server.requestHeaders["Content-Type"] = "application/json";
+  server.requestHeaders["Host"] = "grova.local";
+  server.requestHeaders["Origin"] = "http://grova.local";
+  server.requestHeaders["X-GROVA-Local-Request"] = "1";
+  // Wi-Fi setup handlers are stubbed. Only the landing page is shared.
+  for (const auto& entry : server.routes) {
+    const auto& [path, method] = entry.first;
+    if (path == "/" && method == HTTP_GET) continue;
+    if (method == HTTP_POST) ++posts;
+    if (method == HTTP_GET) ++reads;
+    server.setRequestBody(method == HTTP_POST ? R"({"cmd":"set_rest_mode","enabled":false})" : "");
+    server.request(path.c_str(), method);
     assert(server.code == 403 && server.responseHeaders.at("Cache-Control") == "no-store");
     JsonDocument error;
-    assert(!deserializeJson(error, server.body) && error["message"] == "Setup network");
-    assert(error["error"] == "SETUP_INTERFACE" && error.size() <= 3);
+    assert(!deserializeJson(error, server.body) && error["error"] == "SETUP_INTERFACE");
+    assert(error["message"] == (path == "/api/v1/control" ? "Setup network: controls disabled" : "Setup network"));
+    assert(error.size() <= 3 && server.indexedArgumentReads == 0);
+    assert(testNvs::writeAttempts == writes && testNvs::data == stored);
+    assert(outputDriverWrites == driverWrites && restMode_isEnabled());
   }
+  assert(reads >= 16 && posts >= 8);
+  std::cout << "Setup isolation: " << reads << " GET and " << posts << " POST handlers denied before dispatch\n";
+  server.requestHeaders.clear();
+  server.setRequestBody("");
   webSetupNetwork = false;
   const auto afterSetup = statusJson();
   for (const char* key : {"status_http_timing", "history_http_timing", "snapshot_http_timing",

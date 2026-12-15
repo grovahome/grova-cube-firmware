@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **SEC-001, offline route isolation.** The [Founder route fixture](software-validation.md#founder-setup-interface-route-coverage) denied all 16 GET and eight POST handlers on the simulated setup interface. Individual operator authorization and device acceptance remain open.
+
 - **CORE-003 / CFG-001, Founder .393.** [Manual event history](software-validation.md#manual-pump-journal-consistency-on-founder-393) now rejects five contradictory ring states with valid checksums. The Founder host suite, S3 build and package verification passed. Physical pump acceptance remains open.
 
 - **TEST-003, browser acceptance.** The [lost-acknowledgement test](software-validation.md#equipment-save-poll-order) now observes the pending save before reconciling status. All 13 local browser suites passed. Both GitHub workflows passed at `d1eabe9`.
