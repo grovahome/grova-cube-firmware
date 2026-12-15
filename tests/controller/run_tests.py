@@ -193,7 +193,8 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
 
     prefix = str(Path(temp) / 'equipment-write-')
     equipment_restart('--plan-interrupted-save', prefix)
-    for scenario in ('setup-pause', 'rtc-repair', 'rtc-repair-fault'):
+    for scenario in ('budget-repair-intent', 'budget-repair-rest', 'setup-pause',
+                     'rtc-repair', 'rtc-repair-fault'):
         repaired = prefix + scenario
         equipment_restart('--plan-' + scenario, prefix + 'initial', '1', repaired)
         equipment_restart('--plan-cut-load', repaired, '1')

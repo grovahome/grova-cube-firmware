@@ -5,6 +5,8 @@
 When the pump budget cannot be read, the device overview offers
 **Laufzeitkonto reparieren**. Pause operation and check controller time first.
 The local `repair_pump_budget` command requires the current equipment revision.
+From Founder .398, an unreadable operation record or Rest byte also blocks
+budget repair and virtual sensor reset. Save Pause successfully before retrying.
 If the existing ledger is valid after rereading it, the controller keeps its original
 reservations. For a missing or corrupt ledger it reserves the full 86,400,000 ms
 on each physical switch port. Founder .335 rejects a reserved duration greater than

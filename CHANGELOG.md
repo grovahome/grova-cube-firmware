@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .398 rejects pump budget repair and virtual sensor
+  reset when either schedule release record was unreadable at boot.
+
 - CFG-001. Founder .397 respects a Pause saved after startup while
   schedules are waiting for Wi-Fi setup to finish.
 

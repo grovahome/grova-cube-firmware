@@ -260,6 +260,12 @@ static bool applicationSettingsReady() {
   return settingsReady && operationIntentValid;
 }
 
+static bool pausedForRepair() {
+  // Either unreadable gate could hide a release that returns on the next boot.
+  return restMode_isEnabled() && restMode_settingsReady() && applicationSettingsReady() &&
+         !intentActive && !resumePlans && !pauseSaveFailed;
+}
+
 enum class BootAcceptance { Normal, Pending, Accepted, StateUnavailable, SafetyFailed, ConfirmationFailed };
 static BootAcceptance bootAcceptance = BootAcceptance::Normal;
 
@@ -1248,14 +1254,14 @@ bool command(const String& body, String& response, bool remote, CommandReceipt* 
     }
     return result(response, true, "Shared dashboard layout reset");
   } else if (!strcmp(cmd, "repair_pump_budget") && !remote) {
-    if (!restMode_isEnabled() || intentActive || resumePlans || pauseSaveFailed) {
+    if (!pausedForRepair()) {
       return result(response, false, "Pause operation before repairing pump reservations", "PAUSE_REQUIRED");
     }
     String message;
     const bool repaired = founderEquipment::repairPumpBudget(j["expected_revision"], founderClock::epoch(), message);
     return result(response, repaired, message.c_str());
   } else if (!strcmp(cmd, "reset_virtual_sensors") && !remote) {
-    if (!restMode_isEnabled() || intentActive || resumePlans || pauseSaveFailed) {
+    if (!pausedForRepair()) {
       return result(response, false, "Pause operation before resetting virtual sensors", "PAUSE_REQUIRED");
     }
     String message;

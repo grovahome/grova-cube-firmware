@@ -1,5 +1,19 @@
 # Software validation
 
+## Repair commands with unreadable gates on Founder 398
+
+On .397 a failed operation read let a budget repair through. Resetting
+an empty named sensor registry was also accepted with either release
+read blocked. Both commands now reject the request with zero write
+attempts after either transient fault. After stop_all saved Pause, the
+budget repair and empty reset succeeded. Neither monitored port showed
+a simulated HIGH during the due slot or another boot before release.
+
+The full controller suite, local S3 build and package verification passed
+(1,863,552 application bytes, SHA-256
+`bec271b7eb66ba8750e87df60929fca0c85fef3419c9c126a60467975dfd06bf`).
+Hardware interruption and electrical acceptance remain open.
+
 ## Pause during provisioning on Founder 397
 
 On .396, an old Run in RAM overrode a Pause saved while the setup gate

@@ -1940,6 +1940,8 @@ int main(int argc, char** argv) {
   const bool sensorBudgetBoot = !strcmp(mode, "--auto-budget-load");
   const bool manualBudgetBoot = !strcmp(mode, "--manual-budget-load");
   const bool planBudgetBoot = !strcmp(mode, "--plan-budget-load");
+  const bool budgetIntent = !strcmp(mode, "--plan-budget-repair-intent");
+  const bool budgetRepair = budgetIntent || !strcmp(mode, "--plan-budget-repair-rest");
   const bool setupPause = !strcmp(mode, "--plan-setup-pause");
   const bool rtcRepairFault = !strcmp(mode, "--plan-rtc-repair-fault");
   const bool rtcRepair = rtcRepairFault || !strcmp(mode, "--plan-rtc-repair");
@@ -1965,7 +1967,7 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
        eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
-       sensorLoad || repairConfig || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
+       sensorLoad || repairConfig || budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
        changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
@@ -2027,6 +2029,10 @@ int main(int argc, char** argv) {
       memcpy(bytes.data(), words, sizeof(words));
     }
     damagedJournal = bytes;
+  }
+  if (budgetRepair) {
+    testNvs::data["founder-devices/pump-budget"] = {1, 2, 3};
+    testNvs::failReadKey = budgetIntent ? "founder-app/operation" : "vgrow-rest/enabled";
   }
   if (unreadableGate) testNvs::failReadKey = unreadableIntent ? "founder-app/operation" : "vgrow-rest/enabled";
   if (missingConfig) testNvs::data.erase("founder-devices/configuration");
@@ -8605,7 +8611,7 @@ int main(int argc, char** argv) {
       assert(testNvs::data.at("founder-devices/plan-ledger") == damagedJournal);
       return 0;
     }
-    if (setupPause || rtcRepair || interruptedSave || pausedCut || completedSave) {
+    if (budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave) {
       assert(argc >= 4 && founderEquipment::settingsReady());
       assert(statusJson()["equipment_revision"] == std::stoul(argv[3]));
       const auto checkPaused = [] {
@@ -8616,6 +8622,24 @@ int main(int argc, char** argv) {
           assert(founderOutputs::applied(port) == 0 && highWrites[founder::OUTPUTS[port].pin] == 0);
         }
       };
+      if (budgetRepair) {
+        assert(argc == 5 && restMode_isEnabled());
+        testNvs::failReadKey.clear();
+        const auto before = testNvs::data;
+        const char* repair = R"({"cmd":"repair_pump_budget","expected_revision":1})";
+        const char* reset = R"({"cmd":"reset_virtual_sensors","expected_revision":0})";
+        const unsigned attempts = testNvs::writeAttempts;
+        assert(!run(reset) && !run(repair));
+        assert(testNvs::data == before && testNvs::writeAttempts == attempts);
+        assert(run(R"({"cmd":"stop_all"})") && run(repair) && run(reset));
+        assert(testNvs::data.at("founder-devices/pump-budget").size() > 3);
+        nowMs = 600000;
+        minuteOfDay = 481;
+        founderApp::loop();
+        checkPaused();
+        saveNvs(argv[4]);
+        return 0;
+      }
       if (setupPause) {
         assert(argc == 5 && restMode_hasSavedRelease());
         setup = true;
