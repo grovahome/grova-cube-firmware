@@ -16,6 +16,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+import configuration_backup as backups
 import package_firmware
 import select_ota_release
 from create_ota_catalog import create_catalog
@@ -838,6 +839,96 @@ class OtaReleaseManifestTest(unittest.TestCase):
         self.manifest["channels"].pop("stable")
         with self.assertRaisesRegex(ValueError, "No stable release"):
             self.verify()
+
+    def test_recovery_material_checked_before_selected_application_export(self):
+        folder = self.manifest_path.parent
+        board = "grova-core-001122AABBCC"
+        old = folder / "original.bin"
+        blob = application_image(9, FOUNDER_VERSION_PREFIX + b"v1.1.0\x00")
+        old.write_bytes(blob)
+        candidate = folder / "next.bin"
+        candidate.write_bytes(application_image(9, FOUNDER_VERSION_PREFIX + b"v1.2.0\x00"))
+        observed = verify_ota_image_data(blob, old.name)
+        installed = folder / "installed.json"
+        archive = folder / "before.zip"
+        equipment = {"format": "grova-core-equipment", "version": 1, "hardware_profile": "grova_founder_s3",
+                     "firmware_version": "v1.1.0", "configuration": {"revision": 2, "equipment": [], "fan_ports": []}}
+        registry = {"format": "grova-virtual-climate", "controller": board.removeprefix("grova-core-"),
+                    "version": 1, "items": [], "next_id": 2}
+        layout = {"version": 1, "revision": 0, "layout": None}
+        receipt = dict(observed, cube_id=board, hardware_profile="grova_founder_s3", boot_session_id="ab"*8,
+                       ota_ready=True, paused=True, all_outputs_off=True, chip_revision=103, unrelated="private",
+                       equipment_revision=2, virtual_sensors_revision=3, dashboard_layout_revision=0,
+                       equipment_sha256=backups.json_digest(equipment["configuration"]),
+                       virtual_sensors_sha256=backups.json_digest(registry),
+                       dashboard_layout_sha256=backups.dashboard_layout_digest(layout))
+        backups.write_backup(archive, receipt, equipment, registry, layout)
+        original = archive.read_bytes()
+        output = folder / "selected.bin"
+        recovery = ["--recovery-application", str(old)]
+        config = ["--recovery-backup", str(archive)]
+        cli = [sys.executable, str(ROOT / "tools/select_ota_release.py")]
+
+        def reject(options, record=receipt):
+            installed.write_text(json.dumps(record), encoding="utf-8")
+            result = subprocess.run([*cli, str(self.manifest_path), "--board-id", board,
+                                     "--installed-receipt", str(installed), *options, "--export-application", str(output)],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertFalse(output.exists())
+            return result.stderr
+
+        for bundle in (False, True):
+            source = self.manifest_path.with_suffix(".zip") if bundle else self.manifest_path
+            create_catalog(source, {"stable": candidate}, bundle=bundle)
+            installed.write_text(json.dumps(receipt), encoding="utf-8")
+            for options in (recovery, config, recovery + config):
+                with self.subTest(bundle=bundle, options=options):
+                    target = folder / f"stage-{bundle}-{len(options)}-{options[0]}.bin"
+                    result = subprocess.run([*cli, str(source), *(["--bundle"] if bundle else []),
+                                             "--board-id", board, "--installed-receipt", str(installed),
+                                             *options, "--export-application", str(target)], capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    report = json.loads(result.stdout)
+                    self.assertNotIn("private", result.stdout)
+                    self.assertEqual(report["transition"], "upgrade")
+                    self.assertEqual(target.read_bytes(), candidate.read_bytes())
+                    if recovery[0] in options:
+                        self.assertEqual(report["recovery_application"], dict(observed, checked_chip_revision=103))
+                    else:
+                        self.assertNotIn("recovery_application", report)
+                    self.assertEqual(report["installed_observation"].get("recovery_backup_version"),
+                                     1 if config[0] in options else None)
+            self.assertEqual(old.read_bytes(), blob)
+            self.assertEqual(archive.read_bytes(), original)
+        for options in (recovery, config):
+            result = subprocess.run([*cli, str(self.manifest_path), "--installed-version", "v1.1.0", *options,
+                                     "--export-application", str(output)], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("--installed-receipt", result.stderr)
+            self.assertFalse(output.exists())
+        for field, value in (("equipment_revision", 3), ("virtual_sensors_sha256", "ef"*32),
+                             ("boot_session_id", "12"*8), ("firmware_elf_sha256", "de"*32)):
+            self.assertIn(field, reject(recovery + config, {**receipt, field: value}))
+        self.assertIn("application SHA-256", reject(recovery, {k: v for k, v in receipt.items() if k != "application_sha256"}))
+        self.assertIn("firmware_elf_sha256", reject(recovery, dict(receipt, firmware_elf_sha256="cd"*32)))
+        self.assertIn("firmware_version", reject(recovery, dict(receipt, firmware_version="v1.0.0")))
+        changed = application_image(9, FOUNDER_VERSION_PREFIX + b"v1.1.0\x00changed")
+        old.write_bytes(changed)
+        self.assertIn("application_sha256", reject(recovery + config))
+        newer_chip = bytearray(blob)
+        struct.pack_into("<HH", newer_chip, 15, 104, 200)
+        newer_chip[-32:] = hashlib.sha256(newer_chip[:-32]).digest()
+        old.write_bytes(newer_chip)
+        self.assertIn("chip revision", reject(recovery))
+        for damaged in (b"", blob[:-1], application_image(0), application_image(9)):
+            old.write_bytes(damaged)
+            reject(recovery + config)
+        old.write_bytes(blob)
+        archive.write_bytes(original[:-16])
+        reject(recovery + config)
 
     def test_offline_cli_uses_the_pinned_controller_receipt(self):
         folder = self.manifest_path.parent

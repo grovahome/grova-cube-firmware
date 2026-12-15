@@ -1,5 +1,21 @@
 # Software validation
 
+## Local recovery files before OTA export
+
+The 15 December offline replay used the Board 1 .336 receipt from
+9 December and its original application. The selector matched the
+embedded version, ELF and application SHA-256 before exporting .451
+from a beta ZIP. A separate run using the .325 receipt and the version 3
+configuration ZIP also produced a byte-identical .451 application.
+Combining that archive with the later boot, using a merged first-flash
+image for recovery, or substituting the new application prevented export.
+
+Synthetic catalog and bundle fixtures exercised both options independently
+and together. An altered payload with the same ELF and version, an
+incompatible chip revision, absent digest, damaged ZIP and changed
+configuration evidence all left the destination absent. No controller
+was contacted. See the [selector options](architecture.md#firmware-release-trust-boundaries).
+
 ## Board 2 interim replay
 
 On 15 December the auditor checked a fresh copy of the .327 retry

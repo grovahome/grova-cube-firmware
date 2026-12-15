@@ -420,7 +420,10 @@ def read_receipt(path):
 
 
 def check_receipt(manifest, path):
-    receipt = read_receipt(path)
+    return match_capture(manifest, read_receipt(path))
+
+
+def match_capture(manifest, receipt):
     expected = manifest_from_receipt(receipt)
     if manifest["cube_id"] != expected["cube_id"]:
         raise ValueError("Archive differs from capture receipt at cube_id: the receipt belongs to another Core")

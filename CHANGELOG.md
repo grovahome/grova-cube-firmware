@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. The local release selector can check the installed application
+  and a configuration ZIP against a single receipt before staging an update.
+
 - PERF-003. The Board 2 auditor can check a fresh, pinned copy of the
   running ten-route workload without issuing a qualification verdict.
 

@@ -220,6 +220,31 @@ still prints a report only. Export does not flash a controller or infer
 that an earlier preflight is still current. The manual packaging
 workflow compares this export with the input application before upload.
 
+Two optional checks compare recovery files with the same installed
+receipt before the selector publishes an application. Use either or both.
+
+~~~sh
+python tools/select_ota_release.py channels.zip --bundle --channel beta --board-id BOARD_ID --installed-receipt before.json --recovery-application current.bin --recovery-backup before.zip --export-application selected.bin
+~~~
+
+- `--recovery-application` checks a standalone binary for the installed
+  build. The receipt must include its full application SHA-256, captured
+  by `check_ota.py --application current.bin`. The selector checks the
+  local image structure and digest, embedded version, ELF fingerprint
+  and any supplied chip revision. The result includes `recovery_application`.
+  The binary digest identifies a local file. The running controller
+  reports the version and ELF fingerprint.
+- `--recovery-backup` verifies every member in a configuration ZIP and
+  matches the manifest to the receipt, including Core, boot, revisions,
+  digests and optional settings. The result adds `recovery_backup_version`
+  to `installed_observation`. To capture both sets of evidence, include
+  `--configuration-backup before.zip` in the same check as `--application`.
+
+Keep the original files for recovery. The selector never writes to them.
+Verify the controller again before a live update. File matching alone
+does not establish publisher trust, slot recovery or compatibility after
+a storage migration.
+
 The offline selector can verify a detached OpenSSH signature over the
 exact catalog bytes. Supply `--signature releases.json.sig` and
 `--publisher-key trusted-publisher.pub` together. Obtain the Ed25519

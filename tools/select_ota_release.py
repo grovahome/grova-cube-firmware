@@ -10,8 +10,9 @@ from zipfile import BadZipFile, ZipFile
 import zlib
 
 from check_ota import preflight_evidence
+from configuration_backup import match_capture, verify as verify_backup
 from firmware_image import (FOUNDER_OTA_SLOT_BYTES, parse_application_digest,
-                            read_ota_image, receipt_chip_revision, verify_ota_image_data)
+                            read_ota_image, receipt_chip_revision, verify_ota_image, verify_ota_image_data)
 from manifest_signature import MAX_SIGNATURE_BYTES, OTA_SIGNATURE_NAMESPACE, verify_manifest_signature, verify_signature_bytes
 from ota_artifact import new_artifact
 from package_firmware import MAX_MANIFEST_BYTES, TARGET, parse_manifest, read_manifest_bytes
@@ -31,7 +32,7 @@ def release_version(version):
     raise ValueError("Invalid Founder release version")
 
 
-def installed_from_receipt(path, board_id):
+def installed_from_receipt(path, board_id, *, recovery_backup=None):
     if not board_id or not re.fullmatch(r"grova-core-[0-9A-Fa-f]{12}", board_id):
         raise ValueError("A Founder --board-id is required with the installed receipt")
     record = parse_manifest(read_manifest_bytes(path))
@@ -52,7 +53,21 @@ def installed_from_receipt(path, board_id):
         observation["chip_revision"] = revision
     if "application_sha256" in record:
         observation["application_sha256"] = parse_application_digest(record["application_sha256"])
+    if recovery_backup is not None:
+        manifest = verify_backup(recovery_backup)
+        match_capture(manifest, record)
+        observation["recovery_backup_version"] = manifest["version"]
     return observation
+
+
+def check_recovery_application(path, observation, chip_revision):
+    if "application_sha256" not in observation:
+        raise ValueError("Recovery check needs the installed application SHA-256 from check_ota.py --application")
+    image = verify_ota_image(path, chip_revision=chip_revision)
+    for field in ("firmware_version", "firmware_elf_sha256", "application_sha256"):
+        if image.get(field) != observation[field]:
+            raise ValueError(f"Recovery application differs from the installed receipt at {field}")
+    return image
 
 
 def check_channel_artifacts(entries):
@@ -190,6 +205,10 @@ def main():
     installed.add_argument("--installed-version")
     installed.add_argument("--installed-receipt", type=Path, help="Use the installed version and ELF from a saved check_ota.py receipt")
     parser.add_argument("--board-id", help="Expected Founder ID for --installed-receipt")
+    parser.add_argument("--recovery-application", type=Path, metavar="CURRENT.bin",
+                        help="Check a local recovery application against --installed-receipt before exporting")
+    parser.add_argument("--recovery-backup", type=Path, metavar="BEFORE.zip",
+                        help="Verify a configuration ZIP against the same --installed-receipt before exporting")
     parser.add_argument("--allow-channel-switch", action="store_true")
     parser.add_argument("--require-embedded-version", action="store_true")
     parser.add_argument("--expect-application-sha256", metavar="HEX",
@@ -206,14 +225,14 @@ def main():
         chip_revision = args.chip_revision
         version = args.installed_version
         if args.installed_receipt:
-            observed = installed_from_receipt(args.installed_receipt, args.board_id)
+            observed = installed_from_receipt(args.installed_receipt, args.board_id, recovery_backup=args.recovery_backup)
             version = observed["firmware_version"]
             if "chip_revision" in observed:
                 if chip_revision is not None and chip_revision != observed["chip_revision"]:
                     raise ValueError("Requested chip revision differs from the installed receipt")
                 chip_revision = observed["chip_revision"]
-        elif args.board_id is not None:
-            raise ValueError("--board-id requires --installed-receipt")
+        elif args.board_id is not None or args.recovery_application or args.recovery_backup:
+            raise ValueError("--board-id and recovery checks require --installed-receipt")
         if args.bundle:
             if args.signature:
                 raise ValueError("Use the signature inside the distribution ZIP with --publisher-key")
@@ -232,6 +251,8 @@ def main():
             if (report["transition"] == "current" and "application_sha256" in observed and
                     report["application_sha256"] != observed["application_sha256"]):
                 raise ValueError("Same release version differs from the application SHA-256 in the installed receipt")
+            if args.recovery_application:
+                report["recovery_application"] = check_recovery_application(args.recovery_application, observed, chip_revision)
             report["installed_observation"] = observed
         if args.export_application:
             # The verified bytes are retained through the final receipt checks.
