@@ -2226,7 +2226,22 @@ int main(int argc, char** argv) {
     loadNvs(argv[2]);
     if (scopeProbe) testNvs::missKeyOnce = !strcmp(argv[3], "configuration")
         ? "founder-devices/configuration" : "founder-app/virtual-sensors";
-    if (historyLoad && !strcmp(argv[3], "probe")) testNvs::missKeyOnce = "founder-devices/pump-budget";
+    if (historyLoad) {
+      const std::string fault = argv[3];
+      const std::string marker = "founder-devices/budget-used";
+      assert(testNvs::data.at(marker).size() == 8);
+      if (fault == "probe") testNvs::missKeyOnce = "founder-devices/pump-budget";
+      else if (fault == "missing") testNvs::data.erase("founder-devices/pump-budget");
+      else if (fault == "marker-read") testNvs::failReadKey = marker;
+      else if (fault == "marker-probe") testNvs::missKeyOnce = marker;
+      else if (fault == "legacy" || fault == "save" || fault == "ack") {
+        testNvs::data.erase(marker);
+        if (fault == "save") testNvs::failKey = marker;
+        if (fault == "ack") testNvs::failCommitKey = marker;
+      } else if (fault != "intact") {
+        testNvs::data.at(marker).at(std::stoul(fault)) ^= 1;
+      }
+    }
     if ((pausedCut || blockedRest) && argc == 5) {
       auto& gate = testNvs::data.at("vgrow-rest/enabled");
       assert(gate.size() == 1 && gate[0] <= 1);
@@ -2837,7 +2852,8 @@ int main(int argc, char** argv) {
            reserved + (planBudgetBoot ? 500 : 400));
     return 0;
   }
-  if (historySave || historyLoad || !strcmp(mode, "--pump-budget")) {
+  const bool initialBudgetFault = !strcmp(mode, "--initial-budget-marker");
+  if (historySave || historyLoad || initialBudgetFault || !strcmp(mode, "--pump-budget")) {
     JsonDocument config;
     assert(!deserializeJson(config, rebootConfig));
     auto pump = config["equipment"][0];
@@ -2848,14 +2864,35 @@ int main(int argc, char** argv) {
     };
     if (historyLoad) {
       assert(restMode_isEnabled() && founderEquipment::localRevision() == 2);
-      const auto used = testNvs::data.at("founder-devices/pump-budget");
+      const std::string fault = argv[3], key = "founder-devices/pump-budget";
       config["expected_revision"] = 2;
       pump["max_daily_runtime_ms"] = 1000;
-      const bool probe = !strcmp(argv[3], "probe");
-      assert(founderEquipment::pumpBudgetRepairNeeded() == probe);
-      if (probe) {
-        assert(!save() && testNvs::data.at("founder-devices/pump-budget") == used);
-        assert(run(R"({"cmd":"repair_pump_budget","expected_revision":2})"));
+      const bool blocked = fault != "intact" && fault != "legacy";
+      assert(founderEquipment::settingsReady() && founderEquipment::pumpBudgetRepairNeeded() == blocked);
+      const auto before = testNvs::data;
+      if (blocked) {
+        assert(!save() && testNvs::data == before);
+        const char* repair = R"({"cmd":"repair_pump_budget","expected_revision":2})";
+        if (fault == "marker-read" || fault == "save" || isdigit(fault[0])) {
+          assert(!run(repair) && testNvs::data == before);
+          if (isdigit(fault[0])) return 0;
+          testNvs::failReadKey.clear();
+          testNvs::failKey.clear();
+        }
+        testNvs::failCommitKey.clear();
+        assert(run(repair) && !founderEquipment::pumpBudgetRepairNeeded());
+      }
+      assert(testNvs::data.at("founder-devices/budget-used").size() == 8);
+      const auto used = testNvs::data.at(key);
+      if (fault == "missing") {
+        uint32_t words[8];
+        assert(used.size() == sizeof(words));
+        memcpy(words, used.data(), sizeof(words));
+        for (unsigned port = 0; port < 3; ++port) {
+          assert(words[1 + port * 2] == testEpoch / 86400 && words[2 + port * 2] == 86400000);
+        }
+      } else {
+        assert(used == before.at(key));
       }
       assert(save() && founderApp::setRest(false));
       nowMs = 600000;
@@ -2872,6 +2909,20 @@ int main(int argc, char** argv) {
       assert(!save() && founderEquipment::localRevision() == 0);
     }
     pump["max_daily_runtime_ms"] = 1000;
+    if (initialBudgetFault) {
+      const std::string marker = "founder-devices/budget-used";
+      testNvs::failKey = marker;
+      assert(!save() && founderEquipment::pumpBudgetRepairNeeded());
+      assert(restMode_isEnabled() && founderEquipment::localRevision() == 0);
+      assert(!testNvs::data.count("founder-devices/configuration") && !testNvs::data.count(marker));
+      const auto empty = testNvs::data.at("founder-devices/pump-budget");
+      testNvs::failKey.clear();
+      assert(run(R"({"cmd":"repair_pump_budget","expected_revision":0})"));
+      assert(save() && restMode_isEnabled() && founderEquipment::localRevision() == 1);
+      assert(testNvs::data.at("founder-devices/pump-budget") == empty);
+      assert(testNvs::data.at(marker).size() == 8 && !highWrites[founder::OUTPUTS[1].pin]);
+      return 0;
+    }
     assert(save());
     String backup;
     JsonDocument saved;

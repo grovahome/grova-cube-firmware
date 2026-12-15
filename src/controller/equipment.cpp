@@ -320,16 +320,6 @@ static StorageWrite writeConfiguration(const String& bytes) {
   }
   return result;
 }
-static bool saveBudget(PumpBudget next) {
-  next.checksum = founderStorage::bytesChecksum(&next, offsetof(PumpBudget, checksum));
-  if (writeReservation("pump-budget", next) != StorageWrite::Confirmed) {
-    budgetReady = false;
-    return false;
-  }
-  pumpBudget = next;
-  budgetPresent = true;
-  return true;
-}
 static bool storedKeyPresent(const char* key, bool& valid) {
   if (!storage) return false;
   const auto state = founderStorage::probeKey(settings, key);
@@ -344,19 +334,22 @@ struct JournalPresence {
   uint32_t signature;
   bool marked;
 
-  bool present(const char* journal, bool& valid) {
+  bool loadMarker() {
     marked = false;
     if (!storage) return false;
+    bool valid = true;
     if (storedKeyPresent(key, valid)) {
       uint32_t marker[2];
       if (settings.getBytesLength(key) != sizeof(marker) ||
           settings.getBytes(key, marker, sizeof(marker)) != sizeof(marker) ||
-          marker[0] != signature || marker[1] != ~signature) {
-        valid = false;
-        return false;
-      }
+          marker[0] != signature || marker[1] != ~signature) return false;
       marked = true;
     }
+    return valid;
+  }
+
+  bool present(const char* journal, bool& valid) {
+    valid = loadMarker();
     if (!valid) return false;
     const bool found = storedKeyPresent(journal, valid);
     if (marked && !found) valid = false;
@@ -375,13 +368,27 @@ struct JournalPresence {
 static JournalPresence manualPresence{"events-used", 0x45565431U, false};
 static JournalPresence schedulePresence{"plan-used", 0x504C4E31U, false};
 
+static JournalPresence budgetPresence{"budget-used", 0x42444731U, false};
+
+static bool saveBudget(PumpBudget next) {
+  next.checksum = founderStorage::bytesChecksum(&next, offsetof(PumpBudget, checksum));
+  if (writeReservation("pump-budget", next) != StorageWrite::Confirmed || !budgetPresence.confirm()) {
+    budgetReady = false;
+    return false;
+  }
+  pumpBudget = next;
+  budgetPresent = true;
+  return true;
+}
 static bool loadBudget() {
   pumpBudget = {};
-  budgetReady = storage;
-  budgetPresent = storedKeyPresent("pump-budget", budgetReady);
+  budgetReady = budgetPresence.loadMarker();
+  budgetPresent = budgetReady && storedKeyPresent("pump-budget", budgetReady);
   if (!budgetReady) return false;
   if (!budgetPresent) {
-    budgetReady = !usesBudget(devices);
+    // A removed limit must not turn a lost reservation into a fresh allowance.
+    // Keep the existing paused repair path for a confirmed missing record.
+    budgetReady = !budgetPresence.marked && !usesBudget(devices);
     return true;
   }
   const auto length = settings.getBytesLength("pump-budget");
@@ -404,6 +411,10 @@ static bool loadBudget() {
     // Unused ports have two zeros. A partial pair would silently refill the daily allowance.
     if (port.day > LastBudgetDay || port.reservedMs > DayMs ||
         (port.day == 0) != (port.reservedMs == 0)) budgetReady = false;
+  }
+  if (budgetReady && !budgetPresence.confirm()) {
+    budgetReady = false;
+    return false;
   }
   return true;
 }

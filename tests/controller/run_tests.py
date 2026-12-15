@@ -138,8 +138,11 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), '--event-journal-load', source, state], cwd=root, check=True)
     budget_history = Path(temp) / 'budget-history.bin'
     subprocess.run([str(api_binary), '--budget-history-save', budget_history], cwd=root, check=True)
-    for state in ('intact', 'probe'):
+    for state in ('intact', 'probe', 'missing', 'marker-read', 'marker-probe', 'legacy', 'save', 'ack',
+                  *map(str, range(8))):
         subprocess.run([str(api_binary), '--budget-history-load', budget_history, state], cwd=root, check=True)
+    subprocess.run([str(api_binary), '--initial-budget-marker'], cwd=root, check=True)
+    print('Daily budget presence: 16 cold starts and a failed first marker write passed', flush=True)
     started_snapshot = Path(temp) / 'sensor-started.bin'
     subprocess.run([str(api_binary), '--auto-pump-started', started_snapshot], cwd=root, check=True)
     subprocess.run([str(api_binary), '--auto-budget-started', started_snapshot, '0'], cwd=root, check=True)

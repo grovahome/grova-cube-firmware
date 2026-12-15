@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CORE-003 and CFG-001. Founder .437 remembers prior use of a daily
+  pump budget even after removing a limit from the assignment. A lost
+  budget requires review in Pause before a limit can be enabled again.
+
 - CFG-001 and CORE-003. Founder .436 detects the loss of a previously
   marked manual or scheduled pump journal and blocks release. Existing
   valid journals receive a marker on their first successful load.

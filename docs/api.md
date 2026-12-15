@@ -1522,6 +1522,15 @@ blocks release. An invalid marker also blocks release. Neither condition
 is repaired by importing an assignment. If both records have disappeared
 there is no durable evidence that this journal was previously in use.
 
+On .437 a separate `budget-used` marker records use of the pump
+budget. A marker with no remaining reservation data still requires
+repair when daily limits are temporarily disabled. In Pause, a
+successful `repair_pump_budget` can recover intact reservations or
+reserve all three switched ports through the current UTC day. A
+damaged or unreadable marker prevents this repair. Affected pumps
+cannot be assigned a fresh allowance by disabling and re-enabling
+their daily limit. The marker stays local to this controller.
+
 Starting with .369, a fan policy save writes a version 2 record with an integrity
 check. A valid version 1 record loads in place and upgrades on the next
 successful save. Older firmware expects version 1. Before a downgrade, retain

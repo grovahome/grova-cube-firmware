@@ -1,5 +1,26 @@
 # Software validation
 
+## Daily budget history on Founder .437
+
+The controller fixture spent the daily allowance in two manual runs
+and removed the limit in Pause. Sixteen fresh processes checked the
+stored state on 15 December. They covered intact data, a missed lookup,
+missing reservations, a failed marker read or lookup, legacy migration,
+two migration write faults and eight single-byte marker faults.
+
+A marked missing budget blocked re-enabling the limit. Paused repair
+reserved every switched port for the current UTC day. A readable
+reservation survived migration or a recovered read fault unchanged.
+Marker corruption blocked repair and preserved both records. No test
+could replay a one-millisecond manual request against the spent day.
+Refusing the initial marker write left the assignment at revision zero.
+A reviewed repair retained the initial empty budget and allowed a
+separate save in Pause. An actual interruption on flash is still open.
+
+The offline S3 image passed integrity and embedded version checks at
+1,876,448 bytes, SHA-256
+`d6f8c4875b1d6397cf45f6f6d2da140fd1d811751730921c1c7bb041a70a24a1`.
+
 ## Pump journal presence on Founder .436
 
 The native controller suite ran 15 cold starts per journal on 15 December.
@@ -29,6 +50,10 @@ the [local status contract](api.md#equipment-storage-diagnostics).
 The manual journal stayed blocked after a configuration save. Assignment
 repair cleared the corresponding detail. A healthy boot and the MQTT
 status path omitted the group.
+
+The Python suite ran 481 cases, including consistency checks before
+and after the equipment read, on postflight and on soak capture.
+480 passed. The Windows symlink privilege check skipped one case.
 
 All 13 Edge browser suites passed. A simultaneous failed resume and two
 journal faults retained the recovery instructions. The download included
