@@ -579,6 +579,12 @@ void loop() {
   }
   founderVirtualSensors::loop();
   founderEquipment::loop(calendar);
+  if (intentActive && restMode_isEnabled() && !founderEquipment::settingsReady()) {
+    // A failed journal or baseline write can also prevent saving Rest.
+    // Revoke the independent release before returning from this control pass.
+    setRest(true);
+    resumeFailed = true;
+  }
   founderEquipment::recordEvents(calendar);
   founderHistory::loop();
   noteControlPass();

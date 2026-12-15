@@ -116,7 +116,10 @@ system with enabled plans, valid RTC/NTP time, ready storage/output drivers and
 no provisioning/OTA interlock is automatically released. An explicit Pause or
 Stop all stops outputs before writing both Pause records, then clears the saved
 manual fan requests. Either successfully saved Pause record blocks automatic
-release. The command reports failure when any required write fails.
+release. From Founder .411, a storage fault that makes equipment settings
+unavailable and stops operation also triggers both Pause writes before
+the application control pass ends. If neither record can be updated,
+the previous release can survive a power loss. The command reports failure when any required write fails.
 Before a fresh release from Pause, Founder saves the Rest gate as paused,
 clears the saved manual fan requests, writes Run intent and commits the Rest
 release. Power loss before either Pause record commits can leave the previous

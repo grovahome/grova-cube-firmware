@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .411 revokes Run during the same control pass when
+  equipment storage fails and the controller enters Pause.
+
 - CORE-003 / CFG-001. Founder .410 blocks a sensor restart with a saved
   cooldown timestamp earlier than the recorded command start.
 

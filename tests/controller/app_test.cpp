@@ -1975,7 +1975,8 @@ int main(int argc, char** argv) {
   const bool repairWriteFault = !strcmp(mode, "--plan-repair-write-fault");
   const bool repairConfig = unreadableGate || missingConfig || repairWriteFault ||
                             !strcmp(mode, "--plan-repair-config");
-  const bool pausedCut = !strcmp(mode, "--plan-cut-load");
+  const bool baselineCut = !strcmp(mode, "--plan-baseline-cut-load");
+  const bool pausedCut = baselineCut || !strcmp(mode, "--plan-cut-load");
   const bool completedSave = !strcmp(mode, "--plan-completed-load");
   const bool baselineLoad = !strcmp(mode, "--plan-baseline-load");
   const bool changedPlan = !strcmp(mode, "--plan-changed-content-load");
@@ -8908,6 +8909,10 @@ int main(int argc, char** argv) {
         saveNvs(argv[4]);
         return 0;
       }
+      if (baselineCut) {
+        nowMs = 600000;
+        minuteOfDay = 481;
+      }
       founderApp::loop();
       if (!completedSave) {
         checkPaused();
@@ -9394,7 +9399,8 @@ int main(int argc, char** argv) {
       assert(statusJson()["equipment_revision"] == 1);
       return 0;
     }
-    if (!strcmp(mode, "--plan-baseline-readback")) {
+    if (!strcmp(mode, "--plan-baseline-readback") || !strcmp(mode, "--plan-baseline-cut")) {
+      const bool cut = !strcmp(mode, "--plan-baseline-cut");
       clockReady = false;
       minuteOfDay = 450;
       assert(run(config));
@@ -9402,10 +9408,21 @@ int main(int argc, char** argv) {
       nowMs = 600000;
       minuteOfDay = 480;
       clockReady = true;
+      const bool failGate = cut && argc == 4 && !strcmp(argv[3], "rest");
+      if (cut) testNvs::failKey = failGate ? "vgrow-rest/enabled" : "founder-app/operation";
       testNvs::afterWrite = [](const std::string& key) {
         if (key == "founder-devices/configuration") testNvs::failReadKey = key;
       };
       founderApp::loop();
+      if (cut) {
+        assert(argc == 4 && restMode_isEnabled() && !founderEquipment::settingsReady());
+        assert(!testNvs::failReadKey.empty() && highWrites[founder::OUTPUTS[1].pin] == before);
+        assert(testNvs::data.at("vgrow-rest/enabled").at(0) == (failGate ? 0 : 1));
+        assert(statusJson()["pause_save_failed"] == true);
+        assert(testNvs::data.at("founder-app/operation").size() == (failGate ? 2 : 10) * sizeof(uint32_t));
+        saveNvs(argv[2]);  // Power loss before the next application control pass.
+        return 0;
+      }
       testNvs::afterWrite = {};
       assert(!testNvs::failReadKey.empty());
       testNvs::failReadKey.clear();

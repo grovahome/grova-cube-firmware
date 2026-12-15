@@ -1,5 +1,22 @@
 # Software validation
 
+## Pause after baseline readback failure on Founder 411
+
+A host plan saved without time acquired its baseline at 08:00. The write
+landed, but readback failed and the Rest write was rejected. A snapshot
+taken before the next control pass on .410 resumed a pump at 08:01.
+On .411 the app invokes the two-record Pause path before returning.
+
+The focused fixture independently failed the Rest and operation writes.
+In each case the other Pause record survived and the app reported a
+failed save. On a fresh process in the active window neither light nor
+pump received a HIGH until explicit release. The full controller suite
+passed. Loss of both writes can still leave the prior release intact.
+
+Local S3 image and verified package (1,864,144 application bytes,
+SHA-256 `696e20f14a582acbe04f2404eeb58ceaad1a5ddb97618821150ee88467089724`).
+Hardware interruption and output timing remain untested.
+
 ## Sensor cooldown chronology on Founder 410
 
 A fresh host process booted without time from a real simulated STARTED

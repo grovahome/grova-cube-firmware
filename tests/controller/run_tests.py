@@ -202,6 +202,10 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), *args], cwd=root, check=True)
 
     prefix = str(Path(temp) / 'equipment-write-')
+    for failed_write in ('rest', 'operation'):
+        cut = prefix + 'baseline-cut-' + failed_write
+        equipment_restart('--plan-baseline-cut', cut, failed_write)
+        equipment_restart('--plan-baseline-cut-load', cut, '1')
     equipment_restart('--plan-baseline-save', prefix + 'baseline')
     for baseline in ('intact', 'zero', 'bad-day'):
         repaired = prefix + 'baseline-' + baseline
