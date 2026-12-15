@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .435 identifies assignment, manual and scheduled
+  journal, and pump budget faults separately in local System diagnostics.
+  Unknown fields are omitted from the diagnostic download.
+
 - CFG-001. Founder .434 checks newly saved equipment mappings and
   schedule baselines on load. Existing records remain readable and
   acquire the checksum on their next write. Backup format is unchanged.

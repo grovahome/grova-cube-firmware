@@ -1494,6 +1494,26 @@ A damaged record holds Pause and leaves the outputs unassigned. Review
 and save the assignment in Pause before a separate release. The checksum
 detects accidental damage and provides no authentication.
 
+<a id="equipment-storage-diagnostics"></a>
+
+From .435, local status includes `equipment_storage_checks` on equipment
+or pump budget faults. The System panel and the diagnostic download
+recognize five boolean fields. A missing field gives no individual verdict.
+
+| Field | Meaning when false | Recovery |
+| --- | --- | --- |
+| `storage` | Equipment storage could not be initialized. Individual checks are omitted. | Keep Pause and diagnose storage first. |
+| `configuration` | No trustworthy assignment is available. The budget check is omitted. | Check and restore a reviewed equipment backup in Pause. |
+| `manual_events` | Manual start deduplication is unavailable. | Keep Pause and preserve the manual journal for inspection. |
+| `scheduled_runs` | Scheduled run history or a baseline write failed. | Keep Pause and inspect the schedule journal and assignment. |
+| `pump_budget` | Daily reservations are unavailable. | Inspect the UTC date and follow the paused pump budget repair procedure. |
+
+The first four checks contribute to `settings_checks.equipment`.
+The pump budget gates pumps configured with a daily limit. Equipment
+backups exclude both journals and the budget. A repair must never
+assume that an uncertain run did not take place. The detailed group
+is absent from MQTT and disappears from local status after recovery.
+
 Starting with .369, a fan policy save writes a version 2 record with an integrity
 check. A valid version 1 record loads in place and upgrades on the next
 successful save. Older firmware expects version 1. Before a downgrade, retain

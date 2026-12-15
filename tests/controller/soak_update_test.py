@@ -34,6 +34,18 @@ class SoakUpdateTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "settings_checks." + key):
                         capture_evidence(bad, result)
 
+    def test_detailed_equipment_storage_evidence(self):
+        result = self.check(self.after)
+        for key in ("storage", "configuration", "manual_events", "scheduled_runs"):
+            for value in (False, 1, None, "true"):
+                bad = dict(self.after, equipment_storage_checks={key: value})
+                with self.subTest(key=key, value=value):
+                    with self.assertRaisesRegex(ValueError, "equipment_storage_checks." + key):
+                        self.check(bad)
+                    with self.assertRaisesRegex(ValueError, "equipment_storage_checks." + key):
+                        capture_evidence(bad, result)
+        self.check(dict(self.after, equipment_storage_checks={"pump_budget": False}))
+
     def test_updated_and_already_current_images(self):
         self.assertIn(self.after["firmware_elf_sha256"], self.check(self.after)["recording_args"])
         self.before = dict(self.after)

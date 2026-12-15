@@ -28,6 +28,7 @@ bool stopLocalTimed(unsigned index);
 NextAction nextAction(const founderClock::CalendarTime& calendar);
 void begin();
 bool settingsReady();
+void appendStorageChecks(JsonObject checks);
 bool hasAssignments();
 bool fanEnabled(unsigned fan);
 bool usesVirtualSource(const char* source, int signal = -1);

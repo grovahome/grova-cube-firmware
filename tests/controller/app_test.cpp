@@ -2699,6 +2699,9 @@ int main(int argc, char** argv) {
       assert(!released);
       assert(highWrites[founder::OUTPUTS[1].pin] == 0);
       assert(restMode_isEnabled() && !founderEquipment::settingsReady());
+      const auto fault = statusJson();
+      assert(fault["equipment_storage_checks"]["manual_events"] == false);
+      assert(fault["equipment_storage_checks"]["scheduled_runs"] == true);
       assert(testNvs::data.at("founder-devices/events") == savedEvents);
     }
     return 0;
@@ -2893,7 +2896,10 @@ int main(int argc, char** argv) {
       serializeJson(request, text);
       return run(text.c_str(), remote);
     };
-    assert(statusJson()["pump_budget_repair_needed"] == true && !repair());
+    const auto damagedBudget = statusJson();
+    assert(damagedBudget["pump_budget_repair_needed"] == true && !repair());
+    assert(damagedBudget["settings_checks"]["equipment"] == true);
+    assert(damagedBudget["equipment_storage_checks"]["pump_budget"] == false);
     assert(founderApp::setRest(true));
     const auto readable = testNvs::data;
     testNvs::failReadKey = "founder-devices/pump-budget";
@@ -2901,6 +2907,7 @@ int main(int argc, char** argv) {
     testNvs::failReadKey = "";
     assert(repair() && testNvs::data == readable);
     assert(statusJson()["pump_budget_repair_needed"].isUnbound());
+    assert(statusJson()["equipment_storage_checks"].isUnbound());
     assert(founderApp::setRest(false));
     founderEquipment::begin();
     assert(!pulse("write-failure", 1000));  // The manual event is already consumed.
@@ -9636,6 +9643,9 @@ int main(int argc, char** argv) {
       founderApp::loop();
       assert(highWrites[founder::OUTPUTS[1].pin] == 0);
       assert(restMode_isEnabled() && !founderEquipment::settingsReady() && !founderApp::setRest(false));
+      const auto fault = statusJson();
+      assert(fault["equipment_storage_checks"]["manual_events"] == true);
+      assert(fault["equipment_storage_checks"]["scheduled_runs"] == false);
       assert(testNvs::data.at("founder-devices/plan-ledger") == damagedJournal);
       return 0;
     }
@@ -10873,12 +10883,24 @@ int main(int argc, char** argv) {
                    !strcmp(argv[1], "--empty-ledger"))) {
     assert(restMode_isEnabled() && !founderEquipment::settingsReady());
     assert(!founderApp::setRest(false));
+    const auto status = statusJson();
+    const auto checks = status["equipment_storage_checks"].as<JsonObjectConst>();
+    assert(status["settings_checks"]["equipment"] == false);
+    JsonDocument mqtt;
+    assert(!deserializeJson(mqtt, founderApp::status(founderApp::StatusView::Mqtt)));
+    assert(mqtt["equipment_storage_checks"].isUnbound());
     if (!strcmp(argv[1], "--storage-failure")) {
+      assert(checks.size() == 1 && checks["storage"] == false);
       assert(!run(rebootConfig));
     } else {
+      const bool missingConfigData = !strcmp(mode, "--empty-config");
+      assert(checks["storage"] == true && checks["scheduled_runs"] == true);
+      assert(checks["configuration"] == !missingConfigData);
+      assert(checks["manual_events"] == missingConfigData);
+      if (missingConfigData) assert(checks["pump_budget"].isUnbound());
       assert(run(rebootConfig));
-      if (!strcmp(argv[1], "--empty-config")) {
-        assert(founderEquipment::settingsReady());
+      if (missingConfigData) {
+        assert(founderEquipment::settingsReady() && statusJson()["equipment_storage_checks"].isUnbound());
       } else {
         assert(!founderApp::setRest(false));
       }
@@ -10887,6 +10909,7 @@ int main(int argc, char** argv) {
   }
   if (argc > 1 && (!strcmp(argv[1], "--blank") || !strcmp(argv[1], "--reboot-save"))) {
     auto j = statusJson();
+    assert(j["equipment_storage_checks"].isUnbound());
     assert(j["equipment"].size() == 0 && !founderEquipment::hasAssignments());
     assert(restMode_isEnabled() && founderEquipment::settingsReady());
     for (JsonObject o : j["outputs"].as<JsonArray>()) {

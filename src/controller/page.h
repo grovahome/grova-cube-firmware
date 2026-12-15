@@ -2225,6 +2225,7 @@ function renderSystemDiagnostics(){
  const failedSettings=failedSettingsLabels(d);
  if(d.virtual_sensors?.settings_ok===false)failedSettings.push('Virtuelle Sensoren');
  if(failedSettings.length)row(el('system'),'Konfiguration prüfen',failedSettings.join(', '));
+ for(const hint of equipmentStorageHints(d))row(el('system'),'Gerätespeicher',hint);
  const optionalFailures=failedOptionalSettingsLabels(d);
  if(optionalFailures.length)row(el('system'),'Optionale Einstellungen prüfen',optionalFailures.join(', '));
  if(Number.isFinite(d.uptime_s)){
@@ -3454,6 +3455,19 @@ function drawDiagnostics(content,e,p,applied){content.replaceChildren();const st
  const limit=d.observed_limit!=='NONE'?d.observed_limit:d.active_limit,action=limit==='BELOW_MINIMUM'?r.below_percent:limit==='ABOVE_MAXIMUM'?r.above_percent:undefined;
  row(box,'Grenzwertaktion',!limit||limit==='NONE'?'Keine aktiv':action===undefined?'Nur Warnung; normale Zielregelung':demandText(action,e,p));row(box,'Regelanforderung',demandText(d.requested_percent,e,p));row(box,'Entscheidung',(diagnosticLabels[d.decision]||d.decision||'Unbekannt')+(d.pending_ms?' · noch '+Math.ceil(d.pending_ms/1000)+' s':''));content.append(box);}
 }
+function equipmentStorageHints(d){
+ const checks=d.equipment_storage_checks;
+ if(!checks)return [];
+ if(checks.storage===false)return ['Speicher nicht verfügbar. Pause beibehalten und Speicher prüfen lassen.'];
+ const hints=[];
+ if(checks.configuration===false)hints.push('Zuordnung ungültig. In Pause die Gerätesicherung prüfen und wiederherstellen.');
+ const journals=[];
+ if(checks.manual_events===false)journals.push('manuelle Pumpenstarts');
+ if(checks.scheduled_runs===false)journals.push('geplante Pumpenläufe');
+ if(journals.length)hints.push('Pause beibehalten. Laufjournale für '+journals.join(' und ')+' prüfen lassen. Eine Gerätesicherung ersetzt sie nicht.');
+ if(checks.pump_budget===false)hints.push('Pumpenbudget prüfen. Die Reparatur kann Schaltausgänge für den gesamten UTC-Tag reservieren.');
+ return hints;
+}
 function failedSettingsLabels(d){
  return Object.entries(settingsCheckLabels)
   .filter(([key])=>d.settings_checks?.[key]===false).map(([,label])=>label);
@@ -3478,6 +3492,7 @@ function warningEntries(d){const entries=[];const devices=[...d.equipment.map(e=
  if(optionalFailures.length)entries.push({
   text:'Optionale Einstellungen verwenden Standardwerte · '+optionalFailures.join(', '),system:true
  });
+ for(const text of equipmentStorageHints(d))entries.push({text,system:true});
  if(d.warning==='SETTINGS'){
   const failed=failedSettingsLabels(d);
   const details=failed.length?' · '+failed.join(', '):'';
@@ -3835,6 +3850,10 @@ function downloadDiagnostics(){
    if(typeof value==='boolean')snapshot.settings_checks[key]=value;
   }
  }
+ const equipmentChecks=['storage','configuration','manual_events','scheduled_runs','pump_budget']
+  .filter(key=>typeof state.equipment_storage_checks?.[key]==='boolean')
+  .map(key=>[key,state.equipment_storage_checks[key]]);
+ if(equipmentChecks.length)snapshot.equipment_storage_checks=Object.fromEntries(equipmentChecks);
  const optionalChecks=Object.keys(optionalSettingsCheckLabels)
   .filter(key=>typeof state.optional_settings_checks?.[key]==='boolean')
   .map(key=>[key,state.optional_settings_checks[key]]);

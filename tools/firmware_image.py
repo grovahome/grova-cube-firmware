@@ -53,6 +53,13 @@ def pause_evidence(status, *, require_healthy=False):
         for store in ("equipment", "clock", "fan", "wifi"):
             if store in checks and checks[store] is not True:
                 raise ValueError(f"Expected settings_checks.{store} to confirm healthy settings")
+        details = status.get("equipment_storage_checks", {})
+        if not isinstance(details, dict):
+            raise ValueError("Expected an equipment_storage_checks object")
+        # Daily reservations gate only pumps with a configured limit.
+        for key in ("storage", "configuration", "manual_events", "scheduled_runs"):
+            if key in details and details[key] is not True:
+                raise ValueError(f"Expected equipment_storage_checks.{key} to confirm healthy settings")
     flags = {}
     for field in ("schedule_resume_pending", "schedule_run_enabled", "pause_save_failed"):
         if field in status:

@@ -1,5 +1,24 @@
 # Software validation
 
+## Local equipment storage diagnostics on Founder .435
+
+On 15 December the controller suite isolated a failed namespace open,
+an empty assignment, manual event journal faults, scheduled run journal
+faults and an unavailable daily budget. The scope of each failure matched
+the [local status contract](api.md#equipment-storage-diagnostics).
+The manual journal stayed blocked after a configuration save. Assignment
+repair cleared the corresponding detail. A healthy boot and the MQTT
+status path omitted the group.
+
+All 13 Edge browser suites passed. A simultaneous failed resume and two
+journal faults retained the recovery instructions. The download included
+only recognized boolean values, excluding injected text and an unknown
+name. Two concurrent sessions each received 107,434 compressed bytes.
+The offline S3 build used 134,148 bytes static RAM. The 1,875,920-byte
+application passed the embedded version check with SHA-256
+`ea2877f9cbe0088db566fc938a0bf92dfc2e75423545a44e1a4cca40c2a45392`.
+Actual storage failure and interrupted recovery on flash remain open.
+
 ## Checked equipment mappings on Founder .434
 
 The host changed a stored light from OUT12_1 to OUT12_2 in an otherwise

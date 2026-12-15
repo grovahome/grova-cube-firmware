@@ -660,6 +660,26 @@ const {chromium}=require(args['--playwright']||'playwright');
   delete d.settings_checks;
   await refreshFixture();
   assert.equal(await page.locator('#warningList p').innerText(),'Board prüfen · Einstellungen oder Speicher prüfen');
+  d.settings_checks={equipment:false};
+  d.equipment_storage_checks={storage:false};
+  await refreshFixture();
+  assert.match(await page.locator('#warningList').innerText(),/Speicher nicht verfügbar/);
+  d.equipment_storage_checks={storage:true,configuration:false,manual_events:false,scheduled_runs:false,
+   pump_budget:'not-a-flag',name:'private-setting'};
+  d.warning='RESUME_FAILED';
+  await refreshFixture();
+  assert.match(await page.locator('#system').textContent(),/Zuordnung ungültig/);
+  assert.match(await page.locator('#warningList').innerText(),/manuelle Pumpenstarts und geplante Pumpenläufe/);
+  assert.deepEqual((await diagnosticSnapshot()).equipment_storage_checks,
+   {storage:true,configuration:false,manual_events:false,scheduled_runs:false});
+  d.warning='OK';
+  d.settings_checks={equipment:true};
+  d.equipment_storage_checks={storage:true,configuration:true,manual_events:true,scheduled_runs:true,pump_budget:false};
+  await refreshFixture();
+  assert.match(await page.locator('#warningList').innerText(),/Pumpenbudget prüfen/);
+  assert.equal((await diagnosticSnapshot()).equipment_storage_checks.pump_budget,false);
+  delete d.equipment_storage_checks;
+  d.warning='SETTINGS';
   d.settings_checks={fan:false};
   d.fan_policy_checks={FAN1:true,FAN2:false};
   const savedRest=d.rest_mode.enabled;

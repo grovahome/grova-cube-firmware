@@ -858,7 +858,11 @@ static void populateStatusRoot(JsonDocument& j, const founderClock::CalendarTime
   j["settings_ok"] = settingsOk;
   auto checks = j["settings_checks"].to<JsonObject>();
   checks["application"] = applicationSettingsReady();
-  checks["equipment"] = founderEquipment::settingsReady();
+  const bool equipmentOk = founderEquipment::settingsReady();
+  checks["equipment"] = equipmentOk;
+  if (view == StatusView::Local && (!equipmentOk || founderEquipment::pumpBudgetRepairNeeded())) {
+    founderEquipment::appendStorageChecks(j["equipment_storage_checks"].to<JsonObject>());
+  }
   checks["pause"] = restMode_settingsReady();
   checks["clock"] = time_settingsReady();
   checks["fan"] = fanPolicy_settingsReady();

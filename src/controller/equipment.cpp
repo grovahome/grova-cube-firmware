@@ -953,6 +953,15 @@ bool hasAssignments() {
 bool settingsReady() {
   return storage && configOk && eventsOk && plansOk;
 }
+void appendStorageChecks(JsonObject checks) {
+  checks["storage"] = storage;
+  if (!storage) return;
+  checks["configuration"] = configOk;
+  checks["manual_events"] = eventsOk;
+  checks["scheduled_runs"] = plansOk;
+  // Whether a missing budget is valid depends on a readable assignment.
+  if (configOk) checks["pump_budget"] = budgetReady;
+}
 static void appendConfiguration(const Device (&next)[Count], const FanPort (&nextFans)[2],
                                 uint32_t version, JsonObject root) {
   unsigned schema = 1;
