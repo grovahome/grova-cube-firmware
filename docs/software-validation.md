@@ -1,5 +1,21 @@
 # Software validation
 
+## Board 2 interim replay
+
+On 15 December the auditor checked a fresh copy of the .327 retry
+against the [verified start](board-bringup.md#board-2-sensor-stop-and-retry-on-founder-327).
+A stale copy of the same run failed only the age check. The 13 December
+recording failed with the retry pin, and its own pin led the interim
+command to reject the terminal record. Its full audit still reported
+BLOCKED at 80,406 s with a 540 s signals gap. The completed 10 December
+capture still reconciled as FAIL at 86,400.06 s.
+
+The host test compares the interim and final recorder arguments after
+the duration and freshness options. It checks both line endings,
+mixed modes, an incorrect start, a changed file, a missing age result,
+a route gap, failed status checks and both terminal states. Only the
+final audit reconciles the raw file with the server report and result.
+
 ## OTA progress on Founder .451
 
 The [HTTP observer](api.md#current-founder-esp32-s3-api) retains one

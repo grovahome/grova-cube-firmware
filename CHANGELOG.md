@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PERF-003. The Board 2 auditor can check a fresh, pinned copy of the
+  running ten-route workload without issuing a qualification verdict.
+
 - OTA-001. Founder .451 can show written OTA bytes in System through
   a read-only connection opened before the transfer. A full byte count,
   transfer completion and acceptance after reboot are separate checks.

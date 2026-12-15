@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from audit_board2_soak import BOARD, HISTORY, REQUIRED_SENSORS, SNAPSHOTS, audit, confirm_qualification_start, counter_window, explain_gaps, gap_attempt, reconcile, verify_pretest
+from audit_board2_soak import BOARD, HISTORY, REQUIRED_SENSORS, SNAPSHOTS, audit, check_interim_snapshot, confirm_qualification_start, counter_window, explain_gaps, gap_attempt, reconcile, verify_pretest
 
 
 class SoakAuditTest(unittest.TestCase):
@@ -186,7 +186,8 @@ class SoakAuditTest(unittest.TestCase):
                         audit(directory, False, long_stage=stage)
                     self.assertEqual(replay.call_count, 1)
 
-    def test_stage_handoff_checks_pins_first_sample_and_chronology(self):
+    @staticmethod
+    def stage_start():
         start = {"type": "start", "at": "2026-12-13T19:43:36+00:00", "duration_s": 86400, "interval_s": 27,
                  "status_encoding": "alternating", "planned_route_gap_s": 300, "firmware": "example",
                  "expected_cube_id": BOARD, "expected_slot": "ota_1", "expected_boot_session_id": "ab" * 8,
@@ -198,6 +199,75 @@ class SoakAuditTest(unittest.TestCase):
         sample = {"at": start["at"], "type": "sample", "cube_id": BOARD, "running_slot": "ota_1",
                   "boot_session_id": "ab" * 8, "equipment_revision": 0, "firmware_elf_sha256": "ab" * 32,
                   "healthy": True, "paused": True}
+        return start, sample
+
+    def test_pinned_snapshot_uses_full_limits_and_never_qualifies(self):
+        start, sample = self.stage_start()
+        prefix = (json.dumps(start) + "\n" + json.dumps(sample) + "\n").encode()
+        digest = hashlib.sha256(prefix).hexdigest()
+        report = dict(self.replay, terminal_record=None, complete=False, status_checks_passed=False,
+                      interim_status_checks_passed=True, interim_age_check={"passed": True}, valid_sensors_min=2,
+                      recorded_duration_s=8100, last_record_at_utc="2026-12-13T21:58:36+00:00")
+        with tempfile.TemporaryDirectory() as folder, patch("audit_board2_soak.subprocess.run") as replay:
+            raw = Path(folder) / "snapshot.jsonl"
+            raw.write_bytes(prefix.replace(b"\n", b"\r\n"))
+            for bad in (None, "0"*64):
+                with self.assertRaises(ValueError):
+                    check_interim_snapshot(raw, bad)
+            replay.assert_not_called()
+            replay.return_value = subprocess.CompletedProcess([], 0, json.dumps(report))
+            result = check_interim_snapshot(raw, digest)
+            self.assertTrue(result["interim_checks_passed"])
+            self.assertEqual(result["failed_checks"], {})
+            self.assertEqual(result["matched_start_sha256"], digest)
+            for key in ("qualification", "pretest", "artifacts_agree", "result"):
+                self.assertNotIn(key, result)
+            args = replay.call_args.args[0]
+            self.assertIn("--interim", args)
+            self.assertEqual(args[args.index("--max-interim-age-s") + 1], "45")
+            for flag in ("--min-recorded-duration-s", "--require-completed-recording"):
+                self.assertNotIn(flag, args)
+            for name in ("report.json", "result.json"):
+                (Path(folder) / name).write_text("{}", encoding="utf-8")
+            (Path(folder) / "perf-003.jsonl").write_bytes(prefix)
+            with patch("audit_board2_soak.reconcile", return_value={"qualification": "FAIL"}):
+                audit(Path(folder), True, expected_start_sha256=digest)
+            final = replay.call_args.args[0]
+            self.assertNotIn("--interim", final)
+            self.assertIn("--require-completed-recording", final)
+            self.assertEqual(final[final.index("--min-recorded-duration-s")+1], "86400")
+            # Compare the entire set of gates after the mode-specific arguments.
+            self.assertEqual(args[args.index("--cube-id"):], final[final.index("--cube-id"):])
+            for key, value in (("interim_age_check", {"passed": False}), ("interim_status_checks_passed", False),
+                               ("workload_route_gap_checks", {"snapshot/signals": {"measured_s": 540, "passed": False}})):
+                replay.return_value = subprocess.CompletedProcess([], 1, json.dumps({**report, key: value}))
+                blocked = check_interim_snapshot(raw, digest)
+                self.assertFalse(blocked["interim_checks_passed"])
+                self.assertEqual(blocked["failed_checks"], {key: value})
+            for change in ({"terminal_record": "finished"}, {"terminal_record": "aborted"}, {"complete": True},
+                           {"interim_age_check": {}}, {"interim_status_checks_passed": 1}):
+                replay.return_value = subprocess.CompletedProcess([], 0, json.dumps({**report, **change}))
+                with self.assertRaises(ValueError):
+                    check_interim_snapshot(raw, digest)
+
+            def growing(*args, **kwargs):
+                raw.write_bytes(prefix + b"{}\n")
+                return subprocess.CompletedProcess([], 0, json.dumps(report))
+            replay.side_effect = growing
+            with self.assertRaisesRegex(ValueError, "changed during review"):
+                check_interim_snapshot(raw, digest)
+
+    def test_snapshot_cli_rejects_mixed_modes_and_missing_pin(self):
+        for extra in ([], ["--explain-gaps"], ["--confirm-24h-start", "path"], ["--long-stage", "7d"],
+                      ["--historical-310"], ["--pretest-image", "app.bin"]):
+            result = subprocess.run([sys.executable, str(Path(__file__).resolve().parents[2] / "tools" / "audit_board2_soak.py"),
+                                     "unused", "--interim-snapshot", *extra], text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, "")
+            self.assertNotIn("Traceback", result.stderr)
+
+    def test_stage_handoff_checks_pins_first_sample_and_chronology(self):
+        start, sample = self.stage_start()
         finished = "2026-12-13T19:43:35+00:00"
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "qualification.jsonl"

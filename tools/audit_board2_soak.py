@@ -1,4 +1,4 @@
-"""Reconcile a finished or sensor-aborted Board 2 PERF-003 capture with its server report and result."""
+"""Reconcile a Board 2 PERF-003 run or check a pinned interim snapshot without qualifying it."""
 
 import argparse
 import hashlib
@@ -32,6 +32,19 @@ def verify_fields(server, replay, path="report"):
             verify_fields(left, right, f"{path}[{index}]")
     elif type(server) is not type(replay) or server != replay:
         raise ValueError(f"Server and replay disagree at {path}")
+
+
+def failed_gates(replay, gates):
+    failed_checks = {}
+    for key in sorted(gates):
+        check = replay[key]
+        if check is False or isinstance(check, dict) and check.get("passed") is False:
+            failed_checks[key] = check
+        elif isinstance(check, dict):
+            failed = {name: row for name, row in check.items() if isinstance(row, dict) and row.get("passed") is False}
+            if failed:
+                failed_checks[key] = failed
+    return failed_checks
 
 
 def reconcile(server, result, replay, replay_exit):
@@ -133,15 +146,7 @@ def reconcile(server, result, replay, replay_exit):
     if aborted:
         recorder_exit, outcome = 2, "BLOCKED"
     verify_fields({"result": outcome, "recorder_exit": recorder_exit, "report_exit": replay_exit}, result, "result")
-    failed_checks = {}
-    for key in sorted(gates):
-        check = replay[key]
-        if check is False or isinstance(check, dict) and check.get("passed") is False:
-            failed_checks[key] = check
-        elif isinstance(check, dict):
-            failed = {name: row for name, row in check.items() if isinstance(row, dict) and row.get("passed") is False}
-            if failed:
-                failed_checks[key] = failed
+    failed_checks = failed_gates(replay, gates)
     return {"artifacts_agree": True, "qualification": outcome, "firmware": replay["firmware"],
             "failed_checks": failed_checks, **abort, **timestamps, **client_summary,
             "samples": replay["samples"], "status_errors": replay["errors"],
@@ -333,6 +338,81 @@ def confirm_qualification_start(pretest, finished_at, path):
             "firmware_elf_sha256": sample["firmware_elf_sha256"]}
 
 
+def recording_start(raw, expected_start_sha256):
+    digest = None
+    if expected_start_sha256 is not None:
+        (start, _), digest = qualification_prefix(raw)
+        if digest != expected_start_sha256.lower():
+            raise ValueError("Recording does not match the pinned qualification start SHA-256")
+    else:
+        with raw.open(encoding="utf-8") as source:
+            start = parse_controller_json(source.readline())
+    if (not isinstance(start, dict) or start.get("type") != "start" or start.get("expected_cube_id") != BOARD or
+            any(start.get(key) is None for key in ("expected_slot", "expected_boot_session_id",
+                                                   "expected_equipment_revision", "expected_elf_sha256"))):
+        raise ValueError("Expected a pinned Board 2 recording")
+    return start, digest
+
+
+def replay_capture(raw, start, duration, selected_series, *, interim=False):
+    history = [*HISTORY, *(["sensor_series"] if selected_series else [])]
+    if start.get("history_routes") != history or start.get("snapshot_routes") != list(SNAPSHOTS):
+        raise ValueError("Recording does not match the selected Board 2 route rotation")
+    stage = (["--interim", "--max-interim-age-s", "45"] if interim else
+             ["--require-completed-recording", "--min-recorded-duration-s", str(duration)])
+    args = ["--report", str(raw), *stage, "--cube-id", BOARD,
+            *(arg for source in REQUIRED_SENSORS for arg in ("--require-sensor-source", source)),
+            "--min-valid-sensors", "2", "--require-zero-analog-setpoints", "--require-recorded-pause",
+            "--max-sample-gap-s", "45", "--max-wall-clock-gap-s", "45",
+            "--max-workload-route-gap-s", "300", "--min-heap-low-water-bytes", "131072",
+            "--min-largest-heap-block-bytes", "98304", "--min-psram-low-water-bytes", "4194304",
+            "--min-largest-psram-block-bytes", "4194304", "--min-loop-stack-low-water-bytes", "1024",
+            "--require-no-http-unavailable"]
+    if selected_series:
+        if start.get("status_encoding") != "alternating":
+            raise ValueError("Selected-series qualification requires alternating status encoding in the run plan")
+        if start.get("history_series") != ["SHT4x@ch3/0x44", "climate.temperature_c"]:
+            raise ValueError("Unexpected Board 2 physical history series")
+        args.extend(["--alternate-status-encoding", "--require-history-sample-ages",
+                     "--require-no-route-send-failures", "history/sensor_series"])
+    replay = subprocess.run([sys.executable, str(Path(__file__).with_name("record_soak.py")), *args],
+                            capture_output=True, text=True)
+    if replay.returncode not in (0, 1) or not replay.stdout.strip():
+        raise ValueError("Local recorder could not replay the raw capture")
+    return parse_controller_json(replay.stdout), replay.returncode
+
+
+def check_interim_snapshot(raw, expected_start_sha256):
+    """Check a local copy through its last record. Never issue a qualification verdict."""
+    if not expected_start_sha256:
+        raise ValueError("An interim snapshot requires the verified --expect-start-sha256")
+    before = raw.stat()
+    start, digest = recording_start(raw, expected_start_sha256)
+    verify_rotation_plan(start, 86400)
+    replay, code = replay_capture(raw, start, 86400, True, interim=True)
+    after = raw.stat()
+    if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
+        raise ValueError("Recording changed during review. Use a separate snapshot file")
+    if not isinstance(replay, dict) or "terminal_record" not in replay or replay["terminal_record"] is not None:
+        raise ValueError("Interim review requires an open run. Use the full audit for terminal records")
+    fields = ("firmware", "boot_session_id", "last_record_at_utc", "recorded_duration_s", "samples", "errors",
+              "uptime_discontinuities", "valid_sensors_min", "max_sample_gap_s", "max_wall_clock_gap_s",
+              "max_workload_route_gaps_s", "loop_stack_low_water_min_bytes", "interim_age_check")
+    age = replay.get("interim_age_check")
+    if (any(key not in replay for key in fields) or replay.get("complete") is not False or
+            type(replay.get("interim_status_checks_passed")) is not bool or
+            not isinstance(age, dict) or type(age.get("passed")) is not bool):
+        raise ValueError("Missing interim evidence from the local recorder")
+    # The normal status gate requires a completed recording. Its interim
+    # counterpart evaluates the observed portion without predicting the rest.
+    gates = {key for key in replay if key.endswith(("_check", "_checks", "_passed"))}
+    gates.discard("status_checks_passed")
+    failed = failed_gates(replay, gates)
+    summary = {key: replay[key] for key in fields}
+    return {"matched_start_sha256": digest, "interim_checks_passed": code == 0 and not failed,
+            "failed_checks": failed, **summary}
+
+
 def audit(directory, selected_series, pretest_image=None, long_stage=None, *, explain=False,
           qualification_start=None, historical_310=False, expected_start_sha256=None):
     if expected_start_sha256 is not None and (
@@ -348,17 +428,7 @@ def audit(directory, selected_series, pretest_image=None, long_stage=None, *, ex
     if not isinstance(report, dict) or not isinstance(recorded_result, dict):
         raise ValueError("Expected report and result objects")
     raw = directory / "perf-003.jsonl"
-    if expected_start_sha256 is not None:
-        (start, _), digest = qualification_prefix(raw)
-        if digest != expected_start_sha256.lower():
-            raise ValueError("Recording does not match the pinned qualification start SHA-256")
-    else:
-        with raw.open(encoding="utf-8") as source:
-            start = parse_controller_json(source.readline())
-    if (not isinstance(start, dict) or start.get("type") != "start" or start.get("expected_cube_id") != BOARD or
-            any(start.get(key) is None for key in ("expected_slot", "expected_boot_session_id",
-                                                   "expected_equipment_revision", "expected_elf_sha256"))):
-        raise ValueError("Expected a pinned Board 2 recording")
+    start, digest = recording_start(raw, expected_start_sha256)
     duration = 86400
     if pretest_image is not None:
         duration = 2100
@@ -377,29 +447,8 @@ def audit(directory, selected_series, pretest_image=None, long_stage=None, *, ex
         selected_series = True
     elif selected_series:
         verify_rotation_plan(start, duration)
-    history = [*HISTORY, *(["sensor_series"] if selected_series else [])]
-    if start.get("history_routes") != history or start.get("snapshot_routes") != list(SNAPSHOTS):
-        raise ValueError("Recording does not match the selected Board 2 route rotation")
-    args = ["--report", str(raw), "--require-completed-recording", "--cube-id", BOARD,
-            *(arg for source in REQUIRED_SENSORS for arg in ("--require-sensor-source", source)),
-            "--min-valid-sensors", "2", "--require-zero-analog-setpoints", "--require-recorded-pause",
-            "--min-recorded-duration-s", str(duration), "--max-sample-gap-s", "45", "--max-wall-clock-gap-s", "45",
-            "--max-workload-route-gap-s", "300", "--min-heap-low-water-bytes", "131072",
-            "--min-largest-heap-block-bytes", "98304", "--min-psram-low-water-bytes", "4194304",
-            "--min-largest-psram-block-bytes", "4194304", "--min-loop-stack-low-water-bytes", "1024",
-            "--require-no-http-unavailable"]
-    if selected_series:
-        if start.get("status_encoding") != "alternating":
-            raise ValueError("Selected-series qualification requires alternating status encoding in the run plan")
-        if start.get("history_series") != ["SHT4x@ch3/0x44", "climate.temperature_c"]:
-            raise ValueError("Unexpected Board 2 physical history series")
-        args.extend(["--alternate-status-encoding", "--require-history-sample-ages",
-                     "--require-no-route-send-failures", "history/sensor_series"])
-    replay = subprocess.run([sys.executable, str(Path(__file__).with_name("record_soak.py")), *args],
-                            capture_output=True, text=True)
-    if replay.returncode not in (0, 1) or not replay.stdout.strip():
-        raise ValueError("Local recorder could not replay the raw capture")
-    result = reconcile(report, recorded_result, parse_controller_json(replay.stdout), replay.returncode)
+    replay, code = replay_capture(raw, start, duration, selected_series)
+    result = reconcile(report, recorded_result, replay, code)
     if expected_start_sha256 is not None:
         result["matched_start_sha256"] = digest
     if explain:
@@ -418,12 +467,14 @@ def audit(directory, selected_series, pretest_image=None, long_stage=None, *, ex
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path)
+    parser.add_argument("path", type=Path, help="Completed run directory or copied JSONL file with --interim-snapshot")
     parser.add_argument("--selected-series", action="store_true",
                         help="Require the ten-route rotation with alternating status encodings")
     parser.add_argument("--explain-gaps", action="store_true",
                         help="Show whole-run attempt coverage and same-boot counters in each widest failing window")
     stage = parser.add_mutually_exclusive_group()
+    stage.add_argument("--interim-snapshot", action="store_true",
+                       help="Check a copy of an open 24-hour ten-route recording with a verified start pin")
     stage.add_argument("--historical-310", action="store_true",
                        help="Replay only the archived .310 comparison, without a qualification verdict")
     stage.add_argument("--long-stage", choices=LONG_STAGES,
@@ -436,7 +487,13 @@ if __name__ == "__main__":
                         help="Require the two-record SHA-256 from the verified 24-hour handoff")
     args = parser.parse_args()
     try:
-        report = audit(args.directory, args.selected_series, args.pretest_image, args.long_stage, explain=args.explain_gaps,
+        if args.interim_snapshot:
+            if args.confirm_24h_start or args.explain_gaps:
+                parser.error("Use the completed audit for handoff or gap reconstruction")
+            report = check_interim_snapshot(args.path, args.expect_start_sha256)
+            print(json.dumps(report, indent=2))
+            sys.exit(0 if report["interim_checks_passed"] else 1)
+        report = audit(args.path, args.selected_series, args.pretest_image, args.long_stage, explain=args.explain_gaps,
                        qualification_start=args.confirm_24h_start, historical_310=args.historical_310,
                        expected_start_sha256=args.expect_start_sha256)
     except (ValueError, OSError) as error:

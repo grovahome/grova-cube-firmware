@@ -110,6 +110,28 @@ changing the 27 s cadence, ten routes, alternate encodings or thresholds.
 
 On the GROVA server the new directory is
 `/home/kai/.local/state/grova-bench/perf003-20261215t1658-retry/qualification`.
+While the run is open, use a separate, fresh copy of perf-003.jsonl.
+
+~~~sh
+python tools/audit_board2_soak.py snapshot.jsonl --interim-snapshot --expect-start-sha256 366520d60c28cbfb2de05051fb66d681e58072ac00d8bf1b1e245cd6652a6520
+~~~
+
+The snapshot must match the two-record handoff and stay unchanged during
+review. The local recorder applies the ten-route audit limits through
+the latest record. Its timestamp must be within the last 45 seconds.
+Check both clocks and copy the file again if the only failure is the age
+check. During the first rotation some routes may still lack observations.
+Exit 0 means the observed portion passed, 1 indicates a failed check and
+2 indicates unusable evidence or a terminal run. No snapshot qualifies
+the full duration.
+
+At 20:52:56 UTC on 15 December, the snapshot recorded 524 successful
+status samples over 14,121.08 s with both commissioned sources valid,
+zero status or workload errors and no uptime discontinuity. Maximum
+wall-clock gap was 27.06 s. The largest of the ten route gaps was
+270.06 s for the virtual sensor configuration. Minimum loop stack
+reserve was 2,588 bytes. The original boot and start pin matched.
+
 After completion copy perf-003.jsonl, report.json and result.json to a
 separate RUN folder and verify the pinned start. No verdict yet.
 
