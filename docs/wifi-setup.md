@@ -7,7 +7,10 @@ Status: 2026-10-06. OTA-installed on Cube 002 / PCB v1 only, on the
 
 On a Founder controller in first-time setup, join the password-protected
 GROVA Wi-Fi network and choose **Direktmodus starten**. The controller
-persists Pause before saving direct mode. Open the controller at the
+persists Pause before saving direct mode. On Founder .397 and later,
+a Pause saved during initial setup also cancels a pending schedule
+release from boot. Review and explicitly release the plans after setup.
+Open the controller at the
 displayed IP address. The dashboard, history, configuration and local
 controls work over the AP. From `.186`, the first-time link guides you
 through device assignment, optional profile review and the existing

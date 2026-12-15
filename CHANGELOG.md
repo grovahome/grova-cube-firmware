@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .397 respects a Pause saved after startup while
+  schedules are waiting for Wi-Fi setup to finish.
+
 - CFG-001. Founder .396 revokes pending schedule release on invalid clock
   storage and requires durable Pause before repairing RTC settings.
 

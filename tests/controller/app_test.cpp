@@ -1940,6 +1940,7 @@ int main(int argc, char** argv) {
   const bool sensorBudgetBoot = !strcmp(mode, "--auto-budget-load");
   const bool manualBudgetBoot = !strcmp(mode, "--manual-budget-load");
   const bool planBudgetBoot = !strcmp(mode, "--plan-budget-load");
+  const bool setupPause = !strcmp(mode, "--plan-setup-pause");
   const bool rtcRepairFault = !strcmp(mode, "--plan-rtc-repair-fault");
   const bool rtcRepair = rtcRepairFault || !strcmp(mode, "--plan-rtc-repair");
   if (rtcRepair) timeStorageOk = false;
@@ -1964,7 +1965,7 @@ int main(int argc, char** argv) {
        !strcmp(argv[1], "--plan-paused-load") || !strcmp(argv[1], "--plan-no-intent-load") ||
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
        eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
-       sensorLoad || repairConfig || rtcRepair || interruptedSave || pausedCut || completedSave ||
+       sensorLoad || repairConfig || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
        changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
@@ -8604,7 +8605,7 @@ int main(int argc, char** argv) {
       assert(testNvs::data.at("founder-devices/plan-ledger") == damagedJournal);
       return 0;
     }
-    if (rtcRepair || interruptedSave || pausedCut || completedSave) {
+    if (setupPause || rtcRepair || interruptedSave || pausedCut || completedSave) {
       assert(argc >= 4 && founderEquipment::settingsReady());
       assert(statusJson()["equipment_revision"] == std::stoul(argv[3]));
       const auto checkPaused = [] {
@@ -8615,6 +8616,23 @@ int main(int argc, char** argv) {
           assert(founderOutputs::applied(port) == 0 && highWrites[founder::OUTPUTS[port].pin] == 0);
         }
       };
+      if (setupPause) {
+        assert(argc == 5 && restMode_hasSavedRelease());
+        setup = true;
+        founderApp::loop();
+        assert(statusJson()["schedule_resume_blocker"] == "SETUP");
+        // Successful initial provisioning persists Pause before dropping the setup gate.
+        assert(restMode_setEnabled(true, true));
+        setup = false;
+        nowMs = 600000;
+        minuteOfDay = 481;
+        founderApp::loop();
+        checkPaused();
+        assert(!restMode_hasSavedRelease());
+        assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
+        saveNvs(argv[4]);
+        return 0;
+      }
       if (rtcRepair) {
         // A calendar can be available even if the stored RTC policy is invalid.
         assert(argc == 5 && !time_settingsReady());

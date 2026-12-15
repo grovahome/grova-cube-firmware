@@ -1,5 +1,19 @@
 # Software validation
 
+## Pause during provisioning on Founder 397
+
+On .396, an old Run in RAM overrode a Pause saved while the setup gate
+was active. The app fixture models the persistent Pause made by Wi-Fi
+setup, releases the setup gate at a due slot and reloads in a new process.
+Neither monitored pin received a simulated HIGH before explicit release.
+The ordinary temporary setup blocker still allowed the existing plan
+to resume when no Pause was saved.
+
+Controller tests, local S3 build and package verification passed
+(1,863,536 application bytes, SHA-256
+`3ee2f32c197754ff9e91a62c18c5ab5401ca67118a4596afc36392795828afec`).
+The fixture does not measure radio handover or electrical behavior.
+
 ## RTC repair on Founder 396
 
 On .395, restoring clock settings before the first control pass let an

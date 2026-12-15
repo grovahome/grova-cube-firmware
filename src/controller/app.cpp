@@ -378,7 +378,8 @@ static void checkPendingRelease() {
   if (!resumePlans) return;
   uint32_t fingerprint = 0;
   uint32_t registry = 0;
-  if (!founderEquipment::settingsReady() || !time_settingsReady() ||
+  // Provisioning or equipment faults can persist Pause after the boot snapshot.
+  if (!restMode_hasSavedRelease() || !founderEquipment::settingsReady() || !time_settingsReady() ||
       (releasedZone != founderClock::TimezoneCount && releasedZone != founderClock::timezoneIndex()) ||
       (releaseRevisionPinned && releaseRevision != founderEquipment::localRevision()) ||
       !founderVirtualSensors::releaseFingerprint(registry) ||
