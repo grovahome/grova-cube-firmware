@@ -4,6 +4,7 @@
 #include <math.h>
 #include <string.h>
 #include "controller/storage_checksum.h"
+#include "controller/storage_readback.h"
 #include "modules/fan_control.h"
 #include "modules/fan_interval.h"
 #include "modules/fan_policy.h"
@@ -360,7 +361,9 @@ static bool storePolicy(int fan, const PersistedFanPolicy& stored) {
   CheckedFanPolicy record{};
   record.payload = stored;
   record.checksum = founderStorage::bytesChecksum(&record.payload, sizeof(record.payload));
-  return settings.putBytes(key, &record, sizeof(record)) == sizeof(record);
+  const auto result = founderStorage::writeVerified(settings, key, &record, sizeof(record));
+  if (result == founderStorage::StorageWrite::Unverified) channelReady[fan - 1] = false;
+  return result == founderStorage::StorageWrite::Confirmed;
 }
 
 static bool storeOperatingPolicy(int fan, const FanAutomationConfig& automation) {

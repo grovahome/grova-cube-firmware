@@ -1,5 +1,19 @@
 # Software validation
 
+## Fan policy readback on Founder 394
+
+The .393 host fixture accepted a repair even when the storage adapter
+acknowledged the full write and retained the damaged policy. Founder .394
+compares all 268 bytes before applying the policy. A stale valid policy,
+damaged repair and unreadable repair all failed on the host, leaving FAN2
+ready. A confirmed retry restored readiness. The existing single-byte
+mutations, legacy migration and full controller suite passed.
+
+The local S3 build and offline package verification passed (1,863,360
+application bytes, SHA-256
+`57202e2f1ce47ff7321bf3dd49667359b57dab944dc0407b91886762a5569757`).
+Power interruption and physical outputs remain untested.
+
 ## Pause evidence during release selection
 
 The selector previously trusted the top-level Pause assertion despite

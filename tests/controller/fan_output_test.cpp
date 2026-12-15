@@ -300,6 +300,17 @@ int main() {
   assert(fan_setManual(1, 0, true));
   const auto fan1 = testNvs::data.at("grova-fan/fan1");
   const auto fan2 = testNvs::data.at("grova-fan/fan2");
+  // A different, checksum-valid policy also fails exact readback.
+  testNvs::afterWrite = [&](const std::string& key) {
+    assert(key == "grova-fan/fan1");
+    testNvs::data[key] = fan1;
+  };
+  assert(!fan_setManual(1, 72, true));
+  assert(!fanPolicy_channelReady(1) && fanPolicy_channelReady(2));
+  assert(fan_getManualPercent(1) == 0 && fanControl_getAutomationConfig(1).manualPercent == 0);
+  testNvs::afterWrite = {};
+  fanPolicy_begin();
+  assert(fanPolicy_settingsReady() && fanControl_getAutomationConfig(1).manualPercent == 0);
   for (size_t offset = 0; offset < fan1.size(); ++offset) {
     auto damaged = fan1;
     damaged[offset] ^= 1;
@@ -343,6 +354,16 @@ int main() {
     testNvs::failKey = "grova-fan/fan1";
     assert(!fanPolicy_reset(1) && !fanPolicy_channelReady(1));
     testNvs::failKey.clear();
+    // A full write count alone must not clear the repair gate.
+    if (failRead) testNvs::failReadKey = "grova-fan/fan1";
+    else testNvs::afterWrite = [&](const std::string& key) {
+      assert(key == "grova-fan/fan1");
+      testNvs::data[key] = damaged;
+    };
+    assert(!fanPolicy_reset(1) && !fanPolicy_channelReady(1));
+    assert(!fanPolicy_settingsReady() && fanPolicy_channelReady(2));
+    testNvs::afterWrite = {};
+    testNvs::failReadKey.clear();
     assert(fanPolicy_reset(1) && fanPolicy_settingsReady());
     assert(testNvs::data.at("grova-fan/fan2") == fan2);
   }

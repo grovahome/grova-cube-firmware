@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- CFG-001. Founder .394 verifies each saved fan policy before applying it.
+  An unconfirmed write blocks that channel until successful repair or valid reload.
+
 - CORE-003 / CFG-001. Founder .393 validates the 16 stored manual pump reservations as a ring before accepting commands.
 
 - CORE-003 / CFG-001. Founder .392 rejects inconsistent scheduled pump journals before automatic restart or legacy migration.
