@@ -92,6 +92,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **OTA-001, offline release selection.** [Installed receipts](software-validation.md#pause-evidence-during-release-selection) with conflicting Pause fields now stop selection from a manifest or ZIP. The combined offline run passed 134 tests with one Windows symlink skip. No device was contacted.
+
 - **SEC-002, offline HTTP dispatch.** [Eight operational POST routes](software-validation.md#json-dispatch-on-all-operational-post-routes) passed JSON media type and body framing checks. Climate score and history recipe also passed their exact size boundaries. Network ingress and authenticated sessions remain open.
 
 - **SEC-001, offline route isolation.** The [Founder route fixture](software-validation.md#founder-setup-interface-route-coverage) denied all 16 GET and eight POST handlers on the simulated setup interface. Individual operator authorization and device acceptance remain open.

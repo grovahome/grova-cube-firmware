@@ -14,7 +14,7 @@ from configuration_backup import (
     read_display_geometry, read_hostname_prefix, read_mqtt_inputs, read_rtc_enabled, read_schedule_timezone,
     validate_equipment_export, virtual_sensor_digest, write_backup,
 )
-from firmware_image import (check_image_revision, chip_revision_range, read_ota_image,
+from firmware_image import (check_image_revision, chip_revision_range, pause_evidence, read_ota_image,
                             validate_chip_revision, verify_ota_image, verify_ota_image_data)
 from record_soak import (BOOT_SESSION_HEX, OTA_SLOTS, SHA256_HEX, STATUS_MAX_BODY, STATUS_PATH,
                          FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE, ResponseBodyError, bounded_chunks,
@@ -118,18 +118,6 @@ def failure_evidence(status, *, expected_ota_error=None, after_ota_failure_count
     if require_partial_ota_transfer and (progress is None or not 0 < written < total):
         raise ValueError("Expected a failed OTA transfer with partial write progress")
     return report
-
-
-def pause_evidence(status):
-    # A temporary interlock can park every output while a stored Run can still resume.
-    # Keep missing legacy fields absent so that a receipt never invents evidence.
-    flags = {}
-    for field in ("schedule_resume_pending", "schedule_run_enabled", "pause_save_failed"):
-        if field in status:
-            if status[field] is not False:
-                raise ValueError(f"Expected {field} to be false for a saved Pause")
-            flags[field] = False
-    return flags
 
 
 def check_status(status, board_id, revision, expected_elf, *, expected_slot=None,

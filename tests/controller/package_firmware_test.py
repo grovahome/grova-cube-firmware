@@ -796,6 +796,19 @@ class OtaReleaseManifestTest(unittest.TestCase):
             report = json.loads(result.stdout)
             self.assertEqual(report["transition"], "current")
             self.assertEqual(report["installed_observation"]["boot_session_id"], "12" * 8)
+            flags = dict(schedule_resume_pending=False, schedule_run_enabled=False, pause_save_failed=False)
+            self.assertFalse(flags.keys() & report["installed_observation"].keys())
+            for field, invalid in (("schedule_resume_pending", True), ("schedule_run_enabled", True),
+                                   ("pause_save_failed", True), ("pause_save_failed", 0)):
+                with self.subTest(zipped=zipped, field=field, invalid=invalid):
+                    bad = select({**observation, **flags, field: invalid}, "--board-id", board, zipped=zipped)
+                    self.assertNotEqual(bad.returncode, 0)
+                    self.assertEqual(bad.stdout, "")
+                    self.assertIn(field, bad.stderr)
+            paused = select({**observation, **flags}, "--board-id", board, zipped=zipped)
+            self.assertEqual(paused.returncode, 0, paused.stderr)
+            evidence = json.loads(paused.stdout)["installed_observation"]
+            self.assertEqual({field: evidence[field] for field in flags}, flags)
             for inconsistent in ({"checked_chip_revision": 103},
                                  {"chip_revision": 103, "checked_chip_revision": 104},
                                  {"chip_revision": 1, "checked_chip_revision": True}):

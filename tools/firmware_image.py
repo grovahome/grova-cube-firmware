@@ -34,6 +34,18 @@ def validate_chip_revision(value):
     return value
 
 
+def pause_evidence(status):
+    # A temporary interlock can park every output while a stored Run can still resume.
+    # Keep missing legacy fields absent so that a receipt never invents evidence.
+    flags = {}
+    for field in ("schedule_resume_pending", "schedule_run_enabled", "pause_save_failed"):
+        if field in status:
+            if status[field] is not False:
+                raise ValueError(f"Expected {field} to be false for a saved Pause")
+            flags[field] = False
+    return flags
+
+
 def receipt_chip_revision(receipt, *, required=False):
     """A previous check must agree with an actual observation in this receipt."""
     revision = None

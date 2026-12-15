@@ -5,13 +5,13 @@ import json
 from pathlib import Path
 from zipfile import BadZipFile
 
-from check_ota import RESET_REASONS, failure_evidence, pause_evidence, runtime_diagnostics
+from check_ota import RESET_REASONS, failure_evidence, runtime_diagnostics
 from configuration_backup import (
     DIGEST_FIELDS, SCOPE_FIELDS, check_receipt, read_verified_backup, validate_climate_inputs,
     validate_climate_targets, validate_display_geometry, validate_hostname_prefix, validate_mqtt_inputs,
     validate_rtc_enabled,
 )
-from firmware_image import receipt_chip_revision, verify_ota_image
+from firmware_image import pause_evidence, receipt_chip_revision, verify_ota_image
 from record_soak import (BOOT_SESSION_HEX, FOUNDER_ANALOG_OUTPUT_IDS, FOUNDER_PROFILE,
                          OTA_SLOTS, exact_zero_readings, parse_controller_json)
 

@@ -1,5 +1,14 @@
 # Software validation
 
+## Pause evidence during release selection
+
+The selector previously trusted the top-level Pause assertion despite
+an explicit pending or active release or failed Pause save. Both catalog
+formats now reject those receipts and the numeric value zero in place of
+a boolean. Valid flags survive in the installed observation. The original
+legacy fixture still omits them. Of 135 package, OTA and update tests,
+134 passed and the Windows symbolic-link case skipped.
+
 ## JSON dispatch on all operational POST routes
 
 The host fixture enumerated the operational POST handlers for origin,
