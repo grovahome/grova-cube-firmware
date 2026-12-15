@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- PROF-001. The shared profile tests cover a combined schema 2
+  descriptor, missing capabilities and script fields in six sections.
+
 - OTA-001 and OTA-002. Offline release selection checks saved health,
   analog setpoints, failure counts and boot evidence in both formats.
 

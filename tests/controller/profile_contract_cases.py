@@ -55,6 +55,27 @@ def profile_cases():
     separate["automation"]["reserve_fan"] = copy.deepcopy(seed["automation"]["exhaust_fan"])
     separate["automation"]["reserve_fan"]["rules"][0].update(sensor_role="south_temperature", target=19)
     yield "schema2-separate-zone-rules", encode(separate), 200, 200
+    # One complete descriptor goes through the validator and both HTTP previews.
+    combined = {**separate, "overview": preset, "minimum_firmware_version": HOST_FIRMWARE_VERSION,
+                "phases": [{"id": f"stage-{i}", "minimum_active_s": 31622400 if i == 15 else 0}
+                           for i in range(16)]}
+    yield "schema2-complete", encode(combined), 200, 200
+    for kind, role in (("sensor_roles", "south_temperature"), ("device_roles", "reserve_fan")):
+        required = copy.deepcopy(combined)
+        required[kind][role]["required"] = True
+        yield "schema2-unbound-" + role, encode(required), 200, 400
+    switch = copy.deepcopy(combined)
+    switch["device_roles"]["exhaust_fan"]["capability"] = "switch"
+    yield "schema2-missing-switch", encode(switch), 200, 400
+    for name, path in (("phase", ("phases", 15)), ("zone", ("zones", "south")),
+                       ("view", ("overview",)), ("rule", ("automation", "reserve_fan", "rules", 0)),
+                       ("device", ("device_roles", "reserve_fan")), ("sensor", ("sensor_roles", "south_temperature"))):
+        extra = copy.deepcopy(combined)
+        row = extra
+        for field in path:
+            row = row[field]
+        row["script"] = "synthetic-profile-secret"
+        yield "schema2-script-" + name, encode(extra), 400, 400
     yield "schema1-zones", encode({**zoned, "schema_version": 1}), 400, 400
     north, south = zoned["zones"].values()
     for label, zones in (("null", None), ("empty", {}), ("unassigned", {"north": north}),

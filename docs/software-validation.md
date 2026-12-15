@@ -1,5 +1,23 @@
 # Software validation
 
+## Portable profile descriptors on Founder .427
+
+On 15 December the host validator and the two Founder preview routes
+matched their respective expected outcomes for 123 shared inputs. Ten
+new schema 2 cases combine an exact importer version, three widget
+choices, two zones, separate temperature rules and all 16 phases.
+Minimum durations span zero to 31,622,400 seconds.
+
+The simulated fans offered two variable slots. A required switch had
+no candidate and the import rejected the fan binding. An unassigned
+required sensor or device blocked the draft until both zones were
+bound. The two-slot draft kept separate targets and sources, excluded
+phases, zones and layout from equipment storage and disabled plan start.
+Adding a script field independently to a phase, zone, view, rule,
+device or sensor failed validation and both preview routes. The
+harness checked Pause, outputs, revision and unchanged storage.
+Physical capability matching and automatic phase execution are separate.
+
 ## Preflight checks before release selection
 
 On 15 December the selector accepted ten contradictory preflight receipts

@@ -4300,6 +4300,15 @@ int main(int argc, char** argv) {
     }
     const bool twoZones = expectedBindingStatus == 200 && response["device_roles"]["reserve_fan"]["zone"] == "south";
     if (twoZones) assert(response["device_roles"]["exhaust_fan"]["zone"] == "north");
+    const bool fullDescriptor = twoZones && separateZoneRules && contractProfile["phases"].size() == 16;
+    const bool missingSwitch = fullDescriptor && contractProfile["device_roles"]["exhaust_fan"]["capability"] == "switch";
+    if (fullDescriptor) {
+      const auto role = response["device_roles"]["exhaust_fan"];
+      assert(response["missing_required_candidates"] == missingSwitch);
+      assert(role["capability"] == (missingSwitch ? "switch" : "variable"));
+      assert(role["candidates"].size() == (missingSwitch ? 0 : 2));
+      assert(response["sensor_roles"]["south_temperature"]["candidates"].size() == 2);
+    }
     if (profileContract) {
       char suffix[180];
       snprintf(suffix, sizeof(suffix), R"(,"sensor_bindings":{"air_temperature":"SHT4x@ch0/0x44"},"device_bindings":{"exhaust_fan":5},"expected_revision":%lu})",
@@ -4318,7 +4327,7 @@ int main(int argc, char** argv) {
       assert(response["configuration"].is<JsonObjectConst>() == (expectedImportStatus == 200));
       if (expectedImportStatus == 200) assert(response["configuration"]["start_plans"] == false);
       if (twoZones) {
-        assert(response["changes"][0]["zone"] == "north");
+        if (expectedImportStatus == 200) assert(response["changes"][0]["zone"] == "north");
         JsonDocument sameSlot;
         assert(!deserializeJson(sameSlot, request));
         sameSlot["device_bindings"]["reserve_fan"] = 5;
@@ -4327,7 +4336,7 @@ int main(int argc, char** argv) {
         server.setRequestBody(request);
         server.request("/api/v1/profiles/import/preview", HTTP_POST);
         assert(server.code == 400);
-        if (separateZoneRules) {
+        if (separateZoneRules && !missingSwitch) {
           sameSlot["device_bindings"]["reserve_fan"] = 6;
           sameSlot["sensor_bindings"]["south_temperature"] = "SHT4x@ch1/0x44";
           request = "";
@@ -4336,6 +4345,8 @@ int main(int argc, char** argv) {
           server.request("/api/v1/profiles/import/preview", HTTP_POST);
           assert(server.code == 200 && !deserializeJson(response, server.body));
           assert(response["changes"].size() == 2);
+          assert(response["configuration"]["start_plans"] == false);
+          for (auto key : {"overview", "zones", "phases"}) assert(response["configuration"][key].isUnbound());
           const auto fans = response["configuration"]["fan_ports"];
           for (auto change : response["changes"].as<JsonArrayConst>()) {
             const bool north = change["role"] == "exhaust_fan";

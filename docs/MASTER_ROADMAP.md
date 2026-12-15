@@ -4,7 +4,7 @@
 
 ### Status summary on 15 December 2026
 
-**87 of 117 items (74.4%) have reached software testing or hardware validation in the feature matrix.**
+**88 of 117 items (75.2%) have reached software testing or hardware validation in the feature matrix.**
 Each row counts once. **114 of 117 items (97.4%)** have at least a partial
 implementation. Partial items can contain tested subsets with broader work
 or bench acceptance still open.
@@ -12,13 +12,13 @@ or bench acceptance still open.
 | Matrix status | Items | Share |
 | --- | ---: | ---: |
 | Hardware validated | 6 | 5.1% |
-| Software tested | 81 | 69.2% |
-| Partially implemented | 27 | 23.1% |
+| Software tested | 82 | 70.1% |
+| Partially implemented | 26 | 22.2% |
 | Not started | 3 | 2.6% |
 
 **25 of 117 items (21.4%) have reached their final listed validation milestone.**
 These are the six hardware-validated items and nineteen software-tested items with
-no separate bench check. The other 62 software-tested items carry the **H**
+no separate bench check. The other 63 software-tested items carry the **H**
 flag for outstanding hardware validation.
 
 Of the 28 P0 items, one is hardware validated, 16 are software tested and
@@ -1478,7 +1478,7 @@ matched the live capture values. A seven-day hardware run remains open.
 
 | ID | Priority | Status and matrix flags | Scope and current evidence | Dependencies | Components and approach | Acceptance criteria | Required tests | Open hardware validation |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| PROF-001 | P1 | Partially implemented · A | A versioned portable schema, worked example and host validator cover role-based simple automation. The controller previews explicit role mappings, including exact configured MQTT inputs, and supports reviewed, paused import. [Schema 2](PROFILE_FORMAT.md#portable-profile-schema-2) adds a reviewed browser-local overview preset. Both Founder preview routes also validate ordered portable phases and zone ownership before binding. The host cycle journal can import and run them with manual confirmation. Controller-side transitions remain open. | CORE-006, SENS-001, PROF-002 | profile format and validator; extend existing configuration parser with a declarative schema | Versioned descriptors cover roles, capabilities, rules, phases and views; no executable content | schema compatibility, limits, missing roles | Match profile requirements to board capabilities |
+| PROF-001 | P1 | Software tested · H | A versioned portable schema, worked example and host validator cover role-based simple automation. The controller previews explicit role mappings, including exact configured MQTT inputs, and supports reviewed, paused import. [Schema 2](PROFILE_FORMAT.md#portable-profile-schema-2) adds a reviewed browser-local overview preset. Both Founder preview routes also validate ordered portable phases and zone ownership before binding. The host cycle journal can import phases for manual confirmation. A [combined descriptor](software-validation.md#portable-profile-descriptors-on-founder-427) passed both previews and the host validator. Physical capability matching remains open. Automatic transitions belong to PROF-005. | CORE-006, SENS-001, PROF-002 | profile format and validator; extend existing configuration parser with a declarative schema | Versioned descriptors cover roles, capabilities, rules, phases and views; no executable content | schema compatibility, limits, missing roles | Match profile requirements to board capabilities |
 | PROF-002 | P1 | Software tested · H | The controller lists candidates by quantity and capability. The web UI previews role selections. The controller resolves explicit bindings into a validated local configuration for manual devices. The browser can confirm and apply the reviewed configuration while paused. Bench validation remains open. | SENS-002, CORE-002 | equipment and profile resolver; separate semantic roles from local bindings | Profile imports on two layouts with explicit bindings and no silent reassignment | required/optional role mapping and duplicate allocation | Two board layouts |
 | PROF-003 | P2 | Software tested · A, H | Settings previews file and role mappings. The browser rechecks the reviewed draft and downloads an equipment backup before sending a paused save with a revision guard. Browser tests cover changed previews, unavailable backups, cancellation during backup, confirmed rejection, a missing save reply with changed or unchanged revision on reconnect, and successful paused import. Founder host tests exercise the production paused save and backup restore commands, including an injected storage failure. Mobile onboarding now exercises role selection through backup, paused save and explicitly confirmed release. Physical validation remains open. | PROF-001, PROF-002, HUB-004 | reuse wizard, backup, preview and staged save pipeline | Missing required roles block activation; preview/backup precede paused import and explicit start | mobile, failed save, incompatible hardware, canceled import | Bench verify no actuation during import |
 | PROF-004 | P2 | Software tested · H | [Four curated examples](PROFILE_FORMAT.md#example-profiles) cover temperature ventilation, humidity exhaust, storage sources and enclosure observation. They pass schema and paused role preview checks and document install-specific limits. | PROF-003, HUB-001 | documented profile examples with tunable assumptions and constraints | All proposed use-case examples validate and describe their limitations; sensitive environments need qualified limits | schema fixtures and review for each example | Representative installations before endorsement |
