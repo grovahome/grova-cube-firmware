@@ -60,6 +60,7 @@ class WorksheetTest(unittest.TestCase):
 
     def test_status_context_checks_endpoints_without_grading_unmeasured_voltages(self):
         before = {"cube_id": "grova-core-001122AABBCC", "hardware_profile": "grova_founder_s3",
+                  "firmware_build_env": "grova_founder_s3", "chip_revision": 0,
                   "boot_session_id": "ab" * 8, "firmware_version": "founder-dev.20261214.389",
                   "firmware_elf_sha256": "12" * 32, "equipment_revision": 0, "uptime_s": 10,
                   "firmware_ota": {"running_slot": "ota_0"}, "rest_mode": {"enabled": True},
@@ -81,6 +82,7 @@ class WorksheetTest(unittest.TestCase):
             for change in (dict(cube_id="another"), dict(boot_session_id="cd" * 8),
                            dict(firmware_elf_sha256="34" * 32), dict(equipment_revision=1),
                            dict(firmware_ota={"running_slot": "ota_1"}), dict(uptime_s=10),
+                           dict(chip_revision=1), dict(chip_revision=False), dict(firmware_build_env="other"),
                            dict(rest_mode={"enabled": 1}), dict(fan2={"current_pct": 1}),
                            dict(outputs=[dict(after["outputs"][0], voltage_setpoint=1), *after["outputs"][1:]])):
                 paths[1].write_text(json.dumps({**after, **change}), encoding="utf-8")

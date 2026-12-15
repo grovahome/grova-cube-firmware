@@ -126,6 +126,25 @@ class TraceTest(unittest.TestCase):
                          ("grova_founder_s3", "ota_1", 1))
         self.assertEqual(result["uptime_s"], [30, 31])
 
+    def test_cutoff_observations_pin_reported_build_and_silicon(self):
+        before = dict(cube_id="bench-1", boot_session_id="01"*8, firmware_version="founder-dev.20261215.391",
+                      firmware_elf_sha256="ab"*32, uptime_s=30, firmware_build_env="grova_founder_s3",
+                      chip_revision=1, timed_digital_cutoff=dict(deadline_count=0, last_lag_us=0, max_lag_us=0))
+        after = dict(before, uptime_s=31)
+        for key, invalid in (("chip_revision", (2, True, 1.0, -1, 65535, None)),
+                             ("firmware_build_env", ("grova_core_v1", "", None))):
+            for value in invalid:
+                with self.subTest(key=key, value=value):
+                    observation = cutoff_observation(before, {**after, key: value}, "OUT5_1")
+                    self.assertIn("unavailable", observation)
+                    self.assertNotIn("count_delta", observation)
+            partial = dict(after)
+            del partial[key]
+            self.assertIn("unavailable", cutoff_observation(before, partial, "OUT5_1"))
+            self.assertIn("unavailable", cutoff_observation(partial, after, "OUT5_1"))
+        result = cutoff_observation(before, after, "OUT5_1")
+        self.assertEqual((result["firmware_build_env"], result["chip_revision"]), ("grova_founder_s3", 1))
+
     def test_cutoff_lags_must_be_possible_across_both_snapshots(self):
         def status(total, left, right):
             def timing(count, latest, peak):

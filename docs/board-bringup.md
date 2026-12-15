@@ -1260,8 +1260,9 @@ can have different lags. Duplicate JSON fields invalidate the input file.
 
 When either status carries `hardware_profile`, `equipment_revision` or
 `firmware_ota`, both files must agree on the corresponding Founder S3
-profile, unsigned revision or running OTA slot. The comparison includes
-the uptime range in seconds. Older extracts missing a field on both sides
+profile, unsigned revision or running OTA slot. The same rule applies to
+`firmware_build_env` (Founder S3) and `chip_revision` (an integer from
+0 to 65534). The comparison includes the uptime range in seconds. Older extracts missing a field on both sides
 remain comparable without claiming that field. A mismatch suppresses
 the counter delta and leaves the CSV electrical verdict independent.
 
@@ -1315,8 +1316,9 @@ python tools/analyze_analog_worksheet.py readings.csv --tolerance-v TOLERANCE --
 
 Append `--local-status before.json after.json` to check two saved local
 status files. Both must identify the same board, Founder profile, firmware
-version, ELF digest, boot session, slot and equipment revision. The second
-uptime must be greater. Both endpoints must report Pause, seven zero
+version, ELF digest, boot session, slot and equipment revision. If either
+file reports the build environment or chip revision, the pair must agree
+on that field as for pump traces. The second uptime must be greater. Both endpoints must report Pause, seven zero
 duties and two zero analog setpoints. The report includes these checks
 under `status_context`. A mismatch exits with code 2 without a report.
 The files cannot establish what happened between snapshots or prove

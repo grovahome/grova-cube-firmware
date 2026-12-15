@@ -1,16 +1,20 @@
 """Compare saved local Founder status snapshots without contacting a controller."""
 
-from record_soak import BOOT_SESSION_HEX, SHA256_HEX, UINT32_MAX
+from firmware_image import validate_chip_revision
+from record_soak import BOOT_SESSION_HEX, FOUNDER_PROFILE, SHA256_HEX, UINT32_MAX
 
 
 def fixture_identity(status):
     # Legacy extracts may omit these fields. When present on either side
     # require valid, identical values before comparing the two snapshots.
     fields = {}
-    if "hardware_profile" in status:
-        if status["hardware_profile"] != "grova_founder_s3":
-            raise ValueError("Expected Founder S3 hardware profile")
-        fields["hardware_profile"] = status["hardware_profile"]
+    for key in ("hardware_profile", "firmware_build_env"):
+        if key in status:
+            if status[key] != FOUNDER_PROFILE:
+                raise ValueError(f"Expected Founder S3 {key}")
+            fields[key] = status[key]
+    if "chip_revision" in status:
+        fields["chip_revision"] = validate_chip_revision(status["chip_revision"])
     if "equipment_revision" in status:
         revision = status["equipment_revision"]
         if type(revision) is not int or not 0 <= revision <= UINT32_MAX:
@@ -37,6 +41,6 @@ def paired_identity(before, after):
         raise ValueError("Missing or reversed uptime")
     fixture = fixture_identity(before)
     if fixture != fixture_identity(after):
-        raise ValueError("Hardware profile, equipment revision or OTA slot missing or changed")
+        raise ValueError("Founder hardware, build, equipment revision or OTA slot missing or changed")
     identity.update(fixture, uptime_s=times)
     return identity

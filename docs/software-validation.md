@@ -1,5 +1,15 @@
 # Software validation
 
+## Build and silicon in bench snapshot pairs
+
+A changed chip revision or build environment previously left the pump
+counter delta and analog status comparison available. The shared reader
+now requires both snapshots to agree whenever either reports the field.
+An integer chip revision of zero remains valid. Boolean, floating-point
+and out-of-range readings are rejected. Legacy pairs can omit both fields.
+All 15 offline tests passed with synthetic input. No electrical result
+is inferred from these checks.
+
 ## Pause evidence in OTA receipts
 
 The mocked status checker previously accepted all seven duties at zero
