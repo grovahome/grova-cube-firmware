@@ -574,6 +574,13 @@ const char* deviceId() {
 const char* bootSession() {
   return bootSessionId;
 }
+bool prepareOtaTransfer() {
+  // A driver latch must protect even the first journal or settings write.
+  founderOutputs::inhibit();
+  fan_forceOff();
+  return setRest(true) && founderEquipment::settingsReady();
+}
+
 bool setRest(bool enabled) {
   resumePlans = false;
   if (!enabled && (founderOutputTest::running() || bootAcceptanceBlocksOperation() || wifiOTA_requiresSetup() ||
@@ -596,6 +603,10 @@ bool setRest(bool enabled) {
     restSaved = restMode_setEnabled(true, true);
     intentSaved = saveOperationIntent(true);
     if (restSaved && intentSaved) intentSaved = storeRecoveryBlock(false);
+    else if (founderOutputs::inhibited() && !restSaved && !intentSaved) {
+      // An OTA latch ends at reset. Try to retain it if both Pause records failed.
+      storeRecoveryBlock(true);
+    }
   } else if (restMode_isEnabled() && !intentActive && !restMode_setEnabled(true, true)) {
     // A Pause can survive with only one valid record. Close the Rest gate
     // before replacing a Pause intent with a new release.

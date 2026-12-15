@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <ArduinoOTA.h>
+#include <Update.h>
 #include <Preferences.h>
 #include <WiFi.h>
 
@@ -108,6 +109,28 @@ int main() {
   wifiOTA_loop();
   assert(otaOutputsInhibited && otaFansStopped && restMode_isEnabled());
   assert(testNvs::data == saved && wifiOTA_otaReady());
+  assert(!Update.aborts && restMode_setEnabled(false, true));
+  testNvs::failKey = "vgrow-rest/enabled";
+  ArduinoOTA.start();
+  assert(Update.aborts == 1 && restMode_isEnabled());
+  ArduinoOTA.progress(0, 2000);
+  ArduinoOTA.error(OTA_CONNECT_ERROR);
+  assert(!strcmp(wifiOTA_lastError(), "PAUSE") && !wifiOTA_lastFailedTransfer().totalBytes);
+  ArduinoOTA.error(OTA_END_ERROR);
+  assert(!strcmp(wifiOTA_lastError(), "PAUSE") && !wifiOTA_lastFailedTransfer().totalBytes);
+  testNvs::failKey.clear();
+  ArduinoOTA.command = U_SPIFFS;
+  ArduinoOTA.start();
+  assert(Update.aborts == 2 && restMode_isEnabled());
+  ArduinoOTA.progress(0, 2000);
+  ArduinoOTA.error(OTA_END_ERROR);
+  assert(!strcmp(wifiOTA_lastError(), "TARGET") && !wifiOTA_lastFailedTransfer().totalBytes);
+  ArduinoOTA.command = U_FLASH;
+  ArduinoOTA.start();
+  ArduinoOTA.progress(40, 1000);
+  ArduinoOTA.error(OTA_RECEIVE_ERROR);
+  assert(Update.aborts == 2 && !strcmp(wifiOTA_lastError(), "RECEIVE"));
+  assert(wifiOTA_lastFailedTransfer().writtenBytes == 40 && wifiOTA_lastFailedTransfer().totalBytes == 1000);
   now += 3000;
   assert(wifiOTA_requestSetup());
   assert(wifiOTA_setupCloseDelayMs() == 60000);

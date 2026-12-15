@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 
+#include "controller/operation.h"
 #include "modules/climate_math.h"
 namespace founderApp {
 void bootSafetyBegin(const char* resetReason);
@@ -56,7 +57,6 @@ uint32_t operationGeneration();
 bool httpCommand(const String& body, String& response, uint32_t startedGeneration);
 const char* deviceId();
 const char* bootSession();
-bool setRest(bool enabled);
 bool hasFault();
 grovaClimate::AirValues climatePreviewValues();
 }  // namespace founderApp

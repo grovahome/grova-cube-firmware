@@ -37,7 +37,9 @@ before changing data.
 
 When one release record is unreadable the other can close. If neither
 can be read, `resume-block` provides a further opportunity to persist
-the stop. It requires a verified Pause to clear. Recovery cannot be
+the stop. From .440 this also applies if the output driver is inhibited
+for OTA and both Pause writes fail. Clearing this block requires a
+verified Pause. Recovery cannot be
 guaranteed against loss of all corresponding records, restoration of
 an older coherent flash image or a completely unwritable partition.
 Firmware through .437 cannot enforce the new recovery block. Verify

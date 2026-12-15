@@ -10045,6 +10045,46 @@ int main(int argc, char** argv) {
     }
     const char* config =
         R"({"cmd":"configure_equipment","start_plans":true,"equipment":[{"id":"dev1","profile":"light_switch","name":"Licht","output":"OUT12_1","voltage":12,"plan":{"enabled":true,"slots":[{"start_minute":480,"end_minute":540,"percent":100},{"start_minute":600,"end_minute":660,"percent":100}]}},{"id":"dev2","profile":"pump","name":"Wasser","output":"OUT5_1","voltage":5,"max_runtime_ms":1000,"plan":{"enabled":true,"slots":[{"start_minute":480,"runtime_ms":500},{"start_minute":481,"runtime_ms":500},{"start_minute":482,"runtime_ms":500}]}}]})";
+    if (!strcmp(mode, "--plan-ota-start")) {
+      assert(argc == 4);
+      minuteOfDay = 450;
+      assert(run(config));
+      nowMs = 600000;
+      minuteOfDay = 480;
+      founderApp::loop();
+      assert(founderOutputs::applied(0) == 100 && founderOutputs::applied(1) == 100);
+      const std::string fault = argv[3];
+      if (fault == "rest") testNvs::failKey = "vgrow-rest/enabled";
+      if (fault == "intent") testNvs::failKey = "founder-app/operation";
+      if (fault == "read-rest") testNvs::failReadKey = "vgrow-rest/enabled";
+      if (fault == "read-intent") testNvs::failReadKey = "founder-app/operation";
+      if (fault == "ledger") testNvs::failKey = "founder-devices/plan-ledger";
+      if (fault == "both") {
+        testNvs::failKey = "vgrow-rest/enabled";
+        testNvs::secondFailKey = "founder-app/operation";
+      }
+      failFanSave = fault == "fan";
+      const auto assertStopped = [] {
+        assert(founderOutputs::inhibited() && restMode_isEnabled());
+        for (unsigned port = 0; port < 5; ++port) assert(founderOutputs::applied(port) == 0);
+      };
+      testNvs::afterWrite = [&](const std::string&) { assertStopped(); };
+      assert(founderApp::prepareOtaTransfer() == (fault == "normal"));
+      testNvs::afterWrite = {};
+      testNvs::failKey.clear();
+      testNvs::failReadKey.clear();
+      testNvs::secondFailKey.clear();
+      failFanSave = false;
+      assertStopped();
+      if (fault == "both") {
+        assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{0});
+        assert(testNvs::data.at("founder-app/operation").size() == 10 * sizeof(uint32_t));
+        assert(testNvs::data.at("founder-app/resume-block").size() == 2 * sizeof(uint32_t));
+      }
+      assert(!founderApp::setRest(false));
+      saveNvs(argv[2]);
+      return 0;
+    }
     if (baselineLoad || !strcmp(mode, "--plan-baseline-save")) {
       JsonDocument draft;
       assert(!deserializeJson(draft, config));
@@ -10491,10 +10531,9 @@ int main(int argc, char** argv) {
       founderApp::loop();
       assert(pumpOn() && runState() == "STARTED");
       nowMs += 100;
-      // Model the safety actions of the OTA start callback on the real output driver.
-      founderOutputs::inhibit();
-      fan_forceOff();
-      restMode_setEnabled(true, false);
+      assert(founderApp::prepareOtaTransfer());
+      assert(testNvs::data.at("vgrow-rest/enabled") == std::vector<uint8_t>{1});
+      assert(testNvs::data.at("founder-app/operation").size() == 2 * sizeof(uint32_t));
       assert(founderOutputs::inhibited() && pumpOff());  // Before the next app loop.
       assert(!founderApp::setRest(false) && !run(runPump));
       founderApp::loop();

@@ -26,7 +26,7 @@ EQUIPMENT_PATH = "/api/v1/configuration"
 VIRTUAL_SENSORS_PATH = "/api/v1/virtual-sensors/configuration"
 DASHBOARD_LAYOUT_PATH = "/api/v1/dashboard/layout"
 BACKUP_MAX_BYTES = 16 * 1024
-OTA_ERRORS = ("AUTH", "BEGIN", "CONNECT", "RECEIVE", "END", "UNKNOWN")
+OTA_ERRORS = ("AUTH", "BEGIN", "CONNECT", "RECEIVE", "END", "PAUSE", "TARGET", "UNKNOWN")
 
 
 RESTORE_PREVIEW_PATH = "/api/v1/configuration/restore/preview"

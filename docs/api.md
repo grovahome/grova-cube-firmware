@@ -1392,7 +1392,12 @@ omit that field. Acceptance failures retain Pause and the driver inhibit
 and report the `OTA_BOOT` software warning.
 
 `ota_last_error` reports the most recent ArduinoOTA error for this boot.
-Values are `AUTH`, `BEGIN`, `CONNECT`, `RECEIVE`, `END` and `UNKNOWN`.
+Transport values are `AUTH`, `BEGIN`, `CONNECT`, `RECEIVE`, `END` and `UNKNOWN`.
+From .440 a local refusal at transfer start can also report `PAUSE`
+when Pause persistence or equipment storage failed, or `TARGET` for
+a non-application command that reached the callback. Both refuse the
+payload and omit `ota_last_failed_transfer`. The System panel displays
+the reason. An earlier framework rejection can still report `BEGIN`.
 The field is absent before the first error. If OTA had already started,
 Pause and the output inhibit remain in effect after an error. The error
 record leaves transport readiness and boot acceptance fields independent.

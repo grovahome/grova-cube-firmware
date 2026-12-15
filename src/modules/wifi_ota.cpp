@@ -11,10 +11,10 @@
 #include "modules/wifi_credentials.h"
 #include "controller/storage_readback.h"
 #if defined(GROVA_FOUNDER_APP)
-#include "controller/outputs.h"
+#include <Update.h>
+#include "controller/operation.h"
 #include "controller/storage_checksum.h"
 #include "device_identity.h"
-#include "modules/fan.h"
 #else
 #include "modules/pump.h"
 #endif
@@ -40,6 +40,7 @@ static constexpr uint32_t RecoveryWindowMs = 10 * 60 * 1000;
 static bool automaticRecoveryUsed = false;
 static constexpr uint32_t DirectRecordVersion = 2;
 static const char* lastOtaError = nullptr;
+static const char* rejectedTransfer = nullptr;
 static uint32_t otaFailureCount = 0;
 static OtaTransferProgress transferProgress, failedTransfer;
 static bool usbProgress = false;
@@ -48,6 +49,7 @@ static unsigned nextProgressStep = 0;
 void wifiOTA_setUsbProgress(bool enabled) { usbProgress = enabled; }
 
 static void updateTransferProgress(unsigned written, unsigned total) {
+  if (rejectedTransfer) return;
   transferProgress = total && written <= total ? OtaTransferProgress{written, total} : OtaTransferProgress{};
   if (!usbProgress || !transferProgress.totalBytes) return;
   const unsigned step = uint64_t(written) * 10 / total;
@@ -258,7 +260,7 @@ void wifiOTA_begin() {
   snprintf(setupName, sizeof(setupName), "GROVA-%s", suffix);
   hostnameSettingOk = loadHostnamePrefix();
   snprintf(activeHostname, sizeof(activeHostname), "%s-%s", *savedPrefix ? savedPrefix : "GROVA", suffix);
-  lastOtaError = nullptr;
+  lastOtaError = rejectedTransfer = nullptr;
   otaFailureCount = 0;
   transferProgress = failedTransfer = {};
 #else
@@ -365,7 +367,11 @@ void wifiOTA_loop() {
           default: lastOtaError = "UNKNOWN"; break;
         }
         const bool started = reason == OTA_CONNECT_ERROR || reason == OTA_RECEIVE_ERROR || reason == OTA_END_ERROR;
-        failedTransfer = started ? transferProgress : OtaTransferProgress{};
+        // ArduinoOTA reports a transport error after an application abort.
+        // Keep the local reason through CONNECT and the final END callback.
+        if (started && rejectedTransfer) lastOtaError = rejectedTransfer;
+        failedTransfer = started && !rejectedTransfer ? transferProgress : OtaTransferProgress{};
+        if (reason != OTA_CONNECT_ERROR) rejectedTransfer = nullptr;
         transferProgress = {};
         if (otaFailureCount < UINT32_MAX) ++otaFailureCount;
       });
@@ -376,7 +382,11 @@ void wifiOTA_loop() {
 #if defined(GROVA_FOUNDER_APP)
         transferProgress = {};
         nextProgressStep = 0;
-        founderOutputs::inhibit(); fan_forceOff(); restMode_setEnabled(true,false);
+        // The pinned ArduinoOTA version calls onStart after Update.begin
+        // and before the first block. abort() makes Update.end() fail.
+        const bool paused = founderApp::prepareOtaTransfer();
+        rejectedTransfer = !paused ? "PAUSE" : ArduinoOTA.getCommand() != U_FLASH ? "TARGET" : nullptr;
+        if (rejectedTransfer) Update.abort();
 #else
         pump_inhibit();
 #endif

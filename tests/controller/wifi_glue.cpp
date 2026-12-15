@@ -1,7 +1,11 @@
+#include "controller/operation.h"
+#include "modules/rest_mode.h"
+
 bool otaOutputsInhibited = false;
 bool otaFansStopped = false;
 
-namespace founderOutputs {
-void inhibit() { otaOutputsInhibited = true; }
+bool founderApp::prepareOtaTransfer() {
+  otaOutputsInhibited = true;
+  otaFansStopped = true;
+  return restMode_setEnabled(true, true);
 }
-void fan_forceOff() { otaFansStopped = true; }

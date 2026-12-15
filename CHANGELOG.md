@@ -6,6 +6,10 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- OTA-001. Founder .440 saves Pause before receiving application data.
+  Equipment storage faults and unconfirmed stops abort the transfer.
+  The System panel identifies these failures and refused update targets.
+
 - HIST-004 and PERF-002. Founder .439 checks service test deadlines
   while formatting large history responses. Overlong rendering returns
   HTTP 503 with `HISTORY_BUSY`. The recorder remains available for retry.

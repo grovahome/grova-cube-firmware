@@ -1,5 +1,43 @@
 # Software validation
 
+## OTA start on Founder .440
+
+Before .440 the transfer callback entered Pause in RAM. A later reset
+could expose a previously saved schedule release. On 15 December the
+native application started a light and a pump, then invoked the production
+OTA preparation function. At every simulated settings or ledger write the
+driver was inhibited, Pause was active and all five controlled outputs
+were off. Release remained blocked throughout the session.
+
+Eight fresh-process pairs covered the normal stop, a failed write or
+readback of either Pause record, fan persistence failure, a scheduled
+ledger failure and simultaneous failure of both Pause writes. The
+simulated reboot met another eligible pump minute without driving the
+light or pump. With both release records still open, the separate
+recovery block prevented release until a verified Pause succeeded.
+
+The Wi-Fi harness substitutes the updater. It exercises local refusal,
+the CONNECT and END callbacks, suppressed byte counts and a later
+ordinary receive error. In the pinned ArduinoOTA source, the start
+callback runs after `Update.begin` and before the payload loop.
+`Update.abort()` clears progress and size and sets an error. This
+skips writes and prevents `Update.end()` from accepting the transfer.
+The framework may still attempt a connection. Recheck this ordering
+when changing the framework.
+
+The lifecycle and Wi-Fi tests passed 25 and 23 scenarios. All 64
+OTA checker tests, the native controller suite and 13 browser suites passed.
+The verified
+S3 application measured 1,877,264 bytes with SHA-256
+`c19c860a11e70d3d69fd30de82c16925b82aaa4659b0f37f6f75eca5e2b642e5`.
+
+The application command alone cannot establish image identity or
+publisher trust. A fully unwritable store or loss of power before any
+stop record lands can leave an old release intact. On a load-isolated
+S3, measure output levels from transfer start through interruption,
+power cycle, slot selection and subsequent recovery. Inspect the saved
+equipment and both Pause records. No board transfer was made here.
+
 ## History rendering under load on Founder .439
 
 On 15 December the host filled the live ring with 64 series, retained

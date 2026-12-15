@@ -238,6 +238,13 @@ with build_directory('grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), *args], cwd=root, check=True)
 
     prefix = str(Path(temp) / 'equipment-write-')
+    for fault in ('normal', 'rest', 'intent', 'read-rest', 'read-intent', 'fan', 'ledger'):
+        snapshot_path = prefix + 'ota-' + fault
+        equipment_restart('--plan-ota-start', snapshot_path, fault)
+        equipment_restart('--plan-active-cut-load', snapshot_path, '1')
+    equipment_restart('--plan-ota-start', prefix + 'ota-both', 'both')
+    equipment_restart('--storage-recovered', prefix + 'ota-both', '3')
+    print('Founder OTA start: eight storage scenarios interrupted active plans and held Pause after restart')
     for unconfirmed in ('operation', 'rest'):
         snapshot_path = prefix + 'commit-' + unconfirmed
         equipment_restart('--plan-commit-failure', snapshot_path, unconfirmed)
