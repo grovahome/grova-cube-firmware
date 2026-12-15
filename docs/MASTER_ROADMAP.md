@@ -92,6 +92,9 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001, Founder .389 host regression.** The full controller host suite passed. Two fresh processes loaded equipment revision 2 with a changed light schedule and Rest cleared. With the valid revision 1 release substituted, boot recorded Pause. Neither light nor pump received a simulated HIGH through reinitialization and a due pump slot. The light ran after explicit release. The matching revision 2 control resumed automatically.
+  **Hardware acceptance remains open.** The fixture models stale storage. Physical power interruption and output timing were not tested.
+
 - **TEST-004, saved analog status context.** The worksheet can compare two saved local endpoint snapshots with the same identity checks as pump traces. Matching zero reports leave a blank worksheet inconclusive. Five worksheet tests and nine pump trace tests passed with synthetic data. Electrical acceptance remains open.
 
 - **PERF-002, .389 dashboard disconnect regression.** The host fixture recovered a fragmented header byte for byte, released a socket returning zero after seven payload bytes and delivered the next complete response. The 106,356-byte gzip fixture expands to the same 385,770-byte page. No WLAN timings inferred.

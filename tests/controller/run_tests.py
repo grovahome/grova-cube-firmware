@@ -175,6 +175,11 @@ with tempfile.TemporaryDirectory(prefix='grova-founder-tests-') as temp:
         subprocess.run([str(api_binary), '--bound-sensor-' + fault, str(sensor_snapshot), str(revoked_snapshot)],
                        cwd=root, check=True)
         subprocess.run([str(api_binary), '--bound-sensor-revoked', str(revoked_snapshot)], cwd=root, check=True)
+    interrupted, completed = (Path(temp) / name for name in ('interrupted.bin', 'completed.bin'))
+    for args in [('--plan-interrupted-save', interrupted, completed),
+                 ('--plan-interrupted-load', interrupted), ('--plan-completed-load', completed)]:
+        subprocess.run([str(api_binary), *args], cwd=root, check=True)
+    print('Founder equipment restart: interrupted save held Pause, completed save resumed', flush=True)
     plan_snapshot=Path(temp)/'plan-nvs.bin'
     for scenario in ('--plan-configuration-readback', '--plan-baseline-readback', '--plan-baseline-write-failure'):
         subprocess.run([str(api_binary), scenario], cwd=root, check=True)
