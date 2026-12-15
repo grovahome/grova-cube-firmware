@@ -145,6 +145,18 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   assert.deepEqual(errors,[],'Opening the history panel during parsing must not call unloaded code');
   const idle=()=>page.waitForFunction(()=>!busy&&!statusBusy&&!pendingEquipment);
+  // A periodic poll can still carry the previous fixture. Start the next
+  // read in the same browser turn as the idle check, then verify its identity.
+  const refreshStatus=async()=>{
+   await page.waitForFunction(()=>{
+    if(statusBusy)return false;
+    pollStatus();
+    return true;
+   });
+   await page.waitForFunction(()=>!statusBusy);
+   assert.deepEqual(await page.evaluate(()=>[connected,state.cube_id,state.equipment_revision]),
+    [true,d.cube_id,d.equipment_revision]);
+  };
   await page.goto('http://grova.test/');await page.waitForSelector('#port_OUT12_1_active',{state:'attached'});await idle();
   await page.waitForFunction(()=>!!historyData&&!historyBusy);assert.equal(historyRequests,1);assert.equal(await page.locator('#trendHistory').evaluate(node=>node.open),true);
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('fehlen noch Messpunkte'));
@@ -293,7 +305,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   await page.getByLabel('Auswertungszeitraum').selectOption('5');
   const primary='SHT4x@ch0/0x44',temperature='climate.temperature_c';
   const rule={source:primary,signal:temperature,direction:'lower',target:25,band:4,minimum:22,maximum:28};
-  const saveStatus=async()=>{d.equipment_revision++;await page.evaluate(()=>refresh());};
+  const saveStatus=async()=>{d.equipment_revision++;await refreshStatus();};
   d.fan_ports[0]={...d.fan_ports[0],enabled:true,mode:'automatic',automation:{rules:[rule]}};
   d.fan_ports[1]={...d.fan_ports[1],enabled:false,mode:'automatic',automation:{rules:[{...rule,maximum:30}]}};
   const targetSource=page.locator('#trendTargetSource'),targetBand=page.locator('#trendBand');
@@ -352,18 +364,18 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.deepEqual(targetBounds(),['22','28']);
   assert.equal(await page.evaluate(()=>localStorage.getItem(historyTargetsStorageKey(state.cube_id))),'[]');
   d.equipment_settings_ok=false;
-  await page.evaluate(()=>refresh());
+  await refreshStatus();
   await page.waitForFunction(()=>el('trendWindowSummary').textContent.includes('Mittel'));
   assert(await targetSource.isHidden());
   assert(await targetBand.isHidden());
   assert.deepEqual(targetBounds(),[null,null]);
   d.equipment_settings_ok=true;
-  await page.evaluate(()=>refresh());
+  await refreshStatus();
   await waitTarget();
   await page.evaluate(()=>showOffline());
   assert(await targetSource.isHidden());
   assert(await targetBand.isHidden());
-  await page.evaluate(()=>refresh());
+  await refreshStatus();
   await waitTarget();
   assert.deepEqual(targetBounds(),['22','28']);
   d.fan_ports[0].mode='manual';
@@ -446,7 +458,7 @@ const {chromium}=require(args['--playwright']||'playwright');
     {uptime_ms:15000,type:'INPUT_LOST'},
     {uptime_ms:4294967000,type:'BEFORE_WINDOW'}
   ]};
-  await page.evaluate(()=>refresh());
+  await refreshStatus();
   await page.waitForFunction(()=>state.event_log?.events?.[0]?.type==='AFTER_WINDOW');
   await page.locator('#trendEvents summary').click();
   const eventItems=page.locator('#trendEventList li');
@@ -467,7 +479,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.event_log={volatile:true,capacity:64,count:2,total:8,overwritten:0,events:[
    {...repeatedEvent,sequence:8},{...repeatedEvent,sequence:7}
   ]};
-  await page.evaluate(()=>refresh());
+  await refreshStatus();
   await page.waitForFunction(()=>state.event_log?.events?.[0]?.sequence===8);
   const repeatedLabels=await eventItems.allTextContents();
   assert.equal(repeatedLabels.length,2);
@@ -495,7 +507,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert((await page.locator('#trendSeries option:checked').innerText()).includes('Taupunkt · Nordfenster'));
   assert((await page.locator('#trendSummary').innerText()).includes('9,2 °C'));
   d.virtual_sensors.items[0].name='Nord';
-  await page.evaluate(()=>refresh());
+  await refreshStatus();
   await page.evaluate(()=>refreshHistory());
   assert.equal(await page.locator('#trendSeries').inputValue(),namedSource+'|climate.dew_point_c');
   assert((await page.locator('#trendSeries option:checked').innerText()).includes('Taupunkt · Nord'));
@@ -506,7 +518,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.settings_checks={application:false,equipment:true,pause:true,clock:false,fan:true,wifi:true,secret:'PRIVATE_CHECK'};
   d.loop_timing={last_us:2500,max_us:28340,secret:'PRIVATE_TIMING',max_stage_us:{web:22800,serial:160,PRIVATE_STAGE:90000}};
   d.reset_reason='BROWNOUT';d.free_heap=196608;d.minimum_free_heap=131072;d.largest_free_heap_block=98304;d.uptime_s=4323600;
-  await page.evaluate(()=>refresh());
+  await refreshStatus();
   await page.click('#nav-settings');
   await page.getByText('Erweitert',{exact:true}).click();
   await page.getByText('Diagnose & Ausgangstests',{exact:true}).click();
@@ -521,7 +533,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   d.virtual_sensors={...d.virtual_sensors,settings_ok:false,privateValue:'PRIVATE_VIRTUAL'};
   const calibratedCube=d.cube_id;
   d.ip='PRIVATE_IP';d.mqtt={password:'PRIVATE_PASSWORD'};d.cube_id='PRIVATE_ID';
-  await page.evaluate(()=>refresh());
+  await refreshStatus();
   const [diagnosticDownload]=await Promise.all([
     page.waitForEvent('download'),page.evaluate(()=>downloadDiagnostics())
   ]);
@@ -550,8 +562,22 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert.match(await page.locator('#calendarYesterday').innerText(),/Gestern.*1700 von 2880.*Mittel 23 °C/);
   assert.match(await page.locator('#calendarComparison').innerText(),/Vorgestern.*1500 von 3000.*Mittel 21 °C.*\+2 °C/);
   assert.equal(await page.evaluate(()=>photonIntegral('VEML7700@ch2/0x10',1.5)),null);
+  // Hold the last response from the other board across the fixture switch.
+  const priorStatus=JSON.stringify(d);
+  let releaseStatus,receivedStatus;
+  const pendingStatus=new Promise(resolve=>{receivedStatus=resolve;});
+  const statusGate=new Promise(resolve=>{releaseStatus=resolve;});
+  await page.route(/\/api\/v1\/status\?compression=deflate$/,async route=>{
+   receivedStatus();
+   await statusGate;
+   await route.fulfill({contentType:'application/json',body:priorStatus});
+  },{times:1});
+  await page.evaluate(()=>pollStatus());
+  await pendingStatus;
   d.cube_id=calibratedCube;
-  await page.evaluate(()=>refresh());
+  assert.equal(await page.evaluate(()=>refresh()),false);
+  releaseStatus();
+  await refreshStatus();
   await page.locator('#dailySeries').selectOption('VEML7700@ch2/0x10|light.lux');
   await page.waitForFunction(()=>el('calendarYesterday').textContent.includes('Belichtung aus Messpunkten'));
   assert.match(await page.locator('#calendarYesterday').innerText(),/2\.160 lx·h/);
@@ -678,7 +704,7 @@ const {chromium}=require(args['--playwright']||'playwright');
   assert(await page.locator('#trendAnalysis').isVisible());
   historyError=true;
   d.uptime_s=0;
-  await page.evaluate(()=>refresh());
+  await refreshStatus();
   await page.waitForFunction(()=>!historyBusy&&historyData===null);
   assert(await page.locator('#trendLiveJson').isDisabled());
   historyError=false;

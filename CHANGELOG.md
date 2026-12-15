@@ -6,6 +6,9 @@ releases; installed versions and physical acceptance are tracked in
 
 ## Unreleased
 
+- VS-005. History browser tests verify the simulated controller identity
+  before checking the saved light calibration during a pending poll.
+
 - PERF-003. Host checks distinguish stale readings, downstream timeouts
   and mux isolation failures for the two commissioned sensor sources.
 

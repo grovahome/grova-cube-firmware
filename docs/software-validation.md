@@ -1,5 +1,40 @@
 # Software validation
 
+## History poll during a controller change
+
+The [PR run on b767bbc](https://github.com/grovahome/grova-cube-firmware/actions/runs/49601500817/job/152745774830)
+compiled the firmware but failed in the history browser suite. Lux-hours
+were present without the expected calibrated photon dose. Holding a
+poll from the previous simulated controller across the identity change
+reproduced the same assertion locally. A second refresh while that
+request is active returns false.
+
+The fixture now holds that response deliberately, verifies the busy
+result, starts a fresh poll once idle and checks connection, controller
+ID and equipment revision before reading the calendar. Four consecutive
+Edge runs passed. The other controller has no calibration. The original
+controller still must show 2,160 lx·h and 0.1944 mol/m² for the same
+source, without a photon estimate for the under-covered comparison day.
+No firmware or conversion formula changed for this regression.
+
+## Founder 427 offline checkpoint
+
+On 15 December all three PlatformIO builds passed. The native shared
+and Founder suites passed, including the three commissioned-pair fault
+cases. All 13 browser suites passed with Edge, including two concurrent
+contexts. Windows Python discovery ran 477 tests with 476 passes and one
+skip because the account lacked symbolic-link privileges. The 172 soak
+tests are included in that total.
+
+The clean checkout at `55016b0` packaged and independently verified
+the [Founder .427 application](#rule-evaluation-time-on-founder-427).
+The first-flash image was 1,931,664 bytes with SHA-256
+`56063a51e73906ef15027de4ac1f99262493b105bd9f1d994e25fbbdc787bb31`.
+The local unsigned Beta ZIP selected the same application digest as
+an upgrade from Board 1's .336 SDK-only receipt. The default Stable
+selection rejected the Beta-only ZIP. These checks involved no
+publication, upload, reset or change to a controller.
+
 ## Combined sensor and equipment capacity on Founder .427
 
 The controller host runner seeded all eight candidate addresses on
