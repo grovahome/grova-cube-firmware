@@ -139,6 +139,9 @@ with build_directory('grova-founder-tests-') as temp:
             subprocess.run([str(api_binary), '--auto-budget-delayed-clock', prefix + '-reserved', '0'], cwd=root, check=True)
         for state, reserved in [('-reserved', '0'), ('-charged', charge)]:
             subprocess.run([str(api_binary), f'--{path}-budget-load', prefix + state, reserved], cwd=root, check=True)
+    for release in ('mixed', 'paused', 'released'):
+        subprocess.run([str(api_binary), '--plan-remapped-load', pump_prefix + 'plan-' + release, release],
+                       cwd=root, check=True)
     print('Pump restart: manual, scheduled and sensor reservations survived both write boundaries', flush=True)
     subprocess.run([str(api_binary), '--concurrent-faults'], cwd=root, check=True)
     subprocess.run([str(api_binary), '--mqtt-output-replay'], cwd=root, check=True)

@@ -1,5 +1,18 @@
 # Software validation
 
+## Remapped pump restart and daily limit
+
+The .411 host fixture exhausted 1,000 ms on OUT5_1, swapped the logical
+pump and light slots and set a fresh pump occurrence for 08:04. The
+prior release paired with the new mapping kept both simulated pins low
+and reported a resume error. The saved Pause control required release
+without an error. A matching Run started the light automatically.
+
+After release all three cases reported PUMP_DAILY_LIMIT with identical
+budget bytes and no pump HIGH. The following UTC day allowed a 500 ms
+pulse. The focused cases and controller suite passed without a firmware
+change. This does not qualify physical timing or water delivery.
+
 ## Bounded configuration receipts
 
 The configuration preview previously reached a mocked target with an

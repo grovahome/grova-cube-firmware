@@ -1975,6 +1975,7 @@ int main(int argc, char** argv) {
   const bool repairWriteFault = !strcmp(mode, "--plan-repair-write-fault");
   const bool repairConfig = unreadableGate || missingConfig || repairWriteFault ||
                             !strcmp(mode, "--plan-repair-config");
+  const bool movedPump = !strcmp(mode, "--plan-remapped-load");
   const bool baselineCut = !strcmp(mode, "--plan-baseline-cut-load");
   const bool pausedCut = baselineCut || !strcmp(mode, "--plan-cut-load");
   const bool completedSave = !strcmp(mode, "--plan-completed-load");
@@ -1990,7 +1991,7 @@ int main(int argc, char** argv) {
        !strcmp(mode, "--plan-revision-load") || !strcmp(mode, "--plan-torn-revision-load") ||
        eventJournal || invalidJournal || sensorBudgetBoot || manualBudgetBoot || planBudgetBoot ||
        sensorLoad || repairConfig || pendingClock || pendingSettings || pendingInputs || blockedRest ||
-       budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
+       movedPump || budgetRepair || setupPause || rtcRepair || interruptedSave || pausedCut || completedSave ||
        baselineLoad || changedPlan || changedZone || legacyTimezone || legacyFingerprint || truncatedIntent || flippedIntent || legacyRevision || !strcmp(mode, "--plan-calendar-restart-load") ||
        !strcmp(mode, "--plan-legacy-intent-load") || !strcmp(argv[1], "--plan-corrupt-intent-load") ||
        !strcmp(argv[1], "--plan-release-fail-load") || !strcmp(argv[1], "--plan-history-load") ||
@@ -9161,6 +9162,32 @@ int main(int argc, char** argv) {
       std::cout << "Next pump preview skipped a consumed slot after rollback and respected the leap-year boundary\n";
       return 0;
     }
+    if (movedPump) {
+      assert(argc == 4 && founderEquipment::settingsReady() && founderEquipment::localRevision() == 2);
+      const bool released = !strcmp(argv[3], "released");
+      const auto budget = testNvs::data.at("founder-devices/pump-budget");
+      const auto pin = founder::OUTPUTS[1].pin;
+      nowMs = 600000;
+      minuteOfDay = 484;
+      founderApp::loop();
+      assert(restMode_isEnabled() == !released && !highWrites[pin]);
+      if (!released) {
+        assert(!highWrites[founder::OUTPUTS[0].pin]);
+        assert(statusJson()["schedule_resume_error"] == !strcmp(argv[3], "mixed"));
+        assert(founderApp::setRest(false));
+        founderApp::loop();
+      }
+      assert(founderOutputs::applied(0) == 100 && !highWrites[pin]);
+      assert(statusJson()["equipment"][0]["runtime_budget_remaining_ms"] == 0);
+      assert(statusJson()["equipment"][0]["reason"] == "PUMP_DAILY_LIMIT");
+      assert(testNvs::data.at("founder-devices/pump-budget") == budget);
+      ++simulatedDateKey;
+      testEpoch += 86400;
+      nowMs += 86400000;
+      founderApp::loop();
+      assert(founderOutputs::remainingMs(1) == 500);
+      return 0;
+    }
     if (!strcmp(mode, "--plan-pump-budget")) {
       JsonDocument limited;
       assert(!deserializeJson(limited, config));
@@ -9184,7 +9211,36 @@ int main(int argc, char** argv) {
       }
       assert(statusJson()["equipment"][1]["runtime_budget_reserved_ms"] == 1000);
       assert(statusJson()["equipment"][1]["reason"] == "PUMP_DAILY_LIMIT");
+      const auto releasedState = testNvs::data;
       assert(founderApp::setRest(true));
+      if (argc == 3) {
+        // Keep the same physical ports but swap the logical light and pump slots.
+        const auto pausedState = testNvs::data;
+        auto devices = limited["equipment"].as<JsonArray>();
+        devices[0]["id"] = "dev2";
+        devices[1]["id"] = "dev1";
+        limited["start_plans"] = false;
+        limited["expected_revision"] = 1;
+        auto slots = devices[1]["plan"]["slots"].as<JsonArray>();
+        slots[0]["start_minute"] = 484;
+        slots.remove(2);
+        slots.remove(1);
+        body = "";
+        serializeJson(limited, body);
+        assert(run(body.c_str()));
+        const std::string prefix = argv[2];
+        saveNvs((prefix + "-paused").c_str());
+        const auto remapped = testNvs::data;
+        assert(founderApp::setRest(false));
+        saveNvs((prefix + "-released").c_str());
+        testNvs::data = remapped;
+        for (auto key : {"founder-app/operation", "vgrow-rest/enabled"})
+          testNvs::data[key] = releasedState.at(key);
+        saveNvs((prefix + "-mixed").c_str());
+        testNvs::data = pausedState;
+        founderEquipment::begin();
+        assert(founderApp::setRest(true));
+      }
       // Changing the logical slot must preserve the physical port's consumption.
       JsonDocument manual;
       assert(!deserializeJson(manual, rebootConfig));

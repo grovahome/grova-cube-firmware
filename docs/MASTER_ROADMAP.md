@@ -109,6 +109,8 @@ response or send-failure counter between the adjacent status samples.
 
 ### Current checkpoint and recent changes
 
+- **CFG-001 / CORE-003.** [Three fresh-process remaps](software-validation.md#remapped-pump-restart-and-daily-limit) preserve a spent daily limit across logical slot changes. Hardware confirmation is open.
+
 - **CFG-001 / OTA-001.** [Receipt size checks](software-validation.md#bounded-configuration-receipts) now apply the release selector’s 16 KiB limit to offline capture and postflight files. Board acceptance remains open.
 
 - **CFG-001 / OTA-001.** [Storage evidence](software-validation.md#consistent-storage-evidence-for-ota) now rejects contradictory mandatory checks in healthy status samples and update receipts. Offline tests only. Hardware acceptance remains open.
